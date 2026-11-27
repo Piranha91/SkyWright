@@ -109,6 +109,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "strandprobe", "_geometry-ha
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "recordprobe", "_geometry-harness\recordprobe\recordprobe.csproj", "{A08EDD2E-FA40-4662-BCE4-CED20DF763DE}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "doorprobe", "_geometry-harness\doorprobe\doorprobe.csproj", "{D94DC81A-7168-4DCF-A13A-AF43889743C4}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -707,6 +709,18 @@ Global
 		{A08EDD2E-FA40-4662-BCE4-CED20DF763DE}.Release|x64.Build.0 = Release|Any CPU
 		{A08EDD2E-FA40-4662-BCE4-CED20DF763DE}.Release|x86.ActiveCfg = Release|Any CPU
 		{A08EDD2E-FA40-4662-BCE4-CED20DF763DE}.Release|x86.Build.0 = Release|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Debug|x64.Build.0 = Debug|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Debug|x86.Build.0 = Debug|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Release|x64.ActiveCfg = Release|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Release|x64.Build.0 = Release|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Release|x86.ActiveCfg = Release|Any CPU
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -761,5 +775,6 @@ Global
 		{28777FB4-03FB-491C-97F4-354A8A6FA880} = {034F5ECB-81AE-90EE-0798-CB9E1DCA2CA2}
 		{C4D36E27-7748-4612-A378-48DD05950317} = {8AFE4D18-5D5E-4488-5F08-05028A10D277}
 		{A08EDD2E-FA40-4662-BCE4-CED20DF763DE} = {8AFE4D18-5D5E-4488-5F08-05028A10D277}
+		{D94DC81A-7168-4DCF-A13A-AF43889743C4} = {8AFE4D18-5D5E-4488-5F08-05028A10D277}
 	EndGlobalSection
 EndGlobal
