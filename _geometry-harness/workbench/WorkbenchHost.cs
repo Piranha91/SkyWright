@@ -1914,7 +1914,11 @@ internal sealed class WorkbenchHost : IWorkbenchScene
                     if (q is null) return new NudgeJudgeAnswer(Array.Empty<NudgeJudged>(), Array.Empty<string>(), 0, 0, 0, no);
                     quick = q;
                 }
-                var words = quick.Judge(req.Candidates.Select(c => (c.N, c.Pose.Position)).ToList(), ct);
+                // the places side by side: each judgement reads only the prepared neighbourhood
+                var places = req.Candidates.Select(c => (c.N, c.Pose.Position)).ToList();
+                var each = new (int N, NudgeWord Word)[places.Count];
+                Parallel.For(0, places.Count, new ParallelOptions { CancellationToken = ct }, i => each[i] = quick.Judge(new[] { places[i] }, ct)[0]);
+                var words = each;
                 return new NudgeJudgeAnswer(words.Select(x => new NudgeJudged(x.N, x.Word.Clear, x.Word.OtherHit, x.Word.NewCrossings.Select(h => h.Key).ToList(), x.Word.NewUnknown.ToList())).ToList(),
                                             quick.Home.Hits.Select(h => h.Key).ToList(), quick.Near.Count, quick.NoGeometry, 0);
             }, ct),

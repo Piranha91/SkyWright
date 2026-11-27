@@ -267,19 +267,27 @@ internal static class NudgeSearch
             pending.Clear();
         }
         bool Excluded(RefPlacementEdit.Pose p) => exclude is not null && exclude.Any(x => MathF.Abs(x.X - p.Position.X) <= 1f && MathF.Abs(x.Y - p.Position.Y) <= 1f && MathF.Abs(x.Z - p.Position.Z) <= 1f);
-        foreach (var c in candidates)
+        // a batch at a time, settled side by side (each settle reads only the snapshot it is given); a batch may settle and
+        // judge a few candidates past the stop, never fewer than the stop needs
+        for (int i = 0; i < candidates.Count;)
         {
             ct.ThrowIfCancellationRequested();
             // nothing from here on can be nearer; the margin covers float rounding at the world's coordinates (a position near
             // 170,000 units is held to about 0.016), so a whole move read back from positions is never trusted closer than that
-            if (c.Move.Length() > bestD + StopMargin) break;
-            var (p, d) = settle(home with { Position = new Vec3(home.Position.X + c.Move.X, home.Position.Y + c.Move.Y, home.Position.Z) });
-            settled++;
-            if (Dist(home, p) > cap + 1e-3f || Excluded(p)) continue;
-            pending.Add(new NudgeSettled(c, p, d));
-            if (pending.Count >= batch) await Flush().ConfigureAwait(false);
+            if (candidates[i].Move.Length() > bestD + StopMargin) break;
+            var take = candidates.Skip(i).Take(batch).ToList();
+            i += take.Count;
+            var done = new (RefPlacementEdit.Pose Pose, string Drop)[take.Count];
+            Parallel.For(0, take.Count, new ParallelOptions { CancellationToken = ct }, k =>
+            {
+                var c = take[k];
+                done[k] = settle(home with { Position = new Vec3(home.Position.X + c.Move.X, home.Position.Y + c.Move.Y, home.Position.Z) });
+            });
+            settled += take.Count;
+            for (int k = 0; k < take.Count; k++)
+                if (Dist(home, done[k].Pose) <= cap + 1e-3f && !Excluded(done[k].Pose)) pending.Add(new NudgeSettled(take[k], done[k].Pose, done[k].Drop));
+            await Flush().ConfigureAwait(false);
         }
-        await Flush().ConfigureAwait(false);
         return (best, settled, judged, clear);
     }
 
@@ -424,7 +432,7 @@ internal sealed class NudgeLane
     internal delegate Task<TrialRecheck> Prove(PendingEdit edit, int n, CancellationToken ct);
 
     /// <summary>How many settled places the quick judge is asked about at a time.</summary>
-    internal const int Batch = 8;
+    internal const int Batch = 16;
     /// <summary>The measured cost of one proof with its three arms (RESULT-E.md: proof 251.4 s), and of a nudge's re-check.</summary>
     internal const int ProofSecondsLow = 190, ProofSecondsHigh = 270, RecheckSeconds = 245;
     /// <summary>The same in words, for the state tools' description (an attribute, so a constant; kept beside the numbers).</summary>
