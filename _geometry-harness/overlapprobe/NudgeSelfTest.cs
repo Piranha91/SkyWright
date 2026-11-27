@@ -56,7 +56,7 @@ static class NudgeSelfTest
         // (NudgeQuick over NudgeJudgeRule). A plank turned 45 degrees (PL, at (100,0,0); its long side runs south-east, as
         // SpatialOverlap.RefrRotation turns it) stands where its bounds, but not its shape, reach the subject at candidate 6 (118,18,0); candidate 7 crosses it. NJ-7: the same word from both paths on every candidate. NJ-8: the
         // footprint and height range come from the soup, not the base's object bounds (set wrong here: 2 units across).
-        var plank = Placed(PL, 2, 100, 0, 0, Plank(), new Vec3(0, 0, MathF.PI / 4));
+        var plank = Placed(PL, 2, 100, 0, 0, Plank());
         var nearF = near.Append(plank).ToArray();
         var posesF = poses.Concat(new (int, Vec3)[] { (6, new Vec3(118, 18, 0)), (7, new Vec3(100, 0, 0)) }).ToArray();
         var (_, direct) = NudgeJudge.JudgeAll(s, O, nearF, posesF, p => BaseGamePlugins.IsCoreMaster(Plugins[p]), p => Plugins[p]);
@@ -82,10 +82,13 @@ static class NudgeSelfTest
 
     internal static readonly FormKey PL = new(Other, 0x803);
 
-    /// <summary>A thin plank, half extents 40 x 2 x 10, as a closed soup.</summary>
+    /// <summary>A thin plank, half extents 40 x 2 x 10, as a closed soup turned 45 degrees in its own model (as
+    /// SpatialOverlap.RefrRotation turns a reference by (0, 0, pi/4)), so its model's box is far larger than the plank:
+    /// a judge that read the box instead of the soup would find candidate 6 crossing it.</summary>
     static TriangleSoup Plank()
     {
         var b = Box(1f);
-        return new TriangleSoup(b.Vertices.Select(v => new Vector3(v.X * 40, v.Y * 2, v.Z * 10)).ToArray(), b.Indices);
+        var r = SpatialOverlap.RefrRotation(new Vec3(0, 0, MathF.PI / 4));
+        return new TriangleSoup(b.Vertices.Select(v => Vector3.Transform(new Vector3(v.X * 40, v.Y * 2, v.Z * 10), r)).ToArray(), b.Indices);
     }
 }
