@@ -78,12 +78,11 @@ public static class LoadDoorRule
     public const string ClauseDropped = "the game showed characters walk on off the navmesh, so this part of the check is dropped";
     public const string LeadsBack = "the far door leads back to it";
     public const string OneWayAlone = "the far door did not lead back with its own plugin's records either";
-    /// <summary>B3 only: the rule is not written yet; every decision is no row.</summary>
-    public const string Stub = "the rule is a stub";
     public const string PlayerNotBuilt = "not built yet: whether the player falls, is stuck or stands inside an object where the door puts them needs the floor and the objects there, which this check does not read yet";
 
     /// <summary>True when a door's enable parent is the player with the opposite state (the standard "off for good" idiom).</summary>
-    public static bool OffForGood(string? enableParent, bool opposite) => false;
+    public static bool OffForGood(string? enableParent, bool opposite) =>
+        opposite && string.Equals(enableParent, "000014:Skyrim.esm", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A reading's distance past the nearest limit (positive: beyond it), its side; null when refused. A reading
     /// with nothing found within its guaranteed distance is at least that far across.</summary>
@@ -108,13 +107,33 @@ public static class LoadDoorRule
     /// <summary>Clause (ii): characters who use the door cannot walk on from where it puts them.</summary>
     public static DoorVerdict DecideCharacters(ArrivalFacts f)
     {
-        return new(DoorState.NoRow, Stub);
+        if (!CharacterClauseSet) return new(DoorState.NoRow, ClauseDropped);
+        if (f.SameRecords) return new(DoorState.NoRow, SameRecords);
+        if (f.ShippedTogether) return new(DoorState.NoRow, ShippedTogether);
+        if (f.AuthorHad) return new(DoorState.NoRow, AuthorHadIt);
+        var (ew, side) = Margin(f.Winning); var (eo, _) = Margin(f.Own);
+        double T = ProvisionalBand;
+        if (ew is null || eo is null)
+        {
+            string why = ew is null ? $"with the load order's navmesh, {f.Winning.Reason}" : $"with its own plugin's navmesh, {f.Own.Reason}";
+            bool form = (ew is null || ew > 0) && (eo is null || eo <= 0) && !(ew is null && eo is null);
+            return form ? new(DoorState.NotJudged, $"where characters arrive could not be measured: {why}") : new(DoorState.NoRow, RefusedNoForm);
+        }
+        if (!(ew > 0)) return new(DoorState.NoRow, Usable);
+        if (!(eo <= 0)) return new(DoorState.NoRow, UnusableAlone);
+        if (ew <= T || -eo <= T)
+            return new(DoorState.NotJudged, $"within {T:0} u of where characters stop walking on ({Words(f.Winning)} with the load order, {Words(f.Own)} with its own plugin's records): closer than the limit can be told");
+        return new(DoorState.Reported, $"{Words(f.Winning)} from the navmesh with the load order, {Words(f.Own)} with its own plugin's", side);
     }
 
     /// <summary>Pairing: the far door no longer leads back.</summary>
     public static DoorVerdict DecidePair(PairFacts f)
     {
-        return new(DoorState.NoRow, Stub);
+        if (f.WinLeadsBack) return new(DoorState.NoRow, LeadsBack);
+        if (!f.OwnLeadsBack) return new(DoorState.NoRow, OneWayAlone);
+        if (f.ShippedTogether) return new(DoorState.NoRow, ShippedTogether);
+        if (f.AuthorHad) return new(DoorState.NoRow, AuthorHadIt);
+        return new(DoorState.Reported, $"the far door {f.WinState}");
     }
 
     /// <summary>A not-judged reason without its numbers and names (the part before the first ':' or ' ('), for counting.</summary>
