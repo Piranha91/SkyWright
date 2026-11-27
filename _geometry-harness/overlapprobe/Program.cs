@@ -235,7 +235,7 @@ long preparedCacheMib = 2048;
 // --threads N: the pair sweep's measuring threads. Rows do not depend on it; 1 is the sequential sweep.
 int pairThreads = 8;
 // --pair-cache-read FILE (repeatable) / --pair-cache-write FILE (P3): placed-pair results from earlier runs of this same build,
-// keyed by every argument of the query (PairResultCache in _shared/OverlapIndex.cs); this run's own results are written to the
+// keyed by every argument of the query (PairResultCache in src/SkyWright.Engine/SurfaceQuery.cs); this run's own results are written to the
 // write file. A file of another build or pair time limit is not read, and says so. Results do not depend on it.
 var pairCacheReads = new List<string>();
 string? pairCacheWrite = null;
