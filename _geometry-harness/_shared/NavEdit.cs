@@ -1087,12 +1087,12 @@ public static class NavUseVersionPlan
         var w = view.ResolveWinner(d.Door);
         var rec = w is null ? null : view.GetRecord(session, w.Value.WinnerPlugin, d.Door, typeof(Mutagen.Bethesda.Skyrim.IPlacedObjectGetter)) as Mutagen.Bethesda.Skyrim.IPlacedObjectGetter;
         System.Text.Json.Nodes.JsonObject? to = null;
-        if (rec is { TeleportDestination: { } dest } && !dest.Door.FormKey.IsNull)
+        if (rec is not null && SkyWright.Engine.LoadDoors.LinkOf(rec) is { Door.IsNull: false } dest)
         {
-            var cell = view.ParentOf(dest.Door.FormKey);
+            var cell = view.ParentOf(dest.Door);
             var cw = cell is { } c ? view.ResolveWinner(c) : null;
             var crec = cw is null ? null : view.GetRecord(session, cw.Value.WinnerPlugin, cell!.Value, typeof(Mutagen.Bethesda.Skyrim.ICellGetter)) as Mutagen.Bethesda.Skyrim.ICellGetter;
-            to = new System.Text.Json.Nodes.JsonObject { ["door"] = dest.Door.FormKey.ToString(), ["cell"] = cell?.ToString(), ["cellEditorId"] = crec?.EditorID };
+            to = new System.Text.Json.Nodes.JsonObject { ["door"] = dest.Door.ToString(), ["cell"] = cell?.ToString(), ["cellEditorId"] = crec?.EditorID };
         }
         return new System.Text.Json.Nodes.JsonObject
         {

@@ -167,7 +167,7 @@ static class NavEditCli
                     var dw = door.IsNull ? null : view.ResolveWinner(door);
                     var drec = dw is null ? null : view.GetRecord(session, dw.Value.WinnerPlugin, door, typeof(IPlacedObjectGetter)) as IPlacedObjectGetter;
                     // where the door puts an actor arriving through it: the teleport position its partner door names
-                    var partner = drec?.TeleportDestination is { } td && !td.Door.FormKey.IsNull ? td.Door.FormKey : (FormKey?)null;
+                    var partner = drec is not null && LoadDoors.LinkOf(drec) is { Door.IsNull: false } td ? td.Door : (FormKey?)null;
                     var pw = partner is { } pk ? view.ResolveWinner(pk) : null;
                     var prec = pw is null ? null : view.GetRecord(session, pw.Value.WinnerPlugin, partner!.Value, typeof(IPlacedObjectGetter)) as IPlacedObjectGetter;
                     // its state at load, by the one enable rule (EnableState: the enable parent's chain)
@@ -181,7 +181,7 @@ static class NavEditCli
                     else if (atLoad is not (null or "any")) refuse = $"The door edit of {key} has \"atLoad\": \"{atLoad}\"; give \"any\" to list a door switched off at load, or leave it out.";
                     else if (drec is null) refuse = $"{door} is not a placed object of this load order; name the door's placed reference.";
                     else if (partner is null) refuse = $"{door} is not a teleport door (it leads nowhere), so no navmesh triangle stands before it in the game's sense.";
-                    else if (prec?.TeleportDestination is not { } back || back.Door.FormKey != door) refuse = $"{door}'s partner {partner} does not lead back to it in this order, so where an actor arrives through {door} is not known.";
+                    else if (!LoadDoors.LeadsBack(door, prec is null ? null : LoadDoors.LinkOf(prec)?.Door)) refuse = $"{door}'s partner {partner} does not lead back to it in this order, so where an actor arrives through {door} is not known.";
                     else if (atLoad is null && !state.Resolved) refuse = $"Whether {door} stands at load cannot be told (its enable chain names a reference this order does not place, or loops); it is not added.";
                     else if (atLoad is null && !state.Enabled) refuse = $"{door} is disabled at load{(state.ViaParent ? " (by its enable parent's chain)" : "")}, so no actor can use it then; give \"atLoad\": \"any\" to list it for when it is enabled.";
                     // a refusal still says which door, who places it and how it is switched, for the caller's judgement
@@ -192,9 +192,9 @@ static class NavEditCli
                             ["enabledAtLoad"] = new JsonObject { ["enabled"] = state.Enabled, ["viaParent"] = state.ViaParent, ["resolved"] = state.Resolved,
                                                                  ["enableParent"] = (PlacementExtract.RefOf(drec) is { EnableParent: { } ep }) ? ep.ToString() : null },
                         };
-                    if (refuse is null && prec?.TeleportDestination is { } arrival)
+                    if (refuse is null && prec is not null && LoadDoors.LinkOf(prec) is { } arrival)
                     {
-                        var marker = new Vec3(arrival.Position.X, arrival.Position.Y, arrival.Position.Z);
+                        var marker = arrival.Arrival;
                         var r = NavEdit.AddDoor(geom!, door, marker);
                         why = r.Why; ops = r.Ops.ToList();
                         JsonObject? naviRow = null;
