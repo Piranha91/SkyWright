@@ -70,6 +70,11 @@ public static class NudgeJudge
         return Math.Abs(a.X - b.X) <= 1 && Math.Abs(a.Y - b.Y) <= 1;
     }
 
+    /// <summary>Stub (Gate F red): the neighbourhood the app's quick judge reads; nothing is written into it yet.</summary>
+    public static NudgeScope Scope(OverlapIndex idx, IReadOnlyList<SurfaceOverlapCandidate> cands, IReadOnlyList<FormKey> seeds,
+                                   IReadOnlyList<(FormKey Key, Snap Pose)> noGeometry, Func<int, bool> isBaseGame, Func<int, string> pluginName, string order)
+        => new(Array.Empty<string>(), Array.Empty<bool>(), Array.Empty<TriangleSoup>(), Array.Empty<NudgeScope.Entry>(), Array.Empty<(string, string, Vec3)>(), Array.Empty<string>(), order);
+
     /// <summary>The --nudge mode: read the request, judge, write the answer; exit 0 with an answer, 2 with a one-sentence
     /// refusal in the answer and on stderr.</summary>
     public static int Run(string requestPath, string outPath, OverlapIndex idx, Func<Func<FormKey, Snap, bool>, List<SurfaceOverlapCandidate>> candidatesNear,

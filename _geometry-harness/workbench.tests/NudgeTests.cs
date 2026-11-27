@@ -10,8 +10,8 @@ namespace WorkbenchTests;
 
 /// <summary>Gate C, "nudge one object": the smallest move that clears the clash, found by the cheap judge, proved by the
 /// real probes, and staged, never written. These tests hold the app's half: the search and its cap (the drop included),
-/// the proof's word (a candidate the probes do not confirm, or that strands something, is dropped and the next is tried,
-/// at most three), the refusals read from data/nudge-refusals.json, the words ("walking routes not checked" beside every
+/// the proof's word (since Gate F the place is staged first and proved after: a place the probes do not confirm, or that
+/// strands something, stays staged and says so, and the next press tries the next place), the refusals read from data/nudge-refusals.json, the words ("walking routes not checked" beside every
 /// word from a nudge), and staged-not-written with an exact undo. The judge's own rule (no new crossing with any object,
 /// a crossing already there at home not held against it) is held by overlapprobe --self-test (NudgeSelfTest.cs).</summary>
 [Trait("tier", "integration")]
@@ -51,13 +51,19 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
             },
             (edit, n, ct) => { Proved.Add(n); return Task.FromResult(ProofOf(n)); },
             (pose, note) => { Staged.Add((pose, note)); return "staged: nudge"; });
-        internal RefPlacementEdit.Pose PoseOf(int n) => Asked.Single().Candidates.Single(c => c.N == n).Pose;
+        internal RefPlacementEdit.Pose PoseOf(int n) => Asked.SelectMany(a => a.Candidates).First(c => c.N == n).Pose;
     }
 
     static readonly FormKey Subject = DisableWorld.MoveTarget;
     static readonly RefPlacementEdit.Pose Home = P(0, 0, 0);
     static readonly Aabb SubjectBox = Bx(-10, -10, 0, 10, 10, 20), OtherBox = Bx(5, -10, 0, 25, 10, 20);
     static Task<string> Run(NudgeLane lane) => lane.RunAsync(Subject, "HcWbDisMoveTarget", Home, SubjectBox, OtherBox, CancellationToken.None);
+    /// <summary>Gate F: the press stages, then the proof runs in the background; this waits for both.</summary>
+    static async Task<(string Said, NudgeProved? Proved)> RunAndProve(NudgeLane lane, IReadOnlyList<Vec3>? exclude = null)
+    {
+        var said = await lane.RunAsync(Subject, "HcWbDisMoveTarget", Home, SubjectBox, OtherBox, CancellationToken.None, exclude: exclude);
+        return (said, lane.Proof is { } p ? await p : null);
+    }
 
     // ---- the search and the cap ---------------------------------------------------------------------------------------
 
@@ -89,17 +95,20 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
 
     // ---- the proof (layer 2) ------------------------------------------------------------------------------------------
 
+    /// <summary>Gate F (stage first, prove after) replaces Gate C's "the next is tried": a place the proof rejects stays staged and
+    /// says so; the next press tries the next place.</summary>
     [Fact]
-    public async Task A_candidate_the_proof_rejects_is_not_staged_and_the_next_is_tried()
+    public async Task A_place_the_proof_rejects_stays_staged_says_so_and_the_next_press_tries_the_next_place()
     {
         var f = new Fakes();
         int? firstProved = null;
         f.ProofOf = n => { firstProved ??= n; return n == firstProved ? Proof("still there") : Proof("resolved"); };
-        var said = await Run(f.Lane());
-        Assert.True(f.Proved.Count == 2, $"the probes ran {f.Proved.Count} time(s); the first rejected candidate should be followed by the next ({said})");
-        Assert.True(f.Staged.Count == 1, $"{f.Staged.Count} position(s) staged ({said})");
-        Assert.True(f.Staged[0].Pose == f.PoseOf(f.Proved[1]), $"the staged position is not the second candidate's, the one the probes confirmed ({said})");
-        Assert.True(f.Proved[0] < f.Proved[1], "the next candidate tried is not the next in order");
+        var (said, proved) = await RunAndProve(f.Lane());
+        Assert.True(f.Proved.Count == 1 && f.Staged.Count == 1, $"the press should stage one place and prove it once: {f.Proved.Count} proof(s), {f.Staged.Count} staged ({said})");
+        Assert.True(proved is { Confirmed: false } && NudgeRule.Rejected(proved.Note), $"a proof that reads still there did not reject the staged place: {proved?.Note}");
+        var (said2, proved2) = await RunAndProve(f.Lane(), new[] { f.Staged[0].Pose.Position });
+        Assert.True(f.Staged.Count == 2 && f.Staged[1].Pose != f.Staged[0].Pose, $"the next press staged the rejected place again ({said2})");
+        Assert.True(proved2 is { Confirmed: true }, $"the next place's proof did not confirm it: {proved2?.Note}");
     }
 
     /// <summary>The app run on the lab (RESULT-C.md): every proof of row 8 read "resolved here, but", because a crossing of the
@@ -109,10 +118,10 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
     public async Task A_crossing_already_there_before_the_move_does_not_block_the_proof_and_the_note_says_it()
     {
         var f = new Fakes { ProofOf = _ => Old(still: true) };
-        var said = await Run(f.Lane());
-        Assert.True(f.Proved.Count == 1 && f.Staged.Count == 1, $"a proof whose only remaining row was there before the move was not taken ({said})");
-        Assert.Contains("000B5C:Ultimate Markarth.esp", f.Staged[0].Note);
-        Assert.Contains("walking routes not checked", f.Staged[0].Note);
+        var (said, proved) = await RunAndProve(f.Lane());
+        Assert.True(f.Proved.Count == 1 && f.Staged.Count == 1 && proved is { Confirmed: true }, $"a proof whose only remaining row was there before the move was not taken ({said}; {proved?.Note})");
+        Assert.Contains("000B5C:Ultimate Markarth.esp", proved!.Note);
+        Assert.Contains("walking routes not checked", proved.Note);
     }
 
     // ---- round 1, C1: "resolved here, but" confirms only what was there before the move --------------------------------
@@ -171,7 +180,8 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
             (req, ct) => Task.FromResult(new NudgeJudgeAnswer(req.Candidates.Select(c => new NudgeJudged(c.N, true, false, Array.Empty<string>(), Array.Empty<string>())).ToList(), Array.Empty<string>(), 3, 0, 0.1)),
             (edit, n, ct) => Task.FromResult(f.ProofOf(n)), (pose, note) => "staged", null,
             k => k.StartsWith("000B5C", StringComparison.OrdinalIgnoreCase) ? "MrkPillar (Ultimate Markarth.esp)" : k.StartsWith("000848") ? "MrkArnleifTrading01 (Ultimate Markarth.esp)" : "MiscSack02SmallFlat (JKs Skyrim.esp)");
-        var said = await lane.RunAsync(FormKey.Factory(Sack), "MiscSack02SmallFlat", Home, SubjectBox, OtherBox, CancellationToken.None, FormKey.Factory("000848:Ultimate Markarth.esp"));
+        await lane.RunAsync(FormKey.Factory(Sack), "MiscSack02SmallFlat", Home, SubjectBox, OtherBox, CancellationToken.None, FormKey.Factory("000848:Ultimate Markarth.esp"));
+        var said = (await lane.Proof!).Banner;                                   // Gate F: the proof's banner says what held
         Assert.True(said.Contains("MiscSack02SmallFlat (JKs Skyrim.esp)") && said.Contains("MrkArnleifTrading01 (Ultimate Markarth.esp)") && said.Contains("MrkPillar (Ultimate Markarth.esp)")
                     && said.Contains("Walking routes were not checked", StringComparison.Ordinal), $"the banner does not name what moved, what it is clear of, what it still touches and what was not checked: {said}");
         foreach (var jargon in new[] { "|", "triangle", "render", "reclassified", "°", "resolved here" })
@@ -212,14 +222,14 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         Assert.True(!nudged.Contains("stays in the air") && nudged.Contains("judged by the nudge's proof"), $"a nudged object's line still says it stays in the air: {nudged}");
     }
 
+    /// <summary>Gate F replaces Gate C's "at most three proofs": each press proves the one place it staged.</summary>
     [Fact]
-    public async Task At_most_three_proofs_and_when_none_is_confirmed_nothing_is_staged()
+    public async Task Each_press_proves_only_the_place_it_staged()
     {
         var f = new Fakes { ProofOf = _ => Proof("still there") };
-        var said = await Run(f.Lane());
-        Assert.True(f.Proved.Count == NudgeLane.MaxProofs, $"the probes ran {f.Proved.Count} time(s), not at most {NudgeLane.MaxProofs}");
-        Assert.True(f.Staged.Count == 0, "a position the probes did not confirm was staged");
-        Assert.Contains("try disabling", said, StringComparison.OrdinalIgnoreCase);
+        var (said, proved) = await RunAndProve(f.Lane());
+        Assert.True(f.Proved.Count == 1 && f.Staged.Count == 1, $"the probes ran {f.Proved.Count} time(s) and {f.Staged.Count} place(s) were staged; a press stages one and proves it ({said})");
+        Assert.True(proved is { Confirmed: false } && proved.Banner.Contains("Revert", StringComparison.Ordinal), $"the rejection does not say what to try: {proved?.Banner}");
     }
 
     [Fact]
@@ -238,12 +248,10 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
     {
         var stranded = new RowVerdict("contact|Stranded|001FC7", "new", "created", "new: it appears under the patch with its physical predicate holding.");
         Assert.Equal("new conflict", NudgeProofRule.Verdict(Proof("resolved", contactNew: new[] { stranded })).Word);
-        var f = new Fakes();
-        int? firstProved = null;
-        f.ProofOf = n => { firstProved ??= n; return n == firstProved ? Proof("resolved", contactNew: new[] { stranded }) : Proof("resolved"); };
-        var said = await Run(f.Lane());
-        Assert.True(f.Staged.Count == 1 && f.Staged[0].Pose == f.PoseOf(f.Proved[^1]) && f.Proved.Count == 2,
-            $"a candidate whose proof created a placement-contact row was staged, or the next was not tried ({said})");
+        var f = new Fakes { ProofOf = _ => Proof("resolved", contactNew: new[] { stranded }) };
+        var (said, proved) = await RunAndProve(f.Lane());
+        Assert.True(proved is { Confirmed: false } && NudgeRule.Rejected(proved.Note) && proved.Note.Contains("in the air", StringComparison.Ordinal),
+            $"a staged place whose proof created a placement-contact row was not rejected with that reason ({said}; {proved?.Note})");
     }
 
     /// <summary>Step 1, proof p03 (GATE-C-RED.md): the open row was repaired, but conflictdiff refused a gate ("unjudgeable
@@ -414,6 +422,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
             (edit, n, ct) => trials.ProveAsync(edit, n, true, ct),
             (pose, note) => { s.Stage(Subject, pose, note); return "staged"; });
         var said = await lane.RunAsync(Subject, "HcWbDisMoveTarget", home, Bx(1190, -10, -10, 1210, 10, 10), Bx(1205, -10, -10, 1225, 10, 10), CancellationToken.None);
+        await lane.Proof!;                                                       // Gate F: the proof runs after the staging
 
         Assert.True(s.Pending.Count == 1 && s.Pending[0].Nudge is not null, $"the nudge did not stage its candidate as a nudge: {said}");
         Assert.True(s.Written.Count == 0, "the nudge wrote its edit; it should only stage it");

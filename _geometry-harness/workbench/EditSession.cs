@@ -99,6 +99,18 @@ internal sealed class EditSession
         Changed?.Invoke($"{key}'s re-check: {words}");
     }
 
+    /// <summary>Gate F: the background proof of a staged nudge, by object: which of its arms have reported ("probe", "contact",
+    /// "route"). Not saved with the session: a restored nudge whose proof was running is restored not yet proven, and can be
+    /// proved again.</summary>
+    readonly Dictionary<FormKey, HashSet<string>> _proving = new();   // stub (Gate F red): nothing below is kept yet
+    internal bool Proving(FormKey key) => false;
+    internal IReadOnlyCollection<string> ArmsReported(FormKey key) => Array.Empty<string>();
+    internal void ProofStarted(FormKey key) { }
+    internal void ArmReported(FormKey key, string arm) { }
+    internal void ProofEnded(FormKey key) { }
+    internal bool UpdateNudge(FormKey key, RefPlacementEdit.Pose pose, string note) => false;
+    internal string Line(PendingEdit e, string? baseName) => Sentence(e, baseName);
+
     /// <summary>The written edits that are disables ("initially disabled" in their patch), not moves.</summary>
     internal IReadOnlyCollection<FormKey> WrittenDisabled => _writtenDisabled;
 
@@ -231,6 +243,7 @@ internal sealed class EditSession
         Replacing?.Invoke();
         var last = _pending[^1];
         _pending.RemoveAt(_pending.Count - 1);
+        if (!_pending.Any(e => e.Ref == last.Ref)) _proving.Remove(last.Ref);
         RefPlacementEdit.Apply(RefOf(last.Ref), last.Before);
         Changed?.Invoke(last.Disable ? $"undid the disable of {last.Ref}: it is shown again" : $"undid {(last.Nudge is null ? "" : "the nudge of ")}{last.Ref}: back at {Describe(last.Before)}");
         return last;
@@ -244,6 +257,7 @@ internal sealed class EditSession
         if (mine.Count == 0) return null;
         Replacing?.Invoke();
         _pending.RemoveAll(e => e.Ref == key);
+        _proving.Remove(key);
         RefPlacementEdit.Apply(RefOf(key), mine[0].Before);
         Changed?.Invoke(mine.Any(e => e.Disable) ? $"reverted the disable of {key}: it is shown again" : $"reverted {key}: back at {Describe(mine[0].Before)}");
         return new PendingEdit(key, mine[0].Before, mine[^1].After, mine.Any(e => e.Disable));

@@ -53,12 +53,34 @@ internal static class NudgeRule
     /// <summary>What a nudge's words say was checked: all three, or the two and that walking routes were not.</summary>
     internal static string Words(bool routesHeld) => routesHeld ? CheckedAll : $"{Checked}; {RoutesNotChecked}";
 
+    /// <summary>Gate F: a place the quick judge chose and the probes have not proven. Nothing beside it says "resolved", "clear of"
+    /// or "still supported".</summary>
+    internal const string QuickChosen = "chosen by the app's quick check, not yet proven";
+    const string RejectedMark = "the probes rejected this place: ";
+    const string NextOrRevert = "; press Nudge for the next place, or Revert";
+
+    /// <summary>The note's tail when the proof rejected the staged place.</summary>
+    internal static string RejectedNote(string why) => "";   // stub
+
+    /// <summary>The staged nudge's note is the quick judge's alone: no proof has confirmed or rejected it.</summary>
+    internal static bool Unproven(string note) => false;   // stub
+    /// <summary>The proof rejected the staged place.</summary>
+    internal static bool Rejected(string note) => false;   // stub
+
+    /// <summary>While the proof runs: which of the three arms have reported and which are still to report.</summary>
+    internal static string ProofProgress(IReadOnlyCollection<string> reported) => "";   // stub
+
+    /// <summary>Gate F's commit rule: a nudge not yet proven, or one the proof rejected, is refused at commit in one sentence;
+    /// null when every staged nudge is proven (or none is staged).</summary>
+    internal static string? CommitRefusal(IEnumerable<PendingEdit> net, Func<FormKey, bool> proving) => null;   // stub
+
     /// <summary>The Edits line of a written nudge (review E2): only what is known. Before a re-check, that it is written and not
     /// yet re-checked; after one, the re-check's own short words (<see cref="Recheck.NudgeOutcome"/>).</summary>
     internal static string WrittenLine(string name, string patch, string? recheck) =>
         recheck is null ? $"written to {patch}: {name}, nudged; not yet re-checked" : $"written to {patch}: {name}, nudged; re-check: {recheck}";
 
-    /// <summary>The same, read back from a staged nudge's note (it is saved with the session).</summary>
+    /// <summary>The same, read back from a staged nudge's note (it is saved with the session): the quick judge's words while it is
+    /// not yet proven, the rejection and what to try when the proof rejected it, else the proof's words.</summary>
     internal static string WordsOf(string note) => Words(note.Contains(CheckedAll, StringComparison.Ordinal));
     const string Try = "try moving the other object of the conflict, or move this one by hand";
 
@@ -110,6 +132,17 @@ internal static class NudgeRule
         return null;
     }
 
+    /// <summary>Gate F: what a press of Nudge does for this object, the one gate before any work: "search" (no fix staged or
+    /// written), "next" (its staged nudge was rejected by the probes: the next place is tried), "prove" (its staged nudge is not
+    /// yet proven and no proof runs, as after a session restore), or "refused" with Gate B's one-fix sentence, or because its
+    /// proof is running now.</summary>
+    internal static (string Action, string? Refusal) Press(EditSession s, FormKey key) => ("search", null);   // stub
+
+    /// <summary>The fast path's one gate before any work (Gate F): what depends on where the object stands
+    /// (<see cref="Refusal"/>), then the press rule (<see cref="Press"/>: one fix per object, a nudge being proved). Returns the
+    /// action, or "refused" and its one sentence; and the note to say when the object is moved.</summary>
+    internal static (string Action, string? Refusal, string? Note) Gate(EditSession s, FormKey key, DisableFacts facts, NudgeKinds kinds) => ("search", null, null);   // stub
+
     static string N(float v) => v.ToString("0.#", CultureInfo.InvariantCulture);
 
     /// <summary>A move in the modder's words: "8.1 units (8 west, 1 down)".</summary>
@@ -136,6 +169,8 @@ internal sealed record NudgeSettled(NudgeCandidate Candidate, RefPlacementEdit.P
 internal static class NudgeSearch
 {
     internal const float Step = 4f;
+    /// <summary>The early stop's margin, in units (<see cref="NearestAsync"/>).</summary>
+    internal const float StopMargin = 0.05f;
     internal const int Headings = 16;
 
     internal static IReadOnlyList<NudgeCandidate> Candidates(Aabb subject, Aabb other, float cap = NudgeRule.Cap)
@@ -160,6 +195,24 @@ internal static class NudgeSearch
 
     static float Dist(RefPlacementEdit.Pose a, RefPlacementEdit.Pose b)
         => new Vector3(a.Position.X - b.Position.X, a.Position.Y - b.Position.Y, a.Position.Z - b.Position.Z).Length();
+
+    /// <summary>Gate F: the nearest clear place, with the fewest settles and judgements. The candidates are walked in the search's
+    /// order (horizontal distance first); each is settled, kept when its whole move (the drop included) is within the cap and it is
+    /// not within a unit of a place in <paramref name="exclude"/>, and judged in batches. A whole move is never shorter than its
+    /// horizontal part, so once the nearest clear place so far is no farther than the next candidate's horizontal move, no later
+    /// candidate can be nearer and the walk stops: the answer is the one judging every candidate gives (nearest by the whole
+    /// move, then by the search's order).</summary>
+    internal static async Task<(NudgeSettled? Best, int Settled, int Judged, int Clear)> NearestAsync(RefPlacementEdit.Pose home,
+        IReadOnlyList<NudgeCandidate> candidates, Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> settle,
+        Func<IReadOnlyList<NudgeSettled>, CancellationToken, Task<IReadOnlyDictionary<int, bool>>> judge, IReadOnlyList<Vec3>? exclude,
+        float cap, int batch, CancellationToken ct)
+    {
+        // stub (Gate F red): every candidate settled and judged, no cap, no early stop
+        var all = candidates.Select(c => { var (p, d) = settle(home with { Position = new Vec3(home.Position.X + c.Move.X, home.Position.Y + c.Move.Y, home.Position.Z) }); return new NudgeSettled(c, p, d); }).ToList();
+        var words = await judge(all, ct).ConfigureAwait(false);
+        var best = all.Where(x => words.TryGetValue(x.Candidate.N, out var ok) && ok).OrderBy(x => Dist(home, x.Pose)).ThenBy(x => x.Candidate.N).FirstOrDefault();
+        return (best, all.Count, all.Count, all.Count(x => words.TryGetValue(x.Candidate.N, out var ok) && ok));
+    }
 
     /// <summary>Each candidate settled by <paramref name="settle"/>; kept when its whole move, the drop included, is within the cap;
     /// nearest first by that whole move.</summary>
@@ -286,115 +339,48 @@ internal static class NudgeProofRule
 /// <summary>One proof run: the candidate, its word, its sentence and its seconds.</summary>
 internal sealed record NudgeProofRun(int N, string Word, string Sentence, double Seconds);
 
-/// <summary>The nudge for one object (Gate C), off the UI thread: the search settled by the scene's drop, the judge program on
-/// every candidate within the cap, then the real probes on the nearest clear ones, at most three; the first the probes confirm
-/// is handed to <c>stage</c>, never written. Abort is the token.</summary>
+/// <summary>What the background proof of a staged nudge found: the staged place, the proof's word, the note that replaces the
+/// staged one (the proof's words, or the rejection and what to try) and the banner's sentences.</summary>
+internal sealed record NudgeProved(FormKey Key, RefPlacementEdit.Pose Pose, bool Confirmed, string Word, string Note, string Banner);
+
+/// <summary>Stub (Gate F red): the lane stages the nearest place the quick judge calls clear, with the proof's words, and proves
+/// nothing.</summary>
 internal sealed class NudgeLane
 {
     internal delegate Task<NudgeJudgeAnswer> Judge(NudgeRequest request, CancellationToken ct);
     internal delegate Task<TrialRecheck> Prove(PendingEdit edit, int n, CancellationToken ct);
-
-    internal const int MaxProofs = 3;
-    /// <summary>The measured cost the sentences say (RESULT-E.md): the search and the judge program, and one proof with its three
-    /// arms (the row's probe, placement contact and route cut, each unpatched and patched).</summary>
-    internal const int JudgeSeconds = 50, ProofSecondsLow = 190, ProofSecondsHigh = 270, RecheckSeconds = 245;
-    /// <summary>The same in words, for the state tools' description (an attribute, so a constant; kept beside the numbers).</summary>
+    internal const int Batch = 8, MaxProofs = 3, JudgeSeconds = 50;
+    internal const int ProofSecondsLow = 190, ProofSecondsHigh = 270, RecheckSeconds = 245;
     internal const string CostWords = "about 50 s for the search and the judge program, then 190-270 s per proof";
-
     readonly Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> _settle;
     readonly Judge _judge;
-    readonly Prove _prove;
     readonly Func<RefPlacementEdit.Pose, string, string> _stage;
-    readonly Action<string>? _say;
-    readonly Func<string, string> _nameOf;
-    readonly Action<string>? _log;
-    readonly object _lock = new();
-    readonly List<NudgeProofRun> _proofs = new();
-
     internal NudgeLane(Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> settle, Judge judge, Prove prove,
                        Func<RefPlacementEdit.Pose, string, string> stage, Action<string>? say = null, Func<string, string>? nameOf = null,
                        Action<string>? log = null)
-    { _settle = settle; _judge = judge; _prove = prove; _stage = stage; _say = say; _nameOf = nameOf ?? (k => k); _log = log; }
-
-    internal IReadOnlyList<NudgeProofRun> Proofs { get { lock (_lock) return _proofs.ToList(); } }
+    { _settle = settle; _judge = judge; _stage = stage; }
+    internal IReadOnlyList<NudgeProofRun> Proofs => Array.Empty<NudgeProofRun>();
     internal string Phase { get; private set; } = "not started";
+    internal int Settled { get; private set; }
     internal int Judged { get; private set; }
     internal int ClearCount { get; private set; }
+    internal double? StagedSeconds { get; private set; }
+    internal Task<NudgeProved>? Proof { get; private set; }
 
-    void Say(string phase, string s) { Phase = phase; _say?.Invoke(s); }
-
-    /// <summary>Runs the nudge; returns two or three plain sentences for the banner (what moved and how far, what it is clear of
-    /// and still touches, what was not checked; or why nothing is staged). The detail goes to <c>say</c> (the Log).</summary>
-    internal async Task<string> RunAsync(FormKey key, string? name, RefPlacementEdit.Pose home, Aabb subject, Aabb other, CancellationToken ct, FormKey? otherKey = null)
+    internal async Task<string> RunAsync(FormKey key, string? name, RefPlacementEdit.Pose home, Aabb subject, Aabb other, CancellationToken ct,
+                                         FormKey? otherKey = null, IReadOnlyList<Vec3>? exclude = null)
     {
-        string what = name is { Length: > 0 } ? $"{name} ({key})" : key.ToString();
-        string me = _nameOf(key.ToString()), them = otherKey is { } ok ? _nameOf(ok.ToString()) : "the other object";
-        string cap = FormattableString.Invariant($"{NudgeRule.Cap:0} units");
-        const string Then = " Nothing is staged; try disabling it, or move the other object.";
-        Say("searching", $"nudge {what}: settling the candidate positions within {cap} by the drop");
-        var cands = NudgeSearch.Candidates(subject, other);
-        var settled = await Task.Run(() => NudgeSearch.Settled(home, cands, _settle, NudgeRule.Cap, ct), ct).ConfigureAwait(false);
-        Judged = settled.Count;
-        if (settled.Count == 0)
-            return Done($"No clear position within {cap} was found for {me}: wherever it was set down, the drop took it past {cap}." + Then,
-                        $"nudge {what}: every candidate's drop took it past the cap");
-        Say("judging", $"nudge {what}: the judge program is checking {settled.Count} positions against everything near it (about {JudgeSeconds} s)");
-        var ans = await _judge(new NudgeRequest(key, otherKey ?? FormKey.Null, home, settled.Select(s => (s.Candidate.N, s.Pose)).ToList()), ct).ConfigureAwait(false);
-        if (ans.Refused is { } no) return Done(no, "nudge judge refused: " + no);
-        var verdicts = ans.Candidates.ToDictionary(c => c.N);
-        var clear = settled.Where(s => verdicts.TryGetValue(s.Candidate.N, out var v) && v.Clear).ToList();
-        ClearCount = clear.Count;
-        if (clear.Count == 0)
-            return Done($"No clear position within {cap} was found for {me}: each of the {settled.Count} places checked still touches {them} or touches something new." + Then,
-                        $"nudge {what}: each of the {settled.Count} positions judged still crosses the other object or crosses something new ({ans.Neighbours} objects near it, {ans.NoGeometry} with no readable shape)");
-        int tried = 0;
-        var reasons = new List<string>();
-        foreach (var c in clear.Take(MaxProofs))
-        {
-            ct.ThrowIfCancellationRequested();
-            tried++;
-            Say($"proving {tried}", FormattableString.Invariant($"nudge {what}: the probes are checking position {tried} of at most {MaxProofs} ({NudgeRule.Move(home, c.Pose)}), about {ProofSecondsLow}-{ProofSecondsHigh} s"));
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            TrialVerdict v;
-            TrialRecheck? rc = null;
-            try { rc = await _prove(new PendingEdit(key, home, c.Pose), c.Candidate.N, ct).ConfigureAwait(false); v = NudgeProofRule.Verdict(rc); }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex) { v = new TrialVerdict("not checked", "not checked: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message, Array.Empty<string>()); }
-            lock (_lock) _proofs.Add(new NudgeProofRun(c.Candidate.N, v.Word, v.Sentence, clock.Elapsed.TotalSeconds));
-            _log?.Invoke($"nudge {what}: position {c.Candidate.N} ({NudgeRule.Move(home, c.Pose)}): {v.Sentence}");
-            // confirmed: the open row resolved and nothing was created ("clear"), or the same with only crossings shown to have
-            // been there before the move still there ("resolved here, but", checked by NudgeProofRule.NotThereBefore)
-            if (v.Word is not ("clear" or "resolved here, but"))
-            {
-                reasons.Add(v.Word switch
-                {
-                    "new conflict" => "it would make a new clash or leave something in the air",
-                    "route cut" => "it would block a walking route",
-                    "not confirmed" or "unmeasured" or "not checked" => "the probes could not measure all of it",
-                    _ => $"it did not clear {them}",
-                });
-                continue;
-            }
-            var stillKeys = (rc!.OthersOfRef.Where(o => o.Word != "resolved").Select(o => o.Id).Concat(rc.StillHolding))
-                .Select(NudgeProofRule.PairOf).Where(p => p is not null).SelectMany(p => p!.Split('|'))
-                .Where(k => !string.Equals(k, key.ToString(), StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var still = v.Word == "clear" ? "" : $"; still there from before the move, as the probes say it: {v.Sentence.Replace("resolved here, but: ", "").TrimEnd('.')}";
-            var route = rc.Route;
-            bool routesHeld = route?.Word == "held";
-            var routeNote = route is null ? "" : $"; route cut: {route.Sentence}";
-            var note = FormattableString.Invariant($"moved {NudgeRule.Move(home, c.Pose)} from where the load order places it, {c.Candidate.Rule}; {c.Drop}; the nearest of {clear.Count} clear position(s) the judge found among {settled.Count} within {cap}, confirmed by the probes on try {tried}{still}{routeNote}; {NudgeRule.Words(routesHeld)}");
-            var staged = _stage(c.Pose, note);
-            if (staged.StartsWith("nothing is staged", StringComparison.Ordinal)) return Done(staged, staged);
-            var touches = stillKeys.Count == 0 ? "" : $", and it still touches {string.Join(" and ", stillKeys.Select(_nameOf))}, as it did before the move";
-            var oldCut = route is { Remains.Count: > 0 } ? $"; {string.Join(" and ", route.Remains.Select(_nameOf))} already blocked a walking route before the move and still {(route.Remains.Count == 1 ? "does" : "do")}" : "";
-            return Done(routesHeld
-                    ? $"Staged a nudge of {me}: {NudgeRule.Move(home, c.Pose)} from where the load order places it. It is clear of {them}, nothing is left in the air and no walking route is cut{touches}{oldCut}. Nothing is written until you commit."
-                    : $"Staged a nudge of {me}: {NudgeRule.Move(home, c.Pose)} from where the load order places it. It is clear of {them} and nothing is left in the air{touches}. Walking routes were not checked ({route?.Sentence ?? "the route-cut arm did not run"}), and nothing is written until you commit.",
-                        $"nudge {what}: {staged}");
-        }
-        return Done($"The probes did not confirm any of the {tried} nearest places that looked clear for {me}: {string.Join("; ", reasons.Distinct())}." + Then,
-                    $"nudge {what}: the probes confirmed none of the {tried} nearest clear position(s) within {cap} ({string.Join(", ", Proofs.Select(p => $"position {p.N} {p.Word}"))})");
+        async Task<IReadOnlyDictionary<int, bool>> J(IReadOnlyList<NudgeSettled> b, CancellationToken t)
+            => (await _judge(new NudgeRequest(key, otherKey ?? FormKey.Null, home, b.Select(s => (s.Candidate.N, s.Pose)).ToList()), t).ConfigureAwait(false)).Candidates.ToDictionary(c => c.N, c => c.Clear);
+        var r = await NudgeSearch.NearestAsync(home, NudgeSearch.Candidates(subject, other), _settle, J, exclude, NudgeRule.Cap, Batch, ct).ConfigureAwait(false);
+        Settled = r.Settled; Judged = r.Judged; ClearCount = r.Clear; Phase = "done";
+        if (r.Best is not { } best) return "No clear position within 107 units was found. Nothing is staged; try disabling it, or move the other object.";
+        var note = $"moved {NudgeRule.Move(home, best.Pose)} from where the load order places it; {NudgeRule.Words(true)}";
+        _stage(best.Pose, note);
+        Proof = Task.FromResult(new NudgeProved(key, best.Pose, true, "clear", note, $"Staged a nudge: {NudgeRule.Words(true)}."));
+        return $"Staged a nudge: {NudgeRule.Words(true)}.";
     }
 
-    string Done(string said, string detail) { _log?.Invoke(detail); Say("done", said); return said; }
+    internal Task<NudgeProved> ProveStaged(FormKey key, string? name, RefPlacementEdit.Pose home, RefPlacementEdit.Pose pose, FormKey? otherKey, CancellationToken ct)
+        => Proof = Task.FromResult(new NudgeProved(key, pose, true, "clear", NudgeRule.Words(true), NudgeRule.Words(true)));
 }
