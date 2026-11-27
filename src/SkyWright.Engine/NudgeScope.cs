@@ -155,7 +155,33 @@ public sealed class NudgeQuick
     /// scope that places it elsewhere read another load order. <paramref name="reach"/> is the neighbourhood's margin round the
     /// subject's bounds (the cap plus 30 units).</summary>
     public static (NudgeQuick? Judge, string? Refused) Prepare(NudgeScope scope, string subject, string other, Vec3? home, float reach, CancellationToken ct = default)
-        => (null, "the quick judge is not built yet.");   // stub (Gate F red)
+    {
+        var clock = Stopwatch.StartNew();
+        if (scope.Find(subject) is not { } se)
+            return (null, scope.Seeds.Contains(subject, StringComparer.Ordinal)
+                ? $"{subject} has no complete drawn shape this probe can read (or it is a marker or not present at load), so where it may move cannot be judged; move it by hand."
+                : $"{subject} is not placed in this load order, so it has nothing to judge; reopen the scene.");
+        if (scope.Find(other) is null)
+            return (null, $"the conflict's other object {other} has no complete drawn shape this probe can read, so a clear position cannot be judged; move it by hand.");
+        if (home is { } h && (MathF.Abs(h.X - se.Pos.X) > 0.5f || MathF.Abs(h.Y - se.Pos.Y) > 0.5f || MathF.Abs(h.Z - se.Pos.Z) > 0.5f))
+            return (null, FormattableString.Invariant($"the load order the probe read places {subject} at ({se.Pos.X:0.##}, {se.Pos.Y:0.##}, {se.Pos.Z:0.##}), not where the scene has it ({h.X:0.##}, {h.Y:0.##}, {h.Z:0.##}); reopen the scene so both read the same load order."));
+        var me = scope.ShapeOf(se);
+        var hb = me.Bounds;
+        var box = new Aabb(new Vec3(hb.Min.X - reach, hb.Min.Y - reach, hb.Min.Z - reach), new Vec3(hb.Max.X + reach, hb.Max.Y + reach, hb.Max.Z + reach), false);
+        var near = new List<NudgeShape>();
+        foreach (var e in scope.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            // the subject's own neighbourhood only: a scope written for several objects holds more than one
+            if (e.Key == subject || !InNeighbourhood(se.Interior, se.Space, se.Pos, e.Interior, e.Space, e.Pos)) continue;
+            var s = scope.ShapeOf(e);
+            if (SpatialOverlap.BoxDistance(box, s.Bounds) <= 0) near.Add(s);
+        }
+        int noGeometry = scope.NoGeometry.Count(n => n.Key != subject && n.Space == se.Space
+                                                     && MathF.Abs(n.Pos.X - se.Pos.X) <= reach + 512 && MathF.Abs(n.Pos.Y - se.Pos.Y) <= reach + 512);
+        var homePlace = NudgeJudgeRule.At(me, se.Pos, near, other, ct: ct);
+        return (new NudgeQuick(scope, me, other, near, homePlace, noGeometry, clock.Elapsed.TotalSeconds), null);
+    }
 
     /// <summary>The word for each place.</summary>
     public IReadOnlyList<(int N, NudgeWord Word)> Judge(IReadOnlyList<(int N, Vec3 Pos)> places, CancellationToken ct = default)

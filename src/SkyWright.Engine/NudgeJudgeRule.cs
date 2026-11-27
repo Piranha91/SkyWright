@@ -52,7 +52,16 @@ public readonly record struct Footprint(Vector2[] Outline, float ZMin, float ZMa
 {
     /// <summary>The footprint of <paramref name="summary"/> placed as a reference is (<see cref="SpatialOverlap.TransformSoup"/>'s
     /// own transform).</summary>
-    public static Footprint Of(ShapeSummary summary, Vec3 pos, Vec3 rot, float scale) => new(Array.Empty<Vector2>(), 0, 0);   // stub (Gate F red)
+    public static Footprint Of(ShapeSummary summary, Vec3 pos, Vec3 rot, float scale)
+    {
+        // the turned outline shifted by the position: each corner is a placed vertex's X and Y up to float rounding at the
+        // world's coordinates (well inside the plan margin the judge asks for)
+        var (o, z0, z1) = summary.Turned(rot, scale);
+        var t = new Vector2(pos.X, pos.Y);
+        var outline = new Vector2[o.Length];
+        for (int i = 0; i < o.Length; i++) outline[i] = o[i] + t;
+        return new Footprint(outline, z0 + pos.Z, z1 + pos.Z);
+    }
 
     /// <summary>Andrew's monotone chain: the convex outline, counter-clockwise, no repeated end point; one or two points for a
     /// shape that is a point or a segment from above.</summary>
