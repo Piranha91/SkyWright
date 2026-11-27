@@ -11,7 +11,7 @@ using SkyWright.Engine;
 //                 cell under the last-sighting rule (LastSighting) with the plugin that last placed each reference, the
 //                 load-time enable facts, and every interior cell's navmesh sightings with their plugin;
 //   the views     a room's WINNING navmesh (every plugin) and, per placing plugin, its OWN view (that plugin and its declared
-//                 master closure, DetectorModel.MasterClosure): the navmesh its author built against;
+//                 master closure, DetectorModel.MasterClosure): the navmesh its author built against (_shared/NavViews.cs);
 //   the cut       before any distance: the population (StrandedRule.OutOfPopulation), the same view (no navmesh differs:
 //                 no row), the author's view (every plugin whose navmesh differs has the object's plugin among its masters);
 //   the distances SubjectGeometry's shape, NavmeshReach to each view's triangles (the band for a trigger);
@@ -41,8 +41,6 @@ sealed class ScanResult
 static class StrandScan
 {
     sealed record BaseInfo(string Type, string? Edid, string? Model, Vec3? ObMin, Vec3? ObMax, bool MarkerFlag);
-    sealed record NavObs(int Plugin, FormKey Cell, IReadOnlyList<NavmeshGeometry> Navs, IReadOnlyList<DeletedNavmesh> Dels);
-    sealed record View(Dictionary<string, int> Map, Dictionary<string, NavmeshGeometry> Geo, Dictionary<string, int> RemovedBy, List<NavTriangle> Tris);
     /// <summary>A solid object of the room: its body (null when only a bound is known), the bounds of its rendered
     /// triangles and its MeshReach region where read (evidence), its bound, its name.</summary>
     sealed record Blocker(string Family, Aabb? Body, Aabb? Bound, string Name, Aabb? Triangles = null, Aabb? Region = null);
@@ -60,7 +58,7 @@ static class StrandScan
         var refs = new LastSightingSet();
         var winner = new Dictionary<FormKey, int>();
         var cellInfo = new Dictionary<FormKey, (bool Interior, string? Edid)>();
-        var navObs = new Dictionary<FormKey, List<NavObs>>();
+        var navViews = new NavViews();
 
         for (int i = 0; i < input.Paths.Count; i++)
         {
@@ -88,11 +86,7 @@ static class StrandScan
                         foreach (var r in cp.Refs) enable.Note(r);
                         refs.Observe(cp, (_, r) => { winner[r.FormKey] = pi; return true; });
                         cellInfo[cp.Cell] = (cp.Interior, cp.CellEditorId ?? (cellInfo.TryGetValue(cp.Cell, out var was) ? was.Edid : null));
-                        if (cp.Interior && (cp.Navmeshes.Count > 0 || cp.DeletedNavmeshes is { Count: > 0 }))
-                        {
-                            if (!navObs.TryGetValue(cp.Cell, out var list)) navObs[cp.Cell] = list = new();
-                            list.Add(new NavObs(pi, cp.Cell, cp.Navmeshes, cp.DeletedNavmeshes ?? (IReadOnlyList<DeletedNavmesh>)Array.Empty<DeletedNavmesh>()));
-                        }
+                        if (cp.Interior) navViews.Note(pi, cp);
                     }
                 }
             });
@@ -103,36 +97,11 @@ static class StrandScan
 
         var byCell = new Dictionary<FormKey, List<FormKey>>();
         foreach (var (k, c) in refs.CellOf) { if (!byCell.TryGetValue(c, out var l)) byCell[c] = l = new(); l.Add(k); }
-        var views = new Dictionary<(FormKey Cell, int Placer), View>();
-        var winViews = new Dictionary<FormKey, View>();
+        var views = new Dictionary<(FormKey Cell, int Placer), NavView>();
+        var winViews = new Dictionary<FormKey, NavView>();
         var blockers = new Dictionary<FormKey, List<Blocker>>();
 
-        View MakeView(FormKey cell, Func<int, bool> include)
-        {
-            var map = new Dictionary<string, int>(StringComparer.Ordinal); var geo = new Dictionary<string, NavmeshGeometry>(StringComparer.Ordinal);
-            var removed = new Dictionary<string, int>(StringComparer.Ordinal);
-            foreach (var o in navObs.GetValueOrDefault(cell) ?? new())
-            {
-                if (!include(o.Plugin)) continue;
-                foreach (var n in o.Navs)
-                {
-                    string key = n.FormKey.ToString();
-                    if (n.Deleted) { map.Remove(key); geo.Remove(key); removed[key] = o.Plugin; }
-                    else { map[key] = o.Plugin; geo[key] = n; removed.Remove(key); }
-                }
-                foreach (var d in o.Dels) { string key = d.FormKey.ToString(); map.Remove(key); geo.Remove(key); removed[key] = o.Plugin; }
-            }
-            var tris = new List<NavTriangle>();
-            foreach (var nv in geo.Values)
-                for (int t = 0; t < nv.Triangles.Count; t++)
-                {
-                    var tr = nv.Triangles[t];
-                    if (tr.A < 0 || tr.B < 0 || tr.C < 0 || tr.A >= nv.Vertices.Count || tr.B >= nv.Vertices.Count || tr.C >= nv.Vertices.Count) continue;
-                    Vector3 V3(Vec3 v) => new(v.X, v.Y, v.Z);
-                    tris.Add(new NavTriangle(V3(nv.Vertices[tr.A]), V3(nv.Vertices[tr.B]), V3(nv.Vertices[tr.C]), (ushort)tr.Flags, nv.FormKey.ToString(), t));
-                }
-            return new View(map, geo, removed, tris);
-        }
+        NavView MakeView(FormKey cell, Func<int, bool> include) => navViews.Make(cell, include);
 
         Aabb PlacedBox(Vec3 lo, Vec3 hi, PlacedRef r)
         {
@@ -199,9 +168,7 @@ static class StrandScan
             if (StrandedRule.SameView(mine.Map, win.Map))
             { res.Count(StrandedRule.SameNavmesh); if (input.KeepAll) res.All[k] = (StrandedState.NoRow, StrandedRule.SameNavmesh); continue; }
             // the plugins whose sighting makes the winning navmesh differ from the own view
-            var differ = new HashSet<int>();
-            foreach (var (key, p) in win.Map) if (!mine.Map.TryGetValue(key, out var q) || q != p) differ.Add(p);
-            foreach (var key in mine.Map.Keys) if (!win.Map.ContainsKey(key) && win.RemovedBy.TryGetValue(key, out var rp)) differ.Add(rp);
+            var differ = NavViews.Differing(mine, win);
             bool placerShipped = BaseGamePlugins.IsBaseGame(names[placer]);
             if (differ.Count > 0 && differ.All(d => StrandedRule.ShippedBoth(placerShipped, BaseGamePlugins.IsBaseGame(names[d]))))
             { res.Count(StrandedRule.ShippedTogether); if (input.KeepAll) res.All[k] = (StrandedState.NoRow, StrandedRule.ShippedTogether); continue; }
