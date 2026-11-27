@@ -102,14 +102,33 @@ internal sealed class EditSession
     /// <summary>Gate F: the background proof of a staged nudge, by object: which of its arms have reported ("probe", "contact",
     /// "route"). Not saved with the session: a restored nudge whose proof was running is restored not yet proven, and can be
     /// proved again.</summary>
-    readonly Dictionary<FormKey, HashSet<string>> _proving = new();   // stub (Gate F red): nothing below is kept yet
-    internal bool Proving(FormKey key) => false;
-    internal IReadOnlyCollection<string> ArmsReported(FormKey key) => Array.Empty<string>();
-    internal void ProofStarted(FormKey key) { }
-    internal void ArmReported(FormKey key, string arm) { }
-    internal void ProofEnded(FormKey key) { }
-    internal bool UpdateNudge(FormKey key, RefPlacementEdit.Pose pose, string note) => false;
-    internal string Line(PendingEdit e, string? baseName) => Sentence(e, baseName);
+    readonly Dictionary<FormKey, HashSet<string>> _proving = new();
+    internal bool Proving(FormKey key) => _proving.ContainsKey(key);
+    internal IReadOnlyCollection<string> ArmsReported(FormKey key) => _proving.TryGetValue(key, out var s) ? s : Array.Empty<string>();
+    internal void ProofStarted(FormKey key) { _proving[key] = new HashSet<string>(StringComparer.Ordinal); Changed?.Invoke($"{key}'s nudge: the probes are proving it"); }
+    internal void ArmReported(FormKey key, string arm) { if (_proving.TryGetValue(key, out var s) && s.Add(arm)) Changed?.Invoke($"{key}'s nudge: {arm} has reported"); }
+    internal void ProofEnded(FormKey key) { if (_proving.Remove(key)) Changed?.Invoke($"{key}'s nudge: its proof ended"); }
+
+    /// <summary>The proof's words replace a staged nudge's note, when the object's last staged edit is still that nudge at
+    /// <paramref name="pose"/> (it may have been undone or moved while the proof ran: then nothing changes and false).</summary>
+    internal bool UpdateNudge(FormKey key, RefPlacementEdit.Pose pose, string note)
+    {
+        int i = _pending.FindLastIndex(e => e.Ref == key);
+        _proving.Remove(key);
+        if (i < 0 || _pending[i].Nudge is null || _pending[i].After != pose) return false;
+        _pending[i] = _pending[i] with { Nudge = note };
+        Changed?.Invoke($"{key}'s nudge: {NudgeRule.WordsOf(note)}");
+        return true;
+    }
+
+    /// <summary>An edit's line for the Edits list and the state tools: <see cref="Sentence"/>, and for a nudge not yet proven,
+    /// which of its proof's arms have reported, or that its proof has not run.</summary>
+    internal string Line(PendingEdit e, string? baseName)
+    {
+        var line = Sentence(e, baseName);
+        if (e.Nudge is not { } n || !NudgeRule.Unproven(n)) return line;
+        return line + (Proving(e.Ref) ? $" ({NudgeRule.ProofProgress(ArmsReported(e.Ref))})" : " (its proof has not run: press Nudge to prove it)");
+    }
 
     /// <summary>The written edits that are disables ("initially disabled" in their patch), not moves.</summary>
     internal IReadOnlyCollection<FormKey> WrittenDisabled => _writtenDisabled;
