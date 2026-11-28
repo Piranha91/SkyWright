@@ -157,9 +157,10 @@ public sealed record NudgeWord(bool Clear, bool OtherHit, IReadOnlyList<(string 
 /// A place is rejected when the object there still crosses the conflict's other object, or crosses any object it did not cross
 /// where the load order places it (any mod's or the base game's), or meets a pair the query cannot decide that was decided at
 /// home. The pair test is <see cref="SurfaceQueryOutcome.QueryPlaced"/>, the predicate overlapprobe pairs with, called, not
-/// copied. Before it, two cheap tests rule a pair out: the bounds apart (as overlapprobe has always done), then the footprints
-/// apart in plan (<see cref="Footprint.Apart"/>), which never rules out a pair that crosses. It only chooses: nothing here says
-/// "resolved" or "clear of"; the proof is the probes'.</summary>
+/// copied. Before it, the bounds apart rule a pair out (as overlapprobe has always done). The footprints apart in plan
+/// (<see cref="Footprint.Apart"/>) prove two shapes cannot cross, but a pair the query cannot decide still counts (review round
+/// 2), so they no longer skip the query; they are counted (<see cref="NudgePlace.RuledOut"/>). It only chooses: nothing here
+/// says "resolved" or "clear of"; the proof is the probes'.</summary>
 public static class NudgeJudgeRule
 {
     /// <summary>The plan gap, in units, a footprint test must show before it rules a pair out (well above the pair query's
@@ -185,8 +186,12 @@ public static class NudgeJudgeRule
             ct.ThrowIfCancellationRequested();
             if (c.Key == subject.Key) continue;
             if (SpatialOverlap.BoxDistance(bounds, c.Bounds) > 1e-3f) continue;
-            if (prefilter && Footprint.Apart(plan, c.Footprint, PlanMargin)) { ruledOut++; continue; }
-            exact++;
+            // Review round 2 (F4): apart in plan proves the two cannot cross, but not that the probe can decide the pair: its
+            // query refuses a pair when a model it needs as a solid is not one (for example "self_intersecting_or_self_touching_mesh",
+            // from a validation the query runs only for some pairs), and a pair the probe cannot decide is held against the place,
+            // as the probe's own differential refuses it. Whether a pair is decidable is not known without the query, so the
+            // query runs for every pair the bounds let through; the footprint now only counts the pairs it shows apart.
+            if (prefilter && Footprint.Apart(plan, c.Footprint, PlanMargin)) ruledOut++; else exact++;
             var q = SurfaceQueryOutcome.QueryPlaced(world, placed, c.World, c.Placed, Tolerance, MaxTrianglePairs, PairTimeout, ct);
             if (q.Intersects == true) { if (c.Key == otherKey) otherHit = true; else hits.Add((c.Key, q.SurfaceRelation)); }
             else if (q.Intersects is null) unknown.Add(c.Key);
