@@ -108,6 +108,9 @@ public sealed class WorldRead
     public int Prepared { get; private set; }
     /// <summary>Plugins whose prepared file was already present and read.</summary>
     public int Reused { get; private set; }
+    /// <summary>Plugins whose prepared file another reader was making when this one needed it: this one waited for that
+    /// file and read it whole, and did not prepare it again.</summary>
+    public int Waited { get; private set; }
     /// <summary>Prepared files rebuilt during a read because a cell's data failed its hash on disk after the open.</summary>
     public int Rebuilt { get; private set; }
     /// <summary>Schema, Engine version and the ordered plugin names with their content hashes, for receipts.</summary>
