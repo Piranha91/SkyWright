@@ -141,7 +141,7 @@ internal static class Shell
             }
         };
         Records.SelectedItemChanged += (_, e) => { if (!_following && e.NewValue is TreeViewItem { Tag: TreeNode { Kind: "ref" } n }) { CurrentRow = null; OpenRef(n.Key, CellOfRef(n.Key)); } };
-        ScrollViewer.SetHorizontalScrollBarVisibility(FindingList, ScrollBarVisibility.Auto);
+        ScrollViewer.SetHorizontalScrollBarVisibility(FindingList, ScrollBarVisibility.Disabled);   // its lines wrap instead
         FindingList.SelectionChanged += (_, _) =>
         {
             if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f }) return;
@@ -427,34 +427,50 @@ internal static class Shell
         // each ticked check first: ran with its rows, or why not, so a check that failed never reads as one that found nothing
         foreach (var c in Bundle?.Checks ?? Array.Empty<CheckStatus>()) FindingList.Items.Add(CheckItem(c));
         if (Bundle is null) FindingList.Items.Add(EmptyItem("Nothing checked yet. Check a mod on the Start tab, or load earlier results."));
-        foreach (var f in Findings)
-        {
-            var item = new ListBoxItem
-            {
-                Content = FindingWords.Line(f, Bundle?.Manual == true),
-                Tag = f,
-            };
-            if (f.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
-            if (f.Row.Role == "incomplete") item.Foreground = Brushes.DarkOrange;
-            FindingList.Items.Add(item);
-        }
+        foreach (var f in Findings) FindingList.Items.Add(FindingItem(f, Bundle?.Manual == true));
     }
 
-    /// <summary>A ticked check's line on the Findings tab, with the probe's "?" help after it when the check is a probe.</summary>
+    /// <summary>A Findings row's line on the Other issues tab.</summary>
+    internal static ListBoxItem FindingItem(RankedFinding f, bool manual)
+    {
+        // wrapped at the list's width (the list scrolls only up and down), so the whole row reads without scrolling sideways
+        var item = new ListBoxItem { Content = new TextBlock { Text = FindingWords.Line(f, manual), TextWrapping = TextWrapping.Wrap }, Tag = f };
+        if (f.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
+        if (f.Row.Role == "incomplete") item.Foreground = Brushes.DarkOrange;
+        return item;
+    }
+
+    /// <summary>A check state in plain words, and whether it is something the modder must act on: a check that was asked for
+    /// and did not give its result (refused, blocked, no result, failed). A check that does not apply, is not built yet or is
+    /// a step done by hand is not, any more than one that ran. Red (salmon) is the window's colour for something to act on.</summary>
+    internal static (string Words, bool ActOn) CheckStateWords(CheckStatus c) => c.State switch
+    {
+        "ran" => ($"ran, {CheckStatusWords.Rows(c)}", false),
+        "not-applicable" => ($"does not apply here: {c.Why}", false),
+        "unsupported" => ($"cannot be checked yet: {c.Why}", false),
+        "manual" => ($"a step done by hand: {c.Why}", false),
+        "blocked" => ($"could not run: {c.Why}", true),
+        "rejected" => ($"its result was refused: {c.Why}", true),
+        "no result" => ($"gave no result: {c.Why}", true),
+        _ => ($"{c.State}: {c.Why}", true),
+    };
+
+    /// <summary>A ticked check's line on the Findings tab: the check in words (<see cref="ProbeNames"/>), with the probe's
+    /// "?" help after its name when the check is a probe, then its state in plain words; it wraps at the list's width.</summary>
     internal static ListBoxItem CheckItem(CheckStatus c)
     {
-        var rest = c.State == "ran" ? $": ran, {CheckStatusWords.Rows(c)}" : $": {c.State}: {c.Why}";
-        object content = c.CheckId + rest;
+        var (words, actOn) = CheckStateWords(c);
+        var rest = ": " + words;
+        var line = new TextBlock { TextWrapping = TextWrapping.Wrap };
         if (ProbeHelp.Of(c.CheckId) is not null)
         {
-            // the "?" sits right after the id, so a long line never scrolls it out of view
-            var line = new TextBlock();
-            line.Inlines.Add(new System.Windows.Documents.Run(c.CheckId));
+            // the "?" sits right after the name, so it stays where the eye finds it however the line wraps
+            line.Inlines.Add(new System.Windows.Documents.Run(ProbeNames.Of(c.CheckId)));
             line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Button(c.CheckId)) { BaselineAlignment = BaselineAlignment.Center });
             line.Inlines.Add(new System.Windows.Documents.Run(rest));
-            content = line;
         }
-        return new ListBoxItem { Content = content, Foreground = c.State == "ran" ? Brushes.DarkGray : Brushes.Salmon };
+        else line.Text = ProbeNames.Of(c.CheckId) + rest;
+        return new ListBoxItem { Content = line, Foreground = actOn ? Brushes.Salmon : Brushes.DarkGray };
     }
 
     /// <summary>The Records tree shows only the records a conflict involves (on by default); off, it shows every record and
