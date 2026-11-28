@@ -265,7 +265,8 @@ internal static class Shell
         // into a 1x66 view, stage 3 receipts). A smaller size asked for opens at this minimum and says so.
         Window = new Window { Title = title, Width = 1440, Height = 960, MinWidth = MinWidth, MinHeight = MinHeight, Content = root,
                               Background = Theme.Brush(Theme.Back), Foreground = Theme.Brush(Theme.Text) };
-        Window.Closed += (_, _) => { Closed = true; Current?.StopFrame(); };
+        // a closed window ends the scene's frame loop, or the idle wait when no scene is open (Program's loop then ends)
+        Window.Closed += (_, _) => { Closed = true; Current?.StopFrame(); SceneDirector.Wake(); };
         FillConflicts();
         FillFindings();
         StartServer(Window.Dispatcher);
