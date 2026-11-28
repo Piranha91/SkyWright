@@ -541,7 +541,7 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
                 Assert.True(r.Prepared == 1 && x == 100f,
                     $"[rule 15] with the old prepared file held open ({label}) the read must answer x 100 from a rebuilt file; prepared {r.Prepared}, x {x?.ToString() ?? "nothing"}");
             }
-            var left = Directory.GetFiles(cache, "*.partial-*");
+            var left = Directory.GetFiles(cache, "*.partial-*", SearchOption.AllDirectories);
             Assert.True(left.Length == 0,
                 $"[rule 15] with the old prepared file held open ({label}) no temporary file may be left in the cache folder; found {string.Join(", ", left.Select(Path.GetFileName))}");
             Assert.True(r.Lookup(One)?.Ref?.Position.X == 100f, $"[rule 15] ({label}) the read must keep answering after its temporary file is gone");
@@ -847,5 +847,23 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
         Assert.True(File.ReadAllBytes(prepared).AsSpan().SequenceEqual(bytes),
             "[rule 22] the refused rebuild must write nothing: the old hash's file must be left as it was");
         Assert.True(FilesClaiming(cache, newSha).Count == 0, "[rule 22] the refused rebuild must write no file for the new content either");
+    }
+
+    [Fact]
+    public void Rule23_two_engine_builds_keep_their_own_files_in_one_cache_folder()
+    {
+        string cache = Path.Combine(_dir, "cache");
+        var path = WrPlugins.Save(Path.Combine(_dir, "plugins"), OnePlugin(One, 100));
+        var other = Guid.NewGuid();
+        var a1 = WorldRead.Open(new[] { path }, cache);
+        var b1 = WorldRead.Open(new[] { path }, cache, other);
+        var a2 = WorldRead.Open(new[] { path }, cache);
+        var b2 = WorldRead.Open(new[] { path }, cache, other);
+        Assert.True(a1.Prepared == 1 && b1.Prepared == 1 && a2.Prepared == 0 && b2.Prepared == 0,
+            $"[rule 23] each build must reuse its own prepared file: prepared {a1.Prepared}, {b1.Prepared}, then {a2.Prepared}, {b2.Prepared} (1, 1, 0, 0 expected)");
+        var files = Directory.GetFiles(cache, "*.swr", SearchOption.AllDirectories);
+        Assert.True(files.Length == 2 && files.Select(Path.GetDirectoryName).Distinct().Count() == 2,
+            $"[rule 23] the two builds' files must stand side by side in folders of their own; found {string.Join(", ", files.Select(f => Path.GetRelativePath(cache, f)))}");
+        Assert.True(a2.Lookup(One)?.Ref?.Position.X == 100f && b2.Lookup(One)?.Ref?.Position.X == 100f, "[rule 23] both builds must answer");
     }
 }

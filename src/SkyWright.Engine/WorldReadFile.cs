@@ -137,11 +137,18 @@ static class WorldReadFile
 
     /// <summary>Where the prepared file of a plugin with this content and name lives in the cache folder. The name is
     /// part of the key because a plugin's own records take their FormKeys from its file name.</summary>
-    internal static string PathFor(string cacheFolder, string contentSha, string pluginName)
+    /// <remarks>Inside <see cref="BuildFolder"/>: Debug and Release builds, or two worktrees, sharing one cache folder keep
+    /// one set of files each instead of re-preparing each other's.</remarks>
+    internal static string PathFor(string cacheFolder, string contentSha, string pluginName, int? schema = null, Guid? engine = null)
     {
         var tag = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(pluginName.ToLowerInvariant())))[..16].ToLowerInvariant();
-        return Path.Combine(cacheFolder, $"{contentSha}-{tag}.swr");
+        return Path.Combine(BuildFolder(cacheFolder, schema ?? WorldRead.Schema, engine ?? WorldRead.EngineVersion), $"{contentSha}-{tag}.swr");
     }
+
+    /// <summary>The folder of one schema's and one Engine build's prepared files: <c>s{schema}-{first 12 hex of the build's
+    /// module version id}</c> under the cache folder.</summary>
+    internal static string BuildFolder(string cacheFolder, int schema, Guid engine) =>
+        Path.Combine(cacheFolder, $"s{schema}-{engine.ToString("N")[..12]}");
 
     /// <summary>The sha256 of a file's content, lower-case hex.</summary>
     internal static string ContentSha(string path)
@@ -165,6 +172,7 @@ static class WorldReadFile
     internal static string WriteFor(string pluginPath, string contentSha, string outPath, int schema, Guid engine)
     {
         var tmp = outPath + ".partial-" + Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!);
         try
         {
             using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 20))

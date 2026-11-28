@@ -106,6 +106,10 @@ public sealed class WorldRead
     /// <summary>Schema, Engine version and the ordered plugin names with their content hashes, for receipts.</summary>
     public string Identity { get; private set; } = "";
     public WorldReadTimings Timings { get; private set; } = new(0, 0, 0);
+    /// <summary>The folder this read's prepared files are in: one per schema and Engine build under the cache folder.</summary>
+    public string Folder => WorldReadFile.BuildFolder(_cache, Schema, _engine);
+    /// <summary>The folder this Engine build's prepared files go in under <paramref name="cacheFolder"/>.</summary>
+    public static string FolderFor(string cacheFolder) => WorldReadFile.BuildFolder(cacheFolder, Schema, EngineVersion);
     /// <summary>The plugins' file names, in load order.</summary>
     public IReadOnlyList<string> PluginNames { get; private set; } = Array.Empty<string>();
 
@@ -192,7 +196,7 @@ public sealed class WorldRead
 
     static WorldFile? TryLoad(string cache, string path, string sha, Guid engine)
     {
-        try { return WorldReadFile.Load(WorldReadFile.PathFor(cache, sha, Path.GetFileName(path)), sha, Path.GetFileName(path), Schema, engine); }
+        try { return WorldReadFile.Load(WorldReadFile.PathFor(cache, sha, Path.GetFileName(path), Schema, engine), sha, Path.GetFileName(path), Schema, engine); }
         catch (Exception ex) when (ex is WorldFileUnreadable or IOException or UnauthorizedAccessException or EndOfStreamException
                                       or ArgumentException or FormatException or OverflowException or IndexOutOfRangeException)
         { return null; }
@@ -229,7 +233,7 @@ public sealed class WorldRead
     /// <summary>Prepare and load, the plugin held unchanged by the caller.</summary>
     static WorldFile Write(string cache, string path, string sha, Guid engine, string name)
     {
-        string at, final = WorldReadFile.PathFor(cache, sha, name);
+        string at, final = WorldReadFile.PathFor(cache, sha, name, Schema, engine);
         try { at = WorldReadFile.WriteFor(path, sha, final, Schema, engine); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

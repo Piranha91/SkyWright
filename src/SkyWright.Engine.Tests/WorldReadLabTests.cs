@@ -45,7 +45,7 @@ public sealed class WorldReadLabTests
         var paths = File.ReadAllLines(Environment.GetEnvironmentVariable("WR_LAB_ORDER")!).Where(l => l.Trim().Length > 0).Select(l => l.Trim()).ToList();
         var cache = Environment.GetEnvironmentVariable("WR_LAB_CACHE") is { Length: > 0 } c ? c
             : throw new Xunit.Sdk.XunitException("set WR_LAB_CACHE to the world read's cache folder");
-        Say($"order: {paths.Count} plugins, {paths.Sum(p => new FileInfo(p).Length) / 1048576.0:0.0} MiB; cache {cache}; files present before: {(Directory.Exists(cache) ? Directory.GetFiles(cache, "*.swr").Length : 0)}");
+        Say($"order: {paths.Count} plugins, {paths.Sum(p => new FileInfo(p).Length) / 1048576.0:0.0} MiB; cache {cache}; files present before: {(Directory.Exists(cache) ? Directory.GetFiles(cache, "*.swr", SearchOption.AllDirectories).Length : 0)}");
 
         var sw = Stopwatch.StartNew();
         var read = WorldRead.Open(paths, cache);
@@ -62,8 +62,8 @@ public sealed class WorldReadLabTests
         var t2 = read.Exterior(tamriel, 5, -2, 2, includePersistent: true);
         Say($"the same answer again: {sw.Elapsed.TotalSeconds:0.000} s, {t2.Winners.Count} winners");
 
-        long onDisk = Directory.GetFiles(cache, "*.swr").Sum(f => new FileInfo(f).Length);
-        Say($"prepared files on disk: {Directory.GetFiles(cache, "*.swr").Length} files, {onDisk / 1048576.0:0.0} MiB");
+        long onDisk = Directory.GetFiles(cache, "*.swr", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+        Say($"prepared files on disk: {Directory.GetFiles(cache, "*.swr", SearchOption.AllDirectories).Length} files, {onDisk / 1048576.0:0.0} MiB");
 
         // The cells a viewprobe start-up would feed: the 25 grid cells of the Tamriel answer, in every plugin holding them.
         sw.Restart();
