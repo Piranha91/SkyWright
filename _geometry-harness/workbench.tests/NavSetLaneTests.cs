@@ -160,7 +160,9 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         var pv = await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
         var said = P(pv, "said").GetString()!;
         Assert.StartsWith("repair preview, nothing written: Mover.esp moved the ground here and has its own version of this navmesh, which Revert.esp, later in the load order, overrides.", said);
-        Assert.Contains($"The repair uses Mover.esp's version of {SA} and of 1 neighbour(s) it needs ({SB}): {SA} replaces Revert.esp's version, {SB} replaces Revert.esp's version.", said);
+        // CORRECTED (r12, defect 3): "1 neighbour(s)" -> "1 neighbour"
+        Assert.Contains($"The repair uses Mover.esp's version of {SA} and of 1 neighbour it needs ({SB}): {SA} replaces Revert.esp's version, {SB} replaces Revert.esp's version.", said);
+        Assert.DoesNotContain("(s)", said);
         Assert.Contains($"The border-link repair planned for {SA} is left out: Mover.esp's version replaces the links it would mend; check again after writing.", said);
         Assert.Contains($"The border-link repair planned for {SN} is left out: Mover.esp's version replaces the links it would mend; check again after writing.", said);
         foreach (var word in new[] { "use_version", "NAVI", "relink", "refused:", "Carrying" }) Assert.DoesNotContain(word, said);
@@ -182,7 +184,11 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
         await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
         var wr = await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavSet")));
-        Assert.StartsWith("repair written: written by navedit to ", P(wr, "said").GetString());
+        // CORRECTED (r12, defect 3): the sentence leads with the outcome and names the plugin and its mod folder, not a path;
+        // navedit's read-back detail is in the state's repair part (readBack) and the Log, not in the sentence
+        var wsaid = P(wr, "said").GetString()!;
+        Assert.StartsWith("repair written: the row you opened (ground moved under 000B20:Skyrim.esm) is gone. Wrote WbNavSet.esp in a new mod folder 'SkyWright - WbNavSet' in the Output Folder.", wsaid);
+        foreach (var word in new[] { output, "carried ", "fields)", "(s)", "(es)" }) Assert.DoesNotContain(word, wsaid);
         var w = P(P(await tools.Ok("workbench_state", A(("project", new[] { "repair" }))), "repair"), "written");
         var esp = Path.GetFullPath(Path.Combine(output, "SkyWright - WbNavSet", "WbNavSet.esp"));
         Assert.Equal(esp, Path.GetFullPath(P(w, "patch").GetString()!), ignoreCase: true);
@@ -222,8 +228,10 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
         await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
         var said = P(await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavSetRc"))), "said").GetString()!;
+        // CORRECTED (r12, defect 3): the outcome first, then what was written and where, the counts in proper number, whether
+        // it reads back, and that nothing is enabled
         var m = System.Text.RegularExpressions.Regex.Match(said,
-            @"; re-check: (\d+) finding\(s\) on the 2 navmesh\(es\) it carries are gone, 0 remain, none is new; the row you opened \(ground moved under 000B20:Skyrim\.esm\) is gone\. Nothing is enabled");
+            @"^repair written: the row you opened \(ground moved under 000B20:Skyrim\.esm\) is gone\. Wrote WbNavSetRc\.esp in a new mod folder 'SkyWright - WbNavSetRc' in the Output Folder\. (\d+) findings? on the 2 navmeshes it carries (?:is|are) gone, none remains and none is new\. It reads back as planned \(the details are in the Log\)\. Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2\.$");
         Assert.True(m.Success, $"the written sentence: {said}");
         var rc = Directory.GetFiles(Path.Combine(_w.Root, "work-recheck"), "recheck.json", SearchOption.AllDirectories).Single();
         var gone = JsonNode.Parse(File.ReadAllText(rc))!["sets"]!.AsArray().SelectMany(s => s!["navmeshes"]!.AsArray()).Sum(n => n!["gone"]!.AsArray().Count);

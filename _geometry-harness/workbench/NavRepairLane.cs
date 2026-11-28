@@ -87,14 +87,17 @@ internal static class NavRepairLane
         // the plan's other rows: not the set's own rows, not a member's ground row (the set is its repair), not one it leaves out
         var rest = entries.Where(e => e.Class != "use_version" && !left.Contains(e.Navmesh) && !(e.Class == "ground" && members.Contains(e.Navmesh))).ToList();
         return $"{s.Mod} moved the ground here and has its own version of {(string.Equals(first.Navmesh, navmesh, StringComparison.OrdinalIgnoreCase) ? "this navmesh" : first.Navmesh)}, which {first.Replaces}, later in the load order, overrides. "
-             + $"The repair uses {s.Mod}'s version of {first.Navmesh}" + (others.Count > 0 ? $" and of {others.Count} neighbour(s) it needs ({string.Join(", ", others)})" : "") + ": "
+             + $"The repair uses {s.Mod}'s version of {first.Navmesh}" + (others.Count > 0 ? $" and of {N(others.Count, "neighbour", "neighbours")} it needs ({string.Join(", ", others)})" : "") + ": "
              + string.Join(", ", s.Members.Select(m => $"{m.Navmesh} replaces {m.Replaces}'s version")) + "."
-             + (s.LinksRepointed > 0 ? $" {s.LinksRepointed} link(s) of {s.Repointed.Count} other navmesh(es) ({string.Join(", ", s.Repointed)}) are re-pointed to match it." : "")
+             + (s.LinksRepointed > 0 ? $" {N(s.LinksRepointed, "link", "links")} of {N(s.Repointed.Count, "other navmesh", "other navmeshes")} ({string.Join(", ", s.Repointed)}) {(s.LinksRepointed == 1 ? "is" : "are")} re-pointed to match it." : "")
              + string.Concat(s.Superseded.Select(x => " " + x.Line))
              + (rest.Count > 0 ? " Also in this plan: " + string.Join("; ", rest.Select(e => $"{e.Navmesh} {e.Status}" + (e.AdjacencyChange ? " (the navmeshes it borders change)" : "") + $": {e.Why}")) + "." : "")
-             + (unproven.Count > 0 ? $" {unproven.Count} link(s) are unproven in game and offered no repair." : "")
+             + (unproven.Count > 0 ? $" {N(unproven.Count, "link is", "links are")} unproven in game and offered no repair." : "")
              + " Write repair puts it in a new patch plugin in the Output Folder; nothing is enabled until you enable it in Mod Organizer 2.";
     }
+
+    /// <summary>A count with its noun in the right number: "1 neighbour", "2 neighbours".</summary>
+    internal static string N(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n} {many}";
 
     /// <summary>Write a plan that carries a set (<see cref="RepairPreview.Set"/>) through navedit write --repair-plan, the one
     /// writer that re-plans a set, stages it, reads it back and only then moves it into its own new folder under the Output
@@ -133,22 +136,26 @@ internal static class NavRepairLane
             var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("holds ", StringComparison.Ordinal) || l.StartsWith("FAILS ", StringComparison.Ordinal))
                 .Select(l => l[6..].Trim()).ToList();
             string rbSentence = $"navedit read it back: {(holds ? "it holds" : "it FAILS")} ({string.Join("; ", lines)})";
+            // the read-back's detail goes to the Log and the state's repair part; the sentence says only whether it holds
+            WorkbenchHost.Say($"repair read-back of {esp}: {rbSentence}");
             var (verdicts, created, _, doc) = RecheckPatch(p, plugin, folder, probe, target.Instance, target.Profile, target.Game, work);
             return new RepairWritten(esp, holds, rbSentence, checkedRecords, Array.Empty<string>(), verdicts, created,
-                                     $"written by navedit to {esp}; {rbSentence}; {SetRecheck(doc, p, created)}", "navedit");
+                                     SetWritten(doc, p, created, plugin, Path.GetFileName(folder), holds), "navedit");
         }, ct);
 
-    /// <summary>The re-check of a written patch, by the same rule on the order with the patch added: the verdict per planned
-    /// link, the rows new with the patch, and the sentence that says so.</summary>
-    /// <summary>A written set's re-check in the modder's words. A set has no links of its own to judge, so the sentence is
+    /// <summary>A written set in the modder's words, the outcome first: the opened row's fate (by its kind and navmesh) and
+    /// anything new with the patch; then what was written and where (the plugin and its new mod folder in the Output Folder);
     /// the rows on the navmeshes it carries (and any it re-points), base against the order with the patch, as navownprobe
-    /// counts them (the re-check file's "sets", RowsAt.Compare's), and the opened row's fate, by its kind and navmesh: a row
-    /// that remains and anything new are said first.</summary>
-    static string SetRecheck(JsonNode doc, RepairPreview p, IReadOnlyList<string> created)
+    /// counts them (the re-check file's "sets", RowsAt.Compare's); whether navedit's read-back holds (its detail is in the
+    /// Log and the state's repair part); and that nothing is enabled. A set has no links of its own to judge.</summary>
+    static string SetWritten(JsonNode doc, RepairPreview p, IReadOnlyList<string> created, string plugin, string folderName, bool holds)
     {
-        const string end = ". Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.";
+        string wrote = $"Wrote {plugin} in a new mod folder '{folderName}' in the Output Folder.";
+        string readBack = holds ? " It reads back as planned (the details are in the Log)." : " It does NOT read back as planned: the details are in the Log.";
+        const string end = " Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.";
         var sets = doc["sets"] as JsonArray ?? new JsonArray();
-        if (sets.Select(s => (string?)s!["unplaced"]).FirstOrDefault(u => u is not null) is { } unplaced) return "re-check: " + unplaced.TrimEnd('.') + end;
+        if (sets.Select(s => (string?)s!["unplaced"]).FirstOrDefault(u => u is not null) is { } unplaced)
+            return $"the re-check could not compare the findings: {unplaced.TrimEnd('.')}. " + wrote + readBack + end;
         var navs = sets.SelectMany(s => s!["navmeshes"]!.AsArray()).Select(n => n!).ToList();
         int carried = navs.Count(n => (string?)n["role"] == "carried"), repointed = navs.Count - carried;
         int Count(string status) => navs.Sum(n => n[status]!.AsArray().Count);
@@ -162,16 +169,23 @@ internal static class NavRepairLane
         };
         var own = navs.Where(n => string.Equals((string?)n["navmesh"], p.Navmesh, StringComparison.OrdinalIgnoreCase)).ToList();
         bool Has(string status) => own.Any(n => n[status]!.AsArray().Any(x => (string?)x!["kind"] == p.Kind));
-        string? fate = Has("new") || Has("unchanged") ? null : Has("gone") ? $"the row you opened ({words}) is gone" : $"the row you opened ({words}) was not among the rows on the navmeshes it carries";
-        var first = new List<string>();
-        if (Has("new") || Has("unchanged")) first.Add($"the row you opened ({words}) remains");
-        if (fresh.Count > 0) first.Add($"{fresh.Count} finding(s) on its navmeshes are new with the patch ({string.Join("; ", fresh.Take(5))})");
-        if (created.Count > 0) first.Add($"{created.Count} row(s) are new with the patch: " + string.Join("; ", created.Take(5)));
-        string counts = $"{Count("gone")} finding(s) on the {carried} navmesh(es) it carries" + (repointed > 0 ? $" and the {repointed} it re-points" : "")
-                      + $" are gone, {Count("unchanged")} remain, " + (fresh.Count == 0 ? "none is new" : $"{fresh.Count} are new");
-        return "re-check: " + string.Join("; ", first.Append(counts).Append(fate).Where(x => x is not null)) + end;
+        var outcome = new List<string>
+        {
+            Has("new") || Has("unchanged") ? $"the row you opened ({words}) remains"
+            : Has("gone") ? $"the row you opened ({words}) is gone"
+            : $"the row you opened ({words}) was not among the findings on the navmeshes it carries",
+        };
+        if (fresh.Count > 0) outcome.Add($"{N(fresh.Count, "finding", "findings")} on its navmeshes {(fresh.Count == 1 ? "is" : "are")} new with the patch ({string.Join("; ", fresh.Take(5))})");
+        if (created.Count > 0) outcome.Add($"{N(created.Count, "finding is", "findings are")} new elsewhere with the patch: " + string.Join("; ", created.Take(5)));
+        int gone = Count("gone"), remain = Count("unchanged");
+        string counts = $" {N(gone, "finding", "findings")} on the {N(carried, "navmesh", "navmeshes")} it carries" + (repointed > 0 ? $" and the {N(repointed, "navmesh", "navmeshes")} it re-points" : "")
+                      + $" {(gone == 1 ? "is" : "are")} gone, " + (remain == 0 ? "none remains" : $"{remain} {(remain == 1 ? "remains" : "remain")}")
+                      + (fresh.Count == 0 ? " and none is new." : $" and {fresh.Count} {(fresh.Count == 1 ? "is" : "are")} new.");
+        return string.Join("; ", outcome) + ". " + wrote + counts + readBack + end;
     }
 
+    /// <summary>The re-check of a written patch, by the same rule on the order with the patch added: the verdict per planned
+    /// link, the rows new with the patch, and the sentence that says so.</summary>
     static (List<(string, string, string)> Verdicts, List<string> Created, string Sentence, JsonNode Doc) RecheckPatch(RepairPreview p, string plugin, string folder, string probe,
                                                                                                          string instance, string profile, string game, string work)
     {
