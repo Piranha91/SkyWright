@@ -1824,7 +1824,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         {
             var dir = Path.Combine(workFolder, "nudge-scope-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..6]);
             Directory.CreateDirectory(dir);
-            var sc = ReadScope(probeExe, seeds, dir, candidate, t, game, ct);
+            var sc = ReadScope(probeExe, seeds, dir, candidate, t, game, WorldReadFolder.Folder(workFolder), ct);
             long bytes = sc.Models.Sum(m => (long)m.Vertices.Length * 12 + m.Indices.Length * 4L);
             _window?.Dispatcher.BeginInvoke(() => Say(FormattableString.Invariant($"nudge: the scene's neighbourhood is read ({sc.Entries.Count:N0} objects, {sc.Models.Count:N0} models, {bytes / 1048576.0:0.0} MiB of model soups, {seeds.Count} seed(s)); the app's working set is now {System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 / 1048576:N0} MiB")));
             return sc;
@@ -2050,12 +2050,16 @@ internal sealed class WorkbenchHost : IWorkbenchScene
 
     /// <summary>overlapprobe's arguments for a scene's neighbourhood; <paramref name="worldReadFolder"/> is the app's world-read
     /// folder (WorldReadFolder.Folder), so the probe and the app's views share one set of prepared files.
-    /// STUB (Gate 2): the folder is not passed yet.</summary>
+    /// With none, overlapprobe's own default stands.</summary>
     internal static string[] NudgeScopeArgs(string orderPath, string instance, string profile, string game, string reqPath, string scopePath, string? worldReadFolder)
-        => new[] { "--order", orderPath, "--instance", instance, "--profile", profile, "--game", game, "--nudge-scope", reqPath, "--nudge-scope-out", scopePath };
+    {
+        var a = new List<string> { "--order", orderPath, "--instance", instance, "--profile", profile, "--game", game, "--nudge-scope", reqPath, "--nudge-scope-out", scopePath };
+        if (worldReadFolder is { Length: > 0 } f) { a.Add("--world-read-cache"); a.Add(f); }
+        return a.ToArray();
+    }
 
     /// <summary>The neighbourhood: overlapprobe --nudge-scope on the bundle arm's order rewritten for the scene's profile.</summary>
-    static NudgeScope ReadScope(string exe, IReadOnlyList<string> seeds, string dir, string candidate, WriteTarget t, string game, CancellationToken ct)
+    static NudgeScope ReadScope(string exe, IReadOnlyList<string> seeds, string dir, string candidate, WriteTarget t, string game, string? worldReadFolder, CancellationToken ct)
     {
         var order = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(candidate))!.AsObject();
         order["BaseProfile"] = t.Profile;
@@ -2063,7 +2067,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         File.WriteAllText(orderPath, order.ToJsonString());
         var reqPath = Path.Combine(dir, "scope-request.json"); var scopePath = Path.Combine(dir, "scope.bin");
         File.WriteAllText(reqPath, JsonSerializer.Serialize(new { schema = "nudge-scope-request/1", subjects = seeds }));
-        var (x, text) = Recheck.Run(exe, NudgeScopeArgs(orderPath, t.Instance, t.Profile, game, reqPath, scopePath, null),
+        var (x, text) = Recheck.Run(exe, NudgeScopeArgs(orderPath, t.Instance, t.Profile, game, reqPath, scopePath, worldReadFolder),
                                     Path.Combine(dir, "scope.log"), ct);
         if (x == 0 && File.Exists(scopePath)) return NudgeScope.Read(scopePath);
         throw new InvalidOperationException($"overlapprobe could not write the nudge's neighbourhood (exit {x}: {text.Trim().Split('\n').LastOrDefault()?.Trim()}); see {Path.Combine(dir, "scope.log")}.");
