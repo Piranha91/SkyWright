@@ -35,7 +35,7 @@ internal static partial class WinningRefsSelfTest
     {
         var mk = new ModKey("WfMaster", ModType.Master); var lk = new ModKey("WfLater", ModType.Plugin);
         FormKey M(uint id) => new(mk, id);
-        FormKey stat = M(0x801), w = M(0x830), top = M(0x831), e00 = M(0x840), e90 = M(0x841), e95 = M(0x842), e99 = M(0x843), w2 = M(0x860), w2top = M(0x861);
+        FormKey stat = M(0x801), w = M(0x830), top = M(0x831), e00 = M(0x840), e90 = M(0x841), e95 = M(0x842), e99 = M(0x843), e91 = M(0x844), w2 = M(0x860), w2top = M(0x861);
         FormKey a = M(0x901), c = M(0x902), x = M(0x903), y = M(0x904), q = M(0x905), z = M(0x906), nav = M(0x960);
         const float Far = 9 * 4096;
 
@@ -99,14 +99,15 @@ internal static partial class WinningRefsSelfTest
         var mPath = Write(master);
         using var mOv = SkyrimMod.CreateFromBinaryOverlay(mPath, Rel);
 
-        // THE LATER PLUGIN: A and N moved to E90; Y overridden in E95, initially disabled.
+        // THE LATER PLUGIN: A moved to E90, N to E91 (a cell only N's move reaches); Y overridden in E95, initially disabled.
         var later = new SkyrimMod(lk, Rel);
         var lE90 = Ext(e90, 9, 0);
         lE90.Temporary.Add(Ref(a, stat, Far + 50, 50));
-        lE90.NavigationMeshes.Add(Nav(Far + 300, 300, 9, 0));
+        var lE91 = Ext(e91, 9, 1);
+        lE91.NavigationMeshes.Add(Nav(Far + 300, 4096 + 300, 9, 1));
         var lE95 = Ext(e95, 9, 5);
         var yOff = Ref(y, stat, Far + 100, 5 * 4096 + 100); yOff.MajorRecordFlagsRaw |= (int)SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled; lE95.Temporary.Add(yOff);
-        later.Worldspaces.Add(World(w, null, lE90, lE95));
+        later.Worldspaces.Add(World(w, null, lE90, lE91, lE95));
         var lPath = Write(later, mOv);
         string[] order = { mPath, lPath };
 
