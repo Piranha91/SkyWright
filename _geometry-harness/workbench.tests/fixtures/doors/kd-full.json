@@ -1,0 +1,465 @@
+{
+  "Probe": "doorprobe",
+  "Instance": "self-test",
+  "GeneratedUtc": "2026-11-28 02:40:44Z",
+  "Conflicts": [
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 002929:SdMaster.esm from SdA.esp in SdHall29; to 00292A:SdMaster.esm in SdOddCell; not judged: where characters arrive could not be measured: with the load order\u0027s navmesh, the far door\u0027s worldspace could not be read",
+      "Necessary": [
+        {
+          "FormKey": "002929:SdMaster.esm",
+          "Role": "door",
+          "Label": "SdHall29",
+          "Physical": "Unmeasured",
+          "PhysicalDetail": "where characters arrive could not be measured: with the load order\u0027s navmesh, the far door\u0027s worldspace could not be read"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "00292A:SdMaster.esm",
+          "Role": "far door",
+          "Label": "SdOddCell"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A00:SdA.esp from SdA.esp in SdHall01; to 000A01:SdA.esp in SdRoom01; characters: 60.0 u across and 0.0 u up from SdB.esp\u0027s navmesh; own: 0.0 u across and 0.0 u up; across",
+      "Necessary": [
+        {
+          "FormKey": "000A00:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall01",
+          "Physical": "Holds",
+          "PhysicalDetail": "60.0 u across and 0.0 u up from the navmesh with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A01:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom01"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A0A:SdA.esp from SdA.esp in SdHall06; to 000A0B:SdA.esp in SdRoom06; characters: 1511.9 u across and 0.0 u up from SdB.esp\u0027s navmesh; own: 23.9 u across and 0.0 u up; across",
+      "Necessary": [
+        {
+          "FormKey": "000A0A:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall06",
+          "Physical": "Holds",
+          "PhysicalDetail": "1511.9 u across and 0.0 u up from the navmesh with the load order, 23.9 u across and 0.0 u up with its own plugin\u0027s"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A0B:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom06"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A1F:SdA.esp from SdA.esp in SdHall16; to 000A20:SdA.esp in SdRoom16; characters: 60.0 u across and 0.0 u up from SdB.esp\u0027s navmesh; own: 0.0 u across and 0.0 u up; across",
+      "Necessary": [
+        {
+          "FormKey": "000A1F:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall16",
+          "Physical": "Holds",
+          "PhysicalDetail": "60.0 u across and 0.0 u up from the navmesh with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A20:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom16"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-PAIR",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A27:SdA.esp from SdA.esp in SdAShop19; to 002026:SdMaster.esm in SdHall19; the far door leads to 002027:SdMaster.esm with SdB.esp; it led back with its own plugin\u0027s records",
+      "Necessary": [
+        {
+          "FormKey": "000A27:SdA.esp",
+          "Role": "door",
+          "Label": "SdAShop19",
+          "Physical": "Holds",
+          "PhysicalDetail": "the far door leads to 002027:SdMaster.esm"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "002026:SdMaster.esm",
+          "Role": "far door",
+          "Label": "SdHall19"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A02:SdA.esp from SdA.esp in SdHall02; to 000A03:SdA.esp in SdRoom02; not judged: within 8 u of where characters stop walking on (36.0 u across and 0.0 u up with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s records): closer than the limit can be told",
+      "Necessary": [
+        {
+          "FormKey": "000A02:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall02",
+          "Physical": "Unmeasured",
+          "PhysicalDetail": "within 8 u of where characters stop walking on (36.0 u across and 0.0 u up with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s records): closer than the limit can be told"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A03:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom02"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-PAIR",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A28:SdA.esp from SdA.esp in SdAShop20; to 002028:SdMaster.esm in SdHall20; the far door leads nowhere with SdB.esp; it led back with its own plugin\u0027s records",
+      "Necessary": [
+        {
+          "FormKey": "000A28:SdA.esp",
+          "Role": "door",
+          "Label": "SdAShop20",
+          "Physical": "Holds",
+          "PhysicalDetail": "the far door leads nowhere"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "002028:SdMaster.esm",
+          "Role": "far door",
+          "Label": "SdHall20"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A0C:SdA.esp from SdA.esp in SdHall07; to 000A0D:SdA.esp in SdRoom07; characters: 0.0 u across and \u002B70.0 u up from SdB.esp\u0027s navmesh; own: 0.0 u across and 0.0 u up; above",
+      "Necessary": [
+        {
+          "FormKey": "000A0C:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall07",
+          "Physical": "Holds",
+          "PhysicalDetail": "0.0 u across and \u002B70.0 u up from the navmesh with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A0D:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom07"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A16:SdA.esp from SdA.esp in SdHall12; to 000A17:SdA.esp in SdRoom12; not judged: where characters arrive could not be measured: with the load order\u0027s navmesh, no navmesh triangle in the cells searched",
+      "Necessary": [
+        {
+          "FormKey": "000A16:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall12",
+          "Physical": "Unmeasured",
+          "PhysicalDetail": "where characters arrive could not be measured: with the load order\u0027s navmesh, no navmesh triangle in the cells searched"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A17:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom12"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-PAIR",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A29:SdA.esp from SdA.esp in SdAShop21; to 00202A:SdMaster.esm in SdHall21; the far door was removed with SdB.esp; it led back with its own plugin\u0027s records",
+      "Necessary": [
+        {
+          "FormKey": "000A29:SdA.esp",
+          "Role": "door",
+          "Label": "SdAShop21",
+          "Physical": "Holds",
+          "PhysicalDetail": "the far door was removed"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "00202A:SdMaster.esm",
+          "Role": "far door",
+          "Label": "SdHall21"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A04:SdA.esp from SdA.esp in SdHall03; to 000A05:SdA.esp in SdRoom03; not judged: within 8 u of where characters stop walking on (40.0 u across and 0.0 u up with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s records): closer than the limit can be told",
+      "Necessary": [
+        {
+          "FormKey": "000A04:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall03",
+          "Physical": "Unmeasured",
+          "PhysicalDetail": "within 8 u of where characters stop walking on (40.0 u across and 0.0 u up with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s records): closer than the limit can be told"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A05:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom03"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A0E:SdA.esp from SdA.esp in SdHall08; to 000A0F:SdA.esp in SdRoom08; characters: 0.0 u across and -70.0 u up from SdB.esp\u0027s navmesh; own: 0.0 u across and 0.0 u up; below",
+      "Necessary": [
+        {
+          "FormKey": "000A0E:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall08",
+          "Physical": "Holds",
+          "PhysicalDetail": "0.0 u across and -70.0 u up from the navmesh with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A0F:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom08"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A18:SdA.esp from SdA.esp in SdHall13; to 000A19:SdA.esp in SdRoom13; characters: 60.0 u across and 0.0 u up from SdB.esp\u0027s navmesh; own: 0.0 u across and 0.0 u up; across",
+      "Necessary": [
+        {
+          "FormKey": "000A18:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall13",
+          "Physical": "Holds",
+          "PhysicalDetail": "60.0 u across and 0.0 u up from the navmesh with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A19:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom13"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A06:SdA.esp from SdA.esp in SdHall04; to 000A07:SdA.esp in SdRoom04; characters: 40.1 u across and 0.0 u up from SdB.esp\u0027s navmesh; own: 0.0 u across and 0.0 u up; across",
+      "Necessary": [
+        {
+          "FormKey": "000A06:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall04",
+          "Physical": "Holds",
+          "PhysicalDetail": "40.1 u across and 0.0 u up from the navmesh with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A07:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom04"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A1B:SdA.esp from SdA.esp in SdHall14; to 000A1C:SdA.esp in SdRoom14; characters: 128.0 u across and 0.0 u up from SdB.esp\u0027s navmesh; own: 0.0 u across and 0.0 u up; across",
+      "Necessary": [
+        {
+          "FormKey": "000A1B:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall14",
+          "Physical": "Holds",
+          "PhysicalDetail": "128.0 u across and 0.0 u up from the navmesh with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A1C:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom14"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A2E:SdA.esp from SdA.esp in SdHall24; to 000A2F:SdA.esp in SdWorld; characters: more than 6144 u across from SdB.esp\u0027s navmesh; own: 0.0 u across and 0.0 u up; across",
+      "Necessary": [
+        {
+          "FormKey": "000A2E:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall24",
+          "Physical": "Holds",
+          "PhysicalDetail": "more than 6144 u across from the navmesh with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A2F:SdA.esp",
+          "Role": "far door",
+          "Label": "SdWorld"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A08:SdA.esp from SdA.esp in SdHall05; to 000A09:SdA.esp in SdRoom05; not judged: within 8 u of where characters stop walking on (1512.0 u across and 0.0 u up with the load order, 24.0 u across and 0.0 u up with its own plugin\u0027s records): closer than the limit can be told",
+      "Necessary": [
+        {
+          "FormKey": "000A08:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall05",
+          "Physical": "Unmeasured",
+          "PhysicalDetail": "within 8 u of where characters stop walking on (1512.0 u across and 0.0 u up with the load order, 24.0 u across and 0.0 u up with its own plugin\u0027s records): closer than the limit can be told"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A09:SdA.esp",
+          "Role": "far door",
+          "Label": "SdRoom05"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A23:SdA.esp from SdA.esp in SdHall30; to 000A24:SdA.esp in SdWorld; characters: more than 6144 u across from SdB.esp\u0027s navmesh; own: 0.0 u across and 0.0 u up; across",
+      "Necessary": [
+        {
+          "FormKey": "000A23:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall30",
+          "Physical": "Holds",
+          "PhysicalDetail": "more than 6144 u across from the navmesh with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A24:SdA.esp",
+          "Role": "far door",
+          "Label": "SdWorld"
+        }
+      ]
+    },
+    {
+      "Kind": "DOOR-ARRIVAL",
+      "A": "SdA.esp",
+      "B": "SdB.esp",
+      "Summary": "door 000A30:SdA.esp from SdA.esp in SdHall25; to 000A31:SdA.esp in SdWorld; characters: 0.0 u across and \u002B70.0 u up from SdB.esp\u0027s navmesh; own: 0.0 u across and 0.0 u up; above",
+      "Necessary": [
+        {
+          "FormKey": "000A30:SdA.esp",
+          "Role": "door",
+          "Label": "SdHall25",
+          "Physical": "Holds",
+          "PhysicalDetail": "0.0 u across and \u002B70.0 u up from the navmesh with the load order, 0.0 u across and 0.0 u up with its own plugin\u0027s"
+        }
+      ],
+      "Alternative": [
+        {
+          "FormKey": "000A31:SdA.esp",
+          "Role": "far door",
+          "Label": "SdWorld"
+        }
+      ]
+    }
+  ],
+  "Coverage": [
+    {
+      "Population": "load doors: characters walking on from where the door puts them",
+      "Judged": 54,
+      "Unjudgeable": {
+        "where characters arrive could not be measured": 2,
+        "within 8 u of where characters stop walking on": 3
+      },
+      "SetAside": {
+        "its teleport names no far door": 1,
+        "leads to a door this load order does not place: the dangling-references check\u0027s": 1
+      },
+      "Note": "population 59; reported 11; no row: characters can walk on from where it puts them 5; characters could not walk on from there with its own plugin\u0027s records either 1; the far door is gone with the load order: the pairing claim\u0027s row says so 2; the far side\u0027s records are the ones its own plugin was made with 29; the plugin that changed the far side has the door\u0027s plugin among its masters 6; limits not yet set in game: 32 u across, 32 u above, 32 u below, band 8 u"
+    },
+    {
+      "Population": "load doors: the far door leads back",
+      "Judged": 59,
+      "Unjudgeable": {},
+      "SetAside": {
+        "its teleport names no far door": 1,
+        "leads to a door this load order does not place: the dangling-references check\u0027s": 1
+      },
+      "Note": "population 59; reported 3; no row: the far door did not lead back with its own plugin\u0027s records either 1; the far door leads back to it 52; the plugin that changed the far side has the door\u0027s plugin among its masters 3"
+    },
+    {
+      "Population": "load doors: the player where the door puts them (falls, stuck, inside an object)",
+      "Judged": 0,
+      "Unjudgeable": {
+        "not built yet: whether the player falls, is stuck or stands inside an object where the door puts them needs the floor and the objects there, which this check does not read yet": 59
+      },
+      "SetAside": {
+        "its teleport names no far door": 1,
+        "leads to a door this load order does not place: the dangling-references check\u0027s": 1
+      },
+      "Note": "population 59; not built"
+    }
+  ],
+  "Population": "load-time",
+  "State": "baseline",
+  "PopulationIdentity": "load-time / state baseline"
+}

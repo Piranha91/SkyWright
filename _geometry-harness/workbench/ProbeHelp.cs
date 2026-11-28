@@ -126,6 +126,16 @@ internal static class ProbeHelp
             It does not report objects when the mod that changed the walkable ground was made with the object's mod loaded, or when both are the game's own files. Editor markers are left out. No result of this probe has yet been confirmed in the game, so a scan does not run it until one has.
             """),
 
+        ["geometry.load-door"] = new(
+            "Finds load doors whose far side another mod changed: characters who follow you through cannot walk on from where the door puts them, or the far door no longer leads back to this one.",
+            """
+            A load door puts whoever goes through it at its arrival point, next to the far door. Characters walk on the navmesh, the invisible floor plan the game uses for walking; when a later mod changes the navmesh on the far side, the arrival point can end up away from it, and characters who follow you through have nowhere to walk on from.
+
+            For each load door, the probe measures how far the arrival point lies from the walkable ground that wins in your load order, and how far it lay from the walkable ground the door's own mod was made with. It also checks that the far door still leads back to this door, as it did with the door's own mod. Indoors it searches the far door's room; outdoors the arrival's cell and the cells around it.
+
+            It does not report a door when the mod that changed the far side was made with the door's mod loaded, or when both are the game's own files; a door already broken with its own mod is counted, not listed. Whether the player arrives safely (falls, gets stuck, or lands inside an object) is not checked yet. Its limits are not yet set by a look in the game, so a scan does not run it unless you tick it.
+            """),
+
         ["environment.lighting"] = new(
             "Finds lights and light fixtures that the selected mods and the rest of your load order leave broken together: a light left glowing where its candle or fire is gone, a light shut behind another mod's wall, a light that no longer reaches any surface.",
             """
