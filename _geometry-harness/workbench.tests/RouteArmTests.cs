@@ -60,12 +60,15 @@ public sealed class RouteArmTests : IDisposable
         (edit, n, ct) => { proved.Add(n); return Task.FromResult(proofOf(n)); },
         (pose, note) => { staged.Add(note); return "staged: nudge"; });
 
+    /// <summary>Gate F: the staged place's proof, after the press; its note and banner are the proof's words.</summary>
+    static async Task<NudgeProved> Proved(NudgeLane lane) { await Run(lane); return await lane.Proof!; }
+
     static Task<string> Run(NudgeLane lane) => lane.RunAsync(FormKey.Factory(Moved), "MiscSack02SmallFlat", P(0, 0, 0), Bx(-10, -10, 0, 10, 10, 20), Bx(5, -10, 0, 25, 10, 20), CancellationToken.None);
 
     // ---- the comparison: from fine to a cut is rejected ----------------------------------------------------------------
 
     [Fact]
-    public async Task A_candidate_whose_route_cut_verdict_goes_from_fine_to_a_cut_is_rejected_and_the_next_is_tried()
+    public async Task A_candidate_whose_route_cut_verdict_goes_from_fine_to_a_cut_is_rejected_and_says_so()
     {
         var r = Judge(new[] { (Moved, "None"), (Near, "Clipped") }, new[] { (Moved, "Blocked"), (Near, "Clipped") });
         Assert.True(r.Word == "cut", $"a move that turns the object's verdict from None to Blocked reads '{r.Word}' ({r.Sentence})");
@@ -73,8 +76,11 @@ public sealed class RouteArmTests : IDisposable
         Assert.False(v.Word is "clear" or "resolved here, but", $"a proof whose route arm reads a new cut confirms the candidate: {v.Word}: {v.Sentence}");
         var proved = new List<int>(); var staged = new List<string>();
         int? first = null;
-        var said = await Run(Lane(n => { first ??= n; return Proof(n == first ? Cut : Held); }, proved, staged));
-        Assert.True(proved.Count == 2 && staged.Count == 1, $"the candidate that cuts a route was staged, or the next was not tried: {proved.Count} proof(s), {staged.Count} staged ({said})");
+        var lane = Lane(n => { first ??= n; return Proof(n == first ? Cut : Held); }, proved, staged);
+        var said = await Run(lane);
+        var r2 = await lane.Proof!;                                              // Gate F: staged first, then proved
+        Assert.True(proved.Count == 1 && staged.Count == 1 && !r2.Confirmed && r2.Banner.Contains("walking route", StringComparison.Ordinal),
+            $"the staged place whose proof cuts a route was not rejected with that reason: {proved.Count} proof(s), {staged.Count} staged ({said}; {r2.Banner})");
     }
 
     [Fact]
@@ -136,8 +142,8 @@ public sealed class RouteArmTests : IDisposable
         Assert.True(r.Word == "held", $"a cut there before the move and still there reads '{r.Word}' ({r.Sentence}); it is not the move's doing");
         Assert.True(r.Remains.Contains(Near) && r.Sentence.Contains("before the move"), $"the cut that remains is not said: {r.Sentence}");
         var proved = new List<int>(); var staged = new List<string>();
-        var said = await Run(Lane(_ => Proof(r), proved, staged));
-        Assert.True(staged.Count == 1 && staged[0].Contains(Near), $"the staged note does not say the route cut that remains ({said}; {string.Join(" | ", staged)})");
+        var pr = await Proved(Lane(_ => Proof(r), proved, staged));
+        Assert.True(staged.Count == 1 && pr.Confirmed && pr.Note.Contains(Near), $"the proved note does not say the route cut that remains ({pr.Banner}; {pr.Note})");
     }
 
     // ---- the words: resolved only with all three arms ------------------------------------------------------------------
@@ -178,11 +184,11 @@ public sealed class RouteArmTests : IDisposable
     public async Task A_nudge_whose_three_arms_hold_is_staged_with_no_walking_route_cut()
     {
         var proved = new List<int>(); var staged = new List<string>();
-        var said = await Run(Lane(_ => Proof(Held), proved, staged));
-        Assert.True(staged.Count == 1 && staged[0].Contains(NudgeRule.CheckedAll) && !staged[0].Contains(NudgeRule.RoutesNotChecked),
-            $"the staged note does not say all three were checked: {string.Join(" | ", staged)}");
-        Assert.True(said.Contains("no walking route is cut") && !said.Contains("Walking routes were not checked"), $"the banner: {said}");
-        var e = new PendingEdit(FormKey.Factory(Moved), P(0, 0, 0), P(-8, 0, 0), Nudge: staged[0]);
+        var pr = await Proved(Lane(_ => Proof(Held), proved, staged));
+        Assert.True(staged.Count == 1 && pr.Note.Contains(NudgeRule.CheckedAll) && !pr.Note.Contains(NudgeRule.RoutesNotChecked),
+            $"the proved note does not say all three were checked: {pr.Note}");
+        Assert.True(pr.Banner.Contains("no walking route is cut") && !pr.Banner.Contains("Walking routes were not checked"), $"the banner: {pr.Banner}");
+        var e = new PendingEdit(FormKey.Factory(Moved), P(0, 0, 0), P(-8, 0, 0), Nudge: pr.Note);
         var line = EditSession.Sentence(e, "MiscSack02SmallFlat");
         Assert.True(line.Contains(NudgeRule.CheckedAll) && !line.Contains(NudgeRule.RoutesNotChecked), $"the Edits line: {line}");
     }
@@ -191,10 +197,10 @@ public sealed class RouteArmTests : IDisposable
     public async Task A_nudge_whose_scan_has_no_route_cut_check_is_staged_with_walking_routes_not_checked()
     {
         var proved = new List<int>(); var staged = new List<string>();
-        var said = await Run(Lane(_ => Proof(new RouteArmResult("not run", "this scan did not include the route-cut check", Array.Empty<string>())), proved, staged));
-        Assert.True(staged.Count == 1 && staged[0].Contains(NudgeRule.RoutesNotChecked), $"the staged note: {string.Join(" | ", staged)}");
-        Assert.Contains("Walking routes were not checked", said);
-        var e = new PendingEdit(FormKey.Factory(Moved), P(0, 0, 0), P(-8, 0, 0), Nudge: staged[0]);
+        var pr = await Proved(Lane(_ => Proof(new RouteArmResult("not run", "this scan did not include the route-cut check", Array.Empty<string>())), proved, staged));
+        Assert.True(staged.Count == 1 && pr.Note.Contains(NudgeRule.RoutesNotChecked), $"the proved note: {pr.Note}");
+        Assert.Contains("Walking routes were not checked", pr.Banner);
+        var e = new PendingEdit(FormKey.Factory(Moved), P(0, 0, 0), P(-8, 0, 0), Nudge: pr.Note);
         Assert.Contains(NudgeRule.RoutesNotChecked, EditSession.Sentence(e, "MiscSack02SmallFlat"));
     }
 

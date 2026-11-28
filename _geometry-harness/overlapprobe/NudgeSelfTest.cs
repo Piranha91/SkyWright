@@ -26,12 +26,12 @@ static class NudgeSelfTest
         return new TriangleSoup(v, f);
     }
 
-    internal static SurfaceOverlapCandidate Placed(FormKey key, int plugin, float x, float y, float z)
+    internal static SurfaceOverlapCandidate Placed(FormKey key, int plugin, float x, float y, float z, TriangleSoup? shape = null, Vec3 rot = default)
     {
-        var model = Box(10f);
-        var snap = new Snap(plugin, new Vec3(x, y, z), Cell, false, false, FormKey.Null, new Vec3(0, 0, 0), 1f);
+        var model = shape ?? Box(10f);
+        var snap = new Snap(plugin, new Vec3(x, y, z), Cell, false, false, FormKey.Null, rot, 1f);
         var world = SpatialOverlap.TransformSoup(model, snap.Pos, snap.Rot, snap.Scale);
-        return new SurfaceOverlapCandidate(key, snap, new FormKey(Sky, 0x800), SpatialOverlap.SoupBounds(world), world, 'm', model);
+        return new SurfaceOverlapCandidate(key, snap, shape is null ? new FormKey(Sky, 0x800) : new FormKey(Sky, 0x80A), SpatialOverlap.SoupBounds(world), world, 'm', model);
     }
 
     public static void Run(ProbeSelfTest t)
@@ -51,5 +51,44 @@ static class NudgeSelfTest
         t.Check("NJ-5 a crossing already there at home is not held against a candidate",
                 V(4).Clear && V(4).Inherited.Contains(H) && V(4).NewCrossings.Count == 0, Said(V(4)));
         t.Check("NJ-6 a candidate that crosses nothing is clear", V(5).Clear && V(5).NewCrossings.Count == 0 && !V(5).OtherHit, Said(V(5)));
+
+        // Gate F: the app's quick judge reads the neighbourhood the probe writes (NudgeScope) and judges it with the same rule
+        // (NudgeQuick over NudgeJudgeRule). A plank turned 45 degrees (PL, at (100,0,0); its long side runs south-east, as
+        // SpatialOverlap.RefrRotation turns it) stands where its bounds, but not its shape, reach the subject at candidate 6 (118,18,0); candidate 7 crosses it. NJ-7: the same word from both paths on every candidate. NJ-8: the
+        // footprint and height range come from the soup, not the base's object bounds (set wrong here: 2 units across).
+        var plank = Placed(PL, 2, 100, 0, 0, Plank());
+        var nearF = near.Append(plank).ToArray();
+        var posesF = poses.Concat(new (int, Vec3)[] { (6, new Vec3(118, 18, 0)), (7, new Vec3(100, 0, 0)) }).ToArray();
+        var (_, direct) = NudgeJudge.JudgeAll(s, O, nearF, posesF, p => BaseGamePlugins.IsCoreMaster(Plugins[p]), p => Plugins[p]);
+        var idx = new OverlapIndex();
+        foreach (var nb in nearF.Append(s)) idx.BaseObnd[nb.Base] = new Vec3(2, 2, 2);
+        var file = Path.Combine(t.Root, "nudge-scope-nj7.bin");
+        NudgeJudge.Scope(idx, nearF.Append(s).ToList(), new[] { S }, Array.Empty<(FormKey, Snap)>(), p => BaseGamePlugins.IsCoreMaster(Plugins[p]), p => Plugins[p], "NJ fixture").Write(file);
+        var scope = NudgeScope.Read(file);
+        var (quick, refused) = NudgeQuick.Prepare(scope, S.ToString(), O.ToString(), new Vec3(0, 0, 0), 137f);
+        var viaScope = quick is null ? new List<(int N, NudgeWord Word)>() : quick.Judge(posesF.Select(p => (p.Item1, p.Item2)).ToList()).ToList();
+        string W(bool clear, IEnumerable<string> fresh) => $"{(clear ? "clear" : "not clear")} [{string.Join(", ", fresh.OrderBy(x => x))}]";
+        var pairs = posesF.Select(p => (p.Item1, Direct: W(direct.Single(d => d.N == p.Item1).Clear, direct.Single(d => d.N == p.Item1).NewCrossings.Select(h => h.Key.ToString())),
+                                        Scope: viaScope.Where(v => v.N == p.Item1).Select(v => W(v.Word.Clear, v.Word.NewCrossings.Select(h => h.Key))).FirstOrDefault() ?? "missing")).ToList();
+        t.Check("NJ-7 the app's quick judge over the written neighbourhood gives overlapprobe --nudge's word on every candidate (6 clear of the turned plank, 7 not)",
+                refused is null && pairs.All(x => x.Direct == x.Scope) && direct.Single(d => d.N == 6).Clear && !direct.Single(d => d.N == 7).Clear,
+                refused ?? string.Join("; ", pairs.Select(x => $"{x.Item1}: --nudge {x.Direct}, quick {x.Scope}")));
+        var fp = quick?.Subject.Footprint;
+        float span(Func<System.Numerics.Vector2, float> f) => fp is { } q && q.Outline.Length > 0 ? q.Outline.Max(f) - q.Outline.Min(f) : 0;
+        t.Check("NJ-8 the subject's footprint and height range come from its mesh (20 units across and high), not its object bounds (2 units)",
+                fp is { } g && MathF.Abs(span(v => v.X) - 20) < 1e-3f && MathF.Abs(span(v => v.Y) - 20) < 1e-3f && MathF.Abs(g.ZMax - g.ZMin - 20) < 1e-3f,
+                fp is { } g2 ? $"outline {span(v => v.X):0.###} x {span(v => v.Y):0.###}, height {g2.ZMax - g2.ZMin:0.###}" : refused ?? "no footprint");
+    }
+
+    internal static readonly FormKey PL = new(Other, 0x803);
+
+    /// <summary>A thin plank, half extents 40 x 2 x 10, as a closed soup turned 45 degrees in its own model (as
+    /// SpatialOverlap.RefrRotation turns a reference by (0, 0, pi/4)), so its model's box is far larger than the plank:
+    /// a judge that read the box instead of the soup would find candidate 6 crossing it.</summary>
+    static TriangleSoup Plank()
+    {
+        var b = Box(1f);
+        var r = SpatialOverlap.RefrRotation(new Vec3(0, 0, MathF.PI / 4));
+        return new TriangleSoup(b.Vertices.Select(v => Vector3.Transform(new Vector3(v.X * 40, v.Y * 2, v.Z * 10), r)).ToArray(), b.Indices);
     }
 }

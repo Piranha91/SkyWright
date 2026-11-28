@@ -111,6 +111,8 @@ overlapprobe: bounded strict render-surface scene capture
   --self-check-imported-accounting FIXTURE.json (no load order; prints the accounting receipt)
   --self-check-declared-cells FIXTURE.json (no load order; prints each declared cell's presence outcome)
   --nudge REQUEST.json --nudge-out ANSWER.json --order CANDIDATE.json (Gate C: judge one object's nudge candidates; NudgeJudge.cs)
+  --nudge-scope REQUEST.json --nudge-scope-out SCOPE.bin --order CANDIDATE.json (Gate F: write the nudge neighbourhood of the
+      objects REQUEST names, {"subjects": [FormKey, ...]}, for the app's quick judge; NudgeScope in the engine)
 Scene candidates require explicit Mods asset priority; preflight checks MO2 names and relative priority, and refuses
 an arm whose plugins name meshes its Mods lack while an installed folder outside them has them.
 An exterior persistent cell cannot define a bounded scope. Unknown geometry remains explicit.
@@ -235,7 +237,7 @@ long preparedCacheMib = 2048;
 // --threads N: the pair sweep's measuring threads. Rows do not depend on it; 1 is the sequential sweep.
 int pairThreads = 8;
 // --pair-cache-read FILE (repeatable) / --pair-cache-write FILE (P3): placed-pair results from earlier runs of this same build,
-// keyed by every argument of the query (PairResultCache in _shared/OverlapIndex.cs); this run's own results are written to the
+// keyed by every argument of the query (PairResultCache in src/SkyWright.Engine/SurfaceQuery.cs); this run's own results are written to the
 // write file. A file of another build or pair time limit is not read, and says so. Results do not depend on it.
 var pairCacheReads = new List<string>();
 string? pairCacheWrite = null;
@@ -270,6 +272,7 @@ var enablePlugins = new List<string>();
 var disablePlugins = new List<string>();
 string? orderFile = null;
 string? nudgeRequestPath = null, nudgeOutPath = null;   // --nudge REQUEST --nudge-out ANSWER (Gate C, NudgeJudge.cs)
+string? nudgeScopePath = null, nudgeScopeOutPath = null;   // --nudge-scope REQUEST --nudge-scope-out FILE (Gate F, NudgeJudge.cs)
 // --population FILE (P25): the plan's population (_shared/PopulationScope.cs); --population-audit EMIT OUT writes, for every
 // row of EMIT, whether it is in that population (the equivalence check reads it).
 string? populationPath = null, populationAuditEmit = null, populationAuditOut = null;
@@ -346,6 +349,8 @@ try
         else if (flag == "--order") { orderFile = NeedValue(i, flag); i++; }
         else if (flag == "--nudge") { nudgeRequestPath = NeedValue(i, flag); i++; }
         else if (flag == "--nudge-out") { nudgeOutPath = NeedValue(i, flag); i++; }
+        else if (flag == "--nudge-scope") { nudgeScopePath = NeedValue(i, flag); i++; }
+        else if (flag == "--nudge-scope-out") { nudgeScopeOutPath = NeedValue(i, flag); i++; }
         else if (flag == "--population") { populationPath = NeedValue(i, flag); i++; }
         else if (flag == "--mesh-reach") { meshReachPath = NeedValue(i, flag); i++; }
         else if (flag == "--population-audit")
@@ -374,6 +379,12 @@ if (declaredCellsFixture is not null) return DeclaredCellPresence.SelfCheck(decl
 
 bool sceneCapture = sceneId is not null;
 if ((nudgeRequestPath is null) != (nudgeOutPath is null)) { Console.Error.WriteLine("--nudge REQUEST and --nudge-out ANSWER go together"); return 2; }
+if ((nudgeScopePath is null) != (nudgeScopeOutPath is null)) { Console.Error.WriteLine("--nudge-scope REQUEST and --nudge-scope-out FILE go together"); return 2; }
+if (nudgeScopePath is not null && (nudgeRequestPath is not null || sceneCapture || scenePreflight || emitPath is not null || populationPath is not null || geometryManifestPath is not null || responsiblePairNames.Count > 0))
+{
+    Console.Error.WriteLine("--nudge-scope writes the neighbourhood of the objects it names; it does not combine with --nudge, --emit, --population, scene capture, --scene-preflight, --geometry-manifest or --responsible-pair");
+    return 2;
+}
 if (nudgeRequestPath is not null && (sceneCapture || scenePreflight || emitPath is not null || populationPath is not null || geometryManifestPath is not null || responsiblePairNames.Count > 0))
 {
     Console.Error.WriteLine("--nudge judges one object's candidate positions; it does not combine with --emit, --population, scene capture, --scene-preflight, --geometry-manifest or --responsible-pair");
@@ -1495,13 +1506,18 @@ __run.Stage("render-geometry", "preparing strict render geometry and candidates"
 }
 // --nudge (Gate C): the cheap judge of one object's candidate positions (NudgeJudge.cs), over the same candidates, the base
 // game included, in the object's neighbourhood only; then stop.
+// --nudge-scope (Gate F): the same neighbourhood written for the app's quick judge (NudgeScope), then stop.
+List<SurfaceOverlapCandidate> NudgeCandidates(Func<FormKey, Snap, bool> include)
+    => idx.SurfaceCandidates(CandidateGeometryOf, Obstructing, _ => false, out var nudgeSkips, enabledOf, include, MarkerModel)
+          .Where(c => StateGates(c, nudgeSkips)).ToList();
+bool NudgeNoGeometry(FormKey k)
+    => enabledOf?.Invoke(k) != false && idx.RefBase.TryGetValue(k, out var nb) && idx.BaseInfo.TryGetValue(nb, out var nbi) && Obstructing.Contains(nbi.Type)
+       && !idx.BaseIsMarker.Contains(nb) && DetectorModel.ClassifyHost(nbi.Type, nbi.Edid) != HostClass.Marker && !MarkerModel(nb) && SurfaceGeometryOf(nb).Soup is null;
+string nudgeOrder = $"{paths.Count} plugins: {string.Join(", ", paths.Select(Path.GetFileName))}";
 if (nudgeRequestPath is not null)
-    return NudgeJudge.Run(nudgeRequestPath, nudgeOutPath!, idx,
-        include => idx.SurfaceCandidates(CandidateGeometryOf, Obstructing, _ => false, out var nudgeSkips, enabledOf, include, MarkerModel)
-                      .Where(c => StateGates(c, nudgeSkips)).ToList(),
-        IsBaseGame, PluginName,
-        k => enabledOf?.Invoke(k) != false && idx.RefBase.TryGetValue(k, out var nb) && idx.BaseInfo.TryGetValue(nb, out var nbi) && Obstructing.Contains(nbi.Type)
-             && !idx.BaseIsMarker.Contains(nb) && DetectorModel.ClassifyHost(nbi.Type, nbi.Edid) != HostClass.Marker && !MarkerModel(nb) && SurfaceGeometryOf(nb).Soup is null);
+    return NudgeJudge.Run(nudgeRequestPath, nudgeOutPath!, idx, NudgeCandidates, IsBaseGame, PluginName, NudgeNoGeometry, nudgeOrder);
+if (nudgeScopePath is not null)
+    return NudgeJudge.RunScope(nudgeScopePath, nudgeScopeOutPath!, idx, NudgeCandidates, IsBaseGame, PluginName, NudgeNoGeometry, nudgeOrder);
 var candidates = idx.SurfaceCandidates(CandidateGeometryOf, Obstructing, ExcludeResponsible, out var skips, enabledOf,
     sceneCapture ? InSceneScope : null, MarkerModel);
 candidates = candidates.Where(BoundsInSceneScope).ToList();
