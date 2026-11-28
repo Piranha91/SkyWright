@@ -303,12 +303,14 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         var scopes = new NudgeScopes((seeds, ct) => { Interlocked.Increment(ref reads); return Task.FromResult(Scope(SceneKeys)); });
         var s = new EditSession(new[] { DisableTests.Drawn(Plain, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f) });
         scopes.Attach(s);
-        await scopes.Start(() => SceneKeys);
+        var before = await scopes.Start(() => SceneKeys);
         s.Stage(Plain, P(-8, 0, 0));
         s.MarkWritten("WbF2.esp");
-        Assert.True(scopes.Dropped is not null && scopes.Held == 0 && scopes.Reads == 2, $"a commit kept the held neighbourhood (dropped: {scopes.Dropped ?? "no"}; {scopes.Held} held; {scopes.Reads} read(s))");
-        await scopes.ForAsync(SceneKeys[0], SceneKeys, CancellationToken.None);
+        var (afterCommit, _) = await scopes.ForAsync(SceneKeys[0], SceneKeys, CancellationToken.None);
+        Assert.True(scopes.Dropped is not null && scopes.Reads == 2 && !ReferenceEquals(before, afterCommit),
+            $"a commit kept the held neighbourhood (dropped: {scopes.Dropped ?? "no"}; {scopes.Reads} read(s); the same one judged after it: {ReferenceEquals(before, afterCommit)})");
         s.ForgetWritten(Plain);
-        Assert.True(scopes.Reads == 3, $"a revert of a written edit kept the held neighbourhood ({scopes.Reads} read(s))");
+        var (afterRevert, _) = await scopes.ForAsync(SceneKeys[0], SceneKeys, CancellationToken.None);
+        Assert.True(scopes.Reads == 3 && !ReferenceEquals(afterCommit, afterRevert), $"a revert of a written edit kept the held neighbourhood ({scopes.Reads} read(s))");
     }
 }
