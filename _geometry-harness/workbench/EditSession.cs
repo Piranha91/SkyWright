@@ -31,6 +31,10 @@ internal sealed class EditSession
     internal IReadOnlyList<PendingEdit> Pending => _pending;
     internal event Action<string>? Changed;
 
+    /// <summary>Raised when a written edit is made, read back or removed (a commit, a revert of a written edit): what a patch
+    /// holds changed, so a nudge's held neighbourhood is dropped (<see cref="NudgeScopes.Attach"/>).</summary>
+    internal event Action? WrittenChanged;
+
     /// <summary>Raised before any verb re-places a reference (stage, undo, revert, write, forget), so the view can stop
     /// showing originals first and the screen and the list stay in agreement.</summary>
     internal event Action? Replacing;
@@ -147,6 +151,7 @@ internal sealed class EditSession
         }
         _pending.Clear();
         Changed?.Invoke($"{net.Count} edit(s) written to {patch}; the view keeps them where the patch puts them (the patch is not enabled)");
+        WrittenChanged?.Invoke();
     }
 
     /// <summary>Draw a reference at a placement a patch holds (read back from it), labelled as written.</summary>
@@ -159,6 +164,7 @@ internal sealed class EditSession
         _writtenNudged.Remove(key);
         _nudgeRechecked.Remove(key);
         Changed?.Invoke($"{key} drawn as {patch} places it ({Describe(pose)})");
+        WrittenChanged?.Invoke();
     }
 
     /// <summary>A reference a patch holds initially disabled (read back from it): recorded as a written disable, and the
@@ -170,6 +176,7 @@ internal sealed class EditSession
         _written[key] = (patch, pose);
         _writtenDisabled.Add(key);
         Changed?.Invoke($"{key} is initially disabled in {patch} (not enabled)");
+        WrittenChanged?.Invoke();
     }
 
     /// <summary>After a written edit's override is removed from its patch: forget it and draw the reference where its
@@ -184,6 +191,7 @@ internal sealed class EditSession
         _nudgeRechecked.Remove(key);
         RefPlacementEdit.Apply(RefOf(key), Current(key));
         Changed?.Invoke($"{key}'s written edit is gone; the view shows it where the load order places it");
+        WrittenChanged?.Invoke();
     }
 
     /// <summary>What the status bar says about a written reference the view shows.</summary>

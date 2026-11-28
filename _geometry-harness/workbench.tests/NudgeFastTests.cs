@@ -253,4 +253,62 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         Assert.Null(NudgeRule.CommitRefusal(new[] { E("moved; " + NudgeRule.Words(true)) }, _ => false));
         Assert.Null(NudgeRule.CommitRefusal(new[] { E(null) }, _ => false));
     }
+
+    // ---- review F1, F2: one neighbourhood per scene, read in the background, dropped after a write ----------------------
+
+    static NudgeScope Scope(params string[] keys)
+    {
+        var box = new TriangleSoup(new[] { new System.Numerics.Vector3(-5, -5, 0), new System.Numerics.Vector3(5, -5, 0), new System.Numerics.Vector3(0, 5, 0), new System.Numerics.Vector3(0, 0, 8) },
+                                   new[] { 0, 1, 2, 0, 1, 3, 1, 2, 3, 2, 0, 3 });
+        var entries = keys.Select((k, i) => new NudgeScope.Entry(k, 0, "000800:Skyrim.esm", 0, new Vec3(i * 50, 0, 0), new Vec3(0, 0, 0), 1f, "000900:Skyrim.esm", true)).ToList();
+        return new NudgeScope(new[] { "Skyrim.esm" }, new[] { true }, new[] { box }, entries, Array.Empty<(string, string, Vec3)>(), keys, "fixture",
+                              new[] { "000900:Skyrim.esm" });
+    }
+
+    static readonly string[] SceneKeys = { "000A01:Skyrim.esm", "000A02:Skyrim.esm", "000A03:Skyrim.esm", "000A04:Skyrim.esm" };
+
+    [Fact]
+    public async Task A_second_object_of_the_same_neighbourhood_starts_no_probe()
+    {
+        int reads = 0;
+        var scopes = new NudgeScopes((seeds, ct) => { reads++; return Task.FromResult(Scope(SceneKeys)); });
+        await scopes.Start(() => SceneKeys);
+        var (a, waitedA) = await scopes.ForAsync(SceneKeys[0], SceneKeys, CancellationToken.None);
+        var (c, waitedC) = await scopes.ForAsync(SceneKeys[2], SceneKeys, CancellationToken.None);
+        Assert.True(reads == 1 && scopes.Reads == 1, $"two objects of one neighbourhood started {reads} read(s); the scene's one read serves both");
+        Assert.True(waitedA is null && waitedC is null && ReferenceEquals(a, c), $"a held neighbourhood was not used as it is: {waitedA ?? waitedC}");
+        await scopes.ForAsync("000B09:Skyrim.esm", new[] { "000B09:Skyrim.esm" }, CancellationToken.None);
+        Assert.True(reads == 2, $"an object no held neighbourhood covers did not get a read of its own ({reads} read(s))");
+    }
+
+    [Fact]
+    public async Task A_press_before_the_scene_s_read_ends_waits_for_it_and_says_so()
+    {
+        var release = new TaskCompletionSource<NudgeScope>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scopes = new NudgeScopes((seeds, ct) => release.Task);
+        _ = scopes.Start(() => SceneKeys);
+        var press = scopes.ForAsync(SceneKeys[1], SceneKeys, CancellationToken.None);
+        await Task.Delay(50);
+        Assert.False(press.IsCompleted, "the press did not wait for the scene's read");
+        release.SetResult(Scope(SceneKeys));
+        var (got, waited) = await press;
+        Assert.True(waited is not null && waited.Contains("still being read", StringComparison.Ordinal) && scopes.Reads == 1,
+            $"the press did not say it waited for the scene's read, or started a read of its own: {waited} ({scopes.Reads} read(s))");
+    }
+
+    [Fact]
+    public async Task A_write_drops_the_held_neighbourhood_and_reads_it_again()
+    {
+        int reads = 0;
+        var scopes = new NudgeScopes((seeds, ct) => { Interlocked.Increment(ref reads); return Task.FromResult(Scope(SceneKeys)); });
+        var s = new EditSession(new[] { DisableTests.Drawn(Plain, new Vec3(0, 0, 0), new Vec3(0, 0, 0), 1f) });
+        scopes.Attach(s);
+        await scopes.Start(() => SceneKeys);
+        s.Stage(Plain, P(-8, 0, 0));
+        s.MarkWritten("WbF2.esp");
+        Assert.True(scopes.Dropped is not null && scopes.Held == 0 && scopes.Reads == 2, $"a commit kept the held neighbourhood (dropped: {scopes.Dropped ?? "no"}; {scopes.Held} held; {scopes.Reads} read(s))");
+        await scopes.ForAsync(SceneKeys[0], SceneKeys, CancellationToken.None);
+        s.ForgetWritten(Plain);
+        Assert.True(scopes.Reads == 3, $"a revert of a written edit kept the held neighbourhood ({scopes.Reads} read(s))");
+    }
 }

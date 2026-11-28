@@ -567,3 +567,22 @@ internal sealed class NudgeLane
 
     string Done(string said, string detail) { _log?.Invoke(detail); Say("done", said); return said; }
 }
+
+/// <summary>Stub (review F1/F2 red): every press reads its own neighbourhood; nothing is held or dropped.</summary>
+internal sealed class NudgeScopes
+{
+    internal delegate Task<NudgeScope> Read(IReadOnlyList<string> seeds, CancellationToken ct);
+    readonly Read _read;
+    internal NudgeScopes(Read read) { _read = read; }
+    internal int Reads { get; private set; }
+    internal (double Seconds, int Objects, int Models, int Seeds)? Last => null;
+    internal bool Reading => false;
+    internal int Held => 0;
+    internal bool Holds(string key) => false;
+    internal string? Dropped => null;
+    internal void Attach(EditSession session) { }
+    internal Task<NudgeScope> Start(Func<IReadOnlyList<string>> seeds) { Reads++; return _read(seeds(), CancellationToken.None); }
+    internal void Drop(string why) { }
+    internal async Task<(NudgeScope Scope, string? Waited)> ForAsync(string key, IReadOnlyList<string> seeds, CancellationToken ct)
+    { Reads++; return (await _read(seeds, ct), null); }
+}

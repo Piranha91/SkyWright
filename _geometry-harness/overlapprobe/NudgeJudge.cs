@@ -62,7 +62,8 @@ public static class NudgeJudge
     /// shape. The one builder of a <see cref="NudgeScope"/>: <c>--nudge</c> judges it in memory, <c>--nudge-scope</c> writes it
     /// for the app.</summary>
     public static NudgeScope Scope(OverlapIndex idx, IReadOnlyList<SurfaceOverlapCandidate> cands, IReadOnlyList<FormKey> seeds,
-                                   IReadOnlyList<(FormKey Key, Snap Pose)> noGeometry, Func<int, bool> isBaseGame, Func<int, string> pluginName, string order)
+                                   IReadOnlyList<(FormKey Key, Snap Pose)> noGeometry, Func<int, bool> isBaseGame, Func<int, string> pluginName, string order,
+                                   IReadOnlyCollection<string>? squares = null)
     {
         var models = new List<TriangleSoup>();
         var modelIndex = new Dictionary<TriangleSoup, int>(ReferenceEqualityComparer.Instance);
@@ -76,7 +77,8 @@ public static class NudgeJudge
         int plugins = entries.Count == 0 ? 0 : entries.Max(e => e.Plugin) + 1;
         return new NudgeScope(Enumerable.Range(0, plugins).Select(pluginName).ToList(), Enumerable.Range(0, plugins).Select(isBaseGame).ToList(), models, entries,
                               noGeometry.Select(n => (n.Key.ToString(), n.Pose.Space.ToString(), n.Pose.Pos)).ToList(),
-                              seeds.Select(k => k.ToString()).ToList(), order);
+                              seeds.Select(k => k.ToString()).ToList(), order,
+                              (squares ?? entries.Where(e => seeds.Any(k => k.ToString() == e.Key)).SelectMany(e => NudgeQuick.NeighbourSquares(e.Interior, e.Space, e.Pos)).Distinct().ToList()).ToList());
     }
 
     /// <summary>The scope of the placed <paramref name="seeds"/> over this run's index: every candidate in their 3x3 grid squares
@@ -94,7 +96,7 @@ public static class NudgeJudge
             .Select(k => (Key: k, Pose: idx.WinningGeometryPose(k)))
             .Where(x => x.Pose is { } s && In(s) && !keys.Contains(x.Key) && drawnWithoutGeometry(x.Key))
             .Select(x => (x.Key, x.Pose!.Value)).ToList();
-        return Scope(idx, cands, placed.Select(p => p.Key).ToList(), none, isBaseGame, pluginName, order);
+        return Scope(idx, cands, placed.Select(p => p.Key).ToList(), none, isBaseGame, pluginName, order, squares);
     }
 
     static float[] P(JsonElement e) => e.EnumerateArray().Select(x => x.GetSingle()).ToArray();

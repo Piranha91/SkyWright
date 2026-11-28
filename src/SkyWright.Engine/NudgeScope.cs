@@ -13,7 +13,7 @@ namespace SkyWright.Engine;
 public sealed class NudgeScope
 {
     const string Magic = "SWNUDGESCOPE";
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>One placed candidate: its key, the responsible plugin (an index into <see cref="Plugins"/>), its base, its model
     /// (an index into <see cref="Models"/>), its winning pose, and the space it stands in (worldspace or interior cell).</summary>
@@ -29,19 +29,31 @@ public sealed class NudgeScope
     public IReadOnlyList<string> Seeds { get; }
     /// <summary>What the probe read: its load order in words, for a refusal when the app's differs.</summary>
     public string Order { get; }
+    /// <summary>Every square (<see cref="NudgeQuick.Square"/>) whose objects this scope holds in full: the neighbourhoods of its
+    /// placed seeds. An object whose own neighbourhood lies inside them can be judged on this scope (<see cref="Covers"/>).</summary>
+    public IReadOnlyList<string> Squares { get; }
+    readonly HashSet<string> _squares;
 
     readonly Dictionary<string, Entry> _byKey;
     readonly Dictionary<string, NudgeShape> _shapes = new(StringComparer.Ordinal);
     readonly object _sync = new();
 
     public NudgeScope(IReadOnlyList<string> plugins, IReadOnlyList<bool> baseGame, IReadOnlyList<TriangleSoup> models, IReadOnlyList<Entry> entries,
-                      IReadOnlyList<(string Key, string Space, Vec3 Pos)> noGeometry, IReadOnlyList<string> seeds, string order)
+                      IReadOnlyList<(string Key, string Space, Vec3 Pos)> noGeometry, IReadOnlyList<string> seeds, string order,
+                      IReadOnlyList<string>? squares = null)
     {
         Plugins = plugins; BaseGame = baseGame; Models = models; Entries = entries; NoGeometry = noGeometry; Seeds = seeds; Order = order;
+        Squares = squares ?? Array.Empty<string>();
+        _squares = Squares.ToHashSet(StringComparer.Ordinal);
         _byKey = entries.GroupBy(e => e.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
     }
 
     public Entry? Find(string key) => _byKey.TryGetValue(key, out var e) ? e : null;
+
+    /// <summary>This scope can judge <paramref name="key"/>: it holds the object, and every square of its neighbourhood in full
+    /// (a second object of the same area needs no second read).</summary>
+    public bool Covers(string key)
+        => Find(key) is { } e && NudgeQuick.NeighbourSquares(e.Interior, e.Space, e.Pos).All(_squares.Contains);
 
     /// <summary>The entry as the judge reads it, made once (its world soup is the model at its pose, as the probe places it).</summary>
     public NudgeShape ShapeOf(Entry e)
@@ -77,6 +89,7 @@ public sealed class NudgeScope
             }
             f.Write(NoGeometry.Count); foreach (var (k, s, p) in NoGeometry) { f.Write(k); f.Write(s); P(f, p); }
             f.Write(Seeds.Count); foreach (var s in Seeds) f.Write(s);
+            f.Write(Squares.Count); foreach (var q in Squares) f.Write(q);
         }
         File.Move(tmp, path, overwrite: true);
     }
@@ -112,7 +125,9 @@ public sealed class NudgeScope
             for (int n = f.ReadInt32(); n > 0; n--) none.Add((f.ReadString(), f.ReadString(), P(f)));
             var seeds = new List<string>();
             for (int n = f.ReadInt32(); n > 0; n--) seeds.Add(f.ReadString());
-            return new NudgeScope(plugins, baseGame, models, entries, none, seeds, order);
+            var squares = new List<string>();
+            for (int n = f.ReadInt32(); n > 0; n--) squares.Add(f.ReadString());
+            return new NudgeScope(plugins, baseGame, models, entries, none, seeds, order, squares);
         }
         catch (EndOfStreamException) { throw new InvalidDataException($"{path} is not a whole nudge neighbourhood file (it ends early); press Nudge again to have it written anew."); }
     }
