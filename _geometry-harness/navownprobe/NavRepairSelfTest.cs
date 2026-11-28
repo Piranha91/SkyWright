@@ -254,7 +254,7 @@ static class NavRepairSelfTest
 
         // ---- the renumbering-proof row key (RowsAt), navownprobe's --base summary for a navedit patch ----
         string A = K(0xA01).ToString(), B = K(0xB01).ToString(), Z = K(0xC01).ToString();
-        Conflict Link(string kind, int srcTri, string? srcAt, int tgtTri, string? tgtAt, string src = "", string tgt = "") =>
+        Conflict Link(string kind, int? srcTri, string? srcAt, int tgtTri, string? tgtAt, string src = "", string tgt = "") =>
             new(kind, "RpA.esp", "Skyrim.esm", "a link", new[] { new ConflictRecord(src.Length > 0 ? src : A, "navmesh", null, Triangle: srcTri, At: srcAt) },
                 new[] { new ConflictRecord(tgt.Length > 0 ? tgt : B, "navmesh", null, Triangle: tgtTri, At: tgtAt) });
 
@@ -303,7 +303,11 @@ static class NavRepairSelfTest
         {
             var old = new[] { Link("EDGE-IDX", 5, null, 7, null) };
             var placed = new[] { Link("EDGE-IDX", 5, "10.00,20.00,0.00", 7, null) };
-            return RowsAt.Unplaced(old) is { } why && why.Contains("emit it again") && RowsAt.Unplaced(placed) is null ? null : "old base not refused, or a placed one refused";
+            // EXTENDED 2026-11-28 (review of Gate C): an EDGE-IDX row as the probe writes it today (no source triangle; its far
+            // triangle past the table, so placed nowhere) is no sign of an old emit
+            var idxOnly = new[] { Link("EDGE-IDX", null, null, 7, null) };
+            return RowsAt.Unplaced(old) is { } why && why.Contains("emit it again") && RowsAt.Unplaced(placed) is null && RowsAt.Unplaced(idxOnly) is null
+                ? null : $"old base not refused, or a placed one refused, or an EDGE-IDX-only base refused ({RowsAt.Unplaced(idxOnly)})";
         });
 
         // C2590: a border link whose far edge lies along it within the wider band (75 u in height, the RV station of
