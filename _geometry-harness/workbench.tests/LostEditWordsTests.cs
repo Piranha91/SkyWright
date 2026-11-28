@@ -39,12 +39,16 @@ public sealed class LostEditWordsTests
         const string s = "Base.esp (mod Base Mod) changed the Scale of the placed object 000801 in Skyrim.esm to 2; Other.esp (mod Other Mod) wins with 1 and was not made with Base.esp, so the change is lost in game.";
         var row = new FindingRow("records.contested-fields", "LOST-EDIT", "Base.esp", "Other.esp", s, Rec, "000D00:Skyrim.esm", null, "finding", "id") { NewOnArm = true };
         var line = FindingWords.Line(new RankedFinding(1, row, true, "new on this arm", 0), manual: true);
-        Assert.Equal("1. " + s + "   (new with the selected mods; finding; records.contested-fields)", line);
+        // CORRECTED (r13, wording 2): no check id and no "finding"; whether it is new and whether it opens in the 3D view
+        Assert.Equal("1. " + s + "   (new with the selected mods; opens in the 3D view)", line);
         // not compared (no accepted receipt of the setup without them): it never says new
         var notCompared = FindingWords.Line(new RankedFinding(1, row with { NewOnArm = null }, true, "not compared", 0), manual: true);
         Assert.StartsWith("1. " + s, notCompared);
-        Assert.Contains("(not compared;", notCompared);
+        Assert.Contains("(not compared with the load order without the selected mods;", notCompared);   // CORRECTED (r13)
         Assert.DoesNotContain("new with", notCompared);
+        // r13, wording 2: a row the load order had before the selected mods says so, and an incomplete row keeps that word
+        var before = FindingWords.Line(new RankedFinding(1, row with { NewOnArm = false, Role = "incomplete" }, true, "not new", 0), manual: true);
+        Assert.Equal("1. " + s + "   (was there before; incomplete; opens in the 3D view)", before);
     }
 
     [Fact]
