@@ -4772,7 +4772,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 Cell = cellKey.ToString(),
                 View = new { navPlugin, navCellSpecs, navVersionSpecs, comparePlugins = compare is { } pair ? new[] { pair.A, pair.B } : null,
                              cullAbove, bosMode, stateView, replayArgs = shotReplay,
-                             texturePolicy = ViewProbe.TexturePolicy.Current.Label },   // changes texture pixels (TexturePolicy.cs)
+                             texturePolicy = ViewProbe.TexturePolicy.Current.Label,   // changes texture pixels (TexturePolicy.cs)
+                             worldRead = ViewProbe.WorldReadChoice.ShotToken },   // which read the walk came from (WorldReadFeed.cs)
                 Note = "Input configuration before diagnostic view transformations; inspect PNG pose and view settings before media qualification."
             };
             string configurationPath = Path.Combine(shotOutDir, $"{safe}-configuration.json");
@@ -5259,6 +5260,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 var plugins = order.OrderedPaths.Select(p => new { file = Path.GetFileName(p), sha256 = HashFile(p) }).ToArray();
                 var inputJson = System.Text.Json.JsonSerializer.Serialize(new { plugins, stateSpec, bosMode, keepFx, cullAbove, size,
                     texturePolicy = ViewProbe.TexturePolicy.Current.Token,
+                    worldRead = ViewProbe.WorldReadChoice.ShotToken,   // which read the walk came from (WorldReadFeed.cs)
                     visibilityBudget = os.VisibilityBudget,
                     ruleSha256 = ViewProbe.ShapeCullPolicy.Sha256,
                     cell = cellKey.ToString(), eye = new[] { eyeS.X, eyeS.Y, eyeS.Z },
