@@ -1,0 +1,263 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows.Threading;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>The repair fixture's set-relink variant (<c>navownprobe --write-mover-fixture DIR set-relink</c>, the one
+/// tests/test_navmesh_repair_rules.py's 2689-2691 read) laid out as an MO2 instance with one profile, an empty game Data
+/// folder and the order as an evaluation candidate. Mover.esp raises the ground under SA and SB and ships its own re-cuts of
+/// both, linked to each other; Revert.esp, later, puts both back and links SA into SN past SN's table (a broken border link
+/// whose repair the set supersedes).</summary>
+public sealed class NavSetWorld : IDisposable
+{
+    internal static readonly string[] Plugins = { "Skyrim.esm", "Mover.esp", "Revert.esp" };
+    internal const string SA = "000B20:Skyrim.esm", SB = "000B21:Skyrim.esm", SN = "000B2C:Skyrim.esm";
+    public string Root { get; }
+    public string Fixture => Path.Combine(Root, "fixture");
+    public string Instance => Path.Combine(Root, "instance");
+    public string Game => Path.Combine(Root, "game");
+    public string DataDir => Path.Combine(Game, "Data");
+    public string Candidate => Path.Combine(Root, "candidate.json");
+
+    public NavSetWorld()
+    {
+        Root = Path.Combine(Path.GetTempPath(), "hc-wb-navset-" + Guid.NewGuid().ToString("N"));
+        var probe = NavRepairWorld.Probe;
+        if (!File.Exists(probe)) throw new InvalidOperationException($"navownprobe is not in the build at {probe}; build the solution first.");
+        Directory.CreateDirectory(Root);
+        var (exit, text) = Recheck.Run(probe, new[] { "--write-mover-fixture", Fixture, "set-relink" }, Path.Combine(Root, "fixture-write.log"));
+        if (exit != 0 || !Plugins.All(p => File.Exists(Path.Combine(Fixture, p)))) throw new InvalidOperationException($"the fixture was not written (exit {exit}): {text}");
+        var profile = Path.Combine(Instance, "profiles", "P");
+        Directory.CreateDirectory(profile); Directory.CreateDirectory(Path.Combine(Instance, "overwrite")); Directory.CreateDirectory(DataDir);
+        foreach (var p in Plugins)
+        {
+            var d = Path.Combine(Instance, "mods", Path.GetFileNameWithoutExtension(p));
+            Directory.CreateDirectory(d);
+            File.Copy(Path.Combine(Fixture, p), Path.Combine(d, p));
+        }
+        File.WriteAllText(Path.Combine(profile, "plugins.txt"), string.Concat(Plugins.Select(p => "*" + p + "\n")));
+        File.WriteAllText(Path.Combine(profile, "loadorder.txt"), string.Concat(Plugins.Select(p => p + "\n")));
+        File.WriteAllText(Path.Combine(profile, "modlist.txt"), string.Concat(Enumerable.Reverse(Plugins).Select(p => "+" + Path.GetFileNameWithoutExtension(p) + "\n")));
+        File.WriteAllText(Candidate, new JsonObject
+        {
+            ["SchemaVersion"] = 1, ["Name"] = "nr-set", ["BaseProfile"] = "P",
+            ["Plugins"] = new JsonArray(Plugins.Select(p => (JsonNode)p).ToArray()),
+            ["Mods"] = new JsonArray(Enumerable.Reverse(Plugins).Select(p => (JsonNode)Path.GetFileNameWithoutExtension(p)).ToArray()),
+            ["Changes"] = new JsonArray(),
+        }.ToJsonString());
+    }
+
+    public void Dispose() { try { Directory.Delete(Root, true); } catch { /* best effort */ } }
+}
+
+/// <summary>A navmesh repair whose plan carries a set (the unit after R10, r11-window/GATE-A.md section 3 step 1), through
+/// the window's state tools: the preview says in the modder's words which mod's version is used, each navmesh that comes
+/// with it and whose version it replaces, and the border-link repair it leaves out (C2693); the write goes through navedit
+/// write --repair-plan, never the houseCARL writer, its patch read back raw by tests/navi_bytes.py (C2694); a write navedit
+/// refuses shows navedit's own sentence and leaves the Output Folder as it was (C2695). In the "Shell" collection, which
+/// runs alone: C2695 sets navedit's test switch NAVEDIT_FAIL_READBACK for the length of one write.</summary>
+[Collection("Shell"), Trait("tier", "integration")]
+public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
+{
+    const string SA = NavSetWorld.SA, SB = NavSetWorld.SB, SN = NavSetWorld.SN;
+    readonly NavSetWorld _w;
+    public NavSetLaneTests(NavSetWorld w) => _w = w;
+
+    /// <summary>The window's surface with no scene shown (a navmesh row opens none): one Findings row, SA's NAV-GROUND.</summary>
+    sealed class Surface : IWorkbenchSurface
+    {
+        internal RepairDesk Desk = null!;
+        internal IReadOnlyList<RankedFinding> Rows = Array.Empty<RankedFinding>();
+        public object? Bundle => null;
+        public IReadOnlyList<RankedRow> Listed => Array.Empty<RankedRow>();
+        public int Total => 0;
+        public RankedRow? OpenRow => null;
+        public string Banner => "";
+        public string? Loading => null;
+        public IWorkbenchScene? Scene => null;
+        public string OpenConflict(RankedRow row) => "no rows in this test";
+        public IReadOnlyList<RankedFinding> Findings => Rows;
+        public Task<RepairPreview> RepairPreviewAsync(RankedFinding row) => Desk.PreviewAsync(row);
+        public Task<RepairWritten> RepairWriteAsync(RankedFinding row, string patch) => Desk.WriteAsync(row, patch);
+        public RepairPreview? LastRepairPreview => Desk.Preview;
+        public RepairWritten? LastRepairWritten => Desk.Written;
+    }
+
+    static RankedFinding Row() => new(1, new FindingRow("geometry.navmesh-ownership", "NAV-GROUND", "Skyrim.esm", "Mover.esp",
+        "SA lies off the ground Mover.esp moved", SA, null, "the names read did not reach this reference, so its cell is not known", "finding", "nav-ground|" + SA), false, "", 0);
+
+    /// <summary>A desk on the fixture writing under <paramref name="output"/>, counting every houseCARL writer it starts.</summary>
+    (RepairDesk Desk, Func<int> WritersStarted) Desk(string output, string tag)
+    {
+        int started = 0;
+        var desk = new RepairDesk(() => (_w.Candidate, new WriteTarget(_w.Instance, "P", _w.DataDir, output), NavRepairWorld.Probe, Path.Combine(_w.Root, "work-" + tag)),
+                                  t => { started++; return Task.FromResult(PatchWriter.OpenInProcess(t, Path.Combine(_w.Root, "hc-" + tag), TestCorpus.Path, _ => { })); },
+                                  () => NavRepairLane.NaveditExe(TestBuild.Layout.Root));
+        return (desk, () => started);
+    }
+
+    sealed class Tools : IAsyncDisposable
+    {
+        Dispatcher _ui = null!; StateServer _server = null!; internal McpClient Client = null!;
+        internal static async Task<Tools> Start(IWorkbenchSurface s)
+        {
+            var me = new Tools();
+            Dispatcher? d = null; using var ready = new ManualResetEventSlim();
+            var t = new Thread(() => { d = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); }) { IsBackground = true, Name = "fake UI thread" };
+            t.SetApartmentState(ApartmentState.STA); t.Start(); ready.Wait();
+            me._ui = d!;
+            var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int port = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop();
+            me._server = await StateServer.StartAsync(port, new StateHub(me._ui, s));
+            me.Client = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(me._server.Url + "/"), TransportMode = HttpTransportMode.StreamableHttp }));
+            return me;
+        }
+        internal async Task<(bool Error, string Text)> Call(string tool, Dictionary<string, object?> args)
+        {
+            var r = await Client.CallToolAsync(tool, args, cancellationToken: new CancellationTokenSource(TimeSpan.FromMinutes(5)).Token);
+            return (r.IsError == true, string.Join("\n", r.Content.OfType<TextContentBlock>().Select(c => c.Text)));
+        }
+        internal async Task<JsonElement> Ok(string tool, Dictionary<string, object?> args)
+        {
+            var (err, text) = await Call(tool, args);
+            Assert.False(err, $"{tool} refused: {text}");
+            using var doc = JsonDocument.Parse(text);
+            return doc.RootElement.Clone();
+        }
+        public async ValueTask DisposeAsync() { await Client.DisposeAsync(); await _server.DisposeAsync(); _ui.InvokeShutdown(); }
+    }
+
+    static Dictionary<string, object?> A(params (string K, object? V)[] kv) => kv.ToDictionary(x => x.K, x => x.V);
+    static JsonElement P(JsonElement e, params string[] path)
+    {
+        foreach (var name in path)
+        {
+            JsonElement v = default;
+            Assert.True(e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out v), $"the answer has no '{name}' where expected: {e.GetRawText()[..Math.Min(600, e.GetRawText().Length)]}");
+            e = v;
+        }
+        return e;
+    }
+
+    /// <summary>Every file under <paramref name="dir"/> with its bytes' hash, so a refused write can be shown to leave it as it was.</summary>
+    static SortedDictionary<string, string> Listing(string dir) => new(Directory.EnumerateFileSystemEntries(dir, "*", SearchOption.AllDirectories)
+        .ToDictionary(f => Path.GetRelativePath(dir, f), f => File.Exists(f) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f))) : "<dir>"), StringComparer.OrdinalIgnoreCase);
+
+    [Fact]
+    public async Task C2693_a_preview_of_a_row_whose_plan_carries_a_set_says_whose_version_is_used_and_what_it_replaces()
+    {
+        var output = Path.Combine(_w.Root, "out-preview"); Directory.CreateDirectory(output);
+        var (desk, started) = Desk(output, "preview");
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        var pv = await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        var said = P(pv, "said").GetString()!;
+        Assert.StartsWith("repair preview, nothing written: Mover.esp moved the ground here and has its own version of this navmesh, which Revert.esp, later in the load order, overrides.", said);
+        Assert.Contains($"The repair uses Mover.esp's version of {SA} and of 1 neighbour(s) it needs ({SB}): {SA} replaces Revert.esp's version, {SB} replaces Revert.esp's version.", said);
+        Assert.Contains($"The border-link repair planned for {SA} is left out: Mover.esp's version replaces the links it would mend; check again after writing.", said);
+        Assert.Contains($"The border-link repair planned for {SN} is left out: Mover.esp's version replaces the links it would mend; check again after writing.", said);
+        foreach (var word in new[] { "use_version", "NAVI", "relink", "refused:", "Carrying" }) Assert.DoesNotContain(word, said);
+        var rp = P(await tools.Ok("workbench_state", A(("project", new[] { "repair" }))), "repair");
+        var set = P(rp, "set");
+        Assert.Equal("Mover.esp", P(set, "mod").GetString());
+        Assert.Equal(new[] { (SA, "Revert.esp"), (SB, "Revert.esp") }, P(set, "members").EnumerateArray().Select(m => (P(m, "navmesh").GetString()!, P(m, "replaces").GetString()!)));
+        Assert.Equal(new[] { SA, SN }, P(set, "superseded").EnumerateArray().Select(m => P(m, "navmesh").GetString()!).Order(StringComparer.Ordinal));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(output));
+        Assert.Equal(0, started());
+    }
+
+    [Fact]
+    public async Task C2694_a_set_is_written_through_navedit_read_back_and_re_checked_and_its_patch_read_raw_holds_the_members_two_way()
+    {
+        var sw = Stopwatch.StartNew();
+        var output = Path.Combine(_w.Root, "out-write"); Directory.CreateDirectory(output);
+        var (desk, started) = Desk(output, "write");
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        var wr = await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavSet")));
+        Assert.StartsWith("repair written: written by navedit to ", P(wr, "said").GetString());
+        var w = P(P(await tools.Ok("workbench_state", A(("project", new[] { "repair" }))), "repair"), "written");
+        var esp = Path.GetFullPath(Path.Combine(output, "SkyWright - WbNavSet", "WbNavSet.esp"));
+        Assert.Equal(esp, Path.GetFullPath(P(w, "patch").GetString()!), ignoreCase: true);
+        Assert.Equal("navedit", P(w, "route").GetString());
+        Assert.True(P(w, "readBackHolds").GetBoolean(), $"the read-back: {P(w, "readBack").GetString()}");
+        var checkedRecords = P(w, "readBackChecked").EnumerateArray().ToDictionary(e => P(e, "record").GetString()!, e => P(e, "holds").GetBoolean());
+        Assert.True(checkedRecords.GetValueOrDefault(SA) && checkedRecords.GetValueOrDefault(SB), $"the read-back checked {string.Join(", ", checkedRecords.Select(kv => $"{kv.Key} {(kv.Value ? "holds" : "FAILS")}"))}");
+        Assert.Empty(P(w, "created").EnumerateArray().Select(e => e.GetString()).Where(c => c!.StartsWith("EDGE") || c.StartsWith("NAV-GROUND")));
+        // the Output Folder holds the patch's own folder, the patch alone in it; the houseCARL writer was never started
+        Assert.Equal(new[] { "SkyWright - WbNavSet", Path.Combine("SkyWright - WbNavSet", "WbNavSet.esp") }, Listing(output).Keys);
+        Assert.Equal(0, started());
+        // the second reader, raw bytes (tests/navi_bytes.py, no SkyWright code): exactly SA and SB, every member border two-way
+        var tests = Path.Combine(NavRepairWorld.RepoRoot(), "_geometry-harness", "tests");
+        const string script = "import json,sys\nsys.path.insert(0, sys.argv[1])\nfrom navi_bytes import Plugin, not_returned\n"
+            + "fx, patch = sys.argv[2], sys.argv[3]\ntaken = {}\nfor n in ('Skyrim.esm', 'Mover.esp', 'Revert.esp'): taken.update(Plugin(fx + '/' + n).navmeshes())\n"
+            + "pp = Plugin(patch).navmeshes(); taken.update(pp)\nheld = {('skyrim.esm', 0xB20), ('skyrim.esm', 0xB21)}\n"
+            + "src = held | {k for k, n in taken.items() if any(l[1] in held for l in n.links)}\n"
+            + "print(json.dumps({'held': sorted('%06X:%s' % (k[1], k[0]) for k in pp), 'notReturned': [str(x) for x in not_returned(taken, sorted(src, key=str), held)]}))\n";
+        var psi = new ProcessStartInfo("python") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "-c", script, tests, _w.Fixture, esp }) psi.ArgumentList.Add(a);
+        var (exit, text) = Recheck.Run(psi, Path.Combine(_w.Root, "raw-read.log"));
+        Assert.True(exit == 0, $"the raw reader exited {exit}: {text}");
+        var raw = JsonNode.Parse(text.Trim().Split('\n')[^1])!;
+        Assert.Equal(new[] { "000B20:skyrim.esm", "000B21:skyrim.esm" }, raw["held"]!.AsArray().Select(x => (string)x!));
+        Assert.Empty(raw["notReturned"]!.AsArray());
+        Assert.True(sw.Elapsed < TimeSpan.FromMinutes(5), $"took {sw.Elapsed}");
+    }
+
+    /// <summary>C2697 (review of Gate C): the written set's re-check says whether it is whole. A set has no links of its own,
+    /// so the per-link verdicts are empty; the sentence must give the rows on the navmeshes it carries, gone, remaining and
+    /// new, the same counts as the re-check's own file ("sets", RowsAt.Compare's), and the opened row's fate.</summary>
+    [Fact]
+    public async Task C2697_a_written_set_says_how_many_findings_on_its_navmeshes_are_gone_remain_or_are_new_and_the_opened_rows_fate()
+    {
+        var output = Path.Combine(_w.Root, "out-recheck"); Directory.CreateDirectory(output);
+        var (desk, _) = Desk(output, "recheck");
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        var said = P(await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavSetRc"))), "said").GetString()!;
+        var m = System.Text.RegularExpressions.Regex.Match(said,
+            @"; re-check: (\d+) finding\(s\) on the 2 navmesh\(es\) it carries are gone, 0 remain, none is new; the row you opened \(ground moved under 000B20:Skyrim\.esm\) is gone\. Nothing is enabled");
+        Assert.True(m.Success, $"the written sentence: {said}");
+        var rc = Directory.GetFiles(Path.Combine(_w.Root, "work-recheck"), "recheck.json", SearchOption.AllDirectories).Single();
+        var gone = JsonNode.Parse(File.ReadAllText(rc))!["sets"]!.AsArray().SelectMany(s => s!["navmeshes"]!.AsArray()).Sum(n => n!["gone"]!.AsArray().Count);
+        Assert.True(gone >= 1 && int.Parse(m.Groups[1].Value) == gone, $"the sentence says {m.Groups[1].Value} gone, the re-check's file {gone}");
+    }
+
+    [Fact]
+    public async Task C2695_a_set_write_navedit_refuses_shows_its_sentence_and_leaves_the_output_folder_as_it_was()
+    {
+        var output = Path.Combine(_w.Root, "out-refused"); Directory.CreateDirectory(output);
+        File.WriteAllBytes(Path.Combine(output, "keep.txt"), "left as it was\n"u8.ToArray());
+        var (desk, started) = Desk(output, "refused");
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        var before = Listing(output);
+        // 1. navedit's read-back fails (its test switch): the patch is staged, then nothing is moved into the Output Folder
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        string? was = Environment.GetEnvironmentVariable("NAVEDIT_FAIL_READBACK");
+        (bool Error, string Text) r1;
+        Environment.SetEnvironmentVariable("NAVEDIT_FAIL_READBACK", "1");
+        try { r1 = await tools.Call("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavFail"))); }
+        finally { Environment.SetEnvironmentVariable("NAVEDIT_FAIL_READBACK", was); }
+        Assert.True(r1.Error, $"the write was not refused: {r1.Text}");
+        var staged = Path.Combine(output, "SkyWright - WbNavFail");
+        Assert.Contains($"navedit write: the patch did not hold, so nothing was written to {staged}; see the lines above.", r1.Text);
+        Assert.Equal(before, Listing(output));
+        // 2. a plan navedit no longer re-plans the same (one edit of the set's row tampered): refused before anything is staged
+        var pv = desk.Preview!;
+        var plan = JsonNode.Parse(File.ReadAllText(pv.Plan))!;
+        var seed = plan["plans"]!.AsArray().First(x => (string?)x!["class"] == "use_version" && x["edits"]!.AsArray().Count > 0)!;
+        seed["edits"]!.AsArray()[^1]!["value"] = "0";
+        File.WriteAllText(pv.Plan, plan.ToJsonString());
+        var r2 = await tools.Call("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavStale")));
+        Assert.True(r2.Error, $"the tampered write was not refused: {r2.Text}");
+        Assert.Contains($"navedit write: carrying Mover.esp's version of {SA} no longer plans the same on this load order", r2.Text);
+        Assert.Equal(before, Listing(output));
+        Assert.Equal(0, started());
+    }
+}

@@ -661,6 +661,7 @@ static class NavEditCli
     static int Staged(string outPath, Func<string, int> write)
     {
         var dir = Path.GetDirectoryName(outPath)!;
+        bool made = !Directory.Exists(dir), moved = false;   // a folder made here goes again when nothing is moved into it
         Directory.CreateDirectory(dir);
         var stageDir = Path.Combine(dir, $".navedit-stage-{Environment.ProcessId}");
         if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true);
@@ -674,12 +675,14 @@ static class NavEditCli
             if (File.Exists(outPath)) throw new Refusal($"navedit write: {outPath} appeared while the patch was written; nothing was moved over it, so write again with a new name.");
             var patchName = Path.GetFileName(outPath);
             File.Move(Path.Combine(stageDir, patchName), outPath);
+            moved = true;
             foreach (var f in Directory.GetFiles(stageDir)) File.Move(f, Path.Combine(dir, Path.GetFileName(f)), overwrite: true);
             return 0;
         }
         finally
         {
             try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (made && !moved && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 

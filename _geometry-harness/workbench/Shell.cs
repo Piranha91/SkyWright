@@ -23,13 +23,15 @@ internal static class Shell
     /// <summary>The launcher (manual mode): the Start tab and the state tools drive this one instance.</summary>
     internal static readonly Launcher Launcher = new();
     internal static TabControl? Tabs;
-    /// <summary>The navmesh repair of a Findings row: the open bundle's arm order, the write target, this checkout's navownprobe.</summary>
+    /// <summary>The navmesh repair of a Findings row: the open bundle's arm order, the write target, this checkout's navownprobe
+    /// (and its navedit, for a plan that carries a set).</summary>
     internal static readonly RepairDesk Repair = new(() =>
     {
         var b = Bundle ?? throw new InvalidOperationException("no bundle is open, so the repair has no order to plan on.");
         var t = WorkbenchHost.TargetFromEnv() ?? throw new InvalidOperationException("no write target is set (the launcher's profile, or WB_INSTANCE, WB_PROFILE and WB_GAME_DATA), so the order cannot be read.");
         return (BundleConflicts.CandidateFile(b.Dir, b.Arm), t, NavRepairLane.ProbeExe(Launcher.Engine.HarnessDir()), RepairWork());
-    }, t => Task.FromResult(HousecarlWriters.For(t, Path.Combine(RepairWork(), "housecarl-data"), Program.Corpus(), WorkbenchHost.Say)));
+    }, t => Task.FromResult(HousecarlWriters.For(t, Path.Combine(RepairWork(), "housecarl-data"), Program.Corpus(), WorkbenchHost.Say)),
+       () => NavRepairLane.NaveditExe(Launcher.Engine.HarnessDir()));
     static string RepairWork() => Environment.GetEnvironmentVariable("WB_OUT") is { Length: > 0 } o ? o : Path.Combine(Path.GetTempPath(), "workbench");
 
     /// <summary>Each view by name: the group tab it sits in, and its tab inside the group (null for Start, a group of its

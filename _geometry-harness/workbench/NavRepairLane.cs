@@ -7,19 +7,34 @@ namespace Workbench;
 internal sealed record RepairEntry(string Navmesh, string Class, string Status, string Why, bool AdjacencyChange, int Edits,
                                    IReadOnlyList<string> Invariants);
 
+/// <summary>One navmesh a planned set carries: the mod's version of it replaces <paramref name="Replaces"/>'s.</summary>
+internal sealed record RepairSetMember(string Navmesh, string Replaces);
+
+/// <summary>A planned set in a row's repair plan (the plan's use_version row with its edits): the mod whose versions it
+/// carries, each member with whose version it replaces, the other navmeshes whose links into it are re-pointed, and the
+/// border-link repairs it leaves out (each navmesh's, with its one line).</summary>
+internal sealed record RepairSet(string Mod, IReadOnlyList<RepairSetMember> Members, IReadOnlyList<string> Repointed, int LinksRepointed,
+                                 IReadOnlyList<(string Navmesh, string Line)> Superseded);
+
 /// <summary>A navmesh row's repair, previewed: navownprobe's plan for the row's navmesh on the arm's order (NavRepair.cs),
-/// the links unproven in game near it, and the ops a write would send.</summary>
+/// the links unproven in game near it, and the ops a write would send. <paramref name="Set"/>: the plan carries a set, which
+/// only navedit writes.</summary>
 internal sealed record RepairPreview(string RowId, string Navmesh, string Plan, string UnpatchedEmit, string Candidate,
-                                     IReadOnlyList<RepairEntry> Plans, IReadOnlyList<string> Unproven, JsonArray Ops, string Sentence);
+                                     IReadOnlyList<RepairEntry> Plans, IReadOnlyList<string> Unproven, JsonArray Ops, string Sentence,
+                                     RepairSet? Set = null, string? Kind = null);
 
 /// <summary>A written repair: the patch, its read-back (each record it checked, navmeshes and carried containers, and the
-/// containers forwarded from their winners), and the re-check's verdict per link.</summary>
+/// containers forwarded from their winners), and the re-check's verdict per link. <paramref name="Route"/>: which program
+/// wrote it ("houseCARL", the patch writer compiled in; "navedit", for a plan that carries a set).</summary>
 internal sealed record RepairWritten(string Patch, bool ReadBackHolds, string ReadBack, IReadOnlyList<(string Record, bool Holds)> Checked,
                                      IReadOnlyList<string> Forwarded, IReadOnlyList<(string Row, string Kind, string Verdict)> Verdicts,
-                                     IReadOnlyList<string> Created, string Sentence);
+                                     IReadOnlyList<string> Created, string Sentence, string Route = "houseCARL");
 
 /// <summary>THE NAVMESH REPAIR LANE (task 2026-11-16-navmesh-repair): preview, write, read back and re-check a navmesh
-/// Findings row's repair (<see cref="RepairDesk"/> holds the app's). Nothing here decides a repair: navownprobe owns the rows and runs NavRepair's plan (<c>--repair-plan</c>), the
+/// Findings row's repair (<see cref="RepairDesk"/> holds the app's). Nothing here decides a repair: navownprobe owns the rows and runs NavRepair's plan (<c>--repair-plan</c>).
+/// A plan that carries a set (another mod's versions of the navmesh and the neighbours it needs) is written by navedit
+/// (<see cref="WriteSetAsync"/>: <c>navedit write --repair-plan</c>, which re-plans, stages, reads back and moves the patch);
+/// any other plan as before: the
 /// houseCARL server writes it (<c>housecarl_apply</c> under the Output Folder), navownprobe reads it back
 /// (<c>--repair-readback</c>), the server forwards each carried container the read-back finds is not its winner's from that
 /// winner (<c>housecarl_forward</c> into the patch) and navownprobe reads it back again, then re-checks it by the same rule
@@ -31,6 +46,144 @@ internal static class NavRepairLane
 
     internal static string ProbeExe(string harness) => Environment.GetEnvironmentVariable("WB_NAVOWNPROBE") is { Length: > 0 } e ? e
         : HarnessShared.CheckoutLayout.ProgramExe(harness, "navownprobe");
+
+    /// <summary>navedit in the build <paramref name="harness"/> (a separate program: it writes a plan that carries a set).</summary>
+    internal static string NaveditExe(string harness) => HarnessShared.CheckoutLayout.ProgramExe(harness, "navedit");
+
+    /// <summary>The plan's planned set, or null: its use_version row with edits of its own (a row "carried with" it has none),
+    /// read as a modder reads it: the mod, each member with whose version it replaces, the navmeshes whose links into it are
+    /// re-pointed, and the relink and ground rows it wins over (navownprobe names those by "supersededBy").</summary>
+    internal static RepairSet? SetOf(JsonNode doc)
+    {
+        var plans = doc["plans"]!.AsArray();
+        var seed = plans.FirstOrDefault(x => (string?)x!["class"] == "use_version" && (string?)x["status"] == "planned" && x["edits"]!.AsArray().Count > 0);
+        if (seed is null) return null;
+        var uv = seed["useVersion"]!;
+        string mod = (string)seed["winner"]!["plugin"]!, source = (string)seed["source"]!;
+        var members = (uv["members"] as JsonArray ?? new JsonArray()).Select(m => new RepairSetMember((string)m!["navmesh"]!, (string)m["winner"]!["plugin"]!)).ToList();
+        var repointed = (uv["navmeshesRepointed"] as JsonArray ?? new JsonArray()).Select(x => (string)x!).ToList();
+        var superseded = plans.Where(x => (string?)x!["supersededBy"]?["set"] == source)
+            .Select(x => ((string)x!["source"]!, (string)x["class"]! == "ground"
+                ? $"Following the ground planned for {(string)x["source"]!} is left out: {mod}'s version comes with its own heights there; check again after writing."
+                : $"The border-link repair planned for {(string)x["source"]!} is left out: {mod}'s version replaces the links it would mend; check again after writing."))
+            .Distinct().ToList();
+        return new RepairSet(mod, members, repointed, (int?)uv["neighbourLinksRepointed"] ?? 0, superseded);
+    }
+
+    /// <summary>The preview of a plan that carries a set, in the modder's words (load order, mod, plugin): whose version is
+    /// used, each navmesh that comes with it and whose version each replaces, the links of other navmeshes re-pointed to it,
+    /// one line per border-link repair it leaves out, and the plan's other rows as today's preview names them.</summary>
+    static string SetSentence(string navmesh, RepairSet s, JsonNode doc, IReadOnlyList<RepairEntry> entries, IReadOnlyList<string> unproven)
+    {
+        var first = s.Members[0];
+        var others = s.Members.Skip(1).Select(m => m.Navmesh).ToList();
+        var left = s.Superseded.Select(x => x.Navmesh).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var members = s.Members.Select(m => m.Navmesh).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // the plan's other rows: not the set's own rows, not a member's ground row (the set is its repair), not one it leaves out
+        var rest = entries.Where(e => e.Class != "use_version" && !left.Contains(e.Navmesh) && !(e.Class == "ground" && members.Contains(e.Navmesh))).ToList();
+        return $"{s.Mod} moved the ground here and has its own version of {(string.Equals(first.Navmesh, navmesh, StringComparison.OrdinalIgnoreCase) ? "this navmesh" : first.Navmesh)}, which {first.Replaces}, later in the load order, overrides. "
+             + $"The repair uses {s.Mod}'s version of {first.Navmesh}" + (others.Count > 0 ? $" and of {others.Count} neighbour(s) it needs ({string.Join(", ", others)})" : "") + ": "
+             + string.Join(", ", s.Members.Select(m => $"{m.Navmesh} replaces {m.Replaces}'s version")) + "."
+             + (s.LinksRepointed > 0 ? $" {s.LinksRepointed} link(s) of {s.Repointed.Count} other navmesh(es) ({string.Join(", ", s.Repointed)}) are re-pointed to match it." : "")
+             + string.Concat(s.Superseded.Select(x => " " + x.Line))
+             + (rest.Count > 0 ? " Also in this plan: " + string.Join("; ", rest.Select(e => $"{e.Navmesh} {e.Status}" + (e.AdjacencyChange ? " (the navmeshes it borders change)" : "") + $": {e.Why}")) + "." : "")
+             + (unproven.Count > 0 ? $" {unproven.Count} link(s) are unproven in game and offered no repair." : "")
+             + " Write repair puts it in a new patch plugin in the Output Folder; nothing is enabled until you enable it in Mod Organizer 2.";
+    }
+
+    /// <summary>Write a plan that carries a set (<see cref="RepairPreview.Set"/>) through navedit write --repair-plan, the one
+    /// writer that re-plans a set, stages it, reads it back and only then moves it into its own new folder under the Output
+    /// Folder (no houseCARL writer is involved); then the same re-check as <see cref="WriteAsync"/>. A write navedit refuses
+    /// throws navedit's own sentence, and the Output Folder is left as it was (navedit removes what it staged and a folder it
+    /// made).</summary>
+    internal static Task<RepairWritten> WriteSetAsync(RepairPreview p, WriteTarget target, string patchName, string navedit, string probe, string work, CancellationToken ct = default)
+        => Task.Run(() =>
+        {
+            if (!File.Exists(navedit)) throw new InvalidOperationException($"navedit is not built at {navedit}; build SkyWright first.");
+            if (target.Output is null) throw new InvalidOperationException("no Output Folder is chosen, so the repair has nowhere to go; choose one in the launcher.");
+            if (OutputFolderRule.Check(target.PatchRoot, target.Instance, target.Profile, target.Game) is { } bad)
+                throw new InvalidOperationException($"writes to {target} are refused: {bad}");
+            var plugin = WorkbenchHost.PluginName(patchName);
+            var stem = Path.GetFileNameWithoutExtension(plugin);
+            var folder = Path.GetFullPath(Path.Combine(target.PatchRoot, "SkyWright - " + stem));
+            if (Directory.Exists(folder) || File.Exists(folder))
+                throw new InvalidOperationException($"'{Path.GetFileName(folder)}' already stands in the Output Folder {target.PatchRoot}; give the patch a new name.");
+            var esp = Path.Combine(folder, plugin);
+            Directory.CreateDirectory(work);
+            var log = Path.Combine(work, "navedit-write.log");
+            var (exit, text) = Recheck.Run(navedit, new[] { "write", "--repair-plan", p.Plan, "--out", esp }, log, ct);
+            if (exit != 0)
+                throw new InvalidOperationException(text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("navedit", StringComparison.Ordinal))
+                                                    ?? $"navedit write exited {exit} without saying why; its log is {log}.");
+            // navedit's read-back, printed and beside the patch: moved into the work folder, so the patch's folder holds the patch alone
+            var rbBeside = Path.Combine(folder, stem + ".readback.json");
+            var rbPath = Path.Combine(work, "readback.json");
+            if (!File.Exists(rbBeside)) throw new InvalidOperationException($"navedit wrote {esp} but left no read-back beside it; its log is {log}.");
+            File.Move(rbBeside, rbPath, overwrite: true);
+            var rb = JsonNode.Parse(File.ReadAllText(rbPath))!;
+            bool holds = (bool?)rb["holds"] == true;
+            var carried = rb["carried"] as JsonArray ?? new JsonArray();
+            var checkedRecords = (rb["records"] as JsonArray ?? new JsonArray()).Select(r => ((string)r!["navmesh"]!, (bool)r["holds"]!))
+                .Concat(carried.Select(c => ($"{(string)c!["type"]!} {(string)c["record"]!}", (bool)c["holds"]!))).ToList();
+            var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("holds ", StringComparison.Ordinal) || l.StartsWith("FAILS ", StringComparison.Ordinal))
+                .Select(l => l[6..].Trim()).ToList();
+            string rbSentence = $"navedit read it back: {(holds ? "it holds" : "it FAILS")} ({string.Join("; ", lines)})";
+            var (verdicts, created, _, doc) = RecheckPatch(p, plugin, folder, probe, target.Instance, target.Profile, target.Game, work);
+            return new RepairWritten(esp, holds, rbSentence, checkedRecords, Array.Empty<string>(), verdicts, created,
+                                     $"written by navedit to {esp}; {rbSentence}; {SetRecheck(doc, p, created)}", "navedit");
+        }, ct);
+
+    /// <summary>The re-check of a written patch, by the same rule on the order with the patch added: the verdict per planned
+    /// link, the rows new with the patch, and the sentence that says so.</summary>
+    /// <summary>A written set's re-check in the modder's words. A set has no links of its own to judge, so the sentence is
+    /// the rows on the navmeshes it carries (and any it re-points), base against the order with the patch, as navownprobe
+    /// counts them (the re-check file's "sets", RowsAt.Compare's), and the opened row's fate, by its kind and navmesh: a row
+    /// that remains and anything new are said first.</summary>
+    static string SetRecheck(JsonNode doc, RepairPreview p, IReadOnlyList<string> created)
+    {
+        const string end = ". Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.";
+        var sets = doc["sets"] as JsonArray ?? new JsonArray();
+        if (sets.Select(s => (string?)s!["unplaced"]).FirstOrDefault(u => u is not null) is { } unplaced) return "re-check: " + unplaced.TrimEnd('.') + end;
+        var navs = sets.SelectMany(s => s!["navmeshes"]!.AsArray()).Select(n => n!).ToList();
+        int carried = navs.Count(n => (string?)n["role"] == "carried"), repointed = navs.Count - carried;
+        int Count(string status) => navs.Sum(n => n[status]!.AsArray().Count);
+        var fresh = navs.SelectMany(n => n["new"]!.AsArray().Select(x => (string)x!["key"]!)).ToList();
+        string words = p.Kind switch
+        {
+            "NAV-GROUND" => $"ground moved under {p.Navmesh}",
+            "EDGE-ONEWAY" => $"a one-way border link of {p.Navmesh}",
+            "EDGE-IDX" or "EDGE-NAV" or "EDGE-NOMATCH" => $"a broken border link of {p.Navmesh}",
+            _ => $"{p.Kind} on {p.Navmesh}",
+        };
+        var own = navs.Where(n => string.Equals((string?)n["navmesh"], p.Navmesh, StringComparison.OrdinalIgnoreCase)).ToList();
+        bool Has(string status) => own.Any(n => n[status]!.AsArray().Any(x => (string?)x!["kind"] == p.Kind));
+        string? fate = Has("new") || Has("unchanged") ? null : Has("gone") ? $"the row you opened ({words}) is gone" : $"the row you opened ({words}) was not among the rows on the navmeshes it carries";
+        var first = new List<string>();
+        if (Has("new") || Has("unchanged")) first.Add($"the row you opened ({words}) remains");
+        if (fresh.Count > 0) first.Add($"{fresh.Count} finding(s) on its navmeshes are new with the patch ({string.Join("; ", fresh.Take(5))})");
+        if (created.Count > 0) first.Add($"{created.Count} row(s) are new with the patch: " + string.Join("; ", created.Take(5)));
+        string counts = $"{Count("gone")} finding(s) on the {carried} navmesh(es) it carries" + (repointed > 0 ? $" and the {repointed} it re-points" : "")
+                      + $" are gone, {Count("unchanged")} remain, " + (fresh.Count == 0 ? "none is new" : $"{fresh.Count} are new");
+        return "re-check: " + string.Join("; ", first.Append(counts).Append(fate).Where(x => x is not null)) + end;
+    }
+
+    static (List<(string, string, string)> Verdicts, List<string> Created, string Sentence, JsonNode Doc) RecheckPatch(RepairPreview p, string plugin, string folder, string probe,
+                                                                                                         string instance, string profile, string game, string work)
+    {
+        var (_, patched) = Recheck.Orders(p.Candidate, profile, plugin, folder, work);
+        string emit = Path.Combine(work, "nr-patched.json"), rc = Path.Combine(work, "recheck.json");
+        var (exit, text) = Probe(probe, Common(patched, instance, profile, game).Concat(new[] { "--emit", emit, "--base", p.UnpatchedEmit, "--recheck-plan", p.Plan, "--recheck-out", rc }),
+                                 Path.Combine(work, "recheck.log"));
+        if (exit != 0 || !File.Exists(rc)) throw new InvalidOperationException($"the re-check could not run (exit {exit}); its log is {Path.Combine(work, "recheck.log")}: {Last(text)}");
+        var r = JsonNode.Parse(File.ReadAllText(rc))!;
+        var verdicts = r["links"]!.AsArray().Select(l => ((string)l!["row"]!, (string)l["kind"]!, (string)l["verdict"]!)).ToList();
+        var created = r["created"]!.AsArray().Select(c => $"{(string)c!["kind"]!} {(string)c["summary"]!}").ToList();
+        string sentence = "re-check: "
+            + string.Join(", ", verdicts.GroupBy(v => v.Item3).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}"))
+            + (created.Count == 0 ? "; no row is new with the patch" : $"; {created.Count} row(s) are new with the patch: " + string.Join("; ", created.Take(5)))
+            + ". Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.";
+        return (verdicts, created, sentence, r);
+    }
 
     static (int Exit, string Text) Probe(string exe, IEnumerable<string> args, string log)
     {
@@ -62,6 +215,8 @@ internal static class NavRepairLane
         var unproven = doc["unproven"]!.AsArray().Where(u => string.Equals((string)u!["source"]!, navmesh, StringComparison.OrdinalIgnoreCase) || string.Equals((string)u["target"]!, navmesh, StringComparison.OrdinalIgnoreCase))
             .Select(u => $"{(string)u!["source"]!} triangle {(int)u["tri"]!}: {(string)u["why"]!}").ToList();
         var ops = doc["ops"]!.AsArray();
+        if (SetOf(doc) is { } set)
+            return new RepairPreview(rowId, navmesh, plan, emit, candidate, entries, unproven, ops, SetSentence(navmesh, set, doc, entries, unproven), set, kind);
         string sentence = entries.Count == 0
             ? $"no repair is planned for {navmesh}: its row is not one the plan takes (a floor row, or unproven in game)" + (unproven.Count > 0 ? $"; {unproven.Count} of its links are unproven in game and offered no repair" : "")
             : $"the repair of {navmesh} touches {entries.Count(e => e.Status != "refused")} navmesh(es) with {ops.Count} edit(s): "
@@ -76,7 +231,8 @@ internal static class NavRepairLane
                                                          string instance, string profile, string game, string work, CancellationToken ct = default)
     {
         // a use_version row (another plugin's version of a navmesh carried over its winner) is written and read back only by
-        // navedit write --repair-plan, which re-plans it; this lane writes the plan's top-level ops alone, so it would drop it
+        // navedit write --repair-plan, which re-plans it (WriteSetAsync); this route writes the plan's top-level ops alone, so
+        // it would drop it
         if (JsonNode.Parse(File.ReadAllText(p.Plan))!["plans"]!.AsArray().FirstOrDefault(x => (string?)x!["class"] == "use_version" && (string?)x["status"] != "refused") is { } uv)
             throw new InvalidOperationException($"the plan for {p.Navmesh} carries {(string)uv["winner"]!["plugin"]!}'s version of {(string)uv["source"]!}, which only navedit write --repair-plan writes and reads back; write the plan there.");
         if (p.Ops.Count == 0) throw new InvalidOperationException($"the plan for {p.Navmesh} has no edit to write ({p.Sentence}).");
@@ -118,19 +274,8 @@ internal static class NavRepairLane
             : "the read-back FAILS: " + string.Join("; ", rb["records"]!.AsArray().Where(r => !(bool)r!["holds"]!).Select(r => $"{(string)r!["navmesh"]!}: {string.Join(", ", r["differences"]!.AsArray().Select(d => (string)d!))}")
                                                  .Concat(carried.Where(c => !(bool)c!["holds"]!).Select(c => $"carried {(string)c!["type"]!} {(string)c["record"]!} is not its winner {(string?)c["winner"]}'s: {string.Join(", ", c["differences"]!.AsArray().Select(d => (string)d!))}")))
               + (rb["unplannedNavmeshes"]!.AsArray().Count > 0 ? "; navmeshes in the patch the plan does not name: " + string.Join(", ", rb["unplannedNavmeshes"]!.AsArray().Select(x => (string)x!)) : "");
-        var (_, patched) = Recheck.Orders(p.Candidate, profile, plugin, folder, work);
-        string emit = Path.Combine(work, "nr-patched.json"), rc = Path.Combine(work, "recheck.json");
-        var (exit, text) = Probe(probe, Common(patched, instance, profile, game).Concat(new[] { "--emit", emit, "--base", p.UnpatchedEmit, "--recheck-plan", p.Plan, "--recheck-out", rc }),
-                                 Path.Combine(work, "recheck.log"));
-        if (exit != 0 || !File.Exists(rc)) throw new InvalidOperationException($"the re-check could not run (exit {exit}); its log is {Path.Combine(work, "recheck.log")}: {Last(text)}");
-        var r = JsonNode.Parse(File.ReadAllText(rc))!;
-        var verdicts = r["links"]!.AsArray().Select(l => ((string)l!["row"]!, (string)l["kind"]!, (string)l["verdict"]!)).ToList();
-        var created = r["created"]!.AsArray().Select(c => $"{(string)c!["kind"]!} {(string)c["summary"]!}").ToList();
-        string sentence = $"written to {esp}; {rbSentence}; re-check: "
-            + string.Join(", ", verdicts.GroupBy(v => v.Item3).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}"))
-            + (created.Count == 0 ? "; no row is new with the patch" : $"; {created.Count} row(s) are new with the patch: " + string.Join("; ", created.Take(5)))
-            + ". Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.";
-        return new RepairWritten(esp, holds, rbSentence, checkedRecords, forwarded, verdicts, created, sentence);
+        var (verdicts, created, said, _) = RecheckPatch(p, plugin, folder, probe, instance, profile, game, work);
+        return new RepairWritten(esp, holds, rbSentence, checkedRecords, forwarded, verdicts, created, $"written to {esp}; {rbSentence}; {said}");
     }
 
     /// <summary>The scene's last preview and write: a write sends exactly the open row's last preview.</summary>
@@ -152,7 +297,8 @@ internal static class NavRepairLane
 /// inputs (the arm's candidate order, the write target, navownprobe, the work folder) and the houseCARL writer come from
 /// the caller: the app's own in <see cref="Shell"/> (<see cref="HousecarlWriters"/>), a fixture's in the tests. The
 /// writer is the one of the target the inputs name at each write.</summary>
-internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, string Probe, string Work)> inputs, Func<WriteTarget, Task<PatchWriter>> startWriter)
+internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, string Probe, string Work)> inputs, Func<WriteTarget, Task<PatchWriter>> startWriter,
+                                 Func<string>? navedit = null)
 {
     readonly NavRepairLane.State _state = new();
     PatchWriter? _writer;
@@ -178,6 +324,12 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         Check(f);
         var p = _state.ForWrite(f.Row.Identity);
         var (_, t, probe, work) = inputs();
+        if (p.Set is not null)
+        {
+            var nexe = navedit?.Invoke() ?? NavRepairLane.NaveditExe((HarnessShared.CheckoutLayout.Locate(null, out var why) ?? throw new InvalidOperationException(why + "; build SkyWright first.")).Root);
+            var sdir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
+            return _state.Wrote(await NavRepairLane.WriteSetAsync(p, t, patch, nexe, probe, sdir));
+        }
         // the writer of the target the inputs name now: a desk never keeps the writer of a profile it was given before
         if (_writer is null || _writer.Target != t)
         {
