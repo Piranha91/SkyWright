@@ -98,13 +98,23 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         "SA lies off the ground Mover.esp moved", SA, null, "the names read did not reach this reference, so its cell is not known", "finding", "nav-ground|" + SA), false, "", 0);
 
     /// <summary>A desk on the fixture writing under <paramref name="output"/>, counting every houseCARL writer it starts.</summary>
-    (RepairDesk Desk, Func<int> WritersStarted) Desk(string output, string tag)
+    /// <paramref name="probe"/> and <paramref name="navedit"/>, when given, are read at each call, as the desk reads its inputs.
+    (RepairDesk Desk, Func<int> WritersStarted) Desk(string output, string tag, Func<string>? probe = null, Func<string>? navedit = null)
     {
         int started = 0;
-        var desk = new RepairDesk(() => (_w.Candidate, new WriteTarget(_w.Instance, "P", _w.DataDir, output), NavRepairWorld.Probe, Path.Combine(_w.Root, "work-" + tag)),
+        var desk = new RepairDesk(() => (_w.Candidate, new WriteTarget(_w.Instance, "P", _w.DataDir, output), probe?.Invoke() ?? NavRepairWorld.Probe, Path.Combine(_w.Root, "work-" + tag)),
                                   t => { started++; return Task.FromResult(PatchWriter.OpenInProcess(t, Path.Combine(_w.Root, "hc-" + tag), TestCorpus.Path, _ => { })); },
-                                  () => NavRepairLane.NaveditExe(TestBuild.Layout.Root));
+                                  navedit ?? (() => NavRepairLane.NaveditExe(TestBuild.Layout.Root)));
         return (desk, () => started);
+    }
+
+    /// <summary>A stand-in navedit, a batch file under the fixture's root: <paramref name="body"/> runs with navedit's
+    /// arguments (write --repair-plan PLAN --out ESP, so %~5 is the patch's path and %~dp5 its folder).</summary>
+    string StubNavedit(string name, string body)
+    {
+        var path = Path.Combine(_w.Root, name + ".cmd");
+        File.WriteAllText(path, "@echo off\r\n" + body.Replace("\n", "\r\n"));
+        return path;
     }
 
     sealed class Tools : IAsyncDisposable
@@ -336,6 +346,92 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
     }
 
+    /// <summary>C2702 (r14, take-back hole): navedit writes the set and reads it back, then the re-check cannot run (the
+    /// inputs name a navownprobe that is not there at write time). The patch is recorded as soon as it is in the Output
+    /// Folder: the take-back is offered (Changed raised, Made set), the answer and the state say it is written but not
+    /// checked and why, and Take back removes exactly what the write made (the read-back navedit left beside the patch was
+    /// moved to the work folder, so the record names the patch alone).</summary>
+    [Fact]
+    public async Task C2702_a_set_written_whose_re_check_cannot_run_is_recorded_said_as_not_checked_and_taken_back_whole()
+    {
+        var output = Path.Combine(_w.Root, "out-nocheck"); Directory.CreateDirectory(output);
+        File.WriteAllBytes(Path.Combine(output, "keep.txt"), "left as it was\n"u8.ToArray());
+        string probe = NavRepairWorld.Probe;
+        var (desk, _) = Desk(output, "nocheck", () => probe);
+        int changed = 0; desk.Changed += () => changed++;
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        var before = Listing(output);
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        probe = Path.Combine(_w.Root, "no-navownprobe-here", "navownprobe.exe");
+        var (err, text) = await tools.Call("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavNoCheck")));
+        var esp = Path.GetFullPath(Path.Combine(output, "SkyWright - WbNavNoCheck", "WbNavNoCheck.esp"));
+        Assert.True(desk.Made is not null, $"the written patch was not recorded, so Take back has nothing to remove; the answer: {text}");
+        Assert.True(changed >= 1, "the desk did not raise Changed, so the window's Take back button stays off");
+        Assert.False(err, $"the write of a patch now in the Output Folder was answered as a refusal: {text}");
+        Assert.Equal(new[] { esp }, desk.Made!.Files.Select(f => Path.GetFullPath(f.Path)));
+        var said = P(JsonDocument.Parse(text).RootElement, "said").GetString()!;
+        Assert.Equal($"repair written, not checked: WbNavNoCheck.esp was written in the mod folder 'SkyWright - WbNavNoCheck' in the Output Folder, but its check could not finish (navownprobe is not built at '{probe}'; build _geometry-harness/navownprobe in Release first); use Take back repair to remove it.", said);
+        var w = P(P(await tools.Ok("workbench_state", A(("project", new[] { "repair" }))), "repair"), "written");
+        Assert.Equal(esp, Path.GetFullPath(P(w, "patch").GetString()!), ignoreCase: true);
+        Assert.False(P(w, "checkFinished").GetBoolean());
+        Assert.StartsWith("navownprobe is not built at", P(w, "checkNotFinished").GetString());
+        Assert.Equal(before.Keys.Append("SkyWright - WbNavNoCheck").Append(Path.Combine("SkyWright - WbNavNoCheck", "WbNavNoCheck.esp")).Order(StringComparer.OrdinalIgnoreCase), Listing(output).Keys);
+        var tb = P(await tools.Ok("workbench_act", A(("verb", "repair_take_back"))), "said").GetString()!;
+        Assert.Equal($"took back the repair: removed WbNavNoCheck.esp and its mod folder 'SkyWright - WbNavNoCheck' from the Output Folder {output}; nothing else there was touched.", tb);
+        Assert.Equal(before, Listing(output));
+    }
+
+    /// <summary>C2703 (r14): the read-back is missing beside the patch (a stand-in navedit writes a plugin and exits 0, as a
+    /// navedit that lost its read-back would): the patch is recorded, said as not checked, and taken back whole.</summary>
+    [Fact]
+    public async Task C2703_a_set_written_with_no_read_back_beside_it_is_recorded_and_taken_back()
+    {
+        var output = Path.Combine(_w.Root, "out-norb"); Directory.CreateDirectory(output);
+        File.WriteAllBytes(Path.Combine(output, "keep.txt"), "left as it was\n"u8.ToArray());
+        var stub = StubNavedit("navedit-norb", "mkdir \"%~dp5\"\necho stand-in plugin> \"%~5\"\necho navedit write: wrote %~5\nexit /b 0\n");
+        var (desk, _) = Desk(output, "norb", navedit: () => stub);
+        int changed = 0; desk.Changed += () => changed++;
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        var before = Listing(output);
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        var (err, text) = await tools.Call("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavNoRb")));
+        Assert.True(desk.Made is not null, $"the written patch was not recorded; the answer: {text}");
+        Assert.True(changed >= 1, "the desk did not raise Changed");
+        Assert.False(err, $"answered as a refusal: {text}");
+        var said = P(JsonDocument.Parse(text).RootElement, "said").GetString()!;
+        Assert.StartsWith("repair written, not checked: WbNavNoRb.esp was written in the mod folder 'SkyWright - WbNavNoRb' in the Output Folder, but its check could not finish (navedit wrote ", said);
+        Assert.Contains(" but left no read-back beside it; its log is " + Path.Combine(_w.Root, "work-norb", "repair-write-"), said);
+        Assert.EndsWith("); use Take back repair to remove it.", said);
+        Assert.False(P(P(P(await tools.Ok("workbench_state", A(("project", new[] { "repair" }))), "repair"), "written"), "checkFinished").GetBoolean());
+        await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
+        Assert.Equal(before, Listing(output));
+    }
+
+    /// <summary>C2704 (r14): a navedit write that stops part-way and leaves its new folder and a partial plugin in the Output
+    /// Folder (a stand-in navedit; the real one removes what it staged, C2695): the write is refused in one sentence that says
+    /// what it left and that Take back removes it, the state shows nothing written, and Take back leaves the Output Folder as
+    /// it was.</summary>
+    [Fact]
+    public async Task C2704_a_set_write_that_stops_part_way_leaving_its_folder_is_recorded_and_taken_back()
+    {
+        var output = Path.Combine(_w.Root, "out-partway"); Directory.CreateDirectory(output);
+        File.WriteAllBytes(Path.Combine(output, "keep.txt"), "left as it was\n"u8.ToArray());
+        var stub = StubNavedit("navedit-partway", "mkdir \"%~dp5\"\necho half a plugin> \"%~5\"\necho navedit write: the stand-in stopped here\nexit /b 1\n");
+        var (desk, _) = Desk(output, "partway", navedit: () => stub);
+        int changed = 0; desk.Changed += () => changed++;
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        var before = Listing(output);
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        var (err, text) = await tools.Call("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavPart")));
+        Assert.True(desk.Made is not null, $"what the failed write left was not recorded; the answer: {text}");
+        Assert.True(changed >= 1, "the desk did not raise Changed");
+        Assert.True(err, $"a write that stopped part-way was not refused: {text}");
+        Assert.Equal("the write of WbNavPart.esp stopped part-way (navedit write: the stand-in stopped here) and left the mod folder 'SkyWright - WbNavPart' in the Output Folder; use Take back repair to remove it.", text);
+        Assert.Equal(JsonValueKind.Null, P(await tools.Ok("workbench_state", A(("project", new[] { "repair" }))), "repair", "written").ValueKind);
+        await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
+        Assert.Equal(before, Listing(output));
+    }
+
     [Fact]
     public async Task C2695_a_set_write_navedit_refuses_shows_its_sentence_and_leaves_the_output_folder_as_it_was()
     {
@@ -366,5 +462,7 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         Assert.Contains($"navedit write: carrying Mover.esp's version of {SA} no longer plans the same on this load order", r2.Text);
         Assert.Equal(before, Listing(output));
         Assert.Equal(0, started());
+        // extended (r14): a refused write that left nothing records nothing, so there is nothing to take back
+        Assert.Null(desk.Made);
     }
 }
