@@ -171,7 +171,11 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
 
         // the write: under the Output Folder, the carried cell forwarded from its winner, read back whole, re-checked
         var wr = await Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavRepair")));
-        Assert.StartsWith("repair written: written to ", P(wr, "said").GetString());
+        // CORRECTED (r13, wording 1): the outcome first (the re-check's verdicts, whether anything is new), then the plugin and
+        // its mod folder, not a path; the read-back detail is in the Log and the state's readBack, not here
+        var wsaid = P(wr, "said").GetString()!;
+        Assert.Matches(@"^repair written: \d+ findings? repaired(; [^.]+)?; nothing is new with the patch\. Wrote WbNavRepair\.esp in the mod folder 'houseCARL - WbNavRepair' in the Output Folder\. It reads back as planned \(the details are in the Log\)\. Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2\.$", wsaid);
+        foreach (var word in new[] { _w.Output, "(s)", "winner", "forwarded" }) Assert.DoesNotContain(word, wsaid);
         var w = P(P(await Ok("workbench_state", A(("project", new[] { "repair" }))), "repair"), "written");
         var esp = Path.GetFullPath(Path.Combine(_w.Output, "houseCARL - WbNavRepair", "WbNavRepair.esp"));
         Assert.Equal(esp, Path.GetFullPath(P(w, "patch").GetString()!), ignoreCase: true);

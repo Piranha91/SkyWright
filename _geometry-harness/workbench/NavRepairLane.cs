@@ -197,10 +197,12 @@ internal static class NavRepairLane
         var r = JsonNode.Parse(File.ReadAllText(rc))!;
         var verdicts = r["links"]!.AsArray().Select(l => ((string)l!["row"]!, (string)l["kind"]!, (string)l["verdict"]!)).ToList();
         var created = r["created"]!.AsArray().Select(c => $"{(string)c!["kind"]!} {(string)c["summary"]!}").ToList();
-        string sentence = "re-check: "
-            + string.Join(", ", verdicts.GroupBy(v => v.Item3).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}"))
-            + (created.Count == 0 ? "; no row is new with the patch" : $"; {created.Count} row(s) are new with the patch: " + string.Join("; ", created.Take(5)))
-            + ". Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.";
+        // the outcome in the modder's words: what became of the plan's findings (anything not repaired first), then anything new
+        static int Order(string v) => v.StartsWith("not repaired", StringComparison.Ordinal) ? 0 : v == "repaired" ? 1 : v == "cut" ? 2 : 3;
+        var groups = verdicts.GroupBy(v => v.Item3).OrderBy(g => Order(g.Key)).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => $"{N(g.Count(), "finding", "findings")} {g.Key}").ToList();
+        string sentence = (groups.Count == 0 ? "the re-check found none of the plan's findings to judge" : string.Join("; ", groups))
+            + (created.Count == 0 ? "; nothing is new with the patch" : $"; {N(created.Count, "finding is", "findings are")} new with the patch: " + string.Join("; ", created.Take(5)));
         return (verdicts, created, sentence, r);
     }
 
@@ -293,8 +295,13 @@ internal static class NavRepairLane
             : "the read-back FAILS: " + string.Join("; ", rb["records"]!.AsArray().Where(r => !(bool)r!["holds"]!).Select(r => $"{(string)r!["navmesh"]!}: {string.Join(", ", r["differences"]!.AsArray().Select(d => (string)d!))}")
                                                  .Concat(carried.Where(c => !(bool)c!["holds"]!).Select(c => $"carried {(string)c!["type"]!} {(string)c["record"]!} is not its winner {(string?)c["winner"]}'s: {string.Join(", ", c["differences"]!.AsArray().Select(d => (string)d!))}")))
               + (rb["unplannedNavmeshes"]!.AsArray().Count > 0 ? "; navmeshes in the patch the plan does not name: " + string.Join(", ", rb["unplannedNavmeshes"]!.AsArray().Select(x => (string)x!)) : "");
+        // the read-back's detail goes to the Log and the state's repair part; the sentence says only whether it holds
+        WorkbenchHost.Say($"repair read-back of {esp}: {rbSentence}");
         var (verdicts, created, said, _) = RecheckPatch(p, plugin, folder, probe, instance, profile, game, work);
-        return new RepairWritten(esp, holds, rbSentence, checkedRecords, forwarded, verdicts, created, $"written to {esp}; {rbSentence}; {said}");
+        return new RepairWritten(esp, holds, rbSentence, checkedRecords, forwarded, verdicts, created,
+                                 $"{said}. Wrote {plugin} in the mod folder '{Path.GetFileName(folder)}' in the Output Folder."
+                                 + (holds ? " It reads back as planned (the details are in the Log)." : " It does NOT read back as planned: the details are in the Log.")
+                                 + " Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.");
     }
 
     /// <summary>The scene's last preview and write: a write sends exactly the open row's last preview.</summary>
