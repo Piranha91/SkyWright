@@ -31,6 +31,10 @@ internal sealed class EditSession
     internal IReadOnlyList<PendingEdit> Pending => _pending;
     internal event Action<string>? Changed;
 
+    /// <summary>Raised when a written edit is made, read back or removed (a commit, a revert of a written edit): what a patch
+    /// holds changed, so a nudge's held neighbourhood is dropped (<see cref="NudgeScopes.Attach"/>).</summary>
+    internal event Action? WrittenChanged;
+
     /// <summary>Raised before any verb re-places a reference (stage, undo, revert, write, forget), so the view can stop
     /// showing originals first and the screen and the list stay in agreement.</summary>
     internal event Action? Replacing;
@@ -99,6 +103,37 @@ internal sealed class EditSession
         Changed?.Invoke($"{key}'s re-check: {words}");
     }
 
+    /// <summary>Gate F: the background proof of a staged nudge, by object: which of its arms have reported ("probe", "contact",
+    /// "route"). Not saved with the session: a restored nudge whose proof was running is restored not yet proven, and can be
+    /// proved again.</summary>
+    readonly Dictionary<FormKey, HashSet<string>> _proving = new();
+    internal bool Proving(FormKey key) => _proving.ContainsKey(key);
+    internal IReadOnlyCollection<string> ArmsReported(FormKey key) => _proving.TryGetValue(key, out var s) ? s : Array.Empty<string>();
+    internal void ProofStarted(FormKey key) { _proving[key] = new HashSet<string>(StringComparer.Ordinal); Changed?.Invoke($"{key}'s nudge: the probes are proving it"); }
+    internal void ArmReported(FormKey key, string arm) { if (_proving.TryGetValue(key, out var s) && s.Add(arm)) Changed?.Invoke($"{key}'s nudge: {arm} has reported"); }
+    internal void ProofEnded(FormKey key) { if (_proving.Remove(key)) Changed?.Invoke($"{key}'s nudge: its proof ended"); }
+
+    /// <summary>The proof's words replace a staged nudge's note, when the object's last staged edit is still that nudge at
+    /// <paramref name="pose"/> (it may have been undone or moved while the proof ran: then nothing changes and false).</summary>
+    internal bool UpdateNudge(FormKey key, RefPlacementEdit.Pose pose, string note)
+    {
+        int i = _pending.FindLastIndex(e => e.Ref == key);
+        _proving.Remove(key);
+        if (i < 0 || _pending[i].Nudge is null || _pending[i].After != pose) return false;
+        _pending[i] = _pending[i] with { Nudge = note };
+        Changed?.Invoke($"{key}'s nudge: {NudgeRule.WordsOf(note)}");
+        return true;
+    }
+
+    /// <summary>An edit's line for the Edits list and the state tools: <see cref="Sentence"/>, and for a nudge not yet proven,
+    /// which of its proof's arms have reported, or that its proof has not run.</summary>
+    internal string Line(PendingEdit e, string? baseName)
+    {
+        var line = Sentence(e, baseName);
+        if (e.Nudge is not { } n || !NudgeRule.Unproven(n)) return line;
+        return line + (Proving(e.Ref) ? $" ({NudgeRule.ProofProgress(ArmsReported(e.Ref))})" : " (its proof has not run: press Nudge to prove it)");
+    }
+
     /// <summary>The written edits that are disables ("initially disabled" in their patch), not moves.</summary>
     internal IReadOnlyCollection<FormKey> WrittenDisabled => _writtenDisabled;
 
@@ -116,6 +151,7 @@ internal sealed class EditSession
         }
         _pending.Clear();
         Changed?.Invoke($"{net.Count} edit(s) written to {patch}; the view keeps them where the patch puts them (the patch is not enabled)");
+        WrittenChanged?.Invoke();
     }
 
     /// <summary>Draw a reference at a placement a patch holds (read back from it), labelled as written.</summary>
@@ -128,6 +164,7 @@ internal sealed class EditSession
         _writtenNudged.Remove(key);
         _nudgeRechecked.Remove(key);
         Changed?.Invoke($"{key} drawn as {patch} places it ({Describe(pose)})");
+        WrittenChanged?.Invoke();
     }
 
     /// <summary>A reference a patch holds initially disabled (read back from it): recorded as a written disable, and the
@@ -139,6 +176,7 @@ internal sealed class EditSession
         _written[key] = (patch, pose);
         _writtenDisabled.Add(key);
         Changed?.Invoke($"{key} is initially disabled in {patch} (not enabled)");
+        WrittenChanged?.Invoke();
     }
 
     /// <summary>After a written edit's override is removed from its patch: forget it and draw the reference where its
@@ -153,6 +191,7 @@ internal sealed class EditSession
         _nudgeRechecked.Remove(key);
         RefPlacementEdit.Apply(RefOf(key), Current(key));
         Changed?.Invoke($"{key}'s written edit is gone; the view shows it where the load order places it");
+        WrittenChanged?.Invoke();
     }
 
     /// <summary>What the status bar says about a written reference the view shows.</summary>
@@ -231,6 +270,7 @@ internal sealed class EditSession
         Replacing?.Invoke();
         var last = _pending[^1];
         _pending.RemoveAt(_pending.Count - 1);
+        if (!_pending.Any(e => e.Ref == last.Ref)) _proving.Remove(last.Ref);
         RefPlacementEdit.Apply(RefOf(last.Ref), last.Before);
         Changed?.Invoke(last.Disable ? $"undid the disable of {last.Ref}: it is shown again" : $"undid {(last.Nudge is null ? "" : "the nudge of ")}{last.Ref}: back at {Describe(last.Before)}");
         return last;
@@ -244,6 +284,7 @@ internal sealed class EditSession
         if (mine.Count == 0) return null;
         Replacing?.Invoke();
         _pending.RemoveAll(e => e.Ref == key);
+        _proving.Remove(key);
         RefPlacementEdit.Apply(RefOf(key), mine[0].Before);
         Changed?.Invoke(mine.Any(e => e.Disable) ? $"reverted the disable of {key}: it is shown again" : $"reverted {key}: back at {Describe(mine[0].Before)}");
         return new PendingEdit(key, mine[0].Before, mine[^1].After, mine.Any(e => e.Disable));

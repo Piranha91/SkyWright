@@ -335,7 +335,7 @@ static class AccelSelfTest
                 $"misses {shared.Misses}, memo {got[0].MemoisedValidations}, validations run {MeshIntersection.ValidateMemoMisses - misses}");
     }
 
-    // P3: the pair-result cache (PairResultCache in _shared/OverlapIndex.cs).
+    // P3: the pair-result cache (PairResultCache in src/SkyWright.Engine/SurfaceQuery.cs).
     static void P3(ProbeSelfTest t)
     {
         // P3-1: every parameter of the cached call is keyed, recorded in the header, or named as unable to change a stored result.

@@ -181,7 +181,7 @@ internal static class Recheck
         string instance, string profile, string game, string workDir, RunEngine engine, string conflictdiffExe,
         IEnumerable<string> buildDirs, string? localProbesRoot, Action<string> say, IReadOnlyList<string>? disabled = null,
         IReadOnlyList<string>? moved = null, CancellationToken ct = default,
-        IReadOnlyList<(string Key, SkyWright.Engine.Vec3 Home, SkyWright.Engine.Vec3 At)>? routeAt = null)
+        IReadOnlyList<(string Key, SkyWright.Engine.Vec3 Home, SkyWright.Engine.Vec3 At)>? routeAt = null, Action<string>? armReported = null)
     {
         var clock = Stopwatch.StartNew();
         Directory.CreateDirectory(workDir);
@@ -228,6 +228,7 @@ internal static class Recheck
         var (un, pa, buildSentence) = Arms(probe, adapter, "");
         var (rv, news, verdict, lines) = Compare(un, pa, row.Identity, conflictdiffExe, ct);
         File.WriteAllLines(Path.Combine(workDir, "conflictdiff.txt"), lines);
+        armReported?.Invoke("probe");
         if (disabled is null && moved is { Count: > 0 } && probe != "contactprobe")
         {
             // A nudge (Gate C) also re-runs contactprobe: whatever the move leaves in the air is a created placement-contact
@@ -245,10 +246,12 @@ internal static class Recheck
                 verdict += "; contactprobe " + cverdict;
                 lines = lines.Concat(clines.Where(l => l.Contains("! REFUSED", StringComparison.Ordinal)).Select(l => "contactprobe " + l.Trim())).ToList();
             }
+            armReported?.Invoke("contact");
             // the third arm (Gate E): blockprobe --near on each nudged object, unpatched and patched
             var route = RouteArmAll(bundleDir, arm, moved, routeAt, unOrder, paOrder, instance, profile, game, workDir, engine, buildDirs, localProbesRoot, say, ct);
             if (route.Word != "not run") buildSentence += " blockprobe: one build for both arms.";
             say(FormattableString.Invariant($"route cut: {route.Word}: {route.Sentence} ({route.Seconds:0.0} s)"));
+            armReported?.Invoke("route");
             // what the nudged object still touches, and whether each was there before the move (the proof's own rule)
             var others = moved.SelectMany(k => ClearRule.OthersOfRef(un.Emit, pa.Emit, rv.Id, k)).ToList();
             var stillHolding = moved.SelectMany(k => ClearRule.StillHolding(pa.Emit, k)).ToList();
@@ -372,6 +375,15 @@ internal static class Recheck
                           + "scan again with the placement-contact check ticked to have it judged.");
         }
     }
+
+    /// <summary>The banner while a re-check runs: what runs, in the modder's words; for a nudge, all three of its arms (the
+    /// conflict's own probe, placement contact and walking routes when the scan included the route-cut check).</summary>
+    internal static string RunningBanner(int rank, string kind, string plugin, bool disabled, bool nudged, bool routeInScan)
+        => $"re-checking conflict {rank} ({kind}) with {plugin}: the detector runs on the patch's cell, unpatched and patched"
+           + (disabled ? ", and placement contact for what rested on the disabled object"
+              : nudged ? ", placement contact for what the nudge may leave in the air" + (routeInScan ? ", and walking routes (route cut) near the nudged object" : ", and not walking routes, which this scan did not check")
+              : "")
+           + "; the window stays usable.";
 
     /// <summary>The banner a finished re-check says: the open row's word, and for a disable every other row naming a
     /// disabled object and, beside the word, the sentence when what rested on it was not judged.</summary>
