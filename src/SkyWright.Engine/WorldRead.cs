@@ -158,12 +158,18 @@ public sealed class WorldRead
     /// <summary>Hash each plugin, prepare the files that are missing or do not match, and load their directories.</summary>
     public static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder) => Open(orderedPluginPaths, cacheFolder, EngineVersion);
 
+    /// <summary><see cref="Open(IReadOnlyList{string}, string)"/>, saying how the preparation goes: <paramref name="onPrepared"/>
+    /// is called with (files ready, files to prepare) once the plugins are hashed, when some file is missing, and after each
+    /// missing file is ready, from any thread.</summary>
+    public static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder, Action<int, int>? onPrepared) =>
+        Open(orderedPluginPaths, cacheFolder, EngineVersion, onPrepared);
+
     /// <summary>Test seam: called with a plugin's path just before its prepared file is made (between the hash and the
     /// parse), so a test can change the plugin there.</summary>
     internal static Action<string>? BeforePrepare;
 
     /// <summary><see cref="Open"/> as the Engine build <paramref name="engine"/> would (tests simulate a second build).</summary>
-    internal static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder, Guid engine)
+    internal static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder, Guid engine, Action<int, int>? onPrepared = null)
     {
         var paths = orderedPluginPaths.ToArray();
         foreach (var p in paths)
@@ -190,16 +196,23 @@ public sealed class WorldRead
         double load = sw.Elapsed.TotalSeconds;
 
         sw.Restart();
+        int ready = 0, waited = 0;
+        if (missing.Count > 0) onPrepared?.Invoke(0, missing.Count);
         try
         {
-            Parallel.ForEach(missing, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) },
-                             i => (files[i], shas[i]) = Prepare(cacheFolder, paths[i], shas[i], engine, refuseIfChanged: false));
+            Parallel.ForEach(missing, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) }, i =>
+            {
+                bool w;
+                (files[i], shas[i], w) = Prepare(cacheFolder, paths[i], shas[i], engine, refuseIfChanged: false);
+                if (w) Interlocked.Increment(ref waited);
+                onPrepared?.Invoke(Interlocked.Increment(ref ready), missing.Count);
+            });
         }
         catch (AggregateException ae) when (ae.InnerExceptions.FirstOrDefault(e => e is WorldReadException) is { } first) { throw first; }
         double prepare = sw.Elapsed.TotalSeconds;
 
         sw.Restart();
-        var read = new WorldRead(paths, shas, cacheFolder, engine, files) { Prepared = missing.Count, Reused = paths.Length - missing.Count };
+        var read = new WorldRead(paths, shas, cacheFolder, engine, files) { Prepared = missing.Count - waited, Reused = paths.Length - missing.Count, Waited = waited };
         read.Timings = new WorldReadTimings(hash, prepare, load + sw.Elapsed.TotalSeconds);
         return read;
     }
@@ -217,10 +230,16 @@ public sealed class WorldRead
     /// more through that handle: the bytes parsed are then the bytes hashed. When they are not the bytes hashed earlier, the
     /// plugin changed since: <paramref name="refuseIfChanged"/> (a query's rebuild, which answers beside the old content)
     /// refuses and writes nothing; otherwise (the open, which has answered nothing yet) the plugin is read under its new
-    /// hash, which the result returns. An unreadable plugin is an error naming it.</summary>
-    static (WorldFile File, string Sha) Prepare(string cache, string path, string sha, Guid engine, bool refuseIfChanged)
+    /// hash, which the result returns. An unreadable plugin is an error naming it.
+    /// <para>One reader at a time, on this machine, prepares a given file (<see cref="PrepareTurn"/>): a reader that meets
+    /// another preparing it waits its turn, and the open (not a query's rebuild, whose file on disk is the damaged one) then
+    /// reads the file the other made, whole, and returns Waited. Files are only ever renamed into place complete, so no
+    /// reader can see one half-written either way.</para></summary>
+    static (WorldFile File, string Sha, bool Waited) Prepare(string cache, string path, string sha, Guid engine, bool refuseIfChanged)
     {
         string name = Path.GetFileName(path);
+        using var turn = PrepareTurn.Take(WorldReadFile.PathFor(cache, sha, name, Schema, engine));
+        if (!refuseIfChanged && TryLoad(cache, path, sha, engine) is { } made) return (made, sha, true);
         BeforePrepare?.Invoke(path);
         FileStream hold;
         try { hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan); }
@@ -234,10 +253,27 @@ public sealed class WorldRead
                 if (refuseIfChanged)
                     throw new WorldReadException($"The plugin {name} changed while the load order was being read; read the load order again.", null, path);
                 sha = now;
-                if (TryLoad(cache, path, sha, engine) is { } ready) return (ready, sha);
+                if (TryLoad(cache, path, sha, engine) is { } ready) return (ready, sha, false);
             }
-            return (Write(cache, path, sha, engine, name), sha);
+            return (Write(cache, path, sha, engine, name), sha, false);
         }
+    }
+
+    /// <summary>The turn to prepare one prepared file: a machine-wide named mutex per file path, so two programs (the app's
+    /// background preparation and a probe it starts) and two threads of one program never make the same file at once.</summary>
+    sealed class PrepareTurn : IDisposable
+    {
+        readonly Mutex _m;
+        PrepareTurn(Mutex m) => _m = m;
+        internal static PrepareTurn Take(string preparedPath)
+        {
+            var id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(preparedPath).ToLowerInvariant())), 0, 16);
+            var m = new Mutex(false, @"Local\SkyWright.WorldRead." + id);
+            try { m.WaitOne(); }
+            catch (AbandonedMutexException) { }   // its holder ended mid-preparation: the turn is ours, and its file was never renamed into place
+            return new PrepareTurn(m);
+        }
+        public void Dispose() { _m.ReleaseMutex(); _m.Dispose(); }
     }
 
     /// <summary>Prepare and load, the plugin held unchanged by the caller.</summary>
