@@ -167,9 +167,6 @@ static class DoorScan
             var charDiffer = new HashSet<int>(navDiffer);
             if (!farSame) charDiffer.Add(win.Far.Plugin);
             bool sameRecords = charDiffer.Count == 0;
-            bool shipped = !sameRecords && BaseGamePlugins.IsBaseGame(names[wd]) && charDiffer.All(p => BaseGamePlugins.IsBaseGame(names[p]));
-            bool authorHad = !sameRecords && charDiffer.All(p => closure[p].Contains(wd));
-            var cv = LoadDoorRule.DecideCharacters(new ArrivalFacts(win.Reading, mine.Reading, sameRecords, shipped, authorHad));
             // the other mod: the plugin whose navmesh holds the nearest winning triangle when it is outside the own view, else
             // the latest plugin that makes the far side differ
             int? charB = null;
@@ -177,6 +174,12 @@ static class DoorScan
                 foreach (var v in win.Area.Values)
                     if (v.Map.TryGetValue(nm, out var np) && !own.Contains(np)) { charB = np; break; }
             charB ??= charDiffer.Count > 0 ? charDiffer.Max() : null;
+            // the cuts, over every plugin that makes the far side differ AND over the plugin the row would name (review R1): a
+            // row is never written against a plugin that had the door's plugin among its masters, nor between two game files
+            bool shipped = !sameRecords && BaseGamePlugins.IsBaseGame(names[wd])
+                && (charDiffer.All(p => BaseGamePlugins.IsBaseGame(names[p])) || (charB is { } gb && BaseGamePlugins.IsBaseGame(names[gb])));
+            bool authorHad = !sameRecords && (charDiffer.All(p => closure[p].Contains(wd)) || (charB is { } hb && closure[hb].Contains(wd)));
+            var cv = LoadDoorRule.DecideCharacters(new ArrivalFacts(win.Reading, mine.Reading, sameRecords, shipped, authorHad));
             Count(res.CharCoverage, cv.State switch { DoorState.Reported => "reported", DoorState.NotJudged => "not judged: " + LoadDoorRule.ReasonKey(cv.Reason), _ => cv.Reason });
 
             // pairing: the far door's teleport in each view

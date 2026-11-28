@@ -208,6 +208,14 @@ static class DoorSelfTest
         ex.Add(new("KD27", "a gallery 400 u overhead, the floor H + T + 20 u across: reported, across (the closest pair, not the gallery)", k27.D1, "char", DoorState.Reported,
                    Extra: All(Says("across", r => r.Characters.Failed ?? ""), r => r.Win.Reading.Across is { } h && Math.Abs(h - (H + T + 20)) < 1e-3 ? null : $"across {r.Win.Reading.Across}")));
 
+        // KD28 (review R1): two navmeshes in the far cell: SdC (a patch of SdA) moves the one at the arrival H + T + 20 u away, SdB
+        // changes another 3000 u off. The failing reading is SdC's, which had the door in the editor: no row, not a row against SdC
+        var k28 = Pair(28);
+        Room(m, 28).NavigationMeshes.Add(Floor(K(M, 0x5028), RoomKey(M, 28), 3000, 0, 1024, 0));
+        RoomFloor(c, 28, Across(H + T + 20), 0, 0);
+        Room(b, 28).NavigationMeshes.Add(Floor(K(M, 0x5028), RoomKey(M, 28), 3000, 0, 1024, 50));
+        ex.Add(new("KD28", "a patch of the door's plugin moves the arrival's navmesh, another mod one far off: no row, the author had it", k28.D1, "char", DoorState.NoRow, LoadDoorRule.AuthorHadIt));
+
         // KD16 and a teleport naming no door: set aside, counted
         Rooms(17); var k16 = a.New(); Hall(a, 17).Temporary.Add(Door(k16, 0, -400, 0, K(A, 0xABCDE), (0, 0, 0)));
         Rooms(18); var kNd = a.New(); Hall(a, 18).Temporary.Add(Door(kNd, 0, -400, 0, null, (0, 0, 0)));
