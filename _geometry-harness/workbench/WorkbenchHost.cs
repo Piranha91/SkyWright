@@ -1844,11 +1844,17 @@ internal sealed class WorkbenchHost : IWorkbenchScene
     {
         try
         {
-            if (ReadOnly || Shell.Bundle is not { } b || Recheck.ContactArm(b.Dir, b.Arm, new[] { "x" }).Why is not null) return;
-            if (SceneNudgeSeeds().Count == 0) return;
-            if (((IWorkbenchScene)this).Trials is not { WorkFolder: { } work }) return;
+            // each reason it does not start is said in the Log (the first app run of the round showed none and read nothing)
+            string? not = ReadOnly ? "this scene is read-only"
+                : Shell.Bundle is not { } b0 ? "no bundle is open"
+                : Recheck.ContactArm(b0.Dir, b0.Arm, new[] { "x" }).Why is not null ? "this scan did not include placement contact, so nothing here can be nudged"
+                : SceneNudgeSeeds().Count == 0 ? "the scene draws no object of an overlap row"
+                : new LiveSurface().WorkFolder is null ? "there is no Work Folder" : null;
+            if (not is not null) { Say("nudge: the scene's neighbourhood is not read in the background: " + not); return; }
+            var b = Shell.Bundle!;
+            var work = new LiveSurface().WorkFolder!;
             var probeExe = HarnessShared.CheckoutLayout.ProgramExe(Shell.Launcher.Engine.HarnessDir(), "overlapprobe");
-            if (!File.Exists(probeExe)) return;
+            if (!File.Exists(probeExe)) { Say($"nudge: the scene's neighbourhood is not read in the background: overlapprobe is not built at {probeExe}"); return; }
             var t = (await WriterAsync()).Target;
             var game = Path.GetDirectoryName(Path.GetFullPath(t.DataDir.TrimEnd('\\', '/')))!;
             var candidate = Recheck.FromBundle(b.Dir, "geometry.object-overlap", b.Arm).Candidate;
