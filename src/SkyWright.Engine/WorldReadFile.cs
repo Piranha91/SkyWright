@@ -46,6 +46,15 @@ public readonly record struct WorldCellLocation(WorldCellKind Kind, int A, int B
 /// <summary>Which of the plugin's cell groups a cell record is in.</summary>
 public enum WorldCellKind : byte { Interior = 0, PersistentCell = 1, Exterior = 2 }
 
+/// <summary>One record of a plugin, in its EnumerateMajorRecords order, as the Base Object Swapper's index notes it: a
+/// record of a top-level group by its key only (the reader hands the live record over), any other record (a cell, a
+/// placed record, a navmesh, a LAND, a dialogue child) with what <see cref="BosFormIndex.Note(FormKey, bool, string?, BosCellRecord?)"/> reads.</summary>
+public readonly record struct BosEntry(FormKey Key, bool TopLevel, bool Deleted, string? EditorId, BosCellRecord? Cell);
+
+/// <summary>A plugin's swapper section: every record in its own order, the cells the walk notes, every placed reference's
+/// list membership in walk order.</summary>
+public sealed record WorldBosSection(List<BosEntry> Records, List<(FormKey Cell, FormKey Worldspace)> Cells, List<(FormKey Reference, bool Persistent)> Placed);
+
 /// <summary>A cell's navmesh and land content as a prepared file holds it.</summary>
 sealed record WorldCellData(List<NavmeshGeometry> Navmeshes, float[,]? Land, string? LandUnreadableReason, bool LandDeclaresNoHeights,
                             List<DeletedNavmesh> DeletedNavmeshes);
@@ -69,6 +78,29 @@ sealed class WorldFile
     public required ulong[] NavKeys { get; init; }
     public required int[] NavCell { get; init; }
     public required byte[] NavFlags { get; init; }
+    /// <summary>The swapper section's place and hash; it is read only when asked (<see cref="ReadBos"/>).</summary>
+    public required (long Off, long Len, byte[] Sha) BosAt { get; init; }
+
+    /// <summary>The swapper section, checked against the hash the header states.</summary>
+    public WorldBosSection ReadBos()
+    {
+        byte[] buf;
+        if (Bytes is { } all) buf = all.AsSpan(checked((int)BosAt.Off), checked((int)BosAt.Len)).ToArray();
+        else
+        {
+            buf = new byte[checked((int)BosAt.Len)];
+            using var h = File.OpenHandle(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            int got = 0;
+            while (got < buf.Length)
+            {
+                int n = RandomAccess.Read(h, buf.AsSpan(got), BosAt.Off + got);
+                if (n <= 0) throw new WorldFileUnreadable("swapper section cut short");
+                got += n;
+            }
+        }
+        if (!SHA256.HashData(buf).AsSpan().SequenceEqual(BosAt.Sha)) throw new WorldFileUnreadable("swapper section hash differs");
+        return WorldReadFile.DecodeBos(buf, Keys);
+    }
     /// <summary>The whole file, held in memory when it could not be renamed into place (another reader held the old
     /// one): its temporary copy is then deleted at once, so none is left behind.</summary>
     public byte[]? Bytes { get; set; }
@@ -129,9 +161,9 @@ sealed class WorldFileUnreadable(string why) : Exception(why);
 static class WorldReadFile
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWWORLD1"), EndMarker = Encoding.ASCII.GetBytes("SWWEND!!");
-    const int KindPlacements = 1, KindMeta = 2, KindCells = 3, KindDirectory = 4, KindBases = 5, KindNavDirectory = 6;
+    const int KindPlacements = 1, KindMeta = 2, KindCells = 3, KindDirectory = 4, KindBases = 5, KindNavDirectory = 6, KindBos = 7;
     const int FixedHeader = 8 + 4 + 16 + 32 + 8 + 4, SectionRow = 4 + 8 + 8 + 32;
-    static readonly int[] Kinds = { KindPlacements, KindMeta, KindCells, KindDirectory, KindBases, KindNavDirectory };
+    static readonly int[] Kinds = { KindPlacements, KindMeta, KindCells, KindDirectory, KindBases, KindNavDirectory, KindBos };
     /// <summary>The header's length; the first cell's data starts here.</summary>
     internal static int HeaderLength => FixedHeader + Kinds.Length * SectionRow;
 
@@ -219,6 +251,7 @@ static class WorldReadFile
         var keys = new KeyTable();
         var cells = new List<CellBuild>();
         var bases = new Dictionary<FormKey, WorldFileBase>();
+        var bos = new List<BosEntry>();
         string name = Path.GetFileName(pluginPath);
         ModKey self;
 
@@ -227,8 +260,10 @@ static class WorldReadFile
         {
             self = mod.ModKey;
             var baseWalk = Task.Run(() => WalkBases(pluginPath, bases));
+            var bosWalk = Task.Run(() => WalkBos(pluginPath, bos));
             WalkCells(mod, cells);
             baseWalk.GetAwaiter().GetResult();
+            bosWalk.GetAwaiter().GetResult();
         }
         keys.Of(self);
 
@@ -340,6 +375,28 @@ static class WorldReadFile
             bw.Write(MemoryMarshal.AsBytes(cellIx.AsSpan()));
             bw.Write(flags);
         });
+        Section(KindBos, bw =>
+        {
+            bw.Write(bos.Count);
+            foreach (var e in bos)
+            {
+                if (e.TopLevel) { bw.Write((byte)1); WriteKey(bw, e.Key, keys); continue; }
+                bw.Write((byte)((e.Deleted ? 2 : 0) | (e.EditorId is not null ? 4 : 0) | (e.Cell is not null ? 8 : 0)));
+                WriteKey(bw, e.Key, keys);
+                if (e.EditorId is { } ed) bw.Write(ed);
+                if (e.Cell is { } c)
+                {
+                    bw.Write(c.Interior); WriteKey(bw, c.Location, keys); WriteKey(bw, c.EncounterZone, keys);
+                    bw.Write(c.Regions.Length); foreach (var r in c.Regions) WriteKey(bw, r, keys);
+                }
+            }
+            // The cells the walk notes, and every placed reference's list membership, in walk order (Program.cs's cell loop).
+            var noted = cells.Where(c => c.Cp.HasPlacedContent).ToList();
+            bw.Write(noted.Count);
+            foreach (var c in noted) { WriteKey(bw, c.Cp.Cell, keys); WriteKey(bw, c.Cp.Worldspace.IsNull ? null : c.Cp.Worldspace, keys); }
+            bw.Write(cells.Sum(c => c.Cp.Refs.Count));
+            foreach (var c in cells) foreach (var r in c.Cp.Refs) { WriteKey(bw, r.FormKey, keys); bw.Write(r.Persistent); }
+        });
         Section(KindMeta, bw =>
         {
             bw.Write(name);
@@ -418,6 +475,52 @@ static class WorldReadFile
             }
             wi++;
         }
+    }
+
+    /// <summary>The swapper section's records: every record of the plugin in its EnumerateMajorRecords order, read with the
+    /// parameters the render's own walk opens a plugin with (viewprobe's PluginRead.Open: no encoding override), so an
+    /// editor id is the string that walk sees. A record of a top-level group (<see cref="WorldRead.TopLevelRecords"/>) is
+    /// kept by its key; any other with its deleted flag, editor id and, for a cell, its swapper facts.</summary>
+    static void WalkBos(string pluginPath, List<BosEntry> seq)
+    {
+        using var mod = SkyrimMod.CreateFromBinaryOverlay(pluginPath, SkyrimRelease.SkyrimSE);
+        var top = new Dictionary<FormKey, int>();
+        foreach (var r in WorldRead.TopLevelRecords(mod)) top[r.FormKey] = top.GetValueOrDefault(r.FormKey) + 1;
+        foreach (var rec in mod.EnumerateMajorRecords())
+        {
+            if (top.TryGetValue(rec.FormKey, out var n) && n > 0) { top[rec.FormKey] = n - 1; seq.Add(new BosEntry(rec.FormKey, true, false, null, null)); continue; }
+            seq.Add(new BosEntry(rec.FormKey, false, rec.IsDeleted, rec.EditorID, rec is ICellGetter c ? BosFormIndex.CellRecordOf(c) : null));
+        }
+    }
+
+    internal static WorldBosSection DecodeBos(byte[] blob, ModKey[] keys)
+    {
+        var rd = new BinaryReader(new MemoryStream(blob, writable: false), Encoding.UTF8);
+        int n = rd.ReadInt32();
+        var recs = new List<BosEntry>(n);
+        for (int i = 0; i < n; i++)
+        {
+            byte f = rd.ReadByte();
+            var key = ReadKey(rd, keys);
+            if ((f & 1) != 0) { recs.Add(new BosEntry(key, true, false, null, null)); continue; }
+            string? ed = (f & 4) != 0 ? rd.ReadString() : null;
+            BosCellRecord? cell = null;
+            if ((f & 8) != 0)
+            {
+                bool interior = rd.ReadBoolean(); var loc = ReadNKey(rd, keys); var ez = ReadNKey(rd, keys);
+                var regions = new FormKey[rd.ReadInt32()];
+                for (int k = 0; k < regions.Length; k++) regions[k] = ReadKey(rd, keys);
+                cell = new BosCellRecord(loc, regions, ez, interior);
+            }
+            recs.Add(new BosEntry(key, false, (f & 2) != 0, ed, cell));
+        }
+        int nc = rd.ReadInt32();
+        var cells = new List<(FormKey, FormKey)>(nc);
+        for (int i = 0; i < nc; i++) cells.Add((ReadKey(rd, keys), ReadNKey(rd, keys) ?? FormKey.Null));
+        int np = rd.ReadInt32();
+        var placed = new List<(FormKey, bool)>(np);
+        for (int i = 0; i < np; i++) placed.Add((ReadKey(rd, keys), rd.ReadBoolean()));
+        return new WorldBosSection(recs, cells, placed);
     }
 
     /// <summary>The facts of every modeled base record the plugin holds, as the whole-order pass reads them
@@ -659,7 +762,7 @@ static class WorldReadFile
         {
             FilePath = path, PluginName = pluginName, Keys = keys, KeyIndex = keyIndex, Cells = cells,
             DirKeys = dirKeys, DirCell = dirCell, DirFlags = dirFlags, BaseKeys = baseKeys, Bases = bases,
-            NavKeys = navKeys, NavCell = navCell, NavFlags = navFlags,
+            NavKeys = navKeys, NavCell = navCell, NavFlags = navFlags, BosAt = sections.TryGetValue(KindBos, out var bs) ? bs : throw new WorldFileUnreadable("section missing"),
         };
     }
 

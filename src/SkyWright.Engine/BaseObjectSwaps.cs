@@ -473,6 +473,9 @@ public sealed record BosId(string Token, BosIdKind Kind, bool Found, FormKey? Ke
 
 /// <summary>A cell's facts the filters read: its EditorID, location (XLCN), regions (XCLR), worldspace (Null for an
 /// interior), and encounter zone.</summary>
+/// <summary>The facts the index keeps of a CELL record (<see cref="BosFormIndex.CellRecordOf"/>).</summary>
+public sealed record BosCellRecord(FormKey? Location, FormKey[] Regions, FormKey? EncounterZone, bool Interior);
+
 public sealed record BosCellFacts(FormKey Cell, string? EditorId, FormKey? Location, IReadOnlyList<FormKey> Regions, FormKey Worldspace, FormKey? EncounterZone, bool Interior);
 
 /// <summary>The load-order facts the reader resolves against. Filled during the caller's own plugin walk
@@ -524,16 +527,31 @@ public sealed class BosFormIndex
 
     /// <summary>One major record seen during the caller's walk. Cheap: a set insert, and a few dictionaries for the
     /// handful of types the filters and the leveled rule read.</summary>
-    public void Note(IMajorRecordGetter rec)
+    public void Note(IMajorRecordGetter rec) =>
+        Note(rec.FormKey, rec.IsDeleted, rec.EditorID, rec is ICellGetter c ? CellRecordOf(c) : null, rec);
+
+    /// <summary>One record replayed from the world read's prepared file (WorldRead.FillBosIndex): what <see cref="Note(IMajorRecordGetter)"/>
+    /// reads of a record that is not in a top-level group (a cell, a placed record, a navmesh, a LAND, a dialogue
+    /// child). Such a record matches no per-type branch but the cell's.</summary>
+    public void Note(FormKey key, bool deleted, string? editorId, BosCellRecord? cell) => Note(key, deleted, editorId, cell, null);
+
+    /// <summary>What a CELL record gives the index, read the one way both the walk and the prepared file use.</summary>
+    public static BosCellRecord CellRecordOf(ICellGetter cell) => new(
+        cell.Location.FormKeyNullable is { IsNull: false } cl ? cl : null,
+        cell.Regions is { } rg ? rg.Select(r => r.FormKey).Where(k => !k.IsNull).ToArray() : Array.Empty<FormKey>(),
+        cell.EncounterZone.FormKeyNullable is { IsNull: false } ez ? ez : null,
+        cell.Flags.HasFlag(Mutagen.Bethesda.Skyrim.Cell.Flag.IsInteriorCell));
+
+    // THE ONE BODY: the first-claim rule, the deleted rule and the per-type facts, for a live record and a replayed one.
+    void Note(FormKey key, bool isDeleted, string? editorId, BosCellRecord? cellRecord, IMajorRecordGetter? rec)
     {
         RecordsSeen++;
-        var key = rec.FormKey;
         // A record an override marks Deleted STAYS a loaded form the game can look up (a DLC master deletes a vanilla
         // static and the game still resolved that EditorID for an ini naming it, 2026-09-04); it is noted, not
         // removed. What the game cannot find at ini-load time is a TEMPORARY reference.
-        if (rec.IsDeleted) _deleted.Add(key); else _deleted.Remove(key);
+        if (isDeleted) _deleted.Add(key); else _deleted.Remove(key);
         _exists.Add(key);
-        if (rec.EditorID is { Length: > 0 } ed)
+        if (editorId is { Length: > 0 } ed)
         {
             if (_byEditorId.TryGetValue(ed, out var held))
             {
@@ -544,6 +562,12 @@ public sealed class BosFormIndex
                 }
             }
             else _byEditorId[ed] = key;
+        }
+        if (cellRecord is { } cr)
+        {
+            _typeOf[key] = "Cell";
+            _cells[key] = (editorId, cr.Location, cr.Regions, cr.EncounterZone, cr.Interior);
+            return;
         }
         switch (rec)
         {
@@ -559,14 +583,6 @@ public sealed class BosFormIndex
                 _typeOf[key] = "Worldspace";
                 _worldspaces[key] = (ws.Parent?.Worldspace.FormKeyNullable is { IsNull: false } wp ? wp : null,
                                      ws.Location.FormKeyNullable is { IsNull: false } wl ? wl : null);
-                break;
-            case ICellGetter cell:
-                _typeOf[key] = "Cell";
-                _cells[key] = (cell.EditorID,
-                               cell.Location.FormKeyNullable is { IsNull: false } cl ? cl : null,
-                               cell.Regions is { } rg ? rg.Select(r => r.FormKey).Where(k => !k.IsNull).ToArray() : Array.Empty<FormKey>(),
-                               cell.EncounterZone.FormKeyNullable is { IsNull: false } ez ? ez : null,
-                               cell.Flags.HasFlag(Mutagen.Bethesda.Skyrim.Cell.Flag.IsInteriorCell));
                 break;
             case ILeveledItemGetter lvli:
                 _typeOf[key] = "LeveledItem";
@@ -589,6 +605,31 @@ public sealed class BosFormIndex
     public void NotePlaced(FormKey reference, bool persistent) { if (persistent) _temporary.Remove(reference); else _temporary.Add(reference); }
 
     public bool Exists(FormKey key) => _exists.Contains(key);
+
+    /// <summary>Every table of the index, one line per entry, sorted where the table is unordered and in first-claim
+    /// order where the order is the rule: for comparing two indexes entry by entry.</summary>
+    internal IEnumerable<string> Dump()
+    {
+        static string K(FormKey? k) => k?.ToString() ?? "-";
+        static string L(IEnumerable<FormKey> ks) => string.Join(",", ks.Select(k => k.ToString()));
+        yield return $"recordsSeen {RecordsSeen}"; yield return $"collisions {EditorIdCollisions}";
+        foreach (var l in _byEditorId.Select(kv => $"edid {kv.Key.ToLowerInvariant()} {kv.Value}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _editorIdOthers.Select(kv => $"others {kv.Key.ToLowerInvariant()} {L(kv.Value)}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _exists.Select(k => $"exists {k}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _temporary.Select(k => $"temporary {k}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _deleted.Select(k => $"deleted {k}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _typeOf.Select(kv => $"type {kv.Key} {kv.Value}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _keywordEdid.Select(kv => $"keyword {kv.Key} {kv.Value}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _locations.Select(kv => $"location {kv.Key} {K(kv.Value.Parent)} [{L(kv.Value.Keywords)}] {kv.Value.Edid}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _worldspaces.Select(kv => $"worldspace {kv.Key} {K(kv.Value.Parent)} {K(kv.Value.Location)}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _baseKeywords.Select(kv => $"basekeywords {kv.Key} [{L(kv.Value)}]").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _leveledEntries.Select(kv => $"leveled {kv.Key} [{L(kv.Value)}]").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _cells.Select(kv => $"cell {kv.Key} {kv.Value.Edid} {K(kv.Value.Location)} [{L(kv.Value.Regions)}] {K(kv.Value.Ez)} {kv.Value.Interior}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _cellWorldspace.Select(kv => $"cellws {kv.Key} {kv.Value}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _plugins.Select(kv => $"plugin {kv.Key.ToLowerInvariant()} {kv.Value.Key} {kv.Value.Index} {kv.Value.Light} {kv.Value.LightIndex}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _fullByIndex.Select(kv => $"full {kv.Key} {kv.Value}").Order(StringComparer.Ordinal)) yield return l;
+        foreach (var l in _lightByIndex.Select(kv => $"light {kv.Key} {kv.Value}").Order(StringComparer.Ordinal)) yield return l;
+    }
     public bool IsDeleted(FormKey key) => _deleted.Contains(key);
     /// <summary>Whether the game holds this form when BOS reads the inis: defined, and not a temporary reference.</summary>
     public bool LoadedAtStart(FormKey key) => _exists.Contains(key) && !_temporary.Contains(key);

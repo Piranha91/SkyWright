@@ -80,15 +80,12 @@ internal static class WorldReadChoice
     }
 
     /// <summary>The one rule for a view whose tables need every cell of every plugin walked: why, or null when the world
-    /// read can feed it. Every input is known before anything is read, so such a view never opens the world read.
-    /// <paramref name="swapIniCount"/> is asked only when the BOS index is still to be filled.</summary>
-    internal static string? WholeWalkReason(bool stations, bool state, bool npcWatched, bool navLink, bool bosIndexToFill, Func<int> swapIniCount) =>
+    /// read can feed it. Every input is known before anything is read, so such a view never opens the world read.</summary>
+    internal static string? WholeWalkReason(bool stations, bool state, bool npcWatched, bool navLink) =>
         stations ? "--stations files its floor from every cell of every plugin"
         : state ? "--state looks its switches up among the enable parents of every reference in the load order"
         : npcWatched ? "a watched NPC is looked up by its base in every cell of every plugin"
         : navLink ? "--nav-link counts every cell of every plugin it sees"
-        : bosIndexToFill && swapIniCount() is > 0 and var n
-            ? $"the Base Object Swapper's form index needs every record of the load order ({n} *_SWAP.ini found)"
         : null;
 
     /// <summary>The token a picture's recorded identity carries: which read produced the walk it was drawn from.</summary>
@@ -295,22 +292,14 @@ internal sealed class WorldReadFeed
         foreach (int row in _fed[plugin]) yield return CellAt(plugin, row);
     }
 
-    // Every top-level record group of a plugin that is a record group (ISkyrimModGetter's IGroupGetter properties). The
-    // cell groups are not one (a list group), and the worldspace group's records come without their cells.
-    static readonly PropertyInfo[] Groups = typeof(ISkyrimModGetter).GetInterfaces().Append(typeof(ISkyrimModGetter))
-        .SelectMany(i => i.GetProperties())
-        .Where(p => typeof(IGroupGetter).IsAssignableFrom(p.PropertyType) && p.GetIndexParameters().Length == 0)
-        .GroupBy(p => p.Name).Select(g => g.First()).ToArray();
-
     /// <summary>What the walk's record loop reads of one plugin, in place of EnumerateMajorRecords: every record of every
     /// top-level group (worldspace records without their cells), then the CELL record and the placed objects of the target
     /// cell and of every cell holding a record of a reference that can be drawn. The cell groups hold nothing else the loop reads: their LAND, NAVM and placed NPCs, hazards and the like
     /// match none of its branches.</summary>
     internal IEnumerable<IMajorRecordGetter> Records(ISkyrimModGetter mod, int plugin)
     {
-        foreach (var g in Groups)
-            if (g.GetValue(mod) is IGroupGetter group)
-                foreach (var rec in group.Records) yield return rec;
+        _top.Clear();
+        foreach (var rec in WorldRead.TopLevelRecords(mod)) { if (CaptureTopLevel) _top.Add(rec); yield return rec; }
         IEnumerable<(int Row, ICellGetter Cell)> cells;
         try { cells = Read.CellRecords(mod, plugin, _recordRows[plugin]).ToList(); }
         catch (WorldReadException ex) { throw Refusal(ex, _paths, "the world read"); }
@@ -322,8 +311,18 @@ internal sealed class WorldReadFeed
         }
     }
 
-    /// <summary>The groups Records walks, for the self-test.</summary>
-    internal static IReadOnlyList<string> GroupNames => Groups.Select(g => g.Name).ToList();
+    /// <summary>Records keeps the plugin's top-level records it gave out, for <see cref="FillBos"/>.</summary>
+    internal bool CaptureTopLevel;
+    readonly List<IMajorRecordGetter> _top = new();
+
+    /// <summary>Fill the Base Object Swapper's index with this plugin as the walk over every record and cell fills it
+    /// (WorldRead.FillBosIndex), after Records has given out the plugin's records.</summary>
+    internal void FillBos(BosFormIndex index, int plugin)
+    {
+        try { Read.FillBosIndex(index, plugin, _top); }
+        catch (WorldReadException ex) { throw Refusal(ex, _paths, "the world read (the swapper's form index)"); }
+        _top.Clear();
+    }
 
     /// <summary>Drop the plan's cell reads once the walk is done.</summary>
     internal void Release() => _read.Clear();

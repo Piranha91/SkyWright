@@ -91,7 +91,7 @@ public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interi
 public sealed class WorldRead
 {
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
-    public const int Schema = 3;
+    public const int Schema = 4;
 
     /// <summary>The Engine build the prepared files are made by: any change to the Engine's code prepares every plugin
     /// once more, so a reader never reads a file an older reader wrote.</summary>
@@ -388,6 +388,63 @@ public sealed class WorldRead
     public IReadOnlyList<WorldPluginCell> PluginCells(int plugin)
         => _files[plugin].Cells.Select(c => new WorldPluginCell(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, c.IsPersistentCell,
                                                                 c.HoldsPersistent, c.Location)).ToList();
+
+    // Every top-level record group of a plugin (ISkyrimModGetter's IGroupGetter properties). The cell groups are not one
+    // (a list group), and the worldspace group's records come without their cells.
+    static readonly System.Reflection.PropertyInfo[] Groups = typeof(ISkyrimModGetter).GetInterfaces().Append(typeof(ISkyrimModGetter))
+        .SelectMany(i => i.GetProperties())
+        .Where(p => typeof(Mutagen.Bethesda.Plugins.Records.IGroupGetter).IsAssignableFrom(p.PropertyType) && p.GetIndexParameters().Length == 0)
+        .GroupBy(p => p.Name).Select(g => g.First()).ToArray();
+
+    /// <summary>Every record of every top-level group of <paramref name="mod"/> (worldspace records without their cells),
+    /// group by group: the records the world read does not hold, which a reader takes from the plugin itself.</summary>
+    public static IEnumerable<Mutagen.Bethesda.Plugins.Records.IMajorRecordGetter> TopLevelRecords(ISkyrimModGetter mod)
+    {
+        foreach (var g in Groups)
+            if (g.GetValue(mod) is Mutagen.Bethesda.Plugins.Records.IGroupGetter group)
+                foreach (var rec in group.Records) yield return (Mutagen.Bethesda.Plugins.Records.IMajorRecordGetter)rec;
+    }
+
+    /// <summary>Fill the Base Object Swapper's index with one plugin, in load order, exactly as the walk over every record
+    /// and every cell of it fills it: every record noted in the plugin's own EnumerateMajorRecords order (the first claim
+    /// of an editor id follows that order), a record of a top-level group taken live from <paramref name="topLevel"/>
+    /// (<see cref="TopLevelRecords"/> of the same plugin), the others from the swapper section; then the cells with placed
+    /// content and every placed reference's list membership, in walk order.</summary>
+    public void FillBosIndex(BosFormIndex index, int plugin, IEnumerable<Mutagen.Bethesda.Plugins.Records.IMajorRecordGetter> topLevel)
+    {
+        var bos = WithRebuildWhole(plugin, f => f.ReadBos());
+        var live = new Dictionary<FormKey, Queue<Mutagen.Bethesda.Plugins.Records.IMajorRecordGetter>>();
+        foreach (var r in topLevel)
+        {
+            if (!live.TryGetValue(r.FormKey, out var q)) live[r.FormKey] = q = new();
+            q.Enqueue(r);
+        }
+        string Mismatch() => $"The prepared file for {PluginNames[plugin]} does not list the records the plugin holds; delete the cache folder {_cache} and try again.";
+        foreach (var e in bos.Records)
+        {
+            if (!e.TopLevel) { index.Note(e.Key, e.Deleted, e.EditorId, e.Cell); continue; }
+            if (!live.TryGetValue(e.Key, out var q) || q.Count == 0) throw new WorldReadException(Mismatch(), null, _paths[plugin]);
+            index.Note(q.Dequeue());
+        }
+        if (live.Values.Any(q => q.Count > 0)) throw new WorldReadException(Mismatch(), null, _paths[plugin]);
+        foreach (var (cell, ws) in bos.Cells) index.NoteCell(cell, ws);
+        foreach (var (reference, persistent) in bos.Placed) index.NotePlaced(reference, persistent);
+    }
+
+    /// <summary>A whole-file read; a file that fails its hash rebuilds once, as a cell read does.</summary>
+    T WithRebuildWhole<T>(int plugin, Func<WorldFile, T> read)
+    {
+        var f = _files[plugin];
+        try { return read(f); }
+        catch (Exception ex) when (ex is WorldFileUnreadable or IOException or EndOfStreamException)
+        {
+            lock (_rebuild)
+            {
+                if (ReferenceEquals(_files[plugin], f)) { _files[plugin] = Prepare(_cache, _paths[plugin], _shas[plugin], _engine, refuseIfChanged: true).File; Rebuilt++; }
+                return read(_files[plugin]);
+            }
+        }
+    }
 
     /// <summary>The cell records at <paramref name="rows"/> of <see cref="PluginCells"/>, from <paramref name="mod"/> (the
     /// plugin itself, opened by the caller), found by their <see cref="WorldPluginCell.Location"/> without walking the

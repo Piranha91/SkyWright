@@ -2022,8 +2022,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     // plugin's cell directory, by the same rule.
     ViewProbe.WorldReadChoice.PrintOnce();
     string? worldWhole = !ViewProbe.WorldReadChoice.On() ? null
-        : ViewProbe.WorldReadChoice.WholeWalkReason(stationsSpec is not null, stateSpec is not null, shotNpcWatch.Count > 0, navLinkSpecs.Count > 0,
-                                                    bosFill, () => (discoveredBosInis ??= BosDiscovery.Discover(assets.LooseRoots)).Count);
+        : ViewProbe.WorldReadChoice.WholeWalkReason(stationsSpec is not null, stateSpec is not null, shotNpcWatch.Count > 0, navLinkSpecs.Count > 0);
     if (worldWhole is not null) Console.WriteLine($"   world read: this view walks every cell of every plugin instead, because {worldWhole}");
     ViewProbe.WorldReadFeed? worldFeed = ViewProbe.WorldReadChoice.On() && worldWhole is null ? ViewProbe.WorldReadFeed.Open(order.OrderedPaths) : null;
     foreach (var path in order.OrderedPaths)
@@ -2128,9 +2127,10 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     bool fedWalk = worldFeed is not null;   // the whole-walk decision was made before the find-cell pass
     if (fedWalk)
     {
-        // No *_SWAP.ini (else the line above): the layer is empty and swaps nothing whatever its index holds, so the index,
-        // which needs every record of the order, is not filled.
-        bosFill = false;
+        // The BOS form index: with no *_SWAP.ini the layer is empty and swaps nothing whatever its index holds, so it is
+        // not filled; with some, each plugin fills it from its prepared file after its records (WorldReadFeed.FillBos).
+        if (bosFill && (discoveredBosInis ??= BosDiscovery.Discover(assets.LooseRoots)).Count == 0) bosFill = false;
+        worldFeed!.CaptureTopLevel = bosFill;
         worldFeed!.Plan(cellKey!.Value, interior, targetWorldspace, targetGrid, visibleSet, navSelection.Cells.Keys, doorWatchKeys);
         Console.WriteLine(worldFeed.Describe());
     }
@@ -2163,7 +2163,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             foreach (var rec in fedWalk ? worldFeed!.Records(m, walkIndex) : m.EnumerateMajorRecords())
             {
                 ViewProbe.RenderStages.Tick?.Invoke();
-                if (bosFill) bosIdx!.Note(rec);
+                if (bosFill && !fedWalk) bosIdx!.Note(rec);
                 ViewProbe.CellLighting.Note(rec);   // --cell-lighting: LIGH, LGTM, IMGS and interior XCLL (CellLighting.cs)
                 stationFloor?.NoteBase(rec);   // the station floor reach's base boxes (FloorFeed)
                 // Landscape texture chain: LTEX -> TXST -> diffuse path, winner-takes-all in load
@@ -2270,6 +2270,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             }
 
             walkRecordsSw.Stop();
+            if (bosFill && fedWalk) worldFeed!.FillBos(bosIdx!, walkIndex);   // the plugin's every record and cell, from its prepared file
             string plgName = m.ModKey.FileName.String;
             walkCellsSw.Start();
             // LastSighting.Cells: a cell whose only content is a deletion must still reach the winning-ref walk (K6), and
@@ -2285,11 +2286,11 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 // a navmesh out of the winners (NavmeshSelection.Observe).
                 navSelection.Observe(cp, plgName, navVersionPlugins, winNav, navByPlugin);
                 navLinks?.Observe(cp, plgName);
-                if (cp.Refs.Count == 0 && cp.Navmeshes.Count == 0 && cp.DeletedRefs is not { Count: > 0 }) continue;
-                if (bosFill) bosIdx!.NoteCell(cp.Cell, cp.Worldspace);
+                if (!cp.HasPlacedContent) continue;
+                if (bosFill && !fedWalk) bosIdx!.NoteCell(cp.Cell, cp.Worldspace);
                 foreach (var r in cp.Refs)
                 {
-                    if (bosFill) bosIdx!.NotePlaced(r.FormKey, r.Persistent);
+                    if (bosFill && !fedWalk) bosIdx!.NotePlaced(r.FormKey, r.Persistent);
                     ViewProbe.EnableTables.Observe(r, refDisabledFlag, refEnableParent);   // the enable chain's facts (WalkSideTables.cs)
                     if (stateSpec is not null && !string.IsNullOrWhiteSpace(r.EditorId)) refEditorIdAll[r.FormKey] = r.EditorId!;
                     if (r.Base is { } pbk && pbk == planeMarkerKey) ViewProbe.PlaneHistory.Record(planeHist, r, plgName);
@@ -5260,6 +5261,16 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 if (File.Exists(jsonPath)) throw new System.IO.IOException("Refusing to replace a report: " + jsonPath);
                 string HashFile(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f)); }
                 var plugins = order.OrderedPaths.Select(p => new { file = Path.GetFileName(p), sha256 = HashFile(p) }).ToArray();
+                // HOUSECARL_WINSTATE_DUMP: every drawn reference with the base and transform it is drawn with (after the Base
+                // Object Swapper), the report's own scene list, for an independent reader.
+                if (HarnessShared.WinStateDump.Asked)
+                    HarnessShared.WinStateDump.Write("viewprobe-drawn", new
+                    {
+                        refs = os.Refs.Select(r => new { subject = r.Ref.RefKey.ToString(), baseForm = r.Ref.BaseKey.ToString(),
+                            position = new[] { r.Ref.Position.X, r.Ref.Position.Y, r.Ref.Position.Z },
+                            rotation = new[] { r.Ref.Rotation.X, r.Ref.Rotation.Y, r.Ref.Rotation.Z }, r.Ref.Scale })
+                            .OrderBy(r => r.subject, StringComparer.Ordinal).ToList(),
+                    });
                 var inputJson = System.Text.Json.JsonSerializer.Serialize(new { plugins, stateSpec, bosMode, keepFx, cullAbove, size,
                     texturePolicy = ViewProbe.TexturePolicy.Current.Token,
                     worldRead = ViewProbe.WorldReadChoice.ShotToken,   // which read the walk came from (WorldReadFeed.cs)
