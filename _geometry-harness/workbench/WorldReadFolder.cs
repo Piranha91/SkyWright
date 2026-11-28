@@ -20,18 +20,20 @@ internal static class WorldReadFolder
         : !string.IsNullOrWhiteSpace(workFolder) ? Path.Combine(workFolder, "world-read")
         : !string.IsNullOrWhiteSpace(wbOut) ? Path.Combine(wbOut, "world-read") : null;
 
-    internal static string? Folder => Choose(Given, Shell.Launcher.WorkFolder, Environment.GetEnvironmentVariable("WB_OUT"));
+    internal static string? Folder(string? workFolder) => Choose(Given, workFolder, Environment.GetEnvironmentVariable("WB_OUT"));
 
-    /// <summary>For the scene the app runs in its own process.</summary>
-    internal static void Apply()
+    /// <summary>For the app's own process (its in-process scene, and every process it starts after): called when the
+    /// launcher's Work Folder is set and before a scene runs. Touches no UI state, so any thread may call it.</summary>
+    internal static void Apply(string? workFolder)
     {
         _ = Given;
-        if (Folder is { } f) Environment.SetEnvironmentVariable(Variable, f);
+        if (Folder(workFolder) is { } f) Environment.SetEnvironmentVariable(Variable, f);
     }
 
-    /// <summary>For a viewprobe process the app starts (a preload, a map tile run).</summary>
+    /// <summary>For a viewprobe process the app starts (a preload, a map tile run): the folder the app's process states.</summary>
     internal static void Apply(ProcessStartInfo psi)
     {
-        if (Folder is { } f) psi.Environment[Variable] = f;
+        _ = Given;
+        if ((Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } e ? e : Folder(null)) is { } f) psi.Environment[Variable] = f;
     }
 }
