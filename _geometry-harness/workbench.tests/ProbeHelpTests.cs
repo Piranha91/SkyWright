@@ -89,16 +89,61 @@ public sealed class ProbeHelpTests
                 // the "?" follows the id directly, ahead of the rest of the line
                 probeTag = ((probe.Content as TextBlock)?.Inlines.ElementAtOrDefault(1) as System.Windows.Documents.InlineUIContainer)?.Child is Button { Content: "?" } b ? b.Tag : null;
                 var other = Shell.CheckItem(new CheckStatus("records.no-such-check", "blocked", null, "it needs the game running"));
-                otherContent = other.Content;
+                otherContent = other.Content is TextBlock ot ? ot.Text : other.Content;
                 otherButtons = Descendants(other).OfType<Button>().Count();
             }
             catch (Exception ex) { failed = ex; }
         });
         Assert.True(failed is null, "a check line did not build: " + failed);
-        Assert.Contains("geometry.object-overlap: ran, 3 row(s)", probeText);
+        // CORRECTED (r12, defect 4): the check is named in words (ProbeNames), its state in plain words, and the line wraps
+        Assert.Contains("Geometry: Object Overlap: ran, 3 row(s)", probeText);
         Assert.Equal("geometry.object-overlap", probeTag);
-        Assert.Equal("records.no-such-check: blocked: it needs the game running", otherContent);
+        Assert.Equal("Records: No Such Check: could not run: it needs the game running", otherContent);
         Assert.Equal(0, otherButtons);
+    }
+
+    /// <summary>r12, defect 4: the Other issues list. Each check line names the check in words and says its state plainly;
+    /// red (salmon, the window's colour for something to act on) only when a check that was asked for did not give its
+    /// result (refused, blocked, no result, failed); a check that does not apply, is not built or is a manual step is grey,
+    /// as a check that ran. Every line, and every row, wraps at the list's width instead of running off its edge.</summary>
+    [Fact]
+    public void Other_issues_lines_name_the_check_in_words_wrap_and_are_red_only_when_something_must_be_done()
+    {
+        Exception? failed = null;
+        var seen = new List<(string Text, Brush Fore, TextWrapping Wrap)>();
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            try
+            {
+                foreach (var c in new[]
+                {
+                    new CheckStatus("geometry.bos-overlay", "not-applicable", null, "the configuration lists no overlay (BOS ini) files."),
+                    new CheckStatus("environment.occlusion", "unsupported", null, "no natural-defect occlusion detector exists to adapt."),
+                    new CheckStatus("environment.generated-output-regeneration", "manual", null, "regenerating LOD is outside the controller's scope."),
+                    new CheckStatus("geometry.object-overlap", "blocked", null, "it needs the game running"),
+                    new CheckStatus("geometry.object-overlap", "rejected", null, "receipt-invalid: the emit has no rows"),
+                })
+                {
+                    var item = Shell.CheckItem(c);
+                    var tb = item.Content as TextBlock ?? throw new InvalidOperationException($"{c.CheckId} {c.State}: the line is not a wrapping text block");
+                    var text = tb.Inlines.Count > 0 ? string.Concat(Descendants(item).OfType<System.Windows.Documents.Run>().Select(r => r.Text)) : tb.Text;
+                    seen.Add((text, item.Foreground, tb.TextWrapping));
+                }
+                var row = new FindingRow("geometry.navmesh-ownership", "NAV-GROUND", "Clockwork.esp", "Mod.esp", new string('x', 300), "100F4B:Skyrim.esm", null, "no cell", "finding", "id");
+                var ri = Shell.FindingItem(new RankedFinding(183, row, true, "new on this arm", 0), manual: true);
+                seen.Add(((ri.Content as TextBlock)?.Text ?? "", ri.Foreground, (ri.Content as TextBlock)?.TextWrapping ?? TextWrapping.NoWrap));
+            }
+            catch (Exception ex) { failed = ex; }
+        });
+        Assert.True(failed is null, "a line did not build: " + failed);
+        Assert.Equal("Geometry: BOS Overlay: does not apply here: the configuration lists no overlay (BOS ini) files.", seen[0].Text);
+        Assert.Equal("Environment: Occlusion: cannot be checked yet: no natural-defect occlusion detector exists to adapt.", seen[1].Text);
+        Assert.Equal("Environment: Generated Output Regeneration: a step done by hand: regenerating LOD is outside the controller's scope.", seen[2].Text);
+        Assert.Equal("Geometry: Object Overlap: could not run: it needs the game running", seen[3].Text);
+        Assert.Equal("Geometry: Object Overlap: its result was refused: receipt-invalid: the emit has no rows", seen[4].Text);
+        Assert.Equal(new[] { Brushes.DarkGray, Brushes.DarkGray, Brushes.DarkGray, Brushes.Salmon, Brushes.Salmon }, seen.Take(5).Select(x => x.Fore));
+        Assert.All(seen, x => Assert.Equal(TextWrapping.Wrap, x.Wrap));
+        Assert.StartsWith("183. xxx", seen[5].Text);
     }
 
     [Fact]

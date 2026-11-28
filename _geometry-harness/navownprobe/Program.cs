@@ -1129,6 +1129,17 @@ if (emitPath is not null)
                         + (baseUnreadable > 0 ? $"; {baseUnreadable} wanted extraction(s) unreadable" : ""));
     }
 
+    // a navmesh's rows, the base emit against this run (RowsAt.Compare, its one owner): a patch carrying the previous winner's
+    // vertices and triangle corners (its links re-pointed only) takes over that winner's clobbers unchanged (RowsAt.Compare's
+    // patch); held here, where the geometry is read (review of Gate C)
+    (List<string> Gone, List<string> New, List<string> Same) RowsOn(IEnumerable<Conflict> baseRows, FormKey nav)
+    {
+        string? samePatch = navProviders.TryGetValue(nav, out var prov) && prov.Count >= 2 && NavUseVersionPlan.Winning(paths[prov[^1]], nav) is { } nowG && NavUseVersionPlan.Winning(paths[prov[^2]], nav) is { } wasG
+            && nowG.Vertices.SequenceEqual(wasG.Vertices) && nowG.Triangles.Select(t => (t.A, t.B, t.C)).SequenceEqual(wasG.Triangles.Select(t => (t.A, t.B, t.C)))
+            ? pluginKey[prov[^1]].FileName.String : null;
+        return RowsAt.Compare(baseRows, conflicts, nav.ToString(), samePatch);
+    }
+
     // --base with --enable: ONE LINE PER NAVMESH THE ENABLED PLUGINS OVERRIDE (houseCARL's re-check of a navedit patch,
     // 2026-11-22): its rows in the base emit and in this one, matched by a key that survives renumbering (RowsAt.Key: the
     // kind, the records and where their triangles stand, never a triangle index), counted gone, new and unchanged.
@@ -1144,13 +1155,7 @@ if (emitPath is not null)
         else
             foreach (var nav in overridden)
             {
-                // a patch carrying the previous winner's vertices and triangle corners (its links re-pointed only) takes over that
-                // winner's clobbers unchanged (RowsAt.Compare's patch); held here, where the geometry is read (review of Gate C)
-                var prov = navProviders[nav];
-                string? samePatch = prov.Count >= 2 && NavUseVersionPlan.Winning(paths[prov[^1]], nav) is { } nowG && NavUseVersionPlan.Winning(paths[prov[^2]], nav) is { } wasG
-                    && nowG.Vertices.SequenceEqual(wasG.Vertices) && nowG.Triangles.Select(t => (t.A, t.B, t.C)).SequenceEqual(wasG.Triangles.Select(t => (t.A, t.B, t.C)))
-                    ? pluginKey[prov[^1]].FileName.String : null;
-                var (gone, fresh, same) = RowsAt.Compare(baseConflicts, conflicts, nav.ToString(), samePatch);
+                var (gone, fresh, same) = RowsOn(baseConflicts, nav);
                 Console.WriteLine($"OVERRIDDEN {nav} ({pluginKey[navProviders[nav][^1]].FileName}): rows gone {gone.Count}, new {fresh.Count}, unchanged {same.Count}"
                                 + (gone.Count + fresh.Count > 0 ? "  [" + string.Join("; ", gone.Select(k => "gone " + k).Concat(fresh.Select(k => "new " + k)).Take(12)) + "]" : ""));
             }
@@ -1173,7 +1178,8 @@ if (emitPath is not null)
         var lower = oneWayTargets.ToDictionary(nv => nv, nv => (IReadOnlyList<(string Plugin, NavmeshGeometry Geom)>)navProviders[nv]
             .Take(navProviders[nv].Count - 1).Reverse()
             .Where(pi => lowerGeom.ContainsKey((nv, pi))).Select(pi => (pluginKey[pi].FileName.String, lowerGeom[(nv, pi)])).ToList());
-        var relinkPlan = NavRepair.Relink(winGeom, brokenRows, edgeTol, wideTol, scope, lower: lower);
+        NavRepairPlan RelinkNow() => NavRepair.Relink(winGeom, brokenRows, edgeTol, wideTol, scope, lower: lower);
+        var relinkPlan = RelinkNow();
         // the coarse map: every relink that joins a new pair of navmeshes adds it to both NAVI entries (NavRepairNavi.cs); an
         // island there has its island data follow the ground with it (NavIsland's height rule)
         var (naviView, naviOpen) = NaviView.Read(paths);
@@ -1202,82 +1208,107 @@ if (emitPath is not null)
             return new MoverVersion(mover, owner, navSize[(r.Nav, p.Mover)].T, navSize[(r.Nav, r.Owner)].T,
                                     clobbered ? $"{r.Nav} ({mover} > {owner})" : null, p.Others.Select(o => pluginKey[o].FileName.String).ToList());
         }
-        var groundPlan = NavRepair.Ground(winGeom, groundFindings.Select(r => new GroundRow(r.Nav, r.Facts ?? Array.Empty<GroundVertex>(), MoverOf(r))).ToList(), ground.Band, edgeTol, scope, islands, naviView.Problem);
+        NavRepairPlan GroundNow() => NavRepair.Ground(winGeom, groundFindings.Select(r => new GroundRow(r.Nav, r.Facts ?? Array.Empty<GroundVertex>(), MoverOf(r))).ToList(), ground.Band, edgeTol, scope, islands, naviView.Problem);
+        var groundPlan = GroundNow();
         NaviPlan naviPlan;
         var useVersions = new List<System.Text.Json.Nodes.JsonObject>();
+        var superseded = new Dictionary<FormKey, (FormKey Seed, string Mover, string Why)>();   // relink and ground rows a planned set wins over
         try
         {
-            naviPlan = NavRepairNavi.Plan(relinkPlan, winGeom, naviView);
-            // the ground rows on islands (R7): each entry's new island data joins the plan's one NAVI change, beside the relinks';
-            // one whose entry a relink changes too is refused by name (Gate A review condition 5)
-            var groundIslands = groundPlan.Plans.Where(p => p.Status == "planned" && p.IslandAfter is not null && naviView.Effective.ContainsKey(p.Nav))
-                .ToDictionary(p => p.Nav, p => new NavIslandEntry(naviView.Effective[p.Nav].Src.Map.MapInfos[naviView.Effective[p.Nav].Index].Unknown, p.IslandAfter!));
-            if (groundIslands.Count > 0)
-            {
-                var (gi, gref) = NavRepairNavi.ForGroundIslands(groundIslands, naviView, naviPlan);
-                if (gref.Count > 0) NavRepair.Refuse(groundPlan, gref);
-                naviPlan.Entries.AddRange(gi.Entries); naviPlan.Ops.AddRange(gi.Ops); naviPlan.Why.AddRange(gi.Why);
-            }
             // USE_VERSION ROWS (houseCARL 2026-11-22): where the ground plan refused in favour of a mover's re-cut, the plan of
-            // carrying that re-cut, by navedit's own code (NavUseVersionPlan). One patch carries it with the other rows, so a
-            // navmesh another planned row (or an earlier use_version) changes, or a NAVI change beside the relinks' own, is
-            // refused by name rather than written twice.
-            var plannedNavs = relinkPlan.Plans.Concat(groundPlan.Plans).Where(p => p.Status != "refused").Select(p => p.Nav).ToHashSet();
-            var claimedBy = new Dictionary<FormKey, FormKey>();
-            var matchedBy = new Dictionary<FormKey, FormKey>();   // navmeshes an earlier use_version row was matched against
-            // planned rows whose change points a link at a navmesh (a relink into it): that navmesh's triangles are theirs too
-            var linkedByPlan = relinkPlan.Plans.Concat(groundPlan.Plans).Where(p => p.Status != "refused")
-                .SelectMany(p => p.Change.SetEntries.Values.Select(v => v.Mesh).Concat(p.Change.AddedEntries.Select(a => a.Mesh)).Select(m => (Into: m, By: p.Nav)))
-                .GroupBy(x => x.Into).ToDictionary(g => g.Key, g => g.Select(x => x.By).ToList());
-            FormKey? naviBy = null;
-            var carriedBy = new Dictionary<FormKey, (FormKey Seed, string Mover)>();   // R10: each navmesh an earlier set carries
+            // carrying that re-cut, by navedit's own code (NavUseVersionPlan). One patch carries it with the other rows.
+            // THE SET WINS ITS NAVMESHES (the unit after R10, r11-window/GATE-A.md section 2): a relink or ground row on a
+            // navmesh a planned set changes or was matched against is refused beside it, by name (NavRepairRun.Superseded);
+            // the relinks' NAVI change is planned after those refusals, so no dropped relink leaves a map edit behind. Between
+            // two sets the clash rule is unchanged (UseVersionClash). One patch holds one NAVI change (navedit write
+            // --repair-plan and its read-back hold no more), so a set changing NAVI beside the relinks' change is refused as
+            // before, and the plan is made again without it: its refusals of relink and ground rows go with it.
+            var naviRefused = new Dictionary<FormKey, string>();
+            var uvPlans = new Dictionary<FormKey, (string? Refused, UseVersionPlan? U)>();   // a set's own plan does not depend on the other rows
             Dictionary<FormKey, (string Path, List<NavEdgeLink> Links)>? inbound = null;
             using var uvResolver = LoadOrderResolver.Build(paths);
             var uvView = uvResolver.Capture();
-            foreach (var r in groundFindings)
+            while (true)
             {
-                if (scope is not null && !scope.Contains(r.Nav)) continue;
-                if (MoverOf(r) is not { } mv || !winGeom.TryGetValue(r.Nav, out var wgeom)) continue;
-                var moverIx = Array.FindIndex(pluginKey, k => string.Equals(k.FileName.String, mv.Mover, StringComparison.OrdinalIgnoreCase));
-                // R10: a navmesh an earlier set of the same plugin already carries is planned with it, with no edits of its own
-                if (NavRepairRun.CarriedWith(r.Nav, mv.Mover, carriedBy) is { } cw) { useVersions.Add(NavRepairRun.CarriedWithRow(r.Nav, mv.Mover, paths[moverIx], carriedBy[r.Nav].Seed, cw)); continue; }
-                string? refused = NavUseVersionPlan.NaviRefusal(naviView, r.Nav);   // navedit's own rule for every edit
-                // R10: grown by need, so a re-cut that needs its neighbours' re-cuts is carried with them as one set
-                var u = refused is null ? NavUseVersionPlan.PlanSet(uvView, naviView, paths, new[] { r.Nav }, mv.Mover, UseVersionSetMode.Grown, () => inbound ??= NavUseVersionPlan.InboundIndex(paths), (wgeom.Geom, mv.Winner)) : null;
-                refused ??= u!.Refuse;
-                if (refused is null && u!.Planned)
+                useVersions.Clear(); superseded.Clear();
+                var supersededWhy = new Dictionary<FormKey, string>();
+                var naviSeeds = new List<(FormKey Seed, string Mover)>();
+                var plannedNavs = relinkPlan.Plans.Concat(groundPlan.Plans).Where(p => p.Status != "refused").Select(p => p.Nav).ToHashSet();
+                var claimedBy = new Dictionary<FormKey, FormKey>();
+                var matchedBy = new Dictionary<FormKey, FormKey>();   // navmeshes an earlier use_version row was matched against
+                // planned rows whose change points a link at a navmesh (a relink into it): that navmesh's triangles are theirs too
+                var linkedByPlan = relinkPlan.Plans.Concat(groundPlan.Plans).Where(p => p.Status != "refused")
+                    .SelectMany(p => p.Change.SetEntries.Values.Select(v => v.Mesh).Concat(p.Change.AddedEntries.Select(a => a.Mesh)).Select(m => (Into: m, By: p.Nav)))
+                    .GroupBy(x => x.Into).ToDictionary(g => g.Key, g => g.Select(x => x.By).ToList());
+                FormKey? naviBy = null;
+                var carriedBy = new Dictionary<FormKey, (FormKey Seed, string Mover)>();   // R10: each navmesh an earlier set carries
+                foreach (var r in groundFindings)
                 {
-                    // every navmesh the version was matched against: the winners linking into it, the version's own link
-                    // targets, and the planned rows that point a link at it (review of slice B, 2026-11-22, finding 1: a
-                    // neighbour whose link already fits the version is not re-pointed, so it is not among the changes)
-                    // (R10) for every member of the set: what links into it, what its version links into, the rows pointing at it
-                    var mem = u.Expect.Where(kv => kv.Value.Rebuilt).Select(kv => kv.Key).ToHashSet();
-                    var around = new HashSet<FormKey>(inbound!.Where(kv => kv.Value.Links.Any(l => mem.Contains(l.Mesh))).Select(kv => kv.Key));
-                    foreach (var m in mem)
+                    if (scope is not null && !scope.Contains(r.Nav)) continue;
+                    if (MoverOf(r) is not { } mv || !winGeom.TryGetValue(r.Nav, out var wgeom)) continue;
+                    var moverIx = Array.FindIndex(pluginKey, k => string.Equals(k.FileName.String, mv.Mover, StringComparison.OrdinalIgnoreCase));
+                    // R10: a navmesh an earlier set of the same plugin already carries is planned with it, with no edits of its own
+                    if (NavRepairRun.CarriedWith(r.Nav, mv.Mover, carriedBy) is { } cw) { useVersions.Add(NavRepairRun.CarriedWithRow(r.Nav, mv.Mover, paths[moverIx], carriedBy[r.Nav].Seed, cw)); continue; }
+                    if (!uvPlans.TryGetValue(r.Nav, out var planned0))
                     {
-                        foreach (var l in u.Expect[m].Geom.EdgeLinks ?? Array.Empty<NavEdgeLink>()) around.Add(l.Mesh);
-                        if (linkedByPlan.TryGetValue(m, out var into)) foreach (var b in into) around.Add(b);
+                        string? nr = NavUseVersionPlan.NaviRefusal(naviView, r.Nav);   // navedit's own rule for every edit
+                        // R10: grown by need, so a re-cut that needs its neighbours' re-cuts is carried with them as one set
+                        planned0 = uvPlans[r.Nav] = (nr, nr is null ? NavUseVersionPlan.PlanSet(uvView, naviView, paths, new[] { r.Nav }, mv.Mover, UseVersionSetMode.Grown, () => inbound ??= NavUseVersionPlan.InboundIndex(paths), (wgeom.Geom, mv.Winner)) : null);
                     }
-                    around.ExceptWith(mem);
-                    bool naviChange = u.Row?["navi"] is System.Text.Json.Nodes.JsonObject;
-                    refused = NavRepairRun.UseVersionClash(r.Nav, mv.Mover, u.Expect.Keys, around, plannedNavs, claimedBy, matchedBy)
-                           ?? (naviChange && naviPlan.Ops.Count > 0 ? $"Carrying {mv.Mover}'s version of {r.Nav} changes the navmesh info map, which this plan's relinks change too; write it as its own patch."
-                             : naviChange && naviBy is { } nb ? $"Carrying {mv.Mover}'s version of {r.Nav} changes the navmesh info map, which carrying a version of {nb} in this plan changes too; write them as separate patches."
-                             : null);
-                    if (refused is null)
+                    var u = planned0.U;
+                    string? refused = planned0.Refused ?? u!.Refuse;
+                    if (refused is null && u!.Planned)
                     {
-                        foreach (var k in u.Expect.Keys) claimedBy[k] = r.Nav;
-                        foreach (var k in mem) carriedBy[k] = (r.Nav, mv.Mover);
-                        foreach (var k in around) matchedBy.TryAdd(k, r.Nav);
-                        if (naviChange) naviBy = r.Nav;
+                        // every navmesh the version was matched against: the winners linking into it, the version's own link
+                        // targets, and the planned rows that point a link at it (review of slice B, 2026-11-22, finding 1: a
+                        // neighbour whose link already fits the version is not re-pointed, so it is not among the changes)
+                        // (R10) for every member of the set: what links into it, what its version links into, the rows pointing at it
+                        var mem = u.Expect.Where(kv => kv.Value.Rebuilt).Select(kv => kv.Key).ToHashSet();
+                        var around = new HashSet<FormKey>(inbound!.Where(kv => kv.Value.Links.Any(l => mem.Contains(l.Mesh))).Select(kv => kv.Key));
+                        foreach (var m in mem)
+                        {
+                            foreach (var l in u.Expect[m].Geom.EdgeLinks ?? Array.Empty<NavEdgeLink>()) around.Add(l.Mesh);
+                            if (linkedByPlan.TryGetValue(m, out var into)) foreach (var b in into) around.Add(b);
+                        }
+                        around.ExceptWith(mem);
+                        bool naviChange = u.Row?["navi"] is System.Text.Json.Nodes.JsonObject;
+                        refused = naviRefused.GetValueOrDefault(r.Nav)
+                               ?? NavRepairRun.UseVersionClash(r.Nav, mv.Mover, u.Expect.Keys, around, claimedBy, matchedBy)
+                               ?? (naviChange && naviBy is { } nb ? $"Carrying {mv.Mover}'s version of {r.Nav} changes the navmesh info map, which carrying a version of {nb} in this plan changes too; write them as separate patches." : null);
+                        if (refused is null)
+                        {
+                            foreach (var k in u.Expect.Keys) claimedBy[k] = r.Nav;
+                            foreach (var k in mem) carriedBy[k] = (r.Nav, mv.Mover);
+                            foreach (var k in around) matchedBy.TryAdd(k, r.Nav);
+                            if (naviChange) { naviBy = r.Nav; naviSeeds.Add((r.Nav, mv.Mover)); }
+                            foreach (var (k, why) in NavRepairRun.Superseded(r.Nav, mv.Mover, u.Expect.Keys, around, plannedNavs))
+                                if (supersededWhy.TryAdd(k, why)) superseded[k] = (r.Nav, mv.Mover, why);
+                        }
                     }
+                    useVersions.Add(NavRepairRun.UseVersionRow(r.Nav, mv.Mover, paths[moverIx], refused, u));
                 }
-                useVersions.Add(NavRepairRun.UseVersionRow(r.Nav, mv.Mover, paths[moverIx], refused, u));
+                // the sets' navmeshes are theirs: relink and ground rows there refused beside them (and every edit linking to one)
+                if (supersededWhy.Count > 0) { NavRepair.Refuse(relinkPlan, supersededWhy); NavRepair.Refuse(groundPlan, supersededWhy); }
+                naviPlan = NavRepairNavi.Plan(relinkPlan, winGeom, naviView);
+                // the ground rows on islands (R7): each entry's new island data joins the plan's one NAVI change, beside the relinks';
+                // one whose entry a relink changes too is refused by name (Gate A review condition 5)
+                var groundIslands = groundPlan.Plans.Where(p => p.Status == "planned" && p.IslandAfter is not null && naviView.Effective.ContainsKey(p.Nav))
+                    .ToDictionary(p => p.Nav, p => new NavIslandEntry(naviView.Effective[p.Nav].Src.Map.MapInfos[naviView.Effective[p.Nav].Index].Unknown, p.IslandAfter!));
+                if (groundIslands.Count > 0)
+                {
+                    var (gi, gref) = NavRepairNavi.ForGroundIslands(groundIslands, naviView, naviPlan);
+                    if (gref.Count > 0) NavRepair.Refuse(groundPlan, gref);
+                    naviPlan.Entries.AddRange(gi.Entries); naviPlan.Ops.AddRange(gi.Ops); naviPlan.Why.AddRange(gi.Why);
+                }
+                if (naviPlan.Ops.Count == 0 || naviSeeds.Count == 0) break;
+                foreach (var (s, m) in naviSeeds)
+                    naviRefused[s] = $"Carrying {m}'s version of {s} changes the navmesh info map, which this plan's relinks change too; write it as its own patch.";
+                relinkPlan = RelinkNow(); groundPlan = GroundNow();
             }
         }
         finally { foreach (var m in naviOpen) m.Dispose(); }
         NavRepairRun.Write(planPath, relinkPlan, groundPlan, borderUnproven,
-            k => winNav.TryGetValue(k, out var x) ? (pluginKey[x.Owner].FileName.String, paths[x.Owner]) : null, edgeTol, wideTol, paths, naviPlan, useVersions);
+            k => winNav.TryGetValue(k, out var x) ? (pluginKey[x.Owner].FileName.String, paths[x.Owner]) : null, edgeTol, wideTol, paths, naviPlan, useVersions, superseded);
         foreach (var u in useVersions)
             Console.WriteLine($"   {(string)u["status"]!,-8} use_version {(string)u["source"]!} from {(string)u["winner"]!["plugin"]!}: {(string)u["why"]!}");
         var all = relinkPlan.Plans.Concat(groundPlan.Plans).ToList();
@@ -1292,7 +1323,8 @@ if (emitPath is not null)
     {
         static IEnumerable<(string Id, string Kind, string Summary)> Ids(IEnumerable<Conflict> cs) => cs.SelectMany(c => c.Necessary.Select(r =>
             (ConflictIo.RowIdentity(c.Kind, r.FormKey, c.Alternative is { Count: > 0 } a ? a[0].FormKey : null, c.A, c.Alternative is { Count: > 0 } a2 ? a2[0].Triangle : null), c.Kind, c.Summary)));
-        var baseIds = Ids(ConflictIo.Read(basePath).Conflicts).Select(x => x.Id).ToHashSet();
+        var baseRows = ConflictIo.Read(basePath).Conflicts;
+        var baseIds = Ids(baseRows).Select(x => x.Id).ToHashSet();
         bool StillHolds(string kind, FormKey src, FormKey tgt, int tri) => kind switch
         {
             "EDGE-IDX" or "EDGE-NAV" => DanglePredicate(kind, src, tgt, tri).State == PhysicalState.Holds,
@@ -1300,7 +1332,8 @@ if (emitPath is not null)
             "NAV-GROUND" => ground.Predicate(src) == PhysicalState.Holds,
             _ => true,
         };
-        NavRepairRun.Recheck(rp, ro, StillHolds, baseIds, Ids(conflicts));
+        // a planned set has no links of its own to judge: its navmeshes' rows, base against now, say whether it is whole
+        NavRepairRun.Recheck(rp, ro, StillHolds, baseIds, Ids(conflicts), nav => RowsOn(baseRows, nav), RowsAt.Unplaced(baseRows));
     }
 
     var coverage = new List<CoverageLine>

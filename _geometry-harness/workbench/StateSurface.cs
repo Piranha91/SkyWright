@@ -42,11 +42,15 @@ internal interface IWorkbenchSurface
     /// <summary>Plan a navmesh Findings row's repair (<see cref="RepairDesk"/>); nothing is written.</summary>
     /// <summary>Say a sentence where the window says things (its banner); a surface with no window says nothing.</summary>
     void Say(string sentence) { }
+    /// <summary>Mark a Findings row in the window's list as a click leaves it: its tab in front, the row selected and in view.</summary>
+    void ShowFinding(RankedFinding row) { }
     Task<RepairPreview> RepairPreviewAsync(RankedFinding row) => Task.FromException<RepairPreview>(new InvalidOperationException("this window cannot plan a navmesh repair."));
     /// <summary>Write that row's previewed repair to the new patch, read it back and re-check it.</summary>
     Task<RepairWritten> RepairWriteAsync(RankedFinding row, string patch) => Task.FromException<RepairWritten>(new InvalidOperationException("this window cannot write a navmesh repair."));
     RepairPreview? LastRepairPreview => null;
     RepairWritten? LastRepairWritten => null;
+    /// <summary>Take back the last written navmesh repair: remove what its write made, unless it changed or is enabled.</summary>
+    Task<string> RepairTakeBackAsync() => Task.FromException<string>(new InvalidOperationException("this window cannot take back a navmesh repair."));
 }
 
 /// <summary>The scene's side: the edit session and the members the bar and the script call.</summary>
@@ -133,10 +137,12 @@ internal sealed class LiveSurface : IWorkbenchSurface
         Shell.Bundle is { } b && Recheck.ProbeOfCheck.TryGetValue(r.Row.CheckId, out var probe) ? Recheck.BundleDigest(b.Dir, probe) ?? "" : "");
 
     public void Say(string sentence) => Shell.SetBanner(sentence);
+    public void ShowFinding(RankedFinding row) { Shell.ShowTab("Findings"); Shell.SelectFinding(row); }
     public Task<RepairPreview> RepairPreviewAsync(RankedFinding row) => Shell.Repair.PreviewAsync(row);
     public Task<RepairWritten> RepairWriteAsync(RankedFinding row, string patch) => Shell.Repair.WriteAsync(row, patch);
     public RepairPreview? LastRepairPreview => Shell.Repair.Preview;
     public RepairWritten? LastRepairWritten => Shell.Repair.Written;
+    public Task<string> RepairTakeBackAsync() => Shell.Repair.TakeBackAsync();
 
     public string OpenFinding(RankedFinding row)
     {

@@ -155,7 +155,8 @@ internal static class SceneDirector
     internal static event Action<SceneRequest>? Requested;
     static SceneRequest? _next;      // the request the running viewprobe continues with (same load order)
 
-    /// <summary>End the idle wait in <see cref="Program"/> (a request or a finished launcher run is ready).</summary>
+    /// <summary>End the idle wait in <see cref="Program"/> (a request or a finished launcher run is ready, or the window
+    /// closed).</summary>
     internal static void Wake() { if (_idle is { } f) f.Continue = false; }
 
     /// <summary>Wait, answering the window, until something asks for a scene or the window closes.</summary>
