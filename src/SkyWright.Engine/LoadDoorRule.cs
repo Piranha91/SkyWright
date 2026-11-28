@@ -38,7 +38,7 @@ public sealed record ArrivalReading(string Status, double? Across, double? Up, d
 }
 
 /// <summary>Everything the characters claim reads about one door once measured.</summary>
-public sealed record ArrivalFacts(ArrivalReading Winning, ArrivalReading Own, bool SameRecords, bool ShippedTogether, bool AuthorHad);
+public sealed record ArrivalFacts(ArrivalReading Winning, ArrivalReading Own, bool SameRecords, bool ShippedTogether, bool AuthorHad, bool FarGone = false);
 
 /// <summary>Everything the pairing claim reads: whether the far door leads back in each view, what it does in the winning view
 /// ("leads to X", "leads nowhere", "was removed"), and the cuts.</summary>
@@ -83,6 +83,7 @@ public static class LoadDoorRule
     public const string BNearest = "holds the nearest navmesh with the load order";
     public const string BOwnFloor = "removed or replaced the navmesh its own view stands on";
     public const string BLatest = "the latest plugin that changed the far side";
+    public const string FarRemoved = "the far door is gone with the load order: the pairing claim's row says so";
     public const string PlayerNotBuilt = "not built yet: whether the player falls, is stuck or stands inside an object where the door puts them needs the floor and the objects there, which this check does not read yet";
 
     /// <summary>True when a door's enable parent is the player with the opposite state (the standard "off for good" idiom).</summary>
@@ -113,6 +114,8 @@ public static class LoadDoorRule
     public static DoorVerdict DecideCharacters(ArrivalFacts f)
     {
         if (!CharacterClauseSet) return new(DoorState.NoRow, ClauseDropped);
+        // the far door is gone with the load order: one row for one door, the pairing claim's (review R3)
+        if (f.FarGone) return new(DoorState.NoRow, FarRemoved);
         if (f.SameRecords) return new(DoorState.NoRow, SameRecords);
         if (f.ShippedTogether) return new(DoorState.NoRow, ShippedTogether);
         if (f.AuthorHad) return new(DoorState.NoRow, AuthorHadIt);

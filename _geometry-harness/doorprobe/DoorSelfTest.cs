@@ -259,6 +259,7 @@ static class DoorSelfTest
         ex.Add(new("KD18", "SdB overrides the far door without a teleport: reported, leads nowhere", k18.Da, "pair", DoorState.Reported, Extra: Says("leads nowhere", r => r.PairWinState)));
         var k19 = Relink(21); var del = Door(k19.Vd1, 0, -400, 0, k19.Vd2, (0, 0, 0)); del.IsDeleted = true; Hall(b, 21).Temporary.Add(del);
         ex.Add(new("KD19", "SdB deletes the far door: reported, was removed", k19.Da, "pair", DoorState.Reported, Extra: Says("was removed", r => r.PairWinState)));
+        ex.Add(new("KD19c", "the same door's characters claim: no row, the pairing row says the far door is gone (one row for one door)", k19.Da, "char", DoorState.NoRow, LoadDoorRule.FarRemoved));
         var k20 = Relink(22); Hall(c, 22).Temporary.Add(Door(k20.Vd1, 0, -400, 0, k20.Vd2, (0, 0, 0)));
         ex.Add(new("KD20", "KD17 made by SdC, which masters SdA: no row, the author had it", k20.Da, "pair", DoorState.NoRow, LoadDoorRule.AuthorHadIt));
         Rooms(23); var k21a = a.New(); var k21b = a.New(); var k21x = a.New();
