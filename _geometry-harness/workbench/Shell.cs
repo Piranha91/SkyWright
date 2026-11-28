@@ -171,7 +171,7 @@ internal static class Shell
         repairWrite.Click += async (_, _) =>
         {
             if (Selected() is not { } f) { SetBanner("select a navmesh row under Other issues first."); return; }
-            try { var r = await Repair.WriteAsync(f, "WbNavRepair"); SetBanner("repair: " + r.Sentence); foreach (var (row, kind, verdict) in r.Verdicts) WorkbenchHost.Say($"repair re-check: {kind} {row}: {verdict}"); }
+            try { var r = await Repair.WriteAsync(f, "WbNavRepair"); SetBanner((r.NotChecked is null ? "repair: " : "repair written, not checked: ") + r.Sentence); foreach (var (row, kind, verdict) in r.Verdicts) WorkbenchHost.Say($"repair re-check: {kind} {row}: {verdict}"); }
             catch (Exception ex) { SetBanner("repair write refused: " + ex.Message); }
         };
         // the last written repair, taken back: the file its write made (and the folder, if it made it), unless changed or enabled

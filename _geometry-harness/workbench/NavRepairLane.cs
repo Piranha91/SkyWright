@@ -26,10 +26,11 @@ internal sealed record RepairPreview(string RowId, string Navmesh, string Plan, 
 
 /// <summary>A written repair: the patch, its read-back (each record it checked, navmeshes and carried containers, and the
 /// containers forwarded from their winners), and the re-check's verdict per link. <paramref name="Route"/>: which program
-/// wrote it ("houseCARL", the patch writer compiled in; "navedit", for a plan that carries a set).</summary>
+/// wrote it ("houseCARL", the patch writer compiled in; "navedit", for a plan that carries a set). <paramref name="NotChecked"/>:
+/// the patch is written but its read-back or re-check could not finish, and why; null when the check finished.</summary>
 internal sealed record RepairWritten(string Patch, bool ReadBackHolds, string ReadBack, IReadOnlyList<(string Record, bool Holds)> Checked,
                                      IReadOnlyList<string> Forwarded, IReadOnlyList<(string Row, string Kind, string Verdict)> Verdicts,
-                                     IReadOnlyList<string> Created, string Sentence, string Route = "houseCARL");
+                                     IReadOnlyList<string> Created, string Sentence, string Route = "houseCARL", string? NotChecked = null);
 
 /// <summary>What one write of a repair made, recorded at the write so it can be taken back: the plugin, the folder holding
 /// it, whether the write made that folder, and each file the write made with its sha256, on the target it was written for.</summary>
@@ -103,8 +104,10 @@ internal static class NavRepairLane
     /// writer that re-plans a set, stages it, reads it back and only then moves it into its own new folder under the Output
     /// Folder (no houseCARL writer is involved); then the same re-check as <see cref="WriteAsync"/>. A write navedit refuses
     /// throws navedit's own sentence, and the Output Folder is left as it was (navedit removes what it staged and a folder it
-    /// made).</summary>
-    internal static Task<RepairWritten> WriteSetAsync(RepairPreview p, WriteTarget target, string patchName, string navedit, string probe, string work, CancellationToken ct = default)
+    /// made). <paramref name="placed"/> is told the patch as soon as it is in the Output Folder, and again after a step
+    /// changes the files in its folder, so a read-back or re-check that throws leaves a patch its caller has recorded.</summary>
+    internal static Task<RepairWritten> WriteSetAsync(RepairPreview p, WriteTarget target, string patchName, string navedit, string probe, string work,
+                                                      Action<string>? placed = null, CancellationToken ct = default)
         => Task.Run(() =>
         {
             if (!File.Exists(navedit)) throw new InvalidOperationException($"navedit is not built at {navedit}; build SkyWright first.");
@@ -123,11 +126,14 @@ internal static class NavRepairLane
             if (exit != 0)
                 throw new InvalidOperationException(text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("navedit", StringComparison.Ordinal))
                                                     ?? $"navedit write exited {exit} without saying why; its log is {log}.");
+            // the patch is in the Output Folder from here
+            if (File.Exists(esp)) placed?.Invoke(esp);
             // navedit's read-back, printed and beside the patch: moved into the work folder, so the patch's folder holds the patch alone
             var rbBeside = Path.Combine(folder, stem + ".readback.json");
             var rbPath = Path.Combine(work, "readback.json");
             if (!File.Exists(rbBeside)) throw new InvalidOperationException($"navedit wrote {esp} but left no read-back beside it; its log is {log}.");
             File.Move(rbBeside, rbPath, overwrite: true);
+            placed?.Invoke(esp);
             var rb = JsonNode.Parse(File.ReadAllText(rbPath))!;
             bool holds = (bool?)rb["holds"] == true;
             var carried = rb["carried"] as JsonArray ?? new JsonArray();
@@ -247,9 +253,11 @@ internal static class NavRepairLane
     }
 
     /// <summary>Write the previewed repair into the new patch <paramref name="patchName"/> under the writer's Output Folder,
-    /// read it back, and re-check it on the order with the patch added.</summary>
+    /// read it back, and re-check it on the order with the patch added. <paramref name="placed"/> is told the patch as soon as
+    /// it is in the Output Folder and again after each forward changes it (see <see cref="WriteSetAsync"/>).</summary>
     internal static async Task<RepairWritten> WriteAsync(PatchWriter writer, RepairPreview p, string patchName, string probe,
-                                                         string instance, string profile, string game, string work, CancellationToken ct = default)
+                                                         string instance, string profile, string game, string work,
+                                                         Action<string>? placed = null, CancellationToken ct = default)
     {
         // a use_version row (another plugin's version of a navmesh carried over its winner) is written and read back only by
         // navedit write --repair-plan, which re-plans it (WriteSetAsync); this route writes the plan's top-level ops alone, so
@@ -263,6 +271,7 @@ internal static class NavRepairLane
         await writer.CallAsync("housecarl_apply", new Dictionary<string, object?> { ["ops"] = ops, ["patch"] = Path.GetFileNameWithoutExtension(plugin), ["out_path"] = outDir }, ct);
         var folder = Path.GetFullPath(Recheck.PatchFolder(writer.Target.PatchRoot, plugin));
         var esp = Path.Combine(folder, plugin);
+        placed?.Invoke(esp);                                 // the patch is in the Output Folder from here
         Directory.CreateDirectory(work);
         (int Exit, JsonNode Doc) ReadBack(string tag)
         {
@@ -282,6 +291,7 @@ internal static class NavRepairLane
             {
                 var ids = f!["formids"]!.AsArray().Select(x => (string)x!).ToList();
                 await writer.CallAsync("housecarl_forward", new Dictionary<string, object?> { ["formids"] = ids, ["source"] = (string)f["source"]!, ["into"] = folder }, ct);
+                placed?.Invoke(esp);                         // the forward changed the patch: the record follows it
                 forwarded.AddRange(ids.Select(i => $"{i} from {(string)f["source"]!}"));
             }
             (rbExit, rb) = ReadBack("");
@@ -332,6 +342,35 @@ internal static class NavRepairLane
         var files = made ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToList() : new List<string> { Path.GetFullPath(patch) };
         return new RepairWriteRecord(Path.GetFileName(patch), folder, made, files.Select(f => (f, Sha256(f))).ToList(), t);
     }
+
+    static string Why(string message) => message.Trim().TrimEnd('.');
+
+    /// <summary>A patch written (it is in the Output Folder at <paramref name="patch"/>) whose read-back or re-check could not
+    /// finish: said in one sentence, the plugin and its mod folder, why the check did not finish, and that Take back removes it.</summary>
+    internal static RepairWritten NotChecked(string patch, string route, string reason)
+    {
+        var why = Why(reason);
+        return new RepairWritten(patch, false, "the check could not finish: " + why, Array.Empty<(string, bool)>(), Array.Empty<string>(),
+                                 Array.Empty<(string, string, string)>(), Array.Empty<string>(),
+                                 $"{Path.GetFileName(patch)} was written in the mod folder '{Path.GetFileName(Path.GetDirectoryName(patch))}' in the Output Folder, but its check could not finish ({why}); use Take back repair to remove it.",
+                                 route, why);
+    }
+
+    /// <summary>The folder a write that stopped part-way left in the Output Folder, or null: a folder under the patch root
+    /// that was not among <paramref name="before"/> and is named as that route names the patch's folder (navedit's
+    /// "SkyWright - stem"; the houseCARL writer's "houseCARL - stem", or "houseCARL - stem_NNN" when the name was taken).</summary>
+    internal static string? LeftBehind(WriteTarget t, string plugin, string route, IReadOnlySet<string> before)
+    {
+        var stem = Path.GetFileNameWithoutExtension(plugin);
+        bool Named(string name) => route == "navedit" ? string.Equals(name, "SkyWright - " + stem, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(name, "houseCARL - " + stem, StringComparison.OrdinalIgnoreCase) || name.StartsWith("houseCARL - " + stem + "_", StringComparison.OrdinalIgnoreCase);
+        var left = FoldersOf(t).Where(f => !before.Contains(f) && Named(Path.GetFileName(f))).ToList();
+        return left.Count == 1 ? left[0] : null;
+    }
+
+    /// <summary>A write that stopped part-way and left <paramref name="folder"/>, in one sentence.</summary>
+    internal static string PartWay(string plugin, string folder, string reason) =>
+        $"the write of {plugin} stopped part-way ({Why(reason)}) and left the mod folder '{Path.GetFileName(folder)}' in the Output Folder; use Take back repair to remove it.";
 
     /// <summary>Take back a written repair: remove exactly the files its write made, then the folder it made when that is
     /// left empty. Refused in one sentence, removing nothing, when the profile enables the plugin (its plugin list) or its
@@ -406,30 +445,56 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         return _state.Previewed(await Task.Run(() => NavRepairLane.Preview(probe, cand, f.Row.Identity, f.Row.Kind, f.Row.RefKey!, t.Instance, t.Profile, t.Game, dir)));
     }
 
+    /// <summary>Write the open row's previewed repair. The patch is recorded the moment it is in the Output Folder and again
+    /// after each step that changes its files (the lane's <c>placed</c>), so Take back can remove it whatever happens next: a
+    /// read-back or re-check that cannot finish gives a <see cref="RepairWritten"/> that says so (<see cref="RepairWritten.NotChecked"/>)
+    /// instead of throwing. A write that stops part-way and leaves its new folder is recorded too, and refused in a sentence
+    /// that says what it left; one that leaves nothing records nothing.</summary>
     internal async Task<RepairWritten> WriteAsync(RankedFinding f, string patch)
     {
         Check(f);
         var p = _state.ForWrite(f.Row.Identity);
         var (_, t, probe, work) = inputs();
         var before = NavRepairLane.FoldersOf(t);
-        if (p.Set is not null)
+        var route = p.Set is not null ? "navedit" : "houseCARL";
+        string? placed = null;
+        void Placed(string esp) { placed = esp; _made = NavRepairLane.Record(t, esp, before); Changed?.Invoke(); }
+        RepairWritten w;
+        try
         {
-            var nexe = navedit?.Invoke() ?? NavRepairLane.NaveditExe((HarnessShared.CheckoutLayout.Locate(null, out var why) ?? throw new InvalidOperationException(why + "; build SkyWright first.")).Root);
-            var sdir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
-            var sw = await NavRepairLane.WriteSetAsync(p, t, patch, nexe, probe, sdir);
-            _made = NavRepairLane.Record(t, sw.Patch, before);
+            if (p.Set is not null)
+            {
+                var nexe = navedit?.Invoke() ?? NavRepairLane.NaveditExe((HarnessShared.CheckoutLayout.Locate(null, out var why) ?? throw new InvalidOperationException(why + "; build SkyWright first.")).Root);
+                var sdir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
+                w = await NavRepairLane.WriteSetAsync(p, t, patch, nexe, probe, sdir, Placed);
+            }
+            else
+            {
+                // the writer of the target the inputs name now: a desk never keeps the writer of a profile it was given before
+                if (_writer is null || _writer.Target != t)
+                {
+                    var old = _writer;
+                    _writer = await startWriter(t);
+                    if (old is not null && old != _writer && !HousecarlWriters.Owns(old)) await Task.Run(async () => await old.DisposeAsync());
+                }
+                var dir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
+                w = await NavRepairLane.WriteAsync(_writer, p, patch, probe, t.Instance, t.Profile, t.Game, dir, Placed);
+            }
+        }
+        catch (Exception ex) when (placed is not null)
+        {
+            // written, its check not finished: the record follows the files as they are now (a step that failed may have changed them)
+            try { _made = NavRepairLane.Record(t, placed, before); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             Changed?.Invoke();
-            return _state.Wrote(sw);
+            return _state.Wrote(NavRepairLane.NotChecked(placed, route, ex.Message));
         }
-        // the writer of the target the inputs name now: a desk never keeps the writer of a profile it was given before
-        if (_writer is null || _writer.Target != t)
+        catch (Exception ex) when (NavRepairLane.LeftBehind(t, WorkbenchHost.PluginName(patch), route, before) is { } left)
         {
-            var old = _writer;
-            _writer = await startWriter(t);
-            if (old is not null && old != _writer && !HousecarlWriters.Owns(old)) await Task.Run(async () => await old.DisposeAsync());
+            // the write stopped part-way and left its new folder: recorded, so Take back removes it, and said
+            _made = NavRepairLane.Record(t, Path.Combine(left, WorkbenchHost.PluginName(patch)), before);
+            Changed?.Invoke();
+            throw new InvalidOperationException(NavRepairLane.PartWay(WorkbenchHost.PluginName(patch), left, ex.Message), ex);
         }
-        var dir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
-        var w = await NavRepairLane.WriteAsync(_writer, p, patch, probe, t.Instance, t.Profile, t.Game, dir);
         _made = NavRepairLane.Record(t, w.Patch, before);
         Changed?.Invoke();
         return _state.Wrote(w);
