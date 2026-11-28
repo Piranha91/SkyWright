@@ -55,7 +55,9 @@ static class DoorEmit
                 var (state, detail) = mine.TryGetValue((c.Kind, n.FormKey.ToLowerInvariant()), out var x)
                     ? (Physical(x.V.State), x.V.State == DoorState.Reported ? "broken under this order too" : "not judged under this order: " + x.V.Reason)
                     : (PhysicalState.Gone, "no row for this door under this order");
-                list.Add(new Predicate(c.Kind, c.A, c.B, n.FormKey, null, state, detail));
+                // keyed as the row is (ConflictIo.RowIdentity over the door and its far door, the row's Alternative), so the
+                // sweep's created-row split finds it
+                list.Add(new Predicate(c.Kind, c.A, c.B, n.FormKey, c.Alternative is { Count: > 0 } alt ? alt[0].FormKey : null, state, detail));
             }
         return list;
     }
