@@ -82,6 +82,7 @@ Console.WriteLine("   the far door leads back:");
 foreach (var (why, n) in result.PairCoverage) Console.WriteLine($"   {n,8:N0}  {why}");
 Console.WriteLine($"   the player where the door puts them: {result.Population:N0} not judged ({LoadDoorRule.PlayerNotBuilt})");
 foreach (var (why, n) in result.SetAside) Console.WriteLine($"   {n,8:N0}  set aside: {why}");
+Console.WriteLine($"   {result.WorldUnread,8:N0}  readings refused: {LoadDoorRule.WorldUnread}");
 DoorEmit.Write(emitPath, result, baseFile, basePath, Instance, cfg.Identity("load-time", "baseline"));
 int rows = result.Rows.Count(r => r.Characters.State != DoorState.NoRow) + result.Rows.Count(r => r.Pair.State != DoorState.NoRow);
 Console.WriteLine($"wrote {rows:N0} row(s) -> {emitPath}; elapsed {sw.Elapsed.TotalSeconds:0.0} s; peak working set {Process.GetCurrentProcess().PeakWorkingSet64 / 1048576:N0} MiB");

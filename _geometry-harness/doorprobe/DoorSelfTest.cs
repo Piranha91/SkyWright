@@ -23,7 +23,7 @@ using SkDoor = Mutagen.Bethesda.Skyrim.Door;
 static class DoorSelfTest
 {
     const SkyrimRelease Rel = SkyrimRelease.SkyrimSE;
-    static readonly ModKey M = new("SdMaster", ModType.Master), A = new("SdA", ModType.Plugin), B = new("SdB", ModType.Plugin), C = new("SdC", ModType.Plugin);
+    static readonly ModKey M = new("SdMaster", ModType.Master), A = new("SdA", ModType.Plugin), B = new("SdB", ModType.Plugin), C = new("SdC", ModType.Plugin), Dm = new("SdD", ModType.Plugin);
     static readonly ModKey GS = new("Skyrim", ModType.Master), GD = new("Dawnguard", ModType.Master), GB = new("Dragonborn", ModType.Master), G3 = new("SdB3", ModType.Plugin);
     static FormKey K(ModKey m, uint id) => new(m, id);
     static readonly FormKey DoorBase = K(M, 0x800), MarkerBase = K(M, 0x801), World = K(M, 0x802);
@@ -130,7 +130,7 @@ static class DoorSelfTest
 
     static int RunIn(string dir, string? emitsOut)
     {
-        var m = new Build(M); var a = new Build(A); var b = new Build(B); var c = new Build(C);
+        var m = new Build(M); var a = new Build(A); var b = new Build(B); var c = new Build(C); var dd = new Build(Dm);
         m.Mod.Doors.Add(new SkDoor(DoorBase, Rel) { EditorID = "SdDoor" });
         m.Mod.Statics.Add(new Static(MarkerBase, Rel) { EditorID = "SdEnableMarker" });
         // SdC is a patch of SdA: it places one of SdA's statics, so SdA stays among its masters (Mutagen keeps only the masters
@@ -216,6 +216,23 @@ static class DoorSelfTest
         Room(b, 28).NavigationMeshes.Add(Floor(K(M, 0x5028), RoomKey(M, 28), 3000, 0, 1024, 50));
         ex.Add(new("KD28", "a patch of the door's plugin moves the arrival's navmesh, another mod one far off: no row, the author had it", k28.D1, "char", DoorState.NoRow, LoadDoorRule.AuthorHadIt));
 
+        // KD29 (review R2): the far door stands in a cell filed with the interior cells but not flagged interior, so no worldspace
+        // is known for it: refused by name, never a silent "more than N units"
+        Rooms(29); var k29a = K(M, 0x2929); var k29b = K(M, 0x292A); var oddKey = K(M, 0x3929);
+        var odd = m.Interior(oddKey, "SdOddCell"); odd.Flags = 0;
+        Hall(m, 29).Temporary.Add(Door(k29a, 0, -400, 0, k29b, (0, 0, 0)));
+        odd.Temporary.Add(Door(k29b, 0, -400, 0, k29a, (0, 0, 0)));
+        Hall(a, 29).Temporary.Add(Door(k29a, 0, -400, 0, k29b, (0, 0, 0)));
+        var oddB = b.Interior(oddKey, "SdOddCell"); oddB.Flags = 0; oddB.Temporary.Add(Door(k29b, 0, -400, 0, k29a, (0, 0, 0)));
+        ex.Add(new("KD29", "a far door whose worldspace cannot be read (SdB overrides it, so the far side differs): not judged, says so", k29a, "char", DoorState.NotJudged, LoadDoorRule.WorldUnread));
+        // KD30 (review R2): outdoors nothing within the search with the load order: SdB deleted the navmesh the arrival stood on,
+        // SdD (later) changed another in a neighbouring cell; the row names SdB, whose deletion took the own view's floor away
+        var k30 = OutDoor(30, 1, 9, Size + 2048, 9 * Size + 2048);
+        b.Exterior(1, 9).NavigationMeshes.Add(new NavigationMesh(NavKey(ExtKey(1, 9)), Rel) { IsDeleted = true });
+        m.Exterior(2, 9); dd.Exterior(2, 9).NavigationMeshes.Add(Floor(K(Dm, 0xC29), ExtKey(2, 9), 3 * Size + 3000, 9 * Size + 2048, 512, 0));
+        ex.Add(new("KD30", "outdoors, the arrival's navmesh deleted by SdB and another changed by SdD: reported, SdB named, chosen by the own view's navmesh", k30, "char", DoorState.Reported,
+                   Extra: All(Says("2", r => r.CharB?.ToString() ?? "none"), Says("removed or replaced the navmesh its own view stands on", r => r.CharBWhy ?? "none"))));
+
         // KD16 and a teleport naming no door: set aside, counted
         Rooms(17); var k16 = a.New(); Hall(a, 17).Temporary.Add(Door(k16, 0, -400, 0, K(A, 0xABCDE), (0, 0, 0)));
         Rooms(18); var kNd = a.New(); Hall(a, 18).Temporary.Add(Door(kNd, 0, -400, 0, null, (0, 0, 0)));
@@ -286,8 +303,8 @@ static class DoorSelfTest
             finally { foreach (var o in ovs) o.Dispose(); }
             return written[pb.Mod.ModKey] = path;
         }
-        Save(m); Save(a, M); Save(b, M); Save(c, M, A);
-        var full = new[] { M, A, B, C }.Select(k => written[k]).ToList();
+        Save(m); Save(a, M); Save(b, M); Save(c, M, A); Save(dd, M);
+        var full = new[] { M, A, B, C, Dm }.Select(k => written[k]).ToList();
         DoorResult Scan(IReadOnlyList<string> paths) => DoorScan.Run(new DoorInput(paths, null));
 
         int pass = 0, fail = 0;
@@ -324,7 +341,7 @@ static class DoorSelfTest
 
         // KD22: the scan's two setups. Without SdA the door is absent; re-asked there with the full order's emit as --base, its row
         // reads Gone, so the differential credits it new with the ticked mod.
-        var withoutPaths = new[] { M, B }.Select(k => written[k]).ToList();
+        var withoutPaths = new[] { M, B, Dm }.Select(k => written[k]).ToList();
         var without = Scan(withoutPaths);
         if (emitsOut is not null)
         {
@@ -342,7 +359,7 @@ static class DoorSelfTest
              !rows.TryGetValue(k01.D1, out var r22) || r22.Characters.State != DoorState.Reported ? "not reported in the full order"
              : pred22 is null ? "no predicate for its row" : pred22.Physical != PhysicalState.Gone ? $"predicate {pred22.Physical}" : null);
         // KD23: --base re-asks the full order's rows: under the order without SdB KD01's row is Gone, under the full order it Holds
-        var noB = Scan(new[] { M, A, C }.Select(k => written[k]).ToList());
+        var noB = Scan(new[] { M, A, C, Dm }.Select(k => written[k]).ToList());
         var p23g = DoorEmit.Predicates(fullFile, noB).FirstOrDefault(x => x.FormKey == k01.D1.ToString() && x.Kind == DoorEmit.ArrivalKind);
         var p23h = DoorEmit.Predicates(fullFile, res).FirstOrDefault(x => x.FormKey == k01.D1.ToString() && x.Kind == DoorEmit.ArrivalKind);
         Line("KD23", "--base: KD01's row Gone without SdB, Holds with it",

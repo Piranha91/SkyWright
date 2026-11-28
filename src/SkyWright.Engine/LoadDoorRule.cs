@@ -78,6 +78,11 @@ public static class LoadDoorRule
     public const string ClauseDropped = "the game showed characters walk on off the navmesh, so this part of the check is dropped";
     public const string LeadsBack = "the far door leads back to it";
     public const string OneWayAlone = "the far door did not lead back with its own plugin's records either";
+    public const string WorldUnread = "the far door's worldspace could not be read";
+    // how the other mod of a characters row was chosen (the sidecar says which)
+    public const string BNearest = "holds the nearest navmesh with the load order";
+    public const string BOwnFloor = "removed or replaced the navmesh its own view stands on";
+    public const string BLatest = "the latest plugin that changed the far side";
     public const string PlayerNotBuilt = "not built yet: whether the player falls, is stuck or stands inside an object where the door puts them needs the floor and the objects there, which this check does not read yet";
 
     /// <summary>True when a door's enable parent is the player with the opposite state (the standard "off for good" idiom).</summary>
@@ -116,7 +121,7 @@ public static class LoadDoorRule
         if (ew is null || eo is null)
         {
             string why = ew is null ? $"with the load order's navmesh, {f.Winning.Reason}" : $"with its own plugin's navmesh, {f.Own.Reason}";
-            bool form = (ew is null || ew > 0) && (eo is null || eo <= 0) && !(ew is null && eo is null);
+            bool form = (ew is null || ew > 0) && (eo is null || eo <= 0);
             return form ? new(DoorState.NotJudged, $"where characters arrive could not be measured: {why}") : new(DoorState.NoRow, RefusedNoForm);
         }
         if (!(ew > 0)) return new(DoorState.NoRow, Usable);

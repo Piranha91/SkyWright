@@ -30,7 +30,7 @@ sealed record ViewFacts(RefSight? Far, bool ArrivalInterior, FormKey? World, IRe
 /// <summary>One door's two claims and their evidence.</summary>
 sealed record DoorRow(FormKey Door, string? DoorEdid, FormKey Cell, string? CellEdid, int Winner, FormKey FarDoor, string? ArrivalName, Vec3 Arrival,
                       ViewFacts Win, ViewFacts Own, DoorVerdict Characters, DoorVerdict Pair, int? CharB, int? PairB, string PairWinState,
-                      double? FarAcross, double? FarUp);
+                      double? FarAcross, double? FarUp, string? CharBWhy = null);
 
 sealed class DoorResult
 {
@@ -39,6 +39,8 @@ sealed class DoorResult
                                                    SetAside = new(StringComparer.Ordinal);
     public IReadOnlyList<string> Names = Array.Empty<string>();
     public long Population;
+    /// <summary>Readings refused because the far door's worldspace was not read (expected 0 on a real order).</summary>
+    public long WorldUnread;
 }
 
 static class DoorScan
@@ -102,6 +104,7 @@ static class DoorScan
             });
         }
         var closure = DetectorModel.MasterClosure(direct);
+        long worldUnread = 0;
 
         static RefSight? Last(List<RefSight>? h, Func<int, bool> inc)
         {
@@ -121,7 +124,13 @@ static class DoorScan
             if (inside) cells.Add(far.Cell);
             else
             {
-                world = cellWorld.GetValueOrDefault(far.Cell);
+                // a far door outdoors whose worldspace was not read is refused by name (review R2), never searched in no worldspace
+                if (!cellWorld.TryGetValue(far.Cell, out var wk0) || wk0.IsNull)
+                {
+                    worldUnread++;
+                    return new ViewFacts(far, false, null, Array.Empty<FormKey>(), new Dictionary<FormKey, NavView>(), ArrivalReading.Refused(LoadDoorRule.WorldUnread), null, null);
+                }
+                world = wk0;
                 int gx = (int)Math.Floor(a.X / LoadDoorRule.CellSize), gy = (int)Math.Floor(a.Y / LoadDoorRule.CellSize), R = LoadDoorRule.ExteriorRing;
                 for (int dx = -R; dx <= R; dx++)
                     for (int dy = -R; dy <= R; dy++)
@@ -167,13 +176,20 @@ static class DoorScan
             var charDiffer = new HashSet<int>(navDiffer);
             if (!farSame) charDiffer.Add(win.Far.Plugin);
             bool sameRecords = charDiffer.Count == 0;
-            // the other mod: the plugin whose navmesh holds the nearest winning triangle when it is outside the own view, else
-            // the latest plugin that makes the far side differ
-            int? charB = null;
-            if (win.NearNavmesh is { } nm)
+            // the other mod (review R2). A measured reading: the plugin whose navmesh holds the nearest triangle with the load order,
+            // when it is outside the own view. Nothing found within the search: the plugin that removed or replaced the navmesh the
+            // own view's nearest triangle belongs to. Else the latest plugin that makes the far side differ. The sidecar says which.
+            int? charB = null; string? charBWhy = null;
+            if (win.Reading.Status == "measured" && win.NearNavmesh is { } nm)
                 foreach (var v in win.Area.Values)
-                    if (v.Map.TryGetValue(nm, out var np) && !own.Contains(np)) { charB = np; break; }
-            charB ??= charDiffer.Count > 0 ? charDiffer.Max() : null;
+                    if (v.Map.TryGetValue(nm, out var np) && !own.Contains(np)) { charB = np; charBWhy = LoadDoorRule.BNearest; break; }
+            if (charB is null && win.Reading.Status != "measured" && mine.NearNavmesh is { } onm)
+                foreach (var v in win.Area.Values)
+                {
+                    int? by = v.RemovedBy.TryGetValue(onm, out var rp) ? rp : v.Map.TryGetValue(onm, out var mp) ? mp : null;
+                    if (by is { } x && !own.Contains(x)) { charB = x; charBWhy = LoadDoorRule.BOwnFloor; break; }
+                }
+            if (charB is null && charDiffer.Count > 0) { charB = charDiffer.Max(); charBWhy = LoadDoorRule.BLatest; }
             // the cuts, over every plugin that makes the far side differ AND over the plugin the row would name (review R1): a
             // row is never written against a plugin that had the door's plugin among its masters, nor between two game files
             bool shipped = !sameRecords && BaseGamePlugins.IsBaseGame(names[wd])
@@ -204,8 +220,9 @@ static class DoorScan
                 farUp = tele.Arrival.Z - fp.Z;
             }
             res.Rows.Add(new DoorRow(k, d.Edid, d.Cell, cellEdid.GetValueOrDefault(d.Cell), wd, tele.Door, arrivalName, tele.Arrival, win, mine, cv, pv,
-                                     charB, pairB, state, farAcross, farUp));
+                                     charB, pairB, state, farAcross, farUp, charBWhy));
         }
+        res.WorldUnread = worldUnread;
         return res;
     }
 }

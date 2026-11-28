@@ -104,12 +104,12 @@ static class DoorEmit
         {
             rule = new { LoadDoorRule.ProvisionalAcross, LoadDoorRule.ProvisionalAbove, LoadDoorRule.ProvisionalBelow, LoadDoorRule.ProvisionalBand,
                          LoadDoorRule.CharacterClauseSet, LoadDoorRule.PlayerClauseBuilt, LoadDoorRule.ExteriorRing },
-            plugins = names, population = res.Population, characters = res.CharCoverage, pairing = res.PairCoverage, setAside = res.SetAside,
+            plugins = names, population = res.Population, worldUnread = res.WorldUnread, characters = res.CharCoverage, pairing = res.PairCoverage, setAside = res.SetAside,
             doors = res.Rows.Select(r => new
             {
                 door = r.Door.ToString(), edid = r.DoorEdid, cell = r.CellEdid ?? r.Cell.ToString(), winner = names[r.Winner], farDoor = r.FarDoor.ToString(),
                 arrival = new[] { r.Arrival.X, r.Arrival.Y, r.Arrival.Z }, arrivalIn = r.ArrivalName,
-                characters = new { state = r.Characters.State.ToString(), reason = r.Characters.Reason, failed = r.Characters.Failed, other = r.CharB is { } b ? names[b] : null },
+                characters = new { state = r.Characters.State.ToString(), reason = r.Characters.Reason, failed = r.Characters.Failed, other = r.CharB is { } b ? names[b] : null, otherChosen = r.CharBWhy },
                 pair = new { state = r.Pair.State.ToString(), reason = r.Pair.Reason, farDoorNow = r.PairWinState, other = r.PairB is { } pb ? names[pb] : null },
                 farDoorAcross = r.FarAcross, farDoorUp = r.FarUp, win = View(names, r.Win), own = View(names, r.Own),
             }),
