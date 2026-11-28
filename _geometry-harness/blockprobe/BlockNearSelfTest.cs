@@ -13,6 +13,9 @@ using F = HarnessShared.RouteCutFixture;
 //   NR-4  the created cut: G not measured under P, cut under Q, and the two runs (each --also-at the other's place) judge
 //         the same set
 //   NR-5  the rows file names what it was asked about
+//   NR-6  --near-file (Gate D, a batch nudge's proof) with K and G judges the union of their two --near sets, and each Judged
+//         row's NearOf names the near reference(s) whose window admitted it
+//   NR-7  every verdict of that one run is the verdict of the --near run of its own near reference
 static class BlockNearSelfTest
 {
     static string Fk(Mutagen.Bethesda.Plugins.FormKey k) => k.ToString();
@@ -35,6 +38,7 @@ static class BlockNearSelfTest
             File.WriteAllLines(Path.Combine(pd, "modlist.txt"), plugins.Length == 1 ? new[] { "+RnMaster" } : new[] { "+RnMover", "+RnMaster" });
         }
 
+        var nearOf = new Dictionary<string, Dictionary<string, List<string>>>(StringComparer.Ordinal);   // label -> judged key -> NearOf
         (int Exit, string Out, Dictionary<string, string>? Judged, JsonElement? Near) Probe(string profile, string label, params string[] args)
         {
             var rows = Path.Combine(t.Root, label + ".route-cut-rows.json");
@@ -50,7 +54,12 @@ static class BlockNearSelfTest
             using var doc = JsonDocument.Parse(File.ReadAllText(rows));
             Dictionary<string, string>? judged = null;
             if (doc.RootElement.TryGetProperty("Judged", out var j) && j.ValueKind == JsonValueKind.Array)
+            {
                 judged = j.EnumerateArray().ToDictionary(x => x.GetProperty("FormKey").GetString()!, x => x.GetProperty("Verdict").GetString()!, StringComparer.OrdinalIgnoreCase);
+                nearOf[label] = j.EnumerateArray().ToDictionary(x => x.GetProperty("FormKey").GetString()!,
+                    x => x.TryGetProperty("NearOf", out var no) && no.ValueKind == JsonValueKind.Array ? no.EnumerateArray().Select(y => y.GetString()!).ToList() : new List<string>(),
+                    StringComparer.OrdinalIgnoreCase);
+            }
             JsonElement? near = doc.RootElement.TryGetProperty("Near", out var n) && n.ValueKind == JsonValueKind.Object ? n.Clone() : null;
             return (p.ExitCode, text, judged, near);
         }
@@ -88,6 +97,27 @@ static class BlockNearSelfTest
         t.Check("NR-5 the rows file names the reference it was asked about",
                 near.Near is { } nn && nn.TryGetProperty("Reference", out var r) && string.Equals(r.GetString(), Fk(F.K), StringComparison.OrdinalIgnoreCase),
                 near.Near?.ToString() ?? "no Near");
+
+        // Gate D: one run for a batch's moved objects, K at its place and G also at the place RnMover moves it to (as nr-g-before)
+        var file = Path.Combine(t.Root, "nr-batch.near.json");
+        File.WriteAllText(file, JsonSerializer.Serialize(new object[]
+        {
+            new { key = Fk(F.K), alsoAt = Array.Empty<float[]>() },
+            new { key = Fk(F.G), alsoAt = new[] { new[] { F.GMoved.X, F.GMoved.Y, 0f } } },
+        }));
+        var batch = Probe("P", "nr-batch", "RnMaster.esm", "--near-file", file);
+        var union = (near.Judged?.Keys ?? Enumerable.Empty<string>()).Concat(before.Judged?.Keys ?? Enumerable.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        var of = nearOf.GetValueOrDefault("nr-batch");
+        bool Admitted(IEnumerable<string>? keys, string by) => keys is not null && of is not null && keys.All(k => of.TryGetValue(k, out var l) && l.Contains(by, StringComparer.OrdinalIgnoreCase));
+        string ShowOf() => of is null ? "no Judged list" : string.Join(", ", of.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key} by [{string.Join("+", kv.Value)}]"));
+        t.Check("NR-6 --near-file with K and G judges the union of their --near sets, and NearOf names who admitted each",
+                batch.Exit == 0 && batch.Judged is { } bj6 && bj6.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).SequenceEqual(union, StringComparer.OrdinalIgnoreCase) && union.Count >= 3
+                && Admitted(near.Judged?.Keys, Fk(F.K)) && Admitted(before.Judged?.Keys, Fk(F.G)),
+                batch.Exit == 0 ? $"judged {Show(batch.Judged)}; NearOf {ShowOf()}; the --near sets' union [{string.Join(", ", union)}]" : $"exit {batch.Exit}: {Last(batch.Out)}");
+        t.Check("NR-7 every verdict of the one run is its own --near run's",
+                batch.Judged is { } bj7 && near.Judged is { } kj && before.Judged is { } gj
+                && kj.All(kv => bj7.GetValueOrDefault(kv.Key) == kv.Value) && gj.All(kv => bj7.GetValueOrDefault(kv.Key) == kv.Value),
+                $"one run {Show(batch.Judged)} / K's {Show(near.Judged)} / G's {Show(before.Judged)}");
     }
 
     static void CopyDir(string from, string to)
