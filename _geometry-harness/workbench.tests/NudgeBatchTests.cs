@@ -156,11 +156,13 @@ public sealed class NudgeBatchTests
 
     // ---- the proof, per object (GATE-1.md section 5) --------------------------------------------------------------------
 
-    static string Emit(string dir, string name, params (FormKey A, FormKey B, string Physical)[] rows)
+    /// <summary>An overlap emit with <paramref name="rows"/>, and the predicates a patched run carries for the base's rows it no
+    /// longer lists (<paramref name="gone"/>: re-measured Gone, as the probe's --base carries them).</summary>
+    static string Emit(string dir, string name, (FormKey A, FormKey B)[] gone, params (FormKey A, FormKey B, string Physical)[] rows)
     {
         var path = Path.Combine(dir, name);
         var cs = string.Join(",\n", rows.Select(r => $$"""{ "Kind": "OVERLAP", "A": "a", "B": "b", "Summary": "s", "Necessary": [ { "FormKey": "{{r.A}}", "Role": "placed-ref", "Physical": "{{r.Physical}}" } ], "Alternative": [ { "FormKey": "{{r.B}}", "Role": "placed-ref" } ] }"""));
-        var ps = string.Join(",\n", rows.Select(r => $$"""{ "Kind": "OVERLAP", "A": "a", "B": "b", "FormKey": "{{r.A}}", "Other": "{{r.B}}", "Physical": "{{r.Physical}}" }"""));
+        var ps = string.Join(",\n", rows.Select(r => (r.A, r.B, r.Physical)).Concat(gone.Select(g => (g.A, g.B, Physical: "Gone"))).Select(r => $$"""{ "Kind": "OVERLAP", "A": "a", "B": "b", "FormKey": "{{r.A}}", "Other": "{{r.B}}", "Physical": "{{r.Physical}}" }"""));
         File.WriteAllText(path, $$"""{ "Conflicts": [ {{cs}} ], "Predicates": [ {{ps}} ] }""");
         return path;
     }
@@ -172,8 +174,8 @@ public sealed class NudgeBatchTests
         Directory.CreateDirectory(dir);
         FormKey a = K(0xD01), b = K(0xD02), c = K(0xD03), z = K(0xD09);
         // unpatched: the three batch rows hold. patched: all three gone, and a new crossing of B with Z
-        var un = Emit(dir, "unpatched.json", (A, a, "Holds"), (B, b, "Holds"), (C, c, "Holds"));
-        var pa = Emit(dir, "patched.json", (B, z, "Holds"));
+        var un = Emit(dir, "unpatched.json", Array.Empty<(FormKey, FormKey)>(), (A, a, "Holds"), (B, b, "Holds"), (C, c, "Holds"));
+        var pa = Emit(dir, "patched.json", new[] { (A, a), (B, b), (C, c) }, (B, z, "Holds"));
         var credited = HarnessShared.DifferentialRows.Credit(HarnessShared.ConflictIo.Read(un), HarnessShared.ConflictIo.Read(pa));
         string Id(FormKey x, FormKey y) => HarnessShared.ConflictIo.RowIdentity("OVERLAP", x.ToString(), y.ToString(), "a");
         var whole = new RecheckResult(RecheckRule.Of(credited, Id(A, a)), RecheckRule.NewRows(credited), "verdict : DIFFERENTIAL", Array.Empty<string>(), "one build", 100,
@@ -194,8 +196,8 @@ public sealed class NudgeBatchTests
         Directory.CreateDirectory(dir);
         FormKey a = K(0xD01), b = K(0xD02), c = K(0xD03);
         // the batch's three rows hold before; under the patch all three are gone and A and B, both moved, now cross each other
-        var un = Emit(dir, "unpatched.json", (A, a, "Holds"), (B, b, "Holds"), (C, c, "Holds"));
-        var pa = Emit(dir, "patched.json", (A, B, "Holds"));
+        var un = Emit(dir, "unpatched.json", Array.Empty<(FormKey, FormKey)>(), (A, a, "Holds"), (B, b, "Holds"), (C, c, "Holds"));
+        var pa = Emit(dir, "patched.json", new[] { (A, a), (B, b), (C, c) }, (A, B, "Holds"));
         var credited = HarnessShared.DifferentialRows.Credit(HarnessShared.ConflictIo.Read(un), HarnessShared.ConflictIo.Read(pa));
         string Id(FormKey x, FormKey y) => HarnessShared.ConflictIo.RowIdentity("OVERLAP", x.ToString(), y.ToString(), "a");
         var whole = new RecheckResult(RecheckRule.Of(credited, Id(A, a)), RecheckRule.NewRows(credited), "verdict : DIFFERENTIAL", Array.Empty<string>(), "one build", 100,
