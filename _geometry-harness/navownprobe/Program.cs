@@ -1260,7 +1260,7 @@ if (emitPath is not null)
                     }
                     around.ExceptWith(mem);
                     bool naviChange = u.Row?["navi"] is System.Text.Json.Nodes.JsonObject;
-                    refused = NavRepairRun.UseVersionClash(r.Nav, mv.Mover, u.Expect.Keys, around, plannedNavs, claimedBy, matchedBy)
+                    refused = NavRepairRun.PlannedClash(r.Nav, mv.Mover, u.Expect.Keys, around, plannedNavs) ?? NavRepairRun.UseVersionClash(r.Nav, mv.Mover, u.Expect.Keys, around, claimedBy, matchedBy)
                            ?? (naviChange && naviPlan.Ops.Count > 0 ? $"Carrying {mv.Mover}'s version of {r.Nav} changes the navmesh info map, which this plan's relinks change too; write it as its own patch."
                              : naviChange && naviBy is { } nb ? $"Carrying {mv.Mover}'s version of {r.Nav} changes the navmesh info map, which carrying a version of {nb} in this plan changes too; write them as separate patches."
                              : null);

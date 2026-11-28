@@ -68,21 +68,34 @@ static class NavRepairRun
     /// (the patch's source, hashed like any winner), "useVersion" navedit's row object, "edits" its ops and "changes" the
     /// navmeshes it changes. Its ops are not in the plan's top-level "ops": navedit write --repair-plan re-plans the row on
     /// the order and writes its own ops after requiring them equal to these.</summary>
+    /// <summary>STUB (Gate B): the clash with planned relink and ground rows, as before the unit after R10; removed when
+    /// <see cref="Superseded"/> is built.</summary>
+    public static string? PlannedClash(FormKey nav, string mover, IEnumerable<FormKey> changes, IEnumerable<FormKey> around, ISet<FormKey> planned)
+    {
+        var ch = changes.ToList();
+        foreach (var k in ch.Concat(around))
+            if (planned.Contains(k))
+                return $"Carrying {mover}'s version of {nav} {(ch.Contains(k) ? "changes" : "is matched against")} {k}, which a relink or ground row in this plan changes too; write them as separate patches.";
+        return null;
+    }
+
+    /// <summary>STUB (Gate B): the relink and ground rows a planned set supersedes, each with its one sentence.</summary>
+    public static Dictionary<FormKey, string> Superseded(FormKey seed, string mover, IEnumerable<FormKey> changes, IEnumerable<FormKey> around, ISet<FormKey> planned)
+        => new();
+
     /// <summary>Why carrying <paramref name="mover"/>'s version of <paramref name="nav"/> cannot share this plan's patch, in one
     /// sentence, or null. It changes <paramref name="changes"/> and was matched against <paramref name="around"/> (the navmeshes
     /// linking into it, those its version links into, and the planned rows pointing a link at it) as they stand before the patch.
-    /// Refused: a navmesh it changes or was matched against is a planned relink or ground row's (<paramref name="planned"/>), or
-    /// an earlier use_version row changes it (<paramref name="claimed"/>); or a navmesh it changes was an earlier use_version
-    /// row's match (<paramref name="matched"/>). Review of slice B, 2026-11-22, finding 1: a neighbour whose link already fits
-    /// the version is not re-pointed, so a relink of it planned on the old winner went unchecked.</summary>
+    /// Refused: a navmesh it changes or was matched against an earlier use_version row changes (<paramref name="claimed"/>); or
+    /// a navmesh it changes was an earlier use_version row's match (<paramref name="matched"/>). Review of slice B, 2026-11-22,
+    /// finding 1: a neighbour whose link already fits the version is not re-pointed, so a relink of it planned on the old
+    /// winner went unchecked.</summary>
     public static string? UseVersionClash(FormKey nav, string mover, IEnumerable<FormKey> changes, IEnumerable<FormKey> around,
-                                          ISet<FormKey> planned, IReadOnlyDictionary<FormKey, FormKey> claimed, IReadOnlyDictionary<FormKey, FormKey> matched)
+                                          IReadOnlyDictionary<FormKey, FormKey> claimed, IReadOnlyDictionary<FormKey, FormKey> matched)
     {
         var ch = changes.ToList();
         foreach (var k in ch.Concat(around))
         {
-            if (planned.Contains(k))
-                return $"Carrying {mover}'s version of {nav} {(ch.Contains(k) ? "changes" : "is matched against")} {k}, which a relink or ground row in this plan changes too; write them as separate patches.";
             if (claimed.TryGetValue(k, out var by))
                 return $"Carrying {mover}'s version of {nav} {(ch.Contains(k) ? "changes" : "is matched against")} {k}, which carrying a version of {by} in this plan changes too; write them as separate patches.";
         }

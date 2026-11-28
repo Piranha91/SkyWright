@@ -98,6 +98,12 @@ once plainly, once with --edge-tolerance 8,64 (the border rules, independent of 
     2686-2688  review of Gate C: the two-way read-back judges only borders with a member at one end (2686); a link into a
           member its version does not return is refused at plan time and grown in (2687); a clobber moved to a re-pointing
           patch is one unchanged row in the re-check (2688, navownprobe's self-test)
+    2689-2692  the unit after R10 (sets in the repair plan; r11-window/GATE-A.md section 2), on the set-relink variant:
+          where the plan makes a set, the relink rows on navmeshes it changes or was matched against are refused beside it
+          with one sentence each, and no map change of theirs is left (2689); where the relinks' map change cannot share the
+          patch with the set's, the set is refused as before and the relinks stay planned (2690); the plan with the set
+          written by R1, read back raw: exactly the members held, every member border two-way, the dropped relink's map
+          entries as the order had them (2691); a navedit write that leaves nothing leaves no folder it made (2692)
 
 The write of the plan through houseCARL's server program, its read-back and the re-check (2494-2499, 2504, 2505) are the
 module's suite integration/housecarl/tests/test_navmesh_repair_write.py, on this fixture: only the module holds that
@@ -1438,6 +1444,115 @@ def t2687():
     assert members(rows[0]) == [SK.lower(), SL.lower()], f"SK grown: members {members(rows[0])}"
 
 
+SN, SU, SV = sk("000B2C"), sk("000B2D"), sk("000B2E")
+NAVI_KEY = sk("000C00")
+
+
+def carried_said(k, seed, mover="Mover.esp"):
+    return f"{k} is carried from {mover} with {seed}'s set, so its border links become that mod's own; write the set, then check again for what is left."
+
+
+def matched_said(k, seed, mover="Mover.esp"):
+    return f"{k} borders {seed}'s set from {mover}, so its border links are matched against that mod's own; write the set, then check again for what is left."
+
+
+_RELINK_PLANS = {}
+
+
+def relink_plan(scope=None):
+    """navownprobe --repair-plan on the set-relink variant, scoped to one navmesh as the window scopes a row (or whole):
+    (plan, folder)."""
+    if scope not in _RELINK_PLANS:
+        tmp, inst, game, fx, order = set_lab("set-relink")
+        d = Path(tempfile.mkdtemp(prefix=f"rp-{'whole' if scope is None else scope[:6]}-", dir=tmp))
+        argv = [exe("navownprobe"), "--instance", inst, "--game", game, "--profile", "P", "--emit", d / "emit.json", "--repair-plan", d / "plan.json"]
+        log = run(argv + (["--repair-scope", scope] if scope else []))
+        assert log.returncode == 0 and (d / "plan.json").exists(), f"no plan (exit {log.returncode}): {(log.stdout + log.stderr)[-500:]}"
+        _RELINK_PLANS[scope] = (json.loads((d / "plan.json").read_text(encoding="utf-8")), d)
+    return _RELINK_PLANS[scope]
+
+
+def plan_rows(plan, k, cls=None):
+    return [p for p in plan["plans"] if p["source"].lower() == k.lower() and (cls is None or p["class"] == cls)]
+
+
+def rows_said(plan):
+    return [(p["source"], p["class"], p["status"], p["why"][-200:]) for p in plan["plans"]]
+
+
+def t2689():
+    """Rejects (Gate A section 2): a repair plan that refuses the set because a relink claims one of its navmeshes, keeps
+    that relink planned beside it, refuses it without the sentence naming the set and its mod (and whether the navmesh is
+    carried or only borders the set), or leaves the dropped relink's change to the navmesh info map (or any op of it) in the
+    plan. set-relink, scoped to SA as the window scopes SA's NAV-GROUND row: Revert's SA links into SN past its table, so a
+    relink re-points it at SN and gives SN its link back; Mover's set [SA, SB] must win both."""
+    plan, _ = relink_plan(SA)
+    seed = [p for p in plan_rows(plan, SA, "use_version") if p["edits"]]
+    assert len(seed) == 1 and seed[0]["status"] == "planned", f"the set row: {[(p['status'], p['why']) for p in plan_rows(plan, SA, 'use_version')]}; all rows {rows_said(plan)}"
+    assert members(seed[0]) == [SA.lower(), SB.lower()], f"the set's members {members(seed[0])}"
+    ra = plan_rows(plan, SA, "relink")
+    assert len(ra) == 1 and ra[0]["status"] == "refused", f"SA's relink row: {[(p['status'], p['why']) for p in ra]}"
+    assert ra[0]["why"].endswith("refused: " + carried_said(SA, SA)), f"SA's relink row's why: {ra[0]['why']}"
+    assert ra[0].get("supersededBy") == {"set": SA, "plugin": "Mover.esp"}, f"SA's relink row names no set: {ra[0].get('supersededBy')}"
+    rn = [p for p in plan_rows(plan, SN) if p["class"] in ("relink", "ground")]
+    assert rn and all(p["status"] == "refused" and p["why"].endswith("refused: " + matched_said(SN, SA)) for p in rn), f"SN's rows: {[(p['class'], p['status'], p['why']) for p in rn]}"
+    assert not [p for p in plan["plans"] if p["class"] != "use_version" and p["status"] != "refused"], f"a row is planned beside the set: {rows_said(plan)}"
+    assert plan["ops"] == [], f"the plan's own ops are not empty: {plan['ops']}"
+    assert (plan.get("navi") or {}).get("entries") == [], f"the relinks' map change is left: {(plan.get('navi') or {}).get('entries')}"
+    uvn = ((seed[0]["useVersion"] or {}).get("navi") or {}).get("entries") or []
+    assert uvn and all(e["navmesh"].lower() in (SA.lower(), SB.lower()) and SN.lower() not in [a.lower() for a in e["add"]] for e in uvn), f"the set's map change: {uvn}"
+
+
+def t2690():
+    """Rejects (Gate A section 2, the writer's limit): a whole plan in which another relink (SU into SV, a new pair) changes
+    the navmesh info map beside the set's change, and the set is planned anyway (navedit write --repair-plan cannot hold two
+    map changes in one patch), refused with any other sentence than today's, or still superseding SA's relink, which must
+    then stay planned (the set's refusals undone with it)."""
+    plan, _ = relink_plan(None)
+    seed = [p for p in plan_rows(plan, SA, "use_version")]
+    assert len(seed) == 1 and seed[0]["status"] == "refused", f"SA's set row: {[(p['status'], p['why']) for p in seed]}"
+    assert seed[0]["why"] == f"Carrying Mover.esp's version of {SA} changes the navmesh info map, which this plan's relinks change too; write it as its own patch.", f"SA's set row: {seed[0]['why']}"
+    ra = plan_rows(plan, SA, "relink")
+    assert len(ra) == 1 and ra[0]["status"] == "planned" and "supersededBy" not in ra[0], f"SA's relink row: {[(p['status'], p['why'], p.get('supersededBy')) for p in ra]}"
+    ru = plan_rows(plan, SU, "relink")
+    assert len(ru) == 1 and ru[0]["status"] == "planned", f"SU's relink row: {[(p['status'], p['why']) for p in ru]}"
+    assert (plan.get("navi") or {}).get("entries"), "the relinks change no navmesh info map entry, so this case does not test the limit"
+
+
+def t2691():
+    """Rejects: the scoped plan with the set (C2689) written by navedit write --repair-plan into anything but a patch holding
+    exactly SA and SB as Mover has them, a member border not two-way (read raw), SA's map entry naming anything but SB, or
+    SN's entry (the dropped relink's) changed from the order's."""
+    plan, d = relink_plan(SA)
+    tmp, _, _, fx, order = set_lab("set-relink")
+    out = d / "out" / "SetRelink.esp"
+    w = run([buildlayout.program_under(PROBES, "navedit"), "write", "--repair-plan", d / "plan.json", "--out", out])
+    assert w.returncode == 0, f"R1 {write_said(w)}"
+    bad, pp = raw_two_way(fx, order, out, {rk(SA), rk(SB)})
+    assert set(pp.navmeshes()) == {rk(SA), rk(SB)}, f"the patch holds {sorted(pp.navmeshes())}"
+    assert not bad, f"raw: borders not two-way: {bad}"
+    src = RawPlugin(fx / "Mover.esp").navmeshes()
+    for k in (SA, SB):
+        assert pp.navmeshes()[rk(k)].vertices == src[rk(k)].vertices, f"{k} is not Mover's"
+    pn, sn = pp.navi(), RawPlugin(fx / "Skyrim.esm").navi()
+    assert sorted(pn[rk(SA)].merged_to + pn[rk(SA)].preferred) == [rk(SB)], f"SA's entry names {pn[rk(SA)].merged_to + pn[rk(SA)].preferred}"
+    assert pn[rk(SN)].raw == sn[rk(SN)].raw, "SN's entry, the dropped relink's, differs from the order's"
+    rb = json.loads(out.with_name("SetRelink.readback.json").read_text(encoding="utf-8"))
+    assert rb["holds"] is True, f"the read-back: {[r for r in rb['records'] if not r['holds']]}"
+
+
+def t2692():
+    """Rejects: a navedit write that leaves nothing (its read-back fails: NAVEDIT_FAIL_READBACK=1) but leaves the folder it
+    made for the patch, so a refused write still changes the folder it was given."""
+    rows, plan, d, _, _ = grown_set()
+    assert plan.returncode == 0, f"plan: {row_said(rows)}"
+    parent = d / "made-here"
+    assert not parent.exists()
+    fw = set_write(d, parent / "Fails.esp", env=dict(os.environ, NAVEDIT_FAIL_READBACK="1"))
+    assert fw.returncode != 0 and "NAVEDIT_FAIL_READBACK" in fw.stdout, f"the failing write: {write_said(fw)}"
+    assert not parent.exists(), f"the failed write left the folder it made: {sorted(p.name for p in parent.iterdir())}"
+
+
 CASES = [
     ("2450 the fixture's five plugins in order", t2450),
     ("2451 a link into a deleted navmesh is EDGE-NAV naming the deleter", t2451),
@@ -1529,6 +1644,10 @@ CASES = [
     ("2686 navedit, set: a re-pointed neighbour's broken border to a third navmesh does not refuse the set", t2686),
     ("2687 navedit, set: a link into a member its version does not return is refused, and grown in", t2687),
     ("2688 self-test: a clobber moved from the winner to a re-pointing patch is one unchanged row", lambda: selftest("2688")),
+    ("2689 repair plan, set-relink scoped: the set wins SA; SA's and SN's relinks refused beside it by name, no map change left", t2689),
+    ("2690 repair plan, set-relink whole: a set beside the relinks' map change is refused as before, the relinks stay planned", t2690),
+    ("2691 R1, set-relink: the set written, read back raw, the dropped relink's map entry as the order had it", t2691),
+    ("2692 navedit write: a write that leaves nothing leaves no folder it made", t2692),
 ]
 
 if __name__ == "__main__":

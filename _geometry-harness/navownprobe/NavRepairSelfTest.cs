@@ -366,25 +366,32 @@ static class NavRepairSelfTest
         // C2603: a use_version row shares the plan's patch only with rows that touch nothing it changes or was matched against
         // (review of slice B, 2026-11-22, finding 1: a neighbour whose link already fits the version is matched against, not
         // changed, and its relink planned on the old winner went unchecked).
+        // CORRECTED 2026-11-28 (the unit after R10, Gate A section 2: the set wins a navmesh): a relink or ground row on a
+        // navmesh the set changes or was matched against no longer refuses the set; the set supersedes it, by name, in one
+        // sentence (Superseded). The clash definition is unchanged; between two sets it still refuses the later one.
         Case("2603 use-version-clash", () =>
         {
             FormKey gm = K(0xD01), b = K(0xD02), c = K(0xD03), other = K(0xD04);
             var none = new Dictionary<FormKey, FormKey>();
-            string? Clash(IEnumerable<FormKey> ch, IEnumerable<FormKey> around, ISet<FormKey> planned, IReadOnlyDictionary<FormKey, FormKey>? claimed = null, IReadOnlyDictionary<FormKey, FormKey>? matched = null)
-                => NavRepairRun.UseVersionClash(gm, "City.esp", ch, around, planned, claimed ?? none, matched ?? none);
+            string? Clash(IEnumerable<FormKey> ch, IEnumerable<FormKey> around, IReadOnlyDictionary<FormKey, FormKey>? claimed = null, IReadOnlyDictionary<FormKey, FormKey>? matched = null)
+                => NavRepairRun.UseVersionClash(gm, "City.esp", ch, around, claimed ?? none, matched ?? none);
+            string Sup(IEnumerable<FormKey> ch, IEnumerable<FormKey> around, ISet<FormKey> planned)
+                => string.Join(" | ", NavRepairRun.Superseded(gm, "City.esp", ch, around, planned).OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal).Select(kv => $"{kv.Key} => {kv.Value}"));
             var bad = new List<string>();
-            var x0 = Clash(new[] { gm }, new[] { b }, new HashSet<FormKey> { other });
-            if (x0 is not null) bad.Add("disjoint rows refused: " + x0);
-            var x1 = Clash(new[] { gm }, new[] { b }, new HashSet<FormKey> { b });
-            if (x1 is null || !x1.Contains($"is matched against {b}") || !x1.Contains("a relink or ground row"))
-                bad.Add("a relink of a neighbour it was matched against is not refused by name: " + x1);
-            var x2 = Clash(new[] { gm, c }, Array.Empty<FormKey>(), new HashSet<FormKey> { c });
-            if (x2 is null || !x2.Contains($"changes {c}"))
-                bad.Add("a navmesh it changes, also a relink's, is not refused: " + x2);
-            var x3 = Clash(new[] { gm }, new[] { b }, new HashSet<FormKey>(), claimed: new Dictionary<FormKey, FormKey> { [b] = other });
+            var x0 = Clash(new[] { gm }, new[] { b });
+            var s0 = Sup(new[] { gm }, new[] { b }, new HashSet<FormKey> { other });
+            if (x0 is not null || s0 != "") bad.Add($"disjoint rows refused or superseded: {x0} / {s0}");
+            var x1 = Clash(new[] { gm }, new[] { b });
+            var s1 = Sup(new[] { gm }, new[] { b }, new HashSet<FormKey> { b });
+            if (x1 is not null || s1 != $"{b} => {b} borders {gm}'s set from City.esp, so its border links are matched against that mod's own; write the set, then check again for what is left.")
+                bad.Add($"a relink of a neighbour it was matched against: the set refused ({x1}) or the row not superseded by name ({s1})");
+            var s2 = Sup(new[] { gm, c }, Array.Empty<FormKey>(), new HashSet<FormKey> { c });
+            if (s2 != $"{c} => {c} is carried from City.esp with {gm}'s set, so its border links become that mod's own; write the set, then check again for what is left.")
+                bad.Add("a navmesh it changes, also a relink's, is not superseded by name: " + s2);
+            var x3 = Clash(new[] { gm }, new[] { b }, claimed: new Dictionary<FormKey, FormKey> { [b] = other });
             if (x3 is null || !x3.Contains($"carrying a version of {other}"))
                 bad.Add("a neighbour an earlier use_version changes is not refused: " + x3);
-            var x4 = Clash(new[] { gm }, Array.Empty<FormKey>(), new HashSet<FormKey>(), matched: new Dictionary<FormKey, FormKey> { [gm] = other });
+            var x4 = Clash(new[] { gm }, Array.Empty<FormKey>(), matched: new Dictionary<FormKey, FormKey> { [gm] = other });
             if (x4 is null || !x4.Contains("was matched"))
                 bad.Add("a navmesh an earlier use_version was matched against is not refused: " + x4);
             return bad.Count == 0 ? null : string.Join(" | ", bad);
@@ -402,7 +409,7 @@ static class NavRepairSelfTest
             if (same is null || !same.Contains($"carried with {a}'s set") || !same.EndsWith('.')) bad.Add("same plugin: " + same);
             if (NavRepairRun.CarriedWith(b, "Other.esp", carried) is { } o) bad.Add("another plugin's set: " + o);
             if (NavRepairRun.CarriedWith(c, "City.esp", carried) is { } n) bad.Add("a navmesh no set carries: " + n);
-            var clash = NavRepairRun.UseVersionClash(c, "Other.esp", new[] { c, b }, Array.Empty<FormKey>(), new HashSet<FormKey>(), new Dictionary<FormKey, FormKey> { [b] = a }, new Dictionary<FormKey, FormKey>());
+            var clash = NavRepairRun.UseVersionClash(c, "Other.esp", new[] { c, b }, Array.Empty<FormKey>(), new Dictionary<FormKey, FormKey> { [b] = a }, new Dictionary<FormKey, FormKey>());
             if (clash is null || !clash.Contains("write them as separate patches")) bad.Add("another plugin's set over a member: " + clash);
             return bad.Count == 0 ? null : string.Join(" | ", bad);
         });

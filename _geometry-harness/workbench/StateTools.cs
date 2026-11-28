@@ -974,9 +974,16 @@ internal sealed class StateTools
                 row = rp.RowId, navmesh = rp.Navmesh, sentence = rp.Sentence, plan = rp.Plan, edits = rp.Ops.Count,
                 plans = rp.Plans.Select(e => new { navmesh = e.Navmesh, @class = e.Class, status = e.Status, why = e.Why, adjacencyChange = e.AdjacencyChange, edits = e.Edits, invariants = e.Invariants }).ToList(),
                 unproven = rp.Unproven,
+                // a plan that carries a set: the mod, each navmesh with whose version it replaces, the border-link repairs left out
+                set = rp.Set is not { } st ? null : new
+                {
+                    mod = st.Mod, members = st.Members.Select(m => new { navmesh = m.Navmesh, replaces = m.Replaces }).ToList(),
+                    repointed = st.Repointed, linksRepointed = st.LinksRepointed,
+                    superseded = st.Superseded.Select(x => new { navmesh = x.Navmesh, line = x.Line }).ToList(),
+                },
                 written = rw is null ? null : new
                 {
-                    patch = rw.Patch, readBackHolds = rw.ReadBackHolds, readBack = rw.ReadBack, sentence = rw.Sentence,
+                    patch = rw.Patch, route = rw.Route, readBackHolds = rw.ReadBackHolds, readBack = rw.ReadBack, sentence = rw.Sentence,
                     readBackChecked = rw.Checked.Select(c => new { record = c.Record, holds = c.Holds }).ToList(), forwarded = rw.Forwarded,
                     verdicts = rw.Verdicts.Select(v => new { row = v.Row, kind = v.Kind, verdict = v.Verdict }).ToList(), created = rw.Created,
                 },

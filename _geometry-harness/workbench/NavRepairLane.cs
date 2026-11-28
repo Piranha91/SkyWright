@@ -7,16 +7,28 @@ namespace Workbench;
 internal sealed record RepairEntry(string Navmesh, string Class, string Status, string Why, bool AdjacencyChange, int Edits,
                                    IReadOnlyList<string> Invariants);
 
+/// <summary>One navmesh a planned set carries: the mod's version of it replaces <paramref name="Replaces"/>'s.</summary>
+internal sealed record RepairSetMember(string Navmesh, string Replaces);
+
+/// <summary>A planned set in a row's repair plan (the plan's use_version row with its edits): the mod whose versions it
+/// carries, each member with whose version it replaces, the other navmeshes whose links into it are re-pointed, and the
+/// border-link repairs it leaves out (each navmesh's, with its one line).</summary>
+internal sealed record RepairSet(string Mod, IReadOnlyList<RepairSetMember> Members, IReadOnlyList<string> Repointed, int LinksRepointed,
+                                 IReadOnlyList<(string Navmesh, string Line)> Superseded);
+
 /// <summary>A navmesh row's repair, previewed: navownprobe's plan for the row's navmesh on the arm's order (NavRepair.cs),
-/// the links unproven in game near it, and the ops a write would send.</summary>
+/// the links unproven in game near it, and the ops a write would send. <paramref name="Set"/>: the plan carries a set, which
+/// only navedit writes.</summary>
 internal sealed record RepairPreview(string RowId, string Navmesh, string Plan, string UnpatchedEmit, string Candidate,
-                                     IReadOnlyList<RepairEntry> Plans, IReadOnlyList<string> Unproven, JsonArray Ops, string Sentence);
+                                     IReadOnlyList<RepairEntry> Plans, IReadOnlyList<string> Unproven, JsonArray Ops, string Sentence,
+                                     RepairSet? Set = null);
 
 /// <summary>A written repair: the patch, its read-back (each record it checked, navmeshes and carried containers, and the
-/// containers forwarded from their winners), and the re-check's verdict per link.</summary>
+/// containers forwarded from their winners), and the re-check's verdict per link. <paramref name="Route"/>: which program
+/// wrote it ("houseCARL", the patch writer compiled in; "navedit", for a plan that carries a set).</summary>
 internal sealed record RepairWritten(string Patch, bool ReadBackHolds, string ReadBack, IReadOnlyList<(string Record, bool Holds)> Checked,
                                      IReadOnlyList<string> Forwarded, IReadOnlyList<(string Row, string Kind, string Verdict)> Verdicts,
-                                     IReadOnlyList<string> Created, string Sentence);
+                                     IReadOnlyList<string> Created, string Sentence, string Route = "houseCARL");
 
 /// <summary>THE NAVMESH REPAIR LANE (task 2026-11-16-navmesh-repair): preview, write, read back and re-check a navmesh
 /// Findings row's repair (<see cref="RepairDesk"/> holds the app's). Nothing here decides a repair: navownprobe owns the rows and runs NavRepair's plan (<c>--repair-plan</c>), the
@@ -31,6 +43,13 @@ internal static class NavRepairLane
 
     internal static string ProbeExe(string harness) => Environment.GetEnvironmentVariable("WB_NAVOWNPROBE") is { Length: > 0 } e ? e
         : HarnessShared.CheckoutLayout.ProgramExe(harness, "navownprobe");
+
+    /// <summary>navedit in the build <paramref name="harness"/> (a separate program: it writes a plan that carries a set).</summary>
+    internal static string NaveditExe(string harness) => HarnessShared.CheckoutLayout.ProgramExe(harness, "navedit");
+
+    /// <summary>STUB (Gate B): write a plan that carries a set through navedit write --repair-plan.</summary>
+    internal static Task<RepairWritten> WriteSetAsync(RepairPreview p, WriteTarget target, string patchName, string navedit, string probe, string work, CancellationToken ct = default)
+        => throw new InvalidOperationException("writing a set is not built yet.");
 
     static (int Exit, string Text) Probe(string exe, IEnumerable<string> args, string log)
     {
@@ -152,7 +171,8 @@ internal static class NavRepairLane
 /// inputs (the arm's candidate order, the write target, navownprobe, the work folder) and the houseCARL writer come from
 /// the caller: the app's own in <see cref="Shell"/> (<see cref="HousecarlWriters"/>), a fixture's in the tests. The
 /// writer is the one of the target the inputs name at each write.</summary>
-internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, string Probe, string Work)> inputs, Func<WriteTarget, Task<PatchWriter>> startWriter)
+internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, string Probe, string Work)> inputs, Func<WriteTarget, Task<PatchWriter>> startWriter,
+                                 Func<string>? navedit = null)
 {
     readonly NavRepairLane.State _state = new();
     PatchWriter? _writer;
@@ -178,6 +198,12 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         Check(f);
         var p = _state.ForWrite(f.Row.Identity);
         var (_, t, probe, work) = inputs();
+        if (p.Set is not null)
+        {
+            var nexe = navedit?.Invoke() ?? NavRepairLane.NaveditExe((HarnessShared.CheckoutLayout.Locate(null, out var why) ?? throw new InvalidOperationException(why + "; build SkyWright first.")).Root);
+            var sdir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
+            return _state.Wrote(await NavRepairLane.WriteSetAsync(p, t, patch, nexe, probe, sdir));
+        }
         // the writer of the target the inputs name now: a desk never keeps the writer of a profile it was given before
         if (_writer is null || _writer.Target != t)
         {

@@ -424,10 +424,16 @@ static class NavRepairFixture
     //   Revert wins SK and SL.
     // "set-ground" (navownprobe's repair plan): Skyrim.esm SA and SB vanilla at z 0, unlinked; Mover.esp raises (3,0) to 200
     // and re-cuts both at z 200 linked to each other; Revert.esp puts both back to vanilla.
+    // "set-relink" (the unit after R10: which repair wins a navmesh): set-ground, and SN (vanilla, x 12300, unlinked) west of
+    // SA; Revert's SA links its west edge into SN triangle 7, past SN's table (an EDGE-IDX row whose relink re-points it at SN
+    // triangle 0 and gives SN its link back, a pair new to the navmesh info map). In (4,0), not raised: SU and SV (vanilla,
+    // unlinked, x 16800 and 17100); Revert's SU links its east edge into SV triangle 7 (another EDGE-IDX, whose relink also
+    // joins a new pair). Skyrim.esm's NAVI states all seven.
     public static readonly FormKey SA = S(0xB20), SB = S(0xB21), SO = S(0xB22), SS = S(0xB23), SR = S(0xB24), SC = S(0xB25),
-        SX = S(0xB26), SW = S(0xB27), SDn = S(0xB28), DZ = S(0xD40), SQ = S(0xB29), SK = S(0xB2A), SLn = S(0xB2B);
+        SX = S(0xB26), SW = S(0xB27), SDn = S(0xB28), DZ = S(0xD40), SQ = S(0xB29), SK = S(0xB2A), SLn = S(0xB2B),
+        SNn = S(0xB2C), SUn = S(0xB2D), SVn = S(0xB2E);
     public static readonly string[] SetOrder = { "Skyrim.esm", "SetP.esp", "Revert.esp", "Touch.esp" };
-    public static readonly string[] SetVariants = { "set", "set-ground" };
+    public static readonly string[] SetVariants = { "set", "set-ground", "set-relink" };
 
     static (float, float, float)[] SqV(float x0, float y0, float z, bool recut)
     {
@@ -437,9 +443,9 @@ static class NavRepairFixture
     }
     /// <summary>A square navmesh, vanilla or re-cut, its south, east, north and west edges linked as given.</summary>
     static NavigationMesh Square(FormKey key, float x0, float y0, bool recut, (FormKey, short)? s = null, (FormKey, short)? e = null,
-                                 (FormKey, short)? n = null, (FormKey, short)? w = null, float z = 0)
-        => recut ? Nav(key, InGrid(3), SqV(x0, y0, z, true), new T3(2, 3, 4, E01: n), new T3(1, 2, 4, E01: e), new T3(0, 1, 4, E01: s), new T3(3, 0, 4, E01: w))
-                 : Nav(key, InGrid(3), SqV(x0, y0, z, false), new T3(0, 1, 2, E01: s, E12: e), new T3(0, 2, 3, E12: n, E20: w));
+                                 (FormKey, short)? n = null, (FormKey, short)? w = null, float z = 0, int grid = 3)
+        => recut ? Nav(key, InGrid(grid), SqV(x0, y0, z, true), new T3(2, 3, 4, E01: n), new T3(1, 2, 4, E01: e), new T3(0, 1, 4, E01: s), new T3(3, 0, 4, E01: w))
+                 : Nav(key, InGrid(grid), SqV(x0, y0, z, false), new T3(0, 1, 2, E01: s, E12: e), new T3(0, 2, 3, E12: n, E20: w));
     static NavigationMesh Strip((FormKey, short)? left, (FormKey, short)? right, (FormKey, short)? west = null)
         => Nav(SS, InGrid(3), new[] { (12600f, 200f, 0f), (12900f, 200f, 0f), (13200f, 200f, 0f), (12600f, 500f, 0f), (12900f, 500f, 0f), (13200f, 500f, 0f) },
                new T3(0, 4, 3, E12: left, E20: west), new T3(0, 1, 4), new T3(1, 5, 4, E12: right), new T3(1, 2, 5));
@@ -454,13 +460,21 @@ static class NavRepairFixture
         Directory.CreateDirectory(dir);
         string sp = Path.Combine(dir, "Skyrim.esm");
         // vanilla triangle facing each side: 0 south and east, 1 north and west; re-cut: 0 north, 1 east, 2 south, 3 west
-        if (variant == "set-ground")
+        if (variant is "set-ground" or "set-relink")
         {
+            bool relink = variant == "set-relink";
             var gs = new SkyrimMod(SkyKey, Rel);
             var g3 = GridCell(3, Flat(LandK(3), 0));
             g3.NavigationMeshes.Add(Square(SA, 12600, 500, false)); g3.NavigationMeshes.Add(Square(SB, 12900, 500, false));
-            gs.Worldspaces.Add(World(g3));
-            gs.NavigationMeshInfoMaps.Add(Navi(Info(SA, 3, 12600, 500), Info(SB, 3, 12900, 500)));
+            var g4 = GridCell(4, Flat(LandK(4), 0));
+            if (relink)
+            {
+                g3.NavigationMeshes.Add(Square(SNn, 12300, 500, false));
+                g4.NavigationMeshes.Add(Square(SUn, 16800, 500, false, grid: 4)); g4.NavigationMeshes.Add(Square(SVn, 17100, 500, false, grid: 4));
+            }
+            gs.Worldspaces.Add(relink ? World(g3, g4) : World(g3));
+            gs.NavigationMeshInfoMaps.Add(relink ? Navi(Info(SA, 3, 12600, 500), Info(SB, 3, 12900, 500), Info(SNn, 3, 12300, 500), Info(SUn, 4, 16800, 500), Info(SVn, 4, 17100, 500))
+                                                 : Navi(Info(SA, 3, 12600, 500), Info(SB, 3, 12900, 500)));
             gs.BeginWrite.ToPath(sp).WithLoadOrder(Array.Empty<ISkyrimModGetter>()).Write();
             using var gsr = SkyrimMod.CreateFromBinaryOverlay(sp, Rel);
             var mv = new SkyrimMod(new ModKey("Mover", ModType.Plugin), Rel);
@@ -471,8 +485,10 @@ static class NavRepairFixture
             mv.BeginWrite.ToPath(Path.Combine(dir, "Mover.esp")).WithLoadOrder(gsr).Write();
             var rv = new SkyrimMod(new ModKey("Revert", ModType.Plugin), Rel);
             var rr3 = GridCell(3, null);
-            rr3.NavigationMeshes.Add(Square(SA, 12600, 500, false)); rr3.NavigationMeshes.Add(Square(SB, 12900, 500, false));
-            rv.Worldspaces.Add(World(rr3));
+            rr3.NavigationMeshes.Add(relink ? Square(SA, 12600, 500, false, w: (SNn, 7)) : Square(SA, 12600, 500, false)); rr3.NavigationMeshes.Add(Square(SB, 12900, 500, false));
+            var rr4 = GridCell(4, null);
+            if (relink) rr4.NavigationMeshes.Add(Square(SUn, 16800, 500, false, e: (SVn, 7), grid: 4));
+            rv.Worldspaces.Add(relink ? World(rr3, rr4) : World(rr3));
             rv.BeginWrite.ToPath(Path.Combine(dir, "Revert.esp")).WithLoadOrder(gsr).Write();
             return dir;
         }
