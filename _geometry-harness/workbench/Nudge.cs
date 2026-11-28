@@ -568,21 +568,94 @@ internal sealed class NudgeLane
     string Done(string said, string detail) { _log?.Invoke(detail); Say("done", said); return said; }
 }
 
-/// <summary>Stub (review F1/F2 red): every press reads its own neighbourhood; nothing is held or dropped.</summary>
+/// <summary>The neighbourhoods a scene's nudges are judged on (Gate F, review F1 and F2): read in the background when the scene
+/// opens, seeded with every overlap row the scene shows, so one read serves every object of the scene; held until a write
+/// changes what a patch holds (a commit, a revert of a written edit), then dropped and read again. A press whose object a held
+/// neighbourhood covers starts no probe; a press during a read waits for it and says so; an object no neighbourhood covers
+/// (one of a cell added later) has its own read. Other objects' staged places are not in it (Gate D's).</summary>
 internal sealed class NudgeScopes
 {
     internal delegate Task<NudgeScope> Read(IReadOnlyList<string> seeds, CancellationToken ct);
+
     readonly Read _read;
+    readonly object _lock = new();
+    readonly List<NudgeScope> _held = new();
+    (Task<NudgeScope> Task, IReadOnlyList<string> Seeds, System.Diagnostics.Stopwatch Clock)? _reading;
+    Func<IReadOnlyList<string>>? _seeds;
+    int _generation;
+
     internal NudgeScopes(Read read) { _read = read; }
+
+    /// <summary>How many reads were started (a probe run each).</summary>
     internal int Reads { get; private set; }
-    internal (double Seconds, int Objects, int Models, int Seeds)? Last => null;
-    internal bool Reading => false;
-    internal int Held => 0;
-    internal bool Holds(string key) => false;
-    internal string? Dropped => null;
-    internal void Attach(EditSession session) { }
-    internal Task<NudgeScope> Start(Func<IReadOnlyList<string>> seeds) { Reads++; return _read(seeds(), CancellationToken.None); }
-    internal void Drop(string why) { }
+    /// <summary>The last read's seconds, objects and models (null before the first ends).</summary>
+    internal (double Seconds, int Objects, int Models, int Seeds)? Last { get; private set; }
+    internal bool Reading { get { lock (_lock) return _reading is { Task.IsCompleted: false }; } }
+    internal int Held { get { lock (_lock) return _held.Count; } }
+    /// <summary>A held neighbourhood covers <paramref name="key"/>: a press needs no read.</summary>
+    internal bool Holds(string key) { lock (_lock) return _held.Any(h => h.Covers(key)); }
+    /// <summary>Why the held neighbourhoods were last dropped.</summary>
+    internal string? Dropped { get; private set; }
+
+    /// <summary>Drop the held neighbourhoods when what a patch holds changes, and read again in the background.</summary>
+    internal void Attach(EditSession session) => session.WrittenChanged += () => Drop("a written edit changed what a patch holds");
+
+    /// <summary>Start a read in the background for the scene's seeds (and remember them, to read again after a drop).</summary>
+    internal Task<NudgeScope> Start(Func<IReadOnlyList<string>> seeds)
+    {
+        _seeds = seeds;
+        return Begin(seeds());
+    }
+
+    Task<NudgeScope> Begin(IReadOnlyList<string> seeds)
+    {
+        lock (_lock)
+        {
+            if (_reading is { Task.IsCompleted: false } r && seeds.All(r.Seeds.Contains)) return r.Task;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Reads++;
+            int gen = _generation;
+            var t = Task.Run(async () =>
+            {
+                var scope = await _read(seeds, CancellationToken.None).ConfigureAwait(false);
+                // a read started before a drop is not held: it read what the patches held then
+                lock (_lock) { if (gen == _generation) _held.Add(scope); Last = (clock.Elapsed.TotalSeconds, scope.Entries.Count, scope.Models.Count, seeds.Count); }
+                return scope;
+            });
+            _reading = (t, seeds, clock);
+            return t;
+        }
+    }
+
+    /// <summary>Drop every held neighbourhood (and forget a read in flight), then read the scene's seeds again in the background.</summary>
+    internal void Drop(string why)
+    {
+        lock (_lock) { _held.Clear(); _reading = null; Dropped = why; _generation++; }
+        if (_seeds is { } s) Begin(s());
+    }
+
+    /// <summary>The neighbourhood to judge <paramref name="key"/> on: a held one that covers it (no probe); the read in flight
+    /// when it covers it (awaited; <c>Waited</c> says for how long); else a read of its own, seeded with
+    /// <paramref name="seeds"/>.</summary>
     internal async Task<(NudgeScope Scope, string? Waited)> ForAsync(string key, IReadOnlyList<string> seeds, CancellationToken ct)
-    { Reads++; return (await _read(seeds, ct), null); }
+    {
+        Task<NudgeScope>? pending;
+        System.Diagnostics.Stopwatch? since = null;
+        lock (_lock)
+        {
+            var held = _held.LastOrDefault(h => h.Covers(key));
+            if (held is not null) return (held, null);
+            pending = _reading is { Task.IsCompleted: false } r ? r.Task : null;
+            since = _reading?.Clock;
+        }
+        if (pending is not null)
+        {
+            var w = System.Diagnostics.Stopwatch.StartNew();
+            var got = await pending.WaitAsync(ct).ConfigureAwait(false);
+            if (got.Covers(key))
+                return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read ({since?.Elapsed.TotalSeconds - w.Elapsed.TotalSeconds:0} s in when pressed); the press waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+        }
+        var own = await Begin(seeds).WaitAsync(ct).ConfigureAwait(false);
+        return (own, "no neighbourhood held covered this object, so one was read for it");
+    }
 }

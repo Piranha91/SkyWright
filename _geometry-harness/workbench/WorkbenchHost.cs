@@ -400,6 +400,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             else if (ViewLayers.TakePose(SceneDirector.Showing?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);   // the same cell again, for a layer
             else if (SceneDirector.Showing is not null) FrameScene();   // a cell asked for with no reference to land on
             ScheduleCell();   // the rest of the loaded square, once the window draws
+            StartNudgeNeighbourhood();   // review F1: the scene's nudge neighbourhood, read in the background
             ApplyLod();       // distant LOD streams around the camera from the first frames
         }
         SyncCamera();
@@ -1811,8 +1812,54 @@ internal sealed class WorkbenchHost : IWorkbenchScene
     double? _nudgeScopeSeconds;
     /// <summary>Places the probes rejected, by object: the next press tries the next place (Gate F). Not saved with the session.</summary>
     readonly Dictionary<FormKey, List<Vec3>> _nudgeRejected = new();
-    /// <summary>The neighbourhoods overlapprobe wrote for the quick judge this session (NudgeScope), newest last.</summary>
-    readonly List<NudgeScope> _nudgeScopes = new();
+    /// <summary>The scene's neighbourhoods for the quick judge (review F1, F2): read in the background when the scene opens.</summary>
+    NudgeScopes? _nudgeScopes;
+
+    /// <summary>The scene's neighbourhood holder, made on first use: its read is overlapprobe --nudge-scope over the bundle arm's
+    /// order, seeded with both objects of every overlap row this scene draws; dropped and read again after a write.</summary>
+    NudgeScopes NudgeScopesFor(string probeExe, string candidate, WriteTarget t, string game, string workFolder)
+    {
+        if (_nudgeScopes is { } have) return have;
+        var scopes = new NudgeScopes((seeds, ct) => Task.Run(() =>
+        {
+            var dir = Path.Combine(workFolder, "nudge-scope-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..6]);
+            Directory.CreateDirectory(dir);
+            var sc = ReadScope(probeExe, seeds, dir, candidate, t, game, ct);
+            long bytes = sc.Models.Sum(m => (long)m.Vertices.Length * 12 + m.Indices.Length * 4L);
+            _window?.Dispatcher.BeginInvoke(() => Say(FormattableString.Invariant($"nudge: the scene's neighbourhood is read ({sc.Entries.Count:N0} objects, {sc.Models.Count:N0} models, {bytes / 1048576.0:0.0} MiB of model soups, {seeds.Count} seed(s)); the app's working set is now {System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 / 1048576:N0} MiB")));
+            return sc;
+        }, ct));
+        scopes.Attach(_session);
+        return _nudgeScopes = scopes;
+    }
+
+    /// <summary>Both objects of every overlap row this scene draws: the seeds of its neighbourhood.</summary>
+    IReadOnlyList<string> SceneNudgeSeeds() => Shell.Ranked.Where(r => r.Row.CheckId == "geometry.object-overlap")
+        .SelectMany(r => new[] { r.Row.RefKey, r.Row.OtherKey }).Where(k => k is not null && FormKey.TryFactory(k, out var f) && _session.IsDrawn(f))
+        .Select(k => k!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Review F1: start reading the scene's neighbourhood in the background when the scene opens, so a press finds it
+    /// held; nothing happens when the scene cannot nudge (no bundle, no placement contact, no overlap rows drawn, no Work Folder).</summary>
+    async void StartNudgeNeighbourhood()
+    {
+        try
+        {
+            if (ReadOnly || Shell.Bundle is not { } b || Recheck.ContactArm(b.Dir, b.Arm, new[] { "x" }).Why is not null) return;
+            if (SceneNudgeSeeds().Count == 0) return;
+            if (((IWorkbenchScene)this).Trials is not { WorkFolder: { } work }) return;
+            var probeExe = HarnessShared.CheckoutLayout.ProgramExe(Shell.Launcher.Engine.HarnessDir(), "overlapprobe");
+            if (!File.Exists(probeExe)) return;
+            var t = (await WriterAsync()).Target;
+            var game = Path.GetDirectoryName(Path.GetFullPath(t.DataDir.TrimEnd('\\', '/')))!;
+            var candidate = Recheck.FromBundle(b.Dir, "geometry.object-overlap", b.Arm).Candidate;
+            var scopes = NudgeScopesFor(probeExe, candidate, t, game, work);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Say($"nudge: reading the scene's neighbourhood in the background ({SceneNudgeSeeds().Count} objects of its overlap rows)");
+            var sc = await scopes.Start(SceneNudgeSeeds);
+            Say(FormattableString.Invariant($"NUDGE NEIGHBOURHOOD READ in {clock.Elapsed.TotalSeconds:0.0} s after the scene opened its read ({sc.Entries.Count:N0} objects)"));
+        }
+        catch (Exception ex) { Say("nudge: the scene's neighbourhood could not be read in the background (" + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message + "); a press reads it then."); }
+    }
     Task<string>? IWorkbenchScene.NudgeRunning => NudgeRunning;
     /// <summary>The press's own work: the neighbourhood when not yet read, the search, the quick judge, the staging.</summary>
     internal Task<string>? NudgeRunning { get; private set; }
@@ -1824,6 +1871,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         running = NudgeRunning is { IsCompleted: false }, proving = NudgeProving is { IsCompleted: false },
         @ref = _nudgeKey?.ToString(), phase = _nudge?.Phase, settled = _nudge?.Settled, judged = _nudge?.Judged, clear = _nudge?.ClearCount,
         stagedSeconds = _nudge?.StagedSeconds, neighbourhoodSeconds = _nudgeScopeSeconds,
+        neighbourhood = _nudgeScopes is { } ns ? new { reading = ns.Reading, held = ns.Held, reads = ns.Reads, lastSeconds = ns.Last?.Seconds, objects = ns.Last?.Objects, models = ns.Last?.Models, seeds = ns.Last?.Seeds, dropped = ns.Dropped } : null,
         armsReported = _nudgeKey is { } nk ? _session.ArmsReported(nk).ToArray() : Array.Empty<string>(),
         proofs = _nudge?.Proofs.Select(p => new { n = p.N, word = p.Word, sentence = p.Sentence, seconds = p.Seconds }).ToList(),
         said = _nudgeSaid, cap = NudgeRule.Cap,
@@ -1891,9 +1939,8 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         var exclude = _nudgeRejected.TryGetValue(key, out var rej) ? rej.ToList() : new List<Vec3>();
         if (action == "next") { exclude.Add(_session.Current(key).Position); _session.Revert(key); AfterStage(); }
         // the neighbourhood's seeds: this object and its other, and both objects of every overlap row of the open row's cell
-        var seeds = Shell.Ranked.Where(r => r.Row.CheckId == "geometry.object-overlap" && r.Row.Cell == open.Row.Cell)
-            .SelectMany(r => new[] { r.Row.RefKey, r.Row.OtherKey }).Where(k => k is not null).Select(k => k!)
-            .Prepend(otherKey).Prepend(key.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // a read of its own (when no held neighbourhood covers the object): the scene's seeds, this object and its other first
+        var seeds = SceneNudgeSeeds().Prepend(otherKey).Prepend(key.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var settle = SettleSnapshot(key, home);
         NudgeQuick? quick = null;
         NudgeScope? scope = null;
@@ -1964,20 +2011,16 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             string said;
             try
             {
-                var have = _nudgeScopes.LastOrDefault(x => x.Seeds.Contains(key.ToString(), StringComparer.OrdinalIgnoreCase) && x.Find(key.ToString()) is not null);
-                if (have is null)
-                {
-                    var sw = System.Diagnostics.Stopwatch.StartNew();
-                    Show($"nudge {name ?? key.ToString()}: reading the neighbourhood the probe judges on (the first nudge in this area, about 25 s)");
-                    have = await Task.Run(() => ReadScope(probeExe, seeds, dir, candidate, t, game, stop.Token), stop.Token);
-                    _nudgeScopes.Add(have);
-                    _nudgeScopeSeconds = sw.Elapsed.TotalSeconds;
-                    Say(FormattableString.Invariant($"nudge: neighbourhood read in {_nudgeScopeSeconds:0.0} s ({have.Entries.Count:N0} objects, {have.Models.Count:N0} models, {have.Seeds.Count} seed(s))"));
-                }
-                else _nudgeScopeSeconds = 0;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var scopes = NudgeScopesFor(probeExe, candidate, t, game, trials.WorkFolder!);
+                if (!scopes.Holds(key.ToString())) Show($"nudge {name ?? key.ToString()}: waiting for the neighbourhood the probe judges on ({(scopes.Reading ? "the scene's read is still running" : "no neighbourhood held covers this object, so one is read for it, about 20 s")})");
+                var (have, waited) = await scopes.ForAsync(key.ToString(), seeds, stop.Token);
+                _nudgeScopeSeconds = sw.Elapsed.TotalSeconds;
+                if (waited is not null) Say("nudge: " + waited);
                 scope = have;
                 said = await lane.RunAsync(key, name, home, boxes.Subject, boxes.Other, stop.Token, ok, exclude);
-                Say(FormattableString.Invariant($"NUDGE STAGED {pressed.Elapsed.TotalSeconds:0.00} s after the press (neighbourhood {_nudgeScopeSeconds:0.00} s, search and quick check {lane.StagedSeconds?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"} s; {lane.Settled} settled, {lane.Judged} judged, {lane.ClearCount} clear)"));
+                var timing = FormattableString.Invariant($"{pressed.Elapsed.TotalSeconds:0.00} s after the press (waiting for the neighbourhood {_nudgeScopeSeconds:0.00} s, search and quick check {lane.StagedSeconds?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"} s; {lane.Settled} settled, {lane.Judged} judged, {lane.ClearCount} clear; {scopes.Reads} neighbourhood read(s) so far)");
+                Say(lane.StagedSeconds is null ? "NUDGE nothing staged, " + timing : "NUDGE STAGED " + timing);
             }
             catch (OperationCanceledException) { said = $"the nudge of {key} was stopped; nothing is staged."; }
             catch (Exception ex) { said = "the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
