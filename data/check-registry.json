@@ -568,7 +568,7 @@
         "limits": "Built (contactprobe --terrain) and measured, not yet admitted. The Bethesda-on-Bethesda burial floor passes the run plan's 2 % line at 32 u only at the registered surface share (0.25), which was chosen after inspecting the floor; at share 0.10 it fails. In game, the stations confirmed that a Fixed static keeps its position and that the ground follows the winning heightmap, and showed real-pair rows buried, but the positive-control stations did not settle a probe item in the arm with the control terrain."
       },
       "manualDecisionAllowed": false,
-      "unsupportedReason": "terrain support is built and measured but not admitted: its burial floor passes only at a share chosen after inspecting it, and the in-game positive controls did not confirm."
+      "unsupportedReason": "SkyWright cannot yet tell a floating or buried object from one placed that way on purpose reliably enough, so this check waits until a look in the game confirms it."
     },
     {
       "id": "geometry.declared-dependencies",
@@ -828,7 +828,7 @@
         "limits": "Open research limit, not an adapter gap. Both existing route classes judge one object or one lost edit at a time: CLOBBERED names connectivity as its selector's blind spot in both directions, and ROUTE CUT was folded to a single object's clearance. Nothing measures whether several individually-passable changes jointly cut a route. Required, and therefore keeps every evaluation of a geometry target incomplete — which is the honest state."
       },
       "manualDecisionAllowed": false,
-      "unsupportedReason": "no detector measures collective route connectivity; it is an open limit in the claim ledger and this packet does not reopen detector research."
+      "unsupportedReason": "SkyWright has no check yet for whether NPCs can still walk from place to place once several mods' changes are put together."
     },
     {
       "id": "state.switch-census",
@@ -1051,7 +1051,7 @@
         "limits": "Part D is ACCEPTED at its bounded scope with a constructed positive; no qualifying natural positive was established in the sampled views, and there is no natural-defect detector to run. Optional, because requiring a check nothing can perform would make every evaluation incomplete for a reason no run can resolve. The gap is recorded in `unassessed`, not hidden."
       },
       "manualDecisionAllowed": false,
-      "unsupportedReason": "the Part D result is bounded to its constructed positive; no natural-defect occlusion detector exists to adapt."
+      "unsupportedReason": "SkyWright has no check yet for occlusion that hides another mod's objects in a real load order; it has only been shown on a made-up test."
     },
     {
       "id": "environment.lighting",
@@ -1189,7 +1189,7 @@
         "limits": "No detector. The regeneration need is a consequence of the change, not a finding about it, and re-running the generators is out of this packet's scope. A decision here records WHICH generated outputs the reviewer judged stale and why; it never asserts that they were regenerated."
       },
       "manualDecisionAllowed": true,
-      "unsupportedReason": "regenerating LOD, occlusion and patcher output is outside the controller's scope; the check exists so the need is recorded rather than forgotten."
+      "unsupportedReason": "after a load order change, generate LOD, occlusion and patcher output again yourself (for example with DynDOLOD or Synthesis); SkyWright does not run those tools."
     },
     {
       "id": "patch.order-evaluation",
@@ -1284,7 +1284,7 @@
         "limits": "NEVER inferable from static checks. No number of clean record and geometry checks establishes that the configuration does not crash, stutter or render wrongly; only a run of the game does, and this packet launches none. Optional so that its permanent absence does not swamp the completion signal, and always listed under `unassessed` so the report cannot imply it was covered."
       },
       "manualDecisionAllowed": false,
-      "unsupportedReason": "runtime behaviour requires running the game; the controller performs no launch and cannot infer it from static evidence."
+      "unsupportedReason": "crashes, performance and how things look can only be seen by playing the game, which SkyWright does not start."
     }
   ]
 }
