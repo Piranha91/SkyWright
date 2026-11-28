@@ -210,6 +210,25 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         Assert.True(sw.Elapsed < TimeSpan.FromMinutes(5), $"took {sw.Elapsed}");
     }
 
+    /// <summary>C2697 (review of Gate C): the written set's re-check says whether it is whole. A set has no links of its own,
+    /// so the per-link verdicts are empty; the sentence must give the rows on the navmeshes it carries, gone, remaining and
+    /// new, the same counts as the re-check's own file ("sets", RowsAt.Compare's), and the opened row's fate.</summary>
+    [Fact]
+    public async Task C2697_a_written_set_says_how_many_findings_on_its_navmeshes_are_gone_remain_or_are_new_and_the_opened_rows_fate()
+    {
+        var output = Path.Combine(_w.Root, "out-recheck"); Directory.CreateDirectory(output);
+        var (desk, _) = Desk(output, "recheck");
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        var said = P(await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavSetRc"))), "said").GetString()!;
+        var m = System.Text.RegularExpressions.Regex.Match(said,
+            @"; re-check: (\d+) finding\(s\) on the 2 navmesh\(es\) it carries are gone, 0 remain, none is new; the row you opened \(ground moved under 000B20:Skyrim\.esm\) is gone\. Nothing is enabled");
+        Assert.True(m.Success, $"the written sentence: {said}");
+        var rc = Directory.GetFiles(Path.Combine(_w.Root, "work-recheck"), "recheck.json", SearchOption.AllDirectories).Single();
+        var gone = JsonNode.Parse(File.ReadAllText(rc))!["sets"]!.AsArray().SelectMany(s => s!["navmeshes"]!.AsArray()).Sum(n => n!["gone"]!.AsArray().Count);
+        Assert.True(gone >= 1 && int.Parse(m.Groups[1].Value) == gone, $"the sentence says {m.Groups[1].Value} gone, the re-check's file {gone}");
+    }
+
     [Fact]
     public async Task C2695_a_set_write_navedit_refuses_shows_its_sentence_and_leaves_the_output_folder_as_it_was()
     {

@@ -21,7 +21,7 @@ internal sealed record RepairSet(string Mod, IReadOnlyList<RepairSetMember> Memb
 /// only navedit writes.</summary>
 internal sealed record RepairPreview(string RowId, string Navmesh, string Plan, string UnpatchedEmit, string Candidate,
                                      IReadOnlyList<RepairEntry> Plans, IReadOnlyList<string> Unproven, JsonArray Ops, string Sentence,
-                                     RepairSet? Set = null);
+                                     RepairSet? Set = null, string? Kind = null);
 
 /// <summary>A written repair: the patch, its read-back (each record it checked, navmeshes and carried containers, and the
 /// containers forwarded from their winners), and the re-check's verdict per link. <paramref name="Route"/>: which program
@@ -128,14 +128,46 @@ internal static class NavRepairLane
             var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("holds ", StringComparison.Ordinal) || l.StartsWith("FAILS ", StringComparison.Ordinal))
                 .Select(l => l[6..].Trim()).ToList();
             string rbSentence = $"navedit read it back: {(holds ? "it holds" : "it FAILS")} ({string.Join("; ", lines)})";
-            var (verdicts, created, said) = RecheckPatch(p, plugin, folder, probe, target.Instance, target.Profile, target.Game, work);
+            var (verdicts, created, _, doc) = RecheckPatch(p, plugin, folder, probe, target.Instance, target.Profile, target.Game, work);
             return new RepairWritten(esp, holds, rbSentence, checkedRecords, Array.Empty<string>(), verdicts, created,
-                                     $"written by navedit to {esp}; {rbSentence}; {said}", "navedit");
+                                     $"written by navedit to {esp}; {rbSentence}; {SetRecheck(doc, p, created)}", "navedit");
         }, ct);
 
     /// <summary>The re-check of a written patch, by the same rule on the order with the patch added: the verdict per planned
     /// link, the rows new with the patch, and the sentence that says so.</summary>
-    static (List<(string, string, string)> Verdicts, List<string> Created, string Sentence) RecheckPatch(RepairPreview p, string plugin, string folder, string probe,
+    /// <summary>A written set's re-check in the modder's words. A set has no links of its own to judge, so the sentence is
+    /// the rows on the navmeshes it carries (and any it re-points), base against the order with the patch, as navownprobe
+    /// counts them (the re-check file's "sets", RowsAt.Compare's), and the opened row's fate, by its kind and navmesh: a row
+    /// that remains and anything new are said first.</summary>
+    static string SetRecheck(JsonNode doc, RepairPreview p, IReadOnlyList<string> created)
+    {
+        const string end = ". Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.";
+        var sets = doc["sets"] as JsonArray ?? new JsonArray();
+        if (sets.Select(s => (string?)s!["unplaced"]).FirstOrDefault(u => u is not null) is { } unplaced) return "re-check: " + unplaced.TrimEnd('.') + end;
+        var navs = sets.SelectMany(s => s!["navmeshes"]!.AsArray()).Select(n => n!).ToList();
+        int carried = navs.Count(n => (string?)n["role"] == "carried"), repointed = navs.Count - carried;
+        int Count(string status) => navs.Sum(n => n[status]!.AsArray().Count);
+        var fresh = navs.SelectMany(n => n["new"]!.AsArray().Select(x => (string)x!["key"]!)).ToList();
+        string words = p.Kind switch
+        {
+            "NAV-GROUND" => $"ground moved under {p.Navmesh}",
+            "EDGE-ONEWAY" => $"a one-way border link of {p.Navmesh}",
+            "EDGE-IDX" or "EDGE-NAV" or "EDGE-NOMATCH" => $"a broken border link of {p.Navmesh}",
+            _ => $"{p.Kind} on {p.Navmesh}",
+        };
+        var own = navs.Where(n => string.Equals((string?)n["navmesh"], p.Navmesh, StringComparison.OrdinalIgnoreCase)).ToList();
+        bool Has(string status) => own.Any(n => n[status]!.AsArray().Any(x => (string?)x!["kind"] == p.Kind));
+        string? fate = Has("new") || Has("unchanged") ? null : Has("gone") ? $"the row you opened ({words}) is gone" : $"the row you opened ({words}) was not among the rows on the navmeshes it carries";
+        var first = new List<string>();
+        if (Has("new") || Has("unchanged")) first.Add($"the row you opened ({words}) remains");
+        if (fresh.Count > 0) first.Add($"{fresh.Count} finding(s) on its navmeshes are new with the patch ({string.Join("; ", fresh.Take(5))})");
+        if (created.Count > 0) first.Add($"{created.Count} row(s) are new with the patch: " + string.Join("; ", created.Take(5)));
+        string counts = $"{Count("gone")} finding(s) on the {carried} navmesh(es) it carries" + (repointed > 0 ? $" and the {repointed} it re-points" : "")
+                      + $" are gone, {Count("unchanged")} remain, " + (fresh.Count == 0 ? "none is new" : $"{fresh.Count} are new");
+        return "re-check: " + string.Join("; ", first.Append(counts).Append(fate).Where(x => x is not null)) + end;
+    }
+
+    static (List<(string, string, string)> Verdicts, List<string> Created, string Sentence, JsonNode Doc) RecheckPatch(RepairPreview p, string plugin, string folder, string probe,
                                                                                                          string instance, string profile, string game, string work)
     {
         var (_, patched) = Recheck.Orders(p.Candidate, profile, plugin, folder, work);
@@ -150,7 +182,7 @@ internal static class NavRepairLane
             + string.Join(", ", verdicts.GroupBy(v => v.Item3).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}"))
             + (created.Count == 0 ? "; no row is new with the patch" : $"; {created.Count} row(s) are new with the patch: " + string.Join("; ", created.Take(5)))
             + ". Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.";
-        return (verdicts, created, sentence);
+        return (verdicts, created, sentence, r);
     }
 
     static (int Exit, string Text) Probe(string exe, IEnumerable<string> args, string log)
@@ -184,7 +216,7 @@ internal static class NavRepairLane
             .Select(u => $"{(string)u!["source"]!} triangle {(int)u["tri"]!}: {(string)u["why"]!}").ToList();
         var ops = doc["ops"]!.AsArray();
         if (SetOf(doc) is { } set)
-            return new RepairPreview(rowId, navmesh, plan, emit, candidate, entries, unproven, ops, SetSentence(navmesh, set, doc, entries, unproven), set);
+            return new RepairPreview(rowId, navmesh, plan, emit, candidate, entries, unproven, ops, SetSentence(navmesh, set, doc, entries, unproven), set, kind);
         string sentence = entries.Count == 0
             ? $"no repair is planned for {navmesh}: its row is not one the plan takes (a floor row, or unproven in game)" + (unproven.Count > 0 ? $"; {unproven.Count} of its links are unproven in game and offered no repair" : "")
             : $"the repair of {navmesh} touches {entries.Count(e => e.Status != "refused")} navmesh(es) with {ops.Count} edit(s): "
@@ -242,7 +274,7 @@ internal static class NavRepairLane
             : "the read-back FAILS: " + string.Join("; ", rb["records"]!.AsArray().Where(r => !(bool)r!["holds"]!).Select(r => $"{(string)r!["navmesh"]!}: {string.Join(", ", r["differences"]!.AsArray().Select(d => (string)d!))}")
                                                  .Concat(carried.Where(c => !(bool)c!["holds"]!).Select(c => $"carried {(string)c!["type"]!} {(string)c["record"]!} is not its winner {(string?)c["winner"]}'s: {string.Join(", ", c["differences"]!.AsArray().Select(d => (string)d!))}")))
               + (rb["unplannedNavmeshes"]!.AsArray().Count > 0 ? "; navmeshes in the patch the plan does not name: " + string.Join(", ", rb["unplannedNavmeshes"]!.AsArray().Select(x => (string)x!)) : "");
-        var (verdicts, created, said) = RecheckPatch(p, plugin, folder, probe, instance, profile, game, work);
+        var (verdicts, created, said, _) = RecheckPatch(p, plugin, folder, probe, instance, profile, game, work);
         return new RepairWritten(esp, holds, rbSentence, checkedRecords, forwarded, verdicts, created, $"written to {esp}; {rbSentence}; {said}");
     }
 
