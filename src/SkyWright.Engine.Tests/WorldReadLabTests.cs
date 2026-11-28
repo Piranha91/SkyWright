@@ -62,6 +62,40 @@ public sealed class WorldReadLabTests
         var t2 = read.Exterior(tamriel, 5, -2, 2, includePersistent: true);
         Say($"the same answer again: {sw.Elapsed.TotalSeconds:0.000} s, {t2.Winners.Count} winners");
 
+        long onDisk = Directory.GetFiles(cache, "*.swr").Sum(f => new FileInfo(f).Length);
+        Say($"prepared files on disk: {Directory.GetFiles(cache, "*.swr").Length} files, {onDisk / 1048576.0:0.0} MiB");
+
+        // The cells a viewprobe start-up would feed: the 25 grid cells of the Tamriel answer, in every plugin holding them.
+        sw.Restart();
+        int rebuiltCells = 0; long rebuiltRefs = 0, rebuiltNavs = 0, rebuiltLand = 0;
+        foreach (var cell in t.Cells.Where(x => !x.IsPersistentCell))
+            for (int p = 0; p < paths.Count; p++)
+                if (read.PluginCell(p, cell.Cell) is { } cp)
+                { rebuiltCells++; rebuiltRefs += cp.Refs.Count; rebuiltNavs += cp.Navmeshes.Count; if (cp.Land is not null) rebuiltLand++; }
+        Say($"CellPlacements for the {t.Cells.Count(x => !x.IsPersistentCell)} Tamriel grid cells in every plugin holding them: {sw.Elapsed.TotalSeconds:0.000} s; {rebuiltCells} plugin cells, {rebuiltRefs} references, {rebuiltNavs} navmeshes, {rebuiltLand} with heights");
+
+        // Every plugin's every cell against the probes' own walk (LastSighting.Cells), field by field.
+        sw.Restart();
+        long cellsCompared = 0, cellsDiffering = 0; var cellDiffs = new List<string>();
+        for (int p = 0; p < paths.Count; p++)
+        {
+            List<CellPlacements> want;
+            using (var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(paths[p], Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE, HousecarlCore.PluginTextEncoding.ReadFor(paths[p])))
+                want = HarnessShared.LastSighting.Cells(mod).ToList();
+            var rows = read.PluginCells(p);
+            if (!rows.Select(x => x.Cell).SequenceEqual(want.Select(x => x.Cell)))
+            { cellsDiffering++; cellDiffs.Add($"plugin {p}: cell order differs ({rows.Count} rows, {want.Count} cells)"); continue; }
+            for (int i = 0; i < want.Count; i++)
+            {
+                cellsCompared++;
+                if (CellPlacementsDiff.First(want[i], read.PluginCellAt(p, i)) is { } d)
+                { cellsDiffering++; if (cellDiffs.Count < 5) cellDiffs.Add($"plugin {p} cell {want[i].Cell}: {d}"); }
+            }
+        }
+        Say($"PluginCell against LastSighting.Cells: {cellsCompared} plugin cells compared, {cellsDiffering} differing, {sw.Elapsed.TotalSeconds:0.000} s");
+        foreach (var d in cellDiffs) Say($"  {d}");
+        Say($"peak working set after the cell comparison {PeakMiB():0} MiB");
+
         sw.Restart();
         var oracle = WorldReadOracle.Replay(paths);
         Say($"whole-order replay: {sw.Elapsed.TotalSeconds:0.000} s, {oracle.Sightings.Count} references, {oracle.ByCell.Count} cells");
@@ -88,6 +122,7 @@ public sealed class WorldReadLabTests
         Say($"cells whose answers differ: {differing.Count}");
         foreach (var d in differing.Take(5)) Say($"  {d}");
         Say($"peak working set at the end {PeakMiB():0} MiB");
+        Assert.True(cellsDiffering == 0, $"PluginCell differs from LastSighting.Cells in {cellsDiffering} plugin cells; first: {cellDiffs.FirstOrDefault()}");
         Assert.True(differing.Count == 0, $"the world read differs from the whole-order replay in {differing.Count} cells; first: {differing.FirstOrDefault()}");
     }
 }
