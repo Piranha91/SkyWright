@@ -2311,6 +2311,7 @@ def scope_contract_20(tmp: Path, case: str) -> None:
     root = Path(tmp) / "scope-contract-20"
     keep = root / "fixture"
     env = dict(os.environ, PD_FIXTURE_KEEP=str(keep), PYTHONIOENCODING="utf-8")
+    env.setdefault("WB_CORPUS", str(buildlayout.piece("corpus")))   # the probe is built into a temp folder: no build marker
     st = subprocess.run([str(exe), "--self-test"], capture_output=True, text=True, encoding="utf-8",
                         errors="replace", env=env, timeout=300)
     mr = keep / "mr"
@@ -2333,7 +2334,7 @@ def scope_contract_20(tmp: Path, case: str) -> None:
 
     def scope(args, out):
         r = subprocess.run(base + args + ["--json", str(out)], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=300)
+                           errors="replace", timeout=300, env=env)
         return r, (load(out) if out.exists() else None)
 
     r, doc = scope(["--target", "MrA.esp"], root / "complete.json")
@@ -2971,6 +2972,7 @@ def _build_probe(tmp: Path, probe: str):
 
 def _run_fixture_probe(exe: Path, args: list, root: Path):
     env = dict(os.environ, HOUSECARL_RUNLOG_DIR=str(root / "runlog"))
+    env.setdefault("WB_CORPUS", str(buildlayout.piece("corpus")))   # a probe built into a temp folder has no build marker
     env.pop("HOUSECARL_HARNESS_CONFIG", None)
     return subprocess.run([str(exe)] + [str(a) for a in args], capture_output=True, text=True, encoding="utf-8",
                           errors="replace", env=env, timeout=600)
@@ -3118,6 +3120,7 @@ def _build_probe(tmp: Path, probe: str):
 
 def _run_fixture_probe(exe: Path, args: list, root: Path):
     env = dict(os.environ, HOUSECARL_RUNLOG_DIR=str(root / "runlog"))
+    env.setdefault("WB_CORPUS", str(buildlayout.piece("corpus")))   # a probe built into a temp folder has no build marker
     env.pop("HOUSECARL_HARNESS_CONFIG", None)
     return subprocess.run([str(exe)] + [str(a) for a in args], capture_output=True, text=True, encoding="utf-8",
                           errors="replace", env=env, timeout=600)
