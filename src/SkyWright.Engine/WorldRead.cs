@@ -1,4 +1,5 @@
 using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
 
 namespace SkyWright.Engine;
 
@@ -14,7 +15,11 @@ namespace SkyWright.Engine;
 // ======================================================================
 
 /// <summary>A problem the reader cannot work around: one plain sentence saying what went wrong and what to try.</summary>
-public sealed class WorldReadException(string message, Exception? inner = null) : Exception(message, inner);
+/// <param name="PluginPath">The plugin the problem is with, when it is one plugin's.</param>
+public sealed class WorldReadException(string message, Exception? inner = null, string? pluginPath = null) : Exception(message, inner)
+{
+    public string? PluginPath { get; } = pluginPath;
+}
 
 /// <summary>One cell as the last plugin in the order that holds its record states it.</summary>
 /// <param name="Worldspace">Null for an interior.</param>
@@ -77,13 +82,16 @@ public sealed record WorldHolder(int Plugin, FormKey Cell, bool Deleted);
 /// <summary>One cell one plugin holds, with the facts <see cref="PlacementExtract.FromCell"/> gives it: the Interior flag as
 /// the record states it, the worldspace (Null for an interior), the grid as the record states it (null for an interior).</summary>
 /// <param name="IsPersistentCell">The record is its worldspace's persistent (top) cell.</param>
-public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interior, FormKey Worldspace, (int X, int Y)? Grid, bool IsPersistentCell);
+/// <param name="HoldsPersistent">Some placed reference with placement data in it is persistent (schema 3).</param>
+/// <param name="Location">Where the cell record sits in the plugin (schema 3; <see cref="WorldRead.CellRecords"/>).</param>
+public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interior, FormKey Worldspace, (int X, int Y)? Grid, bool IsPersistentCell,
+                                     bool HoldsPersistent, WorldCellLocation Location);
 
 /// <summary>The shared world read over one load order. Thread-safe for reads once open.</summary>
 public sealed class WorldRead
 {
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
-    public const int Schema = 2;
+    public const int Schema = 3;
 
     /// <summary>The Engine build the prepared files are made by: any change to the Engine's code prepares every plugin
     /// once more, so a reader never reads a file an older reader wrote.</summary>
@@ -137,7 +145,7 @@ public sealed class WorldRead
     {
         var paths = orderedPluginPaths.ToArray();
         foreach (var p in paths)
-            if (!File.Exists(p)) throw new WorldReadException($"The plugin {Path.GetFileName(p)} was not found at {p}; check the load order's plugin paths.");
+            if (!File.Exists(p)) throw new WorldReadException($"The plugin {Path.GetFileName(p)} was not found at {p}; check the load order's plugin paths.", null, p);
         try { Directory.CreateDirectory(cacheFolder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { throw new WorldReadException($"The world read's cache folder {cacheFolder} could not be made ({ex.Message}); choose a folder that can be written.", ex); }
@@ -148,7 +156,7 @@ public sealed class WorldRead
         {
             try { shas[i] = WorldReadFile.ContentSha(paths[i]); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            { throw new WorldReadException($"The plugin {Path.GetFileName(paths[i])} could not be read ({ex.Message}); check that the file is not locked.", ex); }
+            { throw new WorldReadException($"The plugin {Path.GetFileName(paths[i])} could not be read ({ex.Message}); check that the file is not locked.", ex, paths[i]); }
         });
         double hash = sw.Elapsed.TotalSeconds;
 
@@ -190,7 +198,7 @@ public sealed class WorldRead
         try { at = WorldReadFile.WriteFor(path, sha, final, Schema, EngineVersion); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            throw new WorldReadException($"The plugin {name} could not be read for the world read ({ex.GetType().Name}: {ex.Message}); check that it is a complete Skyrim Special Edition plugin, or take it out of the load order.", ex);
+            throw new WorldReadException($"The plugin {name} could not be read for the world read ({ex.GetType().Name}: {ex.Message}); check that it is a complete Skyrim Special Edition plugin, or take it out of the load order.", ex, path);
         }
         try
         {
@@ -205,7 +213,7 @@ public sealed class WorldRead
             return f;
         }
         catch (WorldFileUnreadable why)
-        { throw new WorldReadException($"The world read's prepared file for {name} could not be read back ({why.Message}); check the cache folder {cache} is not being changed by another program.", why); }
+        { throw new WorldReadException($"The world read's prepared file for {name} could not be read back ({why.Message}); check the cache folder {cache} is not being changed by another program.", why, path); }
     }
 
     /// <summary>One cell blob; a blob that fails its hash rebuilds the plugin's prepared file once and reads again.</summary>
@@ -339,7 +347,44 @@ public sealed class WorldRead
     /// <summary>The cells one plugin holds, in the order <see cref="PlacementExtract.FromMod"/> walks them with
     /// includeEmpty and includeDeletions (every cell record): keys and facts only, no cell data read.</summary>
     public IReadOnlyList<WorldPluginCell> PluginCells(int plugin)
-        => _files[plugin].Cells.Select(c => new WorldPluginCell(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, c.IsPersistentCell)).ToList();
+        => _files[plugin].Cells.Select(c => new WorldPluginCell(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, c.IsPersistentCell,
+                                                                c.HoldsPersistent, c.Location)).ToList();
+
+    /// <summary>The cell records at <paramref name="rows"/> of <see cref="PluginCells"/>, from <paramref name="mod"/> (the
+    /// plugin itself, opened by the caller), found by their <see cref="WorldPluginCell.Location"/> without walking the
+    /// plugin's other cells. A row whose record is not where the prepared file says, or is another cell, is an error.</summary>
+    public IEnumerable<(int Row, ICellGetter Cell)> CellRecords(ISkyrimModGetter mod, int plugin, IEnumerable<int> rows)
+    {
+        var f = _files[plugin];
+        List<ICellBlockGetter>? blocks = null; List<IWorldspaceGetter>? worlds = null;
+        foreach (int row in rows)
+        {
+            var c = f.Cells[row]; var at = c.Location;
+            ICellGetter? cell = null;
+            try
+            {
+                switch (at.Kind)
+                {
+                    case WorldCellKind.Interior:
+                        blocks ??= mod.Cells.Records.ToList();
+                        cell = blocks[at.A].SubBlocks[at.B].Cells[at.C];
+                        break;
+                    case WorldCellKind.PersistentCell:
+                        worlds ??= mod.Worldspaces.Records.ToList();
+                        cell = worlds[at.A].TopCell;
+                        break;
+                    case WorldCellKind.Exterior:
+                        worlds ??= mod.Worldspaces.Records.ToList();
+                        cell = worlds[at.A].SubCells[at.B].Items[at.C].Items[at.D];
+                        break;
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentOutOfRangeException or IndexOutOfRangeException) { cell = null; }
+            if (cell is null || cell.FormKey != c.Cell)
+                throw new WorldReadException($"The cell {c.Cell} is not where the world read's prepared file for {PluginNames[plugin]} says it is; delete the cache folder {_cache} and try again.", null, _paths[plugin]);
+            yield return (row, cell);
+        }
+    }
 
     /// <summary>The cell at <paramref name="row"/> of <see cref="PluginCells"/>, read back as the plugin read gives it.</summary>
     public CellPlacements PluginCellAt(int plugin, int row)

@@ -746,4 +746,49 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
         var x = r.Lookup(One)?.Ref?.Position.X;
         Assert.True(r.Prepared == 1 && x == 900f, $"[rule 18] a prepared file stating schema 1 must be rebuilt, not read: prepared {r.Prepared}, x {x?.ToString() ?? "nothing"} (900 expected)");
     }
+
+    // ---- rules 19 and 20 (schema 3): where each cell record sits, and which cells hold a persistent reference ----
+
+    [Fact]
+    public void Rule19_each_cell_row_finds_its_own_record_and_says_whether_it_holds_a_persistent_reference()
+    {
+        int found = 0, persistent = 0;
+        foreach (var (name, paths) in CellOrders())
+        {
+            var read = WorldRead.Open(paths, Path.Combine(_dir, "cache-" + Guid.NewGuid().ToString("N")));
+            for (int p = 0; p < paths.Count; p++)
+            {
+                var want = PluginRead(paths[p]);
+                var cells = read.PluginCells(p);
+                using var mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], WrPlugins.Rel, HousecarlCore.PluginTextEncoding.ReadFor(paths[p]));
+                var rows = Enumerable.Range(0, cells.Count).Reverse().ToList();   // out of walk order on purpose
+                var got = read.CellRecords(mod, p, rows).ToList();
+                Assert.True(got.Select(g => g.Row).SequenceEqual(rows), $"[rule 19] {name}, plugin {p}: CellRecords must answer the rows asked for, in that order");
+                foreach (var (row, cell) in got)
+                {
+                    Assert.True(cell.FormKey == want[row].Cell,
+                        $"[rule 19] {name}, plugin {p}, row {row}: the record found at the row's location must be cell {want[row].Cell}, got {cell.FormKey}");
+                    bool holds = want[row].Refs.Any(r => r.Persistent);
+                    Assert.True(cells[row].HoldsPersistent == holds,
+                        $"[rule 19] {name}, plugin {p}, cell {want[row].Cell}: HoldsPersistent must be {holds} (a persistent reference with placement data in the plugin read), got {cells[row].HoldsPersistent}");
+                    found++; if (holds) persistent++;
+                }
+            }
+        }
+        Assert.True(found > 100 && persistent > 0, $"[rule 19] only {found} rows were found, {persistent} holding a persistent reference");
+    }
+
+    [Fact]
+    public void Rule20_a_schema_2_prepared_file_is_rebuilt_not_read()
+    {
+        string cache = Path.Combine(_dir, "cache");
+        var oldPath = WrPlugins.Save(Path.Combine(_dir, "old"), OnePlugin(One, 100));
+        var path = WrPlugins.Save(Path.Combine(_dir, "plugins"), OnePlugin(One, 900));
+        string sha = Sha(path);
+        Directory.CreateDirectory(cache);
+        WorldReadFile.WriteFor(oldPath, sha, WorldReadFile.PathFor(cache, sha, Path.GetFileName(path)), 2, WorldRead.EngineVersion);
+        var r = WorldRead.Open(new[] { path }, cache);
+        var x = r.Lookup(One)?.Ref?.Position.X;
+        Assert.True(r.Prepared == 1 && x == 900f, $"[rule 20] a prepared file stating schema 2 must be rebuilt, not read: prepared {r.Prepared}, x {x?.ToString() ?? "nothing"} (900 expected)");
+    }
 }

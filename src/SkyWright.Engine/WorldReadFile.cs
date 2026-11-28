@@ -17,7 +17,8 @@ namespace SkyWright.Engine;
 //             total file length (int64), section count (int32), then per section: kind (int32), offset (int64),
 //             length (int64), sha256 of its bytes (32 bytes)
 //    sections Placements (every cell's placed records, one blob per cell), Meta (plugin name, key table), Cells,
-//             Directory, Bases; a later schema adds kinds (navmesh, land, more base facts) to the table
+//             Directory, Bases; a later schema adds kinds (navmesh, land, more base facts) to the table. Schema 3 gives each
+//             cell row where its record sits in the plugin (WorldCellLocation) and whether it holds a persistent reference.
 //    end      "SWWEND!!"
 //  A file whose header, length, end marker or a loaded section's hash does not match is not read: it is rebuilt from the
 //  plugin. A cell blob is checked against its own hash when it is read. Every FormKey is stored against the file's own
@@ -34,7 +35,16 @@ readonly record struct WorldEntry(FormKey Key, PlacedRef? Ref, bool Persistent, 
 /// <param name="Offset">The cell's references blob; <paramref name="DataOffset"/> its navmesh and land blob, read only when asked.</param>
 sealed record WorldFileCell(FormKey Cell, string? EditorId, bool Interior, FormKey? Worldspace, (int X, int Y)? Grid, bool IsPersistentCell,
                             long Offset, int Length, ulong Check,
-                            bool FcInterior, FormKey FcWorldspace, (int X, int Y)? FcGrid, long DataOffset, int DataLength, ulong DataCheck);
+                            bool FcInterior, FormKey FcWorldspace, (int X, int Y)? FcGrid, long DataOffset, int DataLength, ulong DataCheck,
+                            bool HoldsPersistent, WorldCellLocation Location);
+
+/// <summary>Where a cell record sits in its plugin, as <see cref="PlacementExtract.FromMod"/> walks it: an interior by its
+/// block, sub-block and place in the sub-block; a worldspace's persistent cell by the worldspace's place in the
+/// worldspace group; an exterior by the worldspace's place, its block, sub-block and place in the sub-block.</summary>
+public readonly record struct WorldCellLocation(WorldCellKind Kind, int A, int B, int C, int D);
+
+/// <summary>Which of the plugin's cell groups a cell record is in.</summary>
+public enum WorldCellKind : byte { Interior = 0, PersistentCell = 1, Exterior = 2 }
 
 /// <summary>A cell's navmesh and land content as a prepared file holds it.</summary>
 sealed record WorldCellData(List<NavmeshGeometry> Navmeshes, float[,]? Land, string? LandUnreadableReason, bool LandDeclaresNoHeights,
@@ -184,6 +194,7 @@ static class WorldReadFile
     sealed class CellBuild
     {
         public required FormKey Cell; public string? EditorId; public bool Interior; public FormKey? Worldspace; public (int, int)? Grid; public bool IsPersistent;
+        public WorldCellLocation Location;
         public readonly List<WorldEntry> Entries = new();
         public required CellPlacements Cp;   // FromCell's own answer: its facts, navmeshes and land are written as given
     }
@@ -255,7 +266,8 @@ static class WorldReadFile
             {
                 var c = cells[i];
                 WriteKey(bw, c.Cell, keys); WriteStr(bw, c.EditorId);
-                bw.Write((byte)((c.Interior ? 1 : 0) | (c.Worldspace is not null ? 2 : 0) | (c.Grid is not null ? 4 : 0) | (c.IsPersistent ? 8 : 0)));
+                bw.Write((byte)((c.Interior ? 1 : 0) | (c.Worldspace is not null ? 2 : 0) | (c.Grid is not null ? 4 : 0) | (c.IsPersistent ? 8 : 0)
+                                | (c.Cp.Refs.Any(r => r.Persistent) ? 16 : 0)));
                 if (c.Worldspace is { } w) WriteKey(bw, w, keys);
                 if (c.Grid is { } g) { bw.Write(g.Item1); bw.Write(g.Item2); }
                 bw.Write(cellRows[i].Off); bw.Write(cellRows[i].Len); bw.Write(cellRows[i].Check);
@@ -263,6 +275,7 @@ static class WorldReadFile
                 WriteKey(bw, c.Cp.Worldspace.IsNull ? null : c.Cp.Worldspace, keys);
                 if (c.Cp.Grid is { } fg) { bw.Write(fg.X); bw.Write(fg.Y); }
                 bw.Write(cellRows[i].DOff); bw.Write(cellRows[i].DLen); bw.Write(cellRows[i].DCheck);
+                bw.Write((byte)c.Location.Kind); bw.Write(c.Location.A); bw.Write(c.Location.B); bw.Write(c.Location.C); bw.Write(c.Location.D);
             }
         }
 
@@ -342,13 +355,13 @@ static class WorldReadFile
     static void WalkCells(ISkyrimModGetter mod, List<CellBuild> cells)
     {
         // Every cell record is its own row, in walk order, as FromMod(includeEmpty, includeDeletions) yields them.
-        void Add(ICellGetter cell, FormKey? ws, bool persistentCell)
+        void Add(ICellGetter cell, FormKey? ws, bool persistentCell, WorldCellLocation at)
         {
             var cp = PlacementExtract.FromCell(cell, ws ?? FormKey.Null);
             var cb = new CellBuild
             {
                 Cell = cell.FormKey, EditorId = cell.EditorID, Interior = ws is null, Worldspace = ws, IsPersistent = persistentCell,
-                Grid = ws is not null && !persistentCell && cell.Grid is { } g ? (g.Point.X, g.Point.Y) : null, Cp = cp,
+                Grid = ws is not null && !persistentCell && cell.Grid is { } g ? (g.Point.X, g.Point.Y) : null, Cp = cp, Location = at,
             };
             cells.Add(cb);
             foreach (var r in cp.Refs) cb.Entries.Add(new WorldEntry(r.FormKey, r, r.Persistent, r.Deleted));
@@ -360,15 +373,35 @@ static class WorldReadFile
                 foreach (var p in cell.Temporary) if (p.Placement is null && !p.IsDeleted) cb.Entries.Add(new WorldEntry(p.FormKey, null, false, false));
             }
         }
+        int bi = 0;
         foreach (var block in mod.Cells.Records)
+        {
+            int si = 0;
             foreach (var sub in block.SubBlocks)
-                foreach (var cell in sub.Cells) Add(cell, null, false);
+            {
+                int ci = 0;
+                foreach (var cell in sub.Cells) Add(cell, null, false, new WorldCellLocation(WorldCellKind.Interior, bi, si, ci++, 0));
+                si++;
+            }
+            bi++;
+        }
+        int wi = 0;
         foreach (var wrld in mod.Worldspaces.Records)
         {
-            if (wrld.TopCell is { } top) Add(top, wrld.FormKey, true);
+            if (wrld.TopCell is { } top) Add(top, wrld.FormKey, true, new WorldCellLocation(WorldCellKind.PersistentCell, wi, 0, 0, 0));
+            int wb = 0;
             foreach (var block in wrld.SubCells)
+            {
+                int wsb = 0;
                 foreach (var sub in block.Items)
-                    foreach (var cell in sub.Items) Add(cell, wrld.FormKey, false);
+                {
+                    int wc = 0;
+                    foreach (var cell in sub.Items) Add(cell, wrld.FormKey, false, new WorldCellLocation(WorldCellKind.Exterior, wi, wb, wsb, wc++));
+                    wsb++;
+                }
+                wb++;
+            }
+            wi++;
         }
     }
 
@@ -577,8 +610,10 @@ static class WorldReadFile
             byte ff = cr.ReadByte();
             var fws = ReadNKey(cr, keys) ?? FormKey.Null;
             (int, int)? fgrid = (ff & 2) != 0 ? (cr.ReadInt32(), cr.ReadInt32()) : null;
+            long doff = cr.ReadInt64(); int dlen = cr.ReadInt32(); ulong dchk = cr.ReadUInt64();
+            var loc = new WorldCellLocation((WorldCellKind)cr.ReadByte(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32());
             cells[i] = new WorldFileCell(key, edid, (f & 1) != 0, ws, grid, (f & 8) != 0, off, len, chk,
-                                         (ff & 1) != 0, fws, fgrid, cr.ReadInt64(), cr.ReadInt32(), cr.ReadUInt64());
+                                         (ff & 1) != 0, fws, fgrid, doff, dlen, dchk, (f & 16) != 0, loc);
         }
 
         var dirBytes = Sec(KindDirectory);
