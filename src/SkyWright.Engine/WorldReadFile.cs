@@ -17,7 +17,8 @@ namespace SkyWright.Engine;
 //             total file length (int64), section count (int32), then per section: kind (int32), offset (int64),
 //             length (int64), sha256 of its bytes (32 bytes)
 //    sections Placements (every cell's placed records, one blob per cell), Meta (plugin name, key table), Cells,
-//             Directory, Bases; a later schema adds kinds (navmesh, land, more base facts) to the table. Schema 3 gives each
+//             Directory, Bases; a later schema adds kinds (navmesh, land, more base facts) to the table. Schema 5 gives each cell row
+//             the box of the grid squares its placed records stand in, and each directory row a duplicate bit. Schema 3 gives each
 //             cell row where its record sits in the plugin (WorldCellLocation) and whether it holds a persistent reference.
 //    end      "SWWEND!!"
 //  A file whose header, length, end marker or a loaded section's hash does not match is not read: it is rebuilt from the
@@ -36,7 +37,7 @@ readonly record struct WorldEntry(FormKey Key, PlacedRef? Ref, bool Persistent, 
 sealed record WorldFileCell(FormKey Cell, string? EditorId, bool Interior, FormKey? Worldspace, (int X, int Y)? Grid, bool IsPersistentCell,
                             long Offset, int Length, ulong Check,
                             bool FcInterior, FormKey FcWorldspace, (int X, int Y)? FcGrid, long DataOffset, int DataLength, ulong DataCheck,
-                            bool HoldsPersistent, WorldCellLocation Location);
+                            bool HoldsPersistent, WorldCellLocation Location, (int MinX, int MinY, int MaxX, int MaxY)? PlacedSquares = null);
 
 /// <summary>Where a cell record sits in its plugin, as <see cref="PlacementExtract.FromMod"/> walks it: an interior by its
 /// block, sub-block and place in the sub-block; a worldspace's persistent cell by the worldspace's place in the
@@ -105,7 +106,9 @@ sealed class WorldFile
     /// one): its temporary copy is then deleted at once, so none is left behind.</summary>
     public byte[]? Bytes { get; set; }
 
-    public const byte FlagPersistent = 1, FlagDeleted = 2, FlagPlacement = 4;
+    /// <summary><see cref="FlagDuplicate"/> (schema 5): the plugin holds more than one record of the reference; the row is the
+    /// last one walked.</summary>
+    public const byte FlagPersistent = 1, FlagDeleted = 2, FlagPlacement = 4, FlagDuplicate = 8;
 
     /// <summary>The directory row of a reference, or -1 when this plugin holds no record of it.</summary>
     public int Find(FormKey key) => Search(DirKeys, key);
@@ -326,14 +329,24 @@ static class WorldReadFile
                 if (c.Cp.Grid is { } fg) { bw.Write(fg.X); bw.Write(fg.Y); }
                 bw.Write(cellRows[i].DOff); bw.Write(cellRows[i].DLen); bw.Write(cellRows[i].DCheck);
                 bw.Write((byte)c.Location.Kind); bw.Write(c.Location.A); bw.Write(c.Location.B); bw.Write(c.Location.C); bw.Write(c.Location.D);
+                // schema 5: the grid squares its placed records stand in, as a box (the nudge's neighbourhood reads by position)
+                var squares = c.Entries.Where(e => e.Ref is not null).Select(e => WorldGrid.Of(e.Ref!.Position)).ToList();
+                bw.Write(squares.Count > 0);
+                if (squares.Count > 0) { bw.Write(squares.Min(q => q.X)); bw.Write(squares.Min(q => q.Y)); bw.Write(squares.Max(q => q.X)); bw.Write(squares.Max(q => q.Y)); }
             }
         }
 
         // Directory: every placed record, sorted by packed key; a duplicate keeps the last one walked.
         var dir = new Dictionary<ulong, (int Cell, byte Flags)>();
+        var seen = new HashSet<ulong>(); var twice = new HashSet<ulong>();
         for (int i = 0; i < cells.Count; i++)
             foreach (var e in cells[i].Entries)
-                dir[keys.Packed(e.Key)] = (i, (byte)((e.Persistent ? WorldFile.FlagPersistent : 0) | (e.Deleted ? WorldFile.FlagDeleted : 0) | (e.Ref is not null ? WorldFile.FlagPlacement : 0)));
+            {
+                var pk = keys.Packed(e.Key);
+                if (!seen.Add(pk)) twice.Add(pk);
+                dir[pk] = (i, (byte)((e.Persistent ? WorldFile.FlagPersistent : 0) | (e.Deleted ? WorldFile.FlagDeleted : 0) | (e.Ref is not null ? WorldFile.FlagPlacement : 0)));
+            }
+        foreach (var pk in twice) dir[pk] = (dir[pk].Cell, (byte)(dir[pk].Flags | WorldFile.FlagDuplicate));
         var dirKeys = dir.Keys.ToArray(); Array.Sort(dirKeys);
 
         var baseList = bases.Select(kv => (Packed: keys.Packed(kv.Key), kv.Value)).OrderBy(x => x.Packed).ToArray();
@@ -730,8 +743,9 @@ static class WorldReadFile
             (int, int)? fgrid = (ff & 2) != 0 ? (cr.ReadInt32(), cr.ReadInt32()) : null;
             long doff = cr.ReadInt64(); int dlen = cr.ReadInt32(); ulong dchk = cr.ReadUInt64();
             var loc = new WorldCellLocation((WorldCellKind)cr.ReadByte(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32());
+            (int, int, int, int)? squares = cr.ReadBoolean() ? (cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32()) : null;
             cells[i] = new WorldFileCell(key, edid, (f & 1) != 0, ws, grid, (f & 8) != 0, off, len, chk,
-                                         (ff & 1) != 0, fws, fgrid, doff, dlen, dchk, (f & 16) != 0, loc);
+                                         (ff & 1) != 0, fws, fgrid, doff, dlen, dchk, (f & 16) != 0, loc, squares);
         }
 
         var dirBytes = Sec(KindDirectory);

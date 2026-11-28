@@ -72,26 +72,33 @@ public sealed record WorldAnswer(
 public sealed record BaseFacts(FormKey Key, string TypeName, string? EditorId, string? Model, string? FemaleModel, Vec3? Obnd,
                                bool IsMarker, bool LightCanBeCarried, int Plugin, string PluginName);
 
+/// <summary>One placed record of one plugin's cell as its prepared file holds it (<see cref="WorldRead.PlacedAt"/>).</summary>
+/// <param name="Ref">Its placement; null for a record with no placement data (a deletion, nearly always).</param>
+public sealed record WorldPlacedRecord(FormKey Reference, PlacedRef? Ref, bool Persistent, bool Deleted);
+
 /// <summary>Where <see cref="WorldRead.Open"/> spent its time, in seconds.</summary>
 public sealed record WorldReadTimings(double HashSeconds, double PrepareSeconds, double LoadSeconds);
 
 /// <summary>One plugin's record of a reference or a navmesh: the plugin, the cell it files the record under, and whether
-/// the record is flagged deleted.</summary>
-public sealed record WorldHolder(int Plugin, FormKey Cell, bool Deleted);
+/// the record is flagged deleted. <paramref name="Duplicate"/>: the plugin holds more than one record of the reference
+/// (schema 5), so <paramref name="Cell"/> names only the last one walked.</summary>
+public sealed record WorldHolder(int Plugin, FormKey Cell, bool Deleted, bool Duplicate = false);
 
 /// <summary>One cell one plugin holds, with the facts <see cref="PlacementExtract.FromCell"/> gives it: the Interior flag as
 /// the record states it, the worldspace (Null for an interior), the grid as the record states it (null for an interior).</summary>
 /// <param name="IsPersistentCell">The record is its worldspace's persistent (top) cell.</param>
 /// <param name="HoldsPersistent">Some placed reference with placement data in it is persistent (schema 3).</param>
 /// <param name="Location">Where the cell record sits in the plugin (schema 3; <see cref="WorldRead.CellRecords"/>).</param>
+/// <param name="PlacedSquares">The grid squares (<see cref="WorldGrid.Of"/>) its placed records with placement data stand
+/// in, as a box: their least and greatest X and Y (schema 5); null when it holds none.</param>
 public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interior, FormKey Worldspace, (int X, int Y)? Grid, bool IsPersistentCell,
-                                     bool HoldsPersistent, WorldCellLocation Location);
+                                     bool HoldsPersistent, WorldCellLocation Location, (int MinX, int MinY, int MaxX, int MaxY)? PlacedSquares = null);
 
 /// <summary>The shared world read over one load order. Thread-safe for reads once open.</summary>
 public sealed class WorldRead
 {
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
-    public const int Schema = 4;
+    public const int Schema = 5;
 
     /// <summary>The Engine build the prepared files are made by: any change to the Engine's code prepares every plugin
     /// once more, so a reader never reads a file an older reader wrote.</summary>
@@ -292,7 +299,7 @@ public sealed class WorldRead
         var persistent = includePersistent && _persistentCells.TryGetValue(worldspace, out var pc) ? pc.ToHashSet() : new HashSet<FormKey>();
         return Answer(whole, persistent, p =>
         {
-            int gx = (int)MathF.Floor(p.X / 4096f), gy = (int)MathF.Floor(p.Y / 4096f);
+            var (gx, gy) = WorldGrid.Of(p);
             return Math.Abs(gx - x) <= ring && Math.Abs(gy - y) <= ring;
         });
     }
@@ -366,7 +373,7 @@ public sealed class WorldRead
         for (int p = 0; p < _files.Length; p++)
         {
             var f = _files[p]; int i = f.Find(reference);
-            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.DirCell[i]].Cell, (f.DirFlags[i] & WorldFile.FlagDeleted) != 0));
+            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.DirCell[i]].Cell, (f.DirFlags[i] & WorldFile.FlagDeleted) != 0, (f.DirFlags[i] & WorldFile.FlagDuplicate) != 0));
         }
         return list;
     }
@@ -387,7 +394,7 @@ public sealed class WorldRead
     /// includeEmpty and includeDeletions (every cell record): keys and facts only, no cell data read.</summary>
     public IReadOnlyList<WorldPluginCell> PluginCells(int plugin)
         => _files[plugin].Cells.Select(c => new WorldPluginCell(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, c.IsPersistentCell,
-                                                                c.HoldsPersistent, c.Location)).ToList();
+                                                                c.HoldsPersistent, c.Location, c.PlacedSquares)).ToList();
 
     // Every top-level record group of a plugin (ISkyrimModGetter's IGroupGetter properties). The cell groups are not one
     // (a list group), and the worldspace group's records come without their cells.
@@ -481,6 +488,12 @@ public sealed class WorldRead
             yield return (row, cell);
         }
     }
+
+    /// <summary>Every placed record the prepared file holds for the cell at <paramref name="row"/> of <see cref="PluginCells"/>,
+    /// in the plugin's own order (its references with placement data first, as <see cref="PlacementExtract.FromCell"/> gives
+    /// them, then those without): a record with no placement data is kept, because it is still the reference's record here.</summary>
+    public IReadOnlyList<WorldPlacedRecord> PlacedAt(int plugin, int row)
+        => ReadCell(plugin, row).Select(e => new WorldPlacedRecord(e.Key, e.Ref, e.Persistent, e.Deleted)).ToList();
 
     /// <summary>The cell at <paramref name="row"/> of <see cref="PluginCells"/>, read back as the plugin read gives it.</summary>
     public CellPlacements PluginCellAt(int plugin, int row)

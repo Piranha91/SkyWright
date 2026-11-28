@@ -14,6 +14,7 @@
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
     <None Include="load-settle-exemptions.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\_shared\EnablePopulation.cs" Link="EnablePopulation.cs" />
+    <Compile Include="..\_shared\WorldReadSwitch.cs" Link="WorldReadSwitch.cs" />
     <Compile Include="..\_shared\EnableArms.cs" Link="EnableArms.cs" />
   </ItemGroup>
   <ItemGroup>

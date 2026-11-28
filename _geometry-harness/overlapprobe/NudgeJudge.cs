@@ -99,6 +99,30 @@ public static class NudgeJudge
         return Scope(idx, cands, placed.Select(p => p.Key).ToList(), none, isBaseGame, pluginName, order, squares);
     }
 
+    /// <summary>The state gates of a candidate (the main pass and the nudge's): a load-time chain the run could not read to
+    /// the end, or a Base Object Swapper resolution that is random or not one base, sets it aside, counted.</summary>
+    public static bool StateGate(OverlapIndex idx, EnableArms arms, PopulationMode popMode, SurfaceOverlapCandidate c, CandidateSkips s)
+    {
+        if (popMode != PopulationMode.Flags && !arms.Winner(c.Key).Resolved) { s.EnableStateUnresolved++; return false; }
+        if (idx.BosSwaps.TryGetValue(c.Key, out var bos) && (bos.Random || bos.PerSession || bos.PropertiesRandom || bos.Alternatives.Count != 1))
+        { s.BosUnresolved++; return false; }
+        return true;
+    }
+
+    /// <summary>The nudge's candidates among the references <paramref name="include"/> admits: this probe's candidates with the
+    /// base game included, through its state gates.</summary>
+    public static List<SurfaceOverlapCandidate> Candidates(OverlapIndex idx, Func<FormKey, (TriangleSoup? Soup, char Src, string? Reason)> geometryOf,
+        ISet<string> obstructing, Func<FormKey, bool>? enabledOf, Func<FormKey, bool> markerModel, Func<SurfaceOverlapCandidate, CandidateSkips, bool> stateGates,
+        Func<FormKey, Snap, bool> include)
+        => idx.SurfaceCandidates(geometryOf, obstructing, _ => false, out var nudgeSkips, enabledOf, include, markerModel)
+              .Where(c => stateGates(c, nudgeSkips)).ToList();
+
+    /// <summary>An obstructing, present, non-marker reference whose base has no strict render soup: near a nudge, counted, not judged.</summary>
+    public static bool NoGeometry(OverlapIndex idx, FormKey k, Func<FormKey, bool>? enabledOf, ISet<string> obstructing, Func<FormKey, bool> markerModel,
+                                  Func<FormKey, TriangleSoup?> soupOf)
+        => enabledOf?.Invoke(k) != false && idx.RefBase.TryGetValue(k, out var nb) && idx.BaseInfo.TryGetValue(nb, out var nbi) && obstructing.Contains(nbi.Type)
+           && !idx.BaseIsMarker.Contains(nb) && DetectorModel.ClassifyHost(nbi.Type, nbi.Edid) != HostClass.Marker && !markerModel(nb) && soupOf(nb) is null;
+
     static float[] P(JsonElement e) => e.EnumerateArray().Select(x => x.GetSingle()).ToArray();
 
     /// <summary>The --nudge mode: read the request, judge, write the answer; exit 0 with an answer, 2 with a one-sentence
@@ -147,12 +171,10 @@ public static class NudgeJudge
         return 0;
     }
 
-    /// <summary>The --nudge-scope mode (Gate F): the neighbourhood of every object the request names, written for the app's quick
-    /// judge (<see cref="NudgeScope"/>); exit 0 with the file, 2 with a one-sentence refusal on stderr.</summary>
-    public static int RunScope(string requestPath, string outPath, OverlapIndex idx, Func<Func<FormKey, Snap, bool>, List<SurfaceOverlapCandidate>> candidatesNear,
-                               Func<int, bool> isBaseGame, Func<int, string> pluginName, Func<FormKey, bool> drawnWithoutGeometry, string order)
+    /// <summary>The objects a --nudge-scope request names, or the one-sentence refusal when it cannot be read; read before the
+    /// load order, so a bad request refuses at once.</summary>
+    public static (List<FormKey>? Seeds, string? Refused) ReadScopeSeeds(string requestPath)
     {
-        var clock = Stopwatch.StartNew();
         List<FormKey> seeds;
         try
         {
@@ -162,10 +184,18 @@ public static class NudgeJudge
         }
         catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
         {
-            Console.Error.WriteLine($"the nudge neighbourhood request {requestPath} could not be read ({ex.Message}); press Nudge again.");
-            return 2;
+            return (null, $"the nudge neighbourhood request {requestPath} could not be read ({ex.Message}); press Nudge again.");
         }
-        if (seeds.Count == 0) { Console.Error.WriteLine("the nudge neighbourhood request names no object as a FormKey; press Nudge again."); return 2; }
+        if (seeds.Count == 0) return (null, "the nudge neighbourhood request names no object as a FormKey; press Nudge again.");
+        return (seeds, null);
+    }
+
+    /// <summary>The --nudge-scope mode (Gate F): the neighbourhood of every object the request names (<see cref="ReadScopeSeeds"/>),
+    /// written for the app's quick judge (<see cref="NudgeScope"/>); exit 0 with the file.</summary>
+    public static int RunScope(IReadOnlyList<FormKey> seeds, string outPath, OverlapIndex idx, Func<Func<FormKey, Snap, bool>, List<SurfaceOverlapCandidate>> candidatesNear,
+                               Func<int, bool> isBaseGame, Func<int, string> pluginName, Func<FormKey, bool> drawnWithoutGeometry, string order)
+    {
+        var clock = Stopwatch.StartNew();
         var scope = ScopeOver(seeds, idx, candidatesNear, isBaseGame, pluginName, drawnWithoutGeometry, order);
         scope.Write(outPath);
         long tris = scope.Models.Sum(m => (long)m.TriangleCount);
