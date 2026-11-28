@@ -141,10 +141,10 @@ internal static class Shell
             }
         };
         Records.SelectedItemChanged += (_, e) => { if (!_following && e.NewValue is TreeViewItem { Tag: TreeNode { Kind: "ref" } n }) { CurrentRow = null; OpenRef(n.Key, CellOfRef(n.Key)); } };
-        ScrollViewer.SetHorizontalScrollBarVisibility(FindingList, ScrollBarVisibility.Auto);
+        ScrollViewer.SetHorizontalScrollBarVisibility(FindingList, ScrollBarVisibility.Disabled);   // its lines wrap instead
         FindingList.SelectionChanged += (_, _) =>
         {
-            if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f }) return;
+            if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f } || _markingFinding) return;
             if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); CurrentRow = null; OpenRef(f.Row.RefKey!, f.Row.Cell); }
             else SetBanner($"finding {f.Rank} ({f.Row.CheckId}) does not open the viewer: {f.Row.WhyNot}.");
         };
@@ -174,11 +174,21 @@ internal static class Shell
             try { var r = await Repair.WriteAsync(f, "WbNavRepair"); SetBanner("repair: " + r.Sentence); foreach (var (row, kind, verdict) in r.Verdicts) WorkbenchHost.Say($"repair re-check: {kind} {row}: {verdict}"); }
             catch (Exception ex) { SetBanner("repair write refused: " + ex.Message); }
         };
+        // the last written repair, taken back: the file its write made (and the folder, if it made it), unless changed or enabled
+        var repairTakeBack = new Button { Content = "Take back repair", Margin = new Thickness(4), IsEnabled = false,
+                                          ToolTip = "remove the last written repair's patch from the Output Folder; refused if it changed since, or is enabled in Mod Organizer 2" };
+        repairTakeBack.Click += async (_, _) =>
+        {
+            try { SetBanner(await Repair.TakeBackAsync()); }
+            catch (Exception ex) { SetBanner("take back refused: " + ex.Message); }
+            repairTakeBack.IsEnabled = Repair.Made is not null;
+        };
+        Repair.Changed += () => repairTakeBack.Dispatcher.BeginInvoke(() => repairTakeBack.IsEnabled = Repair.Made is not null);
         repairPreview.IsEnabled = repairWrite.IsEnabled = false;
-        ToolTipService.SetShowOnDisabled(repairPreview, true); ToolTipService.SetShowOnDisabled(repairWrite, true);
+        ToolTipService.SetShowOnDisabled(repairPreview, true); ToolTipService.SetShowOnDisabled(repairWrite, true); ToolTipService.SetShowOnDisabled(repairTakeBack, true);
         FindingList.SelectionChanged += (_, _) => repairPreview.IsEnabled = repairWrite.IsEnabled = Selected() is not null;
         var repairBar = new StackPanel { Orientation = Orientation.Horizontal };
-        repairBar.Children.Add(repairPreview); repairBar.Children.Add(repairWrite);
+        repairBar.Children.Add(repairPreview); repairBar.Children.Add(repairWrite); repairBar.Children.Add(repairTakeBack);
         var findingsTab = new DockPanel();
         DockPanel.SetDock(repairBar, Dock.Top);
         findingsTab.Children.Add(repairBar); findingsTab.Children.Add(FindingList);
@@ -265,7 +275,8 @@ internal static class Shell
         // into a 1x66 view, stage 3 receipts). A smaller size asked for opens at this minimum and says so.
         Window = new Window { Title = title, Width = 1440, Height = 960, MinWidth = MinWidth, MinHeight = MinHeight, Content = root,
                               Background = Theme.Brush(Theme.Back), Foreground = Theme.Brush(Theme.Text) };
-        Window.Closed += (_, _) => { Closed = true; Current?.StopFrame(); };
+        // a closed window ends the scene's frame loop, or the idle wait when no scene is open (Program's loop then ends)
+        Window.Closed += (_, _) => { Closed = true; Current?.StopFrame(); SceneDirector.Wake(); };
         FillConflicts();
         FillFindings();
         StartServer(Window.Dispatcher);
@@ -307,11 +318,21 @@ internal static class Shell
     }
     static string _bannerSaid = "";
 
-    /// <summary>Select a Findings row in its tab, as a click does (the script's repair steps).</summary>
+    static bool _markingFinding;
+
+    /// <summary>Mark a Findings row in its tab for a repair (the state tools' and the script's repair steps): selected, so the
+    /// repair buttons follow it, and scrolled into view; a row that opens no viewer does not say so on the banner here, as a
+    /// repair of it is under way.</summary>
     internal static void SelectFinding(RankedFinding f)
     {
         foreach (var it in FindingList.Items)
-            if (it is ListBoxItem { Tag: RankedFinding g } li && g.Rank == f.Rank) { FindingList.SelectedItem = li; li.BringIntoView(); return; }
+            if (it is ListBoxItem { Tag: RankedFinding g } li && g.Rank == f.Rank)
+            {
+                _markingFinding = true;
+                try { FindingList.SelectedItem = li; } finally { _markingFinding = false; }
+                FindingList.ScrollIntoView(li);
+                return;
+            }
     }
     internal static string BannerText => _bannerSaid;
 
@@ -416,34 +437,50 @@ internal static class Shell
         // each ticked check first: ran with its rows, or why not, so a check that failed never reads as one that found nothing
         foreach (var c in Bundle?.Checks ?? Array.Empty<CheckStatus>()) FindingList.Items.Add(CheckItem(c));
         if (Bundle is null) FindingList.Items.Add(EmptyItem("Nothing checked yet. Check a mod on the Start tab, or load earlier results."));
-        foreach (var f in Findings)
-        {
-            var item = new ListBoxItem
-            {
-                Content = FindingWords.Line(f, Bundle?.Manual == true),
-                Tag = f,
-            };
-            if (f.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
-            if (f.Row.Role == "incomplete") item.Foreground = Brushes.DarkOrange;
-            FindingList.Items.Add(item);
-        }
+        foreach (var f in Findings) FindingList.Items.Add(FindingItem(f, Bundle?.Manual == true));
     }
 
-    /// <summary>A ticked check's line on the Findings tab, with the probe's "?" help after it when the check is a probe.</summary>
+    /// <summary>A Findings row's line on the Other issues tab.</summary>
+    internal static ListBoxItem FindingItem(RankedFinding f, bool manual)
+    {
+        // wrapped at the list's width (the list scrolls only up and down), so the whole row reads without scrolling sideways
+        var item = new ListBoxItem { Content = new TextBlock { Text = FindingWords.Line(f, manual), TextWrapping = TextWrapping.Wrap }, Tag = f };
+        if (f.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
+        if (f.Row.Role == "incomplete") item.Foreground = Brushes.DarkOrange;
+        return item;
+    }
+
+    /// <summary>A check state in plain words, and whether it is something the modder must act on: a check that was asked for
+    /// and did not give its result (refused, blocked, no result, failed). A check that does not apply, is not built yet or is
+    /// a step done by hand is not, any more than one that ran. Red (salmon) is the window's colour for something to act on.</summary>
+    internal static (string Words, bool ActOn) CheckStateWords(CheckStatus c) => c.State switch
+    {
+        "ran" => ($"ran, {CheckStatusWords.Rows(c)}", false),
+        "not-applicable" => ($"does not apply here: {c.Why}", false),
+        "unsupported" => ($"cannot be checked yet: {c.Why}", false),
+        "manual" => ($"a step done by hand: {c.Why}", false),
+        "blocked" => ($"could not run: {c.Why}", true),
+        "rejected" => ($"its result was refused: {c.Why}", true),
+        "no result" => ($"gave no result: {c.Why}", true),
+        _ => ($"{c.State}: {c.Why}", true),
+    };
+
+    /// <summary>A ticked check's line on the Findings tab: the check in words (<see cref="ProbeNames"/>), with the probe's
+    /// "?" help after its name when the check is a probe, then its state in plain words; it wraps at the list's width.</summary>
     internal static ListBoxItem CheckItem(CheckStatus c)
     {
-        var rest = c.State == "ran" ? $": ran, {CheckStatusWords.Rows(c)}" : $": {c.State}: {c.Why}";
-        object content = c.CheckId + rest;
+        var (words, actOn) = CheckStateWords(c);
+        var rest = ": " + words;
+        var line = new TextBlock { TextWrapping = TextWrapping.Wrap };
         if (ProbeHelp.Of(c.CheckId) is not null)
         {
-            // the "?" sits right after the id, so a long line never scrolls it out of view
-            var line = new TextBlock();
-            line.Inlines.Add(new System.Windows.Documents.Run(c.CheckId));
+            // the "?" sits right after the name, so it stays where the eye finds it however the line wraps
+            line.Inlines.Add(new System.Windows.Documents.Run(ProbeNames.Of(c.CheckId)));
             line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Button(c.CheckId)) { BaselineAlignment = BaselineAlignment.Center });
             line.Inlines.Add(new System.Windows.Documents.Run(rest));
-            content = line;
         }
-        return new ListBoxItem { Content = content, Foreground = c.State == "ran" ? Brushes.DarkGray : Brushes.Salmon };
+        else line.Text = ProbeNames.Of(c.CheckId) + rest;
+        return new ListBoxItem { Content = line, Foreground = actOn ? Brushes.Salmon : Brushes.DarkGray };
     }
 
     /// <summary>The Records tree shows only the records a conflict involves (on by default); off, it shows every record and

@@ -32,7 +32,7 @@ internal sealed class StateTools
     static readonly string[] EditVerbs = { "stage", "disable", "nudge", "undo", "commit", "recheck", "revert", "drop", "move_with", "find_clear", "choose" };
     /// <summary>Every verb workbench_act takes, as its description and its unknown-verb refusal name them (one list:
     /// <c>StateToolsTests</c> holds each to the dispatch).</summary>
-    internal const string VerbList = "select, stage, disable, nudge, undo, revert, drop, view, decide, commit, recheck, move_with, find_clear, choose, repair_preview, repair_write, layer, frame_log, load_order, map, results, world, open_profile, select_mods, select_probes, set_output, set_work_folder, run, abort, capture_window, show_tab, search_mods or open";
+    internal const string VerbList = "select, stage, disable, nudge, undo, revert, drop, view, decide, commit, recheck, move_with, find_clear, choose, repair_preview, repair_write, repair_take_back, layer, frame_log, load_order, map, results, world, open_profile, select_mods, select_probes, set_output, set_work_folder, run, abort, capture_window, show_tab, search_mods or open";
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     internal static CallToolResult Refuse(string sentence) => new() { IsError = true, Content = [new TextContentBlock { Text = sentence }] };
@@ -125,8 +125,9 @@ internal sealed class StateTools
                  "undo (the last staged edit, a disable too); commit (write the staged edits to the new patch plugin `patch`: `dry_run` true, the default, " +
                  "previews the values and masters and writes nothing; false writes, and then re-checks the open conflict in the background, " +
                  "about 70-80 s, read with workbench_state wait_seconds); recheck (re-check the open conflict against the written patch `patch`). " +
-                 "repair_preview (plan the repair of the navmesh Findings row `finding`: relink a broken border, or move vertices to follow ground a later plugin moved; nothing is written) and " +
-                 "repair_write (write that row's previewed plan to the new patch `patch` under the Output Folder, read every planned navmesh back against its winner, and re-check the order with the patch added: each link repaired, cut or refused). " +
+                 "repair_preview (plan the repair of the navmesh Findings row `finding`: relink a broken border, or move vertices to follow ground a later plugin moved; nothing is written), " +
+                 "repair_write (write that row's previewed plan to the new patch `patch` under the Output Folder, read every planned navmesh back against its winner, and re-check the order with the patch added: each link repaired, cut or refused); " +
+                 "repair_take_back (remove the last written repair's patch, and its folder when the write made it and it is then empty; refused when the patch changed since the write or the profile enables it). " +
                  "stage also takes `offset` (typed, such as \"+120 x\" or \"15°\"), `axis` (lock the move to x, y, z or xy), `snap` (round the moved axes to a grid, units) and `angle_snap` (degrees). " +
                  "revert (drop one reference's staged edits; a written one is removed from its patch); drop (lower a reference straight down onto the drawn surface or terrain below it, measured from the reference's lowest 16 units, so a wider part higher up that would touch first is not seen; it lowers only, and is refused when another surface already crosses the reference; render triangles, not collision); " +
                  "view (`op`: show_original, show_edited, ghost_on, ghost_off, hide, hide_part with `part`, hide_in_front, see_through with `ref`, `mod` or `plugin`, isolate, restore; view only, never written); " +
@@ -221,6 +222,7 @@ internal sealed class StateTools
             if (v == "find_clear") return FindClear(hub.Surface, max, snap);
             if (v == "choose") { var ch = await Choose(hub.Surface, n); if (ch.IsError != true) SaveSession(hub.Surface); return ch; }
             if (v is "repair_preview" or "repair_write") return await Repair(hub.Surface, v, finding, patch);
+            if (v == "repair_take_back") return await RepairTakeBack(hub.Surface);
             if (v == "disable") { var dr = await DisableOnUi(hub.Surface, @ref); if (dr.IsError != true) SaveSession(hub.Surface); return dr; }
             if (v == "nudge") return await NudgeOnUi(hub.Surface, @ref, op);
             if (finding is { } fr) return await SelectFinding(hub.Surface, verb, fr);
@@ -483,6 +485,7 @@ internal sealed class StateTools
         var row = s.Findings.FirstOrDefault(r => r.Rank == rank);
         if (row is null) return Refuse($"no Findings row ranked {rank} is listed; read workbench_state with project [\"findings\"] to see the ranks.");
         if (v == "repair_write" && string.IsNullOrWhiteSpace(patch)) return Refuse("repair_write needs patch, the new plugin's name (for example WbNavRepair).");
+        s.ShowFinding(row);                                  // the row it is about, marked in the list as a click leaves it
         string said;
         try
         {
@@ -491,6 +494,16 @@ internal sealed class StateTools
         }
         catch (InvalidOperationException ex) { return Refuse(ex.Message); }
         s.Say(said);                                         // the window says it, as its own Preview and Write buttons do
+        return Answer(new { said, state = Project(s, new[] { "repair" }, 20, 0, null) });
+    }
+
+    /// <summary>repair_take_back: the window's Take back button, by the same path (<see cref="RepairDesk.TakeBackAsync"/>).</summary>
+    static async Task<CallToolResult> RepairTakeBack(IWorkbenchSurface s)
+    {
+        string said;
+        try { said = await s.RepairTakeBackAsync(); }
+        catch (InvalidOperationException ex) { return Refuse(ex.Message); }
+        s.Say(said);
         return Answer(new { said, state = Project(s, new[] { "repair" }, 20, 0, null) });
     }
 

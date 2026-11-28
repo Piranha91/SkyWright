@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -29,6 +30,10 @@ internal sealed record RepairPreview(string RowId, string Navmesh, string Plan, 
 internal sealed record RepairWritten(string Patch, bool ReadBackHolds, string ReadBack, IReadOnlyList<(string Record, bool Holds)> Checked,
                                      IReadOnlyList<string> Forwarded, IReadOnlyList<(string Row, string Kind, string Verdict)> Verdicts,
                                      IReadOnlyList<string> Created, string Sentence, string Route = "houseCARL");
+
+/// <summary>What one write of a repair made, recorded at the write so it can be taken back: the plugin, the folder holding
+/// it, whether the write made that folder, and each file the write made with its sha256, on the target it was written for.</summary>
+internal sealed record RepairWriteRecord(string Plugin, string Folder, bool MadeFolder, IReadOnlyList<(string Path, string Sha256)> Files, WriteTarget Target);
 
 /// <summary>THE NAVMESH REPAIR LANE (task 2026-11-16-navmesh-repair): preview, write, read back and re-check a navmesh
 /// Findings row's repair (<see cref="RepairDesk"/> holds the app's). Nothing here decides a repair: navownprobe owns the rows and runs NavRepair's plan (<c>--repair-plan</c>).
@@ -82,14 +87,17 @@ internal static class NavRepairLane
         // the plan's other rows: not the set's own rows, not a member's ground row (the set is its repair), not one it leaves out
         var rest = entries.Where(e => e.Class != "use_version" && !left.Contains(e.Navmesh) && !(e.Class == "ground" && members.Contains(e.Navmesh))).ToList();
         return $"{s.Mod} moved the ground here and has its own version of {(string.Equals(first.Navmesh, navmesh, StringComparison.OrdinalIgnoreCase) ? "this navmesh" : first.Navmesh)}, which {first.Replaces}, later in the load order, overrides. "
-             + $"The repair uses {s.Mod}'s version of {first.Navmesh}" + (others.Count > 0 ? $" and of {others.Count} neighbour(s) it needs ({string.Join(", ", others)})" : "") + ": "
+             + $"The repair uses {s.Mod}'s version of {first.Navmesh}" + (others.Count > 0 ? $" and of {N(others.Count, "neighbour", "neighbours")} it needs ({string.Join(", ", others)})" : "") + ": "
              + string.Join(", ", s.Members.Select(m => $"{m.Navmesh} replaces {m.Replaces}'s version")) + "."
-             + (s.LinksRepointed > 0 ? $" {s.LinksRepointed} link(s) of {s.Repointed.Count} other navmesh(es) ({string.Join(", ", s.Repointed)}) are re-pointed to match it." : "")
+             + (s.LinksRepointed > 0 ? $" {N(s.LinksRepointed, "link", "links")} of {N(s.Repointed.Count, "other navmesh", "other navmeshes")} ({string.Join(", ", s.Repointed)}) {(s.LinksRepointed == 1 ? "is" : "are")} re-pointed to match it." : "")
              + string.Concat(s.Superseded.Select(x => " " + x.Line))
              + (rest.Count > 0 ? " Also in this plan: " + string.Join("; ", rest.Select(e => $"{e.Navmesh} {e.Status}" + (e.AdjacencyChange ? " (the navmeshes it borders change)" : "") + $": {e.Why}")) + "." : "")
-             + (unproven.Count > 0 ? $" {unproven.Count} link(s) are unproven in game and offered no repair." : "")
+             + (unproven.Count > 0 ? $" {N(unproven.Count, "link is", "links are")} unproven in game and offered no repair." : "")
              + " Write repair puts it in a new patch plugin in the Output Folder; nothing is enabled until you enable it in Mod Organizer 2.";
     }
+
+    /// <summary>A count with its noun in the right number: "1 neighbour", "2 neighbours".</summary>
+    internal static string N(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n} {many}";
 
     /// <summary>Write a plan that carries a set (<see cref="RepairPreview.Set"/>) through navedit write --repair-plan, the one
     /// writer that re-plans a set, stages it, reads it back and only then moves it into its own new folder under the Output
@@ -128,22 +136,26 @@ internal static class NavRepairLane
             var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("holds ", StringComparison.Ordinal) || l.StartsWith("FAILS ", StringComparison.Ordinal))
                 .Select(l => l[6..].Trim()).ToList();
             string rbSentence = $"navedit read it back: {(holds ? "it holds" : "it FAILS")} ({string.Join("; ", lines)})";
+            // the read-back's detail goes to the Log and the state's repair part; the sentence says only whether it holds
+            WorkbenchHost.Say($"repair read-back of {esp}: {rbSentence}");
             var (verdicts, created, _, doc) = RecheckPatch(p, plugin, folder, probe, target.Instance, target.Profile, target.Game, work);
             return new RepairWritten(esp, holds, rbSentence, checkedRecords, Array.Empty<string>(), verdicts, created,
-                                     $"written by navedit to {esp}; {rbSentence}; {SetRecheck(doc, p, created)}", "navedit");
+                                     SetWritten(doc, p, created, plugin, Path.GetFileName(folder), holds), "navedit");
         }, ct);
 
-    /// <summary>The re-check of a written patch, by the same rule on the order with the patch added: the verdict per planned
-    /// link, the rows new with the patch, and the sentence that says so.</summary>
-    /// <summary>A written set's re-check in the modder's words. A set has no links of its own to judge, so the sentence is
+    /// <summary>A written set in the modder's words, the outcome first: the opened row's fate (by its kind and navmesh) and
+    /// anything new with the patch; then what was written and where (the plugin and its new mod folder in the Output Folder);
     /// the rows on the navmeshes it carries (and any it re-points), base against the order with the patch, as navownprobe
-    /// counts them (the re-check file's "sets", RowsAt.Compare's), and the opened row's fate, by its kind and navmesh: a row
-    /// that remains and anything new are said first.</summary>
-    static string SetRecheck(JsonNode doc, RepairPreview p, IReadOnlyList<string> created)
+    /// counts them (the re-check file's "sets", RowsAt.Compare's); whether navedit's read-back holds (its detail is in the
+    /// Log and the state's repair part); and that nothing is enabled. A set has no links of its own to judge.</summary>
+    static string SetWritten(JsonNode doc, RepairPreview p, IReadOnlyList<string> created, string plugin, string folderName, bool holds)
     {
-        const string end = ". Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.";
+        string wrote = $"Wrote {plugin} in a new mod folder '{folderName}' in the Output Folder.";
+        string readBack = holds ? " It reads back as planned (the details are in the Log)." : " It does NOT read back as planned: the details are in the Log.";
+        const string end = " Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.";
         var sets = doc["sets"] as JsonArray ?? new JsonArray();
-        if (sets.Select(s => (string?)s!["unplaced"]).FirstOrDefault(u => u is not null) is { } unplaced) return "re-check: " + unplaced.TrimEnd('.') + end;
+        if (sets.Select(s => (string?)s!["unplaced"]).FirstOrDefault(u => u is not null) is { } unplaced)
+            return $"the re-check could not compare the findings: {unplaced.TrimEnd('.')}. " + wrote + readBack + end;
         var navs = sets.SelectMany(s => s!["navmeshes"]!.AsArray()).Select(n => n!).ToList();
         int carried = navs.Count(n => (string?)n["role"] == "carried"), repointed = navs.Count - carried;
         int Count(string status) => navs.Sum(n => n[status]!.AsArray().Count);
@@ -157,16 +169,23 @@ internal static class NavRepairLane
         };
         var own = navs.Where(n => string.Equals((string?)n["navmesh"], p.Navmesh, StringComparison.OrdinalIgnoreCase)).ToList();
         bool Has(string status) => own.Any(n => n[status]!.AsArray().Any(x => (string?)x!["kind"] == p.Kind));
-        string? fate = Has("new") || Has("unchanged") ? null : Has("gone") ? $"the row you opened ({words}) is gone" : $"the row you opened ({words}) was not among the rows on the navmeshes it carries";
-        var first = new List<string>();
-        if (Has("new") || Has("unchanged")) first.Add($"the row you opened ({words}) remains");
-        if (fresh.Count > 0) first.Add($"{fresh.Count} finding(s) on its navmeshes are new with the patch ({string.Join("; ", fresh.Take(5))})");
-        if (created.Count > 0) first.Add($"{created.Count} row(s) are new with the patch: " + string.Join("; ", created.Take(5)));
-        string counts = $"{Count("gone")} finding(s) on the {carried} navmesh(es) it carries" + (repointed > 0 ? $" and the {repointed} it re-points" : "")
-                      + $" are gone, {Count("unchanged")} remain, " + (fresh.Count == 0 ? "none is new" : $"{fresh.Count} are new");
-        return "re-check: " + string.Join("; ", first.Append(counts).Append(fate).Where(x => x is not null)) + end;
+        var outcome = new List<string>
+        {
+            Has("new") || Has("unchanged") ? $"the row you opened ({words}) remains"
+            : Has("gone") ? $"the row you opened ({words}) is gone"
+            : $"the row you opened ({words}) was not among the findings on the navmeshes it carries",
+        };
+        if (fresh.Count > 0) outcome.Add($"{N(fresh.Count, "finding", "findings")} on its navmeshes {(fresh.Count == 1 ? "is" : "are")} new with the patch ({string.Join("; ", fresh.Take(5))})");
+        if (created.Count > 0) outcome.Add($"{N(created.Count, "finding is", "findings are")} new elsewhere with the patch: " + string.Join("; ", created.Take(5)));
+        int gone = Count("gone"), remain = Count("unchanged");
+        string counts = $" {N(gone, "finding", "findings")} on the {N(carried, "navmesh", "navmeshes")} it carries" + (repointed > 0 ? $" and the {N(repointed, "navmesh", "navmeshes")} it re-points" : "")
+                      + $" {(gone == 1 ? "is" : "are")} gone, " + (remain == 0 ? "none remains" : $"{remain} {(remain == 1 ? "remains" : "remain")}")
+                      + (fresh.Count == 0 ? " and none is new." : $" and {fresh.Count} {(fresh.Count == 1 ? "is" : "are")} new.");
+        return string.Join("; ", outcome) + ". " + wrote + counts + readBack + end;
     }
 
+    /// <summary>The re-check of a written patch, by the same rule on the order with the patch added: the verdict per planned
+    /// link, the rows new with the patch, and the sentence that says so.</summary>
     static (List<(string, string, string)> Verdicts, List<string> Created, string Sentence, JsonNode Doc) RecheckPatch(RepairPreview p, string plugin, string folder, string probe,
                                                                                                          string instance, string profile, string game, string work)
     {
@@ -287,6 +306,62 @@ internal static class NavRepairLane
         internal RepairPreview ForWrite(string rowId) => Preview is { } lp && lp.RowId == rowId ? lp
             : throw new InvalidOperationException("preview the open row's repair first; the write sends exactly what the preview showed.");
         internal RepairWritten Wrote(RepairWritten w) { Written = w; return w; }
+        internal void TookBack() => Written = null;
+    }
+
+    static string Sha256(string file) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));
+
+    /// <summary>The folders under a write's patch root before it writes: a folder not among them afterwards is the write's.</summary>
+    internal static HashSet<string> FoldersOf(WriteTarget t) => Directory.Exists(t.PatchRoot)
+        ? Directory.EnumerateDirectories(t.PatchRoot).Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase)
+        : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What the write of <paramref name="patch"/> made: its folder, and every file in it when the write made the
+    /// folder (it was not among <paramref name="before"/>), else the patch alone; each with its hash now.</summary>
+    internal static RepairWriteRecord Record(WriteTarget t, string patch, IReadOnlySet<string> before)
+    {
+        var folder = Path.GetFullPath(Path.GetDirectoryName(patch)!);
+        bool made = !before.Contains(folder);
+        var files = made ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToList() : new List<string> { Path.GetFullPath(patch) };
+        return new RepairWriteRecord(Path.GetFileName(patch), folder, made, files.Select(f => (f, Sha256(f))).ToList(), t);
+    }
+
+    /// <summary>Take back a written repair: remove exactly the files its write made, then the folder it made when that is
+    /// left empty. Refused in one sentence, removing nothing, when the profile enables the plugin (its plugin list) or its
+    /// folder (its mod list), read as the app reads a profile (houseCARL's <c>Mo2LoadOrder.ReadComposition</c>), or when a
+    /// file is gone or no longer has the bytes the write left.</summary>
+    internal static string TakeBack(RepairWriteRecord r)
+    {
+        const string kept = "so the repair was not taken back and nothing was removed";
+        var folderName = Path.GetFileName(r.Folder);
+        HousecarlCore.Mo2Composition comp;
+        try { comp = HousecarlCore.Mo2LoadOrder.ReadComposition(r.Target.ProfileDir); }
+        catch (IOException ex) { throw new InvalidOperationException($"profile '{r.Target.Profile}' could not be read ({ex.Message.TrimEnd('.')}), {kept}; close what holds it and try again."); }
+        if (comp.ActivePluginNames.Contains(r.Plugin))
+            throw new InvalidOperationException($"{r.Plugin} is enabled in profile '{r.Target.Profile}', {kept}; untick it in Mod Organizer 2 first.");
+        if (comp.EnabledMods.Contains(folderName, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"the mod '{folderName}' is enabled in profile '{r.Target.Profile}', {kept}; untick it in Mod Organizer 2 first.");
+        foreach (var (file, hash) in r.Files)
+        {
+            var name = Path.GetRelativePath(r.Folder, file);
+            if (!File.Exists(file)) throw new InvalidOperationException($"{name} is no longer in '{r.Folder}', {kept}.");
+            if (!string.Equals(Sha256(file), hash, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"{name} has changed since the repair wrote it, {kept}; delete it yourself if you mean to.");
+        }
+        foreach (var (file, _) in r.Files) File.Delete(file);
+        bool folderGone = false;
+        if (r.MadeFolder && Directory.Exists(r.Folder))
+        {
+            // the folders under it the write made, deepest first, when they hold nothing now; then the folder itself
+            foreach (var d in Directory.EnumerateDirectories(r.Folder, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
+                if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d);
+            if (!Directory.EnumerateFileSystemEntries(r.Folder).Any()) { Directory.Delete(r.Folder); folderGone = true; }
+        }
+        return $"took back the repair: removed {r.Plugin}"
+             + (folderGone ? $" and its mod folder '{folderName}'" : "")
+             + $" from the Output Folder {Path.GetDirectoryName(r.Folder)}"
+             + (r.MadeFolder && !folderGone ? $"; its mod folder '{folderName}' was left because it now holds other files" : "")
+             + "; nothing else there was touched.";
     }
 
     static string Last(string text) => string.Join(" ", text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).TakeLast(3));
@@ -302,6 +377,11 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
 {
     readonly NavRepairLane.State _state = new();
     PatchWriter? _writer;
+    /// <summary>What the last write made, until it is taken back; a later preview does not forget it.</summary>
+    RepairWriteRecord? _made;
+    internal RepairWriteRecord? Made => _made;
+    /// <summary>Raised when a write is made or taken back (the window's Take back button follows it).</summary>
+    internal event Action? Changed;
     internal RepairPreview? Preview => _state.Preview;
     internal RepairWritten? Written => _state.Written;
 
@@ -324,11 +404,15 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         Check(f);
         var p = _state.ForWrite(f.Row.Identity);
         var (_, t, probe, work) = inputs();
+        var before = NavRepairLane.FoldersOf(t);
         if (p.Set is not null)
         {
             var nexe = navedit?.Invoke() ?? NavRepairLane.NaveditExe((HarnessShared.CheckoutLayout.Locate(null, out var why) ?? throw new InvalidOperationException(why + "; build SkyWright first.")).Root);
             var sdir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
-            return _state.Wrote(await NavRepairLane.WriteSetAsync(p, t, patch, nexe, probe, sdir));
+            var sw = await NavRepairLane.WriteSetAsync(p, t, patch, nexe, probe, sdir);
+            _made = NavRepairLane.Record(t, sw.Patch, before);
+            Changed?.Invoke();
+            return _state.Wrote(sw);
         }
         // the writer of the target the inputs name now: a desk never keeps the writer of a profile it was given before
         if (_writer is null || _writer.Target != t)
@@ -338,7 +422,21 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
             if (old is not null && old != _writer && !HousecarlWriters.Owns(old)) await Task.Run(async () => await old.DisposeAsync());
         }
         var dir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
-        return _state.Wrote(await NavRepairLane.WriteAsync(_writer, p, patch, probe, t.Instance, t.Profile, t.Game, dir));
+        var w = await NavRepairLane.WriteAsync(_writer, p, patch, probe, t.Instance, t.Profile, t.Game, dir);
+        _made = NavRepairLane.Record(t, w.Patch, before);
+        Changed?.Invoke();
+        return _state.Wrote(w);
+    }
+
+    /// <summary>Take back the last written repair (<see cref="NavRepairLane.TakeBack"/>); a refusal keeps it, a success
+    /// forgets it, so a second take-back says there is nothing to take back.</summary>
+    internal async Task<string> TakeBackAsync()
+    {
+        var r = _made ?? throw new InvalidOperationException("there is no written repair to take back: none was written in this session, or it was taken back already.");
+        var said = await Task.Run(() => NavRepairLane.TakeBack(r));
+        _made = null; _state.TookBack();
+        Changed?.Invoke();
+        return said;
     }
 
     /// <summary>Closes a writer the desk's own factory made; one from <see cref="HousecarlWriters"/> is that owner's to close.</summary>
