@@ -2015,9 +2015,17 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
 
     int scannedForCell = 0;
     ViewProbe.CellFactsRed.Walk(cellScene, prepass: true);
-    // --world-read (WorldReadFeed.cs): the find-cell pass reads each plugin's cell directory, by the same rule.
+    // The BOS form index fills on the FIRST walk only (a worklist re-walks per cell; the index does not change).
+    bosFill = bosIdx is not null && bosIdx.RecordsSeen == 0;
+    // --world-read (WorldReadFeed.cs): a view whose tables need every cell of every plugin walks it whole and says so,
+    // decided before anything is read, so it never opens the world read; any other view's find-cell pass reads each
+    // plugin's cell directory, by the same rule.
     ViewProbe.WorldReadChoice.PrintOnce();
-    ViewProbe.WorldReadFeed? worldFeed = ViewProbe.WorldReadChoice.On() ? ViewProbe.WorldReadFeed.Open(order.OrderedPaths) : null;
+    string? worldWhole = !ViewProbe.WorldReadChoice.On() ? null
+        : ViewProbe.WorldReadChoice.WholeWalkReason(stationsSpec is not null, stateSpec is not null, shotNpcWatch.Count > 0, navLinkSpecs.Count > 0,
+                                                    bosFill, () => (discoveredBosInis ??= BosDiscovery.Discover(assets.LooseRoots)).Count);
+    if (worldWhole is not null) Console.WriteLine($"   world read: this view walks every cell of every plugin instead, because {worldWhole}");
+    ViewProbe.WorldReadFeed? worldFeed = ViewProbe.WorldReadChoice.On() && worldWhole is null ? ViewProbe.WorldReadFeed.Open(order.OrderedPaths) : null;
     foreach (var path in order.OrderedPaths)
     {
         __run.Advance();
@@ -2073,8 +2081,6 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
     foreach (var plugin in navSelection.Overrides.Values) navVersionPlugins.Add(plugin);
 
-    // The BOS form index fills on the FIRST walk only (a worklist re-walks per cell; the index does not change).
-    bosFill = bosIdx is not null && bosIdx.RecordsSeen == 0;
     // --ring visible|N (VisibleCells.cs): the loaded cells, before the walk whose admission rule reads them.
     if (ringMode != "1" && !interior && targetGrid is { } vtg)
     {
@@ -2119,17 +2125,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     // --lod (DistantLodLayer.cs): the worldspace and the walk's loaded cells, for the LOD drawn beyond them.
     ViewProbe.DistantLodLayer.Target = !interior && targetGrid is not null ? targetWorldspace : FormKey.Null;
     ViewProbe.DistantLodLayer.WalkCells = visibleSet;
-    // --world-read (WorldReadFeed.cs): an option whose tables need every cell of every plugin walks it whole, and says so.
-    string? worldWhole = worldFeed is null ? null
-        : stationsSpec is not null ? "--stations files its floor from every cell of every plugin"
-        : stateSpec is not null ? "--state looks its switches up among the enable parents of every reference in the load order"
-        : shotNpcWatch.Count > 0 ? "a watched NPC is looked up by its base in every cell of every plugin"
-        : navLinks is not null ? "--nav-link counts every cell of every plugin it sees"
-        : bosFill && (discoveredBosInis ??= BosDiscovery.Discover(assets.LooseRoots)).Count > 0
-            ? $"the Base Object Swapper's form index needs every record of the load order ({discoveredBosInis.Count} *_SWAP.ini found)"
-        : null;
-    bool fedWalk = worldFeed is not null && worldWhole is null;
-    if (worldWhole is not null) Console.WriteLine($"   world read: this view walks every cell of every plugin instead, because {worldWhole}");
+    bool fedWalk = worldFeed is not null;   // the whole-walk decision was made before the find-cell pass
     if (fedWalk)
     {
         // No *_SWAP.ini (else the line above): the layer is empty and swaps nothing whatever its index holds, so the index,

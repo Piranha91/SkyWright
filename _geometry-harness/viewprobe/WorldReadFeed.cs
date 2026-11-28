@@ -75,9 +75,21 @@ internal static class WorldReadChoice
         if (_printed) return;
         _printed = true;
         Console.WriteLine(On()
-            ? $"world read: on (prepared-file schema {WorldRead.Schema}), cache folder {CacheFolder}"
+            ? $"world read: on (prepared-file schema {WorldRead.Schema}): a view reads the load order from prepared files in {CacheFolder}, unless it needs every cell of every plugin walked"
             : "world read: off (every cell of every plugin is walked)");
     }
+
+    /// <summary>The one rule for a view whose tables need every cell of every plugin walked: why, or null when the world
+    /// read can feed it. Every input is known before anything is read, so such a view never opens the world read.
+    /// <paramref name="swapIniCount"/> is asked only when the BOS index is still to be filled.</summary>
+    internal static string? WholeWalkReason(bool stations, bool state, bool npcWatched, bool navLink, bool bosIndexToFill, Func<int> swapIniCount) =>
+        stations ? "--stations files its floor from every cell of every plugin"
+        : state ? "--state looks its switches up among the enable parents of every reference in the load order"
+        : npcWatched ? "a watched NPC is looked up by its base in every cell of every plugin"
+        : navLink ? "--nav-link counts every cell of every plugin it sees"
+        : bosIndexToFill && swapIniCount() is > 0 and var n
+            ? $"the Base Object Swapper's form index needs every record of the load order ({n} *_SWAP.ini found)"
+        : null;
 
     /// <summary>The token a picture's recorded identity carries: which read produced the walk it was drawn from.</summary>
     internal static string Token(bool fed) => fed ? $"world-read={WorldRead.Schema}" : "world-read=off";
