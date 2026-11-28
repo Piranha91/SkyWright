@@ -133,15 +133,19 @@ internal sealed class WorldReadFeed
         return new WorldReadFeed(read, orderedPaths, sw.Elapsed.TotalSeconds);
     }
 
+    // The refusal every walk gives (PluginRead.cs): a plugin that will not open is PluginUnreadable; one that opens but whose
+    // records fail while they are read is PluginWalkFailed, whose stack is printed; a plugin that changed while the order
+    // was read, or a cache folder problem, is the reader's own sentence.
     static ReadRefusal Refusal(WorldReadException ex, IReadOnlyList<string> paths, string walk)
     {
-        if (ex.PluginPath is { } pp)
-        {
-            int i = -1;
-            for (int k = 0; k < paths.Count; k++) if (string.Equals(Path.GetFullPath(paths[k]), Path.GetFullPath(pp), StringComparison.OrdinalIgnoreCase)) { i = k; break; }
-            return new PluginUnreadable(pp, i, paths.Count, walk, ex.InnerException ?? ex);
-        }
-        return new ReadRefusal(ex.Message, ex);
+        if (ex.PluginPath is not { } pp || ex.InnerException is not { } inner) return new ReadRefusal(ex.Message, ex);
+        int i = -1;
+        for (int k = 0; k < paths.Count; k++) if (string.Equals(Path.GetFullPath(paths[k]), Path.GetFullPath(pp), StringComparison.OrdinalIgnoreCase)) { i = k; break; }
+        if (inner.GetType().Name == "WorldFileUnreadable") return new ReadRefusal(ex.Message, ex);   // the cache folder's file, not the plugin
+        if (inner is IOException or UnauthorizedAccessException) return new PluginUnreadable(pp, i, paths.Count, walk, inner);
+        try { using var probe = SkyrimMod.CreateFromBinaryOverlay(pp, SkyrimRelease.SkyrimSE); }
+        catch (Exception openFailed) { return new PluginUnreadable(pp, i, paths.Count, walk, openFailed); }
+        return new PluginWalkFailed(pp, i, paths.Count, walk, inner);
     }
 
     /// <summary>One plugin's cells, in its own walk order (the find-cell pass reads the facts only).</summary>
