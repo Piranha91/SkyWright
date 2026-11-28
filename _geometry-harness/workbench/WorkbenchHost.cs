@@ -2048,6 +2048,12 @@ internal sealed class WorkbenchHost : IWorkbenchScene
     /// <summary>Raised when a nudge starts or ends (the button's label).</summary>
     internal event Action? NudgeChanged;
 
+    /// <summary>overlapprobe's arguments for a scene's neighbourhood; <paramref name="worldReadFolder"/> is the app's world-read
+    /// folder (WorldReadFolder.Folder), so the probe and the app's views share one set of prepared files.
+    /// STUB (Gate 2): the folder is not passed yet.</summary>
+    internal static string[] NudgeScopeArgs(string orderPath, string instance, string profile, string game, string reqPath, string scopePath, string? worldReadFolder)
+        => new[] { "--order", orderPath, "--instance", instance, "--profile", profile, "--game", game, "--nudge-scope", reqPath, "--nudge-scope-out", scopePath };
+
     /// <summary>The neighbourhood: overlapprobe --nudge-scope on the bundle arm's order rewritten for the scene's profile.</summary>
     static NudgeScope ReadScope(string exe, IReadOnlyList<string> seeds, string dir, string candidate, WriteTarget t, string game, CancellationToken ct)
     {
@@ -2057,7 +2063,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         File.WriteAllText(orderPath, order.ToJsonString());
         var reqPath = Path.Combine(dir, "scope-request.json"); var scopePath = Path.Combine(dir, "scope.bin");
         File.WriteAllText(reqPath, JsonSerializer.Serialize(new { schema = "nudge-scope-request/1", subjects = seeds }));
-        var (x, text) = Recheck.Run(exe, new[] { "--order", orderPath, "--instance", t.Instance, "--profile", t.Profile, "--game", game, "--nudge-scope", reqPath, "--nudge-scope-out", scopePath },
+        var (x, text) = Recheck.Run(exe, NudgeScopeArgs(orderPath, t.Instance, t.Profile, game, reqPath, scopePath, null),
                                     Path.Combine(dir, "scope.log"), ct);
         if (x == 0 && File.Exists(scopePath)) return NudgeScope.Read(scopePath);
         throw new InvalidOperationException($"overlapprobe could not write the nudge's neighbourhood (exit {x}: {text.Trim().Split('\n').LastOrDefault()?.Trim()}); see {Path.Combine(dir, "scope.log")}.");
