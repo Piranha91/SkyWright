@@ -395,6 +395,7 @@ internal sealed class MapTileLayer
     {
         var psi = RunLogFolder.Start(Path.Combine(AppContext.BaseDirectory, "viewprobe.exe"), RunLogFolder.In(runDir));
         psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.WorkingDirectory = runDir;
+        WorldReadFolder.Apply(psi);   // the scene's own world read folder (WorldReadFolder.cs)
         string F(double v) => v.ToString("0", CultureInfo.InvariantCulture);
         foreach (var a in new[] { cellKey, "--ring", ring.ToString(CultureInfo.InvariantCulture) }.Concat(order.Args()).Concat(new[]
                  {

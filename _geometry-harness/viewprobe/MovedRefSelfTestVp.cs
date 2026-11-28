@@ -16,6 +16,19 @@ internal static class MovedRefSelfTestVp
     // The walk's enumeration, as Program.cs's winning-state walk asks it.
     static IEnumerable<CellPlacements> Cells(ISkyrimModGetter m) => HarnessShared.LastSighting.Cells(m);
 
+    // --world-read (WorldReadFeed.cs): with SKYWRIGHT_WORLD_READ on (the default) the navmesh selection's walks (N1) are fed
+    // by the world read's feed for target E00 of W, as the render's walk is. The --stations floor (V1), the NPC-by-base table
+    // (V2), the route mode and --emit-bats walk every cell under both settings: the render walks every cell for them too.
+    static WorldReadFeed? NavFeed(MovedRefSelfTest t, params FormKey[] navCells)
+    {
+        if (!WorldReadChoice.On()) return null;
+        WorldReadChoice.CacheOption = Path.Combine(t.Root, "world-read");
+        var feed = WorldReadFeed.Open(t.Paths);
+        feed.Plan(F.E00, false, F.W, (0, 0), null, navCells, Array.Empty<FormKey>());
+        return feed;
+    }
+    static IEnumerable<CellPlacements> SelCells(WorldReadFeed? feed, int plugin, ISkyrimModGetter m) => feed is null ? Cells(m) : feed.Cells(plugin);
+
     // ---- the adapter for the --stations floor filing: the only part of this file that knows how it is called ----
     sealed class StationFloor
     {
@@ -163,8 +176,10 @@ internal static class MovedRefSelfTestVp
         var selWin = new Dictionary<FormKey, NavmeshGeometry>();
         var selVer = new Dictionary<string, Dictionary<FormKey, NavmeshGeometry>>(StringComparer.OrdinalIgnoreCase);
         var watched = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "MrA.esp" };
-        foreach (var (_, mod, path) in t.Plugins())
-            foreach (var cp in Cells(mod)) sel.Observe(cp, Path.GetFileName(path), watched, selWin, selVer);
+        var nfeed = NavFeed(t, F.E10);
+        Console.WriteLine(nfeed is null ? "   N1 walks every cell of every plugin (world read off)" : $"   N1 is fed by the world read: {nfeed.Describe().Trim()}");
+        foreach (var (pi, mod, path) in t.Plugins())
+            foreach (var cp in SelCells(nfeed, pi, mod)) sel.Observe(cp, Path.GetFileName(path), watched, selWin, selVer);
         t.CheckNavSet("N1  the render's selected navmeshes: moved out and deleted are gone; each at its last sighting",
                       selWin.Select(kv => (kv.Key, (FormKey?)sel.Provenance[kv.Value].Cell, kv.Value)),
                       new Dictionary<FormKey, (FormKey? Cell, float X)> { [F.NVR] = (F.E00, 1420), [F.NVC] = (F.E00, 1510) });
@@ -184,8 +199,9 @@ internal static class MovedRefSelfTestVp
             var w2 = new Dictionary<FormKey, NavmeshGeometry>();
             var v2 = new Dictionary<string, Dictionary<FormKey, NavmeshGeometry>>(StringComparer.OrdinalIgnoreCase);
             var watch2 = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "MrMaster.esm" };
-            foreach (var (_, mod, path) in t.Plugins())
-                foreach (var cp in Cells(mod)) s2.Observe(cp, Path.GetFileName(path), watch2, w2, v2);
+            var sfeed = NavFeed(t);
+            foreach (var (pi, mod, path) in t.Plugins())
+                foreach (var cp in SelCells(sfeed, pi, mod)) s2.Observe(cp, Path.GetFileName(path), watch2, w2, v2);
             try { return s2.Substitute(w2, v2).TryGetValue(key, out var n) ? $"substituted x {n.Vertices[0].X:0}" : "absent"; }
             catch (ArgumentException e) { return "refused: " + e.Message; }
         }
@@ -196,8 +212,9 @@ internal static class MovedRefSelfTestVp
             var w2 = new Dictionary<FormKey, NavmeshGeometry>();
             var v2 = new Dictionary<string, Dictionary<FormKey, NavmeshGeometry>>(StringComparer.OrdinalIgnoreCase);
             var watch2 = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "MrMaster.esm" };
-            foreach (var (_, mod, path) in t.Plugins())
-                foreach (var cp in Cells(mod)) s2.Observe(cp, Path.GetFileName(path), watch2, w2, v2);
+            var sfeed = NavFeed(t);
+            foreach (var (pi, mod, path) in t.Plugins())
+                foreach (var cp in SelCells(sfeed, pi, mod)) s2.Observe(cp, Path.GetFileName(path), watch2, w2, v2);
             var g = s2.CopyGraph(w2, v2);
             try { return g.Selection.Substitute(g.Winners, g.Versions).TryGetValue(key, out var n) ? $"substituted x {n.Vertices[0].X:0}" : "absent"; }
             catch (ArgumentException e) { return "refused: " + e.Message; }

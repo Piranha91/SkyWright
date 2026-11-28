@@ -24,6 +24,7 @@ internal static class PreloadRun
     {
         var psi = RunLogFolder.Start(program, RunLogOf(dir, file));
         psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.WorkingDirectory = dir;
+        WorldReadFolder.Apply(psi);   // the scene's own world read folder (WorldReadFolder.cs)
         foreach (var a in args) psi.ArgumentList.Add(a);
         return psi;
     }

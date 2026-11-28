@@ -489,8 +489,13 @@ internal sealed class StateTools
         string said;
         try
         {
-            said = v == "repair_preview" ? "repair preview, nothing written: " + (await s.RepairPreviewAsync(row)).Sentence
-                                         : "repair written: " + (await s.RepairWriteAsync(row, patch!.Trim())).Sentence;
+            if (v == "repair_preview") said = "repair preview, nothing written: " + (await s.RepairPreviewAsync(row)).Sentence;
+            else
+            {
+                // a patch written whose check could not finish is not a clean success: the prefix says so
+                var w = await s.RepairWriteAsync(row, patch!.Trim());
+                said = (w.NotChecked is null ? "repair written: " : "repair written, not checked: ") + w.Sentence;
+            }
         }
         catch (InvalidOperationException ex) { return Refuse(ex.Message); }
         s.Say(said);                                         // the window says it, as its own Preview and Write buttons do
@@ -996,7 +1001,8 @@ internal sealed class StateTools
                 },
                 written = rw is null ? null : new
                 {
-                    patch = rw.Patch, route = rw.Route, readBackHolds = rw.ReadBackHolds, readBack = rw.ReadBack, sentence = rw.Sentence,
+                    patch = rw.Patch, route = rw.Route, checkFinished = rw.NotChecked is null, checkNotFinished = rw.NotChecked,
+                    readBackHolds = rw.ReadBackHolds, readBack = rw.ReadBack, sentence = rw.Sentence,
                     readBackChecked = rw.Checked.Select(c => new { record = c.Record, holds = c.Holds }).ToList(), forwarded = rw.Forwarded,
                     verdicts = rw.Verdicts.Select(v => new { row = v.Row, kind = v.Kind, verdict = v.Verdict }).ToList(), created = rw.Created,
                 },

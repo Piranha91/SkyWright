@@ -171,7 +171,7 @@ internal static class Shell
         repairWrite.Click += async (_, _) =>
         {
             if (Selected() is not { } f) { SetBanner("select a navmesh row under Other issues first."); return; }
-            try { var r = await Repair.WriteAsync(f, "WbNavRepair"); SetBanner("repair: " + r.Sentence); foreach (var (row, kind, verdict) in r.Verdicts) WorkbenchHost.Say($"repair re-check: {kind} {row}: {verdict}"); }
+            try { var r = await Repair.WriteAsync(f, "WbNavRepair"); SetBanner((r.NotChecked is null ? "repair: " : "repair written, not checked: ") + r.Sentence); foreach (var (row, kind, verdict) in r.Verdicts) WorkbenchHost.Say($"repair re-check: {kind} {row}: {verdict}"); }
             catch (Exception ex) { SetBanner("repair write refused: " + ex.Message); }
         };
         // the last written repair, taken back: the file its write made (and the folder, if it made it), unless changed or enabled
@@ -331,10 +331,27 @@ internal static class Shell
                 _markingFinding = true;
                 try { FindingList.SelectedItem = li; } finally { _markingFinding = false; }
                 FindingList.ScrollIntoView(li);
+                // wrapped rows are tall and the list scrolls by whole rows, so ScrollIntoView can leave the row cut at the
+                // list's lower edge; once the list is laid out, put the row at the top, where it shows whole
+                int at = FindingList.Items.IndexOf(li);
+                FindingList.Dispatcher.BeginInvoke(() =>
+                {
+                    if (ListScroller(FindingList) is { CanContentScroll: true } sv) sv.ScrollToVerticalOffset(at);
+                    else li.BringIntoView();
+                }, System.Windows.Threading.DispatcherPriority.Loaded);
                 return;
             }
     }
     internal static string BannerText => _bannerSaid;
+
+    /// <summary>The scroll viewer inside a list's template, or null before the list is laid out.</summary>
+    static ScrollViewer? ListScroller(DependencyObject d)
+    {
+        if (d is ScrollViewer sv) return sv;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            if (ListScroller(VisualTreeHelper.GetChild(d, i)) is { } found) return found;
+        return null;
+    }
 
     /// <summary>Put a scene's view and bar into the window (replacing the last scene's).</summary>
     internal static void Mount(UIElement view, UIElement bar) { ViewSlot.Content = view; BarSlot.Content = bar; }

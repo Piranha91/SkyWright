@@ -4050,6 +4050,9 @@ static class TexturedScene
         // the texture policy the frame was drawn under (TexturePolicy.cs): it changes texture pixels, so a frame says it
         img.Metadata.GetPngMetadata().TextData.Add(new SixLabors.ImageSharp.Formats.Png.Chunks.PngTextData(
             "viewprobe-textures", TexturePolicy.Current.Token, string.Empty, string.Empty));
+        // which read the frame's walk came from (WorldReadFeed.cs): recorded, not a reuse key (it draws the same records)
+        img.Metadata.GetPngMetadata().TextData.Add(new SixLabors.ImageSharp.Formats.Png.Chunks.PngTextData(
+            "viewprobe-world-read", WorldReadChoice.ShotToken, string.Empty, string.Empty));
         if (incompleteMeta is { Length: > 0 })
             img.Metadata.GetPngMetadata().TextData.Add(
                 new SixLabors.ImageSharp.Formats.Png.Chunks.PngTextData("viewprobe-incomplete", incompleteMeta, string.Empty, string.Empty));

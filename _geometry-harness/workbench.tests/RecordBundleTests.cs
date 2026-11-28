@@ -80,7 +80,8 @@ public sealed class RecordBundleTests : IDisposable
         Assert.True(f.NewOnArm);
         var ranked = Assert.Single(FindingRanking.Rank(b.Findings.Where(x => x.CheckId == "records.contested-fields"), b.Targets, null));
         // the row names no cell the fixture's names could resolve, so the shared line adds that it does not open the viewer
-        Assert.StartsWith("1. " + Sentence + "   (new with the selected mods; finding; records.contested-fields)", FindingWords.Line(ranked, b.Manual));
+        // CORRECTED (r13, wording 2): no check id and no "finding"; it says it does not open in the 3D view
+        Assert.Equal("1. " + Sentence + "   (new with the selected mods; does not open in the 3D view)", FindingWords.Line(ranked, b.Manual));
         var status = Assert.Single(b.Checks, c => c.CheckId == "records.contested-fields");
         Assert.Equal("1 new row(s) with the selected mods; 0 were there before and are not listed", CheckStatusWords.Rows(status));
     }
