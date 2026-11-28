@@ -2146,6 +2146,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     // The --stations floor (WalkSideTables.cs): a last-sighting filing over every cell of every plugin.
     var stationFloor = ViewProbe.StationFloorFiling.Begin(stationsSpec is not null, targetWorldspace, targetGrid, StationFloorRadius);
     int walkIndex = -1;
+    var walkRecordsSw = new System.Diagnostics.Stopwatch(); var walkCellsSw = new System.Diagnostics.Stopwatch();
     foreach (var path in order.OrderedPaths)
     {
         ViewProbe.RenderStages.Advance();
@@ -2162,6 +2163,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             stationFloor?.ObserveLists(m);   // and the station floor's (FloorFeed reach), from the same records
             if (bosFill) bosLight.Add((m.ModKey, m.IsSmallMaster || m.ModKey.Type == ModType.Light));
             // A fed walk reads every record but the cells' contents, then its fed cells' own records (WorldReadFeed.Records).
+            walkRecordsSw.Start();
             foreach (var rec in fedWalk ? worldFeed!.Records(m, walkIndex) : m.EnumerateMajorRecords())
             {
                 ViewProbe.RenderStages.Tick?.Invoke();
@@ -2271,7 +2273,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 _ = collectedModel;
             }
 
+            walkRecordsSw.Stop();
             string plgName = m.ModKey.FileName.String;
+            walkCellsSw.Start();
             // LastSighting.Cells: a cell whose only content is a deletion must still reach the winning-ref walk (K6), and
             // one that carries only its LAND must reach the station floor. Every other table below sees exactly the cells
             // it saw before (a cell with neither references, navmeshes nor deletions goes to the floor alone).
@@ -2306,12 +2310,14 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     if (!ViewProbe.PlaneHistory.IsBethesda(plgName) && !cellContestedBy.Contains(plgName)) cellContestedBy.Add(plgName);
                 }
             }
+            walkCellsSw.Stop();
         }
         }
         catch (Exception ex) when (ViewProbe.PluginRead.Wraps(ex))
         { throw ViewProbe.PluginRead.Failed(path, walkIndex, order.OrderedPaths.Count, "the winning-state walk", ex); }
     }
     worldFeed?.Release();
+    if (fedWalk) Console.WriteLine($"   world read: the fed walk took {walkRecordsSw.Elapsed.TotalSeconds:0.00}s over the plugins' records and {walkCellsSw.Elapsed.TotalSeconds:0.00}s over the fed cells");
     ViewProbe.StationFloorFiling.Finish(stationFloor, targetWorldspace, stationRefsByGrid, stationLandByGrid, stationUnreadableLand);
     stationReach = stationFloor?.ReachOf(targetWorldspace);
     // HOUSECARL_WINSTATE_DUMP: the render's selected navmeshes after the walk, for an independent reader.
