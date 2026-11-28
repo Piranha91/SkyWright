@@ -86,6 +86,35 @@ public sealed class NudgeFootprintTests
         Assert.True(ruledOut > 0, $"the prefilter ruled out no pair in {places} places; the test does not exercise it");
     }
 
+    /// <summary>Review round 2 (F4): a plank made of two boxes that cross each other (a self-touching mesh, which the pair query
+    /// refuses to decide), turned 45 degrees in its own model, beside the subject: their bounds meet, their footprints are apart.</summary>
+    static TriangleSoup CrossedPlank()
+    {
+        var a = Box(40, 2, 10); var r = SpatialOverlap.RefrRotation(new Vec3(0, 0, MathF.PI / 4));
+        var v = a.Vertices.Select(x => x).Concat(a.Vertices.Select(x => x + new Vector3(5, 0, 1))).Select(x => Vector3.Transform(x, r)).ToArray();
+        return new TriangleSoup(v, a.Indices.Concat(a.Indices.Select(i => i + 8)).ToArray());
+    }
+
+    [Fact]
+    public void A_place_whose_only_new_neighbour_is_an_undecidable_pair_apart_in_plan_is_not_clear()
+    {
+        var plank = new NudgeShape("plank", CrossedPlank(), new Vec3(100, 0, 0), new Vec3(0, 0, 0), 1f);
+        var subject = new NudgeShape("subject", Box(10, 10, 10), new Vec3(300, 300, 0), new Vec3(0, 0, 0), 1f);
+        var near = new[] { plank };
+        var place = new Vec3(118, 18, 0);
+        var at = Footprint.Of(subject.Summary, place, subject.Rot, subject.Scale);
+        var world = SpatialOverlap.TransformSoup(subject.Summary.Model, place, subject.Rot, subject.Scale);
+        var q = SurfaceQueryOutcome.QueryPlaced(world, new SurfaceQueryOutcome.Placed(subject.Summary.Model, place, subject.Rot, subject.Scale), plank.World, plank.Placed,
+                                               NudgeJudgeRule.Tolerance, NudgeJudgeRule.MaxTrianglePairs, NudgeJudgeRule.PairTimeout);
+        // the fixture's own premise: bounds meet, footprints apart, and the pair query cannot decide the pair
+        Assert.True(SpatialOverlap.BoxDistance(SpatialOverlap.SoupBounds(world), plank.Bounds) <= 1e-3f && Footprint.Apart(at, plank.Footprint, NudgeJudgeRule.PlanMargin) && q.Intersects is null,
+            $"the fixture is not what it says: box distance {SpatialOverlap.BoxDistance(SpatialOverlap.SoupBounds(world), plank.Bounds)}, apart {Footprint.Apart(at, plank.Footprint, NudgeJudgeRule.PlanMargin)}, query {q.Intersects?.ToString() ?? "undecided"} ({q.Reason})");
+        var home = NudgeJudgeRule.At(subject, subject.Pos, near, "other");
+        var word = NudgeJudgeRule.Word(home, NudgeJudgeRule.At(subject, place, near, "other"));
+        Assert.True(!word.Clear && word.NewUnknown.Contains("plank"),
+            $"a place whose only new neighbour is a pair the query cannot decide reads {(word.Clear ? "clear" : "not clear")} (new undecided: [{string.Join(", ", word.NewUnknown)}]); apart in plan does not make the probe decide it");
+    }
+
     [Fact]
     public void The_neighbourhood_said_as_squares_is_the_neighbourhood_rule()
     {
