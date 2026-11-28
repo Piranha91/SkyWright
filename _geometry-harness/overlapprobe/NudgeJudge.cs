@@ -85,7 +85,9 @@ public static class NudgeJudge
                                        Func<int, bool> isBaseGame, Func<int, string> pluginName, Func<FormKey, bool> drawnWithoutGeometry, string order)
     {
         var placed = seeds.Select(k => (Key: k, Pose: idx.WinningGeometryPose(k))).Where(x => x.Pose is not null).Select(x => (x.Key, Pose: x.Pose!.Value)).ToList();
-        bool In(Snap s) => placed.Any(p => InNeighbourhood(p.Pose, s));
+        // the neighbourhood rule said as squares: one set lookup per reference, however many objects are asked for
+        var squares = placed.SelectMany(p => NudgeQuick.NeighbourSquares(p.Pose.Interior, p.Pose.Space.ToString(), p.Pose.Pos)).ToHashSet(StringComparer.Ordinal);
+        bool In(Snap s) => squares.Contains(NudgeQuick.Square(s.Interior, s.Space.ToString(), s.Pos));
         var cands = candidatesNear((k, s) => In(s));
         var keys = cands.Select(c => c.Key).ToHashSet();
         var none = idx.History.Refs.Select(kv => kv.Key)

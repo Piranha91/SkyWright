@@ -87,6 +87,22 @@ public sealed class NudgeFootprintTests
     }
 
     [Fact]
+    public void The_neighbourhood_said_as_squares_is_the_neighbourhood_rule()
+    {
+        var r = new Random(99);
+        for (int i = 0; i < 20000; i++)
+        {
+            bool ia = r.Next(5) == 0, ib = r.Next(5) == 0;
+            string sa = r.Next(2) == 0 ? "W" : "C1", sb = r.Next(2) == 0 ? "W" : "C1";
+            var a = new Vec3((float)(r.NextDouble() * 40000 - 20000), (float)(r.NextDouble() * 40000 - 20000), 0);
+            var b = new Vec3((float)(r.NextDouble() * 40000 - 20000), (float)(r.NextDouble() * 40000 - 20000), 0);
+            bool rule = NudgeQuick.InNeighbourhood(ia, sa, a, ib, sb, b);
+            bool squares = NudgeQuick.NeighbourSquares(ia, sa, a).Contains(NudgeQuick.Square(ib, sb, b));
+            Assert.True(rule == squares, $"{ia} {sa} {a} / {ib} {sb} {b}: the rule says {rule}, the squares {squares}");
+        }
+    }
+
+    [Fact]
     public void A_footprint_is_the_outline_of_the_placed_mesh_seen_from_above()
     {
         var plank = Box(40, 2, 10);

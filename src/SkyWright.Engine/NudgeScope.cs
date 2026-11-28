@@ -150,6 +150,25 @@ public sealed class NudgeQuick
         return Math.Abs(a.X - b.X) <= 1 && Math.Abs(a.Y - b.Y) <= 1;
     }
 
+    /// <summary>The square an object stands in, for <see cref="InNeighbourhood"/>: an interior's cell, or the worldspace's grid
+    /// square of its origin.</summary>
+    public static string Square(bool interior, string space, Vec3 pos)
+    {
+        if (interior) return space;
+        var g = Grid(pos);
+        return $"{space}|{g.X}|{g.Y}";
+    }
+
+    /// <summary>Every square whose objects are in an object's neighbourhood (<see cref="InNeighbourhood"/>, said as squares, so
+    /// a scope over many objects tests each reference once against a set).</summary>
+    public static IEnumerable<string> NeighbourSquares(bool interior, string space, Vec3 pos)
+    {
+        if (interior) { yield return space; yield break; }
+        var g = Grid(pos);
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++) yield return $"{space}|{g.X + dx}|{g.Y + dy}";
+    }
+
     /// <summary>Prepare the judge for <paramref name="subject"/> against the conflict's <paramref name="other"/> object, or say in
     /// one sentence why it cannot judge. <paramref name="home"/>, when given, is where the caller's scene places the subject; a
     /// scope that places it elsewhere read another load order. <paramref name="reach"/> is the neighbourhood's margin round the
