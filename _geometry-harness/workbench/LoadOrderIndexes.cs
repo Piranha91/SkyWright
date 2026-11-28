@@ -44,6 +44,7 @@ internal static class LoadOrderIndexes
             var task = Task.Run(async () =>
             {
                 var paths = PathsOf(o);
+                WorldReadPrepare.Start(o, Shell.Launcher.WorkFolder);   // its world-read files, beside the index (WorldReadPrepare.cs)
                 say?.Report($"reading {paths.Count} plugin(s) of {o.Label}");
                 var corpus = Program.Corpus();
                 return await WorldIndex.BuildAsync(paths, say, CancellationToken.None, corpus);
