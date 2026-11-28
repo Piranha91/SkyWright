@@ -144,7 +144,7 @@ internal static class Shell
         ScrollViewer.SetHorizontalScrollBarVisibility(FindingList, ScrollBarVisibility.Disabled);   // its lines wrap instead
         FindingList.SelectionChanged += (_, _) =>
         {
-            if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f }) return;
+            if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f } || _markingFinding) return;
             if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); CurrentRow = null; OpenRef(f.Row.RefKey!, f.Row.Cell); }
             else SetBanner($"finding {f.Rank} ({f.Row.CheckId}) does not open the viewer: {f.Row.WhyNot}.");
         };
@@ -318,11 +318,21 @@ internal static class Shell
     }
     static string _bannerSaid = "";
 
-    /// <summary>Select a Findings row in its tab, as a click does (the script's repair steps).</summary>
+    static bool _markingFinding;
+
+    /// <summary>Mark a Findings row in its tab for a repair (the state tools' and the script's repair steps): selected, so the
+    /// repair buttons follow it, and scrolled into view; a row that opens no viewer does not say so on the banner here, as a
+    /// repair of it is under way.</summary>
     internal static void SelectFinding(RankedFinding f)
     {
         foreach (var it in FindingList.Items)
-            if (it is ListBoxItem { Tag: RankedFinding g } li && g.Rank == f.Rank) { FindingList.SelectedItem = li; li.BringIntoView(); return; }
+            if (it is ListBoxItem { Tag: RankedFinding g } li && g.Rank == f.Rank)
+            {
+                _markingFinding = true;
+                try { FindingList.SelectedItem = li; } finally { _markingFinding = false; }
+                FindingList.ScrollIntoView(li);
+                return;
+            }
     }
     internal static string BannerText => _bannerSaid;
 

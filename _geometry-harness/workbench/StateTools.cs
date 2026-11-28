@@ -485,6 +485,7 @@ internal sealed class StateTools
         var row = s.Findings.FirstOrDefault(r => r.Rank == rank);
         if (row is null) return Refuse($"no Findings row ranked {rank} is listed; read workbench_state with project [\"findings\"] to see the ranks.");
         if (v == "repair_write" && string.IsNullOrWhiteSpace(patch)) return Refuse("repair_write needs patch, the new plugin's name (for example WbNavRepair).");
+        s.ShowFinding(row);                                  // the row it is about, marked in the list as a click leaves it
         string said;
         try
         {

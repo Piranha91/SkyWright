@@ -42,6 +42,8 @@ internal interface IWorkbenchSurface
     /// <summary>Plan a navmesh Findings row's repair (<see cref="RepairDesk"/>); nothing is written.</summary>
     /// <summary>Say a sentence where the window says things (its banner); a surface with no window says nothing.</summary>
     void Say(string sentence) { }
+    /// <summary>Mark a Findings row in the window's list as a click leaves it: its tab in front, the row selected and in view.</summary>
+    void ShowFinding(RankedFinding row) { }
     Task<RepairPreview> RepairPreviewAsync(RankedFinding row) => Task.FromException<RepairPreview>(new InvalidOperationException("this window cannot plan a navmesh repair."));
     /// <summary>Write that row's previewed repair to the new patch, read it back and re-check it.</summary>
     Task<RepairWritten> RepairWriteAsync(RankedFinding row, string patch) => Task.FromException<RepairWritten>(new InvalidOperationException("this window cannot write a navmesh repair."));
@@ -135,6 +137,7 @@ internal sealed class LiveSurface : IWorkbenchSurface
         Shell.Bundle is { } b && Recheck.ProbeOfCheck.TryGetValue(r.Row.CheckId, out var probe) ? Recheck.BundleDigest(b.Dir, probe) ?? "" : "");
 
     public void Say(string sentence) => Shell.SetBanner(sentence);
+    public void ShowFinding(RankedFinding row) { Shell.ShowTab("Findings"); Shell.SelectFinding(row); }
     public Task<RepairPreview> RepairPreviewAsync(RankedFinding row) => Shell.Repair.PreviewAsync(row);
     public Task<RepairWritten> RepairWriteAsync(RankedFinding row, string patch) => Shell.Repair.WriteAsync(row, patch);
     public RepairPreview? LastRepairPreview => Shell.Repair.Preview;

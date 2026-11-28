@@ -90,6 +90,8 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         public RepairPreview? LastRepairPreview => Desk.Preview;
         public RepairWritten? LastRepairWritten => Desk.Written;
         public Task<string> RepairTakeBackAsync() => Desk.TakeBackAsync();
+        internal List<int> Shown = new();
+        public void ShowFinding(RankedFinding row) => Shown.Add(row.Rank);
     }
 
     static RankedFinding Row() => new(1, new FindingRow("geometry.navmesh-ownership", "NAV-GROUND", "Skyrim.esm", "Mover.esp",
@@ -315,6 +317,23 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         // the refusals kept the write: with the causes gone it is taken back
         await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
         Assert.Equal(new[] { "keep.txt" }, Listing(output).Keys);
+    }
+
+    /// <summary>C2701 (r12, defect 5): a preview or write driven through the state tools marks its row in the window's list
+    /// (the surface's ShowFinding: the Other issues tab in front, the row selected and scrolled into view), before it runs,
+    /// as a click on the row would have.</summary>
+    [Fact]
+    public async Task C2701_a_preview_and_a_write_through_the_state_tools_mark_their_row_in_the_list()
+    {
+        var output = Path.Combine(_w.Root, "out-mark"); Directory.CreateDirectory(output);
+        var (desk, _) = Desk(output, "mark");
+        var surface = new Surface { Rows = new[] { Row() }, Desk = desk };
+        await using var tools = await Tools.Start(surface);
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        Assert.Equal(new[] { 1 }, surface.Shown);
+        await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavMark")));
+        Assert.Equal(new[] { 1, 1 }, surface.Shown);
+        await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
     }
 
     [Fact]
