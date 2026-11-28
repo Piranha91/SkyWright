@@ -99,6 +99,9 @@ internal sealed class WorldReadFeed
 
     // the plan
     SortedSet<int>[] _fed = Array.Empty<SortedSet<int>>();
+    /// <summary>The fed rows whose CELL record and placed objects the record loop is given (Records): the target cell's, and
+    /// every row holding a record of a reference that can be drawn.</summary>
+    SortedSet<int>[] _recordRows = Array.Empty<SortedSet<int>>();
     readonly Dictionary<(int, int), CellPlacements> _read = new();
     int _keysFollowed, _parentsFollowed;
     double _planSeconds;
@@ -161,8 +164,9 @@ internal sealed class WorldReadFeed
         _fed = Enumerable.Range(0, n).Select(_ => new SortedSet<int>()).ToArray();
         _read.Clear(); _keysFollowed = _parentsFollowed = 0;
 
-        // 1. the area
+        // 1. the area; drawArea: the area cells a drawn reference can come from (all but other worldspaces' persistent cells)
         var area = new HashSet<FormKey> { target };
+        var drawArea = new HashSet<FormKey> { target };
         area.UnionWith(navCells);
         HashSet<(int X, int Y)>? nearVisible = null;
         if (visible is not null)
@@ -177,10 +181,11 @@ internal sealed class WorldReadFeed
         for (int p = 0; p < n; p++)
             foreach (var c in _cells[p])
             {
-                if (!c.Worldspace.IsNull && c.HoldsPersistent) { area.Add(c.Cell); continue; }
-                if (!exterior || c.Worldspace != worldspace) continue;
-                if (c.Grid is not { } cg) { area.Add(c.Cell); continue; }   // its references are anchored by position
-                if (RingReach.Ring(cg, grid!.Value) <= WinningRefWalk.LargeRadius || (nearVisible?.Contains(cg) ?? false)) area.Add(c.Cell);
+                bool inWorld = exterior && c.Worldspace == worldspace;
+                if (!c.Worldspace.IsNull && c.HoldsPersistent) { area.Add(c.Cell); if (inWorld) drawArea.Add(c.Cell); continue; }
+                if (!inWorld) continue;
+                if (c.Grid is not { } cg) { area.Add(c.Cell); drawArea.Add(c.Cell); continue; }   // its references are anchored by position
+                if (RingReach.Ring(cg, grid!.Value) <= WinningRefWalk.LargeRadius || (nearVisible?.Contains(cg) ?? false)) { area.Add(c.Cell); drawArea.Add(c.Cell); }
             }
 
         // 2 and 3: every sighting of what the area holds, and the enable parents of those, transitively
@@ -237,6 +242,23 @@ internal sealed class WorldReadFeed
                     foreach (var ep in ps) if (keys.Add(ep)) { queue.Enqueue(ep); _parentsFollowed++; }
             }
         }
+        // The record loop's cell records: CellLighting reads the target's lighting and each drawn light's placed offsets,
+        // SceneWeather the target's regions; a drawn reference has a sighting in a drawArea cell, and its every record is in
+        // a holder's cell.
+        _recordRows = Enumerable.Range(0, n).Select(_ => new SortedSet<int>()).ToArray();
+        var drawn = new HashSet<FormKey>();
+        foreach (var cell in drawArea)
+            if (_rowsOf.TryGetValue(cell, out var rows))
+                foreach (var (p, row) in rows)
+                {
+                    if (cell == target) _recordRows[p].Add(row);
+                    var cp = CellAt(p, row);
+                    foreach (var r in cp.Refs) drawn.Add(r.FormKey);
+                }
+        foreach (var k in drawn)
+            foreach (var h in Read.ReferenceHolders(k))
+                if (_rowsOf.TryGetValue(h.Cell, out var rows))
+                    foreach (var (hp, hr) in rows) if (hp == h.Plugin) _recordRows[hp].Add(hr);
         _planSeconds = sw.Elapsed.TotalSeconds;
     }
 
@@ -247,7 +269,7 @@ internal sealed class WorldReadFeed
 
     /// <summary>The one line a fed walk prints.</summary>
     internal string Describe() =>
-        $"   world read: {FedCells:N0} of {AllCells:N0} plugin cells fed to the walk ({_keysFollowed:N0} references followed to every plugin "
+        $"   world read: {FedCells:N0} of {AllCells:N0} plugin cells fed to the walk, {_recordRows.Sum(s => s.Count):N0} with their cell records ({_keysFollowed:N0} references followed to every plugin "
       + $"holding them, {_parentsFollowed:N0} of them enable parents); open {_openSeconds:0.00}s ({Read.Prepared} plugin file(s) prepared, "
       + $"{Read.Reused} reused, in {Read.Folder}), plan {_planSeconds:0.00}s";
 
@@ -265,8 +287,8 @@ internal sealed class WorldReadFeed
         .GroupBy(p => p.Name).Select(g => g.First()).ToArray();
 
     /// <summary>What the walk's record loop reads of one plugin, in place of EnumerateMajorRecords: every record of every
-    /// top-level group (worldspace records without their cells), then each fed cell's CELL record and the placed objects
-    /// in it. The cell groups hold nothing else the loop reads: their LAND, NAVM and placed NPCs, hazards and the like
+    /// top-level group (worldspace records without their cells), then the CELL record and the placed objects of the target
+    /// cell and of every cell holding a record of a reference that can be drawn. The cell groups hold nothing else the loop reads: their LAND, NAVM and placed NPCs, hazards and the like
     /// match none of its branches.</summary>
     internal IEnumerable<IMajorRecordGetter> Records(ISkyrimModGetter mod, int plugin)
     {
@@ -274,7 +296,7 @@ internal sealed class WorldReadFeed
             if (g.GetValue(mod) is IGroupGetter group)
                 foreach (var rec in group.Records) yield return rec;
         IEnumerable<(int Row, ICellGetter Cell)> cells;
-        try { cells = Read.CellRecords(mod, plugin, _fed[plugin]).ToList(); }
+        try { cells = Read.CellRecords(mod, plugin, _recordRows[plugin]).ToList(); }
         catch (WorldReadException ex) { throw Refusal(ex, _paths, "the world read"); }
         foreach (var (_, cell) in cells)
         {
