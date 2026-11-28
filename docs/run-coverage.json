@@ -3606,6 +3606,8 @@
         "--no-imagespace": "Leave the frame ungraded: no weather or cell image space (tone map and cinematic grade).",
         "--no-shadows": "No sun shadow map, which is on whenever a weather lights the frame.",
         "--no-weather": "Exteriors keep the fixed studio lights instead of their region's weather (sky, sun, ambient, fog, image space, sun shadows).",
+        "--world-read": "on | off: read the load order through the shared world read's prepared files (on) or walk every cell of every plugin (off, the reference); SKYWRIGHT_WORLD_READ says the same; options that need every cell (--stations, --state, a watched NPC, --nav-link, BOS with *_SWAP.ini) walk it whole and say so.",
+        "--world-read-cache": "The folder of the world read's prepared files; else SKYWRIGHT_WORLD_READ_CACHE, else %LOCALAPPDATA%/SkyWright/world-read.",
         "--lod": "Exteriors: draw the worldspace's distant terrain, object, tree and water LOD beyond the loaded cells (opt-in: adds load time; far plane 409600).",
         "--no-grass": "Exteriors: leave out the near-field grass (the GRAS the drawn cells' landscape textures list), which is drawn by default; its placement is seeded, not the game's exact tufts.",
         "--grass": "Draw the near-field grass; already the default, kept for explicit command lines.",

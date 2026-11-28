@@ -178,6 +178,8 @@ string Instance = HarnessTarget.Instance;
 
 string GamePath = HarnessTarget.Game;
 string profileName = HarnessTarget.Profile;
+// --world-read (WorldReadFeed.cs): a call into this entry point (the app's live scene) states its own, or none.
+ViewProbe.WorldReadChoice.Option = null; ViewProbe.WorldReadChoice.CacheOption = null;
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--instance" && i + 1 < args.Length) Instance = args[i + 1];
@@ -677,6 +679,15 @@ for (int i = argStart; i < args.Length; i++)
     else if (args[i] == "--no-weather") { ViewProbe.SceneWeather.Auto = false; ViewProbe.SceneWeather.Requested = null; }
     else if (args[i] == "--cell-lighting") ViewProbe.CellLighting.Requested = true;
     else if (args[i] == "--no-cell-lighting") ViewProbe.CellLighting.Requested = false;
+    // --world-read on|off (WorldReadFeed.cs): read the world through the prepared files (on, the default) or walk every cell
+    // of every plugin (off, the reference); SKYWRIGHT_WORLD_READ says the same when the option is not given.
+    else if (args[i] == "--world-read" && i + 1 < args.Length)
+    {
+        string wr = args[++i].ToLowerInvariant();
+        if (wr is not ("on" or "off")) { Console.Error.WriteLine("--world-read takes on or off."); return 1; }
+        ViewProbe.WorldReadChoice.Option = wr == "on";
+    }
+    else if (args[i] == "--world-read-cache" && i + 1 < args.Length) ViewProbe.WorldReadChoice.CacheOption = args[++i];
     else if (args[i] == "--shadows") ViewProbe.SceneWeather.ShadowsRequested = true;
     else if (args[i] == "--no-shadows") ViewProbe.SceneWeather.ShadowsRequested = false;
     else if (args[i] == "--shadow-distance" && i + 1 < args.Length) ViewProbe.SceneWeather.ShadowDistance = float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture);
@@ -1025,6 +1036,9 @@ if (depthDump is not null && (interactiveMode || compare is not null || worklist
                           + "It is refused with --interactive, --compare and worklists, which render several frames or none.");
     return 2;
 }
+
+ViewProbe.WorldReadChoice.On(out var worldReadRefusal);
+if (worldReadRefusal is not null) { Console.Error.WriteLine(worldReadRefusal); return 2; }
 
 if (!drawNav) navMode = "off";
 if ((conflictsPath is not null || redSpecs.Count > 0) && !navModeExplicit) navMode = "wire";
@@ -1540,10 +1554,7 @@ bool interior = false;
 // for EVERY key — a ref with no entry is flag-enabled and parentless — so the answers are the ones
 // this file's own resolver gave before the move.
 var enableMemo = new Dictionary<FormKey, EnableResolution>();
-EnableFacts? EnableFactsOf(FormKey fk) =>
-    new EnableFacts(refDisabledFlag.Contains(fk),
-                    refEnableParent.TryGetValue(fk, out var p) ? p.Parent : null,
-                    refEnableParent.TryGetValue(fk, out var q) && q.Opposite);
+EnableFacts? EnableFactsOf(FormKey fk) => ViewProbe.EnableTables.FactsOf(fk, refDisabledFlag, refEnableParent);
 // --state: the facts the scene resolves through — the records' own until a state arm wraps them after the walk
 // (a flipped switch reads as the opposite of its load-time state, its children follow through the chain rule).
 Func<FormKey, EnableFacts?> activeFacts = EnableFactsOf;
@@ -1993,20 +2004,40 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     if (cellTarget.StartsWith("grid:", StringComparison.OrdinalIgnoreCase) && cellTarget[5..].Split('@') is [var gxy, var gws]
         && gxy.Split(',') is [var gxs, var gys] && int.TryParse(gxs, out var gtx) && int.TryParse(gys, out var gty) && FormKey.TryFactory(gws, out var gwk))
         gridTarget = (gtx, gty, gwk);
-    bool TargetMatches(CellPlacements cp) =>
-        gridTarget is { } gt ? !cp.Interior && cp.Worldspace == gt.Ws && cp.Grid is { } cg && cg.X == gt.X && cg.Y == gt.Y :
-        string.Equals(cp.CellEditorId, cellTarget, StringComparison.OrdinalIgnoreCase)
-        || cp.Cell.ToString().Equals(cellTarget, StringComparison.OrdinalIgnoreCase)
-        || cp.Cell.ID.ToString("X6").Equals(cellTarget.TrimStart('0'), StringComparison.OrdinalIgnoreCase);
+    bool TargetMatches(CellPlacements cp) => TargetMatchesFacts(cp.Cell, cp.CellEditorId, cp.Interior, cp.Worldspace, cp.Grid);
+    // the same rule over a cell's facts alone, which is all the world read's cell directory holds (WorldReadFeed.cs)
+    bool TargetMatchesFacts(FormKey fcCell, string? fcEditorId, bool fcInterior, FormKey fcWorldspace, (int X, int Y)? fcGrid) =>
+        gridTarget is { } gt ? !fcInterior && fcWorldspace == gt.Ws && fcGrid is { } cg && cg.X == gt.X && cg.Y == gt.Y :
+        string.Equals(fcEditorId, cellTarget, StringComparison.OrdinalIgnoreCase)
+        || fcCell.ToString().Equals(cellTarget, StringComparison.OrdinalIgnoreCase)
+        || fcCell.ID.ToString("X6").Equals(cellTarget.TrimStart('0'), StringComparison.OrdinalIgnoreCase);
     __run.Feature("plugins", order.OrderedPaths.Count, "plugins").Stage("find-cell", "walking the order for the target cell", order.OrderedPaths.Count, "plugins");
 
     int scannedForCell = 0;
     ViewProbe.CellFactsRed.Walk(cellScene, prepass: true);
+    // --world-read (WorldReadFeed.cs): the find-cell pass reads each plugin's cell directory, by the same rule.
+    ViewProbe.WorldReadChoice.PrintOnce();
+    ViewProbe.WorldReadFeed? worldFeed = ViewProbe.WorldReadChoice.On() ? ViewProbe.WorldReadFeed.Open(order.OrderedPaths) : null;
     foreach (var path in order.OrderedPaths)
     {
         __run.Advance();
         ViewProbe.RenderStages.Tick?.Invoke();
         scannedForCell++;
+        if (worldFeed is not null)
+        {
+            foreach (var fc in worldFeed.PluginCells(scannedForCell - 1))
+            {
+                if (!TargetMatchesFacts(fc.Cell, fc.EditorId, fc.Interior, fc.Worldspace, fc.Grid)) continue;
+                cellKey = fc.Cell;
+                cellLabel = fc.EditorId ?? fc.Cell.ToString();
+                interior = fc.Interior;
+                targetWorldspace = fc.Worldspace;
+                targetGrid = fc.Grid;
+                break;
+            }
+            if (cellKey is not null) break;
+            continue;
+        }
         // A plugin that cannot be read is refused, not skipped (PluginRead.cs): the target's identity would otherwise
         // come from whichever later plugin happened to be readable.
         ISkyrimModGetter m = ViewProbe.PluginRead.Open(path, scannedForCell - 1, order.OrderedPaths.Count, "the find-cell pass");
@@ -2088,6 +2119,26 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     // --lod (DistantLodLayer.cs): the worldspace and the walk's loaded cells, for the LOD drawn beyond them.
     ViewProbe.DistantLodLayer.Target = !interior && targetGrid is not null ? targetWorldspace : FormKey.Null;
     ViewProbe.DistantLodLayer.WalkCells = visibleSet;
+    // --world-read (WorldReadFeed.cs): an option whose tables need every cell of every plugin walks it whole, and says so.
+    string? worldWhole = worldFeed is null ? null
+        : stationsSpec is not null ? "--stations files its floor from every cell of every plugin"
+        : stateSpec is not null ? "--state looks its switches up among the enable parents of every reference in the load order"
+        : shotNpcWatch.Count > 0 ? "a watched NPC is looked up by its base in every cell of every plugin"
+        : navLinks is not null ? "--nav-link counts every cell of every plugin it sees"
+        : bosFill && (discoveredBosInis ??= BosDiscovery.Discover(assets.LooseRoots)).Count > 0
+            ? $"the Base Object Swapper's form index needs every record of the load order ({discoveredBosInis.Count} *_SWAP.ini found)"
+        : null;
+    bool fedWalk = worldFeed is not null && worldWhole is null;
+    if (worldWhole is not null) Console.WriteLine($"   world read: this view walks every cell of every plugin instead, because {worldWhole}");
+    if (fedWalk)
+    {
+        // No *_SWAP.ini (else the line above): the layer is empty and swaps nothing whatever its index holds, so the index,
+        // which needs every record of the order, is not filled.
+        bosFill = false;
+        worldFeed!.Plan(cellKey!.Value, interior, targetWorldspace, targetGrid, visibleSet, navSelection.Cells.Keys, doorWatchKeys);
+        Console.WriteLine(worldFeed.Describe());
+    }
+    ViewProbe.WorldReadChoice.ShotToken = ViewProbe.WorldReadChoice.Token(fedWalk);
     ViewProbe.RenderStages.Open(ViewProbe.RenderStages.RecordWalk,
         "the winning state: every plugin, for the refs and navmeshes that win",
         order.OrderedPaths.Count, "plugins");
@@ -2110,7 +2161,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             winWalk.ObserveLarge(m);
             stationFloor?.ObserveLists(m);   // and the station floor's (FloorFeed reach), from the same records
             if (bosFill) bosLight.Add((m.ModKey, m.IsSmallMaster || m.ModKey.Type == ModType.Light));
-            foreach (var rec in m.EnumerateMajorRecords())
+            // A fed walk reads every record but the cells' contents, then its fed cells' own records (WorldReadFeed.Records).
+            foreach (var rec in fedWalk ? worldFeed!.Records(m, walkIndex) : m.EnumerateMajorRecords())
             {
                 ViewProbe.RenderStages.Tick?.Invoke();
                 if (bosFill) bosIdx!.Note(rec);
@@ -2223,7 +2275,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             // LastSighting.Cells: a cell whose only content is a deletion must still reach the winning-ref walk (K6), and
             // one that carries only its LAND must reach the station floor. Every other table below sees exactly the cells
             // it saw before (a cell with neither references, navmeshes nor deletions goes to the floor alone).
-            foreach (var cp in HarnessShared.LastSighting.Cells(m))
+            // A fed walk: the fed cells of this plugin, in its own order, as LastSighting.Cells gives them (WorldReadFeed.cs).
+            foreach (var cp in fedWalk ? worldFeed!.Cells(walkIndex) : HarnessShared.LastSighting.Cells(m))
             {
                 ViewProbe.RenderStages.Tick?.Invoke();
                 // The --stations floor neighbourhood (WalkSideTables.cs).
@@ -2237,10 +2290,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 foreach (var r in cp.Refs)
                 {
                     if (bosFill) bosIdx!.NotePlaced(r.FormKey, r.Persistent);
-                    if (r.InitiallyDisabled) refDisabledFlag.Add(r.FormKey); else refDisabledFlag.Remove(r.FormKey);
+                    ViewProbe.EnableTables.Observe(r, refDisabledFlag, refEnableParent);   // the enable chain's facts (WalkSideTables.cs)
                     if (stateSpec is not null && !string.IsNullOrWhiteSpace(r.EditorId)) refEditorIdAll[r.FormKey] = r.EditorId!;
-                    if (r.EnableParent is { } epk) refEnableParent[r.FormKey] = (epk, r.EnableParentOpposite);
-                    else refEnableParent.Remove(r.FormKey);
                     if (r.Base is { } pbk && pbk == planeMarkerKey) ViewProbe.PlaneHistory.Record(planeHist, r, plgName);
                 }
                 // Which refs the winning state admits, and where: WinningRefs.cs (persistent refs are
@@ -2260,6 +2311,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         catch (Exception ex) when (ViewProbe.PluginRead.Wraps(ex))
         { throw ViewProbe.PluginRead.Failed(path, walkIndex, order.OrderedPaths.Count, "the winning-state walk", ex); }
     }
+    worldFeed?.Release();
     ViewProbe.StationFloorFiling.Finish(stationFloor, targetWorldspace, stationRefsByGrid, stationLandByGrid, stationUnreadableLand);
     stationReach = stationFloor?.ReachOf(targetWorldspace);
     // HOUSECARL_WINSTATE_DUMP: the render's selected navmeshes after the walk, for an independent reader.
@@ -2280,6 +2332,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     else
     {
         var f = retainedWalk!;
+        ViewProbe.WorldReadChoice.ShotToken = ViewProbe.WorldReadChoice.RetainedTokens.TryGetValue(preparedKey!, out var retainedToken)
+            ? retainedToken : ViewProbe.WorldReadChoice.Token(false);
         cellKey = f.CellKey; cellLabel = f.CellLabel; interior = f.Interior;
         targetWorldspace = f.TargetWorldspace; targetGrid = f.TargetGrid;
         foreach (var x in f.WinningRefs) winRef[x.Key] = x.Value;
@@ -2370,6 +2424,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             TerrainLayers = Array.Empty<ViewProbe.TerrainLayerFact>(),
             LandHeights = Array.Empty<ViewProbe.LandHeightFact>(),
         };
+        ViewProbe.WorldReadChoice.RetainedTokens[preparedKey!] = ViewProbe.WorldReadChoice.ShotToken;
     }
     // THE RING EDGE (WinningRefs.cs): admitted here, after the walk and its retained capture and before anything that
     // reads the winning state - the BOS overlay, the state arm, the persistent merge, planes, drawing and every count -

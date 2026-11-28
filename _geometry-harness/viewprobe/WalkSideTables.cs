@@ -93,6 +93,24 @@ internal static class RefWhere
     }
 }
 
+/// <summary>The enable chain's facts, filled from every sighting with placement data in load order (the last one wins): a
+/// reference's own initially-disabled flag and its XESP parent. Program.cs's walk fills them here and resolves through
+/// <see cref="FactsOf"/>; --winning-refs-selftest's feed cases call the same two.</summary>
+internal static class EnableTables
+{
+    internal static void Observe(PlacedRef r, HashSet<FormKey> disabled, Dictionary<FormKey, (FormKey Parent, bool Opposite)> parents)
+    {
+        if (r.InitiallyDisabled) disabled.Add(r.FormKey); else disabled.Remove(r.FormKey);
+        if (r.EnableParent is { } epk) parents[r.FormKey] = (epk, r.EnableParentOpposite);
+        else parents.Remove(r.FormKey);
+    }
+
+    internal static EnableFacts? FactsOf(FormKey fk, HashSet<FormKey> disabled, Dictionary<FormKey, (FormKey Parent, bool Opposite)> parents) =>
+        new EnableFacts(disabled.Contains(fk),
+                        parents.TryGetValue(fk, out var p) ? p.Parent : null,
+                        parents.TryGetValue(fk, out var q) && q.Opposite);
+}
+
 /// <summary>A station floor over a grid whose last LAND gives no heights: refused, never read from an earlier plugin's
 /// heights or from none.</summary>
 internal sealed class FloorLandUnreadable : ReadRefusal
