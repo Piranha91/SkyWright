@@ -171,12 +171,10 @@ public static class NudgeJudge
         return 0;
     }
 
-    /// <summary>The --nudge-scope mode (Gate F): the neighbourhood of every object the request names, written for the app's quick
-    /// judge (<see cref="NudgeScope"/>); exit 0 with the file, 2 with a one-sentence refusal on stderr.</summary>
-    public static int RunScope(string requestPath, string outPath, OverlapIndex idx, Func<Func<FormKey, Snap, bool>, List<SurfaceOverlapCandidate>> candidatesNear,
-                               Func<int, bool> isBaseGame, Func<int, string> pluginName, Func<FormKey, bool> drawnWithoutGeometry, string order)
+    /// <summary>The objects a --nudge-scope request names, or the one-sentence refusal when it cannot be read; read before the
+    /// load order, so a bad request refuses at once.</summary>
+    public static (List<FormKey>? Seeds, string? Refused) ReadScopeSeeds(string requestPath)
     {
-        var clock = Stopwatch.StartNew();
         List<FormKey> seeds;
         try
         {
@@ -186,10 +184,18 @@ public static class NudgeJudge
         }
         catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
         {
-            Console.Error.WriteLine($"the nudge neighbourhood request {requestPath} could not be read ({ex.Message}); press Nudge again.");
-            return 2;
+            return (null, $"the nudge neighbourhood request {requestPath} could not be read ({ex.Message}); press Nudge again.");
         }
-        if (seeds.Count == 0) { Console.Error.WriteLine("the nudge neighbourhood request names no object as a FormKey; press Nudge again."); return 2; }
+        if (seeds.Count == 0) return (null, "the nudge neighbourhood request names no object as a FormKey; press Nudge again.");
+        return (seeds, null);
+    }
+
+    /// <summary>The --nudge-scope mode (Gate F): the neighbourhood of every object the request names (<see cref="ReadScopeSeeds"/>),
+    /// written for the app's quick judge (<see cref="NudgeScope"/>); exit 0 with the file.</summary>
+    public static int RunScope(IReadOnlyList<FormKey> seeds, string outPath, OverlapIndex idx, Func<Func<FormKey, Snap, bool>, List<SurfaceOverlapCandidate>> candidatesNear,
+                               Func<int, bool> isBaseGame, Func<int, string> pluginName, Func<FormKey, bool> drawnWithoutGeometry, string order)
+    {
+        var clock = Stopwatch.StartNew();
         var scope = ScopeOver(seeds, idx, candidatesNear, isBaseGame, pluginName, drawnWithoutGeometry, order);
         scope.Write(outPath);
         long tris = scope.Models.Sum(m => (long)m.TriangleCount);
