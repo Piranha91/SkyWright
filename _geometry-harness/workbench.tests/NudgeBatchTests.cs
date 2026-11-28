@@ -188,6 +188,28 @@ public sealed class NudgeBatchTests
     }
 
     [Fact]
+    public void A_new_crossing_between_two_moved_objects_is_attributed_to_both()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "skywright-batch-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        FormKey a = K(0xD01), b = K(0xD02), c = K(0xD03);
+        // the batch's three rows hold before; under the patch all three are gone and A and B, both moved, now cross each other
+        var un = Emit(dir, "unpatched.json", (A, a, "Holds"), (B, b, "Holds"), (C, c, "Holds"));
+        var pa = Emit(dir, "patched.json", (A, B, "Holds"));
+        var credited = HarnessShared.DifferentialRows.Credit(HarnessShared.ConflictIo.Read(un), HarnessShared.ConflictIo.Read(pa));
+        string Id(FormKey x, FormKey y) => HarnessShared.ConflictIo.RowIdentity("OVERLAP", x.ToString(), y.ToString(), "a");
+        var whole = new RecheckResult(RecheckRule.Of(credited, Id(A, a)), RecheckRule.NewRows(credited), "verdict : DIFFERENTIAL", Array.Empty<string>(), "one build", 100,
+                                      ContactNew: Array.Empty<RowVerdict>());
+        var movers = new[] { new NudgeMover(A, new[] { a }, new[] { Id(A, a) }, 1), new NudgeMover(B, new[] { b }, new[] { Id(B, b) }, 2), new NudgeMover(C, new[] { c }, new[] { Id(C, c) }, 3) };
+        var held = new RouteArmResult("held", "no walking route cut", Array.Empty<string>());
+        var per = NudgeBatchProof.PerObject(whole, un, pa, movers, movers.ToDictionary(m => m.Key, _ => held), "population: 1 plugin(s)");
+        var words = movers.ToDictionary(m => m.Key, m => NudgeProofRule.Verdict(per[m.Key]).Word);
+        string Said() => string.Join(", ", words.Select(w => $"{w.Key}: {w.Value}"));
+        Assert.True(words[A] == "new conflict" && words[B] == "new conflict" && words[C] == "clear",
+            $"a new crossing between the moved A and B must reject both and leave C clear: {Said()}");
+    }
+
+    [Fact]
     public void A_cut_reached_only_by_one_moved_object_s_window_rejects_it_alone_and_one_reached_by_two_rejects_both()
     {
         static RouteRun Run(params (string Key, string Verdict, string[] NearOf)[] judged)

@@ -134,5 +134,42 @@ public sealed class NudgeBatchTests
         var (kept, held) = NudgeBatchRule.Recheck(scope, moves, null, null, Reach);
         Assert.True(kept.Select(k => k.Key).SequenceEqual(new[] { "A" }) && held.Count == 1 && held[0].Key == "B" && held[0].Crosses.Contains("A"),
             $"at the staged places B's place crosses A's ({Said(premise)} for A), and the re-judge kept [{string.Join(", ", kept.Select(k => k.Key))}] and held back [{string.Join(", ", held.Select(h => $"{h.Key} crossing {string.Join("+", h.Crosses)}"))}]; it must keep A and hold back B, naming A");
+        Assert.True(!premise.Clear && premise.OtherHit, $"the fixture's premise (review 2, finding 2): at the staged places A's place is not clear of B's, it reads {Said(premise)}");
+    }
+
+    [Fact]
+    public void The_re_judge_holds_back_in_turn_an_object_whose_kept_place_an_object_sent_home_now_crosses()
+    {
+        // review 2, finding 1: A (row A/B) and B (row B/X) as above; C (row C/Y) was judged against B's batch place and placed on
+        // B's home. Holding B back sends B home onto C's place, so C must be held back in turn (C crosses B, which did not move).
+        var scope = Scope(("A", 0, 0), ("B", 15, 0), ("X", 15, 15), ("C", 60, -15), ("Y", 75, -15));
+        var moves = new[]
+        {
+            new NudgeBatchMove("A", Set("B"), new Vec3(-40, 0, 0)), new NudgeBatchMove("B", Set("X"), new Vec3(-40, 15, 0)),
+            new NudgeBatchMove("C", Set("Y"), new Vec3(15, -15, 0)),
+        };
+        var batch = moves.ToDictionary(m => m.Key, m => m.At);
+        var cBefore = Word(Judge(scope, "C", Set("Y"), batch.Where(kv => kv.Key != "C").ToDictionary(kv => kv.Key, kv => kv.Value)), new Vec3(15, -15, 0));
+        var cAtBHome = Word(Judge(scope, "C", Set("Y"), new Dictionary<string, Vec3> { ["A"] = new Vec3(-40, 0, 0) }), new Vec3(15, -15, 0));
+        var (kept, held) = NudgeBatchRule.Recheck(scope, moves, null, null, Reach);
+        string Said2() => $"kept [{string.Join(", ", kept.Select(k => k.Key))}], held back [{string.Join("; ", held.Select(h => $"{h.Key} crossing {string.Join("+", h.Crosses)}: {h.Why}"))}]";
+        Assert.True(kept.Select(k => k.Key).SequenceEqual(new[] { "A" }) && held.Select(h => h.Key).OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(new[] { "B", "C" })
+                    && held.First(h => h.Key == "B").Crosses.Contains("A") && held.First(h => h.Key == "C").Crosses.Contains("B"),
+            $"B's place crosses A's and, sent home, B stands on C's place: the re-judge must keep A and hold back B (crossing A) and C (crossing B); it gave {Said2()}");
+        Assert.True(cBefore.Clear && !cAtBHome.Clear,
+            $"the fixture's premise: C's place is clear with B at its batch place ({Said(cBefore)}) and not with B at home ({Said(cAtBHome)})");
+        // the outcome at the final places: every kept place is clear, and no object sent home crosses anything it did not at home
+        var final = kept.ToDictionary(k => k.Key, k => k.At);
+        foreach (var k in kept)
+        {
+            var w = Word(Judge(scope, k.Key, k.Others, final.Where(kv => kv.Key != k.Key).ToDictionary(kv => kv.Key, kv => kv.Value)), k.At);
+            Assert.True(w.Clear, $"kept {k.Key} is not clear at the final places: {Said(w)}");
+        }
+        foreach (var h in held)
+        {
+            var e = scope.Find(h.Key)!;
+            var w = Word(Judge(scope, h.Key, moves.First(m => m.Key == h.Key).Others, final), e.Pos);
+            Assert.True(w.NewCrossings.Count == 0, $"{h.Key}, sent home, crosses something it did not cross where the load order places it: {Said(w)}");
+        }
     }
 }
