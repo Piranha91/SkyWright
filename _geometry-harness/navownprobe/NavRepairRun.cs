@@ -13,7 +13,8 @@ static class NavRepairRun
 {
     public static JsonObject Write(string path, NavRepairPlan relink, NavRepairPlan ground, IEnumerable<NavBorderLinks.Row> unproven,
                                    Func<FormKey, (string Plugin, string Path)?> winner, EdgeTolerance tol, EdgeTolerance wide, IReadOnlyList<string> order,
-                                   NaviPlan navi, IReadOnlyList<JsonObject>? useVersions = null)
+                                   NaviPlan navi, IReadOnlyList<JsonObject>? useVersions = null,
+                                   IReadOnlyDictionary<FormKey, (FormKey Seed, string Mover, string Why)>? superseded = null)
     {
         var plans = new JsonArray();
         foreach (var u in useVersions ?? Array.Empty<JsonObject>()) plans.Add(u);
@@ -34,6 +35,10 @@ static class NavRepairRun
                 ["edits"] = Ops(p.Edits),
                 ["change"] = ChangeJson(p.Change),
             });
+            // a row a planned set wins over (Superseded): which set, of which plugin, so a reader names it without parsing "why";
+            // only a row refused for that reason (a ground row refused for its mover, or one refused with a neighbour, is not)
+            if (p.Status == "refused" && superseded is not null && superseded.TryGetValue(p.Nav, out var sup) && p.Why.Contains("refused: " + sup.Why))
+                ((JsonObject)plans[^1]!)["supersededBy"] = new JsonObject { ["set"] = sup.Seed.ToString(), ["plugin"] = sup.Mover };
         }
         var doc = new JsonObject
         {
@@ -68,20 +73,21 @@ static class NavRepairRun
     /// (the patch's source, hashed like any winner), "useVersion" navedit's row object, "edits" its ops and "changes" the
     /// navmeshes it changes. Its ops are not in the plan's top-level "ops": navedit write --repair-plan re-plans the row on
     /// the order and writes its own ops after requiring them equal to these.</summary>
-    /// <summary>STUB (Gate B): the clash with planned relink and ground rows, as before the unit after R10; removed when
-    /// <see cref="Superseded"/> is built.</summary>
-    public static string? PlannedClash(FormKey nav, string mover, IEnumerable<FormKey> changes, IEnumerable<FormKey> around, ISet<FormKey> planned)
+    /// <summary>THE SET WINS A NAVMESH (the unit after R10, r11-window/GATE-A.md section 2): the planned relink and ground rows
+    /// (<paramref name="planned"/>) that the set seeded at <paramref name="seed"/> from <paramref name="mover"/> supersedes, each
+    /// with its one sentence: a navmesh it changes (<paramref name="changes"/>: its members and the neighbours it re-points) and
+    /// one it was matched against (<paramref name="around"/>), the same two lists <see cref="UseVersionClash"/> reads. Only
+    /// the loser changed: where these once refused the set, the set now refuses them.</summary>
+    public static Dictionary<FormKey, string> Superseded(FormKey seed, string mover, IEnumerable<FormKey> changes, IEnumerable<FormKey> around, ISet<FormKey> planned)
     {
         var ch = changes.ToList();
-        foreach (var k in ch.Concat(around))
-            if (planned.Contains(k))
-                return $"Carrying {mover}'s version of {nav} {(ch.Contains(k) ? "changes" : "is matched against")} {k}, which a relink or ground row in this plan changes too; write them as separate patches.";
-        return null;
+        var d = new Dictionary<FormKey, string>();
+        foreach (var k in ch.Where(planned.Contains))
+            d[k] = $"{k} is carried from {mover} with {seed}'s set, so its border links become that mod's own; write the set, then check again for what is left.";
+        foreach (var k in around.Where(k => !ch.Contains(k) && planned.Contains(k)))
+            d.TryAdd(k, $"{k} borders {seed}'s set from {mover}, so its border links are matched against that mod's own; write the set, then check again for what is left.");
+        return d;
     }
-
-    /// <summary>STUB (Gate B): the relink and ground rows a planned set supersedes, each with its one sentence.</summary>
-    public static Dictionary<FormKey, string> Superseded(FormKey seed, string mover, IEnumerable<FormKey> changes, IEnumerable<FormKey> around, ISet<FormKey> planned)
-        => new();
 
     /// <summary>Why carrying <paramref name="mover"/>'s version of <paramref name="nav"/> cannot share this plan's patch, in one
     /// sentence, or null. It changes <paramref name="changes"/> and was matched against <paramref name="around"/> (the navmeshes

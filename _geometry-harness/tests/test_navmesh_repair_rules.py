@@ -1496,9 +1496,10 @@ def t2689():
     assert ra[0].get("supersededBy") == {"set": SA, "plugin": "Mover.esp"}, f"SA's relink row names no set: {ra[0].get('supersededBy')}"
     rn = [p for p in plan_rows(plan, SN) if p["class"] in ("relink", "ground")]
     assert rn and all(p["status"] == "refused" and p["why"].endswith("refused: " + matched_said(SN, SA)) for p in rn), f"SN's rows: {[(p['class'], p['status'], p['why']) for p in rn]}"
+    assert not [p for p in plan_rows(plan, SA, "ground") if p.get("supersededBy")], "SA's ground row, refused for its own mover, is named as superseded"
     assert not [p for p in plan["plans"] if p["class"] != "use_version" and p["status"] != "refused"], f"a row is planned beside the set: {rows_said(plan)}"
-    assert plan["ops"] == [], f"the plan's own ops are not empty: {plan['ops']}"
     assert (plan.get("navi") or {}).get("entries") == [], f"the relinks' map change is left: {(plan.get('navi') or {}).get('entries')}"
+    assert plan["ops"] == [], f"the plan's own ops are not empty: {plan['ops']}"
     uvn = ((seed[0]["useVersion"] or {}).get("navi") or {}).get("entries") or []
     assert uvn and all(e["navmesh"].lower() in (SA.lower(), SB.lower()) and SN.lower() not in [a.lower() for a in e["add"]] for e in uvn), f"the set's map change: {uvn}"
 
