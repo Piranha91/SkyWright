@@ -39,7 +39,7 @@ internal static class WorldReadChoice
     internal static string? CacheOption;
 
     /// <summary>The setting when neither the option nor the environment states one.</summary>
-    internal const bool Default = false;
+    internal const bool Default = true;
 
     /// <summary>The switch, or a refusal sentence when the environment names neither on nor off.</summary>
     internal static bool On(out string? refusal)
