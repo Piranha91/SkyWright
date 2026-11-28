@@ -5165,6 +5165,8 @@ Modifiers (do not select a separate mode):
 - `--surface-tolerance` — Distance (u) at which two strict render surfaces count as touching (default 1e-5).
 - `--switch-map` — A switch map file the --state arm resolves through.
 - `--threads` — N: the pair sweep's measuring threads (default 8; 1 is the sequential sweep). Results do not depend on it.
+- `--world-read` — With --nudge-scope only: on (the default, or SKYWRIGHT_WORLD_READ) reads the neighbourhood from the shared world read's prepared files instead of indexing every reference of the load order, and writes the same file byte for byte; off indexes every reference as before. One line says which; --state, --force-enable, --scene-cell, a swapper line giving a base an absolute position, or a plugin holding a reference twice read every plugin instead, said in one line.
+- `--world-read-cache` — With --nudge-scope only: the folder of the world read's prepared files (default SKYWRIGHT_WORLD_READ_CACHE, else %LOCALAPPDATA%/SkyWright/world-read); the app passes its own world-read folder so its views and the probe share one set.
 
 <a id="tool-patchfind"></a>
 
