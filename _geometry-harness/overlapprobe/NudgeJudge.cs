@@ -99,6 +99,30 @@ public static class NudgeJudge
         return Scope(idx, cands, placed.Select(p => p.Key).ToList(), none, isBaseGame, pluginName, order, squares);
     }
 
+    /// <summary>The state gates of a candidate (the main pass and the nudge's): a load-time chain the run could not read to
+    /// the end, or a Base Object Swapper resolution that is random or not one base, sets it aside, counted.</summary>
+    public static bool StateGate(OverlapIndex idx, EnableArms arms, PopulationMode popMode, SurfaceOverlapCandidate c, CandidateSkips s)
+    {
+        if (popMode != PopulationMode.Flags && !arms.Winner(c.Key).Resolved) { s.EnableStateUnresolved++; return false; }
+        if (idx.BosSwaps.TryGetValue(c.Key, out var bos) && (bos.Random || bos.PerSession || bos.PropertiesRandom || bos.Alternatives.Count != 1))
+        { s.BosUnresolved++; return false; }
+        return true;
+    }
+
+    /// <summary>The nudge's candidates among the references <paramref name="include"/> admits: this probe's candidates with the
+    /// base game included, through its state gates.</summary>
+    public static List<SurfaceOverlapCandidate> Candidates(OverlapIndex idx, Func<FormKey, (TriangleSoup? Soup, char Src, string? Reason)> geometryOf,
+        ISet<string> obstructing, Func<FormKey, bool>? enabledOf, Func<FormKey, bool> markerModel, Func<SurfaceOverlapCandidate, CandidateSkips, bool> stateGates,
+        Func<FormKey, Snap, bool> include)
+        => idx.SurfaceCandidates(geometryOf, obstructing, _ => false, out var nudgeSkips, enabledOf, include, markerModel)
+              .Where(c => stateGates(c, nudgeSkips)).ToList();
+
+    /// <summary>An obstructing, present, non-marker reference whose base has no strict render soup: near a nudge, counted, not judged.</summary>
+    public static bool NoGeometry(OverlapIndex idx, FormKey k, Func<FormKey, bool>? enabledOf, ISet<string> obstructing, Func<FormKey, bool> markerModel,
+                                  Func<FormKey, TriangleSoup?> soupOf)
+        => enabledOf?.Invoke(k) != false && idx.RefBase.TryGetValue(k, out var nb) && idx.BaseInfo.TryGetValue(nb, out var nbi) && obstructing.Contains(nbi.Type)
+           && !idx.BaseIsMarker.Contains(nb) && DetectorModel.ClassifyHost(nbi.Type, nbi.Edid) != HostClass.Marker && !markerModel(nb) && soupOf(nb) is null;
+
     static float[] P(JsonElement e) => e.EnumerateArray().Select(x => x.GetSingle()).ToArray();
 
     /// <summary>The --nudge mode: read the request, judge, write the answer; exit 0 with an answer, 2 with a one-sentence

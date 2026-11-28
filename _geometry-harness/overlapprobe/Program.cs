@@ -1508,11 +1508,8 @@ __run.Stage("render-geometry", "preparing strict render geometry and candidates"
 // game included, in the object's neighbourhood only; then stop.
 // --nudge-scope (Gate F): the same neighbourhood written for the app's quick judge (NudgeScope), then stop.
 List<SurfaceOverlapCandidate> NudgeCandidates(Func<FormKey, Snap, bool> include)
-    => idx.SurfaceCandidates(CandidateGeometryOf, Obstructing, _ => false, out var nudgeSkips, enabledOf, include, MarkerModel)
-          .Where(c => StateGates(c, nudgeSkips)).ToList();
-bool NudgeNoGeometry(FormKey k)
-    => enabledOf?.Invoke(k) != false && idx.RefBase.TryGetValue(k, out var nb) && idx.BaseInfo.TryGetValue(nb, out var nbi) && Obstructing.Contains(nbi.Type)
-       && !idx.BaseIsMarker.Contains(nb) && DetectorModel.ClassifyHost(nbi.Type, nbi.Edid) != HostClass.Marker && !MarkerModel(nb) && SurfaceGeometryOf(nb).Soup is null;
+    => NudgeJudge.Candidates(idx, CandidateGeometryOf, Obstructing, enabledOf, MarkerModel, StateGates, include);
+bool NudgeNoGeometry(FormKey k) => NudgeJudge.NoGeometry(idx, k, enabledOf, Obstructing, MarkerModel, b => SurfaceGeometryOf(b).Soup);
 string nudgeOrder = $"{paths.Count} plugins: {string.Join(", ", paths.Select(Path.GetFileName))}";
 if (nudgeRequestPath is not null)
     return NudgeJudge.Run(nudgeRequestPath, nudgeOutPath!, idx, NudgeCandidates, IsBaseGame, PluginName, NudgeNoGeometry, nudgeOrder);
@@ -1549,13 +1546,7 @@ if (sceneCapture)
     }
 var sceneIncludedKeys = candidates.Select(c => c.Key).Concat(sceneReferenceSeeds).Concat(importedSceneReferences)
     .Concat(sceneUnknownScope.Keys).ToHashSet();
-bool StateGates(SurfaceOverlapCandidate c, CandidateSkips s)
-{
-    if (popMode != PopulationMode.Flags && !arms.Winner(c.Key).Resolved) { s.EnableStateUnresolved++; return false; }
-    if (idx.BosSwaps.TryGetValue(c.Key, out var bos) && (bos.Random || bos.PerSession || bos.PropertiesRandom || bos.Alternatives.Count != 1))
-    { s.BosUnresolved++; return false; }
-    return true;
-}
+bool StateGates(SurfaceOverlapCandidate c, CandidateSkips s) => NudgeJudge.StateGate(idx, arms, popMode, c, s);
 candidates = candidates.Where(c => StateGates(c, skips)).ToList();
 // THE FOLDER RULE (overlapprobe/MeshRule.cs): which base-game references come back in, in the emit pass only. Scene capture
 // and --responsible-pair keep the plugin rule and say so in their manifests.
