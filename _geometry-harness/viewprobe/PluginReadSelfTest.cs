@@ -551,7 +551,6 @@ internal static class PluginReadSelfTest
             ("W2      --nav-link", "--nav-link", new[] { "--nav-link", $"{M(0x960)}={M(0x961)}" }, false),
             ("W3      a watched NPC", "a watched NPC", new[] { "--npc", R1.ToString() }, false),
             ("W4      --stations", "--stations", new[] { "--stations", "0,0" }, false),
-            ("W5      a *_SWAP.ini in the order", "Base Object Swapper", Array.Empty<string>(), true),
         })
         {
             string arm = Path.Combine(root, "arm-whole-" + name[..2].ToLowerInvariant()), cache = Path.Combine(arm, "world-read");
@@ -564,6 +563,25 @@ internal static class PluginReadSelfTest
                   line && left.Count == 0,
                   (line ? "fall-back line printed" : "NO fall-back line") + $"; {left.Count} prepared file(s) left in the cache folder"
                   + (left.Count > 0 ? $" ({string.Join(", ", left.Select(Path.GetFileName).Take(3))})" : "") + $"; {Brief(w)}");
+        }
+        // ---- W5: a *_SWAP.ini view is FED (the swapper's index comes from the prepared files, WorldRead.FillBosIndex) and
+        // equals the whole walk: the same winning state and the same BOS line (lines read, lines the game refuses, anomalies) ----
+        {
+            Child Swap(string wr)
+            {
+                string arm = Path.Combine(root, "arm-swap-" + wr);
+                Directory.CreateDirectory(Path.Combine(arm, "inst", "mods", "Pr"));
+                File.WriteAllLines(Path.Combine(arm, "inst", "mods", "Pr", "PrTest_SWAP.ini"),
+                    new[] { "[Forms]", $"0x{Stat.ID:X}~PrMaster.esm|0x{Stat.ID:X}~PrMaster.esm", "PrNoSuchForm|0x801~PrMaster.esm" });
+                return RunViewprobe(arm, mPath, aPath, true, new[] { target, "--world-read", wr, "--world-read-cache", Path.Combine(arm, "world-read") }, Path.Combine(arm, "dump.jsonl"));
+            }
+            var on = Swap("on"); var off = Swap("off");
+            static string BosLine(Child c) => c.Out.Split('\n').FirstOrDefault(l => l.Contains("*_SWAP.ini read from the VFS", StringComparison.Ordinal))?.Trim() ?? "(no BOS line)";
+            static string Refs(Child c) => c.Dump.Count == 0 ? "(no dump)" : c.Dump[^1].GetProperty("refs").GetRawText();
+            bool fed = on.Out.Contains("plugin cells fed to the walk", StringComparison.Ordinal) && !on.Out.Contains("walks every cell of every plugin instead", StringComparison.Ordinal);
+            bool same = on.Exit == 0 && off.Exit == 0 && BosLine(on) == BosLine(off) && BosLine(on).Contains("1 *_SWAP.ini") && Refs(on) == Refs(off);
+            Check("W5      a *_SWAP.ini in the order: the view is fed, and its winning state and BOS line equal the whole walk's",
+                  fed && same, $"{(fed ? "fed" : "NOT fed")}; on: {BosLine(on)}; off: {BosLine(off)}; refs {(Refs(on) == Refs(off) ? "equal" : "DIFFER")}; {Brief(on)}");
         }
         {
             var f = RunViewprobe(Path.Combine(root, "arm-findltex-ok"), mPath, aPath, true,
