@@ -866,4 +866,38 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
             $"[rule 23] the two builds' files must stand side by side in folders of their own; found {string.Join(", ", files.Select(f => Path.GetRelativePath(cache, f)))}");
         Assert.True(a2.Lookup(One)?.Ref?.Position.X == 100f && b2.Lookup(One)?.Ref?.Position.X == 100f, "[rule 23] both builds must answer");
     }
+
+    // ---- rule 29 (background preparation): an open that meets another reader preparing a plugin waits for that file ----
+
+    [Fact]
+    public void Rule29_an_open_during_another_readers_preparation_waits_for_its_whole_file()
+    {
+        string cache = Path.Combine(_dir, "cache");
+        var path = WrPlugins.Save(Path.Combine(_dir, "plugins"), OnePlugin(One, 100));
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        // the first reader to prepare this plugin stops inside its preparation until the test releases it
+        WorldRead.BeforePrepare = p => { if (p == path && !inside.IsSet) { inside.Set(); release.Wait(TimeSpan.FromSeconds(30)); } };
+        WorldRead first, second;
+        bool secondEarly;
+        try
+        {
+            var background = Task.Run(() => WorldRead.Open(new[] { path }, cache));
+            Assert.True(inside.Wait(TimeSpan.FromSeconds(30)), "[rule 29] precondition: the first open must be inside the plugin's preparation");
+            var view = Task.Run(() => WorldRead.Open(new[] { path }, cache));
+            secondEarly = view.Wait(TimeSpan.FromSeconds(1.5));   // the first is still held inside its preparation
+            release.Set();
+            first = background.Result; second = view.Result;
+        }
+        finally { release.Set(); WorldRead.BeforePrepare = null; }
+        Assert.True(first.Prepared == 1, $"[rule 29] precondition: the first open prepares the plugin; prepared {first.Prepared}");
+        Assert.True(!secondEarly && second.Prepared == 0 && second.Waited == 1,
+            $"[rule 29] an open during another reader's preparation of a plugin must wait for that file, not prepare it again: "
+            + $"answered while the first was still preparing: {secondEarly}; prepared {second.Prepared}, waited {second.Waited} (false, 0, 1 expected)");
+        var x = second.Lookup(One)?.Ref?.Position.X;
+        Assert.True(x == 100f, $"[rule 29] the waiting open must answer from the whole file: x 100 expected, got {x?.ToString() ?? "nothing"}");
+        var partial = Directory.GetFiles(cache, "*.partial-*", SearchOption.AllDirectories);
+        Assert.True(partial.Length == 0 && FilesClaiming(cache, Sha(path)).Count == 1,
+            $"[rule 29] one whole prepared file and no temporary file must be left; temporary {partial.Length}, prepared {FilesClaiming(cache, Sha(path)).Count}");
+    }
 }
