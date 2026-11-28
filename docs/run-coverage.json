@@ -718,6 +718,45 @@
       }
     },
     {
+      "id": "doorprobe",
+      "kind": "csharp-exe",
+      "path": "_geometry-harness/doorprobe/doorprobe.csproj",
+      "adapter": "csharp",
+      "stageSource": "counted",
+      "answers": [
+        "Which load doors does a load order leave with an arrival point characters cannot walk on from, or with a far door that no longer leads back, where the door's own plugin had them right?"
+      ],
+      "useWhen": "The geometry.load-door check (held: a scan does not run it until a look in game confirms it; its limits are placeholders not yet set in game). Per load door, in the door's own plugin's view (that plugin and its masters) and in the load order: characters arriving off the navmesh (across, above or below by more than the limits; indoors the far door's cell, outdoors the arrival's cell and its eight neighbours, 'more than N units' when nothing is found), and the far door leading back. No row when the far side's records are the door plugin's own, when both are the game's own files, or when the plugin that changed the far side has the door's plugin among its masters. Whether the player falls or is stuck there is not built yet and is counted not judged. --self-test runs its known answers; --write-kd-emits writes runcontrol's conflictdiff fixture and the app's wording fixture.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/doorprobe/Program.cs",
+          "anchor": "// doorprobe — load doors another mod broke on the far side"
+        }
+      ],
+      "inputs": [
+        "A load order (profile or --order candidate); optionally an earlier emit (--base)."
+      ],
+      "outputs": [
+        "A conflict file of DOOR-ARRIVAL and DOOR-PAIR rows: reported (Holds) and not judged (Unmeasured, with the reason), and the coverage counts by reason, the player's clause counted not judged; with --base, the earlier rows re-asked (Holds, Unmeasured, or Gone).",
+        "Beside it OUT.json.doors.json: every door's readings in both views, its far door and its verdicts."
+      ],
+      "flagCoverage": {
+        "parser": "csharp-args",
+        "path": "_geometry-harness/doorprobe/Program.cs"
+      },
+      "modifiers": {
+        "--instance": "MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config: refused instance-not-explicit).",
+        "--game": "Game directory (else the harness config, only for its own instance).",
+        "--profile": "MO2 profile name (else the harness config, only for its own instance).",
+        "--order": "Walk this candidate configuration (CandidateFile) instead of the profile's order.",
+        "--emit": "Write the conflict file here (required); OUT.json.doors.json beside it.",
+        "--base": "An earlier doorprobe emit: each of its rows re-asked under this order (Predicates).",
+        "--cells": "Only the doors in these cells (editor ids or FormKeys, comma-separated): an instrument run.",
+        "--self-test": "Run the known answers on a synthetic order and exit.",
+        "--write-kd-emits": "Write the self-test's KD22 emits (baseline, arm, reverse) and the wording fixture kd-full.json into a folder, and exit."
+      }
+    },
+    {
       "id": "recordprobe",
       "kind": "csharp-exe",
       "path": "_geometry-harness/recordprobe/recordprobe.csproj",
