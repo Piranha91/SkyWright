@@ -543,6 +543,28 @@ internal static class PluginReadSelfTest
               cA.Exit == 0 && cA.Dump.Count == 1 && cA.Dump[0].GetProperty("plugins").GetArrayLength() == 2, Brief(cA));
         Check("OPEN-b  no plugin or record refusal on the undamaged order (CTRL-MA)",
               cA.Exit == 0 && !Named(cA, "could not be read") && !Named(cA, "failed while reading"), Brief(cA));
+        // ---- W1-W5: a view that walks every cell of every plugin never opens the world read (WorldReadFeed.cs): with world
+        // read on and an empty cache folder, each fall-back reason prints its line and leaves no prepared file behind ----
+        foreach (var (name, reason, args, swap) in new (string, string, string[], bool)[]
+        {
+            ("W1      --state", "--state", new[] { "--state", "baseline" }, false),
+            ("W2      --nav-link", "--nav-link", new[] { "--nav-link", $"{M(0x960)}={M(0x961)}" }, false),
+            ("W3      a watched NPC", "a watched NPC", new[] { "--npc", R1.ToString() }, false),
+            ("W4      --stations", "--stations", new[] { "--stations", "0,0" }, false),
+            ("W5      a *_SWAP.ini in the order", "Base Object Swapper", Array.Empty<string>(), true),
+        })
+        {
+            string arm = Path.Combine(root, "arm-whole-" + name[..2].ToLowerInvariant()), cache = Path.Combine(arm, "world-read");
+            if (swap) { Directory.CreateDirectory(Path.Combine(arm, "inst", "mods", "Pr")); File.WriteAllLines(Path.Combine(arm, "inst", "mods", "Pr", "PrTest_SWAP.ini"), new[] { "[Forms]" }); }
+            var w = RunViewprobe(arm, mPath, aPath, true, new[] { target, "--world-read", "on", "--world-read-cache", cache }.Concat(args).ToArray(), Path.Combine(arm, "dump.jsonl"));
+            var left = Directory.Exists(cache) ? Directory.GetFiles(cache, "*", SearchOption.AllDirectories)
+                .Where(f => f.EndsWith(".swr", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(f).Contains(".partial-")).ToList() : new List<string>();
+            bool line = w.Out.Contains("this view walks every cell of every plugin instead, because", StringComparison.Ordinal) && w.Out.Contains(reason, StringComparison.Ordinal);
+            Check($"{name}: walks whole, says so, and prepares no world read file on an empty cache folder",
+                  line && left.Count == 0,
+                  (line ? "fall-back line printed" : "NO fall-back line") + $"; {left.Count} prepared file(s) left in the cache folder"
+                  + (left.Count > 0 ? $" ({string.Join(", ", left.Select(Path.GetFileName).Take(3))})" : "") + $"; {Brief(w)}");
+        }
         {
             var f = RunViewprobe(Path.Combine(root, "arm-findltex-ok"), mPath, aPath, true,
                                  new[] { target, "--eye", "100,100,600", "--look", "2000,2000,0", "--find-ltex", "PrLtex" }, null);

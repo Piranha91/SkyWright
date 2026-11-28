@@ -303,7 +303,7 @@ internal sealed class Launcher : IAsyncDisposable
             Output = o;
             if (!WorkFolderChosen)
             {
-                try { WorkFolder = WorkFolderRule.Default(o, Instance!); said = $"the Output Folder is '{o}'; the Work Folder is '{WorkFolder}'"; }
+                try { WorkFolder = WorkFolderRule.Default(o, Instance!); WorldReadFolder.Apply(WorkFolder); said = $"the Output Folder is '{o}'; the Work Folder is '{WorkFolder}'"; }
                 catch (InvalidOperationException ex) { WorkFolder = null; said = $"the Output Folder is '{o}'; " + ex.Message.TrimEnd('.'); }
             }
             else said = $"the Output Folder is '{o}'; the Work Folder stays '{WorkFolder}'";
@@ -317,6 +317,7 @@ internal sealed class Launcher : IAsyncDisposable
         NeedProfile();
         if (WorkFolderRule.Check(path ?? "", Instance!, Profile!, Game!) is { } why) throw new InvalidOperationException(why);
         lock (_gate) { WorkFolder = OutputFolderPolicy.Full(path!); WorkFolderChosen = true; }
+        WorldReadFolder.Apply(WorkFolder);   // the world read's prepared files follow the Work Folder (WorldReadFolder.cs)
         Remember();
         return $"the Work Folder is '{WorkFolder}'";
     }

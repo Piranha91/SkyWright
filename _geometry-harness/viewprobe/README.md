@@ -325,6 +325,7 @@ A successful save or size check alone does not establish clean pixels.
   | Visible-cell ring | off (the 3x3) | `--ring visible` / `--ring N` (load time grows with the cells) |
   | Distant LOD (terrain, objects, trees beyond the loaded cells) | off | `--lod` (adds about 9 s on the Riverwood aerial) |
   | Near-field grass (LAND-placed GRAS in the drawn cells) | on | `--no-grass` (costs about 0.1 s on Riverwood) |
+  | World read (the walk fed from SkyWright.Engine's prepared files, `WorldReadFeed.cs`) | on | `--world-read on\|off` or `SKYWRIGHT_WORLD_READ`; files in `--world-read-cache DIR`, `SKYWRIGHT_WORLD_READ_CACHE`, else `%LOCALAPPDATA%/SkyWright/world-read` |
 
   The default exterior weather follows the region, as the game picks it: Riverwood's region
   WeatherPineForest gives SkyrimCloudy (35 of 100), so match an in-game capture taken with

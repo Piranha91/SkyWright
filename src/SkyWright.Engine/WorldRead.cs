@@ -1,4 +1,5 @@
 using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
 
 namespace SkyWright.Engine;
 
@@ -14,7 +15,11 @@ namespace SkyWright.Engine;
 // ======================================================================
 
 /// <summary>A problem the reader cannot work around: one plain sentence saying what went wrong and what to try.</summary>
-public sealed class WorldReadException(string message, Exception? inner = null) : Exception(message, inner);
+/// <param name="PluginPath">The plugin the problem is with, when it is one plugin's.</param>
+public sealed class WorldReadException(string message, Exception? inner = null, string? pluginPath = null) : Exception(message, inner)
+{
+    public string? PluginPath { get; } = pluginPath;
+}
 
 /// <summary>One cell as the last plugin in the order that holds its record states it.</summary>
 /// <param name="Worldspace">Null for an interior.</param>
@@ -70,11 +75,23 @@ public sealed record BaseFacts(FormKey Key, string TypeName, string? EditorId, s
 /// <summary>Where <see cref="WorldRead.Open"/> spent its time, in seconds.</summary>
 public sealed record WorldReadTimings(double HashSeconds, double PrepareSeconds, double LoadSeconds);
 
+/// <summary>One plugin's record of a reference or a navmesh: the plugin, the cell it files the record under, and whether
+/// the record is flagged deleted.</summary>
+public sealed record WorldHolder(int Plugin, FormKey Cell, bool Deleted);
+
+/// <summary>One cell one plugin holds, with the facts <see cref="PlacementExtract.FromCell"/> gives it: the Interior flag as
+/// the record states it, the worldspace (Null for an interior), the grid as the record states it (null for an interior).</summary>
+/// <param name="IsPersistentCell">The record is its worldspace's persistent (top) cell.</param>
+/// <param name="HoldsPersistent">Some placed reference with placement data in it is persistent (schema 3).</param>
+/// <param name="Location">Where the cell record sits in the plugin (schema 3; <see cref="WorldRead.CellRecords"/>).</param>
+public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interior, FormKey Worldspace, (int X, int Y)? Grid, bool IsPersistentCell,
+                                     bool HoldsPersistent, WorldCellLocation Location);
+
 /// <summary>The shared world read over one load order. Thread-safe for reads once open.</summary>
 public sealed class WorldRead
 {
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
-    public const int Schema = 1;
+    public const int Schema = 3;
 
     /// <summary>The Engine build the prepared files are made by: any change to the Engine's code prepares every plugin
     /// once more, so a reader never reads a file an older reader wrote.</summary>
@@ -89,11 +106,16 @@ public sealed class WorldRead
     /// <summary>Schema, Engine version and the ordered plugin names with their content hashes, for receipts.</summary>
     public string Identity { get; private set; } = "";
     public WorldReadTimings Timings { get; private set; } = new(0, 0, 0);
+    /// <summary>The folder this read's prepared files are in: one per schema and Engine build under the cache folder.</summary>
+    public string Folder => WorldReadFile.BuildFolder(_cache, Schema, _engine);
+    /// <summary>The folder this Engine build's prepared files go in under <paramref name="cacheFolder"/>.</summary>
+    public static string FolderFor(string cacheFolder) => WorldReadFile.BuildFolder(cacheFolder, Schema, EngineVersion);
     /// <summary>The plugins' file names, in load order.</summary>
     public IReadOnlyList<string> PluginNames { get; private set; } = Array.Empty<string>();
 
     readonly string[] _paths, _shas;
     readonly string _cache;
+    readonly Guid _engine;
     readonly WorldFile[] _files;
     readonly object _rebuild = new();
     /// <summary>cell -> (plugin, row in that plugin's cell table), in load order.</summary>
@@ -102,11 +124,11 @@ public sealed class WorldRead
     readonly Dictionary<(FormKey Ws, int X, int Y), List<FormKey>> _grid = new();
     readonly Dictionary<FormKey, List<FormKey>> _persistentCells = new();
 
-    WorldRead(string[] paths, string[] shas, string cache, WorldFile[] files)
+    WorldRead(string[] paths, string[] shas, string cache, Guid engine, WorldFile[] files)
     {
-        _paths = paths; _shas = shas; _cache = cache; _files = files;
+        _paths = paths; _shas = shas; _cache = cache; _engine = engine; _files = files;
         PluginNames = paths.Select(Path.GetFileName).ToArray()!;
-        Identity = $"world read schema {Schema}; engine {EngineVersion:D}; plugins: " + string.Join("; ", PluginNames.Select((n, i) => $"{n} {shas[i]}"));
+        Identity = $"world read schema {Schema}; engine {engine:D}; plugins: " + string.Join("; ", PluginNames.Select((n, i) => $"{n} {shas[i]}"));
         for (int p = 0; p < files.Length; p++)
             for (int r = 0; r < files[p].Cells.Length; r++)
             {
@@ -124,11 +146,18 @@ public sealed class WorldRead
     }
 
     /// <summary>Hash each plugin, prepare the files that are missing or do not match, and load their directories.</summary>
-    public static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder)
+    public static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder) => Open(orderedPluginPaths, cacheFolder, EngineVersion);
+
+    /// <summary>Test seam: called with a plugin's path just before its prepared file is made (between the hash and the
+    /// parse), so a test can change the plugin there.</summary>
+    internal static Action<string>? BeforePrepare;
+
+    /// <summary><see cref="Open"/> as the Engine build <paramref name="engine"/> would (tests simulate a second build).</summary>
+    internal static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder, Guid engine)
     {
         var paths = orderedPluginPaths.ToArray();
         foreach (var p in paths)
-            if (!File.Exists(p)) throw new WorldReadException($"The plugin {Path.GetFileName(p)} was not found at {p}; check the load order's plugin paths.");
+            if (!File.Exists(p)) throw new WorldReadException($"The plugin {Path.GetFileName(p)} was not found at {p}; check the load order's plugin paths.", null, p);
         try { Directory.CreateDirectory(cacheFolder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { throw new WorldReadException($"The world read's cache folder {cacheFolder} could not be made ({ex.Message}); choose a folder that can be written.", ex); }
@@ -139,14 +168,14 @@ public sealed class WorldRead
         {
             try { shas[i] = WorldReadFile.ContentSha(paths[i]); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            { throw new WorldReadException($"The plugin {Path.GetFileName(paths[i])} could not be read ({ex.Message}); check that the file is not locked.", ex); }
+            { throw new WorldReadException($"The plugin {Path.GetFileName(paths[i])} could not be read ({ex.Message}); check that the file is not locked.", ex, paths[i]); }
         });
         double hash = sw.Elapsed.TotalSeconds;
 
         var files = new WorldFile[paths.Length];
         var missing = new List<int>();
         sw.Restart();
-        Parallel.For(0, paths.Length, i => files[i] = TryLoad(cacheFolder, paths[i], shas[i])!);
+        Parallel.For(0, paths.Length, i => files[i] = TryLoad(cacheFolder, paths[i], shas[i], engine)!);
         for (int i = 0; i < paths.Length; i++) if (files[i] is null) missing.Add(i);
         double load = sw.Elapsed.TotalSeconds;
 
@@ -154,38 +183,65 @@ public sealed class WorldRead
         try
         {
             Parallel.ForEach(missing, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) },
-                             i => files[i] = Prepare(cacheFolder, paths[i], shas[i]));
+                             i => (files[i], shas[i]) = Prepare(cacheFolder, paths[i], shas[i], engine, refuseIfChanged: false));
         }
         catch (AggregateException ae) when (ae.InnerExceptions.FirstOrDefault(e => e is WorldReadException) is { } first) { throw first; }
         double prepare = sw.Elapsed.TotalSeconds;
 
         sw.Restart();
-        var read = new WorldRead(paths, shas, cacheFolder, files) { Prepared = missing.Count, Reused = paths.Length - missing.Count };
+        var read = new WorldRead(paths, shas, cacheFolder, engine, files) { Prepared = missing.Count, Reused = paths.Length - missing.Count };
         read.Timings = new WorldReadTimings(hash, prepare, load + sw.Elapsed.TotalSeconds);
         return read;
     }
 
-    static WorldFile? TryLoad(string cache, string path, string sha)
+    static WorldFile? TryLoad(string cache, string path, string sha, Guid engine)
     {
-        try { return WorldReadFile.Load(WorldReadFile.PathFor(cache, sha, Path.GetFileName(path)), sha, Path.GetFileName(path), Schema, EngineVersion); }
+        try { return WorldReadFile.Load(WorldReadFile.PathFor(cache, sha, Path.GetFileName(path), Schema, engine), sha, Path.GetFileName(path), Schema, engine); }
         catch (Exception ex) when (ex is WorldFileUnreadable or IOException or UnauthorizedAccessException or EndOfStreamException
                                       or ArgumentException or FormatException or OverflowException or IndexOutOfRangeException)
         { return null; }
     }
 
-    /// <summary>Make the plugin's prepared file and load it. An unreadable plugin is an error naming it.</summary>
-    static WorldFile Prepare(string cache, string path, string sha)
+    /// <summary>Make the plugin's prepared file and load it, from the content <paramref name="sha"/> was taken of. The plugin
+    /// is held open for the whole preparation, readable by others but not writable, movable or deletable, and hashed once
+    /// more through that handle: the bytes parsed are then the bytes hashed. When they are not the bytes hashed earlier, the
+    /// plugin changed since: <paramref name="refuseIfChanged"/> (a query's rebuild, which answers beside the old content)
+    /// refuses and writes nothing; otherwise (the open, which has answered nothing yet) the plugin is read under its new
+    /// hash, which the result returns. An unreadable plugin is an error naming it.</summary>
+    static (WorldFile File, string Sha) Prepare(string cache, string path, string sha, Guid engine, bool refuseIfChanged)
     {
         string name = Path.GetFileName(path);
-        string at, final = WorldReadFile.PathFor(cache, sha, name);
-        try { at = WorldReadFile.WriteFor(path, sha, final, Schema, EngineVersion); }
+        BeforePrepare?.Invoke(path);
+        FileStream hold;
+        try { hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { throw new WorldReadException($"The plugin {name} could not be read ({ex.Message}); check that the file is not locked.", ex, path); }
+        using (hold)
+        {
+            string now = WorldReadFile.ContentSha(hold);
+            if (now != sha)
+            {
+                if (refuseIfChanged)
+                    throw new WorldReadException($"The plugin {name} changed while the load order was being read; read the load order again.", null, path);
+                sha = now;
+                if (TryLoad(cache, path, sha, engine) is { } ready) return (ready, sha);
+            }
+            return (Write(cache, path, sha, engine, name), sha);
+        }
+    }
+
+    /// <summary>Prepare and load, the plugin held unchanged by the caller.</summary>
+    static WorldFile Write(string cache, string path, string sha, Guid engine, string name)
+    {
+        string at, final = WorldReadFile.PathFor(cache, sha, name, Schema, engine);
+        try { at = WorldReadFile.WriteFor(path, sha, final, Schema, engine); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            throw new WorldReadException($"The plugin {name} could not be read for the world read ({ex.GetType().Name}: {ex.Message}); check that it is a complete Skyrim Special Edition plugin, or take it out of the load order.", ex);
+            throw new WorldReadException($"The plugin {name} could not be read for the world read ({ex.GetType().Name}: {ex.Message}); check that it is a complete Skyrim Special Edition plugin, or take it out of the load order.", ex, path);
         }
         try
         {
-            var f = WorldReadFile.Load(at, sha, name, Schema, EngineVersion);
+            var f = WorldReadFile.Load(at, sha, name, Schema, engine);
             if (at != final)
             {
                 // The rename failed (another reader holds the old file): keep this complete copy in memory and delete it,
@@ -196,23 +252,24 @@ public sealed class WorldRead
             return f;
         }
         catch (WorldFileUnreadable why)
-        { throw new WorldReadException($"The world read's prepared file for {name} could not be read back ({why.Message}); check the cache folder {cache} is not being changed by another program.", why); }
+        { throw new WorldReadException($"The world read's prepared file for {name} could not be read back ({why.Message}); check the cache folder {cache} is not being changed by another program.", why, path); }
     }
 
     /// <summary>One cell blob; a blob that fails its hash rebuilds the plugin's prepared file once and reads again.</summary>
-    List<WorldEntry> ReadCell(int plugin, int row)
+    List<WorldEntry> ReadCell(int plugin, int row) => WithRebuild(plugin, row, (f, r) => f.ReadCell(r), () => new List<WorldEntry>());
+
+    T WithRebuild<T>(int plugin, int row, Func<WorldFile, int, T> read, Func<T> none)
     {
         var f = _files[plugin];
-        try { return f.ReadCell(row); }
+        try { return read(f, row); }
         catch (Exception ex) when (ex is WorldFileUnreadable or IOException or EndOfStreamException)
         {
             lock (_rebuild)
             {
-                if (ReferenceEquals(_files[plugin], f)) { _files[plugin] = Prepare(_cache, _paths[plugin], _shas[plugin]); Rebuilt++; }
+                if (ReferenceEquals(_files[plugin], f)) { _files[plugin] = Prepare(_cache, _paths[plugin], _shas[plugin], _engine, refuseIfChanged: true).File; Rebuilt++; }
                 var nf = _files[plugin];
-                var cell = f.Cells[row].Cell;
-                int nrow = Array.FindIndex(nf.Cells, c => c.Cell == cell);
-                return nrow < 0 ? new List<WorldEntry>() : nf.ReadCell(nrow);
+                // The rebuilt file holds the same cells in the same walk order, so the row stands.
+                return row < nf.Cells.Length && nf.Cells[row].Cell == f.Cells[row].Cell ? read(nf, row) : none();
             }
         }
     }
@@ -301,6 +358,92 @@ public sealed class WorldRead
 
     /// <summary>The winning record of a reference wherever it is filed; null when no plugin holds one.</summary>
     public WorldRef? Lookup(FormKey reference) => Winner(reference, null);
+
+    /// <summary>Every plugin's record of a reference, in load order, with the cell each files it under.</summary>
+    public IReadOnlyList<WorldHolder> ReferenceHolders(FormKey reference)
+    {
+        var list = new List<WorldHolder>();
+        for (int p = 0; p < _files.Length; p++)
+        {
+            var f = _files[p]; int i = f.Find(reference);
+            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.DirCell[i]].Cell, (f.DirFlags[i] & WorldFile.FlagDeleted) != 0));
+        }
+        return list;
+    }
+
+    /// <summary>Every plugin's record of a navmesh, in load order, with the cell each files it under.</summary>
+    public IReadOnlyList<WorldHolder> NavmeshHolders(FormKey navmesh)
+    {
+        var list = new List<WorldHolder>();
+        for (int p = 0; p < _files.Length; p++)
+        {
+            var f = _files[p]; int i = f.FindNav(navmesh);
+            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.NavCell[i]].Cell, (f.NavFlags[i] & WorldFile.FlagDeleted) != 0));
+        }
+        return list;
+    }
+
+    /// <summary>The cells one plugin holds, in the order <see cref="PlacementExtract.FromMod"/> walks them with
+    /// includeEmpty and includeDeletions (every cell record): keys and facts only, no cell data read.</summary>
+    public IReadOnlyList<WorldPluginCell> PluginCells(int plugin)
+        => _files[plugin].Cells.Select(c => new WorldPluginCell(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, c.IsPersistentCell,
+                                                                c.HoldsPersistent, c.Location)).ToList();
+
+    /// <summary>The cell records at <paramref name="rows"/> of <see cref="PluginCells"/>, from <paramref name="mod"/> (the
+    /// plugin itself, opened by the caller), found by their <see cref="WorldPluginCell.Location"/> without walking the
+    /// plugin's other cells. A row whose record is not where the prepared file says, or is another cell, is an error.</summary>
+    public IEnumerable<(int Row, ICellGetter Cell)> CellRecords(ISkyrimModGetter mod, int plugin, IEnumerable<int> rows)
+    {
+        var f = _files[plugin];
+        List<ICellBlockGetter>? blocks = null; List<IWorldspaceGetter>? worlds = null;
+        foreach (int row in rows)
+        {
+            var c = f.Cells[row]; var at = c.Location;
+            ICellGetter? cell = null;
+            try
+            {
+                switch (at.Kind)
+                {
+                    case WorldCellKind.Interior:
+                        blocks ??= mod.Cells.Records.ToList();
+                        cell = blocks[at.A].SubBlocks[at.B].Cells[at.C];
+                        break;
+                    case WorldCellKind.PersistentCell:
+                        worlds ??= mod.Worldspaces.Records.ToList();
+                        cell = worlds[at.A].TopCell;
+                        break;
+                    case WorldCellKind.Exterior:
+                        worlds ??= mod.Worldspaces.Records.ToList();
+                        cell = worlds[at.A].SubCells[at.B].Items[at.C].Items[at.D];
+                        break;
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentOutOfRangeException or IndexOutOfRangeException) { cell = null; }
+            if (cell is null || cell.FormKey != c.Cell)
+                throw new WorldReadException($"The cell {c.Cell} is not where the world read's prepared file for {PluginNames[plugin]} says it is; delete the cache folder {_cache} and try again.", null, _paths[plugin]);
+            yield return (row, cell);
+        }
+    }
+
+    /// <summary>The cell at <paramref name="row"/> of <see cref="PluginCells"/>, read back as the plugin read gives it.</summary>
+    public CellPlacements PluginCellAt(int plugin, int row)
+    {
+        var c = _files[plugin].Cells[row];
+        var entries = ReadCell(plugin, row);
+        var data = WithRebuild(plugin, row, (f, r) => f.ReadCellData(r), () => new WorldCellData(new(), null, null, false, new()));
+        var refs = entries.Where(e => e.Ref is not null).Select(e => e.Ref!).ToList();
+        var deleted = entries.Where(e => e.Ref is null && e.Deleted).Select(e => new DeletedRef(e.Key, e.RecordType ?? "", e.Persistent)).ToList();
+        return new CellPlacements(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, refs, data.Navmeshes, data.Land, deleted,
+                                  data.LandUnreadableReason, data.LandDeclaresNoHeights, data.DeletedNavmeshes);
+    }
+
+    /// <summary>The cell one plugin holds under this key, as <see cref="PlacementExtract.FromCell"/> gives it from the
+    /// plugin; null when the plugin holds no record of the cell. A plugin holding two records of one cell gives the first.</summary>
+    public CellPlacements? PluginCell(int plugin, FormKey cell)
+    {
+        int row = Array.FindIndex(_files[plugin].Cells, c => c.Cell == cell);
+        return row < 0 ? null : PluginCellAt(plugin, row);
+    }
 
     /// <summary>The winning facts of a modeled base record wherever it is defined; null when no plugin holds one.</summary>
     public BaseFacts? Base(FormKey key)

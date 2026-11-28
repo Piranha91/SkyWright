@@ -20,7 +20,7 @@ namespace ViewProbe;
 //
 // Exit 0 when every case passes (KNOWN-GAP rows do not fail the run); 1 otherwise. VP_WINREF_CANARY=1 plants one
 // deliberately wrong expectation (in C1), which must fail: a sweep whose canary passes is a broken sweep.
-internal static class WinningRefsSelfTest
+internal static partial class WinningRefsSelfTest
 {
     const SkyrimRelease Rel = SkyrimRelease.SkyrimSE;
     static int _pass, _fail, _gap;
@@ -52,8 +52,15 @@ internal static class WinningRefsSelfTest
         }
         var root = keep ?? Path.Combine(Path.GetTempPath(), "vp-winref-" + Environment.ProcessId);
         Directory.CreateDirectory(root);
+        // --world-read (WorldReadFeed.cs): SKYWRIGHT_WORLD_READ on (the default) feeds every walk below through the world
+        // read's feed for its target, off walks every cell; the prepared files go in the fixture's own folder.
+        WorldReadChoice.CacheOption = Path.Combine(root, "world-read");
+        Console.WriteLine(WorldReadChoice.On() ? $"winning-refs-selftest: world read on (schema {WorldRead.Schema}): each walk is fed by the world read's feed"
+                                               : "winning-refs-selftest: world read off: each walk passes every cell of every plugin");
         try { Body(root); }
         catch (Exception ex) { Check("fixture", false, $"threw {ex.GetType().Name}: {ex.Message}"); }
+        try { var feedRoot = Path.Combine(root, "feed"); Directory.CreateDirectory(feedRoot); FeedCases(feedRoot); }
+        catch (Exception ex) { Check("feed fixture", false, $"threw {ex.GetType().Name}: {ex.Message}"); }
         finally { if (keep is null) { try { Directory.Delete(root, true); } catch { } } else Console.WriteLine($"   fixture kept in {keep}"); }
         Console.WriteLine($"winning-refs-selftest: {_pass} passed, {_fail} failed, {_gap} known gap(s)");
         return _fail == 0 ? 0 : 1;
@@ -256,10 +263,11 @@ internal static class WinningRefsSelfTest
             var w = new Walked(new(), new(), new());
             var walk = new WinningRefWalk(w.WinRef, w.Persistent, w.CellOf);
             if (edgeBuilt && !interior && grid is { } tg0) trackEdge!.Invoke(walk, new object[] { wKey, tg0, ringRefs });
-            foreach (var path in order)
+            var feed = FeedFor(order, cell, interior, interior ? FormKey.Null : wKey, grid);
+            for (int pi = 0; pi < order.Length; pi++)
             {
-                using var mod = SkyrimMod.CreateFromBinaryOverlay(path, Rel);
-                foreach (var cp in PlacementExtract.FromMod(mod, includeDeletions: true))   // as the render's walk asks
+                using var mod = SkyrimMod.CreateFromBinaryOverlay(order[pi], Rel);
+                foreach (var cp in CellsFor(feed, pi, mod))   // as the render's walk asks
                 {
                     var (isTarget, inRing) = WinningRefWalk.Classify(cp, cell, interior, ringRefs, interior ? FormKey.Null : wKey, grid);
                     walk.Observe(cp, isTarget, inRing);
@@ -544,11 +552,12 @@ internal static class WinningRefsSelfTest
             var w = new Walked(new(), new(), new());
             var walk = new WinningRefWalk(w.WinRef, w.Persistent, w.CellOf);
             if (built) trackEdge!.Invoke(walk, new object[] { ws, grid, true });
-            foreach (var path in order)
+            var feed = FeedFor(order, cell, false, ws, grid);
+            for (int pi = 0; pi < order.Length; pi++)
             {
-                using var mod = SkyrimMod.CreateFromBinaryOverlay(path, Rel);
+                using var mod = SkyrimMod.CreateFromBinaryOverlay(order[pi], Rel);
                 if (built) observeLarge!.Invoke(walk, new object[] { mod });
-                foreach (var cp in PlacementExtract.FromMod(mod, includeDeletions: true))
+                foreach (var cp in CellsFor(feed, pi, mod))
                 {
                     var (isTarget, inRing) = WinningRefWalk.Classify(cp, cell, false, true, ws, grid);
                     walk.Observe(cp, isTarget, inRing);
