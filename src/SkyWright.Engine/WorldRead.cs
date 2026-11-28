@@ -70,6 +70,15 @@ public sealed record BaseFacts(FormKey Key, string TypeName, string? EditorId, s
 /// <summary>Where <see cref="WorldRead.Open"/> spent its time, in seconds.</summary>
 public sealed record WorldReadTimings(double HashSeconds, double PrepareSeconds, double LoadSeconds);
 
+/// <summary>One plugin's record of a reference or a navmesh: the plugin, the cell it files the record under, and whether
+/// the record is flagged deleted.</summary>
+public sealed record WorldHolder(int Plugin, FormKey Cell, bool Deleted);
+
+/// <summary>One cell one plugin holds, with the facts <see cref="PlacementExtract.FromCell"/> gives it: the Interior flag as
+/// the record states it, the worldspace (Null for an interior), the grid as the record states it (null for an interior).</summary>
+/// <param name="IsPersistentCell">The record is its worldspace's persistent (top) cell.</param>
+public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interior, FormKey Worldspace, (int X, int Y)? Grid, bool IsPersistentCell);
+
 /// <summary>The shared world read over one load order. Thread-safe for reads once open.</summary>
 public sealed class WorldRead
 {
@@ -301,6 +310,23 @@ public sealed class WorldRead
 
     /// <summary>The winning record of a reference wherever it is filed; null when no plugin holds one.</summary>
     public WorldRef? Lookup(FormKey reference) => Winner(reference, null);
+
+    /// <summary>Every plugin's record of a reference, in load order, with the cell each files it under.</summary>
+    public IReadOnlyList<WorldHolder> ReferenceHolders(FormKey reference) => Array.Empty<WorldHolder>();
+
+    /// <summary>Every plugin's record of a navmesh, in load order, with the cell each files it under.</summary>
+    public IReadOnlyList<WorldHolder> NavmeshHolders(FormKey navmesh) => Array.Empty<WorldHolder>();
+
+    /// <summary>The cells one plugin holds, in the order <see cref="PlacementExtract.FromMod"/> walks them with
+    /// includeEmpty and includeDeletions (every cell record): keys and facts only, no cell data read.</summary>
+    public IReadOnlyList<WorldPluginCell> PluginCells(int plugin) => Array.Empty<WorldPluginCell>();
+
+    /// <summary>The cell at <paramref name="row"/> of <see cref="PluginCells"/>, read back as the plugin read gives it.</summary>
+    public CellPlacements PluginCellAt(int plugin, int row) => throw new NotImplementedException();
+
+    /// <summary>The cell one plugin holds under this key, as <see cref="PlacementExtract.FromCell"/> gives it from the
+    /// plugin; null when the plugin holds no record of the cell. A plugin holding two records of one cell gives the first.</summary>
+    public CellPlacements? PluginCell(int plugin, FormKey cell) => null;
 
     /// <summary>The winning facts of a modeled base record wherever it is defined; null when no plugin holds one.</summary>
     public BaseFacts? Base(FormKey key)

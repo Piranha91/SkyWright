@@ -25,6 +25,10 @@
     <!-- ArchiveReadScopeTests builds its archives with houseCARL's BsaBuilder, compiled from the pin (a test helper of
          houseCARL's generator; referencing that program would put houseCARL's server program in this folder). -->
     <Compile Include="$(HousecarlSrc)housecarl-generator\BsaBuilder.cs" Link="BsaBuilder.cs" />
+    <!-- WorldReadTests compares the world read with the probes' own walk (LastSighting.Cells) on the moved-reference
+         fixture, both compiled from _geometry-harness/_shared the way the probes link them. -->
+    <Compile Include="..\..\_geometry-harness\_shared\LastSighting.cs" Link="LastSighting.cs" />
+    <Compile Include="..\..\_geometry-harness\_shared\MovedRefFixture.cs" Link="MovedRefFixture.cs" />
   </ItemGroup>
 
 </Project>

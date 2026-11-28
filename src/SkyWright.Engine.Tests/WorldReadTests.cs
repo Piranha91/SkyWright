@@ -547,4 +547,203 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
             Assert.True(r.Lookup(One)?.Ref?.Position.X == 100f, $"[rule 15] ({label}) the read must keep answering after its temporary file is gone");
         }
     }
+
+    // ---- rules 16 to 18: each plugin's cells read back exactly as the plugin read gives them ----
+
+    /// <summary>A seeded order of 3 to 5 small plugins with navmeshes (plain, overridden, moved to another cell by a later
+    /// plugin, deleted), LAND (heights, a record declaring none, a record claiming heights it lacks), cells holding only a
+    /// deletion and cells holding only a LAND.</summary>
+    static IReadOnlyList<string> GenerateCells(string dir, int seed)
+    {
+        var rng = new Random(seed);
+        int n = rng.Next(3, 6);
+        var m0 = new ModKey("WrN0", ModType.Master);
+        FormKey K(uint id) => new(m0, id);
+        FormKey ws = K(0x830), top = K(0x831), s = K(0x801);
+        FormKey Cell(int i) => K((uint)(0x840 + i));          // 0..8 the 3x3 grid, 9 and 10 interiors
+        FormKey Land(int i) => K((uint)(0x880 + i));
+        var mods = new List<SkyrimMod>(); var paths = new List<string>();
+        var refs = new List<FormKey>(); var navs = new List<FormKey>();
+        for (int p = 0; p < n; p++)
+        {
+            var mk = p == 0 ? m0 : new ModKey($"WrN{p}", ModType.Plugin);
+            var mod = new SkyrimMod(mk, WrPlugins.Rel);
+            var cells = new Dictionary<int, SkCell>();
+            SkCell Get(int i)
+            {
+                if (cells.TryGetValue(i, out var c)) return c;
+                c = i < 9 ? WrPlugins.Ext(Cell(i), i / 3, i % 3) : WrPlugins.Int(Cell(i));
+                if (rng.Next(4) == 0) c.EditorID = $"WrN{p}Cell{i}";
+                return cells[i] = c;
+            }
+            NavigationMesh Nav(FormKey key, int i)
+            {
+                float x = i < 9 ? (i / 3) * 4096 + rng.Next(0, 3000) : rng.Next(-300, 300), y = i < 9 ? (i % 3) * 4096 + rng.Next(0, 3000) : rng.Next(-300, 300);
+                var d = new NavigationMeshData
+                {
+                    NavmeshVersion = 12, CrcHash = 0xA5E9A03C,
+                    Parent = i < 9
+                        ? new WorldspaceNavmeshParent { Parent = new FormLink<IWorldspaceGetter>(ws), Coordinates = new P2Int16((short)(i / 3), (short)(i % 3)) }
+                        : new CellNavmeshParent { Parent = new FormLink<ICellGetter>(Cell(i)) },
+                    Min = new P3Float(x, y, 0), Max = new P3Float(x + 100, y + 100, rng.Next(0, 50)),
+                };
+                int tris = rng.Next(1, 4);
+                for (int v = 0; v < tris + 2; v++) d.Vertices.Add(new P3Float(x + rng.Next(0, 100) + 0.25f * v, y + rng.Next(0, 100), rng.Next(-20, 20) * 0.5f));
+                for (int t = 0; t < tris; t++)
+                    d.Triangles.Add(new NavmeshTriangle { Vertices = new P3Int16((short)t, (short)(t + 1), (short)(t + 2)), EdgeLink_0_1 = (short)(t > 0 ? t - 1 : -1), EdgeLink_1_2 = -1, EdgeLink_2_0 = (short)(rng.Next(3) == 0 ? 0 : -1) });
+                if (rng.Next(3) == 0) d.EdgeLinks.Add(new EdgeLink { Mesh = new FormLink<INavigationMeshGetter>(navs.Count > 0 ? navs[rng.Next(navs.Count)] : key), TriangleIndex = (short)rng.Next(0, 3) });
+                if (rng.Next(3) == 0 && refs.Count > 0) d.DoorTriangles.Add(new DoorTriangle { Door = new FormLink<IPlacedObjectGetter>(refs[rng.Next(refs.Count)]), TriangleBeforeDoor = 0 });
+                return new NavigationMesh(key, WrPlugins.Rel) { Data = d };
+            }
+            Landscape LandOf(int i, int kind)
+            {
+                if (kind == 0)
+                {
+                    var h = new sbyte[33, 33];
+                    for (int a = 0; a < 33; a++) for (int b = 0; b < 33; b++) h[a, b] = (sbyte)rng.Next(-3, 4);
+                    return new Landscape(Land(i), WrPlugins.Rel) { VertexHeightMap = new LandscapeVertexHeightMap { Offset = rng.Next(-50, 50), HeightMap = new Array2d<sbyte>(h) } };
+                }
+                return new Landscape(Land(i), WrPlugins.Rel) { Flags = kind == 1 ? (Landscape.Flag)0 : Landscape.Flag.VertexNormalsHeightMap };   // declares none / claims heights it lacks
+            }
+            if (p == 0)
+            {
+                mod.Statics.Add(new Static(s, WrPlugins.Rel) { EditorID = "WrNS", Model = new Model { File = "meshes\\n\\s.nif" } });
+                for (int i = 0; i < 11; i++)
+                {
+                    var c = Get(i);
+                    if (i < 9) c.Landscape = LandOf(i, 0);
+                    if (rng.Next(4) != 0) { var nk = K((uint)(0x960 + i)); c.NavigationMeshes.Add(Nav(nk, i)); navs.Add(nk); }
+                    for (int r = 0; r < 3; r++)
+                    {
+                        var rk = K((uint)(0x900 + i * 4 + r));
+                        float x = i < 9 ? (i / 3) * 4096 + rng.Next(1, 4000) : rng.Next(-300, 300), y = i < 9 ? (i % 3) * 4096 + rng.Next(1, 4000) : 0;
+                        c.Temporary.Add(WrPlugins.Ref(rk, s, x, y)); refs.Add(rk);
+                    }
+                }
+            }
+            else
+            {
+                foreach (var nk in navs)
+                {
+                    int roll = rng.Next(10), at = rng.Next(0, 11);
+                    if (roll < 5) continue;
+                    if (roll < 8) Get(at).NavigationMeshes.Add(Nav(nk, at));                      // overridden, often filed under another cell
+                    else Get(at).NavigationMeshes.Add(new NavigationMesh(nk, WrPlugins.Rel) { IsDeleted = true });
+                }
+                foreach (var rk in refs)
+                {
+                    int roll = rng.Next(10), at = rng.Next(0, 11);
+                    if (roll < 7) continue;
+                    if (roll < 9) Get(at).Temporary.Add(WrPlugins.Ref(rk, s, at < 9 ? (at / 3) * 4096 + 50 : 5, at < 9 ? (at % 3) * 4096 + 50 : 5));
+                    else Get(rng.Next(0, 11)).Temporary.Add(WrPlugins.Deleted(rk));          // often a cell holding only this deletion
+                }
+                for (int i = 0; i < 9; i++)
+                    if (rng.Next(3) == 0) Get(i).Landscape = LandOf(i, rng.Next(0, 3));          // often a cell holding only its LAND
+            }
+            var grid = cells.Where(kv => kv.Key < 9).Select(kv => kv.Value).ToArray();
+            if (grid.Length > 0 || p == 0) mod.Worldspaces.Add(WrPlugins.World(ws, p == 0 ? WrPlugins.Top(top) : null, grid));
+            foreach (var kv in cells.Where(kv => kv.Key >= 9)) WrPlugins.FileInterior(mod, kv.Value);
+            paths.Add(WrPlugins.Save(dir, mod, mods.ToArray()));
+            mods.Add(mod);
+        }
+        return paths;
+    }
+
+    /// <summary>The orders rules 16 and 17 run over: the moved-reference fixture, then generated ones.</summary>
+    IEnumerable<(string Name, IReadOnlyList<string> Paths)> CellOrders()
+    {
+        yield return ("MovedRefFixture", HarnessShared.MovedRefFixture.Write(Path.Combine(_dir, "mrf")));
+        foreach (int seed in new[] { 11, 12, 13, 14 }) yield return ($"generated seed {seed}", GenerateCells(Path.Combine(_dir, $"n{seed}"), seed));
+    }
+
+    static List<CellPlacements> PluginRead(string path)
+    {
+        using var mod = SkyrimMod.CreateFromBinaryOverlay(path, WrPlugins.Rel, HousecarlCore.PluginTextEncoding.ReadFor(path));
+        return HarnessShared.LastSighting.Cells(mod).ToList();
+    }
+
+    [Fact]
+    public void Rule16_each_plugins_cells_read_back_exactly_as_the_plugin_read_gives_them()
+    {
+        int compared = 0;
+        foreach (var (name, paths) in CellOrders())
+        {
+            var read = WorldRead.Open(paths, Path.Combine(_dir, "cache-" + Guid.NewGuid().ToString("N")));
+            for (int p = 0; p < paths.Count; p++)
+            {
+                var want = PluginRead(paths[p]);
+                var cells = read.PluginCells(p);
+                Assert.True(cells.Select(c => c.Cell).SequenceEqual(want.Select(c => c.Cell)),
+                    $"[rule 16] {name}, plugin {p}: the cells and their order must be those LastSighting.Cells yields; want [{string.Join(", ", want.Select(c => c.Cell.ID.ToString("X3")))}], got [{string.Join(", ", cells.Select(c => c.Cell.ID.ToString("X3")))}]");
+                for (int i = 0; i < want.Count; i++)
+                {
+                    var f = cells[i];
+                    Assert.True(f.EditorId == want[i].CellEditorId && f.Interior == want[i].Interior && f.Worldspace == want[i].Worldspace && f.Grid == want[i].Grid,
+                        $"[rule 16] {name}, plugin {p}, cell {want[i].Cell}: PluginCells' facts differ from the plugin read");
+                    var diff = CellPlacementsDiff.First(want[i], read.PluginCellAt(p, i));
+                    Assert.True(diff is null, $"[rule 16] {name}, plugin {p}, cell {want[i].Cell}: PluginCellAt differs from the plugin read at {diff}");
+                    var byKey = read.PluginCell(p, want[i].Cell);
+                    var firstWant = want.First(c => c.Cell == want[i].Cell);
+                    var diffKey = byKey is null ? "no cell" : CellPlacementsDiff.First(firstWant, byKey);
+                    Assert.True(diffKey is null, $"[rule 16] {name}, plugin {p}, cell {want[i].Cell}: PluginCell differs from the plugin read at {diffKey}");
+                    compared++;
+                }
+                var absent = new FormKey(new ModKey("WrAbsent", ModType.Master), 0x800);
+                Assert.True(read.PluginCell(p, absent) is null, $"[rule 16] {name}, plugin {p}: a cell the plugin does not hold must give null");
+            }
+        }
+        Assert.True(compared > 100, $"[rule 16] only {compared} cells were compared");
+    }
+
+    [Fact]
+    public void Rule17_reference_and_navmesh_holders_give_every_sighting_in_load_order()
+    {
+        foreach (var (name, paths) in CellOrders())
+        {
+            var read = WorldRead.Open(paths, Path.Combine(_dir, "cache-" + Guid.NewGuid().ToString("N")));
+            var refWant = new Dictionary<FormKey, List<WorldHolder>>(); var navWant = new Dictionary<FormKey, List<WorldHolder>>();
+            void Add(Dictionary<FormKey, List<WorldHolder>> d, FormKey k, WorldHolder h) { if (!d.TryGetValue(k, out var l)) d[k] = l = new(); l.Add(h); }
+            for (int p = 0; p < paths.Count; p++)
+                foreach (var cp in PluginRead(paths[p]))
+                {
+                    foreach (var r in cp.Refs) Add(refWant, r.FormKey, new WorldHolder(p, cp.Cell, r.Deleted));
+                    foreach (var d in cp.DeletedRefs!) Add(refWant, d.FormKey, new WorldHolder(p, cp.Cell, true));
+                    foreach (var nv in cp.Navmeshes) Add(navWant, nv.FormKey, new WorldHolder(p, cp.Cell, nv.Deleted));
+                    foreach (var d in cp.DeletedNavmeshes!) Add(navWant, d.FormKey, new WorldHolder(p, cp.Cell, d.FlaggedDeleted));
+                }
+            foreach (var (k, want) in refWant)
+            {
+                var got = read.ReferenceHolders(k);
+                Assert.True(got.SequenceEqual(want), $"[rule 17] {name}: ReferenceHolders({k}) must be [{string.Join(", ", want)}], got [{string.Join(", ", got)}]");
+            }
+            foreach (var (k, want) in navWant)
+            {
+                var got = read.NavmeshHolders(k);
+                Assert.True(got.SequenceEqual(want), $"[rule 17] {name}: NavmeshHolders({k}) must be [{string.Join(", ", want)}], got [{string.Join(", ", got)}]");
+            }
+            if (name != "MovedRefFixture") continue;
+            // Worked by hand from the fixture's table: NVM is moved by A from E00 to E50, NVD deleted by A with no data, NVK
+            // deleted by A keeping its data, D4 deleted by A and placed again by B in E50.
+            var M = HarnessShared.MovedRefFixture.E00; var E50 = HarnessShared.MovedRefFixture.E50;
+            Assert.True(read.NavmeshHolders(HarnessShared.MovedRefFixture.NVM).SequenceEqual(new[] { new WorldHolder(0, M, false), new WorldHolder(1, E50, false) }), "[rule 17] NVM must be held by the master in E00 and by A in E50");
+            Assert.True(read.NavmeshHolders(HarnessShared.MovedRefFixture.NVD).SequenceEqual(new[] { new WorldHolder(0, M, false), new WorldHolder(1, M, true) }), "[rule 17] NVD must be held by the master and deleted by A in E00");
+            Assert.True(read.NavmeshHolders(HarnessShared.MovedRefFixture.NVK).SequenceEqual(new[] { new WorldHolder(0, M, false), new WorldHolder(1, M, true) }), "[rule 17] NVK must be held by the master and deleted (with its data) by A in E00");
+            Assert.True(read.ReferenceHolders(HarnessShared.MovedRefFixture.D4).SequenceEqual(new[] { new WorldHolder(0, M, false), new WorldHolder(1, M, true), new WorldHolder(2, E50, false) }), "[rule 17] D4 must be held by the master, deleted by A, placed again by B in E50");
+            Assert.True(read.ReferenceHolders(new FormKey(HarnessShared.MovedRefFixture.MasterKey, 0xEEE)).Count == 0, "[rule 17] a reference no plugin holds has no holders");
+        }
+    }
+
+    [Fact]
+    public void Rule18_a_schema_1_prepared_file_is_rebuilt_not_read()
+    {
+        string cache = Path.Combine(_dir, "cache");
+        var oldPath = WrPlugins.Save(Path.Combine(_dir, "old"), OnePlugin(One, 100));
+        var path = WrPlugins.Save(Path.Combine(_dir, "plugins"), OnePlugin(One, 900));
+        string sha = Sha(path);
+        Directory.CreateDirectory(cache);
+        WorldReadFile.WriteFor(oldPath, sha, WorldReadFile.PathFor(cache, sha, Path.GetFileName(path)), 1, WorldRead.EngineVersion);
+        var r = WorldRead.Open(new[] { path }, cache);
+        var x = r.Lookup(One)?.Ref?.Position.X;
+        Assert.True(r.Prepared == 1 && x == 900f, $"[rule 18] a prepared file stating schema 1 must be rebuilt, not read: prepared {r.Prepared}, x {x?.ToString() ?? "nothing"} (900 expected)");
+    }
 }
