@@ -8095,7 +8095,7 @@ Modifiers (do not select a separate mode):
 - `--weather-slot` — The weather's time of day: day (default), sunrise, sunset or night.
 - `--worklist-readiness-sha256` — Set worklist readiness sha256 for this invocation; consult the linked parser for accepted values.
 - `--worklist-selection` — Set worklist selection for this invocation; consult the linked parser for accepted values.
-- `--world-read` — on | off: read the load order through the shared world read's prepared files (on) or walk every cell of every plugin (off, the reference); SKYWRIGHT_WORLD_READ says the same; options that need every cell (--stations, --state, a watched NPC, --nav-link, BOS with *_SWAP.ini) walk it whole and say so.
+- `--world-read` — on | off: read the load order through the shared world read's prepared files (on) or walk every cell of every plugin (off, the reference); SKYWRIGHT_WORLD_READ says the same; options that need every cell (--stations, --state, a watched NPC, --nav-link) walk it whole and say so; the Base Object Swapper's index comes from the prepared files too.
 - `--world-read-cache` — The folder of the world read's prepared files; else SKYWRIGHT_WORLD_READ_CACHE, else %LOCALAPPDATA%/SkyWright/world-read.
 - `--yaw` — Set yaw for this invocation; consult the linked parser for accepted values.
 
