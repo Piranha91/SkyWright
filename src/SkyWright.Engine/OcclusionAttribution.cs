@@ -3,7 +3,6 @@ using Mutagen.Bethesda.Plugins;
 
 namespace SkyWright.Engine;
 
-// RED STUB (unit 2, first commit): Attribute answers nothing yet.
 // WHO MADE A PLANE HIDE AN OBJECT: the occlusion check's attribution rule (GATE-A-ADDENDUM.md, "Finding 3, revised").
 // One owner; occlprobe calls it. A candidate needs BOTH mods: hidden in the full order, not hidden without the plane's
 // mod, and not hidden without the content's mod. "Without a mod" is the last version of the record among the plugins
@@ -78,5 +77,109 @@ public static class OcclusionAttribution
     /// mod label the caller gives the base game's files.</summary>
     public static Attribution Attribute(FormKey plane, FormKey content, Vector3 eye, OcclusionRule rule, OcclusionChains chains,
                                         Func<OcclusionVersion, IReadOnlyList<SphereBound>?> shapes, string baseGame)
-        => new(AttributionKind.CannotTell, null, null, "red stub");   // RED STUB: the rule follows
+    {
+        var p = chains.Version(plane, null);
+        var r = chains.Version(content, null);
+        if (p?.Primitive is null || r is null) return new(AttributionKind.NotHidden, null, null, NotHiddenText);
+        var pe = Enabled(plane, p, chains, null);
+        var re = Enabled(content, r, chains, null);
+        if (pe is null || re is null) return new(AttributionKind.CannotTell, p.Mod, r.Mod, EnableUnresolved);
+        if (pe == false || re == false) return new(AttributionKind.NotHidden, p.Mod, r.Mod, NotHiddenText);
+        var full = Inside(p, r, eye, rule, shapes);
+        if (full.Refused) return new(AttributionKind.CannotTell, p.Mod, r.Mod, RuleRefuses);
+        if (full.Unread) return new(AttributionKind.CannotTell, p.Mod, r.Mod, ModelUnread);
+        if (!full.Hit) return new(AttributionKind.NotHidden, p.Mod, r.Mod, NotHiddenText);
+
+        bool viaDependent = false;
+        // the plane's side: without the plane's mod, does the (winning) object stay hidden? then the earlier version's mod
+        string planeMod = p.Mod;
+        var gone = new HashSet<string>(StringComparer.Ordinal);
+        while (true)
+        {
+            gone.Add(planeMod);
+            var earlier = chains.Version(plane, gone);
+            if (earlier?.Primitive is null) break;
+            var ee = Enabled(plane, earlier, chains, gone);
+            if (ee is null) return new(AttributionKind.CannotTell, planeMod, r.Mod, EnableUnresolved);
+            if (ee == false) break;
+            var still = Inside(earlier, r, eye, rule, shapes);
+            if (still.Unread) return new(AttributionKind.CannotTell, planeMod, r.Mod, ModelUnread);
+            if (still.Refused || !still.Hit) break;
+            viaDependent |= chains.FromDependent(earlier, gone);
+            planeMod = earlier.Mod;          // the hiding does not need planeMod: re-attribute to the earlier version's mod
+        }
+        // the content's side: without the content's mod, is the object still hidden by the (winning) plane?
+        string contentMod = r.Mod;
+        gone = new HashSet<string>(StringComparer.Ordinal);
+        while (true)
+        {
+            gone.Add(contentMod);
+            var earlier = chains.Version(content, gone);
+            if (earlier is null) break;
+            var ee = Enabled(content, earlier, chains, gone);
+            if (ee is null) return new(AttributionKind.CannotTell, planeMod, contentMod, EnableUnresolved);
+            if (ee == false) break;
+            var still = Inside(p, earlier, eye, rule, shapes);
+            if (still.Unread) return new(AttributionKind.CannotTell, planeMod, contentMod, ModelUnread);
+            if (!still.Hit) break;
+            viaDependent |= chains.FromDependent(earlier, gone);
+            contentMod = earlier.Mod;        // the hiding does not need contentMod
+        }
+        // an object another mod switches on through its enable parent is that mod's content for this rule: the first mod
+        // on the winning parent chain without which the object is disabled
+        if (contentMod == baseGame || contentMod == r.Mod)
+            foreach (var enabler in ParentChainMods(content, chains))
+            {
+                if (enabler == contentMod) continue;
+                var off = Enabled(content, r, chains, new HashSet<string>(StringComparer.Ordinal) { enabler });
+                if (off is null) return new(AttributionKind.CannotTell, planeMod, contentMod, EnableUnresolved);
+                if (off == false) { contentMod = enabler; break; }
+            }
+        bool pb = planeMod == baseGame, cb = contentMod == baseGame;
+        if (pb && cb) return new(AttributionKind.Counted, planeMod, contentMod, BaseOverBase, viaDependent);
+        if (cb) return new(AttributionKind.Counted, planeMod, contentMod, ModPlaneOverBase, viaDependent);
+        if (pb) return new(AttributionKind.Counted, planeMod, contentMod, BasePlaneOverMod, viaDependent);
+        if (planeMod == contentMod) return new(AttributionKind.Counted, planeMod, contentMod, OwnPlane, viaDependent);
+        return new(AttributionKind.Candidate, planeMod, contentMod, CandidateText, viaDependent);
+    }
+
+    readonly record struct InsideResult(bool Hit, bool Refused, bool Unread);
+
+    static InsideResult Inside(OcclusionVersion plane, OcclusionVersion content, Vector3 eye, OcclusionRule rule,
+                      Func<OcclusionVersion, IReadOnlyList<SphereBound>?> shapes)
+    {
+        var (shadow, issue) = rule.Shadow(plane.Primitive!.Value, eye);
+        if (shadow is null) return new(false, issue is not null, false);
+        var spheres = shapes(content);
+        if (spheres is null) return new(false, false, true);
+        foreach (var s in spheres)
+            if (shadow.Classify(s) == ShadowRelation.Inside) return new(true, false, false);
+        return new(false, false, false);
+    }
+
+    /// <summary>The mods of the winning versions on <paramref name="key"/>'s enable-parent chain, nearest first.</summary>
+    static IEnumerable<string> ParentChainMods(FormKey key, OcclusionChains chains)
+    {
+        var seen = new HashSet<FormKey>();
+        var at = chains.Version(key, null)?.EnableParent;
+        while (at is { } k && seen.Add(k) && chains.Version(k, null) is { } v)
+        {
+            yield return v.Mod;
+            at = v.EnableParent;
+        }
+    }
+
+    /// <summary>The version's runtime enable state with every other reference on its parent chain taken without the same
+    /// mods: true / false, or null when the chain does not resolve (EnableState's own fallback is not trusted).</summary>
+    static bool? Enabled(FormKey key, OcclusionVersion v, OcclusionChains chains, IReadOnlySet<string>? without)
+    {
+        if (v.Deleted) return false;
+        EnableFacts? Facts(FormKey k)
+        {
+            var x = k == key ? v : chains.Version(k, without);
+            return x is null ? null : new EnableFacts(x.InitiallyDisabled || x.Deleted, x.EnableParent, x.Opposite);
+        }
+        var res = EnableState.Resolve(key, Facts);
+        return res.Resolved ? res.Enabled : null;
+    }
 }

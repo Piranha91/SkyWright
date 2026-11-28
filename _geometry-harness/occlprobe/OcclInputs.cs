@@ -13,13 +13,27 @@ static class OcclMods
     /// <summary>The mod of <paramref name="plugin"/> at <paramref name="path"/>: the base game's files share
     /// <paramref name="baseGame"/> (each its own name with <paramref name="officialAsMods"/>); a plugin in an MO2 mod
     /// folder is that folder; any other plugin is its own file name.</summary>
-    public static string Of(string plugin, string path, string modsDir, bool officialAsMods, string baseGame) => "";   // RED STUB
+    public static string Of(string plugin, string path, string modsDir, bool officialAsMods, string baseGame)
+    {
+        if (BaseGamePlugins.IsBaseGame(plugin)) return officialAsMods ? plugin : baseGame;
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? "";
+        var parent = Path.GetDirectoryName(dir) ?? "";
+        return string.Equals(Path.GetFullPath(parent).TrimEnd('\\'), Path.GetFullPath(modsDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+            ? Path.GetFileName(dir) : plugin;
+    }
 
     /// <summary>One plugin's version of a placed reference; an occlusion plane (a PlaneMarker with a Box or PortalBox
     /// primitive) carries its primitive placed by this version.</summary>
     public static OcclusionVersion Version(int plugin, string mod, PlacedRef r)
-        => new OcclusionVersion(plugin, mod, r.Deleted, r.InitiallyDisabled, r.EnableParent, r.EnableParentOpposite,   // RED STUB: no primitive
-                                r.Position, r.Rotation, r.Scale, r.Base, null);
+    {
+        OcclusionPrimitive? prim = null;
+        if (r.Base == PlaneMarker && r.Primitive is { } x && (x.Type == "Box" || x.Type == "PortalBox"))
+            prim = new OcclusionPrimitive(x.Type == "Box" ? OcclusionPrimitiveKind.Box : OcclusionPrimitiveKind.PortalBox,
+                                          new Vector3(x.Bounds.X, x.Bounds.Y, x.Bounds.Z),
+                                          new Vector3(r.Position.X, r.Position.Y, r.Position.Z), r.Rotation, r.Scale);
+        return new OcclusionVersion(plugin, mod, r.Deleted, r.InitiallyDisabled, r.EnableParent, r.EnableParentOpposite,
+                                    r.Position, r.Rotation, r.Scale, r.Base, prim);
+    }
 }
 
 /// <summary>One standing place: a station's id and its eye.</summary>
@@ -28,5 +42,19 @@ readonly record struct StandingPlace(string Id, Vector3 Pos);
 /// <summary>A viewprobe --stations file (stations-&lt;worldspace&gt;.json): its worldspace and its accepted stations' eyes.</summary>
 sealed record StationFile(string Path, FormKey Worldspace, IReadOnlyList<StandingPlace> Eyes)
 {
-    public static StationFile Read(string path) => new(path, FormKey.Null, Array.Empty<StandingPlace>());   // RED STUB
+    public static StationFile Read(string path)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("worldspace", out var ws) || ws.GetString() is not { Length: > 0 } wsText)
+            throw new InvalidDataException("it names no worldspace");
+        var eyes = new List<StandingPlace>();
+        foreach (var s in root.GetProperty("stations").EnumerateArray())
+        {
+            if (!s.TryGetProperty("accepted", out var acc) || acc.ValueKind != JsonValueKind.True) continue;
+            eyes.Add(new StandingPlace(s.GetProperty("id").GetString() ?? "",
+                new Vector3(s.GetProperty("x").GetSingle(), s.GetProperty("y").GetSingle(), s.GetProperty("eyeZ").GetSingle())));
+        }
+        return new StationFile(path, FormKey.Factory(wsText), eyes);
+    }
 }

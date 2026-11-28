@@ -22,12 +22,13 @@ using SkyWright.Engine;
 //
 // usage: occlprobe --self-test
 //        occlprobe [--order CANDIDATE.json] --occlusion-rule RULE.json --stations STATIONS.json [--stations ...]
-//                  [--target PLUGIN ...] [--official-files-as-mods] --out OUT.json --instance DIR --profile NAME --game DIR
+//                  [--target PLUGIN ...] [--official-files-as-mods] [--only-planes FILE] --out OUT.json --instance DIR --profile NAME --game DIR
 //   --stations   a viewprobe --stations file (stations-<worldspace>.json); its accepted stations are the standing places
 //   --target     a selected plugin: a candidate is kept for the scan only when one of its two mods is a target's mod
 //                (without --target every candidate is listed, an instrument run)
 //   --official-files-as-mods  an instrument flag: each of the game's own files is a mod of its own (Bethesda's files
 //                against each other, the no-clash population); never for a check run
+//   --only-planes  an instrument flag: test only the planes a file names (FormKeys, one a line)
 //   --out        the geometry result (schema occlprobe/geometry/1): candidates, counts by reason, per-plane totals
 
 const string Schema = "occlprobe/geometry/1";
@@ -38,7 +39,7 @@ using var __run = RunLog.BeginProcess("occlprobe", args);
 if (args.Length == 1 && args[0] == "--self-test") return OcclSelfTest.Run();
 
 string Instance = HarnessTarget.Instance, GamePath = HarnessTarget.Game, profileName = HarnessTarget.Profile;
-string? orderFile = null, rulePath = null, outPath = null;
+string? orderFile = null, rulePath = null, outPath = null, onlyPlanesPath = null;
 var stationFiles = new List<string>();
 var targets = new List<string>();
 bool officialAsMods = false;
@@ -58,6 +59,7 @@ for (int i = 0; i < args.Length; i++)
             case "--stations": stationFiles.Add(Next()); break;
             case "--target": targets.Add(Next()); break;
             case "--official-files-as-mods": officialAsMods = true; break;
+            case "--only-planes": onlyPlanesPath = Next(); break;
             case "--out": outPath = Next(); break;
             default: Console.Error.WriteLine($"occlprobe: unknown argument {a}; see the usage at the top of Program.cs."); return 2;
         }
@@ -71,6 +73,12 @@ OcclusionRule rule;
 try { rule = OcclusionRule.Load(File.ReadAllBytes(rulePath)).Rule; }
 catch (Exception ex) when (ex is IOException or ArgumentException or JsonException)
 { Console.Error.WriteLine($"occlprobe: the occlusion rule {rulePath} could not be used ({ex.Message}); name a rule file such as A10."); return 2; }
+HashSet<string>? onlyPlanes = null;
+if (onlyPlanesPath is not null)
+{
+    try { onlyPlanes = File.ReadAllLines(onlyPlanesPath).Select(l => l.Trim()).Where(l => l.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase); }
+    catch (IOException ex) { Console.Error.WriteLine($"occlprobe: the plane list {onlyPlanesPath} could not be read ({ex.Message}); name a file of plane FormKeys, one a line."); return 2; }
+}
 var stations = new List<StationFile>();
 foreach (var f in stationFiles)
 {
@@ -147,8 +155,9 @@ foreach (var key in chains.Keys)
     if (win.Primitive is { } prim) { planes.Add((key, ws, prim.Position, (prim.Bounds * 0.5f * prim.Scale).Length())); continue; }
     if (chain.Any(v => v.Primitive is not null)) continue;                       // a plane in another version
     if (win.Base is not { } b || baseMarker.Contains(b) || !baseModel.TryGetValue(b, out var m) || m is null) continue;
-    bool touched = officialAsMods ? chain.Select(v => v.Mod).Distinct().Count() > 1 || chain[0].Mod != "Skyrim.esm"
-                                  : chain.Any(v => v.Mod != BaseGame) || ParentTouched(key);
+    // every object counts when each official file is a mod; otherwise only an object a mod touched (itself or its
+    // enable parent) can need a mod on the content's side
+    bool touched = officialAsMods || chain.Any(v => v.Mod != BaseGame) || ParentTouched(key);
     if (touched) content.Add((key, ws, new Vector3(win.Position.X, win.Position.Y, win.Position.Z)));
 }
 bool ParentTouched(FormKey key)
@@ -193,51 +202,67 @@ IReadOnlyList<SphereBound>? Spheres(OcclusionVersion v)
     return list.Count > 0 ? list : null;
 }
 
-// ---- every standing place: each plane near it against each touched object near it -----------------------------
-var byWs = content.GroupBy(c => c.Ws).ToDictionary(g => g.Key, g => g.ToList());
+// ---- each plane: every standing place within reach of it, against every touched object near those places ---------
+const float Cell = 4096f;
+static (int, int) Sq(Vector3 v) => ((int)MathF.Floor(v.X / Cell), (int)MathF.Floor(v.Y / Cell));
+var eyesByWs = stations.GroupBy(s => s.Worldspace).ToDictionary(g => g.Key, g => g.SelectMany(s => s.Eyes)
+    .GroupBy(e => e.Id, StringComparer.Ordinal).Select(x => x.First()).ToList());       // one place once, whichever file named it
+var eyeGrid = eyesByWs.ToDictionary(kv => kv.Key, kv => kv.Value.GroupBy(e => Sq(e.Pos)).ToDictionary(g => g.Key, g => g.ToList()));
+var contentGrid = content.GroupBy(c => c.Ws).ToDictionary(g => g.Key, g => g.GroupBy(c => Sq(c.Pos)).ToDictionary(x => x.Key, x => x.ToList()));
+static IEnumerable<T> Around<T>(Dictionary<(int, int), List<T>> grid, Vector3 at, int ring)
+{
+    var (x, y) = Sq(at);
+    for (int dx = -ring; dx <= ring; dx++)
+        for (int dy = -ring; dy <= ring; dy++)
+            if (grid.TryGetValue((x + dx, y + dy), out var l)) foreach (var t in l) yield return t;
+}
 var counts = new ConcurrentDictionary<string, long>();
 var candidates = new ConcurrentBag<Candidate>();
 var planeTotals = new ConcurrentDictionary<FormKey, PlaneTotal>();
-long eyes = 0;
-__run.Stage("views", "testing planes from the standing places", stations.Sum(s => s.Eyes.Count), "standing places");
-foreach (var st in stations)
+var eyesUsed = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+var wantPlanes = onlyPlanes is null ? planes : planes.Where(p => onlyPlanes.Contains(p.Key.ToString())).ToList();
+__run.Stage("views", "testing each plane from the standing places near it", wantPlanes.Count, "planes");
+long done = 0;
+Parallel.ForEach(wantPlanes, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) }, pl =>
 {
-    var wsPlanes = planes.Where(p => p.Ws == st.Worldspace).ToList();
-    var wsContent = byWs.GetValueOrDefault(st.Worldspace) ?? new();
-    Parallel.ForEach(st.Eyes, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) }, eye =>
+    if (!eyeGrid.TryGetValue(pl.Ws, out var eg)) return;
+    var cg = contentGrid.GetValueOrDefault(pl.Ws);
+    var win = chains.Version(pl.Key, null)!;
+    int ring = 1 + (int)MathF.Ceiling(pl.Radius / Cell);
+    foreach (var eye in Around(eg, pl.Pos, ring))
     {
-        Interlocked.Increment(ref eyes);
-        foreach (var pl in wsPlanes)
+        if (Vector2.Distance(new(pl.Pos.X, pl.Pos.Y), new(eye.Pos.X, eye.Pos.Y)) > Reach + pl.Radius) continue;
+        eyesUsed.TryAdd(eye.Id, 0);
+        if (cg is null) continue;
+        var (shadow, _) = rule.Shadow(win.Primitive!.Value, eye.Pos);
+        var geom = shadow ?? GeometricShadow(win.Primitive!.Value, eye.Pos);   // refused: which objects it would hide
+        if (geom is null) continue;
+        foreach (var c in Around(cg, eye.Pos, 2))
         {
-            if (Vector2.Distance(new(pl.Pos.X, pl.Pos.Y), new(eye.Pos.X, eye.Pos.Y)) > Reach + pl.Radius) continue;
-            var win = chains.Version(pl.Key, null)!;
-            var (shadow, _) = rule.Shadow(win.Primitive!.Value, eye.Pos);
-            var geom = shadow ?? GeometricShadow(win.Primitive!.Value, eye.Pos);   // refused: which objects it would hide
-            if (geom is null) continue;
-            foreach (var c in wsContent)
+            if (Vector3.Distance(c.Pos, eye.Pos) > Reach * 1.5f) continue;
+            // the full-order test first (the rule repeats it); an unreadable model is tested by its position
+            var sp = Spheres(chains.Version(c.Key, null)!) ?? new[] { new SphereBound(c.Pos, 0f) };
+            if (!sp.Any(s => geom.Classify(s) == ShadowRelation.Inside)) continue;
+            var at = OcclusionAttribution.Attribute(pl.Key, c.Key, eye.Pos, rule, chains, Spheres, BaseGame);
+            if (at.Kind == AttributionKind.NotHidden) continue;
+            bool kept = at.Kind == AttributionKind.Candidate && (targetMods.Count == 0 || targetMods.Contains(at.PlaneMod!) || targetMods.Contains(at.ContentMod!));
+            string key = at.Kind == AttributionKind.Candidate ? (kept ? "candidate" : "candidate of two mods neither selected") : at.Reason;
+            counts.AddOrUpdate(key + (at.ViaDependent ? " (an earlier version from a plugin that masters the removed mod)" : ""), 1, (_, n) => n + 1);
+            var t = planeTotals.GetOrAdd(pl.Key, _ => new PlaneTotal());
+            lock (t)
             {
-                if (Vector3.Distance(c.Pos, eye.Pos) > Reach * 1.5f) continue;
-                var sp = Spheres(chains.Version(c.Key, null)!);
-                if (sp is not null && !sp.Any(s => geom.Classify(s) == ShadowRelation.Inside)) continue;
-                var at = OcclusionAttribution.Attribute(pl.Key, c.Key, eye.Pos, rule, chains, Spheres, BaseGame);
-                if (at.Kind == AttributionKind.NotHidden) continue;
-                bool kept = at.Kind == AttributionKind.Candidate && (targetMods.Count == 0 || targetMods.Contains(at.PlaneMod!) || targetMods.Contains(at.ContentMod!));
-                string key = at.Kind == AttributionKind.Candidate ? (kept ? "candidate" : "candidate of two mods neither selected") : at.Reason;
-                counts.AddOrUpdate(key + (at.ViaDependent ? " (an earlier version from a plugin that masters the removed mod)" : ""), 1, (_, n) => n + 1);
-                var t = planeTotals.GetOrAdd(pl.Key, _ => new PlaneTotal());
-                lock (t)
-                {
-                    t.Pairs.Add(c.Key);
-                    if (kept) { t.CandidatePairs.Add(c.Key); t.Eyes.Add(eye.Id); }
-                    t.Reasons[key] = t.Reasons.GetValueOrDefault(key) + 1;
-                }
-                if (kept) candidates.Add(new Candidate(pl.Key.ToString(), at.PlaneMod!, c.Key.ToString(), at.ContentMod!, eye.Id,
-                                                      new[] { eye.Pos.X, eye.Pos.Y, eye.Pos.Z }, at.ViaDependent));
+                t.Pairs.Add(c.Key);
+                if (kept) { t.CandidatePairs.Add(c.Key); t.Eyes.Add(eye.Id); }
+                t.Reasons[key] = t.Reasons.GetValueOrDefault(key) + 1;
             }
+            if (kept) candidates.Add(new Candidate(pl.Key.ToString(), at.PlaneMod!, c.Key.ToString(), at.ContentMod!, eye.Id,
+                                                  new[] { eye.Pos.X, eye.Pos.Y, eye.Pos.Z }, at.ViaDependent));
         }
-        __run.Advance();
-    });
-}
+    }
+    Interlocked.Increment(ref done);
+});
+__run.Advance(wantPlanes.Count);
+long eyes = eyesUsed.Count;
 static ConvexShadow? GeometricShadow(OcclusionPrimitive p, Vector3 eye) => p.Kind == OcclusionPrimitiveKind.Box
     ? ConvexShadow.FromBox(OcclusionPrimitiveGeometry.BoxCorners(p), eye) : ConvexShadow.FromRectangle(OcclusionPrimitiveGeometry.MidQuad(p), eye);
 
@@ -248,7 +273,8 @@ var doc = new
     rule = new { rule.Identity, sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(rulePath))) },
     order = names, targets, targetMods = targetMods.OrderBy(m => m).ToList(), officialFilesAsMods = officialAsMods,
     stations = stations.Select(s => new { s.Path, worldspace = s.Worldspace.ToString(), standingPlaces = s.Eyes.Count }).ToList(),
-    standingPlaces = eyes, planes = planes.Count, objectsTouched = content.Count,
+    standingPlaces = eyes, standingPlacesGiven = eyesByWs.Values.Sum(l => l.Count), planes = planes.Count,
+    planesTested = wantPlanes.Count, onlyPlanes = onlyPlanesPath, objectsTouched = content.Count,
     counts = counts.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value),
     planesWithCandidates = planeTotals.Count(kv => kv.Value.CandidatePairs.Count > 0),
     perPlane = planeTotals.OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal).Select(kv => new
@@ -260,7 +286,7 @@ var doc = new
     seconds = Math.Round(sw.Elapsed.TotalSeconds, 1),
 };
 File.WriteAllText(outPath, JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
-Console.WriteLine($"occlprobe: {eyes:N0} standing places; {doc.planesWithCandidates:N0} plane(s) with a candidate, {list.Count:N0} candidate (plane, object, place) entries; {sw.Elapsed.TotalSeconds:0.0} s");
+Console.WriteLine($"occlprobe: {eyes:N0} standing places within reach of a tested plane; {doc.planesWithCandidates:N0} plane(s) with a candidate, {list.Count:N0} candidate (plane, object, place) entries; {sw.Elapsed.TotalSeconds:0.0} s");
 foreach (var (why, n) in doc.counts) Console.WriteLine($"   {n,10:N0}  {why}");
 Console.WriteLine($"occlprobe: wrote {outPath}");
 return 0;
