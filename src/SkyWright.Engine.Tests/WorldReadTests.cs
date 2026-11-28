@@ -791,4 +791,61 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
         var x = r.Lookup(One)?.Ref?.Position.X;
         Assert.True(r.Prepared == 1 && x == 900f, $"[rule 20] a prepared file stating schema 2 must be rebuilt, not read: prepared {r.Prepared}, x {x?.ToString() ?? "nothing"} (900 expected)");
     }
+
+    // ---- rules 21 to 23 (unit 1c): the bytes parsed are the bytes hashed; each Engine build keeps its own files ----
+
+    /// <summary>Every prepared file in the cache whose name or header states <paramref name="sha"/>.</summary>
+    static List<string> FilesClaiming(string cache, string sha) =>
+        Directory.Exists(cache) ? Directory.GetFiles(cache, "*.swr", SearchOption.AllDirectories)
+            .Where(f => Path.GetFileName(f).StartsWith(sha, StringComparison.OrdinalIgnoreCase)
+                        || Convert.ToHexString(File.ReadAllBytes(f).AsSpan(8 + 4 + 16, 32)).Equals(sha, StringComparison.OrdinalIgnoreCase))
+            .ToList() : new List<string>();
+
+    [Fact]
+    public void Rule21_a_plugin_changed_between_its_hash_and_its_preparation_is_read_under_its_new_content()
+    {
+        string cache = Path.Combine(_dir, "cache"), dir = Path.Combine(_dir, "plugins");
+        var path = WrPlugins.Save(dir, OnePlugin(One, 100));
+        string oldSha = Sha(path);
+        bool changed = false;
+        WorldRead.BeforePrepare = p => { if (!changed && p == path) { changed = true; WrPlugins.Save(dir, OnePlugin(One, 900)); } };
+        WorldRead r;
+        try { r = WorldRead.Open(new[] { path }, cache); }
+        finally { WorldRead.BeforePrepare = null; }
+        string newSha = Sha(path);
+        Assert.True(changed && newSha != oldSha, "[rule 21] the test seam must have changed the plugin");
+        var claimsOld = FilesClaiming(cache, oldSha);
+        Assert.True(claimsOld.Count == 0,
+            $"[rule 21] no prepared file may claim the old hash once the plugin changed before its preparation; found {string.Join(", ", claimsOld.Select(Path.GetFileName))}");
+        Assert.True(r.Identity.Contains(newSha) && !r.Identity.Contains(oldSha),
+            $"[rule 21] the read's identity must state the content it read (the new hash), got: {r.Identity}");
+        var x = r.Lookup(One)?.Ref?.Position.X;
+        Assert.True(x == 900f, $"[rule 21] the read must answer from the new content: x 900 expected, got {x?.ToString() ?? "nothing"}");
+        var again = WorldRead.Open(new[] { path }, cache);
+        Assert.True(again.Prepared == 0 && again.Lookup(One)?.Ref?.Position.X == 900f,
+            $"[rule 21] a later open must reuse the file prepared for the new content; prepared {again.Prepared}");
+    }
+
+    [Fact]
+    public void Rule22_a_plugin_changed_after_the_open_is_refused_when_a_query_must_rebuild_its_file()
+    {
+        string cache = Path.Combine(_dir, "cache"), dir = Path.Combine(_dir, "plugins");
+        var path = WrPlugins.Save(dir, OnePlugin(One, 100));
+        string oldSha = Sha(path);
+        var read = WorldRead.Open(new[] { path }, cache);
+        WrPlugins.Save(dir, OnePlugin(One, 900));
+        string newSha = Sha(path);
+        var prepared = FilesClaiming(cache, oldSha).Single();
+        var bytes = File.ReadAllBytes(prepared);
+        bytes[WorldReadFile.HeaderLength + 12] ^= 0xFF;   // the first cell's data fails its hash on the next read
+        File.WriteAllBytes(prepared, bytes);
+        WorldAnswer? a = null; Exception? err = null;
+        try { a = read.Cell(OneCell); } catch (Exception e) { err = e; }
+        var x = a?.Winners.SingleOrDefault(w => w.Reference == One)?.Ref?.Position.X;
+        Assert.True(err is WorldReadException && err.Message.Contains("changed while the load order was being read"),
+            $"[rule 22] a query that must rebuild a plugin changed since the open must be refused in one sentence; got {(err is null ? $"an answer, x {x?.ToString() ?? "nothing"}" : $"{err.GetType().Name}: {err.Message}")}");
+        Assert.True(File.ReadAllBytes(prepared).AsSpan().SequenceEqual(bytes),
+            "[rule 22] the refused rebuild must write nothing: the old hash's file must be left as it was");
+        Assert.True(FilesClaiming(cache, newSha).Count == 0, "[rule 22] the refused rebuild must write no file for the new content either");
+    }
 }

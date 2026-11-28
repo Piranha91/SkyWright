@@ -150,6 +150,13 @@ static class WorldReadFile
         return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
     }
 
+    /// <summary>The sha256 of a stream's content from its start, lower-case hex.</summary>
+    internal static string ContentSha(Stream s)
+    {
+        s.Position = 0;
+        return Convert.ToHexString(SHA256.HashData(s)).ToLowerInvariant();
+    }
+
     internal static ulong Check(ReadOnlySpan<byte> data) => BitConverter.ToUInt64(SHA256.HashData(data), 0);
 
     /// <summary>Prepare <paramref name="pluginPath"/> into <paramref name="outPath"/>, stating the given content hash,

@@ -111,6 +111,7 @@ public sealed class WorldRead
 
     readonly string[] _paths, _shas;
     readonly string _cache;
+    readonly Guid _engine;
     readonly WorldFile[] _files;
     readonly object _rebuild = new();
     /// <summary>cell -> (plugin, row in that plugin's cell table), in load order.</summary>
@@ -119,11 +120,11 @@ public sealed class WorldRead
     readonly Dictionary<(FormKey Ws, int X, int Y), List<FormKey>> _grid = new();
     readonly Dictionary<FormKey, List<FormKey>> _persistentCells = new();
 
-    WorldRead(string[] paths, string[] shas, string cache, WorldFile[] files)
+    WorldRead(string[] paths, string[] shas, string cache, Guid engine, WorldFile[] files)
     {
-        _paths = paths; _shas = shas; _cache = cache; _files = files;
+        _paths = paths; _shas = shas; _cache = cache; _engine = engine; _files = files;
         PluginNames = paths.Select(Path.GetFileName).ToArray()!;
-        Identity = $"world read schema {Schema}; engine {EngineVersion:D}; plugins: " + string.Join("; ", PluginNames.Select((n, i) => $"{n} {shas[i]}"));
+        Identity = $"world read schema {Schema}; engine {engine:D}; plugins: " + string.Join("; ", PluginNames.Select((n, i) => $"{n} {shas[i]}"));
         for (int p = 0; p < files.Length; p++)
             for (int r = 0; r < files[p].Cells.Length; r++)
             {
@@ -141,7 +142,14 @@ public sealed class WorldRead
     }
 
     /// <summary>Hash each plugin, prepare the files that are missing or do not match, and load their directories.</summary>
-    public static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder)
+    public static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder) => Open(orderedPluginPaths, cacheFolder, EngineVersion);
+
+    /// <summary>Test seam: called with a plugin's path just before its prepared file is made (between the hash and the
+    /// parse), so a test can change the plugin there.</summary>
+    internal static Action<string>? BeforePrepare;
+
+    /// <summary><see cref="Open"/> as the Engine build <paramref name="engine"/> would (tests simulate a second build).</summary>
+    internal static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder, Guid engine)
     {
         var paths = orderedPluginPaths.ToArray();
         foreach (var p in paths)
@@ -163,7 +171,7 @@ public sealed class WorldRead
         var files = new WorldFile[paths.Length];
         var missing = new List<int>();
         sw.Restart();
-        Parallel.For(0, paths.Length, i => files[i] = TryLoad(cacheFolder, paths[i], shas[i])!);
+        Parallel.For(0, paths.Length, i => files[i] = TryLoad(cacheFolder, paths[i], shas[i], engine)!);
         for (int i = 0; i < paths.Length; i++) if (files[i] is null) missing.Add(i);
         double load = sw.Elapsed.TotalSeconds;
 
@@ -171,38 +179,65 @@ public sealed class WorldRead
         try
         {
             Parallel.ForEach(missing, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) },
-                             i => files[i] = Prepare(cacheFolder, paths[i], shas[i]));
+                             i => (files[i], shas[i]) = Prepare(cacheFolder, paths[i], shas[i], engine, refuseIfChanged: false));
         }
         catch (AggregateException ae) when (ae.InnerExceptions.FirstOrDefault(e => e is WorldReadException) is { } first) { throw first; }
         double prepare = sw.Elapsed.TotalSeconds;
 
         sw.Restart();
-        var read = new WorldRead(paths, shas, cacheFolder, files) { Prepared = missing.Count, Reused = paths.Length - missing.Count };
+        var read = new WorldRead(paths, shas, cacheFolder, engine, files) { Prepared = missing.Count, Reused = paths.Length - missing.Count };
         read.Timings = new WorldReadTimings(hash, prepare, load + sw.Elapsed.TotalSeconds);
         return read;
     }
 
-    static WorldFile? TryLoad(string cache, string path, string sha)
+    static WorldFile? TryLoad(string cache, string path, string sha, Guid engine)
     {
-        try { return WorldReadFile.Load(WorldReadFile.PathFor(cache, sha, Path.GetFileName(path)), sha, Path.GetFileName(path), Schema, EngineVersion); }
+        try { return WorldReadFile.Load(WorldReadFile.PathFor(cache, sha, Path.GetFileName(path)), sha, Path.GetFileName(path), Schema, engine); }
         catch (Exception ex) when (ex is WorldFileUnreadable or IOException or UnauthorizedAccessException or EndOfStreamException
                                       or ArgumentException or FormatException or OverflowException or IndexOutOfRangeException)
         { return null; }
     }
 
-    /// <summary>Make the plugin's prepared file and load it. An unreadable plugin is an error naming it.</summary>
-    static WorldFile Prepare(string cache, string path, string sha)
+    /// <summary>Make the plugin's prepared file and load it, from the content <paramref name="sha"/> was taken of. The plugin
+    /// is held open for the whole preparation, readable by others but not writable, movable or deletable, and hashed once
+    /// more through that handle: the bytes parsed are then the bytes hashed. When they are not the bytes hashed earlier, the
+    /// plugin changed since: <paramref name="refuseIfChanged"/> (a query's rebuild, which answers beside the old content)
+    /// refuses and writes nothing; otherwise (the open, which has answered nothing yet) the plugin is read under its new
+    /// hash, which the result returns. An unreadable plugin is an error naming it.</summary>
+    static (WorldFile File, string Sha) Prepare(string cache, string path, string sha, Guid engine, bool refuseIfChanged)
     {
         string name = Path.GetFileName(path);
+        BeforePrepare?.Invoke(path);
+        FileStream hold;
+        try { hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { throw new WorldReadException($"The plugin {name} could not be read ({ex.Message}); check that the file is not locked.", ex, path); }
+        using (hold)
+        {
+            string now = WorldReadFile.ContentSha(hold);
+            if (now != sha)
+            {
+                if (refuseIfChanged)
+                    throw new WorldReadException($"The plugin {name} changed while the load order was being read; read the load order again.", null, path);
+                sha = now;
+                if (TryLoad(cache, path, sha, engine) is { } ready) return (ready, sha);
+            }
+            return (Write(cache, path, sha, engine, name), sha);
+        }
+    }
+
+    /// <summary>Prepare and load, the plugin held unchanged by the caller.</summary>
+    static WorldFile Write(string cache, string path, string sha, Guid engine, string name)
+    {
         string at, final = WorldReadFile.PathFor(cache, sha, name);
-        try { at = WorldReadFile.WriteFor(path, sha, final, Schema, EngineVersion); }
+        try { at = WorldReadFile.WriteFor(path, sha, final, Schema, engine); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             throw new WorldReadException($"The plugin {name} could not be read for the world read ({ex.GetType().Name}: {ex.Message}); check that it is a complete Skyrim Special Edition plugin, or take it out of the load order.", ex, path);
         }
         try
         {
-            var f = WorldReadFile.Load(at, sha, name, Schema, EngineVersion);
+            var f = WorldReadFile.Load(at, sha, name, Schema, engine);
             if (at != final)
             {
                 // The rename failed (another reader holds the old file): keep this complete copy in memory and delete it,
@@ -227,7 +262,7 @@ public sealed class WorldRead
         {
             lock (_rebuild)
             {
-                if (ReferenceEquals(_files[plugin], f)) { _files[plugin] = Prepare(_cache, _paths[plugin], _shas[plugin]); Rebuilt++; }
+                if (ReferenceEquals(_files[plugin], f)) { _files[plugin] = Prepare(_cache, _paths[plugin], _shas[plugin], _engine, refuseIfChanged: true).File; Rebuilt++; }
                 var nf = _files[plugin];
                 // The rebuilt file holds the same cells in the same walk order, so the row stands.
                 return row < nf.Cells.Length && nf.Cells[row].Cell == f.Cells[row].Cell ? read(nf, row) : none();
