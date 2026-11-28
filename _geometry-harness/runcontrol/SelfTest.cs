@@ -163,6 +163,7 @@ public static partial class SelfTest
         BoundaryCases(Skip);
         LiveCases();
         SelfTestStranded.Run(Case, Skip);
+        SelfTestDoors.Run(Case, Skip);
         SelfTestDangling.Run(Case, Skip);
         SelfTestLostEdits.Run(Case, Skip);
         SelfTestMissingAssets.Run(Case, Skip);
