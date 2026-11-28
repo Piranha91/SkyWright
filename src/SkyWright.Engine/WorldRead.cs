@@ -98,7 +98,7 @@ public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interi
 public sealed class WorldRead
 {
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
-    public const int Schema = 4;
+    public const int Schema = 5;
 
     /// <summary>The Engine build the prepared files are made by: any change to the Engine's code prepares every plugin
     /// once more, so a reader never reads a file an older reader wrote.</summary>
@@ -299,7 +299,7 @@ public sealed class WorldRead
         var persistent = includePersistent && _persistentCells.TryGetValue(worldspace, out var pc) ? pc.ToHashSet() : new HashSet<FormKey>();
         return Answer(whole, persistent, p =>
         {
-            int gx = (int)MathF.Floor(p.X / 4096f), gy = (int)MathF.Floor(p.Y / 4096f);
+            var (gx, gy) = WorldGrid.Of(p);
             return Math.Abs(gx - x) <= ring && Math.Abs(gy - y) <= ring;
         });
     }
@@ -373,7 +373,7 @@ public sealed class WorldRead
         for (int p = 0; p < _files.Length; p++)
         {
             var f = _files[p]; int i = f.Find(reference);
-            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.DirCell[i]].Cell, (f.DirFlags[i] & WorldFile.FlagDeleted) != 0));
+            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.DirCell[i]].Cell, (f.DirFlags[i] & WorldFile.FlagDeleted) != 0, (f.DirFlags[i] & WorldFile.FlagDuplicate) != 0));
         }
         return list;
     }
@@ -394,7 +394,7 @@ public sealed class WorldRead
     /// includeEmpty and includeDeletions (every cell record): keys and facts only, no cell data read.</summary>
     public IReadOnlyList<WorldPluginCell> PluginCells(int plugin)
         => _files[plugin].Cells.Select(c => new WorldPluginCell(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, c.IsPersistentCell,
-                                                                c.HoldsPersistent, c.Location)).ToList();
+                                                                c.HoldsPersistent, c.Location, c.PlacedSquares)).ToList();
 
     // Every top-level record group of a plugin (ISkyrimModGetter's IGroupGetter properties). The cell groups are not one
     // (a list group), and the worldspace group's records come without their cells.

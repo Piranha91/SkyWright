@@ -153,7 +153,7 @@ public sealed class NudgeQuick
     NudgeQuick(NudgeScope scope, NudgeShape subject, string other, IReadOnlyList<NudgeShape> near, NudgePlace home, int noGeometry, double seconds)
     { _scope = scope; Subject = subject; Other = other; Near = near; Home = home; NoGeometry = noGeometry; PrepareSeconds = seconds; }
 
-    static (int X, int Y) Grid(Vec3 p) => ((int)MathF.Floor(p.X / 4096f), (int)MathF.Floor(p.Y / 4096f));
+    static (int X, int Y) Grid(Vec3 p) => WorldGrid.Of(p);
 
     /// <summary>Which objects a nudge's judge reads for an object (the rule's one owner; overlapprobe calls it): an interior's own
     /// cell; outdoors, the 3x3 grid squares of the worldspace around the object's square, by where each object's origin is.</summary>
@@ -179,9 +179,16 @@ public sealed class NudgeQuick
     public static IEnumerable<string> NeighbourSquares(bool interior, string space, Vec3 pos)
     {
         if (interior) { yield return space; yield break; }
+        foreach (var (x, y) in NeighbourGrid(pos)) yield return $"{space}|{x}|{y}";
+    }
+
+    /// <summary>The grid squares of an exterior object's neighbourhood (<see cref="NeighbourSquares"/>): its own and the eight
+    /// round it.</summary>
+    public static IEnumerable<(int X, int Y)> NeighbourGrid(Vec3 pos)
+    {
         var g = Grid(pos);
         for (int dx = -1; dx <= 1; dx++)
-            for (int dy = -1; dy <= 1; dy++) yield return $"{space}|{g.X + dx}|{g.Y + dy}";
+            for (int dy = -1; dy <= 1; dy++) yield return (g.X + dx, g.Y + dy);
     }
 
     /// <summary>Prepare the judge for <paramref name="subject"/> against the conflict's <paramref name="other"/> object, or say in
