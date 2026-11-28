@@ -6,8 +6,10 @@ namespace Workbench;
 internal sealed record RouteJudged(string FormKey, string Verdict, string Cell, bool Navcut, string? Why);
 
 /// <summary>What one blockprobe run of the route arm judged: every reference it tested, by form key (lower case), and the
-/// reference it was asked about (<c>--near</c>); or why the file cannot be read as a list of what was judged.</summary>
-internal sealed record RouteRun(IReadOnlyDictionary<string, RouteJudged> Judged, string? Near, string Path, string? Refused = null);
+/// reference it was asked about (<c>--near</c>); or why the file cannot be read as a list of what was judged. <paramref name="NearOf"/>
+/// (Gate D, <c>--near-file</c>): per judged reference (lower case), the moved references whose route window admitted it.</summary>
+internal sealed record RouteRun(IReadOnlyDictionary<string, RouteJudged> Judged, string? Near, string Path, string? Refused = null,
+                                IReadOnlyDictionary<string, IReadOnlyList<string>>? NearOf = null);
 
 /// <summary>The route arm's word on a nudge (Gate E): "held" (no walking route cut), "cut" (the move makes one), "not confirmed"
 /// (the two runs cannot show it), or "not run" (the scan did not include the route-cut check); its sentence, the cuts that were
@@ -75,6 +77,13 @@ internal static class RouteCutProof
         var l = names.ToList();
         return l.Count <= 1 ? string.Join("", l) : string.Join(", ", l.Take(l.Count - 1)) + " and " + l[^1];
     }
+
+    /// <summary>Gate D: the route arm's word for one object of a batch whose two runs judged every moved object's neighbourhood
+    /// at once (<c>--near-file</c>): only the references that are this object's count, itself and every judged reference its route
+    /// window admitted (<see cref="RouteRun.NearOf"/>), so a cut reached by several moved objects' windows rejects each of them.
+    /// GATE 2 STUB: every judged reference counts for every moved object (<see cref="Judge"/>).</summary>
+    internal static RouteArmResult JudgeOf(RouteRun unpatched, RouteRun patched, string moved, IReadOnlySet<string> movedAll, Func<string, string>? nameOf = null)
+        => Judge(unpatched, patched, moved, nameOf);
 
     internal static RouteArmResult Judge(RouteRun unpatched, RouteRun patched, string moved, Func<string, string>? nameOf = null)
     {

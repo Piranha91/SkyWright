@@ -65,6 +65,14 @@ public sealed class NudgeScope
         }
     }
 
+    /// <summary>Gate D: the entry's shape at another place <paramref name="at"/> (its rotation and scale kept: a nudge never turns),
+    /// for a batch's places already chosen; it never touches the load-order shape <see cref="ShapeOf(Entry)"/> caches.
+    /// GATE 2 STUB: the naive version, which stores the moved shape under the entry's own key (the cache test must catch it).</summary>
+    public NudgeShape ShapeOf(Entry e, Vec3 at)
+    {
+        lock (_sync) return _shapes[e.Key] = new NudgeShape(e.Key, Models[e.Model], at, e.Rot, e.Scale);
+    }
+
     /// <summary>The world bounds of an entry without making its world soup twice.</summary>
     public Aabb BoundsOf(Entry e) => ShapeOf(e).Bounds;
 
@@ -223,6 +231,16 @@ public sealed class NudgeQuick
         var homePlace = NudgeJudgeRule.At(me, se.Pos, near, other, ct: ct);
         return (new NudgeQuick(scope, me, other, near, homePlace, noGeometry, clock.Elapsed.TotalSeconds), null);
     }
+
+    /// <summary>Gate D: the judge for one object of a batch. <paramref name="others"/>: every row's other object of this mover (a
+    /// place must clear them all). <paramref name="moved"/>: the places already chosen in this batch, and every staged move
+    /// outside it, by key; each candidate place is judged against those entries at those places, the home place against the
+    /// load order's (as the proof's unpatched run). <paramref name="removed"/>: entries a staged disable takes out of the game,
+    /// left out of the places' neighbourhood. GATE 2 STUB: the first other only, and <paramref name="moved"/> and
+    /// <paramref name="removed"/> are ignored.</summary>
+    public static (NudgeQuick? Judge, string? Refused) Prepare(NudgeScope scope, string subject, IReadOnlySet<string> others, Vec3? home, float reach,
+                                                                IReadOnlyDictionary<string, Vec3>? moved, IReadOnlySet<string>? removed, CancellationToken ct = default)
+        => Prepare(scope, subject, others.Order(StringComparer.Ordinal).First(), home, reach, ct);
 
     /// <summary>The word for each place.</summary>
     public IReadOnlyList<(int N, NudgeWord Word)> Judge(IReadOnlyList<(int N, Vec3 Pos)> places, CancellationToken ct = default)

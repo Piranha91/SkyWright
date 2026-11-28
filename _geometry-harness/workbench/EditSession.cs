@@ -8,8 +8,10 @@ using ViewProbe;
 namespace Workbench;
 
 /// <summary>One staged edit: the reference and its pose before and after, or (<paramref name="Disable"/>) the reference to be
-/// written "initially disabled" at the pose it has. Nothing is on disk until a commit.</summary>
-internal sealed record PendingEdit(FormKey Ref, RefPlacementEdit.Pose Before, RefPlacementEdit.Pose After, bool Disable = false, string? Nudge = null);
+/// written "initially disabled" at the pose it has. Nothing is on disk until a commit. <paramref name="Batch"/> (Gate D): the id
+/// of the batch nudge (one cell's or one plugin's) the edit is part of; one Undo takes the whole batch back.</summary>
+internal sealed record PendingEdit(FormKey Ref, RefPlacementEdit.Pose Before, RefPlacementEdit.Pose After, bool Disable = false, string? Nudge = null,
+                                   string? Batch = null);
 
 /// <summary>The workbench's session state: the selected reference and the ordered list of staged edits. The window and
 /// (stage 5) the MCP state tools both call these methods; nothing keeps a second copy of the state.
@@ -230,6 +232,22 @@ internal sealed class EditSession
         Changed?.Invoke($"staged {(nudge is null ? "" : "a nudge of ")}{key}: {Describe(before)} -> {Describe(after)}"
                         + (applied.Stale.Count > 0 ? "; " + string.Join("; ", applied.Stale) : ""));
         return e;
+    }
+
+    /// <summary>Gate D: stage a batch nudge as one change: every move checked first (drawn, one fix per object), then staged
+    /// together at the end of the list, each with <paramref name="batch"/>, so one <see cref="Undo"/> takes them all back.
+    /// GATE 2 STUB: stages each move in turn (a refusal half way leaves the first ones staged) and Undo still pops one edit.</summary>
+    internal IReadOnlyList<PendingEdit> StageBatch(IReadOnlyList<(FormKey Key, RefPlacementEdit.Pose After, string Note)> moves, string batch)
+    {
+        var staged = new List<PendingEdit>();
+        foreach (var (k, after, note) in moves)
+        {
+            var e = Stage(k, after, note);
+            int i = _pending.Count - 1;
+            _pending[i] = e with { Batch = batch };
+            staged.Add(_pending[i]);
+        }
+        return staged;
     }
 
     /// <summary>Stage "disable this object": the reference is to be written initially disabled at the pose it has, and the

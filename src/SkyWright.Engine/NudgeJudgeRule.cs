@@ -199,6 +199,12 @@ public static class NudgeJudgeRule
         return new NudgePlace(otherHit, hits, unknown, exact, ruledOut);
     }
 
+    /// <summary>Gate D: the same rule for a mover with several rows: <see cref="NudgePlace.OtherHit"/> is "crosses any of
+    /// <paramref name="others"/>". GATE 2 STUB: only the first other (ordinal) counts; Gate 3 makes every one count.</summary>
+    public static NudgePlace At(NudgeShape subject, Vec3 pos, IReadOnlyList<NudgeShape> near, IReadOnlySet<string> others, bool prefilter = true,
+                                CancellationToken ct = default)
+        => At(subject, pos, near, others.Order(StringComparer.Ordinal).First(), prefilter, ct);
+
     /// <summary>The word for a place against the object's own load-order place.</summary>
     public static NudgeWord Word(NudgePlace home, NudgePlace at)
     {
