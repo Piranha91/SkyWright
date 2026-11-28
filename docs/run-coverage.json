@@ -718,6 +718,46 @@
       }
     },
     {
+      "id": "occlprobe",
+      "kind": "csharp-exe",
+      "path": "_geometry-harness/occlprobe/occlprobe.csproj",
+      "adapter": "csharp",
+      "stageSource": "counted",
+      "answers": [
+        "Which occlusion planes hide an object of another mod from a standing place, and does the hiding need both mods?"
+      ],
+      "useWhen": "The geometry pass of the environment.occlusion check (not yet a check: no registry row uses it). From a load order and the standing places in viewprobe --stations files, every plane against every object a mod touched near each place, by the Engine's attribution rule (OcclusionAttribution over OcclusionRule): a candidate when the hiding needs both mods (hidden in the order, not without the plane's mod, not without the object's mod); counted when one side is the base game or one mod hides its own object; cannot tell when the rule refuses the plane, the model cannot be read or the enable chain does not resolve. No renders: the pixel count that makes a candidate a row is a later pass. --official-files-as-mods is an instrument flag for Bethesda's files against each other. --self-test runs its known answers.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/occlprobe/Program.cs",
+          "anchor": "// occlprobe — which occlusion planes hide another mod's content, and from where"
+        }
+      ],
+      "inputs": [
+        "A load order (profile or --order candidate), the occlusion rule file (--occlusion-rule) and one or more viewprobe --stations files (--stations)."
+      ],
+      "outputs": [
+        "A geometry result (schema occlprobe/geometry/1): the candidates (plane, its mod, object, its mod, standing place, eye), the counts by reason, and per plane the objects it hides and how many standing places give a candidate."
+      ],
+      "flagCoverage": {
+        "parser": "csharp-args",
+        "path": "_geometry-harness/occlprobe/Program.cs"
+      },
+      "modifiers": {
+        "--instance": "MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config).",
+        "--game": "Game directory (else the harness config, only for its own instance).",
+        "--profile": "MO2 profile name (else the harness config, only for its own instance).",
+        "--order": "Walk this candidate configuration (CandidateFile) instead of the profile's order.",
+        "--occlusion-rule": "The occlusion rule file the renders use (A10); required.",
+        "--stations": "A viewprobe --stations file; its accepted stations are the standing places (repeatable; at least one).",
+        "--target": "A selected plugin: a candidate is kept only when one of its two mods is a target's mod (repeatable; none lists every candidate).",
+        "--official-files-as-mods": "An instrument flag: each of the game's own files is a mod of its own (Bethesda's files against each other).",
+        "--only-planes": "An instrument flag: test only the planes a file names (plane FormKeys, one a line).",
+        "--out": "Write the geometry result here (required).",
+        "--self-test": "Run the probe's known answers (plane recognition, mod labels, station files) and exit."
+      }
+    },
+    {
       "id": "recordprobe",
       "kind": "csharp-exe",
       "path": "_geometry-harness/recordprobe/recordprobe.csproj",

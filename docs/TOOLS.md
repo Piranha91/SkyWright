@@ -416,6 +416,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which objects does a load order leave out of reach of walkable ground that the navmesh their own mod was made with reached?](#tool-strandprobe) — `strandprobe`
 - [Which objects stand in front of this object in this view, and over how many of its pixels?](#tool-viewprobe.occluders-of) — `viewprobe.occluders-of`
 - [Which occlusion candidates cover the measured frame geometry?](#tool-viewprobe.planes-report) — `viewprobe.planes-report`
+- [Which occlusion planes hide an object of another mod from a standing place, and does the hiding need both mods?](#tool-occlprobe) — `occlprobe`
 - [Which occlusion planes will hide a mod's content when it is added to a load order, and which of its planes will hide content already there?](#tool-_geometry-harness-planeassess-predict.py) — `_geometry-harness/planeassess/predict.py`
 - [Which occlusion planes will hide a mod's content when it is added to an order, and which of its planes will hide content already there?](#tool-planeassess.predict) — `planeassess.predict`
 - [Which occlusion-plane edits does a plane patch make (new, moved or resized, disabled, restored), and over whose version?](#tool-planeassess) — `planeassess`
@@ -4815,6 +4816,35 @@ Outputs: Reflected transform and collision API members.
 
 Source: [_geometry-harness/niflyprobe/Program.cs](../_geometry-harness/niflyprobe/Program.cs) — `// Reflection probe over Nifly 1.1.0 — the version houseCARL pins.`
 
+
+<a id="tool-occlprobe"></a>
+
+### occlprobe
+
+**Which occlusion planes hide an object of another mod from a standing place, and does the hiding need both mods?**
+
+The geometry pass of the environment.occlusion check (not yet a check: no registry row uses it). From a load order and the standing places in viewprobe --stations files, every plane against every object a mod touched near each place, by the Engine's attribution rule (OcclusionAttribution over OcclusionRule): a candidate when the hiding needs both mods (hidden in the order, not without the plane's mod, not without the object's mod); counted when one side is the base game or one mod hides its own object; cannot tell when the rule refuses the plane, the model cannot be read or the enable chain does not resolve. No renders: the pixel count that makes a candidate a row is a later pass. --official-files-as-mods is an instrument flag for Bethesda's files against each other. --self-test runs its known answers.
+
+Inputs: A load order (profile or --order candidate), the occlusion rule file (--occlusion-rule) and one or more viewprobe --stations files (--stations).
+
+Outputs: A geometry result (schema occlprobe/geometry/1): the candidates (plane, its mod, object, its mod, standing place, eye), the counts by reason, and per plane the objects it hides and how many standing places give a candidate.
+
+Source: [_geometry-harness/occlprobe/Program.cs](../_geometry-harness/occlprobe/Program.cs) — `// occlprobe — which occlusion planes hide another mod's content, and from where`
+
+
+Modifiers (do not select a separate mode):
+
+- `--game` — Game directory (else the harness config, only for its own instance).
+- `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config).
+- `--occlusion-rule` — The occlusion rule file the renders use (A10); required.
+- `--official-files-as-mods` — An instrument flag: each of the game's own files is a mod of its own (Bethesda's files against each other).
+- `--only-planes` — An instrument flag: test only the planes a file names (plane FormKeys, one a line).
+- `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
+- `--out` — Write the geometry result here (required).
+- `--profile` — MO2 profile name (else the harness config, only for its own instance).
+- `--self-test` — Run the probe's known answers (plane recognition, mod labels, station files) and exit.
+- `--stations` — A viewprobe --stations file; its accepted stations are the standing places (repeatable; at least one).
+- `--target` — A selected plugin: a candidate is kept only when one of its two mods is a target's mod (repeatable; none lists every candidate).
 
 <a id="tool-orderleads"></a>
 
