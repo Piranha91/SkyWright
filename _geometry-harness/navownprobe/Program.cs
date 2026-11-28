@@ -1129,6 +1129,17 @@ if (emitPath is not null)
                         + (baseUnreadable > 0 ? $"; {baseUnreadable} wanted extraction(s) unreadable" : ""));
     }
 
+    // a navmesh's rows, the base emit against this run (RowsAt.Compare, its one owner): a patch carrying the previous winner's
+    // vertices and triangle corners (its links re-pointed only) takes over that winner's clobbers unchanged (RowsAt.Compare's
+    // patch); held here, where the geometry is read (review of Gate C)
+    (List<string> Gone, List<string> New, List<string> Same) RowsOn(IEnumerable<Conflict> baseRows, FormKey nav)
+    {
+        string? samePatch = navProviders.TryGetValue(nav, out var prov) && prov.Count >= 2 && NavUseVersionPlan.Winning(paths[prov[^1]], nav) is { } nowG && NavUseVersionPlan.Winning(paths[prov[^2]], nav) is { } wasG
+            && nowG.Vertices.SequenceEqual(wasG.Vertices) && nowG.Triangles.Select(t => (t.A, t.B, t.C)).SequenceEqual(wasG.Triangles.Select(t => (t.A, t.B, t.C)))
+            ? pluginKey[prov[^1]].FileName.String : null;
+        return RowsAt.Compare(baseRows, conflicts, nav.ToString(), samePatch);
+    }
+
     // --base with --enable: ONE LINE PER NAVMESH THE ENABLED PLUGINS OVERRIDE (houseCARL's re-check of a navedit patch,
     // 2026-11-22): its rows in the base emit and in this one, matched by a key that survives renumbering (RowsAt.Key: the
     // kind, the records and where their triangles stand, never a triangle index), counted gone, new and unchanged.
@@ -1144,13 +1155,7 @@ if (emitPath is not null)
         else
             foreach (var nav in overridden)
             {
-                // a patch carrying the previous winner's vertices and triangle corners (its links re-pointed only) takes over that
-                // winner's clobbers unchanged (RowsAt.Compare's patch); held here, where the geometry is read (review of Gate C)
-                var prov = navProviders[nav];
-                string? samePatch = prov.Count >= 2 && NavUseVersionPlan.Winning(paths[prov[^1]], nav) is { } nowG && NavUseVersionPlan.Winning(paths[prov[^2]], nav) is { } wasG
-                    && nowG.Vertices.SequenceEqual(wasG.Vertices) && nowG.Triangles.Select(t => (t.A, t.B, t.C)).SequenceEqual(wasG.Triangles.Select(t => (t.A, t.B, t.C)))
-                    ? pluginKey[prov[^1]].FileName.String : null;
-                var (gone, fresh, same) = RowsAt.Compare(baseConflicts, conflicts, nav.ToString(), samePatch);
+                var (gone, fresh, same) = RowsOn(baseConflicts, nav);
                 Console.WriteLine($"OVERRIDDEN {nav} ({pluginKey[navProviders[nav][^1]].FileName}): rows gone {gone.Count}, new {fresh.Count}, unchanged {same.Count}"
                                 + (gone.Count + fresh.Count > 0 ? "  [" + string.Join("; ", gone.Select(k => "gone " + k).Concat(fresh.Select(k => "new " + k)).Take(12)) + "]" : ""));
             }
@@ -1318,7 +1323,8 @@ if (emitPath is not null)
     {
         static IEnumerable<(string Id, string Kind, string Summary)> Ids(IEnumerable<Conflict> cs) => cs.SelectMany(c => c.Necessary.Select(r =>
             (ConflictIo.RowIdentity(c.Kind, r.FormKey, c.Alternative is { Count: > 0 } a ? a[0].FormKey : null, c.A, c.Alternative is { Count: > 0 } a2 ? a2[0].Triangle : null), c.Kind, c.Summary)));
-        var baseIds = Ids(ConflictIo.Read(basePath).Conflicts).Select(x => x.Id).ToHashSet();
+        var baseRows = ConflictIo.Read(basePath).Conflicts;
+        var baseIds = Ids(baseRows).Select(x => x.Id).ToHashSet();
         bool StillHolds(string kind, FormKey src, FormKey tgt, int tri) => kind switch
         {
             "EDGE-IDX" or "EDGE-NAV" => DanglePredicate(kind, src, tgt, tri).State == PhysicalState.Holds,
@@ -1326,7 +1332,8 @@ if (emitPath is not null)
             "NAV-GROUND" => ground.Predicate(src) == PhysicalState.Holds,
             _ => true,
         };
-        NavRepairRun.Recheck(rp, ro, StillHolds, baseIds, Ids(conflicts));
+        // a planned set has no links of its own to judge: its navmeshes' rows, base against now, say whether it is whole
+        NavRepairRun.Recheck(rp, ro, StillHolds, baseIds, Ids(conflicts), nav => RowsOn(baseRows, nav), RowsAt.Unplaced(baseRows));
     }
 
     var coverage = new List<CoverageLine>

@@ -104,6 +104,8 @@ once plainly, once with --edge-tolerance 8,64 (the border rules, independent of 
           patch with the set's, the set is refused as before and the relinks stay planned (2690); the plan with the set
           written by R1, read back raw: exactly the members held, every member border two-way, the dropped relink's map
           entries as the order had them (2691); a navedit write that leaves nothing leaves no folder it made (2692)
+    2698  review of Gate C (the unit after R10): the re-check of a written set says whether it is whole: per navmesh the set
+          carries, its rows base against the order with the patch (RowsAt.Compare), in the re-check's output file
 
 The write of the plan through houseCARL's server program, its read-back and the re-check (2494-2499, 2504, 2505) are the
 module's suite integration/housecarl/tests/test_navmesh_repair_write.py, on this fixture: only the module holds that
@@ -1554,6 +1556,28 @@ def t2692():
     assert not parent.exists(), f"the failed write left the folder it made: {sorted(p.name for p in parent.iterdir())}"
 
 
+def t2698():
+    """Rejects (review of Gate C): a re-check of a written set whose output says nothing of the set (a set has no links of
+    its own, so the per-link verdicts are empty): it must list, per navmesh the set carries, the rows gone, new and
+    unchanged, base against the order with the patch, each with its kind. set-relink scoped to SA, written by R1: SA's
+    NAV-GROUND row gone, nothing new on SA or SB."""
+    plan, d = relink_plan(SA)
+    tmp, inst, game, fx, order = set_lab("set-relink")
+    out = d / "rc" / "SetRc.esp"
+    w = run([buildlayout.program_under(PROBES, "navedit"), "write", "--repair-plan", d / "plan.json", "--out", out])
+    assert w.returncode == 0, f"R1 {write_said(w)}"
+    r = run([exe("navownprobe"), "--instance", inst, "--game", game, "--profile", "P", "--emit", d / "emit-rc.json", "--base", d / "emit.json",
+             "--enable", out, "--recheck-plan", d / "plan.json", "--recheck-out", d / "recheck.json"])
+    assert r.returncode == 0 and (d / "recheck.json").exists(), f"the re-check (exit {r.returncode}): {(r.stdout + r.stderr)[-400:]}"
+    rc = json.loads((d / "recheck.json").read_text(encoding="utf-8"))
+    sets = rc.get("sets")
+    assert sets and len(sets) == 1 and sets[0]["set"] == SA and sets[0]["plugin"] == "Mover.esp" and sets[0]["unplaced"] is None, f"the re-check's sets: {sets}"
+    navs = {n["navmesh"]: n for n in sets[0]["navmeshes"]}
+    assert sorted(navs) == sorted([SA, SB]) and all(n["role"] == "carried" for n in navs.values()), f"the set's navmeshes: {sorted(navs)}"
+    assert {"kind": "NAV-GROUND", "key": f"NAV-GROUND|{SA}"} in navs[SA]["gone"], f"SA's rows gone: {navs[SA]['gone']}"
+    assert all(not n["new"] for n in navs.values()), f"rows new on the set's navmeshes: {[(k, n['new']) for k, n in navs.items()]}"
+
+
 CASES = [
     ("2450 the fixture's five plugins in order", t2450),
     ("2451 a link into a deleted navmesh is EDGE-NAV naming the deleter", t2451),
@@ -1649,6 +1673,7 @@ CASES = [
     ("2690 repair plan, set-relink whole: a set beside the relinks' map change is refused as before, the relinks stay planned", t2690),
     ("2691 R1, set-relink: the set written, read back raw, the dropped relink's map entry as the order had it", t2691),
     ("2692 navedit write: a write that leaves nothing leaves no folder it made", t2692),
+    ("2698 re-check of a written set: its navmeshes' rows gone, new and unchanged in the output file", t2698),
 ]
 
 if __name__ == "__main__":

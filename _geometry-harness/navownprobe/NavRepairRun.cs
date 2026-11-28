@@ -171,9 +171,14 @@ static class NavRepairRun
     };
 
     /// <summary>The re-check: every planned link's verdict on this run (the order with the patch added), from its row's
-    /// physical predicate here, and every row this run has that the base emit lacks.</summary>
+    /// physical predicate here, and every row this run has that the base emit lacks.
+    /// <para>Each planned set (a use_version row with edits of its own) gets its navmeshes' rows instead
+    /// (<paramref name="rowsOn"/>, RowsAt.Compare: base against this run), under "sets": per member and per navmesh it
+    /// re-points, every row gone, new and unchanged, with its kind; <paramref name="unplaced"/>, when the base cannot be
+    /// matched by place, is said there instead.</para></summary>
     public static int Recheck(string planPath, string outPath, Func<string, FormKey, FormKey, int, bool> stillHolds,
-                              IReadOnlySet<string> baseIds, IEnumerable<(string Id, string Kind, string Summary)> rowsHere)
+                              IReadOnlySet<string> baseIds, IEnumerable<(string Id, string Kind, string Summary)> rowsHere,
+                              Func<FormKey, (List<string> Gone, List<string> New, List<string> Same)>? rowsOn = null, string? unplaced = null)
     {
         var plan = JsonNode.Parse(File.ReadAllText(planPath))!;
         var links = new JsonArray();
@@ -204,7 +209,23 @@ static class NavRepairRun
             }
         }
         var created = rowsHere.Where(r => !baseIds.Contains(r.Id)).Select(r => (JsonNode)new JsonObject { ["id"] = r.Id, ["kind"] = r.Kind, ["summary"] = r.Summary }).ToArray();
-        var doc = new JsonObject { ["links"] = links, ["created"] = new JsonArray(created),
+        var sets = new JsonArray();
+        foreach (var p in plan["plans"]!.AsArray().Where(p => (string?)p!["class"] == "use_version" && (string?)p["status"] == "planned" && p["carriedWith"] is null && p["edits"]!.AsArray().Count > 0))
+        {
+            var uv = p!["useVersion"];
+            var navs = new JsonArray();
+            JsonArray Rows(IEnumerable<string> keys) => new(keys.Select(k => (JsonNode)new JsonObject { ["kind"] = k.Split('|')[0], ["key"] = k }).ToArray());
+            void Add(string nav, string role)
+            {
+                if (unplaced is not null || rowsOn is null) return;
+                var (gone, fresh, same) = rowsOn(FormKey.Factory(nav));
+                navs.Add(new JsonObject { ["navmesh"] = nav, ["role"] = role, ["gone"] = Rows(gone), ["new"] = Rows(fresh), ["unchanged"] = Rows(same) });
+            }
+            foreach (var m in uv?["members"] as JsonArray ?? new JsonArray()) Add((string)m!["navmesh"]!, "carried");
+            foreach (var m in uv?["navmeshesRepointed"] as JsonArray ?? new JsonArray()) Add((string)m!, "re-pointed");
+            sets.Add(new JsonObject { ["set"] = (string)p["source"]!, ["plugin"] = (string?)p["winner"]?["plugin"], ["unplaced"] = unplaced, ["navmeshes"] = navs });
+        }
+        var doc = new JsonObject { ["links"] = links, ["created"] = new JsonArray(created), ["sets"] = sets,
                                    ["tally"] = new JsonObject(tally.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))) };
         File.WriteAllText(outPath, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"   re-check of {Path.GetFileName(planPath)}: " + string.Join(", ", tally.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key} {kv.Value}"))
