@@ -147,7 +147,11 @@ public sealed class NudgeShape
 /// <summary>What the subject crosses at one place: the conflict's other object or not, every other object it crosses (with the
 /// query's relation), every pair the query could not decide; and how many pairs the exact test was asked and how many the
 /// footprints ruled out.</summary>
-public sealed record NudgePlace(bool OtherHit, IReadOnlyList<(string Key, string Relation)> Hits, IReadOnlyList<string> Unknown, int Exact, int RuledOut);
+public sealed record NudgePlace(bool OtherHit, IReadOnlyList<(string Key, string Relation)> Hits, IReadOnlyList<string> Unknown, int Exact, int RuledOut)
+{
+    /// <summary>Gate D: which of the conflict's others it crosses (a mover with several rows has several).</summary>
+    public IReadOnlyList<string> OthersHit { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>A candidate's word from the nudge's quick judge: clear, or why not; what it crosses that it did not cross at home,
 /// what it newly cannot decide, and what it still crosses that it crossed at home (not held against it).</summary>
@@ -174,12 +178,21 @@ public static class NudgeJudgeRule
     /// <paramref name="near"/>. <paramref name="prefilter"/> false skips the footprint test (for the property test only).</summary>
     public static NudgePlace At(NudgeShape subject, Vec3 pos, IReadOnlyList<NudgeShape> near, string otherKey, bool prefilter = true,
                                 CancellationToken ct = default)
+        => At(subject, pos, near, k => k == otherKey, prefilter, ct);
+
+    /// <summary>Gate D: the same rule for a mover with several rows: <see cref="NudgePlace.OtherHit"/> is "crosses any of
+    /// <paramref name="others"/>", and <see cref="NudgePlace.OthersHit"/> says which.</summary>
+    public static NudgePlace At(NudgeShape subject, Vec3 pos, IReadOnlyList<NudgeShape> near, IReadOnlySet<string> others, bool prefilter = true,
+                                CancellationToken ct = default)
+        => At(subject, pos, near, others.Contains, prefilter, ct);
+
+    static NudgePlace At(NudgeShape subject, Vec3 pos, IReadOnlyList<NudgeShape> near, Func<string, bool> isOther, bool prefilter, CancellationToken ct)
     {
         var world = SpatialOverlap.TransformSoup(subject.Summary.Model, pos, subject.Rot, subject.Scale);
         var bounds = SpatialOverlap.SoupBounds(world);
         var placed = new SurfaceQueryOutcome.Placed(subject.Summary.Model, pos, subject.Rot, subject.Scale);
         var plan = prefilter ? Footprint.Of(subject.Summary, pos, subject.Rot, subject.Scale) : default;
-        var hits = new List<(string, string)>(); var unknown = new List<string>();
+        var hits = new List<(string, string)>(); var unknown = new List<string>(); var othersHit = new List<string>();
         bool otherHit = false; int exact = 0, ruledOut = 0;
         foreach (var c in near)
         {
@@ -193,17 +206,11 @@ public static class NudgeJudgeRule
             // query runs for every pair the bounds let through; the footprint now only counts the pairs it shows apart.
             if (prefilter && Footprint.Apart(plan, c.Footprint, PlanMargin)) ruledOut++; else exact++;
             var q = SurfaceQueryOutcome.QueryPlaced(world, placed, c.World, c.Placed, Tolerance, MaxTrianglePairs, PairTimeout, ct);
-            if (q.Intersects == true) { if (c.Key == otherKey) otherHit = true; else hits.Add((c.Key, q.SurfaceRelation)); }
+            if (q.Intersects == true) { if (isOther(c.Key)) { otherHit = true; othersHit.Add(c.Key); } else hits.Add((c.Key, q.SurfaceRelation)); }
             else if (q.Intersects is null) unknown.Add(c.Key);
         }
-        return new NudgePlace(otherHit, hits, unknown, exact, ruledOut);
+        return new NudgePlace(otherHit, hits, unknown, exact, ruledOut) { OthersHit = othersHit };
     }
-
-    /// <summary>Gate D: the same rule for a mover with several rows: <see cref="NudgePlace.OtherHit"/> is "crosses any of
-    /// <paramref name="others"/>". GATE 2 STUB: only the first other (ordinal) counts; Gate 3 makes every one count.</summary>
-    public static NudgePlace At(NudgeShape subject, Vec3 pos, IReadOnlyList<NudgeShape> near, IReadOnlySet<string> others, bool prefilter = true,
-                                CancellationToken ct = default)
-        => At(subject, pos, near, others.Order(StringComparer.Ordinal).First(), prefilter, ct);
 
     /// <summary>The word for a place against the object's own load-order place.</summary>
     public static NudgeWord Word(NudgePlace home, NudgePlace at)

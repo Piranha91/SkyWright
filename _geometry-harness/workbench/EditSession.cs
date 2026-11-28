@@ -236,9 +236,16 @@ internal sealed class EditSession
 
     /// <summary>Gate D: stage a batch nudge as one change: every move checked first (drawn, one fix per object), then staged
     /// together at the end of the list, each with <paramref name="batch"/>, so one <see cref="Undo"/> takes them all back.
-    /// GATE 2 STUB: stages each move in turn (a refusal half way leaves the first ones staged) and Undo still pops one edit.</summary>
+    /// A refusal names the first object that cannot take the move, and nothing is staged.</summary>
     internal IReadOnlyList<PendingEdit> StageBatch(IReadOnlyList<(FormKey Key, RefPlacementEdit.Pose After, string Note)> moves, string batch)
     {
+        if (moves.Count == 0) throw new InvalidOperationException("the nudge has no move to stage.");
+        foreach (var (k, _, _) in moves)
+        {
+            RefOf(k);
+            if (NudgeRule.OneFix(this, k) is { } why) throw new InvalidOperationException("nothing is staged: " + why);
+        }
+        if (moves.Select(m => m.Key).Distinct().Count() != moves.Count) throw new InvalidOperationException("the nudge names one object twice, so nothing is staged; nudge again.");
         var staged = new List<PendingEdit>();
         foreach (var (k, after, note) in moves)
         {
@@ -249,6 +256,9 @@ internal sealed class EditSession
         }
         return staged;
     }
+
+    /// <summary>The edits of one batch nudge, in staging order.</summary>
+    internal IReadOnlyList<PendingEdit> BatchOf(string batch) => _pending.Where(e => e.Batch == batch).ToList();
 
     /// <summary>Stage "disable this object": the reference is to be written initially disabled at the pose it has, and the
     /// view hides it (<see cref="ViewState"/>). An object takes one fix: a reference with a staged or written move, or
@@ -287,6 +297,21 @@ internal sealed class EditSession
         if (_pending.Count == 0) { Changed?.Invoke(_written.Count > 0 ? "nothing staged to undo; a written edit is undone by removing it from its patch" : "nothing to undo"); return null; }
         Replacing?.Invoke();
         var last = _pending[^1];
+        if (last.Batch is { } batch)
+        {
+            // Gate D: one Undo takes the whole batch back (its edits are staged together at the end)
+            int n = 0;
+            while (_pending.Count > 0 && _pending[^1].Batch == batch)
+            {
+                var e = _pending[^1];
+                _pending.RemoveAt(_pending.Count - 1);
+                if (!_pending.Any(x => x.Ref == e.Ref)) _proving.Remove(e.Ref);
+                RefPlacementEdit.Apply(RefOf(e.Ref), e.Before);
+                n++;
+            }
+            Changed?.Invoke($"undid the nudge of {NudgeRule.BatchLabel(batch)}: {n} object(s) are back where they were");
+            return last;
+        }
         _pending.RemoveAt(_pending.Count - 1);
         if (!_pending.Any(e => e.Ref == last.Ref)) _proving.Remove(last.Ref);
         RefPlacementEdit.Apply(RefOf(last.Ref), last.Before);
@@ -304,6 +329,11 @@ internal sealed class EditSession
         _pending.RemoveAll(e => e.Ref == key);
         _proving.Remove(key);
         RefPlacementEdit.Apply(RefOf(key), mine[0].Before);
+        // Gate D: the rest of its batch was judged and proved with this object's batch place, so it is not proven any more
+        foreach (var batch in mine.Select(e => e.Batch).OfType<string>().Distinct())
+            for (int i = 0; i < _pending.Count; i++)
+                if (_pending[i].Batch == batch && _pending[i].Nudge is { } note && !NudgeRule.Unproven(note))
+                    _pending[i] = _pending[i] with { Nudge = NudgeRule.BatchChangedNote(_pending[i].Before, _pending[i].After) };
         Changed?.Invoke(mine.Any(e => e.Disable) ? $"reverted the disable of {key}: it is shown again" : $"reverted {key}: back at {Describe(mine[0].Before)}");
         return new PendingEdit(key, mine[0].Before, mine[^1].After, mine.Any(e => e.Disable));
     }
@@ -314,7 +344,7 @@ internal sealed class EditSession
         var order = new List<FormKey>();
         foreach (var e in _pending) if (!order.Contains(e.Ref)) order.Add(e.Ref);
         return order.Select(k => new PendingEdit(k, RefPlacementEdit.BakedPose(RefOf(k).Ref), Current(k), _pending.Any(e => e.Ref == k && e.Disable),
-                                                 _pending.Last(e => e.Ref == k).Nudge)).ToList();
+                                                 _pending.Last(e => e.Ref == k).Nudge, _pending.Last(e => e.Ref == k).Batch)).ToList();
     }
 
     static string N(float v) => v.ToString("0.##", CultureInfo.InvariantCulture);

@@ -67,11 +67,16 @@ public sealed class NudgeScope
 
     /// <summary>Gate D: the entry's shape at another place <paramref name="at"/> (its rotation and scale kept: a nudge never turns),
     /// for a batch's places already chosen; it never touches the load-order shape <see cref="ShapeOf(Entry)"/> caches.
-    /// GATE 2 STUB: the naive version, which stores the moved shape under the entry's own key (the cache test must catch it).</summary>
+    /// Made once per (key, place), in a cache of its own (review finding 3).</summary>
     public NudgeShape ShapeOf(Entry e, Vec3 at)
     {
-        lock (_sync) return _shapes[e.Key] = new NudgeShape(e.Key, Models[e.Model], at, e.Rot, e.Scale);
+        lock (_sync)
+        {
+            if (_atPlaces.TryGetValue((e.Key, at), out var s)) return s;
+            return _atPlaces[(e.Key, at)] = new NudgeShape(e.Key, Models[e.Model], at, e.Rot, e.Scale);
+        }
     }
+    readonly Dictionary<(string Key, Vec3 At), NudgeShape> _atPlaces = new();
 
     /// <summary>The world bounds of an entry without making its world soup twice.</summary>
     public Aabb BoundsOf(Entry e) => ShapeOf(e).Bounds;
@@ -152,14 +157,24 @@ public sealed class NudgeQuick
 {
     public NudgeShape Subject { get; }
     public string Other { get; }
+    /// <summary>Gate D: every other object the subject's places must clear (one for the one-object nudge).</summary>
+    public IReadOnlySet<string> Others { get; }
+    /// <summary>The neighbourhood at the load order's places: the home place is judged against it.</summary>
     public IReadOnlyList<NudgeShape> Near { get; }
+    /// <summary>Gate D: the same neighbourhood with a batch's places applied and its staged disables left out: every candidate
+    /// place is judged against it (the one-object nudge: the same list as <see cref="Near"/>).</summary>
+    public IReadOnlyList<NudgeShape> NearMoved { get; }
     public NudgePlace Home { get; }
     public int NoGeometry { get; }
     public double PrepareSeconds { get; }
     readonly NudgeScope _scope;
 
-    NudgeQuick(NudgeScope scope, NudgeShape subject, string other, IReadOnlyList<NudgeShape> near, NudgePlace home, int noGeometry, double seconds)
-    { _scope = scope; Subject = subject; Other = other; Near = near; Home = home; NoGeometry = noGeometry; PrepareSeconds = seconds; }
+    NudgeQuick(NudgeScope scope, NudgeShape subject, IReadOnlySet<string> others, IReadOnlyList<NudgeShape> near, IReadOnlyList<NudgeShape> nearMoved,
+               NudgePlace home, int noGeometry, double seconds)
+    {
+        _scope = scope; Subject = subject; Others = others; Other = others.Order(StringComparer.Ordinal).First(); Near = near; NearMoved = nearMoved;
+        Home = home; NoGeometry = noGeometry; PrepareSeconds = seconds;
+    }
 
     static (int X, int Y) Grid(Vec3 p) => WorldGrid.Of(p);
 
@@ -204,47 +219,58 @@ public sealed class NudgeQuick
     /// scope that places it elsewhere read another load order. <paramref name="reach"/> is the neighbourhood's margin round the
     /// subject's bounds (the cap plus 30 units).</summary>
     public static (NudgeQuick? Judge, string? Refused) Prepare(NudgeScope scope, string subject, string other, Vec3? home, float reach, CancellationToken ct = default)
+        => Prepare(scope, subject, new HashSet<string>(StringComparer.Ordinal) { other }, home, reach, null, null, ct);
+
+    /// <summary>Gate D: the judge for one object of a batch. <paramref name="others"/>: every row's other object of this mover (a
+    /// place must clear them all). <paramref name="moved"/>: the places already chosen in this batch, and every staged move
+    /// outside it, by key; each candidate place is judged against those entries at those places, the home place against the
+    /// load order's (as the proof's unpatched run). <paramref name="removed"/>: entries a staged disable takes out of the game,
+    /// left out of the places' neighbourhood.</summary>
+    public static (NudgeQuick? Judge, string? Refused) Prepare(NudgeScope scope, string subject, IReadOnlySet<string> others, Vec3? home, float reach,
+                                                                IReadOnlyDictionary<string, Vec3>? moved, IReadOnlySet<string>? removed, CancellationToken ct = default)
     {
         var clock = Stopwatch.StartNew();
+        if (others.Count == 0) throw new ArgumentException("a nudge clears at least one other object", nameof(others));
         if (scope.Find(subject) is not { } se)
             return (null, scope.Seeds.Contains(subject, StringComparer.Ordinal)
                 ? $"{subject} has no complete drawn shape this probe can read (or it is a marker or not present at load), so where it may move cannot be judged; move it by hand."
                 : $"{subject} is not placed in this load order, so it has nothing to judge; reopen the scene.");
-        if (scope.Find(other) is null)
-            return (null, $"the conflict's other object {other} has no complete drawn shape this probe can read, so a clear position cannot be judged; move it by hand.");
+        foreach (var other in others.Order(StringComparer.Ordinal))
+            if (scope.Find(other) is null)
+                return (null, $"the conflict's other object {other} has no complete drawn shape this probe can read, so a clear position cannot be judged; move it by hand.");
         if (home is { } h && (MathF.Abs(h.X - se.Pos.X) > 0.5f || MathF.Abs(h.Y - se.Pos.Y) > 0.5f || MathF.Abs(h.Z - se.Pos.Z) > 0.5f))
             return (null, FormattableString.Invariant($"the load order the probe read places {subject} at ({se.Pos.X:0.##}, {se.Pos.Y:0.##}, {se.Pos.Z:0.##}), not where the scene has it ({h.X:0.##}, {h.Y:0.##}, {h.Z:0.##}); reopen the scene so both read the same load order."));
         var me = scope.ShapeOf(se);
         var hb = me.Bounds;
         var box = new Aabb(new Vec3(hb.Min.X - reach, hb.Min.Y - reach, hb.Min.Z - reach), new Vec3(hb.Max.X + reach, hb.Max.Y + reach, hb.Max.Z + reach), false);
         var near = new List<NudgeShape>();
+        bool batch = moved is { Count: > 0 } || removed is { Count: > 0 };
+        var nearMoved = batch ? new List<NudgeShape>() : near;
         foreach (var e in scope.Entries)
         {
             ct.ThrowIfCancellationRequested();
-            // the subject's own neighbourhood only: a scope written for several objects holds more than one
+            // the subject's own neighbourhood only: a scope written for several objects holds more than one (chosen by the
+            // load-order origin: a move within the cap cannot bring an object from outside the 3x3 squares into reach)
             if (e.Key == subject || !InNeighbourhood(se.Interior, se.Space, se.Pos, e.Interior, e.Space, e.Pos)) continue;
             var s = scope.ShapeOf(e);
             if (SpatialOverlap.BoxDistance(box, s.Bounds) <= 0) near.Add(s);
+            if (!batch || removed?.Contains(e.Key) == true) continue;
+            // Gate D: the entry where the batch (or a staged move) puts it, its bounds tested there
+            var m = moved is not null && moved.TryGetValue(e.Key, out var at) ? scope.ShapeOf(e, at) : s;
+            if (SpatialOverlap.BoxDistance(box, m.Bounds) <= 0) nearMoved.Add(m);
         }
         int noGeometry = scope.NoGeometry.Count(n => n.Key != subject && n.Space == se.Space
                                                      && MathF.Abs(n.Pos.X - se.Pos.X) <= reach + 512 && MathF.Abs(n.Pos.Y - se.Pos.Y) <= reach + 512);
-        var homePlace = NudgeJudgeRule.At(me, se.Pos, near, other, ct: ct);
-        return (new NudgeQuick(scope, me, other, near, homePlace, noGeometry, clock.Elapsed.TotalSeconds), null);
+        var homePlace = NudgeJudgeRule.At(me, se.Pos, near, others, ct: ct);
+        return (new NudgeQuick(scope, me, others, near, nearMoved, homePlace, noGeometry, clock.Elapsed.TotalSeconds), null);
     }
 
-    /// <summary>Gate D: the judge for one object of a batch. <paramref name="others"/>: every row's other object of this mover (a
-    /// place must clear them all). <paramref name="moved"/>: the places already chosen in this batch, and every staged move
-    /// outside it, by key; each candidate place is judged against those entries at those places, the home place against the
-    /// load order's (as the proof's unpatched run). <paramref name="removed"/>: entries a staged disable takes out of the game,
-    /// left out of the places' neighbourhood. GATE 2 STUB: the first other only, and <paramref name="moved"/> and
-    /// <paramref name="removed"/> are ignored.</summary>
-    public static (NudgeQuick? Judge, string? Refused) Prepare(NudgeScope scope, string subject, IReadOnlySet<string> others, Vec3? home, float reach,
-                                                                IReadOnlyDictionary<string, Vec3>? moved, IReadOnlySet<string>? removed, CancellationToken ct = default)
-        => Prepare(scope, subject, others.Order(StringComparer.Ordinal).First(), home, reach, ct);
+    /// <summary>The place's crossings at one position (Gate D's re-judge reads which objects it crosses).</summary>
+    public NudgePlace PlaceAt(Vec3 pos, CancellationToken ct = default) => NudgeJudgeRule.At(Subject, pos, NearMoved, Others, ct: ct);
 
     /// <summary>The word for each place.</summary>
     public IReadOnlyList<(int N, NudgeWord Word)> Judge(IReadOnlyList<(int N, Vec3 Pos)> places, CancellationToken ct = default)
-        => places.Select(p => (p.N, NudgeJudgeRule.Word(Home, NudgeJudgeRule.At(Subject, p.Pos, Near, Other, ct: ct)))).ToList();
+        => places.Select(p => (p.N, NudgeJudgeRule.Word(Home, NudgeJudgeRule.At(Subject, p.Pos, NearMoved, Others, ct: ct)))).ToList();
 
     /// <summary>"same mod", "other mod" or "base game" for a neighbour, against the subject's responsible plugin.</summary>
     public string Who(string key)
