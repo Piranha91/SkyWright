@@ -54,11 +54,16 @@ public static class RowsAt
     }
 
     /// <summary>One sentence when the base emit predates places (a row naming a triangle without one), else null: such an
-    /// emit cannot be matched by place, and keying it by index would count a renumbered row as gone and new.</summary>
+    /// emit cannot be matched by place, and keying it by index would count a renumbered row as gone and new. Only a record
+    /// that can stand somewhere counts: an EDGE-IDX row's far triangle lies past its navmesh's table and a candidate is
+    /// named by index, so neither has a place in any emit (CORRECTED 2026-11-28, review of Gate C: an order whose only link
+    /// rows were EDGE-IDX was taken for an old emit).</summary>
     public static string? Unplaced(IEnumerable<Conflict> baseEmit)
     {
-        bool old = baseEmit.Any(c => c.Kind is "EDGE-IDX" or "EDGE-NAV" or "EDGE-NOMATCH" or "EDGE-ONEWAY")
-                && !baseEmit.Any(c => c.Necessary.Concat(c.Alternative ?? new List<ConflictRecord>()).Any(r => r.At is not null));
+        static IEnumerable<ConflictRecord> Placeable(Conflict c) => c.Necessary.Where(r => r.Triangle is not null)
+            .Concat(c.Kind == "EDGE-IDX" ? Enumerable.Empty<ConflictRecord>() : (c.Alternative ?? new List<ConflictRecord>()).Where(r => r.Triangle is not null && r.Role != "candidate"));
+        var links = baseEmit.Where(c => c.Kind is "EDGE-IDX" or "EDGE-NAV" or "EDGE-NOMATCH" or "EDGE-ONEWAY").ToList();
+        bool old = links.SelectMany(Placeable).Any() && !links.SelectMany(Placeable).Any(r => r.At is not null);
         return old ? "The base emit names triangles but not where they stand (written before 2026-11-22), so its rows cannot be matched across a renumbering; emit it again with this build, then run again." : null;
     }
 }
