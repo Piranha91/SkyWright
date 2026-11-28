@@ -29,6 +29,10 @@ using HousecarlCore.Progress;
 //              is K and every reference held in K's cell (any plugin's; for an exterior cell, also the eight around it) whose
 //              window reaches K's box, at its winning place and at each --also-at place; the navcut boxes there likewise. The
 //              targets name the plugin(s) that place K (its own plugin will do: a later override in the same cell wins as ever).
+//   --near-file FILE  the same for several references at once (Gate D, a batch nudge's proof): FILE is JSON
+//              [{"key": FORMKEY, "alsoAt": [[x,y,z], ...]}, ...]; the set is the union of each reference's --near set, the cells
+//              those that hold any of them (and their neighbours outdoors), and each Judged row names in NearOf the listed
+//              references whose window admitted it. Does not combine with --near or --also-at.
 //   --also-at x,y,z  another place of K (same base, rotation and scale) the set must cover: a nudge's proof gives the
 //              unpatched run the candidate's place and the patched run the load order's, so both runs judge the same set.
 //   --rows     also write every listed route-cut row (Blocked, LikelyBlocked, NoLine, Unjudgeable; objects and navcut boxes)
@@ -92,7 +96,7 @@ int listN = 25;
 string geometrySource = "collision";
 bool controllerBand = true;   // --band controller|nominal: the route rules' band top (the surface rules keep the nominal, as every run before)
 bool bosOn = true;
-string? stateSpec = null, switchMapPath = null, orderFile = null, rowsPath = null, nearArg = null;
+string? stateSpec = null, switchMapPath = null, orderFile = null, rowsPath = null, nearArg = null, nearFile = null;
 var alsoAt = new List<Vec3>();
 bool flagsOnly = false;
 for (int i = 0; i < args.Length; i++)
@@ -105,6 +109,7 @@ for (int i = 0; i < args.Length; i++)
     if (args[i] == "--order" && i + 1 < args.Length) { orderFile = args[++i]; continue; }
     if (args[i] == "--rows" && i + 1 < args.Length) { rowsPath = args[++i]; continue; }
     if (args[i] == "--near" && i + 1 < args.Length) { nearArg = args[++i]; continue; }
+    if (args[i] == "--near-file" && i + 1 < args.Length) { nearFile = args[++i]; continue; }
     if (args[i] == "--also-at" && i + 1 < args.Length)
     {
         var parts = args[++i].Split(',');
@@ -137,6 +142,31 @@ if (nearArg is not null)
     near = nk;
 }
 if (alsoAt.Count > 0 && near is null) { Console.Error.WriteLine("--also-at names another place of the --near reference, and no --near was given; add --near or drop --also-at."); return 2; }
+// the near references with their other places: --near K (and --also-at), or every entry of --near-file (Gate D)
+var nears = new List<(FormKey Key, List<Vec3> AlsoAt)>();
+if (near is { } n1) nears.Add((n1, alsoAt));
+if (nearFile is not null)
+{
+    if (near is not null) { Console.Error.WriteLine("--near-file lists the references to judge, so it does not combine with --near; give one or the other."); return 2; }
+    try
+    {
+        using var nd = System.Text.Json.JsonDocument.Parse(File.ReadAllText(nearFile));
+        foreach (var e in nd.RootElement.EnumerateArray())
+        {
+            var ks = e.GetProperty("key").GetString();
+            if (ks is null || !FormKey.TryFactory(ks, out var fk)) { Console.Error.WriteLine($"--near-file {nearFile} names '{ks}', which is not a reference's form key (as 001FBB:Some Plugin.esp); fix the file and run again."); return 2; }
+            var at = new List<Vec3>();
+            if (e.TryGetProperty("alsoAt", out var aa) && aa.ValueKind == System.Text.Json.JsonValueKind.Array)
+                foreach (var p3 in aa.EnumerateArray()) { var v = p3.EnumerateArray().Select(x => x.GetSingle()).ToArray(); if (v.Length != 3) throw new FormatException("a place is three numbers"); at.Add(new Vec3(v[0], v[1], v[2])); }
+            if (nears.Any(x => x.Key == fk)) { Console.Error.WriteLine($"--near-file {nearFile} names {fk} twice; list each reference once with all its places."); return 2; }
+            nears.Add((fk, at));
+        }
+    }
+    catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or InvalidOperationException or FormatException or KeyNotFoundException or UnauthorizedAccessException)
+    { Console.Error.WriteLine($"--near-file {nearFile} could not be read as [{{\"key\": ..., \"alsoAt\": [[x,y,z]]}}] ({ex.Message}); fix the file and run again."); return 2; }
+    if (nears.Count == 0) { Console.Error.WriteLine($"--near-file {nearFile} lists no reference; list at least one, or drop --near-file."); return 2; }
+}
+bool multiNear = nearFile is not null;
 if (geometrySource is not ("collision" or "render")) { Console.Error.WriteLine("--geometry must be collision or render"); return 1; }
 PopulationMode popMode;
 try { popMode = PopulationCli.Resolve("blockprobe", flagsOnly, stateSpec); }
@@ -211,14 +241,19 @@ string By(FormKey k) => judgedBy.TryGetValue(k, out var s) ? "{by " + string.Joi
 
 // --near (Gate E): only the cell the targets place K in; for an exterior cell the walk also admits the eight around it
 // (BlockWalk), because a neighbour's route window can reach across the border.
-(FormKey Ws, int X, int Y)? nearGrid = null;
-if (near is { } nk0)
+var nearGrids = new List<(FormKey Ws, int X, int Y)>();
+if (nears.Count > 0)
 {
-    var holding = targetCells.Where(kv => kv.Value.Refs.Any(r => r.FormKey == nk0)).Select(kv => kv.Key).ToList();
-    if (holding.Count == 0) { Console.Error.WriteLine($"{nk0} is not placed by {string.Join(" or ", targets)}, so --near has no cell to judge it in; name the plugin that places it as the target."); return 2; }
-    foreach (var k in targetCells.Keys.Except(holding).ToList()) targetCells.Remove(k);
-    var hc = targetCells[holding[0]];
-    if (!hc.Interior && hc.Grid is { } g0) nearGrid = (hc.Worldspace, g0.X, g0.Y);
+    var holdingAll = new HashSet<FormKey>();
+    foreach (var (nk0, _) in nears)
+    {
+        var holding = targetCells.Where(kv => kv.Value.Refs.Any(r => r.FormKey == nk0)).Select(kv => kv.Key).ToList();
+        if (holding.Count == 0) { Console.Error.WriteLine($"{nk0} is not placed by {string.Join(" or ", targets)}, so --near has no cell to judge it in; name the plugin that places it as the target."); return 2; }
+        holdingAll.Add(holding[0]);
+        var hc = targetCells[holding[0]];
+        if (!hc.Interior && hc.Grid is { } g0 && !nearGrids.Contains((hc.Worldspace, g0.X, g0.Y))) nearGrids.Add((hc.Worldspace, g0.X, g0.Y));
+    }
+    foreach (var k in targetCells.Keys.Except(holdingAll).ToList()) targetCells.Remove(k);
 }
 
 var targetModKeys = targets.Select(t => ModKey.FromFileName(t)).ToHashSet();
@@ -232,7 +267,7 @@ Console.WriteLine($"target touches {targetCells.Count:N0} cells: "
 // 3×3 neighbourhood's refs and LAND, by worldspace and grid, are filed during the winning-state walk below. Nothing else
 // about the neighbours is loaded; the diff-based charter stands.
 // The walk's accumulation lives in BlockWalk.cs (so --moved-ref-selftest runs the same code); these are its maps.
-var walk = new BlockWalk(targetCells, nearGrid);
+var walk = new BlockWalk(targetCells, nearGrids);
 var floorRefsByWorld = walk.FloorRefsByWorld;
 var floorLandByWorld = walk.FloorLandByWorld;
 var floorTally = new FloorFeed.Tally();
@@ -536,16 +571,18 @@ void Judge(FormKey k, string cell, string verdict, string? why, bool navcut = fa
     judgedList[k] = (cell, verdict, navcut, why);
 }
 // ---- --near: the references whose verdict a move of K can change (the header's rule) ----
-HashSet<FormKey>? nearSet = null;
-var nearBoxes = new List<Aabb>();
-if (near is { } nkey)
+HashSet<FormKey>? nearSet = nears.Count > 0 ? new HashSet<FormKey>() : null;
+var nearOfMap = new Dictionary<FormKey, SortedSet<string>>();   // Gate D: which listed near references admitted each one
+void Admit(FormKey r, FormKey by) { nearSet!.Add(r); (nearOfMap.TryGetValue(r, out var l) ? l : nearOfMap[r] = new SortedSet<string>(StringComparer.Ordinal)).Add(by.ToString()); }
+foreach (var (nkey, nearAlso) in nears)
 {
-    nearSet = new HashSet<FormKey> { nkey };
+    var nearBoxes = new List<Aabb>();
+    Admit(nkey, nkey);
     if (winRef.TryGetValue(nkey, out var kr) && !kr.Deleted && winRefCell.TryGetValue(nkey, out var kc))
     {
         var keff = bos.Effective(kr, kc, new BosApplyReport());
         if (baseMesh.TryGetValue(keff.Base, out var kbm) && Geometry(kbm.Mesh) is { Ok: true } kg && !kg.Box.IsEmpty && kg.Source != "none")
-            foreach (var at in new[] { keff.Position }.Concat(alsoAt))
+            foreach (var at in new[] { keff.Position }.Concat(nearAlso))
                 nearBoxes.Add(SpatialOverlap.ToWorld(kg.Box, at, keff.Rotation, keff.Scale));
     }
     bool Reaches(Aabb box) => NearReach.Reaches(box, nearBoxes, RouteMargin);
@@ -557,17 +594,17 @@ if (near is { } nkey)
             if (!baseMesh.TryGetValue(eff.Base, out var bm0)) continue;
             var g0 = Geometry(bm0.Mesh);
             if (!g0.Ok || g0.Box.IsEmpty || g0.Source == "none") continue;
-            if (Reaches(SpatialOverlap.ToWorld(g0.Box, eff.Position, eff.Rotation, eff.Scale))) nearSet.Add(r.FormKey);
+            if (Reaches(SpatialOverlap.ToWorld(g0.Box, eff.Position, eff.Rotation, eff.Scale))) Admit(r.FormKey, nkey);
         }
     foreach (var (_, ncs) in navcutsByCell)
         foreach (var nk in ncs)
         {
             var wr = navcutRef[nk];
             var model = NavcutGeometry.ModelBox(wr.Primitive!.Value);
-            if (!model.IsEmpty && Reaches(SpatialOverlap.ToWorld(model, wr.Position, wr.Rotation, wr.Scale))) nearSet.Add(nk);
+            if (!model.IsEmpty && Reaches(SpatialOverlap.ToWorld(model, wr.Position, wr.Rotation, wr.Scale))) Admit(nk, nkey);
         }
-    Console.WriteLine($"near {nkey}: {(nearBoxes.Count == 0 ? "it has no actor-solid shape here, so only it is judged" : $"judged at its winning place and {alsoAt.Count} other place(s)")}; "
-                    + $"{nearSet.Count:N0} reference(s) whose route window (box + {RouteMargin:0} u) reaches it, in {targetCells.Count} cell(s)");
+    Console.WriteLine($"near {nkey}: {(nearBoxes.Count == 0 ? "it has no actor-solid shape here, so only it is judged" : $"judged at its winning place and {nearAlso.Count} other place(s)")}; "
+                    + $"{nearOfMap.Count(kv => kv.Value.Contains(nkey.ToString())):N0} reference(s) whose route window (box + {RouteMargin:0} u) reaches it, in {targetCells.Count} cell(s)");
 }
 
 sw.Restart();
@@ -896,11 +933,15 @@ if (rowsPath is not null)
                                     judgedBy.TryGetValue(h.Fk, out var jb) ? jb.ToList() : new List<string>(), h.Touched, h.Line, h.Why, navcut: false));
     foreach (var h in navcutHits.Where(h => RouteCutRows.Listed(h.V)))
         cutRows.Add(RouteCutRows.Of(h.V, null, h.Cell, null, h.Fk, new[] { h.Plugin }, h.Touched, h.Line, h.Why, navcut: true));
-    if (near is { } nk2 && !judgedList.ContainsKey(nk2))
-        Judge(nk2, "?", "NotJudged", "not held in the targets' cell under this order (deleted, or moved to another cell)");
+    foreach (var (nk2, _) in nears)
+        if (!judgedList.ContainsKey(nk2))
+            Judge(nk2, "?", "NotJudged", "not held in the targets' cell under this order (deleted, or moved to another cell)");
     var judgedRows = judgedList.OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal)
-                               .Select(kv => new RouteCutRows.Judged(kv.Key.ToString(), kv.Value.Cell, kv.Value.Verdict, kv.Value.Navcut, kv.Value.Why)).ToList();
-    var nearInfo = near is { } nk3 ? new RouteCutRows.Near(nk3.ToString(), alsoAt.Select(a => new[] { a.X, a.Y, a.Z }).ToList(),
+                               .Select(kv => new RouteCutRows.Judged(kv.Key.ToString(), kv.Value.Cell, kv.Value.Verdict, kv.Value.Navcut, kv.Value.Why)
+                               { NearOf = multiNear ? (nearOfMap.TryGetValue(kv.Key, out var no) ? no.ToList() : new List<string>()) : null }).ToList();
+    var nearInfo = multiNear ? new RouteCutRows.Near(string.Join(", ", nears.Select(n => n.Key.ToString())), nears.SelectMany(n => n.AlsoAt).Select(a => new[] { a.X, a.Y, a.Z }).ToList(),
+                                                     targetCells.Values.Select(c => c.CellEditorId ?? c.Cell.ToString()).ToList(), RouteMargin) { References = nears.Select(n => n.Key.ToString()).ToList() }
+        : near is { } nk3 ? new RouteCutRows.Near(nk3.ToString(), alsoAt.Select(a => new[] { a.X, a.Y, a.Z }).ToList(),
                                                           targetCells.Values.Select(c => c.CellEditorId ?? c.Cell.ToString()).ToList(), RouteMargin) : null;
     RouteCutRows.Write(rowsPath, targets, pop.StateName, cutTally, cutRows, judgedRows, nearInfo);
     Console.WriteLine($"\n   wrote {cutRows.Count:N0} route-cut rows and {judgedRows.Count:N0} judged reference(s) -> {rowsPath}");
