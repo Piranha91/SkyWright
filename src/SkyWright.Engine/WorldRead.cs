@@ -83,7 +83,7 @@ public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interi
 public sealed class WorldRead
 {
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
-    public const int Schema = 1;
+    public const int Schema = 2;
 
     /// <summary>The Engine build the prepared files are made by: any change to the Engine's code prepares every plugin
     /// once more, so a reader never reads a file an older reader wrote.</summary>
@@ -209,19 +209,20 @@ public sealed class WorldRead
     }
 
     /// <summary>One cell blob; a blob that fails its hash rebuilds the plugin's prepared file once and reads again.</summary>
-    List<WorldEntry> ReadCell(int plugin, int row)
+    List<WorldEntry> ReadCell(int plugin, int row) => WithRebuild(plugin, row, (f, r) => f.ReadCell(r), () => new List<WorldEntry>());
+
+    T WithRebuild<T>(int plugin, int row, Func<WorldFile, int, T> read, Func<T> none)
     {
         var f = _files[plugin];
-        try { return f.ReadCell(row); }
+        try { return read(f, row); }
         catch (Exception ex) when (ex is WorldFileUnreadable or IOException or EndOfStreamException)
         {
             lock (_rebuild)
             {
                 if (ReferenceEquals(_files[plugin], f)) { _files[plugin] = Prepare(_cache, _paths[plugin], _shas[plugin]); Rebuilt++; }
                 var nf = _files[plugin];
-                var cell = f.Cells[row].Cell;
-                int nrow = Array.FindIndex(nf.Cells, c => c.Cell == cell);
-                return nrow < 0 ? new List<WorldEntry>() : nf.ReadCell(nrow);
+                // The rebuilt file holds the same cells in the same walk order, so the row stands.
+                return row < nf.Cells.Length && nf.Cells[row].Cell == f.Cells[row].Cell ? read(nf, row) : none();
             }
         }
     }
@@ -312,21 +313,53 @@ public sealed class WorldRead
     public WorldRef? Lookup(FormKey reference) => Winner(reference, null);
 
     /// <summary>Every plugin's record of a reference, in load order, with the cell each files it under.</summary>
-    public IReadOnlyList<WorldHolder> ReferenceHolders(FormKey reference) => Array.Empty<WorldHolder>();
+    public IReadOnlyList<WorldHolder> ReferenceHolders(FormKey reference)
+    {
+        var list = new List<WorldHolder>();
+        for (int p = 0; p < _files.Length; p++)
+        {
+            var f = _files[p]; int i = f.Find(reference);
+            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.DirCell[i]].Cell, (f.DirFlags[i] & WorldFile.FlagDeleted) != 0));
+        }
+        return list;
+    }
 
     /// <summary>Every plugin's record of a navmesh, in load order, with the cell each files it under.</summary>
-    public IReadOnlyList<WorldHolder> NavmeshHolders(FormKey navmesh) => Array.Empty<WorldHolder>();
+    public IReadOnlyList<WorldHolder> NavmeshHolders(FormKey navmesh)
+    {
+        var list = new List<WorldHolder>();
+        for (int p = 0; p < _files.Length; p++)
+        {
+            var f = _files[p]; int i = f.FindNav(navmesh);
+            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.NavCell[i]].Cell, (f.NavFlags[i] & WorldFile.FlagDeleted) != 0));
+        }
+        return list;
+    }
 
     /// <summary>The cells one plugin holds, in the order <see cref="PlacementExtract.FromMod"/> walks them with
     /// includeEmpty and includeDeletions (every cell record): keys and facts only, no cell data read.</summary>
-    public IReadOnlyList<WorldPluginCell> PluginCells(int plugin) => Array.Empty<WorldPluginCell>();
+    public IReadOnlyList<WorldPluginCell> PluginCells(int plugin)
+        => _files[plugin].Cells.Select(c => new WorldPluginCell(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, c.IsPersistentCell)).ToList();
 
     /// <summary>The cell at <paramref name="row"/> of <see cref="PluginCells"/>, read back as the plugin read gives it.</summary>
-    public CellPlacements PluginCellAt(int plugin, int row) => throw new NotImplementedException();
+    public CellPlacements PluginCellAt(int plugin, int row)
+    {
+        var c = _files[plugin].Cells[row];
+        var entries = ReadCell(plugin, row);
+        var data = WithRebuild(plugin, row, (f, r) => f.ReadCellData(r), () => new WorldCellData(new(), null, null, false, new()));
+        var refs = entries.Where(e => e.Ref is not null).Select(e => e.Ref!).ToList();
+        var deleted = entries.Where(e => e.Ref is null && e.Deleted).Select(e => new DeletedRef(e.Key, e.RecordType ?? "", e.Persistent)).ToList();
+        return new CellPlacements(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, refs, data.Navmeshes, data.Land, deleted,
+                                  data.LandUnreadableReason, data.LandDeclaresNoHeights, data.DeletedNavmeshes);
+    }
 
     /// <summary>The cell one plugin holds under this key, as <see cref="PlacementExtract.FromCell"/> gives it from the
     /// plugin; null when the plugin holds no record of the cell. A plugin holding two records of one cell gives the first.</summary>
-    public CellPlacements? PluginCell(int plugin, FormKey cell) => null;
+    public CellPlacements? PluginCell(int plugin, FormKey cell)
+    {
+        int row = Array.FindIndex(_files[plugin].Cells, c => c.Cell == cell);
+        return row < 0 ? null : PluginCellAt(plugin, row);
+    }
 
     /// <summary>The winning facts of a modeled base record wherever it is defined; null when no plugin holds one.</summary>
     public BaseFacts? Base(FormKey key)
