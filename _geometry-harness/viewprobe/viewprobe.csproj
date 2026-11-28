@@ -32,6 +32,7 @@
          NuGet package, restored from nuget.org. -->
     <PackageReference Include="SkyRender.Character" Version="$(SkyRenderVersion)" />
     <Compile Include="..\_shared\EnablePopulation.cs" Link="EnablePopulation.cs" />
+    <Compile Include="..\_shared\WorldReadSwitch.cs" Link="WorldReadSwitch.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\_shared\HarnessTarget.cs" Link="HarnessTarget.cs" />

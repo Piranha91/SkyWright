@@ -31,42 +31,24 @@ namespace ViewProbe;
 // loop reads of the cell groups (CellLighting's interior XCLL and placed-light offsets, SceneWeather's regions).
 internal static class WorldReadChoice
 {
-    internal const string SwitchVariable = "SKYWRIGHT_WORLD_READ", CacheVariable = "SKYWRIGHT_WORLD_READ_CACHE";
+    // The switch and folder rule is HarnessShared.WorldReadSwitch's (overlapprobe --nudge-scope reads it too); these forward.
+    internal const string SwitchVariable = WorldReadSwitch.SwitchVariable, CacheVariable = WorldReadSwitch.CacheVariable;
 
     /// <summary>--world-read on|off; null leaves it to the environment, then <see cref="Default"/>.</summary>
-    internal static bool? Option;
+    internal static bool? Option { get => WorldReadSwitch.Option; set => WorldReadSwitch.Option = value; }
     /// <summary>--world-read-cache DIR.</summary>
-    internal static string? CacheOption;
+    internal static string? CacheOption { get => WorldReadSwitch.CacheOption; set => WorldReadSwitch.CacheOption = value; }
 
     /// <summary>The setting when neither the option nor the environment states one.</summary>
-    internal const bool Default = true;
+    internal const bool Default = WorldReadSwitch.Default;
 
     /// <summary>The switch, or a refusal sentence when the environment names neither on nor off.</summary>
-    internal static bool On(out string? refusal)
-    {
-        refusal = null;
-        if (Option is { } o) return o;
-        string? v = Environment.GetEnvironmentVariable(SwitchVariable)?.Trim();
-        if (string.IsNullOrEmpty(v)) return Default;
-        if (v.Equals("on", StringComparison.OrdinalIgnoreCase)) return true;
-        if (v.Equals("off", StringComparison.OrdinalIgnoreCase)) return false;
-        refusal = $"{SwitchVariable} is '{v}', which is neither on nor off; set it to on or off, or unset it for {(Default ? "on" : "off")}.";
-        return false;
-    }
+    internal static bool On(out string? refusal) => WorldReadSwitch.On(out refusal);
 
     internal static bool On() => On(out _);
 
     /// <summary>The prepared files' folder: --world-read-cache, then the environment, then %LOCALAPPDATA%/SkyWright/world-read.</summary>
-    internal static string CacheFolder
-    {
-        get
-        {
-            if (!string.IsNullOrWhiteSpace(CacheOption)) return Path.GetFullPath(CacheOption);
-            string? env = Environment.GetEnvironmentVariable(CacheVariable)?.Trim();
-            if (!string.IsNullOrEmpty(env)) return Path.GetFullPath(env);
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyWright", "world-read");
-        }
-    }
+    internal static string CacheFolder => WorldReadSwitch.CacheFolder;
 
     static bool _printed;
     /// <summary>The choice, the reader's schema and the folder, once per process.</summary>
