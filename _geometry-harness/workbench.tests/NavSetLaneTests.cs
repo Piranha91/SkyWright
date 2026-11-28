@@ -89,6 +89,7 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         public Task<RepairWritten> RepairWriteAsync(RankedFinding row, string patch) => Desk.WriteAsync(row, patch);
         public RepairPreview? LastRepairPreview => Desk.Preview;
         public RepairWritten? LastRepairWritten => Desk.Written;
+        public Task<string> RepairTakeBackAsync() => Desk.TakeBackAsync();
     }
 
     static RankedFinding Row() => new(1, new FindingRow("geometry.navmesh-ownership", "NAV-GROUND", "Skyrim.esm", "Mover.esp",
@@ -227,6 +228,85 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         var rc = Directory.GetFiles(Path.Combine(_w.Root, "work-recheck"), "recheck.json", SearchOption.AllDirectories).Single();
         var gone = JsonNode.Parse(File.ReadAllText(rc))!["sets"]!.AsArray().SelectMany(s => s!["navmeshes"]!.AsArray()).Sum(n => n!["gone"]!.AsArray().Count);
         Assert.True(gone >= 1 && int.Parse(m.Groups[1].Value) == gone, $"the sentence says {m.Groups[1].Value} gone, the re-check's file {gone}");
+    }
+
+    /// <summary>C2699 (r12, defect 2): a written repair is taken back from the window's state tools with no scene open: only
+    /// the file the write made and the folder it made are removed, everything else under the Output Folder stays byte for
+    /// byte, and a second take-back says there is nothing to take back.</summary>
+    [Fact]
+    public async Task C2699_a_written_set_is_taken_back_removing_only_what_the_write_made()
+    {
+        var output = Path.Combine(_w.Root, "out-takeback"); Directory.CreateDirectory(output);
+        File.WriteAllBytes(Path.Combine(output, "keep.txt"), "left as it was\n"u8.ToArray());
+        Directory.CreateDirectory(Path.Combine(output, "Other Mod"));
+        File.WriteAllBytes(Path.Combine(output, "Other Mod", "Other.esp"), new byte[] { 1, 2, 3 });
+        var (desk, _) = Desk(output, "takeback");
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        var before = Listing(output);
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavTb")));
+        var made = Path.Combine("SkyWright - WbNavTb", "WbNavTb.esp");
+        Assert.Equal(before.Keys.Append("SkyWright - WbNavTb").Append(made).Order(StringComparer.OrdinalIgnoreCase), Listing(output).Keys);
+        var said = P(await tools.Ok("workbench_act", A(("verb", "repair_take_back"))), "said").GetString()!;
+        Assert.Equal($"took back the repair: removed WbNavTb.esp and its mod folder 'SkyWright - WbNavTb' from the Output Folder {output}; nothing else there was touched.", said);
+        Assert.Equal(before, Listing(output));
+        Assert.True(P(await tools.Ok("workbench_state", A(("project", new[] { "repair" }))), "repair", "written").ValueKind == JsonValueKind.Null, "the state still shows the patch as written");
+        var again = await tools.Call("workbench_act", A(("verb", "repair_take_back")));
+        Assert.True(again.Error, $"a second take-back was not refused: {again.Text}");
+        Assert.Equal("there is no written repair to take back: none was written in this session, or it was taken back already.", again.Text);
+        Assert.Equal(before, Listing(output));
+    }
+
+    /// <summary>C2700 (r12, defect 2): a take-back is refused in one sentence, removing nothing, when the patch changed since
+    /// the write, when profile P's plugin list ticks it, and when P's mod list enables its folder; each refusal keeps the
+    /// write, so once the cause is gone the take-back goes ahead.</summary>
+    [Fact]
+    public async Task C2700_a_take_back_is_refused_when_the_patch_changed_or_is_enabled_and_removes_nothing()
+    {
+        var output = Path.Combine(_w.Root, "out-tbrefused"); Directory.CreateDirectory(output);
+        File.WriteAllBytes(Path.Combine(output, "keep.txt"), "left as it was\n"u8.ToArray());
+        var (desk, _) = Desk(output, "tbrefused");
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        var none = await tools.Call("workbench_act", A(("verb", "repair_take_back")));
+        Assert.True(none.Error && none.Text.StartsWith("there is no written repair to take back"), $"before any write: {none.Text}");
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavTr")));
+        var esp = Path.Combine(output, "SkyWright - WbNavTr", "WbNavTr.esp");
+        var original = File.ReadAllBytes(esp);
+        // 1. the patch changed since the write
+        File.WriteAllBytes(esp, original.Append((byte)0).ToArray());
+        var changed = Listing(output);
+        var r1 = await tools.Call("workbench_act", A(("verb", "repair_take_back")));
+        Assert.True(r1.Error, $"a changed patch was taken back: {r1.Text}");
+        Assert.Equal($"WbNavTr.esp has changed since the repair wrote it, so the repair was not taken back and nothing was removed; delete it yourself if you mean to.", r1.Text);
+        Assert.Equal(changed, Listing(output));
+        File.WriteAllBytes(esp, original);
+        var written = Listing(output);
+        // 2. the plugin is ticked in the profile's plugin list; 3. its folder is enabled in the profile's mod list
+        var prof = Path.Combine(_w.Instance, "profiles", "P");
+        string plugins = File.ReadAllText(Path.Combine(prof, "plugins.txt")), modlist = File.ReadAllText(Path.Combine(prof, "modlist.txt"));
+        try
+        {
+            File.WriteAllText(Path.Combine(prof, "plugins.txt"), plugins + "*WbNavTr.esp\n");
+            var r2 = await tools.Call("workbench_act", A(("verb", "repair_take_back")));
+            Assert.True(r2.Error, $"an enabled patch was taken back: {r2.Text}");
+            Assert.Equal("WbNavTr.esp is enabled in profile 'P', so the repair was not taken back and nothing was removed; untick it in Mod Organizer 2 first.", r2.Text);
+            Assert.Equal(written, Listing(output));
+            File.WriteAllText(Path.Combine(prof, "plugins.txt"), plugins);
+            File.WriteAllText(Path.Combine(prof, "modlist.txt"), "+SkyWright - WbNavTr\n" + modlist);
+            var r3 = await tools.Call("workbench_act", A(("verb", "repair_take_back")));
+            Assert.True(r3.Error, $"a patch whose mod is enabled was taken back: {r3.Text}");
+            Assert.Equal("the mod 'SkyWright - WbNavTr' is enabled in profile 'P', so the repair was not taken back and nothing was removed; untick it in Mod Organizer 2 first.", r3.Text);
+            Assert.Equal(written, Listing(output));
+        }
+        finally
+        {
+            File.WriteAllText(Path.Combine(prof, "plugins.txt"), plugins);
+            File.WriteAllText(Path.Combine(prof, "modlist.txt"), modlist);
+        }
+        // the refusals kept the write: with the causes gone it is taken back
+        await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
+        Assert.Equal(new[] { "keep.txt" }, Listing(output).Keys);
     }
 
     [Fact]

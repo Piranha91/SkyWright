@@ -97,6 +97,7 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         public Task<RepairWritten> RepairWriteAsync(RankedFinding row, string patch) => Desk.WriteAsync(row, patch);
         public RepairPreview? LastRepairPreview => Desk.Preview;
         public RepairWritten? LastRepairWritten => Desk.Written;
+        public Task<string> RepairTakeBackAsync() => Desk.TakeBackAsync();
     }
 
     Dispatcher _ui = null!;
@@ -166,6 +167,7 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         Assert.True(P(rp, "edits").GetInt32() >= 1, $"the preview shows {P(rp, "edits").GetInt32()} edits");
         Assert.Equal(JsonValueKind.Null, P(rp, "written").ValueKind);
         Assert.Empty(Directory.GetFiles(_w.Output, "*.esp", SearchOption.AllDirectories));
+        var outputBefore = Listing(_w.Output);
 
         // the write: under the Output Folder, the carried cell forwarded from its winner, read back whole, re-checked
         var wr = await Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavRepair")));
@@ -184,5 +186,14 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         Assert.Contains((L5, "EDGE-IDX", "repaired"), verdicts);
         Assert.Empty(P(w, "created").EnumerateArray().Select(e => e.GetString()).Where(c => c!.StartsWith("EDGE") || c.StartsWith("NAV-GROUND")));
         Assert.True(sw.Elapsed < TimeSpan.FromMinutes(5), $"took {sw.Elapsed}");
+
+        // extended (r12, defect 2): the houseCARL writer's patch is taken back too; what the write made in its own new folder
+        // goes, and the Output Folder is byte for byte as before the write
+        var tb = await Ok("workbench_act", A(("verb", "repair_take_back")));
+        Assert.StartsWith("took back the repair: removed WbNavRepair.esp and its mod folder 'houseCARL - WbNavRepair'", P(tb, "said").GetString());
+        Assert.Equal(outputBefore, Listing(_w.Output));
     }
+
+    static SortedDictionary<string, string> Listing(string dir) => new(Directory.EnumerateFileSystemEntries(dir, "*", SearchOption.AllDirectories)
+        .ToDictionary(f => Path.GetRelativePath(dir, f), f => File.Exists(f) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f))) : "<dir>"), StringComparer.OrdinalIgnoreCase);
 }

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -29,6 +30,10 @@ internal sealed record RepairPreview(string RowId, string Navmesh, string Plan, 
 internal sealed record RepairWritten(string Patch, bool ReadBackHolds, string ReadBack, IReadOnlyList<(string Record, bool Holds)> Checked,
                                      IReadOnlyList<string> Forwarded, IReadOnlyList<(string Row, string Kind, string Verdict)> Verdicts,
                                      IReadOnlyList<string> Created, string Sentence, string Route = "houseCARL");
+
+/// <summary>What one write of a repair made, recorded at the write so it can be taken back: the plugin, the folder holding
+/// it, whether the write made that folder, and each file the write made with its sha256, on the target it was written for.</summary>
+internal sealed record RepairWriteRecord(string Plugin, string Folder, bool MadeFolder, IReadOnlyList<(string Path, string Sha256)> Files, WriteTarget Target);
 
 /// <summary>THE NAVMESH REPAIR LANE (task 2026-11-16-navmesh-repair): preview, write, read back and re-check a navmesh
 /// Findings row's repair (<see cref="RepairDesk"/> holds the app's). Nothing here decides a repair: navownprobe owns the rows and runs NavRepair's plan (<c>--repair-plan</c>).
@@ -287,6 +292,62 @@ internal static class NavRepairLane
         internal RepairPreview ForWrite(string rowId) => Preview is { } lp && lp.RowId == rowId ? lp
             : throw new InvalidOperationException("preview the open row's repair first; the write sends exactly what the preview showed.");
         internal RepairWritten Wrote(RepairWritten w) { Written = w; return w; }
+        internal void TookBack() => Written = null;
+    }
+
+    static string Sha256(string file) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));
+
+    /// <summary>The folders under a write's patch root before it writes: a folder not among them afterwards is the write's.</summary>
+    internal static HashSet<string> FoldersOf(WriteTarget t) => Directory.Exists(t.PatchRoot)
+        ? Directory.EnumerateDirectories(t.PatchRoot).Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase)
+        : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What the write of <paramref name="patch"/> made: its folder, and every file in it when the write made the
+    /// folder (it was not among <paramref name="before"/>), else the patch alone; each with its hash now.</summary>
+    internal static RepairWriteRecord Record(WriteTarget t, string patch, IReadOnlySet<string> before)
+    {
+        var folder = Path.GetFullPath(Path.GetDirectoryName(patch)!);
+        bool made = !before.Contains(folder);
+        var files = made ? Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToList() : new List<string> { Path.GetFullPath(patch) };
+        return new RepairWriteRecord(Path.GetFileName(patch), folder, made, files.Select(f => (f, Sha256(f))).ToList(), t);
+    }
+
+    /// <summary>Take back a written repair: remove exactly the files its write made, then the folder it made when that is
+    /// left empty. Refused in one sentence, removing nothing, when the profile enables the plugin (its plugin list) or its
+    /// folder (its mod list), read as the app reads a profile (houseCARL's <c>Mo2LoadOrder.ReadComposition</c>), or when a
+    /// file is gone or no longer has the bytes the write left.</summary>
+    internal static string TakeBack(RepairWriteRecord r)
+    {
+        const string kept = "so the repair was not taken back and nothing was removed";
+        var folderName = Path.GetFileName(r.Folder);
+        HousecarlCore.Mo2Composition comp;
+        try { comp = HousecarlCore.Mo2LoadOrder.ReadComposition(r.Target.ProfileDir); }
+        catch (IOException ex) { throw new InvalidOperationException($"profile '{r.Target.Profile}' could not be read ({ex.Message.TrimEnd('.')}), {kept}; close what holds it and try again."); }
+        if (comp.ActivePluginNames.Contains(r.Plugin))
+            throw new InvalidOperationException($"{r.Plugin} is enabled in profile '{r.Target.Profile}', {kept}; untick it in Mod Organizer 2 first.");
+        if (comp.EnabledMods.Contains(folderName, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"the mod '{folderName}' is enabled in profile '{r.Target.Profile}', {kept}; untick it in Mod Organizer 2 first.");
+        foreach (var (file, hash) in r.Files)
+        {
+            var name = Path.GetRelativePath(r.Folder, file);
+            if (!File.Exists(file)) throw new InvalidOperationException($"{name} is no longer in '{r.Folder}', {kept}.");
+            if (!string.Equals(Sha256(file), hash, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"{name} has changed since the repair wrote it, {kept}; delete it yourself if you mean to.");
+        }
+        foreach (var (file, _) in r.Files) File.Delete(file);
+        bool folderGone = false;
+        if (r.MadeFolder && Directory.Exists(r.Folder))
+        {
+            // the folders under it the write made, deepest first, when they hold nothing now; then the folder itself
+            foreach (var d in Directory.EnumerateDirectories(r.Folder, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
+                if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d);
+            if (!Directory.EnumerateFileSystemEntries(r.Folder).Any()) { Directory.Delete(r.Folder); folderGone = true; }
+        }
+        return $"took back the repair: removed {r.Plugin}"
+             + (folderGone ? $" and its mod folder '{folderName}'" : "")
+             + $" from the Output Folder {Path.GetDirectoryName(r.Folder)}"
+             + (r.MadeFolder && !folderGone ? $"; its mod folder '{folderName}' was left because it now holds other files" : "")
+             + "; nothing else there was touched.";
     }
 
     static string Last(string text) => string.Join(" ", text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).TakeLast(3));
@@ -302,6 +363,11 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
 {
     readonly NavRepairLane.State _state = new();
     PatchWriter? _writer;
+    /// <summary>What the last write made, until it is taken back; a later preview does not forget it.</summary>
+    RepairWriteRecord? _made;
+    internal RepairWriteRecord? Made => _made;
+    /// <summary>Raised when a write is made or taken back (the window's Take back button follows it).</summary>
+    internal event Action? Changed;
     internal RepairPreview? Preview => _state.Preview;
     internal RepairWritten? Written => _state.Written;
 
@@ -324,11 +390,15 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         Check(f);
         var p = _state.ForWrite(f.Row.Identity);
         var (_, t, probe, work) = inputs();
+        var before = NavRepairLane.FoldersOf(t);
         if (p.Set is not null)
         {
             var nexe = navedit?.Invoke() ?? NavRepairLane.NaveditExe((HarnessShared.CheckoutLayout.Locate(null, out var why) ?? throw new InvalidOperationException(why + "; build SkyWright first.")).Root);
             var sdir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
-            return _state.Wrote(await NavRepairLane.WriteSetAsync(p, t, patch, nexe, probe, sdir));
+            var sw = await NavRepairLane.WriteSetAsync(p, t, patch, nexe, probe, sdir);
+            _made = NavRepairLane.Record(t, sw.Patch, before);
+            Changed?.Invoke();
+            return _state.Wrote(sw);
         }
         // the writer of the target the inputs name now: a desk never keeps the writer of a profile it was given before
         if (_writer is null || _writer.Target != t)
@@ -338,7 +408,21 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
             if (old is not null && old != _writer && !HousecarlWriters.Owns(old)) await Task.Run(async () => await old.DisposeAsync());
         }
         var dir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
-        return _state.Wrote(await NavRepairLane.WriteAsync(_writer, p, patch, probe, t.Instance, t.Profile, t.Game, dir));
+        var w = await NavRepairLane.WriteAsync(_writer, p, patch, probe, t.Instance, t.Profile, t.Game, dir);
+        _made = NavRepairLane.Record(t, w.Patch, before);
+        Changed?.Invoke();
+        return _state.Wrote(w);
+    }
+
+    /// <summary>Take back the last written repair (<see cref="NavRepairLane.TakeBack"/>); a refusal keeps it, a success
+    /// forgets it, so a second take-back says there is nothing to take back.</summary>
+    internal async Task<string> TakeBackAsync()
+    {
+        var r = _made ?? throw new InvalidOperationException("there is no written repair to take back: none was written in this session, or it was taken back already.");
+        var said = await Task.Run(() => NavRepairLane.TakeBack(r));
+        _made = null; _state.TookBack();
+        Changed?.Invoke();
+        return said;
     }
 
     /// <summary>Closes a writer the desk's own factory made; one from <see cref="HousecarlWriters"/> is that owner's to close.</summary>

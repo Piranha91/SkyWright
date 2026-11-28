@@ -47,6 +47,8 @@ internal interface IWorkbenchSurface
     Task<RepairWritten> RepairWriteAsync(RankedFinding row, string patch) => Task.FromException<RepairWritten>(new InvalidOperationException("this window cannot write a navmesh repair."));
     RepairPreview? LastRepairPreview => null;
     RepairWritten? LastRepairWritten => null;
+    /// <summary>Take back the last written navmesh repair: remove what its write made, unless it changed or is enabled.</summary>
+    Task<string> RepairTakeBackAsync() => Task.FromException<string>(new InvalidOperationException("this window cannot take back a navmesh repair."));
 }
 
 /// <summary>The scene's side: the edit session and the members the bar and the script call.</summary>
@@ -137,6 +139,7 @@ internal sealed class LiveSurface : IWorkbenchSurface
     public Task<RepairWritten> RepairWriteAsync(RankedFinding row, string patch) => Shell.Repair.WriteAsync(row, patch);
     public RepairPreview? LastRepairPreview => Shell.Repair.Preview;
     public RepairWritten? LastRepairWritten => Shell.Repair.Written;
+    public Task<string> RepairTakeBackAsync() => Shell.Repair.TakeBackAsync();
 
     public string OpenFinding(RankedFinding row)
     {

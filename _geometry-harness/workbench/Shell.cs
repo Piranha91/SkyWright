@@ -174,11 +174,21 @@ internal static class Shell
             try { var r = await Repair.WriteAsync(f, "WbNavRepair"); SetBanner("repair: " + r.Sentence); foreach (var (row, kind, verdict) in r.Verdicts) WorkbenchHost.Say($"repair re-check: {kind} {row}: {verdict}"); }
             catch (Exception ex) { SetBanner("repair write refused: " + ex.Message); }
         };
+        // the last written repair, taken back: the file its write made (and the folder, if it made it), unless changed or enabled
+        var repairTakeBack = new Button { Content = "Take back repair", Margin = new Thickness(4), IsEnabled = false,
+                                          ToolTip = "remove the last written repair's patch from the Output Folder; refused if it changed since, or is enabled in Mod Organizer 2" };
+        repairTakeBack.Click += async (_, _) =>
+        {
+            try { SetBanner(await Repair.TakeBackAsync()); }
+            catch (Exception ex) { SetBanner("take back refused: " + ex.Message); }
+            repairTakeBack.IsEnabled = Repair.Made is not null;
+        };
+        Repair.Changed += () => repairTakeBack.Dispatcher.BeginInvoke(() => repairTakeBack.IsEnabled = Repair.Made is not null);
         repairPreview.IsEnabled = repairWrite.IsEnabled = false;
-        ToolTipService.SetShowOnDisabled(repairPreview, true); ToolTipService.SetShowOnDisabled(repairWrite, true);
+        ToolTipService.SetShowOnDisabled(repairPreview, true); ToolTipService.SetShowOnDisabled(repairWrite, true); ToolTipService.SetShowOnDisabled(repairTakeBack, true);
         FindingList.SelectionChanged += (_, _) => repairPreview.IsEnabled = repairWrite.IsEnabled = Selected() is not null;
         var repairBar = new StackPanel { Orientation = Orientation.Horizontal };
-        repairBar.Children.Add(repairPreview); repairBar.Children.Add(repairWrite);
+        repairBar.Children.Add(repairPreview); repairBar.Children.Add(repairWrite); repairBar.Children.Add(repairTakeBack);
         var findingsTab = new DockPanel();
         DockPanel.SetDock(repairBar, Dock.Top);
         findingsTab.Children.Add(repairBar); findingsTab.Children.Add(FindingList);
