@@ -5261,6 +5261,16 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 if (File.Exists(jsonPath)) throw new System.IO.IOException("Refusing to replace a report: " + jsonPath);
                 string HashFile(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f)); }
                 var plugins = order.OrderedPaths.Select(p => new { file = Path.GetFileName(p), sha256 = HashFile(p) }).ToArray();
+                // HOUSECARL_WINSTATE_DUMP: every drawn reference with the base and transform it is drawn with (after the Base
+                // Object Swapper), the report's own scene list, for an independent reader.
+                if (HarnessShared.WinStateDump.Asked)
+                    HarnessShared.WinStateDump.Write("viewprobe-drawn", new
+                    {
+                        refs = os.Refs.Select(r => new { subject = r.Ref.RefKey.ToString(), baseForm = r.Ref.BaseKey.ToString(),
+                            position = new[] { r.Ref.Position.X, r.Ref.Position.Y, r.Ref.Position.Z },
+                            rotation = new[] { r.Ref.Rotation.X, r.Ref.Rotation.Y, r.Ref.Rotation.Z }, r.Ref.Scale })
+                            .OrderBy(r => r.subject, StringComparer.Ordinal).ToList(),
+                    });
                 var inputJson = System.Text.Json.JsonSerializer.Serialize(new { plugins, stateSpec, bosMode, keepFx, cullAbove, size,
                     texturePolicy = ViewProbe.TexturePolicy.Current.Token,
                     worldRead = ViewProbe.WorldReadChoice.ShotToken,   // which read the walk came from (WorldReadFeed.cs)
