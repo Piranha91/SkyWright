@@ -19,7 +19,7 @@ using SkyWright.Engine;
 //   NS-4  K4b at P(4)+300; C moves it far: out; K4c stays: in.
 //   NS-5  K5b far; A moves it to P(5)+300; B repeats A's place: in, responsible A.
 //   NS-6  K6b (shapeless base) deleted by C with no placement, filed far: no entry, still a no-geometry row; K6c deleted by B
-//         (far), restored by C at its place: in.
+//         (far), restored by C at its place: in; K6d deleted by C with no placement, filed far: out.
 //   NS-7  K7b turned by C only (rotation): in, C's rotation, the master's plugin.
 //   NS-8  enable parents in interiors: K8b's parent disabled (out); K8c's two-step chain with an opposite flag (in); K8d's
 //         parent deleted by B (unresolved: out); K8e's parents a cycle.
@@ -29,7 +29,7 @@ using SkyWright.Engine;
 //   NS-15 A holds K15b twice, in two cells: the fed read falls back.
 //   NS-16 seeds: K16a deleted by C with its placement kept (placed: its squares count) and a key nothing holds.
 // Swapper orders (NsBosM.esm with NsBos_SWAP.ini): NS-11 a far reference given an absolute position in S by reference; NS-12
-// a base shifted posR(5000,0,0), moving K12b in from two squares west; NS-13 a far enable parent re-flagged disabled. NS-17
+// a base shifted posR(5000,0,0), moving K12b in from two squares west; NS-13 a far enable parent, disabled in its record, re-flagged enabled. NS-17
 // (NsAbs.esm): a base given an absolute position falls back.
 static class NudgeScopeFeedSelfTest
 {
@@ -151,6 +151,7 @@ static class NudgeScopeFeedSelfTest
         Seed(6, 0x960); m.Temp(m.At(60, 0), R(Mk(0x961), SNone, PX(6) + 300, PY)); c.Temp(c.At(60, 20), R(Mk(0x961), SNone, 0, 0, deleted: true, placement: false));
         m.Temp(m.At(60, 0), R(Mk(0x962), SBox, PX(6) + 400, PY)); b.Temp(b.At(60, 20), R(Mk(0x962), SBox, 0, 0, deleted: true, placement: false));
         c.Temp(c.At(60, 0), R(Mk(0x962), SBox, PX(6) + 400, PY));
+        m.Temp(m.At(60, 0), R(Mk(0x963), SBox, PX(6) + 500, PY)); c.Temp(c.At(60, 20), R(Mk(0x963), SBox, 0, 0, deleted: true, placement: false));
         // NS-7
         Seed(7, 0x970); m.Temp(m.At(70, 0), R(Mk(0x971), SBox, PX(7) + 300, PY)); c.Temp(c.At(70, 0), R(Mk(0x971), SBox, PX(7) + 300, PY, rotZ: 1));
         // NS-8
@@ -197,12 +198,12 @@ static class NudgeScopeFeedSelfTest
         void Seed(int n, uint id) => m.Temp(m.At(10 * n, 0), R(K(id), K(0x801), PX(n), PY));
         Seed(1, 0x910); m.Temp(m.At(10, 20), R(K(0x911), K(0x801), PX(1), 20 * 4096 + 10));
         Seed(2, 0x920); m.Temp(m.At(18, 0), R(K(0x921), K(0x802), PX(2) - 2 * 4096, PY));
-        Seed(3, 0x930); m.Temp(m.Inside(K(0x8B3)), R(K(0x935), K(0x801), 0, 0)); m.Temp(m.At(30, 0), R(K(0x931), K(0x801), PX(3) + 300, PY, parent: K(0x935)));
+        Seed(3, 0x930); m.Temp(m.Inside(K(0x8B3)), R(K(0x935), K(0x801), 0, 0, disabled: true)); m.Temp(m.At(30, 0), R(K(0x931), K(0x801), PX(3) + 300, PY, parent: K(0x935)));
         m.Temp(m.At(30, 0), R(K(0x932), K(0x801), PX(3) + 500, PY));                               // K13c, no parent
         string ini = "[Transforms]\n"
                    + FormattableString.Invariant($"0x000911~NsBosM.esm|posA({PX(1) + 300:0.00},{PY + 300:0.00},0.00)\n")
                    + "0x000802~NsBosM.esm|posR(5000,0,0)\n"
-                   + "0x000935~NsBosM.esm|flags(0x800)\n";
+                   + "0x000935~NsBosM.esm|flagsC(0x800)\n";
         return Write(Path.Combine(root, "ns-bos"), new[] { m }, ini);
     }
 
@@ -312,7 +313,7 @@ static class NudgeScopeFeedSelfTest
         Case("NS-5 a reference moved in by A and repeated by B is in, responsible A (C4)", p5, p5.WholeScope.Find(Mk(0x951).ToString())?.Plugin == 1, "K5b in with plugin 1");
         var p6 = Run(root, main, "ns6", Mk(0x960));
         Case("NS-6 a deletion with no placement filed far takes the entry out but keeps the no-geometry row; a restoration puts it back (C4)", p6,
-             !Has(p6, Mk(0x961)) && Shapeless(p6, Mk(0x961)) && Has(p6, Mk(0x962)), "K6b no entry but shapeless, K6c in");
+             !Has(p6, Mk(0x961)) && Shapeless(p6, Mk(0x961)) && Has(p6, Mk(0x962)) && !Has(p6, Mk(0x963)), "K6b no entry but shapeless, K6c in, K6d out");
         var p7 = Run(root, main, "ns7", Mk(0x970));
         Case("NS-7 a later rotation-only override gives the entry its rotation and keeps the earlier plugin (C4)", p7,
              p7.WholeScope.Find(Mk(0x971).ToString()) is { Plugin: 0 } e7 && MathF.Abs(e7.Rot.Z - 1) < 1e-6f, "K7b rot z 1, plugin 0");
@@ -343,8 +344,8 @@ static class NudgeScopeFeedSelfTest
         var p12 = Run(root, bos, "ns12", Kb(0x920));
         Case("NS-12 a swapper line by base shifting 5000 units brings a reference in from two squares west (C7)", p12, Has(p12, Kb(0x921)), "K12b in");
         var p13 = Run(root, bos, "ns13", Kb(0x930));
-        Case("NS-13 a swapper re-flag of a far enable parent takes its child out (C5 under BosHook.Apply)", p13,
-             !Has(p13, Kb(0x931)) && Has(p13, Kb(0x932)), "K13b out, K13c in");
+        Case("NS-13 a swapper line clearing a far enable parent's disabled flag brings its child in (C5 under BosHook.Apply)", p13,
+             Has(p13, Kb(0x931)) && Has(p13, Kb(0x932)), "K13b in, K13c in");
         var abs = Absolute(root);
         var p17 = Run(root, abs, "ns17", new FormKey(AbsM, 0x910));
         t.Check("NS-17 a swapper line giving a base an absolute position makes the fed read fall back, in one sentence (C8)",
