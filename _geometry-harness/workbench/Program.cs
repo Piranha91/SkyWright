@@ -200,6 +200,7 @@ internal static class Program
             var entry = typeof(InteractiveViewer).Assembly.EntryPoint
                 ?? throw new InvalidOperationException("viewprobe has no entry point");
             SceneDirector.Began(order, request);
+            WorldReadFolder.Apply();   // the world read's prepared files under the Work Folder (WorldReadFolder.cs)
             object? r;
             try { r = entry.Invoke(null, new object[] { a }); }
             finally { SceneDirector.Ended(); }
