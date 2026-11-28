@@ -144,7 +144,8 @@ static class RecordSelfTest
     public static int Run()
     {
         int failed = 0;
-        foreach (var (name, check) in Cases)
+        var all = Cases.Concat(LostEditSelfTest.Cases).Concat(MissingAssetSelfTest.Cases).Concat(RegistrationSelfTest.Cases).ToList();
+        foreach (var (name, check) in all)
         {
             string? why;
             try { why = check(); }
@@ -152,11 +153,11 @@ static class RecordSelfTest
             if (why is null) Console.WriteLine($"PASS  {name}");
             else { failed++; Console.WriteLine($"FAIL  {name}  (rejects: {why})"); }
         }
-        Console.WriteLine($"recordprobe self-test: {Cases.Length - failed} passed, {failed} failed");
+        Console.WriteLine($"recordprobe self-test: {all.Count - failed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
 
-    /// <summary>KD3's emit, for runcontrol's self-test: one row between two mods.</summary>
+    /// <summary>KD3's emit, LE3's, LE25's, MA3's and RG1's, for runcontrol's self-test.</summary>
     public static int WriteEmit(string dir)
     {
         Directory.CreateDirectory(dir);
@@ -164,6 +165,26 @@ static class RecordSelfTest
         var path = Path.Combine(dir, "dangling.json");
         ConflictIo.Write(path, new ConflictFile("recordprobe", @"X:\inst", DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), r.Rows, r.Coverage, null, null, "load-time", "baseline"));
         Console.WriteLine($"wrote {r.Rows.Count} row(s) -> {path}");
+        // LE3's emit: one lost edit between two mods (runcontrol's SelfTestLostEdits)
+        var le = LostEditSelfTest.CrossModEmit();
+        var lePath = Path.Combine(dir, "lostedit.json");
+        ConflictIo.Write(lePath, new ConflictFile("recordprobe", @"X:\inst", DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), le.Rows, le.Coverage, null, null, "load-time", "baseline"));
+        Console.WriteLine($"wrote {le.Rows.Count} row(s) -> {lePath}");
+        // LE25's emit: the setup without the selected mods (runcontrol's SelfTestLostEdits: it is accepted, not refused)
+        var wo = LostEditSelfTest.WithoutSelectionEmit();
+        var woPath = Path.Combine(dir, "lostedit-without.json");
+        ConflictIo.Write(woPath, new ConflictFile("recordprobe", @"X:\inst", DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), wo.Rows, wo.Coverage, null, null, "load-time", "baseline"));
+        Console.WriteLine($"wrote {wo.Rows.Count} row(s) -> {woPath}");
+        // MA3's emit: one missing file between two mods (runcontrol's SelfTestMissingAssets)
+        var ma = MissingAssetSelfTest.CrossModEmit();
+        var maPath = Path.Combine(dir, "missingasset.json");
+        ConflictIo.Write(maPath, new ConflictFile("recordprobe", @"X:\inst", DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), ma.Rows, ma.Coverage, null, null, "load-time", "baseline"));
+        Console.WriteLine($"wrote {ma.Rows.Count} row(s) -> {maPath}");
+        // RG1's emit: one form-list item lost between two mods (runcontrol's SelfTestRegistration)
+        var rg = RegistrationSelfTest.CrossModEmit();
+        var rgPath = Path.Combine(dir, "registration.json");
+        ConflictIo.Write(rgPath, new ConflictFile("recordprobe", @"X:\inst", DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), rg.Rows, rg.Coverage, null, null, "load-time", "baseline"));
+        Console.WriteLine($"wrote {rg.Rows.Count} row(s) -> {rgPath}");
         return 0;
     }
 }

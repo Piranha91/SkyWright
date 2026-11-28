@@ -78,6 +78,44 @@ internal static class ProbeHelp
             It does not list links in or into the game's own files (Bethesda's and Creation Club's), links within one plugin or one mod, or links into a plugin missing from the load order, which the masters check reports. It has not yet found a real clash between two mods, so a scan does not run it unless you tick it.
             """),
 
+        ["loadability.missing-assets"] = new(
+            "Finds meshes, textures and other files a mod's records use that the game cannot find because another mod's archive of the same name replaces the archive that has them.",
+            """
+            The game loads only one archive of each name: when two mods ship an archive with the same name, the copy from the mod with the higher priority is the one used, and every file in the other copy is gone in game. A record that uses one of those files then finds nothing.
+
+            The check reads each record a mod of your selection changes, as the winning plugin has it, and the files it uses, and asks whether the game finds each file. For a file it does not find, it asks again with only that plugin's own mod and the mods it was made with enabled. If none of them has the file, the mod simply does not ship it (or a mod it needs is not installed), which is counted, not listed. If one of them has it in an archive, the file is listed with the mod whose archive of that name wins.
+
+            Files the game finds, records of the game's own files, and archives that could not all be read are not listed. It has not yet found a real clash between two mods, so a scan does not run it unless you tick it.
+            """),
+
+        ["records.contested-fields"] = new(
+            "Finds changes one mod made to a record, such as an object's position or a character's outfit, that a later mod in your load order puts back or changes again without having been made with the first mod.",
+            """
+            When two mods change the same record, the game uses only the version of the mod with the higher priority, every field of it: a mod made without the other carries the values it was made with, and the other mod's change is gone in game.
+
+            The check reads every record a mod of your selection changes that another mod's plugin also changes. It compares each copy that does not win with what its own plugin was made with, to find what that mod really changed, then with the copy that wins. A field is listed when one mod changed it, the winning value differs in game, the two plugins are in different mods, and the winning plugin was not made with the other (it does not list it among its masters). It looks both ways, and says whether the winning mod changed the field itself or only carries an older value.
+
+            Values are compared as the game reads them; two positions less than half a unit apart are the same. Changes within one mod, the game's own files, cells and navmesh are not listed; quests, dialogue and form lists are the registration and dialogue check's.
+            """),
+
+        ["records.cell-attributes"] = new(
+            "Finds cell settings one mod changed, such as lighting, water height, music or encounter zone, that a later mod in your load order puts back or changes again without having been made with the first mod.",
+            """
+            A cell's own record holds its lighting, water, music, flags and encounter zone. When two mods change the same cell, the game uses only the version of the mod lower in the load order, so a mod made without the other carries the cell's settings it was made with and undoes the other mod's.
+
+            The check is the same as the check for changed fields, on cells: it lists a setting one mod changed whose winning value is another mod's, when the two plugins are in different mods and the winning plugin was not made with the other one. It looks both ways, says whether the winning mod changed the setting itself, compares values as the game reads them, and does not list changes within one mod or in the game's own files. A cell's occlusion data and height map, which the editor rebuilds from the cell's objects and land, are not listed.
+            """),
+
+        ["records.registration-and-dialogue"] = new(
+            "Finds items one mod added to a form list that a later mod's list does not hold, and quest, dialogue, location and package changes a later mod undoes without having been made with the first mod.",
+            """
+            A form list is a list of items that scripts and conditions check, such as the keys a lock accepts or the ingredients a recipe takes. When two mods change the same list, the game uses only the copy of the mod with the higher priority, so an item the other mod added is gone in game unless the winning copy holds it too.
+
+            The check reads every quest, topic, scene, form list, location, story-manager node and package a mod of your selection changes that another mod's plugin also changes, with the same rule as the check for changed fields: a change is listed when the two plugins are in different mods and the winning plugin was not made with the other one. A form list is read item by item: each item one mod added that the winning list lacks, or removed that it still holds, is its own row.
+
+            Script properties left unfilled and dialogue lines with text the game cannot show are one mod's own, so they are counted, not listed. The order of a topic's lines between mods is not checked. It has not yet found a real clash between two mods, so a scan does not run it unless you tick it.
+            """),
+
         ["geometry.stranded-object"] = new(
             "Finds objects left out of reach after another mod moved the walkable ground away from them, such as lights and decorations left behind when a mod rebuilds a room somewhere else.",
             """
@@ -86,6 +124,16 @@ internal static class ProbeHelp
             For each object indoors, the probe measures how far it lies from the walkable ground that wins in your load order, and how far it lay from the walkable ground its own mod was made with. An object more than 150 units away now (the distance at which the player can use something) but within that distance before is reported, unless it touches a solid object of another mod, which suggests it still stands in that mod's room. Distances within 12 units of the limit are not judged, because the walkable ground and the real floor can differ by that much. Triggers are judged by whether a standing person could still step into them.
 
             It does not report objects when the mod that changed the walkable ground was made with the object's mod loaded, or when both are the game's own files. Editor markers are left out. No result of this probe has yet been confirmed in the game, so a scan does not run it until one has.
+            """),
+
+        ["environment.lighting"] = new(
+            "Finds lights and light fixtures that the selected mods and the rest of your load order leave broken together: a light left glowing where its candle or fire is gone, a light shut behind another mod's wall, a light that no longer reaches any surface.",
+            """
+            The check reads your load order four ways: the files the selected mods need, the selected mods on those files, the rest of your load order on those files, and everything together. A row is listed only when everything together shows the problem and none of the other three does, so each row is something the two sides make together.
+
+            A light counts as sitting at a fixture when the fixture's burning part (a flame, an ember, a glowing window) is within 64 units of it. A light left with no fixture is one whose fixture another mod removed, disabled or moved away, with no other burning object near it. A light behind a wall is one whose rays mostly meet the back of a surface, read from 64 rays and only when at least 8 hit something. Some kinds are held until they have been checked in the game: they are counted, not listed. How many lights reach one surface is shown as a count, never as a clash.
+
+            Base Object Swapper is not applied: a cell in which a swap file names one of its objects is shown as not judged. Whether a listed light looks wrong in the game has not yet been confirmed for every kind.
             """),
 
         ["geometry.fixture-empty-space"] = new(

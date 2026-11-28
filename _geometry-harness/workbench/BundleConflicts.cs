@@ -25,6 +25,8 @@ internal sealed record ConflictRow(
     string? Cell, string? RefBaseType, string? RefBaseEditorId, string? OtherBaseType, string? OtherBaseEditorId,
     string EvidenceStrength, bool? NewOnArm, MeshCause? Mesh = null)
 {
+    /// <summary>A lighting row's own facts (class, verdict, scene, where the view opens); null on every other check's row.</summary>
+    internal LightDetail? Light { get; init; }
     /// <summary>For a row a mod folder's mesh alone creates (<see cref="Mesh"/> set): what happens, in a modder's words.</summary>
     internal string? MeshSentence => Mesh is not { } m ? null
         : Kind == "CONTACT"
@@ -41,19 +43,49 @@ internal sealed record ConflictRow(
 /// <summary>A ticked check's state on the arm: ran (with its rows), rejected, blocked, not-applicable, and why. In a manual
 /// run's bundle <paramref name="Rows"/> counts the rows reported (new on the arm, or not compared) and
 /// <paramref name="Before"/> the rows the setup without the selected mods has too, which are not reported.</summary>
-internal sealed record CheckStatus(string CheckId, string State, int? Rows, string? Why, int? Before = null);
+internal sealed record CheckStatus(string CheckId, string State, int? Rows, string? Why, int? Before = null)
+{
+    /// <summary>Lines the check adds to its status (the lighting check: each held class's count and what it waits on, the over-limit count).</summary>
+    internal IReadOnlyList<string> Lines { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>A check's rows in words: in a manual run, how many are new with the selected mods and how many were there before.</summary>
 internal static class CheckStatusWords
 {
-    internal static string Rows(CheckStatus c) => c.Before is { } b
+    internal static string Rows(CheckStatus c) => (c.Before is { } b
         ? $"{c.Rows} new row(s) with the selected mods; {b} were there before and are not listed"
-        : $"{c.Rows} row(s)";
+        : $"{c.Rows} row(s)") + string.Concat(c.Lines.Select(l => "; " + l));
 }
 
 internal sealed class BundleConflicts
 {
-    internal static readonly string[] PlacedChecks = { "geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.stranded-object" };
+    /// <summary>Each row's own sentence by its identity (DifferentialRows' keying): two rows on one record, such as two
+    /// fields of one record a mod's change lost, each keep theirs. The first row of an identity gives it.</summary>
+    internal static Dictionary<string, string> SummariesById(ConflictFile file)
+    {
+        var by = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in file.Conflicts)
+        {
+            string? other = c.Alternative is { Count: > 0 } alt ? alt[0].FormKey : null;
+            int? part = c.Alternative is { Count: > 0 } alt2 ? alt2[0].Triangle : null;
+            foreach (var r in c.Necessary) by.TryAdd(ConflictIo.RowIdentity(c.Kind, r.FormKey, other, c.A, part), c.Summary);
+        }
+        return by;
+    }
+
+    /// <summary>A receipt the AI-side evaluation imported (its adapter kind is mcp-import), or false when it cannot be read.</summary>
+    static bool ImportedReceipt(string path)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(File.ReadAllText(path));
+            return d.RootElement.TryGetProperty("adapter", out var a) && a.ValueKind == JsonValueKind.Object
+                   && a.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String && k.GetString() == "mcp-import";
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal static readonly string[] PlacedChecks = { "geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.stranded-object", LightRows.CheckId };
 
     internal required string Dir { get; init; }
     internal required string PlanId { get; init; }
@@ -200,6 +232,8 @@ internal sealed class BundleConflicts
         if (names is null) notes.Add("the bundle carries no names enrichment, so no base type is known and every row's severity reads 'unread'");
         var rows = new List<ConflictRow>();
         var seen = new HashSet<string>();
+        var checkLines = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var lightCounted = new List<FindingRow>();
         var read = new List<(string, string)>();
 
         foreach (var check in PlacedChecks)
@@ -213,6 +247,21 @@ internal sealed class BundleConflicts
             var rec = rdoc.RootElement;
             if (!(rec.TryGetProperty("validation", out var val) && val.TryGetProperty("accepted", out var acc) && acc.GetBoolean()))
             { notes.Add($"{key} was not accepted, so its rows are not shown"); continue; }
+            if (check == LightRows.CheckId)
+            {
+                // the lighting check's rows are its probe's json (the first output; the rest are the order files it read), and which
+                // classes are clashes is the bundle's registry's data. Every row needs both sides, so none is "there before".
+                var (lrel, lfull) = Outputs(key).FirstOrDefault();
+                if (lfull is null) { notes.Add($"{key} has no json output, so it gives no lighting rows"); continue; }
+                read.Add((key, lrel));
+                var (lrows, llines, lcounted) = LightRows.ReadAll(lfull, LightRows.Classes(Path.Combine(dir, "registry", "check-registry.json")), strength.GetValueOrDefault(check, "unknown"));
+                foreach (var lr in lrows) if (seen.Add(lr.Identity)) rows.Add(lr);
+                checkLines[check] = llines;
+                // the lights counted and not listed (a light that reaches nothing, under the registry's "count"): on the Findings tab to tidy
+                lightCounted.AddRange(lcounted.Select(c => new FindingRow(check, c.Kind, c.A, c.B, c.Summary, c.RefKey, c.Cell,
+                    c.Cell is null ? "the scan did not record which cell this light stands in" : null, "counted, not a clash", c.Identity) { EvidenceStrength = c.EvidenceStrength, Arm = arm, Source = lrel }));
+                continue;
+            }
             HashSet<string>? newOnArm = arm == baselineArm ? null : NewRows(dir, check, arm, notes);
             if (newOnArm is not null && BaselineEmit(check) is { } be && ArmEmit(key) is { } ae)
             {
@@ -253,11 +302,16 @@ internal sealed class BundleConflicts
         // a receipt of a check this SkyWright's registry does not list (an AI-side evaluation's row, in a bundle made before
         // those rows left the registry, or by the integration module) is not read: the bundle opens and one note says so
         var listed = Launcher.Registry().Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        // a receipt the AI-side evaluation imported (adapter kind mcp-import) of an id this SkyWright now runs itself (the
+        // record checks, 2026-11-27) is that evaluation's too: not read as the app's check
+        var imported = Directory.EnumerateFiles(Path.Combine(dir, "receipts"), "*.json").Where(ImportedReceipt)
+            .Select(f => Path.GetFileNameWithoutExtension(f).Split("__")[0]).ToHashSet(StringComparer.Ordinal);
+        listed.ExceptWith(imported);
         var unlisted = Directory.EnumerateFiles(Path.Combine(dir, "receipts"), "*.json")
             .Select(f => Path.GetFileNameWithoutExtension(f).Split("__")[0]).Where(id => !listed.Contains(id)).ToList();
         if (unlisted.Count > 0)
             notes.Add($"{unlisted.Count} receipt(s) are of checks this SkyWright does not list ({string.Join(", ", unlisted.Distinct().OrderBy(x => x, StringComparer.Ordinal))}): an AI-side evaluation's rows, not shown here.");
-        var findings = new List<FindingRow>();
+        var findings = new List<FindingRow>(lightCounted);
         foreach (var c in plan.GetProperty("checks").EnumerateArray())
         {
             var check = c.GetProperty("checkId").GetString()!;
@@ -281,11 +335,12 @@ internal sealed class BundleConflicts
                 {
                     var file = ConflictIo.Read(full);
                     if (baseFile is { } bf) before = DifferentialRows.Of(ConflictIo.Read(bf)).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var summaries = SummariesById(file);
                     got = DifferentialRows.Of(file).GroupBy(x => x.Id).Select(g => g.First()).Select(x =>
                     {
                         var rn = names?.Ref(x.FormKey);
                         string? why = rn is null ? "the names read did not reach this reference, so its cell is not known" : rn.Value.Cell is null ? "the bundle records no cell for this reference" : null;
-                        var summary = file.Conflicts.FirstOrDefault(cf => cf.Kind == x.Kind && cf.A == x.A && cf.Necessary.Any(n => n.FormKey == x.FormKey))?.Summary ?? x.Kind;
+                        var summary = summaries.GetValueOrDefault(x.Id) ?? x.Kind;
                         return new FindingRow(check, x.Kind, x.A ?? "", x.B ?? "", summary, x.FormKey, rn?.Cell, why, "finding", x.Id, x.Physical) { BaseType = rn?.BaseType };
                     }).ToList();
                 }
@@ -319,8 +374,11 @@ internal sealed class BundleConflicts
             string state = accepted && exec == "completed" ? "ran" : exec.StartsWith("rejected") || (!accepted && exec == "completed") ? "rejected"
                          : exec.StartsWith("blocked") ? "blocked" : exec.Length == 0 ? "no result" : exec;
             int before = manual ? rows.Count(x => x.CheckId == check && x.NewOnArm == false) + findings.Count(x => x.CheckId == check && x.NewOnArm == false) : 0;
-            int count = rows.Count(x => x.CheckId == check) + findings.Count(x => x.CheckId == check) - before;
-            checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, state == "ran" && manual ? before : null));
+            int count = rows.Count(x => x.CheckId == check) + findings.Count(x => x.CheckId == check && x.Role != "counted, not a clash") - before;
+            // "new with the selected mods" only when every row of the check was compared with the setup without them
+            bool compared = !rows.Any(x => x.CheckId == check && x.NewOnArm is null) && !findings.Any(x => x.CheckId == check && x.NewOnArm is null && x.Role != "counted, not a clash");
+            checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, state == "ran" && manual && compared && !checkLines.ContainsKey(check) ? before : null)
+                       { Lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? new List<string>() : new List<string>() });
         }
         // a reference filed in its worldspace's persistent cell has no cell of its own to build; a Findings row names one
         // reference, so it says so instead of handing the viewer a cell it cannot open
