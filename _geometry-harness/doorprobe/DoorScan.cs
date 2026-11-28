@@ -210,8 +210,10 @@ static class DoorScan
             var pv = LoadDoorRule.DecidePair(new PairFacts(LeadsBack(mine), LeadsBack(win), state, pShipped, pAuthor));
             Count(res.PairCoverage, pv.State switch { DoorState.Reported => "reported", DoorState.NotJudged => "not judged: " + LoadDoorRule.ReasonKey(pv.Reason), _ => pv.Reason });
 
-            string? arrivalName = win.ArrivalInterior ? cellEdid.GetValueOrDefault(win.Far.Cell) ?? win.Far.Cell.ToString()
-                : win.World is { } wk ? worldEdid.GetValueOrDefault(wk) ?? wk.ToString() : null;
+            // where the door leads, by name: the far door's worldspace outdoors, else its cell (indoors, and a far door whose
+            // worldspace was not read)
+            string? arrivalName = !win.ArrivalInterior && win.World is { } wk ? worldEdid.GetValueOrDefault(wk) ?? wk.ToString()
+                : cellEdid.GetValueOrDefault(win.Far.Cell) ?? win.Far.Cell.ToString();
             double? farAcross = null, farUp = null;
             if (!win.Far.Deleted)
             {
