@@ -13,7 +13,7 @@ namespace WorkbenchTests;
 public sealed class NavRepairGoldenTests
 {
     const string L5 = "000A05:Skyrim.esm";
-    internal const string Golden = "GOLDEN-NOT-YET-READ";
+    internal const string Golden = "BEFA871293D4FEE0051380D945DD3E7D1DAE382A734CD67C64355F2DFC35167C";   // base-golden/golden-1.log and golden-2.log
 
     static RankedFinding Row() => new(1, new FindingRow("geometry.navmesh-ownership", "EDGE-IDX", "Skyrim.esm", "RpA.esp", "L5 links R5 triangle 3, past its table",
                                                         L5, null, "the names read did not reach this reference, so its cell is not known", "finding", "edge-idx|" + L5), false, "", 0);
