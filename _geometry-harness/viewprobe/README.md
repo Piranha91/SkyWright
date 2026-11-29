@@ -2693,6 +2693,15 @@ and population counters still describe the full renderer scene. Without this add
 report selection continues to project a fully measured report. No render or game claim is admitted
 merely by requesting a compact measurement.
 
+`--planes-report-selection-map FILE` replaces a global selection when batching a non-interactive
+measured worklist. Schema `occlusion-report-selection-map/1` has `views`, each with a unique `view`
+label, `selection` file path (relative to the map or absolute), and the file's `sha256`. The map must
+cover exactly the worklist labels. Each shot uses that file through the existing selection owner;
+missing, repeated or mismatched entries refuse before scene loading. Selectors do not change the
+blocker population or scene reuse. Replay retains the worklist and map because both are required.
+Use `--planes-measure-selection --depth-measurement --planes-report`; do not combine a map with
+`--planes-report-selection`. The ordinary single-selection path is unchanged.
+
 `--occlusion-band-counts` (with `--depth-measurement`, `--size 1200`, square canvas for every shot)
 adds `visibility.Band` and the `measurementMode.visibleBand` identity. The C# owner
 `OcclusionPixelScore` counts the same green samples as the frozen development scorer's PNG rows

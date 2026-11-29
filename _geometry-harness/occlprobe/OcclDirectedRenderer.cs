@@ -61,7 +61,7 @@ sealed class OcclDirectedRenderer
             controller = ConfigurationIdentity.Sha256File(Path.ChangeExtension(controller, ".dll")),
             camera = OcclDirectedViews.Policy, band = OcclusionPixelScore.Policy,
             scene = "authored-static-loaded-grid/2", raster = 1200, aspect = 1, msaa = 0, visibilityBudget = 4096,
-            bos = "on", state = "load-time", measurement = "selected depth" }));
+            bos = "on", state = "load-time", measurement = "selected depth", batching = OcclRenderBatch.Policy }));
     }
 
     static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -84,35 +84,44 @@ sealed class OcclDirectedRenderer
         return (digest, files.ToDictionary(f => (string)f!["path"]!, f => (string)f!["sha256"]!, StringComparer.OrdinalIgnoreCase));
     }
 
-    internal void Measure(OcclDirectedPairResult pair, OcclRenderCells cells, OcclusionSnapshot snapshot,
+    internal void Measure(IReadOnlyList<OcclDirectedPairResult> pairs, OcclRenderCells cells, OcclusionSnapshot snapshot,
         OcclModelSources models, OcclDirectedCheckpoint checkpoint, OcclDirectedCheckpoint.Saved? saved,
         double deadline, CancellationToken cancellation)
     {
-        var candidates = pair.Views.Where(v => v.Disposition == "Candidate" && !results.ContainsKey(v.Id)).ToArray();
-        if (candidates.Length == 0) return;
-        var primitive = snapshot.Chains.Version(FormKey.Factory(pair.Plane), null)?.Primitive
-            ?? throw new InvalidDataException("The completed candidate lost its plane geometry; start a new search.");
-        var content = snapshot.Chains.Version(FormKey.Factory(pair.Content), null);
-        if (content?.Base is not { } baseKey || snapshot.Bases.GetValueOrDefault(baseKey)?.Model is not { } mesh)
-            throw new InvalidDataException("The completed candidate lost its base model; start a new search.");
-        var model = models.Identities.Single(m => m.Mesh == OcclModelSources.PathOf(mesh));
-        if (model.Sha256 is null) throw new InvalidDataException("The completed candidate has no model identity; start a new search.");
-        var selectionBytes = JsonSerializer.SerializeToUtf8Bytes(new { schema = "occlusion-report-selection/1",
-            planes = new[] { pair.Plane }, subjects = new[] { pair.Content } });
-        var expected = new OcclRenderExpected(configurationId, ruleHash, Hash(selectionBytes), plugins, assemblies, primitive,
-            new(baseKey.ToString(), mesh, model.Sha256, content.Position, content.Rotation, content.Scale));
         var plans = new Dictionary<string, OcclRenderPlan>(StringComparer.Ordinal);
-        foreach (var view in candidates)
+        var owners = new Dictionary<string, (OcclDirectedPairResult Pair, OcclRenderExpected Expected, byte[] Selection)>(StringComparer.Ordinal);
+        foreach (var pair in pairs)
         {
-            try { plans.Add(view.Id, OcclRenderPlan.Create(pair, view, cells)); }
-            catch (InvalidDataException ex) { results.Add(view.Id, new(view.Id, pair.Id, "", null, null, null, null, ex.Message, false)); }
+            var candidates = pair.Views.Where(v => v.Disposition == "Candidate" && !results.ContainsKey(v.Id)).ToArray();
+            if (candidates.Length == 0) continue;
+            var primitive = snapshot.Chains.Version(FormKey.Factory(pair.Plane), null)?.Primitive
+                ?? throw new InvalidDataException("The completed candidate lost its plane geometry; start a new search.");
+            var content = snapshot.Chains.Version(FormKey.Factory(pair.Content), null);
+            if (content?.Base is not { } baseKey || snapshot.Bases.GetValueOrDefault(baseKey)?.Model is not { } mesh)
+                throw new InvalidDataException("The completed candidate lost its base model; start a new search.");
+            var model = models.Identities.Single(m => m.Mesh == OcclModelSources.PathOf(mesh));
+            if (model.Sha256 is null) throw new InvalidDataException("The completed candidate has no model identity; start a new search.");
+            var selectionBytes = JsonSerializer.SerializeToUtf8Bytes(new { schema = "occlusion-report-selection/1",
+                planes = new[] { pair.Plane }, subjects = new[] { pair.Content } });
+            var expected = new OcclRenderExpected(configurationId, ruleHash, Hash(selectionBytes), plugins, assemblies, primitive,
+                new(baseKey.ToString(), mesh, model.Sha256, content.Position, content.Rotation, content.Scale));
+            foreach (var view in candidates)
+            {
+                try
+                {
+                    plans.Add(view.Id, OcclRenderPlan.Create(pair, view, cells));
+                    owners.Add(view.Id, (pair, expected, selectionBytes));
+                }
+                catch (InvalidDataException ex) { results.Add(view.Id, new(view.Id, pair.Id, "", null, null, null, null, ex.Message, false)); }
+            }
         }
         void Import(OcclRenderPlan plan, string path, string? wantedHash, bool reused)
         {
+            var owner = owners[plan.ViewId];
             var (doc, hash) = OcclRenderEvidence.ReadFile(path, wantedHash);
-            var evidence = OcclRenderEvidence.Read(doc, plan, expected, inputs => assets.Restore(inputs));
+            var evidence = OcclRenderEvidence.Read(doc, plan, owner.Expected, inputs => assets.Restore(inputs));
             checkpoint.Measurement(new(plan.ViewId, Path.GetFullPath(path), hash));
-            results.Add(plan.ViewId, new(plan.ViewId, pair.Id, plan.Cell, Path.GetFullPath(path), hash, evidence.Score,
+            results.Add(plan.ViewId, new(plan.ViewId, owner.Pair.Id, plan.Cell, Path.GetFullPath(path), hash, evidence.Score,
                 evidence.SceneDepthSha256, null, reused));
             if (evidence.Score.VisibleHiding && FirstVisibleSeconds is null) FirstVisibleSeconds = elapsed.Elapsed.TotalSeconds;
         }
@@ -120,15 +129,26 @@ sealed class OcclDirectedRenderer
             if (saved?.Measurements.GetValueOrDefault(plan.ViewId) is { } prior)
             { Import(plan, prior.ReportPath, prior.ReportSha256, reused: true); plans.Remove(plan.ViewId); }
         if (plans.Count == 0 || cancellation.IsCancellationRequested || ChildRunner.Now() >= deadline) return;
-        string batch = Path.Combine(folder, "pair-" + pair.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        string batchId = "batch-" + (serial++).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string batch = Path.Combine(folder, batchId);
         Directory.CreateDirectory(batch);
-        string selection = Path.Combine(batch, "selection.json"), shots = Path.Combine(batch, "views.json"), rendered = Path.Combine(batch, "reports");
-        File.WriteAllBytes(selection, selectionBytes);
+        string selection = Path.Combine(batch, "selection-map.json"), shots = Path.Combine(batch, "views.json"), rendered = Path.Combine(batch, "reports");
+        var selections = new Dictionary<long, string>();
+        foreach (var plan in plans.Values)
+        {
+            var owner = owners[plan.ViewId];
+            if (selections.ContainsKey(owner.Pair.Ordinal)) continue;
+            string file = "pair-" + owner.Pair.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-selection.json";
+            File.WriteAllBytes(Path.Combine(batch, file), owner.Selection); selections.Add(owner.Pair.Ordinal, file);
+        }
+        File.WriteAllBytes(selection, JsonSerializer.SerializeToUtf8Bytes(new { schema = "occlusion-report-selection-map/1",
+            views = plans.Values.Select(p => new { view = p.ViewId, selection = selections[owners[p.ViewId].Pair.Ordinal],
+                sha256 = owners[p.ViewId].Expected.Selection }).ToArray() }));
         WorklistIo.Write(shots, new("Directed occlusion candidates", plans.Values.GroupBy(p => p.Cell)
             .Select(g => new WorklistCell(g.Key, g.Select(p => p.Shot).ToArray())).ToArray(), Probe: "occlprobe"));
-        var argv = Arguments(renderer, shots, rendered, selection, rulePath, options, WorldReadSwitch.CacheOption);
+        var argv = Arguments(renderer, shots, rendered, selection, rulePath, options, WorldReadSwitch.CacheOption, selectionMap: true);
         var result = new ChildRunner("occlprobe-directed-render", logs, deadline, null, cancellation)
-            .Run(new ChildJob("render-" + pair.Ordinal, argv), echo: true);
+            .Run(new ChildJob("render-" + batchId, argv), echo: true);
         children.Add(result);
         ChildJobs += result.Attempt;
         if (result.Attempt == 0) return;
@@ -151,17 +171,17 @@ sealed class OcclDirectedRenderer
             catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidOperationException or KeyNotFoundException)
             {
                 if (id is null || !plans.TryGetValue(id, out var plan) || results.ContainsKey(id)) throw;
-                results.Add(id, new(id, pair.Id, plan.Cell, path, null, null, null, ex.Message, false));
+                results.Add(id, new(id, owners[id].Pair.Id, plan.Cell, path, null, null, null, ex.Message, false));
             }
         }
     }
 
     internal static IReadOnlyList<string> Arguments(string renderer, string shots, string rendered, string selection,
-        string rulePath, OcclRenderOptions options, string? cache)
+        string rulePath, OcclRenderOptions options, string? cache, bool selectionMap = false)
     {
         var argv = new List<string> { renderer, "--worklist", shots, "--instance", options.Instance, "--game", options.Game,
             "--profile", options.Profile, "--config-identity", "--out", rendered, "--planes-report", "--occlusion-rule", rulePath,
-            "--depth-measurement", "--occlusion-band-counts", "--planes-report-selection", selection, "--planes-measure-selection",
+            "--depth-measurement", "--occlusion-band-counts", selectionMap ? "--planes-report-selection-map" : "--planes-report-selection", selection, "--planes-measure-selection",
             "--size", "1200", "--aspect", "1", "--msaa", "0", "--nav", "off", "--bos", "on", "--visibility-budget", "4096" };
         if (options.Order is not null) argv.AddRange(new[] { "--order", options.Order });
         if (cache is not null) argv.AddRange(new[] { "--world-read-cache", cache });

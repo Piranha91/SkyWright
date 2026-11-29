@@ -98,6 +98,14 @@ The renderer is a contained child with the search deadline and cancellation toke
 interrupted shot; the unfinished views remain pending. Setup and mandatory final identity verification are included in
 the reported elapsed time and may extend the cooperative allowance. The child reports its stop/exit and log identity.
 
+The first candidate pair launches immediately. Later candidates share a child after eight pairs or
+two seconds of collection, checked between completed pairs; finite completion flushes the tail.
+Every view keeps its own exact hashed plane/subject selection through a worklist selection map.
+The existing renderer reuses scenes under its dependency checks; grouping never substitutes a
+cell-name match for input identity. The global allowance and cancellation still stop the child,
+and completed pairs whose views were not reached remain pending in the checkpoint. Batch membership
+does not affect a saved report's selection identity or its strict import on continuation.
+
 Each result has a `.work.jsonl` checkpoint. `--resume previous.json.work.jsonl --out next.json` validates configuration,
 request/targets, state, rule, camera policy, executable/engine/asset-reader builds and all previously read asset providers
 and bytes. Only complete newline-terminated pair events are reusable; an interrupted last pair is attempted again.

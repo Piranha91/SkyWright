@@ -9,6 +9,8 @@ sealed class PlanesReportSelection
 {
     public const string Flag = "--planes-report-selection";
     public const string Schema = "occlusion-report-selection/1";
+    public const string MapFlag = "--planes-report-selection-map";
+    public const string MapSchema = "occlusion-report-selection-map/1";
     readonly HashSet<FormKey>? planes, subjects;
     public string Sha256 { get; }
 
@@ -16,6 +18,44 @@ sealed class PlanesReportSelection
         => (this.planes, this.subjects, Sha256) = (planes, subjects, sha256);
 
     public static PlanesReportSelection Read(string path) => Parse(File.ReadAllBytes(path));
+
+    /// <summary>A batch changes only the per-view selection. Every view keeps the same independently hashed
+    /// selection contract as a single-pair run; no union of unrelated subjects or planes is measured.</summary>
+    public static IReadOnlyDictionary<string, PlanesReportSelection> ReadMap(string path, IEnumerable<string> labels)
+    {
+        var wanted = labels.ToArray();
+        if (wanted.Length == 0 || wanted.Any(string.IsNullOrWhiteSpace) || wanted.Distinct(StringComparer.Ordinal).Count() != wanted.Length)
+            throw new InvalidDataException("A selection map requires unique, nonempty worklist view labels.");
+        using var json = JsonDocument.Parse(File.ReadAllBytes(path));
+        static void Fields(JsonElement value, params string[] allowed)
+        {
+            if (value.ValueKind != JsonValueKind.Object) throw new InvalidDataException("The selection map contains a non-object entry.");
+            var names = value.EnumerateObject().Select(p => p.Name).ToArray();
+            if (names.Length != allowed.Length || names.Distinct(StringComparer.Ordinal).Count() != names.Length
+                || names.Except(allowed, StringComparer.Ordinal).Any())
+                throw new InvalidDataException("The selection map contains missing, duplicate or unknown fields.");
+        }
+        var root = json.RootElement; Fields(root, "schema", "views");
+        if (root.GetProperty("schema").GetString() != MapSchema || root.GetProperty("views").ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("The selection map schema or view list is unsupported.");
+        var result = new Dictionary<string, PlanesReportSelection>(StringComparer.Ordinal);
+        var files = new Dictionary<string, PlanesReportSelection>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in root.GetProperty("views").EnumerateArray())
+        {
+            Fields(entry, "view", "selection", "sha256");
+            string view = entry.GetProperty("view").GetString() ?? "", file = entry.GetProperty("selection").GetString() ?? "";
+            if (string.IsNullOrWhiteSpace(view) || string.IsNullOrWhiteSpace(file))
+                throw new InvalidDataException("Each selection map entry needs a view label and selection file.");
+            file = Path.GetFullPath(file, Path.GetDirectoryName(Path.GetFullPath(path))!);
+            if (!files.TryGetValue(file, out var selection)) files.Add(file, selection = Read(file));
+            if (!string.Equals(selection.Sha256, entry.GetProperty("sha256").GetString(), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("A mapped selection's bytes do not match its hash; recreate the batch.");
+            if (!result.TryAdd(view, selection)) throw new InvalidDataException("A selection map repeats a view label.");
+        }
+        if (!result.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(wanted))
+            throw new InvalidDataException("The selection map must cover exactly the worklist's view labels.");
+        return result;
+    }
 
     public static PlanesReportSelection Parse(byte[] bytes)
     {

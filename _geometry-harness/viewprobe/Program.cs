@@ -325,6 +325,8 @@ string occlusionMode = "off";
 bool planesReport = false;
 string? planesSelectionPath = null;
 ViewProbe.PlanesReportSelection? planesSelection = null;
+string? planesSelectionMapPath = null;
+IReadOnlyDictionary<string, ViewProbe.PlanesReportSelection>? planesSelectionMap = null;
 // --depth-measurement: a --planes-report run without the appearance work (DepthMeasurement.cs); --keep-all-masks
 // keeps every evidence mask under it.
 bool depthMeasurement = false, keepAllMasks = false, visibleBandCounts = false, measureSelection = false;
@@ -894,6 +896,12 @@ for (int i = argStart; i < args.Length; i++)
         { Console.Error.WriteLine("--planes-report-selection needs one file; supply a single selection file after the flag."); return 2; }
         planesSelectionPath = args[++i];
     }
+    else if (args[i] == ViewProbe.PlanesReportSelection.MapFlag)
+    {
+        if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) || planesSelectionMapPath is not null)
+        { Console.Error.WriteLine("--planes-report-selection-map needs one file; supply a single map after the flag."); return 2; }
+        planesSelectionMapPath = args[++i];
+    }
     else if (args[i] == ViewProbe.DepthMeasurement.Flag) depthMeasurement = true;
     else if (args[i] == ViewProbe.DepthMeasurement.KeepAllMasksFlag) keepAllMasks = true;
     else if (args[i] == ViewProbe.DepthMeasurement.VisibleBandFlag) visibleBandCounts = true;
@@ -1260,7 +1268,15 @@ if (keepAllMasks && !depthMeasurement)
 { Console.Error.WriteLine("--keep-all-masks only means anything with --depth-measurement, since without it every mask is already written; add --depth-measurement or drop it."); return 1; }
 if (visibleBandCounts && (!depthMeasurement || size != OcclusionPixelScore.Width || MathF.Abs(canvasAspect - 1f) > 1e-6f))
 { Console.Error.WriteLine("--occlusion-band-counts requires --depth-measurement --size 1200 --aspect 1:1; use the frozen scorer's raster or drop the flag."); return 2; }
-if (measureSelection && (!depthMeasurement || planesSelection is null))
+if (planesSelectionMapPath is not null)
+{
+    if (worklist is null || planesSelection is not null || !measureSelection || !depthMeasurement || !planesReport || interactiveMode)
+    { Console.Error.WriteLine("A selection map requires a non-interactive measured worklist and cannot be combined with a global selection."); return 2; }
+    try { planesSelectionMap = ViewProbe.PlanesReportSelection.ReadMap(planesSelectionMapPath, worklist.Cells.SelectMany(c => c.Shots).Select(s => s.Label)); }
+    catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or InvalidOperationException or ArgumentException)
+    { Console.Error.WriteLine("Selection map refused: " + ex.Message); return 2; }
+}
+if (measureSelection && (!depthMeasurement || (planesSelection is null && planesSelectionMap is null)))
 { Console.Error.WriteLine("--planes-measure-selection requires --depth-measurement and --planes-report-selection; name the subjects and planes to measure."); return 2; }
 if (occlusionQuery && !depthMeasurement)
 { Console.Error.WriteLine("--occlusion-query only applies with --depth-measurement, whose isolated draws it counts; add --depth-measurement or drop the flag."); return 1; }
@@ -1867,6 +1883,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     string routeLabel = "";
     float? shotFloorZ = null;
     HarnessShared.WorklistShot? shotSpec = null;   // the shot's own props, routes and NPCs, each applied where it belongs below
+    var shotPlanesSelection = planesSelectionMap is null ? planesSelection : planesSelectionMap[worklist!.Cells[wlCell].Shots[wlShot].Label];
     // The camera INPUTS this shot renders from, kept so the frame can name the command that
     // reproduces IT rather than the whole worklist's. Null outside a worklist, where the process's
     // own command line already is that command.
@@ -4682,8 +4699,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             ? ViewProbe.ReplayCommand.ForShot(args, worklist.Cells[wlCell].Cell, shotCam,
                   new ViewProbe.ReplayCommand.ShotView(navMode, cullAbove, showPlanes,
                                                        occlusionMode, stateSpec, canvasAspect),
-                  ViewProbe.ReplayCommand.Requires(shotSpec), worklistPaths.Count == 1 ? worklistPaths[0] : null,
-                  shotPlan?.ReplayWorklistPath)
+                  planesSelectionMap is null ? ViewProbe.ReplayCommand.Requires(shotSpec) : "per-view report selections",
+                  worklistPaths.Count == 1 ? worklistPaths[0] : null,
+                  planesSelectionMap is null ? shotPlan?.ReplayWorklistPath : null)
             : replayArgs;
         if (collectArtifacts) completedArtifacts.SetReplay(shotReplay);
         string camMeta = $"args: {shotReplay} | pose: {camPose}"
@@ -5138,7 +5156,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 var eyeS = eyePos.Value;
                 var rows = new List<object>();
                 // Output projection does not narrow blockers; an explicit measurement mode separately limits isolation.
-                var projection = planesSelection?.Apply(os.Refs, planes, measurementLimited: measureSelection);
+                var projection = shotPlanesSelection?.Apply(os.Refs, planes, measurementLimited: measureSelection);
                 IReadOnlyList<ViewProbe.PlaneRender> reportPlanes = projection?.Planes ?? planes;
                 IReadOnlyList<ViewProbe.RefOcclusion> reportRefs = projection?.Refs ?? os.Refs;
                 // Each candidate body once; every plane below carries only its overlays (schema v2).
@@ -5264,7 +5282,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     });
                 var inputJson = System.Text.Json.JsonSerializer.Serialize(new { plugins, stateSpec, bosMode, keepFx, cullAbove, size,
                     occlusionBandPolicy = visibleBandCounts ? OcclusionPixelScore.Policy : null,
-                    measurementSelectionSha256 = measureSelection ? planesSelection?.Sha256 : null,
+                    measurementSelectionSha256 = measureSelection ? shotPlanesSelection?.Sha256 : null,
                     texturePolicy = ViewProbe.TexturePolicy.Current.Token,
                     worldRead = ViewProbe.WorldReadChoice.ShotToken,   // which read the walk came from (WorldReadFeed.cs)
                     visibilityBudget = os.VisibilityBudget,
@@ -5378,7 +5396,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             reportRenderPath = outFile;
             shotDepthMeasurement = depthMeasurement ? new ViewProbe.DepthMeasurement { KeepAllMasks = keepAllMasks,
                 OcclusionQuery = occlusionQuery, VisibleBand = visibleBandCounts,
-                MeasurementSelection = measureSelection ? planesSelection : null } : null;
+                MeasurementSelection = measureSelection ? shotPlanesSelection : null } : null;
             int rendered = ViewProbe.TexturedScene.RenderToPng(
                    scene, assets, dataDir, modFolders, overwriteDir,
                    (eyePos.Value, lookPos.Value, fov), g, r, terrainPatches, terrainLayers, navMode, navColor,

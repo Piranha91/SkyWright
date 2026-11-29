@@ -332,6 +332,7 @@ static class PlanesReportCandidatesSelfTest
         Check(calls == 0 && measureRefs[0].Parts.All(s => s.Visibility is { Assessed: false }),
             "PM7 explicit empty selection has no measurements rather than zero-valued clear results");
 
+        PlanesSelectionMapSelfTest.Run(Check);
         Console.WriteLine(fails == 0 ? "planes-report selftest: all checks passed" : $"planes-report selftest: {fails} check(s) FAILED");
         return fails == 0 ? 0 : 1;
     }

@@ -64,6 +64,21 @@ static class OcclDirectedSearchSelfTest
             var view = new OcclDirectedViewResult("view/0", "Candidate", "exact eye", cell.ToString(), world.ToString(), new[] { 1f, 2, 3 },
                 new[] { 4f, 5, 3 }, 65, "A", "B", false);
             var candidate = pair with { Status = "render-candidate", Refusal = null, Views = new[] { view } };
+            var batch = new OcclRenderBatch();
+            batch.Add(pair, 0);
+            check("DB1 noncandidate pairs start no batch", batch.Take(10).Count == 0, "no renderer setup for a refused pair");
+            batch.Add(candidate, 10);
+            check("DB2 first candidate is measured immediately", batch.Take(10).SequenceEqual(new[] { candidate }), "no collection delay before first witness");
+            for (int i = 1; i <= 7; i++) batch.Add(candidate with { Ordinal = i, Id = "batch/" + i }, 11);
+            check("DB3 later candidates wait within the count and time bounds", batch.Take(12.99).Count == 0, "amortize one scene setup");
+            batch.Add(candidate with { Ordinal = 8, Id = "batch/8" }, 12.99);
+            check("DB4 eight candidate pairs flush in input order", batch.Take(12.99).Select(p => p.Ordinal).SequenceEqual(Enumerable.Range(1, 8).Select(i => (long)i)), "bounded batch, stable camera order");
+            batch.Add(candidate, 20);
+            check("DB5 sparse work flushes at the two-second boundary", batch.Take(21.99).Count == 0 && batch.Take(22).SequenceEqual(new[] { candidate }),
+                "not postponed until another candidate arrives");
+            batch.Add(candidate, 30);
+            check("DB6 finite completion flushes its tail once", batch.Take(30, finish: true).SequenceEqual(new[] { candidate }) && batch.Take(31, finish: true).Count == 0,
+                "no lost or duplicate completed candidate");
             string report = Path.Combine(dir, "view-planes.json"); File.WriteAllText(report, "{\"schema\":\"fixture\"}");
             var readReport = OcclRenderEvidence.ReadFile(report, null);
             var measurement = new OcclDirectedMeasurement(view.Id, report, readReport.Sha256);
@@ -131,6 +146,17 @@ static class OcclDirectedSearchSelfTest
         check("DR6 actual renderer parser consumes the selection and boolean switch", parsed.ExitCode == 1 && parsed.Stopped is null
             && parserLog.Contains("--depth-measurement does nothing in --stations mode", StringComparison.Ordinal)
             && !Directory.Exists(Path.Combine(dir, "not rendered")), "expected post-parse refusal, no data walk or GPU; " + parserLog);
+        string map = Path.Combine(dir, "parser selection map.json");
+        File.WriteAllBytes(map, JsonSerializer.SerializeToUtf8Bytes(new { schema = "occlusion-report-selection-map/1",
+            views = new[] { new { view = "parser control", selection = Path.GetFileName(selection), sha256 = ConfigurationIdentity.Sha256File(selection) } } }));
+        var mapLaunch = OcclDirectedRenderer.Arguments(renderer, shots, Path.Combine(dir, "not rendered map"), map,
+            parserRule, options, null, selectionMap: true).Concat(new[] { "--stations", "not read stations.json" }).ToArray();
+        var mapParsed = new ChildRunner("occlprobe-render-map-parser-control", parserLogs, ChildRunner.Now() + 20)
+            .Run(new ChildJob("map-parser", mapLaunch));
+        string mapLog = File.ReadAllText(Path.Combine(parserLogs, "map-parser.txt"));
+        check("DR7 actual renderer parser binds a per-view selection map", mapParsed.ExitCode == 1 && mapParsed.Stopped is null
+            && mapLog.Contains("--depth-measurement does nothing in --stations mode", StringComparison.Ordinal)
+            && !Directory.Exists(Path.Combine(dir, "not rendered map")), "map files parsed before deliberate no-GPU refusal; " + mapLog);
         int result = OcclDirectedSearch.Write(cfg, mods, assets, Path.Combine(dir, "request.json"), rule, output,
             Array.Empty<string>(), 120, null, Stopwatch.StartNew(), options);
         using var doc = JsonDocument.Parse(File.ReadAllBytes(output)); var root = doc.RootElement;

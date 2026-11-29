@@ -133,11 +133,15 @@ static class OcclDirectedSearch
             }
             var plans = new Dictionary<FormKey, OcclDirectedStationPlan>();
             var renderCells = renderer is null ? null : new OcclRenderCells(read.AllCells.Where(c => c.Worldspace is { } w && worlds.Contains(w)));
-            void Measure(OcclDirectedPairResult pair)
+            var renderBatch = new OcclRenderBatch();
+            void Measure(OcclDirectedPairResult? pair, bool finish = false)
             {
                 if (renderer is null) return;
+                if (pair is not null) renderBatch.Add(pair, elapsed.Elapsed.TotalSeconds);
+                var ready = renderBatch.Take(elapsed.Elapsed.TotalSeconds, finish);
+                if (ready.Count == 0) return;
                 phase = "directed measurements";
-                renderer.Measure(pair, renderCells!, snapshot, modelSources, checkpoint, saved,
+                renderer.Measure(ready, renderCells!, snapshot, modelSources, checkpoint, saved,
                     ChildRunner.Now() + Math.Max(0, allowanceSeconds - elapsed.Elapsed.TotalSeconds), cancel.Token);
                 phase = "directed pairs";
             }
@@ -224,6 +228,7 @@ static class OcclDirectedSearch
                 if (firstCandidateSeconds is null && result.Status == "render-candidate") firstCandidateSeconds = elapsed.Elapsed.TotalSeconds;
                 Measure(result);
             }
+            Measure(null, finish: true);
             if (saved is not null && saved.Pairs.Count > completed.Count)
                 throw new InvalidDataException("The checkpoint contains pairs outside this inventory; start a new search.");
         }
