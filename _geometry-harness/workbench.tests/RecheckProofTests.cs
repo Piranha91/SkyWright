@@ -155,6 +155,32 @@ public sealed class RecheckProofTests
         Assert.Contains("written at 600", ex.Message);
     }
 
+    /// <summary>R2: a proof asked about one object judges every object the patch moves; here the patch moves only the world's
+    /// reference, which the proof was not asked about, and the arms read by object name it.</summary>
+    [Fact]
+    public async Task A_proof_judges_an_object_the_patch_moves_beyond_what_it_was_asked_about()
+    {
+        using var b = await Make();
+        var said = new List<string>();
+        var m = typeof(Recheck).GetMethod("RunAll", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+        var other = "000999:HcWbWorld.esm";
+        var args = m.GetParameters().Select(p => p.Name switch
+        {
+            "bundleDir" => (object?)b.Bundle, "arm" => "candidate-01", "row" => Row, "patchPlugin" => "WbRe.esp", "patchFolder" => b.Folder,
+            "instance" => b.W.Instance, "profile" => "Default", "game" => b.Game, "workDir" => b.Work,
+            "engine" => RunEngine.OfBuiltIn(TestBuild.Runcontrol), "conflictdiffExe" => TestBuild.Program("conflictdiff"),
+            "buildDirs" => Array.Empty<string>(), "localProbesRoot" => TestBuild.Layout.Root, "say" => (Action<string>)said.Add,
+            "disabled" => null, "moved" => new[] { other }, "ct" => CancellationToken.None, "routeAt" => null, "armReported" => null,
+            "batch" => false, "asked" => null,
+            _ => throw new Xunit.Sdk.XunitException($"Recheck.RunAll has a parameter {p.Name} this test does not know"),
+        }).ToArray();
+        RecheckResult r;
+        try { r = (RecheckResult)m.Invoke(null, args)!; }
+        catch (TargetInvocationException ex) when (ex.InnerException is { } ie) { throw new Xunit.Sdk.XunitException(ie.Message); }
+        Assert.Equal($"{other}, {TiltedRefWorld.Ref}", r.Nudged);
+        Assert.Contains(said, s => s.StartsWith($"the patch also moves {TiltedRefWorld.Ref}"));
+    }
+
     /// <summary>A batch's trial patch is written from its edits alone, so a reference it changes beyond them is a refusal, not an enlargement.</summary>
     [Fact]
     public async Task A_batch_patch_changing_a_reference_beyond_its_edits_is_refused()

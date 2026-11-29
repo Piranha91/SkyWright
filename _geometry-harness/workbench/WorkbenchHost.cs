@@ -1798,7 +1798,8 @@ internal sealed class WorkbenchHost : IWorkbenchScene
                                        _window?.Dispatcher.BeginInvoke(() => Say("trial re-check: " + s)); },
             moved: contact ? new[] { key } : null, ct: ct,
             routeAt: contact && _trials?.Proving is { } pe ? new[] { (key, pe.Before.Position, pe.After.Position) } : null,
-            armReported: contact && FormKey.TryFactory(key, out var pk) ? arm => _window?.Dispatcher.BeginInvoke(() => _session.ArmReported(pk, arm)) : null), ct);
+            armReported: contact && FormKey.TryFactory(key, out var pk) ? arm => _window?.Dispatcher.BeginInvoke(() => _session.ArmReported(pk, arm)) : null,
+            asked: _trials?.Proving is { } pv ? new[] { Recheck.Asked(pv) } : null), ct);   // the trial patch is this one edit (proposal 03 R0)
         var un = Path.Combine(work, "unpatched.json"); var pa = Path.Combine(work, "patched.json");
         return new TrialRecheck(r, ClearRule.OthersOfRef(un, pa, r.Row.Id, key), ClearRule.StillHolding(pa, key), population, r.ContactNew,
                                 contact ? NudgeProofRule.HeldPairs(un, key) : null, r.Route);

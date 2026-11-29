@@ -269,6 +269,12 @@ internal static class Recheck
         }
         if (disabled is null && moved is { Count: > 0 } && probe != "contactprobe")
         {
+            // R2: the arms read by object judge every reference the patch moves, not only the ones asked for (an edit staged
+            // earlier rides in the same patch), each at the two places the read-back gives where the caller gave none
+            var grown = RecheckDelta.Enlarge(moved, routeAt, delta);
+            if (grown.Added.Count > 0)
+                say($"the patch also moves {string.Join(", ", grown.Added)}, which this proof was not asked about; every arm judges it too");
+            moved = grown.Moved; routeAt = grown.At;
             // A nudge (Gate C) also re-runs contactprobe: whatever the move leaves in the air is a created placement-contact
             // row, kept apart (ContactNew) so the proof's word and the banner both see it.
             var (madapter, mwhy) = ContactArm(bundleDir, arm, moved);
@@ -505,6 +511,18 @@ internal static class Recheck
         return "not called resolved: " + string.Join(", and ", missing.Select(x => System.Text.RegularExpressions.Regex.Replace(x, @" \(.*\)$", "")));
     }
 
+    /// <summary>A staged edit as a proof's request (R0): the reference, the place it starts from and the place staged.</summary>
+    internal static RequestedEdit Asked(PendingEdit e) => new(e.Ref.ToString(), e.Before.Position, e.After.Position, e.After.Rotation, e.Disable);
+
+    /// <summary>What puts a patch outside the placed-reference class, in a few words.</summary>
+    internal static string OutsideWhat(PatchDelta d)
+    {
+        var what = d.Refs.Where(x => x.Kind is PatchChange.OtherFields or PatchChange.Created)
+            .Select(x => x.Kind == PatchChange.Created ? $"{x.Key} is a new record" : $"{x.Key} changes {string.Join(", ", x.Fields.Where(f => f != "Placement"))}")
+            .Concat(d.Other.Select(o => $"{o} is another record")).ToList();
+        return what.Count <= 2 ? string.Join("; ", what) : $"{string.Join("; ", what.Take(2))} and {what.Count - 2} more";
+    }
+
     /// <summary>What a nudge's re-check did not check, in the order the banner says it.</summary>
     static List<string> NudgeMissing(RecheckResult r)
     {
@@ -512,6 +530,9 @@ internal static class Recheck
         if (r.Route?.Word != "held")
             missing.Add(r.Route is null ? "walking routes were not checked" : r.Route.Word == "not run" ? $"walking routes were not checked ({r.Route.Sentence})" : $"walking routes could not be shown uncut ({r.Route.Sentence})");
         if (!(r.ContactNote is null && r.ContactNew is not null)) missing.Add($"what rests on it was not judged ({r.ContactNote ?? "placement contact did not run"})");
+        // R0, R2: a patch that changes more than places is outside the class a nudge's proof covers
+        if (r.Delta is { Class: PatchClass.Outside } d)
+            missing.Add($"the patch changes more than places, which this proof does not cover ({OutsideWhat(d)})");
         return missing;
     }
 
@@ -539,7 +560,7 @@ internal static class Recheck
         bool contactOk = r.ContactNote is null && r.ContactNew is not null;
         bool routeOk = r.Route?.Word == "held";
         var oldCut = r.Route is { Remains.Count: > 0 } rr ? $"; {string.Join(" and ", rr.Remains.Select(nameOf))} already blocked a walking route before the move and still {(rr.Remains.Count == 1 ? "does" : "do")}" : "";
-        if (contactOk && routeOk && r.TouchesWhy is null)
+        if (contactOk && routeOk && r.TouchesWhy is null && r.Delta is not { Class: PatchClass.Outside })
             return $"{head}: resolved. {me} is clear of {them}, nothing is left in the air and no walking route is cut{touches}{oldCut}.";
         var missing = NudgeMissing(r);
         string tail = missing.Count == 0 ? "So it is not called resolved." : $"{char.ToUpperInvariant(missing[0][0])}{missing[0][1..]}{string.Concat(missing.Skip(1).Select(m => ", and " + m))}, so it is not called resolved.";

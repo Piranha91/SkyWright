@@ -173,6 +173,40 @@ public sealed class RecheckDeltaTests : IDisposable
         Assert.Contains(c.Extra, x => x.Contains("Static"));
     }
 
+    /// <summary>R2: the arms read by object judge every reference the patch moves; an edit staged earlier that rides in the patch is
+    /// added with the read-back's two places, the caller's places are kept, and a carried or disabled reference is not added.</summary>
+    [Fact]
+    public void The_arms_judge_every_moved_reference_of_the_patch_at_its_two_read_back_places()
+    {
+        var d = RecheckDelta.Read(Patch("PGrow", (A, MoveTo(40)), (E, MoveTo(900)), (D, Same), (C, Disable)), Order);
+        var callers = (A.ToString(), new Vec3(1, 2, 3), new Vec3(4, 5, 6));
+        var g = RecheckDelta.Enlarge(new[] { A.ToString() }, new[] { callers }, d);
+        Assert.Equal(new[] { A.ToString(), E.ToString() }, g.Moved);
+        Assert.Equal(new[] { E.ToString() }, g.Added);
+        Assert.Equal(callers, g.At.Single(x => x.Key == A.ToString()));
+        Assert.Equal((E.ToString(), new Vec3(400, 0, 0), new Vec3(900, 0, 0)), g.At.Single(x => x.Key == E.ToString()));
+        // with no places from the caller, both come from the read-back
+        var none = RecheckDelta.Enlarge(new[] { A.ToString() }, null, d);
+        Assert.Equal((A.ToString(), new Vec3(0, 0, 0), new Vec3(40, 0, 0)), none.At.Single(x => x.Key == A.ToString()));
+    }
+
+    /// <summary>R0, R2: a nudge's proof of a patch outside the first class is never called resolved, in the Edits line or the banner.</summary>
+    [Fact]
+    public void A_nudge_proof_of_a_patch_that_changes_more_than_places_is_not_called_resolved()
+    {
+        var scaled = RecheckDelta.Read(Patch("PScale2", (A, r => { r.Placement!.Position = new P3Float(40, 0, 0); r.Scale = 2f; })), Order);
+        var moved = RecheckDelta.Read(Patch("PMove2", (A, MoveTo(40))), Order);
+        var ok = new RecheckResult(new RowVerdict("open", "resolved", "repaired", "resolved."), Array.Empty<RowVerdict>(), "verdict : DIFFERENTIAL-VERIFIED",
+                                   Array.Empty<string>(), "one build", 1, Nudged: A.ToString(), ContactNew: Array.Empty<RowVerdict>(),
+                                   Route: new RouteArmResult("held", "no walking route cut", Array.Empty<string>()));
+        Assert.Equal("resolved", Recheck.NudgeOutcome(ok with { Delta = moved }));
+        var outside = ok with { Delta = scaled };
+        Assert.StartsWith("not called resolved: the patch changes more than places", Recheck.NudgeOutcome(outside));
+        var banner = Recheck.NudgeBanner(3, outside, k => k);
+        Assert.Contains("not called resolved", banner);
+        Assert.Contains($"{A} changes Scale", banner);
+    }
+
     [Fact]
     public void A_reference_with_no_winner_is_a_new_record()
     {

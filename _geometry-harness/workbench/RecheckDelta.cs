@@ -153,6 +153,27 @@ internal static class RecheckDelta
         return new DeltaCheck(extra, missing, displaced, sentence);
     }
 
+    /// <summary>R2: the references the arms read by object (contact words, the route arm, what a moved object still touches) judge:
+    /// the ones asked for, then every other reference the patch moves (<see cref="Added"/>). Each gets the two places the route arm
+    /// needs: the caller's where it gave them, else the winner's place and the written one, from the read-back. The dependency
+    /// closure of what the probes measure (model providers, enable parents, base records) stays the population's
+    /// (<c>PopulationScope</c> S1-S4); this only stops the arms read by object from judging fewer references than the patch moves.</summary>
+    internal static (IReadOnlyList<string> Moved, IReadOnlyList<(string Key, Vec3 Home, Vec3 At)> At, IReadOnlyList<string> Added) Enlarge(
+        IReadOnlyList<string> moved, IReadOnlyList<(string Key, Vec3 Home, Vec3 At)>? at, PatchDelta d)
+    {
+        var have = moved.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = d.Moved.Where(r => !have.Contains(r.Key)).Select(r => r.Key).ToList();
+        var all = moved.Concat(added).ToList();
+        var byDelta = d.Moved.Where(r => r.WinnerPosition is not null).ToDictionary(r => r.Key, StringComparer.OrdinalIgnoreCase);
+        var places = new List<(string Key, Vec3 Home, Vec3 At)>();
+        foreach (var k in all)
+        {
+            if (at?.FirstOrDefault(x => string.Equals(x.Key, k, StringComparison.OrdinalIgnoreCase)) is { Key: not null } given) places.Add(given);
+            else if (byDelta.TryGetValue(k, out var r)) places.Add((k, r.WinnerPosition!.Value, r.Position));
+        }
+        return (all, places, added);
+    }
+
     static string Few(List<string> xs) => xs.Count <= 3 ? string.Join(", ", xs) : $"{string.Join(", ", xs.Take(3))} and {xs.Count - 3} more";
 
     static bool Near(Vec3 a, Vec3 b, float t) => MathF.Abs(a.X - b.X) <= t && MathF.Abs(a.Y - b.Y) <= t && MathF.Abs(a.Z - b.Z) <= t;
