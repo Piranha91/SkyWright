@@ -352,6 +352,34 @@ internal sealed class EditSession
         return new PendingEdit(key, mine[0].Before, mine[^1].After, mine.Any(e => e.Disable));
     }
 
+    /// <summary>Owner's decision 5: drop a batch's rejected objects (<see cref="NudgeDropPlan.Dropped"/>, drawn where the load order
+    /// places them again) and keep the plan's <see cref="NudgeDropPlan.StayProven"/> lines as the proof worded them; every other
+    /// line of the batch becomes not yet proven, saying why. Returns false and changes nothing when the batch is not staged as the
+    /// plan read it (an object dropped is no longer rejected, or a kept one is no longer the line the plan judged).</summary>
+    internal bool DropFromBatch(string batch, NudgeDropPlan plan)
+    {
+        var mine = _pending.Where(e => e.Batch == batch).ToList();
+        if (mine.Count == 0 || plan.Dropped.Any(k => mine.LastOrDefault(e => e.Ref == k) is not { Nudge: { } n } || !NudgeRule.Rejected(n))
+            || plan.StayProven.Any(k => mine.LastOrDefault(e => e.Ref == k) is not { Nudge: { } n } || NudgeRule.Unproven(n) || NudgeRule.Rejected(n)))
+            return false;
+        Replacing?.Invoke();
+        var drop = plan.Dropped.ToHashSet();
+        foreach (var k in drop)
+        {
+            var first = _pending.First(e => e.Ref == k);
+            _pending.RemoveAll(e => e.Ref == k);
+            _proving.Remove(k);
+            RefPlacementEdit.Apply(RefOf(k), first.Before);
+        }
+        var keep = plan.StayProven.ToHashSet();
+        var why = plan.ProveAgain.ToDictionary(a => a.Key, a => a.Why);
+        for (int i = 0; i < _pending.Count; i++)
+            if (_pending[i].Batch == batch && !keep.Contains(_pending[i].Ref) && _pending[i].Nudge is { } note && !NudgeRule.Unproven(note))
+                _pending[i] = _pending[i] with { Nudge = NudgeRule.BatchChangedNote(_pending[i].Before, _pending[i].After) + (why.TryGetValue(_pending[i].Ref, out var w) ? $" ({w})" : "") };
+        Changed?.Invoke($"took back {drop.Count} rejected object(s) of the nudge of {NudgeRule.BatchLabel(batch)}; {keep.Count} stay proven, {why.Count} must be proved again");
+        return true;
+    }
+
     /// <summary>The edits a commit writes: one per reference, its latest pose, in first-edited order.</summary>
     internal IReadOnlyList<PendingEdit> Net()
     {

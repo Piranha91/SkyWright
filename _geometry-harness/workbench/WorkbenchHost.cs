@@ -1887,7 +1887,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         batch = _batch is { } nb2 ? new
         {
             label = _batchLabel, id = nb2.BatchId, phase = nb2.Phase, stagedSeconds = nb2.StagedSeconds, order = nb2.Order,
-            moved = nb2.Moved.Select(m => new { @ref = m.Key.ToString(), name = NameOf(m.Key.ToString()), move = m.Move, line = _session.Pending.LastOrDefault(e => e.Ref == m.Key) is { } pe ? _session.Line(pe, null) : m.Note }).ToList(),
+            moved = nb2.Moved.Select(m => new { @ref = m.Key.ToString(), name = NameOf(m.Key.ToString()), move = m.Move, staged = _session.Pending.Any(e => e.Ref == m.Key), line = _session.Pending.LastOrDefault(e => e.Ref == m.Key) is { } pe ? _session.Line(pe, null) : m.Note }).ToList(),
             leftAlone = nb2.LeftAlone.Select(l => new { @ref = l.Key.ToString(), name = NameOf(l.Key.ToString()), why = l.Why }).ToList(),
             dryRunMasters = _batchDryMasters, mastersCompared = _batchMastersCompared,
         } : null,
@@ -2057,11 +2057,14 @@ internal sealed class WorkbenchHost : IWorkbenchScene
     IReadOnlyList<string>? _batchDryMasters;
     string? _batchMastersCompared;
     int _batchAsk;
+    /// <summary>Owner's decision 5: each proved batch's evidence, by batch id, for a drop of its rejected objects.</summary>
+    readonly Dictionary<string, NudgeDropEvidence?> _batchEvidence = new(StringComparer.Ordinal);
     /// <summary>Owner's decision 9: the plugin nudge's question while it waits for Yes or No.</summary>
     (string Sentence, TaskCompletionSource<bool> Answer)? _question;
 
     Task<string> IWorkbenchScene.NudgeBatchAsync(string scope, string? plugin) => NudgeBatchAsync(scope, plugin);
     string IWorkbenchScene.AnswerNudge(bool yes) => AnswerNudge(yes);
+    string IWorkbenchScene.DropRejected() => DropRejected();
 
     internal string AnswerNudge(bool yes)
     {
@@ -2070,6 +2073,26 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         q.Answer.TrySetResult(yes);
         NudgeChanged?.Invoke();
         return yes ? "moving the other mods' objects too; the nudge goes on." : "leaving the other mods' objects where they stand; their overlaps are left alone, each with the reason.";
+    }
+
+    /// <summary>Owner's decision 5: the latest proved batch with rejected objects drops them; each other line stays proven or is
+    /// marked to be proved again, by <see cref="NudgeBatchDrop.Plan"/> on that proof's evidence.</summary>
+    internal string DropRejected()
+    {
+        if (NudgeRunning is { IsCompleted: false } || NudgeProving is { IsCompleted: false }) throw new InvalidOperationException("a nudge or its proof is running; wait for it before dropping its rejected objects.");
+        var g = _session.Pending.Where(e => e.Batch is not null).GroupBy(e => e.Batch!).LastOrDefault(x => x.Any(e => e.Nudge is { } n && NudgeRule.Rejected(n)))
+                ?? throw new InvalidOperationException("no staged nudge has a rejected object to drop.");
+        var batch = g.ToList();
+        var label = NudgeRule.BatchLabel(g.Key);
+        var keys = batch.Select(e => e.Ref.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var plan = NudgeBatchDrop.Plan(batch, _batchEvidence.GetValueOrDefault(g.Key), _nudgeScopes?.HeldFor(keys), NameOf);
+        if (!_session.DropFromBatch(g.Key, plan)) throw new InvalidOperationException($"the nudge of {label} changed since its proof, so nothing was dropped; press the same Nudge button to prove it again.");
+        foreach (var a in plan.ProveAgain) Say($"nudge of {label}: {NameOf(a.Key.ToString())} must be proved again: {a.Why}");
+        var said = NudgeBatchDrop.Words(label, plan, NameOf);
+        Say(FormattableString.Invariant($"NUDGE DROP of {label}: {plan.Dropped.Count} taken back, {plan.StayProven.Count} stay proven, {plan.ProveAgain.Count} to prove again"));
+        _nudgeSaid = said;
+        AfterStage(); UpdateStatus(); NudgeChanged?.Invoke();
+        return said;
     }
 
     /// <summary>The Nudge cell and Nudge plugin buttons' and the <c>nudge</c> verb's (<c>op</c> cell or plugin) one path (Gate D):
@@ -2152,6 +2175,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             string said = _window!.Dispatcher.Invoke(() =>
             {
                 if (!_session.UpdateBatch(r.Batch, r.Notes, r.Poses)) return $"the nudge of {label} was undone or changed while its proof ran, so the proof's word ({r.Word}) is not kept.";
+                _batchEvidence[r.Batch] = r.Evidence;
                 return r.Banner;
             });
             Say(FormattableString.Invariant($"NUDGE BATCH PROOF of {label} ended {pressed.Elapsed.TotalSeconds:0.0} s after the press: {r.Word}"));
@@ -2509,6 +2533,13 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             };
             row.Children.Add(bt);
         }
+        // owner's decision 5: a proved batch's rejected objects go back, the rest stays proven where the proof shows it
+        row.Children.Add(B("Drop rejected", "take the rejected objects of the staged nudge back to where the load order places them; each other object stays proven only where the probes' own results show a returned object cannot reach it, and the rest are named to prove again", () =>
+        {
+            try { var s = DropRejected(); Say(s); Shell.SetBanner(s); }
+            catch (InvalidOperationException ex) { Say("drop refused: " + ex.Message); Shell.SetBanner(ex.Message); }
+            UpdateStatus(); Invalidate();
+        }));
         // owner's decision 9: the plugin nudge's question about other mods' objects, answered here while it waits
         var yesOthers = new Button { Content = "Yes, move them", Margin = new Thickness(4), Visibility = Visibility.Collapsed, ToolTip = "move the other mods' objects too" };
         var noOthers = new Button { Content = "No, leave them", Margin = new Thickness(4), Visibility = Visibility.Collapsed, ToolTip = "leave the other mods' objects where they stand; their overlaps are left alone, each with the reason" };
