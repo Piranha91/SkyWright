@@ -1,0 +1,39 @@
+using SkyWright.Engine;
+
+namespace HarnessShared;
+
+/// <summary>The station reader's existing actor-solid selection. Diagnostic consumers may use
+/// Geometry even when Complete is false; a station proof must retain that uncertainty.</summary>
+internal sealed record StationFloorModel((Aabb Box, TriangleSoup Soup)? Geometry,
+    bool Complete, string Source, string? Refusal);
+
+internal static class StationFloorGeometry
+{
+    /// <summary>Preserves viewprobe's collision / render fallback / no-floor projection. The
+    /// fallback limit belongs to that diagnostic projection, never to a proof of empty space.</summary>
+    internal static StationFloorModel Select(NifGeometryModel? model)
+    {
+        if (model is not { } m) return new(null, false, "unread", "model was not decoded");
+        bool anySolid = m.CollisionBodies is not null
+            && m.CollisionBodies.Any(b => b.Solid && CollisionLayers.IsActorSolid(b.Layer));
+        var solid = m.HasCollision && anySolid
+            ? m.CollisionSoupFor(b => b.Solid && CollisionLayers.IsActorSolid(b.Layer)) : null;
+        if (m.HasCollision && anySolid && m.CollisionComplete && solid is { TriangleCount: > 0 })
+        {
+            var box = Aabb.Empty;
+            foreach (var v in solid.Vertices) box = box.Add(v);
+            if (!box.IsEmpty)
+            {
+                bool finite = solid.Vertices.All(v => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z));
+                return new((box, solid), finite, "collision", finite ? null : "collision vertices are not finite");
+            }
+        }
+        else if (m.HasCollision && anySolid && m.Soup is { TriangleCount: > 0 and <= 300_000 } render
+                 && !m.Bounds.IsEmpty)
+            return new((m.Bounds, render), false, "fallback", "actor collision was incomplete or had no triangles");
+
+        bool none = !m.HasCollision || (m.CollisionBodies is not null && m.CollisionComplete && !anySolid);
+        return none ? new(null, true, "none", null)
+            : new(null, false, "unread", "actor collision could not establish a complete floor solid");
+    }
+}

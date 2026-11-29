@@ -1703,22 +1703,8 @@ var floorGeo = new Dictionary<string, (Aabb Box, TriangleSoup Soup)?>(StringComp
     if (res.Sources.Count > 0)
     {
         var (bytes, _) = AssetResolver.ReadPlacementSource(res.Sources[0]);
-        if (bytes is not null && NifGeometry.Measure(bytes, includeTriangles: true).Model is { } m)
-        {
-            bool anySolid = m.CollisionBodies is not null
-                && m.CollisionBodies.Any(b => b.Solid && CollisionLayers.IsActorSolid(b.Layer));
-            var solid = m.HasCollision && anySolid
-                ? m.CollisionSoupFor(b => b.Solid && CollisionLayers.IsActorSolid(b.Layer)) : null;
-            if (m.HasCollision && anySolid && m.CollisionComplete && solid is { TriangleCount: > 0 })
-            {
-                var box = Aabb.Empty;
-                foreach (var v in solid.Vertices) box = box.Add(v);
-                if (!box.IsEmpty) got = (box, solid);
-            }
-            else if (m.HasCollision && anySolid && m.Soup is { TriangleCount: > 0 and <= 300_000 } rs
-                     && !m.Bounds.IsEmpty)
-                got = (m.Bounds, rs);          // fallback: an incomplete decode, labelled by this branch
-        }
+        if (bytes is not null)
+            got = HarnessShared.StationFloorGeometry.Select(NifGeometry.Measure(bytes, includeTriangles: true).Model).Geometry;
     }
     floorGeo[rel] = got;
     return got;
