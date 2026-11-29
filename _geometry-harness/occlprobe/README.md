@@ -60,7 +60,20 @@ attribution outcome. A finite search without a witness is not evidence that ever
 Before a proposal becomes a geometric render candidate, it needs a complete station proof for that exact eye.
 The route owner's per-point validator supplies reachability, clearance and child-worldspace checks without running
 the route sampler. A cut or otherwise incomplete dependency context remains unassessed. The provider is currently
-checked on synthetic inputs; live snapshot construction and scan integration are separate pending units.
+checked on synthetic inputs; connecting the live input consumers to directed scanning and scan integration remains pending.
+
+The station input consumer reads prepared sections around a finite set of proposed squares, retaining persistent,
+moved and large-reference floor candidates through the existing floor-filing owners. Base bounds, model paths,
+worldspace defaults and large-reference lists share one top-level read per record snapshot. Floor models are decoded
+only when a physical floor field asks for them. Incomplete scope stops before those reads; missing models, unresolved
+enable chains and diagnostic render fallback remain unassessed. Raw record paths and prepared cells share a source
+identity, and the caller must recheck plugin/model bytes before publishing any proof.
+
+The navmesh consumer resolves winning records and outgoing links incrementally. It retains deleted, moved, unread
+and missing targets, and can stop once the graph owner has enough facts for a requested positive door connection.
+It does not classify an unfinished or unsuccessful graph search as inaccessible. The prepared reader's cross-cell
+duplicate-NAVM directory gap is still pending with its owner; the consumer already rejects a duplicate flag or
+duplicates visible in its winning section. These consumers have synthetic-plugin checks, not a production speed claim.
 
 Directed station proofs opt into `RouteStations.Classify(..., requireDoorConnection: true)`. That mode requires a
 connection through supplied navmesh nodes to a door triangle, using the existing graph and link policy. A dangling

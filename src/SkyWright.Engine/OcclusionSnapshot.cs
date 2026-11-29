@@ -19,6 +19,7 @@ public sealed record OcclusionReadCost(int CellSections, long RecordsDecoded, in
 public sealed class OcclusionSnapshot
 {
     public string Identity { get; }
+    public string WorldReadIdentity { get; }
     public OcclusionChains Chains { get; }
     public IReadOnlyList<FormKey> Cells { get; }
     public IReadOnlyList<FormKey> Inventory { get; }
@@ -27,11 +28,11 @@ public sealed class OcclusionSnapshot
     public IReadOnlyDictionary<FormKey, BaseFacts?> Bases { get; }
     public OcclusionReadCost Cost { get; }
 
-    OcclusionSnapshot(string identity, OcclusionChains chains, FormKey[] cells, FormKey[] inventory,
+    OcclusionSnapshot(string identity, string worldReadIdentity, OcclusionChains chains, FormKey[] cells, FormKey[] inventory,
         FormKey[] missing, Dictionary<FormKey, IReadOnlyList<OcclusionRecordLocation>> locations,
         Dictionary<FormKey, BaseFacts?> bases, OcclusionReadCost cost)
     {
-        Identity = identity; Chains = chains.Freeze(); Cells = Array.AsReadOnly(cells);
+        Identity = identity; WorldReadIdentity = worldReadIdentity; Chains = chains.Freeze(); Cells = Array.AsReadOnly(cells);
         Inventory = Array.AsReadOnly(inventory); Missing = Array.AsReadOnly(missing);
         Locations = new ReadOnlyDictionary<FormKey, IReadOnlyList<OcclusionRecordLocation>>(locations);
         Bases = new ReadOnlyDictionary<FormKey, BaseFacts?>(bases); Cost = cost;
@@ -137,7 +138,7 @@ public sealed class OcclusionSnapshot
             masters = masterMods.Select(m => m.OrderBy(x => x, StringComparer.Ordinal).ToArray()).ToArray(),
             cells = requestedCells.Select(k => k.ToString()).ToArray(), references = requestedRefs.Select(k => k.ToString()).ToArray()
         }))));
-        return new(identity, chains, cells.OrderBy(k => k.ToString(), StringComparer.Ordinal).ToArray(),
+        return new(identity, read.Identity, chains, cells.OrderBy(k => k.ToString(), StringComparer.Ordinal).ToArray(),
             inventory.OrderBy(k => k.ToString(), StringComparer.Ordinal).ToArray(),
             missing.OrderBy(k => k.ToString(), StringComparer.Ordinal).ToArray(), locations, bases,
             new(sections.Count, decoded, inventory.Count, queued.Count - inventory.Count, versions, missing.Count));

@@ -187,10 +187,17 @@ internal static class FloorFeed
         {
             if (rec is not IObjectBoundedGetter ob) return;
             if (ob.ObjectBounds is { } bnd)
-                _bounds[rec.FormKey] = (
+                NoteBase(rec.FormKey, (
                     new Vec3(Math.Min(bnd.First.X, bnd.Second.X), Math.Min(bnd.First.Y, bnd.Second.Y), Math.Min(bnd.First.Z, bnd.Second.Z)),
-                    new Vec3(Math.Max(bnd.First.X, bnd.Second.X), Math.Max(bnd.First.Y, bnd.Second.Y), Math.Max(bnd.First.Z, bnd.Second.Z)));
-            else _bounds.Remove(rec.FormKey);
+                    new Vec3(Math.Max(bnd.First.X, bnd.Second.X), Math.Max(bnd.First.Y, bnd.Second.Y), Math.Max(bnd.First.Z, bnd.Second.Z))));
+            else NoteBase(rec.FormKey, null);
+        }
+
+        /// <summary>Replay already-read OBND facts from a fixed snapshot, without retaining a disposed record getter.</summary>
+        public void NoteBase(FormKey key, (Vec3 Min, Vec3 Max)? bounds)
+        {
+            if (bounds is { } box) _bounds[key] = box;
+            else _bounds.Remove(key);
         }
 
         /// <summary>One plugin's lists and base boxes (ObserveLists, NoteBase over every record), for a walk that does not

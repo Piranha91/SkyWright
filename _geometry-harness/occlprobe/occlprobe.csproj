@@ -49,5 +49,7 @@
     <Compile Include="..\_shared\CellBoundaryIndex.cs" Link="CellBoundaryIndex.cs" />
     <Compile Include="..\_shared\BaseGamePlugins.cs" Link="BaseGamePlugins.cs" />
     <Compile Include="..\_shared\WorldReadSwitch.cs" Link="WorldReadSwitch.cs" />
+    <Compile Include="..\_shared\MovedRefFixture.cs" Link="MovedRefFixture.cs" />
+    <Compile Include="..\_shared\FloorReachFixture.cs" Link="FloorReachFixture.cs" />
   </ItemGroup>
 </Project>
