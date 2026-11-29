@@ -52,6 +52,12 @@ void Check(string name, bool ok, string detail)
     else { fail++; failures.Add(name); Console.WriteLine($"   FAIL  {name,-56} {detail}"); }
 }
 // --only stations|route-stations: the existing focused station proof, including its frozen defaults.
+if (args.Length == 2 && args[0] == "--only" && args[1] == "state-field")
+{
+    StateFieldKeyProof.Run(Check);
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    return fail == 0 ? 0 : 1;
+}
 if (args.Length == 2 && args[0] == "--only" && args[1] == "anchor-reach")
 {
     AnchorReachProof.Run(Check);

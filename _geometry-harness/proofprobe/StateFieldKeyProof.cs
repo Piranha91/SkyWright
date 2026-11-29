@@ -95,5 +95,34 @@ static class StateFieldKeyProof
         Check("state-field/control: with no floor neighbourhood (an interior) only the cell's own references count; the baseline arm is the baseline",
               keyInterior == EnablePopulation.BaselineStateName && keyBase == EnablePopulation.BaselineStateName,
               $"interior '{keyInterior}', baseline '{keyBase}'");
+
+        string? Equivalent(StateArm a, IEnumerable<PlacedRef>? own = null, IEnumerable<PlacedRef>? floor = null)
+            => StateFieldKey.Equivalent(a, own ?? ownA, floor ?? nbA, raw);
+        var effectiveS = Equivalent(flipS);
+        var alsoRemote = new StateArm("different question", new[] { S, S2 });
+        Check("state-field/equivalent labels and remote switches share the field",
+              effectiveS is not null && effectiveS == Equivalent(new StateArm("alias", new[] { S }))
+              && effectiveS == Equivalent(alsoRemote), "field identity is separate from question/row identity");
+        Check("state-field/own actor and neighbouring floor changes separate fields",
+              effectiveS != Equivalent(flipS3) && effectiveS != Equivalent(flipS2)
+              && effectiveS != Equivalent(new StateArm("both", new[] { S, S3 })), "complete own + floor enabled vector");
+        Check("state-field/order and duplicate references do not change identity",
+              effectiveS == Equivalent(flipS, ownA.AsEnumerable().Reverse(), nbA.Concat(nbA).Reverse()), "canonical set");
+        Check("state-field/interior actor population is part of identity",
+              StateFieldKey.Equivalent(flipS, ownA, null, raw) != StateFieldKey.Equivalent(flipS3, ownA, null, raw),
+              "own references remain inputs without an exterior neighbourhood");
+        Check("state-field/different reference domain cannot alias",
+              effectiveS != Equivalent(flipS, ownA.Append(refQ)), "keys, not only population size");
+        var originalR = facts[R];
+        facts[R] = new(false, F(0xEEE), false);
+        Check("state-field/missing dependency forbids equivalent reuse", Equivalent(flipS) is null, "unknown is not a known enabled reference");
+        facts[R] = new(false, K, false); facts[K] = new(false, R, true);
+        Check("state-field/cycle forbids equivalent reuse", Equivalent(flipS) is null, "retain existing query-order fallback");
+        facts[R] = originalR; facts[K] = new(false, null, false);
+        var originalS = facts[S]; facts[S] = new(true, F(0xEEE), false);
+        Check("state-field/flipped root cannot hide unresolved baseline", Equivalent(flipS) is null, "Wrap's parentless root is not independent evidence");
+        facts[S] = originalS;
+        Check("state-field/isolated inspection leaves the existing population memo untouched",
+              StateFieldKey.For(flipS, ownA, nbA, popS, baseline) == keyS && effectiveS == Equivalent(flipS), "old key and resolved field identity stable");
     }
 }

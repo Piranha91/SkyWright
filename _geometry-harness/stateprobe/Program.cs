@@ -334,8 +334,10 @@ if (routeOn)
             if (rwalk.GridNav.TryGetValue((gp.Wrld, gp.X + dx, gp.Y + dy), out var d)) all.AddRange(d.Values);
         return all;
     }
-    // One field per (cell, state) — see FieldFor below. Null when the cell's band is unjudgeable in that state.
+    // One field per (cell, effective population). Questions and rows still belong to each named state.
     var fieldByCellState = new System.Collections.Concurrent.ConcurrentDictionary<(FormKey Cell, string State), Lazy<((float Top, FloorField Floor)? Field, string Why)>>();
+    var fieldKeys = new System.Collections.Concurrent.ConcurrentDictionary<(FormKey Cell, string State), Lazy<string>>();
+    bool reuseStateFields = Environment.GetEnvironmentVariable("WB_STATE_FIELD_REUSE") != "0";
     routeFloorLine = () =>
     {
         var fields = fieldOrder.Select(k => (Key: k, Value: fieldByCellState[k].Value.Field)).ToList();
@@ -414,6 +416,13 @@ if (routeOn)
         // baseline's, and the key collapses.
         string key = StateFieldKey.For(arm, crefs, nb?.Refs, pop, baselinePop);
         var usePop = key == EnablePopulation.BaselineStateName ? baselinePop : pop;
+        if (reuseStateFields && key != EnablePopulation.BaselineStateName)
+        {
+            var fieldRefs = nb?.Refs;
+            key = fieldKeys.GetOrAdd((cell, arm.Name), _ => new Lazy<string>(() =>
+                StateFieldKey.Equivalent(arm, crefs, fieldRefs, new EnableArms(idx).WinnerRawFacts)
+                ?? "state:" + arm.Name)).Value;
+        }
         fieldAsks.Value?.Add((cell, key));
         var nbHere = nb;
         var made = fieldByCellState.GetOrAdd((cell, key), _ => new Lazy<((float Top, FloorField Floor)? Field, string Why)>(() =>
