@@ -607,6 +607,42 @@ foreach (var (nkey, nearAlso) in nears)
                     + $"{nearOfMap.Count(kv => kv.Value.Contains(nkey.ToString())):N0} reference(s) whose route window (box + {RouteMargin:0} u) reaches it, in {targetCells.Count} cell(s)");
 }
 
+// ---- Gate D's drop rule (2026-11-29, --near-file only): per judged reference, the listed near references whose floor shape lies
+// under a point its route measurement read the floor at (RouteConnectivity.Measure's floorAt). A FloorField reads a point only from
+// candidates whose plan box holds it (FloorField.Read), so a near reference whose floor box, at its winning place and at each of its
+// other places, holds no such point cannot change that reference's floor wherever it stands among them: the app's drop of a
+// rejected object (NudgeBatchDrop) then needs no new proof for the reference. The places are the record's own (as FloorFeed files
+// it), each --also-at, and each --also-at shifted by the swapper's offset, since the app's places are the drawn ones.
+var floorFromMap = new Dictionary<FormKey, SortedSet<string>>();
+List<(string Key, Aabb Box)>? nearFloorBoxes = null;
+List<(string Key, Aabb Box)> NearFloorBoxes()
+{
+    if (nearFloorBoxes is not null) return nearFloorBoxes;
+    nearFloorBoxes = new();
+    foreach (var (nkey, nearAlso) in nears)
+    {
+        if (!winRef.TryGetValue(nkey, out var nr) || nr.Deleted || FloorGeometry(nr) is not { } fg) continue;
+        var places = new List<Vec3> { nr.Position };
+        places.AddRange(nearAlso);
+        if (winRefCell.TryGetValue(nkey, out var nc) && bos.Effective(nr, nc, new BosApplyReport()).Position is var ep)
+            places.AddRange(nearAlso.Select(a => new Vec3(a.X + nr.Position.X - ep.X, a.Y + nr.Position.Y - ep.Y, a.Z + nr.Position.Z - ep.Z)));
+        foreach (var at in places) nearFloorBoxes.Add((nkey.ToString(), SpatialOverlap.ToWorld(fg.Box, at, nr.Rotation, nr.Scale)));
+    }
+    return nearFloorBoxes;
+}
+Func<float, float, float, float> FloorRead(FloorField field, FormKey judged)
+{
+    if (!multiNear) return field.FloorAt;
+    var boxes = NearFloorBoxes();
+    if (!floorFromMap.TryGetValue(judged, out var seen)) floorFromMap[judged] = seen = new SortedSet<string>(StringComparer.Ordinal);
+    return (x, y, z) =>
+    {
+        foreach (var (k, b) in boxes)
+            if (x >= b.Min.X && x <= b.Max.X && y >= b.Min.Y && y <= b.Max.Y) lock (seen) seen.Add(k);
+        return field.FloorAt(x, y, z);
+    };
+}
+
 sw.Restart();
 foreach (var (cellKey, tcell) in targetCells)
 {
@@ -729,7 +765,7 @@ foreach (var (cellKey, tcell) in targetCells)
             {
                 routeMeasured++;
                 gnodes ??= NavGraph.Build(index).Nodes;
-                var facts = RouteConnectivity.Measure(index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, physicalTop, Ladder, graph: gnodes, floorAt: floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
+                var facts = RouteConnectivity.Measure(index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, physicalTop, Ladder, graph: gnodes, floorAt: FloorRead(floor, r.FormKey), isStairsMaterial: DetectorModel.IsStairsMaterial);
                 var v64 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, Ladder, 64f);
                 var v128 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, Ladder, 128f);
                 Tally(routeTally64, v64.Verdict); Tally(routeTally128, v128.Verdict);
@@ -812,7 +848,7 @@ foreach (var (cellKey, tcell) in targetCells)
             }
             if (!crosses) { navcutNoCross++; Judge(nk, ncell, "NotMeasured", "over no walkable ground", navcut: true); continue; }
             gnodes ??= NavGraph.Build(index).Nodes;
-            var facts = RouteConnectivity.Measure(index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, routeTop, Ladder, graph: gnodes, floorAt: floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
+            var facts = RouteConnectivity.Measure(index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, routeTop, Ladder, graph: gnodes, floorAt: FloorRead(floor, nk), isStairsMaterial: DetectorModel.IsStairsMaterial);
             var line = facts.Line;
             var vc = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN, cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false);
             navcutMeasured++;
@@ -938,7 +974,10 @@ if (rowsPath is not null)
             Judge(nk2, "?", "NotJudged", "not held in the targets' cell under this order (deleted, or moved to another cell)");
     var judgedRows = judgedList.OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal)
                                .Select(kv => new RouteCutRows.Judged(kv.Key.ToString(), kv.Value.Cell, kv.Value.Verdict, kv.Value.Navcut, kv.Value.Why)
-                               { NearOf = multiNear ? (nearOfMap.TryGetValue(kv.Key, out var no) ? no.ToList() : new List<string>()) : null }).ToList();
+                               {
+                                   NearOf = multiNear ? (nearOfMap.TryGetValue(kv.Key, out var no) ? no.ToList() : new List<string>()) : null,
+                                   FloorFrom = multiNear ? (floorFromMap.TryGetValue(kv.Key, out var ff) ? ff.ToList() : new List<string>()) : null,
+                               }).ToList();
     var nearInfo = multiNear ? new RouteCutRows.Near(string.Join(", ", nears.Select(n => n.Key.ToString())), nears.SelectMany(n => n.AlsoAt).Select(a => new[] { a.X, a.Y, a.Z }).ToList(),
                                                      targetCells.Values.Select(c => c.CellEditorId ?? c.Cell.ToString()).ToList(), RouteMargin) { References = nears.Select(n => n.Key.ToString()).ToList() }
         : near is { } nk3 ? new RouteCutRows.Near(nk3.ToString(), alsoAt.Select(a => new[] { a.X, a.Y, a.Z }).ToList(),
