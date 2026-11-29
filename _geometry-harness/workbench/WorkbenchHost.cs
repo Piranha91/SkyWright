@@ -2091,6 +2091,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         var said = NudgeBatchDrop.Words(label, plan, NameOf);
         Say(FormattableString.Invariant($"NUDGE DROP of {label}: {plan.Dropped.Count} taken back, {plan.StayProven.Count} stay proven, {plan.ProveAgain.Count} to prove again"));
         _nudgeSaid = said;
+        Shell.SetBanner(said);                                // the verb's drop shows its words as the button's does
         AfterStage(); UpdateStatus(); NudgeChanged?.Invoke();
         return said;
     }

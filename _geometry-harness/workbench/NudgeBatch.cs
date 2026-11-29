@@ -491,6 +491,7 @@ internal sealed class NudgeBatchLane
             : why.StartsWith("no clear place", StringComparison.Ordinal) ? "have no clear place within the cap"
             : why.Contains("one fix", StringComparison.Ordinal) ? "already have a fix"
             : why.Contains("a nudge does not move it", StringComparison.Ordinal) ? "are something the game uses where it stands"
+            : why.Contains("chose not to move other mods' objects", StringComparison.Ordinal) ? "belong to other mods you chose not to move"
             : "cannot be judged";
         return string.Join(", ", left.GroupBy(l => Kind(l.Why)).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
     }

@@ -140,6 +140,8 @@ public sealed class NudgeBatchLaneTests
             $"on No another mod's object was staged, or the plugin's own was not: staged [{string.Join(", ", s.Pending.Select(e => e.Ref))}]");
         Assert.True(lane.LeftAlone.FirstOrDefault(l => l.Key == B) is { } lb && lb.Why.Contains("OtherMod.esp", StringComparison.Ordinal) && lb.Why.Contains("left alone", StringComparison.Ordinal),
             $"on No the other mod's row must be left alone with the reason: {string.Join("; ", lane.LeftAlone.Select(l => $"{l.Key}: {l.Why}"))}");
+        Assert.True(said.Contains("1 belong to other mods you chose not to move", StringComparison.Ordinal) && !said.Contains("cannot be judged", StringComparison.Ordinal),
+            $"the banner must count the objects left alone on No as other mods', not as objects that cannot be judged: {said}");
 
         var (s2, lane2) = Setup();
         lane2.Plugin = "HcWbLane.esp"; lane2.NotOwn = k => k == B ? "OtherMod.esp" : null;
