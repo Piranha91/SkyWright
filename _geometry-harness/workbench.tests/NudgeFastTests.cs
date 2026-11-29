@@ -313,4 +313,29 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
         var (afterRevert, _) = await scopes.ForAsync(SceneKeys[0], SceneKeys, CancellationToken.None);
         Assert.True(scopes.Reads == 3 && !ReferenceEquals(afterCommit, afterRevert), $"a revert of a written edit kept the held neighbourhood ({scopes.Reads} read(s))");
     }
+
+    // ---- Codex review: a press waiting on a read that a write has since invalidated ----------------------------------------
+
+    [Fact]
+    public async Task A_press_waiting_on_a_read_a_write_invalidated_gets_the_read_after_the_write()
+    {
+        var first = new TaskCompletionSource<NudgeScope>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource<NudgeScope>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        var scopes = new NudgeScopes((seeds, ct) => Interlocked.Increment(ref reads) == 1 ? first.Task : second.Task);
+        _ = scopes.Start(() => SceneKeys);
+        var press = scopes.ForAsync(SceneKeys[0], SceneKeys, CancellationToken.None);
+        var batch = scopes.ForAllAsync(SceneKeys, SceneKeys, CancellationToken.None);
+        await Task.Delay(50);
+        scopes.Drop("a written edit changed what a patch holds");   // the write lands while both presses wait on the first read
+        var before = Scope(SceneKeys); var after = Scope(SceneKeys);
+        first.SetResult(before);
+        await Task.Delay(50);
+        second.SetResult(after);
+        var (got, _) = await press;
+        var (gotAll, _) = await batch;
+        Assert.True(ReferenceEquals(got, after) && ReferenceEquals(gotAll, after),
+            $"a press that waited on a read started before a write was given that read (one object: {(ReferenceEquals(got, before) ? "BEFORE WRITE" : "after")}, batch: {(ReferenceEquals(gotAll, before) ? "BEFORE WRITE" : "after")}); it must get the read after the write");
+        Assert.True(scopes.Held == 1 && scopes.HeldFor(SceneKeys) is { } h && ReferenceEquals(h, after), "the read from before the write was held");
+    }
 }
