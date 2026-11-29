@@ -40,9 +40,17 @@ public sealed class OcclusionNavClosure
     /// <summary>Read only the cells holding requested winning records. Global holders preserve moves,
     /// header deletions and the complete plugin chain, including winners outside the requested world.</summary>
     public OcclusionNavClosure(WorldRead read, FormKey worldspace, IEnumerable<FormKey> seeds)
-        : this(read.Identity + "; nav world " + worldspace, seeds, _ => throw new InvalidOperationException())
+        : this(read, seeds, worldspace, null) { }
+
+    /// <summary>Resolve within exactly one exterior worldspace or one interior cell. A caller's
+    /// own/combined plugin view is the WorldRead supplied here; holders and source identity are
+    /// therefore resolved by the same reader as every other fact in that view.</summary>
+    public OcclusionNavClosure(WorldRead read, IEnumerable<FormKey> seeds, FormKey? worldspace, FormKey? interiorCell)
+        : this(read.Identity + "; nav domain " + (interiorCell is { } cell ? "interior " + cell : "world " + worldspace),
+            seeds, _ => throw new InvalidOperationException())
     {
-        if (worldspace.IsNull) throw new ArgumentException("A navmesh closure needs a worldspace.", nameof(worldspace));
+        if ((worldspace is null) == (interiorCell is null) || worldspace is { IsNull: true } || interiorCell is { IsNull: true })
+            throw new ArgumentException("A navmesh closure needs exactly one non-null worldspace or interior cell.");
         var tables = Enumerable.Range(0, read.PluginNames.Count).Select(read.PluginCells).ToArray();
         var rows = tables.Select(t => t.Select((c, r) => (c.Cell, Row: r)).GroupBy(c => c.Cell)
             .ToDictionary(g => g.Key, g => g.Select(c => c.Row).ToArray())).ToArray();
@@ -76,8 +84,11 @@ public sealed class OcclusionNavClosure
             if (winner.Deleted || (meshes.Length == 1 && meshes[0].Deleted) || (headers.Length == 1 && headers[0].FlaggedDeleted))
                 return No(OcclusionNavStatus.Deleted, "the winning record is deleted", location);
             if (headers.Length > 0) return No(OcclusionNavStatus.Unread, "the undeleted winning record has no geometry", location);
-            if (location.Interior || location.Worldspace != worldspace)
-                return No(OcclusionNavStatus.OtherWorld, "the winner is outside the requested exterior worldspace", location);
+            bool inDomain = interiorCell is { } inside ? location.Interior && location.Cell == inside
+                : !location.Interior && location.Worldspace == worldspace;
+            if (!inDomain)
+                return No(OcclusionNavStatus.OtherWorld, interiorCell is not null
+                    ? "the winner is outside the requested interior cell" : "the winner is outside the requested exterior worldspace", location);
             var mesh = meshes[0];
             if (mesh.EdgeLinks is null || mesh.DoorTriangles is null)
                 return No(OcclusionNavStatus.Unread, "the winning geometry lacks its link or door inventory", location);

@@ -114,6 +114,35 @@ public sealed class OcclusionNavClosureTests
     }
 
     [Fact]
+    public void Interior_domain_keeps_moved_winners_and_the_supplied_plugin_view()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "arrival-nav-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var files = MovedRefFixture.Write(dir);
+            var world = WorldRead.Open(files, Path.Combine(dir, "cache"));
+            var interior = new OcclusionNavClosure(world, new[] { MovedRefFixture.NVI, MovedRefFixture.NVM }, null, MovedRefFixture.I2);
+            interior.Expand(20);
+            Assert.Equal(OcclusionNavStatus.Known, interior.Facts[MovedRefFixture.NVI].Status);
+            Assert.Equal(1610, interior.Facts[MovedRefFixture.NVI].Mesh!.Vertices[0].X);
+            Assert.Equal(MovedRefFixture.I2, interior.Facts[MovedRefFixture.NVI].Location!.Cell);
+            Assert.Equal(OcclusionNavStatus.OtherWorld, interior.Facts[MovedRefFixture.NVM].Status);
+            var otherRoom = new OcclusionNavClosure(world, new[] { MovedRefFixture.NVI }, null, MovedRefFixture.I1);
+            otherRoom.Expand(20);
+            Assert.Equal(OcclusionNavStatus.OtherWorld, otherRoom.Facts[MovedRefFixture.NVI].Status);
+            var own = WorldRead.Open(files.Take(1).ToArray(), Path.Combine(dir, "cache"));
+            var ownInterior = new OcclusionNavClosure(own, new[] { MovedRefFixture.NVI }, null, MovedRefFixture.I2);
+            ownInterior.Expand(20);
+            Assert.Equal(OcclusionNavStatus.OtherWorld, ownInterior.Facts[MovedRefFixture.NVI].Status);
+            Assert.NotEqual(interior.Identity, ownInterior.Identity);
+            Assert.Throws<ArgumentException>(() => new OcclusionNavClosure(world, Array.Empty<FormKey>(), null, null));
+            Assert.Throws<ArgumentException>(() => new OcclusionNavClosure(world, Array.Empty<FormKey>(), MovedRefFixture.W, MovedRefFixture.I2));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
     public void World_read_distinguishes_missing_geometry_and_duplicate_deletion_headers()
     {
         string dir = Path.Combine(Path.GetTempPath(), "occl-nav-header-" + Guid.NewGuid().ToString("N"));

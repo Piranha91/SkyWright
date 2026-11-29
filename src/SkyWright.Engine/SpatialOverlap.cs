@@ -1096,6 +1096,8 @@ public sealed class NavmeshIndex
 
     public int TriangleCount { get; private set; }
     public int NavmeshCount => _navs.Count;
+    /// <summary>Bounds of indexed triangles, including the oversized sweep.</summary>
+    public Aabb Bounds { get; private set; } = Aabb.Empty;
 
     NavmeshIndex(float cell) => _cell = cell;
 
@@ -1117,6 +1119,9 @@ public sealed class NavmeshIndex
                 if (!InRange(tri.A, nav) || !InRange(tri.B, nav) || !InRange(tri.C, nav)) { malformed++; continue; }
                 var a = nav.Vertices[tri.A]; var b = nav.Vertices[tri.B]; var c = nav.Vertices[tri.C];
 
+                idx.Bounds = idx.Bounds.Add(new(a.X, a.Y, a.Z)).Add(new(b.X, b.Y, b.Z)).Add(new(c.X, c.Y, c.Z));
+                idx.TriangleCount++;
+
                 int x0 = (int)MathF.Floor(MathF.Min(a.X, MathF.Min(b.X, c.X)) / cellSize);
                 int x1 = (int)MathF.Floor(MathF.Max(a.X, MathF.Max(b.X, c.X)) / cellSize);
                 int y0 = (int)MathF.Floor(MathF.Min(a.Y, MathF.Min(b.Y, c.Y)) / cellSize);
@@ -1133,7 +1138,6 @@ public sealed class NavmeshIndex
                             idx._grid[(gx, gy)] = list = new List<(int, int)>();
                         list.Add((n, t));
                     }
-                idx.TriangleCount++;
             }
         }
         return idx;
