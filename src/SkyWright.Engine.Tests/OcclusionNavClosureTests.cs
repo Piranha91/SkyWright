@@ -1,0 +1,128 @@
+using HarnessShared;
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Skyrim;
+using Xunit;
+
+namespace SkyWright.Engine.Tests;
+
+public sealed class OcclusionNavClosureTests
+{
+    static readonly FormKey A = FormKey.Factory("000800:Nav.esp"), B = FormKey.Factory("000801:Nav.esp"), C = FormKey.Factory("000802:Nav.esp");
+    static OcclusionNavFact Known(FormKey key, params FormKey[] links) => new(key, OcclusionNavStatus.Known,
+        new(key, new[] { new Vec3(0, 0, 0), new(100, 0, 0), new Vec3(0, 100, 0) },
+            new[] { new NavTri(0, 1, 2, 0) }, default, new(100, 100, 0), links.Select(k => new NavEdgeLink(k, 0)).ToArray(), Array.Empty<NavDoorTriangle>()),
+        new[] { "Nav.esp" }, null, "fixture");
+
+    [Fact]
+    public void Expands_on_demand_and_reads_each_cycle_member_once()
+    {
+        var calls = new List<FormKey>();
+        var source = new Dictionary<FormKey, OcclusionNavFact> { [A] = Known(A, B, B), [B] = Known(B, A, C), [C] = Known(C) };
+        var read = new OcclusionNavClosure("fixed", new[] { A, A }, k => { calls.Add(k); return source[k]; });
+        Assert.Empty(calls);
+        Assert.Equal(1, read.Expand(1)); Assert.Equal(new[] { A }, calls); Assert.Equal(1, read.Pending);
+        Assert.Equal(2, read.Expand(10)); Assert.Equal(new[] { A, B, C }, calls); Assert.Equal(0, read.Pending);
+        read.AddSeeds(new[] { A }); Assert.Equal(0, read.Expand(1));
+    }
+
+    [Fact]
+    public void Retains_missing_targets_without_claiming_a_graph_boundary()
+    {
+        var read = new OcclusionNavClosure("fixed", new[] { A }, k => k == A ? Known(A, B)
+            : new(k, OcclusionNavStatus.Missing, null, Array.Empty<string>(), null, "missing target"));
+        Assert.Equal(2, read.Expand(10));
+        Assert.Equal(OcclusionNavStatus.Missing, read.Facts[B].Status);
+        Assert.Null(read.Facts[B].Mesh);
+    }
+
+    [Fact]
+    public void Cancellation_and_source_failure_leave_unfinished_keys_pending()
+    {
+        using var cancel = new CancellationTokenSource();
+        var read = new OcclusionNavClosure("fixed", new[] { A }, k => { cancel.Cancel(); return Known(k, B); });
+        Assert.Throws<OperationCanceledException>(() => read.Expand(10, cancel.Token));
+        Assert.Single(read.Facts); Assert.Equal(1, read.Pending);
+        bool failed = true;
+        var retry = new OcclusionNavClosure("fixed", new[] { A }, k => failed ? throw new IOException("unread") : Known(k));
+        Assert.Throws<IOException>(() => retry.Expand(1)); Assert.Empty(retry.Facts); Assert.Equal(1, retry.Pending);
+        failed = false; Assert.Equal(1, retry.Expand(1));
+    }
+
+    [Fact]
+    public void Stable_order_and_detached_arrays_do_not_depend_on_seed_order_or_source_mutation()
+    {
+        var fact = Known(A, C); var vertices = (Vec3[])fact.Mesh!.Vertices;
+        var read = new OcclusionNavClosure("fixed", new[] { B, A }, k => k == A ? fact : Known(k));
+        read.Expand(1);
+        Assert.Equal(A, Assert.Single(read.Facts).Key);
+        vertices[0] = new(999, 999, 999); ((NavEdgeLink[])fact.Mesh.EdgeLinks!)[0] = new(B, 0);
+        Assert.Equal(default, read.Facts[A].Mesh!.Vertices[0]);
+        Assert.Equal(C, read.Facts[A].Mesh!.EdgeLinks![0].Mesh);
+    }
+
+    [Fact]
+    public void Refuses_invalid_requests_and_mismatched_source_records()
+    {
+        Assert.Throws<ArgumentException>(() => new OcclusionNavClosure("fixed", new[] { FormKey.Null }, k => Known(k)));
+        var read = new OcclusionNavClosure("fixed", new[] { A }, _ => Known(B));
+        Assert.Throws<InvalidDataException>(() => read.Expand(1)); Assert.Equal(1, read.Pending);
+        Assert.Throws<ArgumentOutOfRangeException>(() => read.Expand(0));
+    }
+
+    [Fact]
+    public void World_read_follows_global_winners_moves_deletions_and_reintroduction()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "occl-nav-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var files = MovedRefFixture.Write(dir);
+            var world = WorldRead.Open(files, Path.Combine(dir, "cache"));
+            var read = new OcclusionNavClosure(world, MovedRefFixture.W, MovedRefFixture.Navs.Values);
+            Assert.Equal(8, read.Expand(20)); Assert.Equal(0, read.Pending);
+            Assert.Equal(21000, read.Facts[MovedRefFixture.NVM].Mesh!.Vertices[0].X);
+            Assert.Equal((5, 0), read.Facts[MovedRefFixture.NVM].Location!.Grid);
+            foreach (var key in new[] { MovedRefFixture.NVD, MovedRefFixture.NVK, MovedRefFixture.NVX })
+                Assert.Equal(OcclusionNavStatus.Deleted, read.Facts[key].Status);
+            foreach (var key in new[] { MovedRefFixture.NVI, MovedRefFixture.NVW })
+                Assert.Equal(OcclusionNavStatus.OtherWorld, read.Facts[key].Status);
+            Assert.Equal(1420, read.Facts[MovedRefFixture.NVR].Mesh!.Vertices[0].X);
+            Assert.Equal(1510, read.Facts[MovedRefFixture.NVC].Mesh!.Vertices[0].X);
+            Assert.Equal(new[] { "MrMaster.esm", "MrA.esp", "MrB.esp" }, read.Facts[MovedRefFixture.NVR].Chain);
+            Assert.InRange(read.CellSections, 1, 7); // co-located records share their one decoded section
+            read.ConfirmUnchanged();
+            File.AppendAllText(files[0], "changed");
+            Assert.Throws<WorldReadException>(() => read.ConfirmUnchanged());
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
+    public void World_read_distinguishes_missing_geometry_and_duplicate_deletion_headers()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "occl-nav-header-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var mod = new SkyrimMod(A.ModKey, WrPlugins.Rel);
+            var ws = new FormKey(A.ModKey, 0x900);
+            var cell = WrPlugins.Ext(new(A.ModKey, 0x901), 0, 0);
+            cell.NavigationMeshes.Add(new NavigationMesh(A, WrPlugins.Rel));
+            cell.NavigationMeshes.Add(new NavigationMesh(B, WrPlugins.Rel));
+            cell.NavigationMeshes.Add(new NavigationMesh(B, WrPlugins.Rel) { IsDeleted = true });
+            mod.Worldspaces.Add(WrPlugins.World(ws, null, cell));
+            string path = Path.Combine(dir, mod.ModKey.FileName.String);
+            mod.BeginWrite.ToPath(path).WithLoadOrder(Array.Empty<ISkyrimModGetter>()).NoFormIDUniquenessCheck().Write();
+            var world = WorldRead.Open(new[] { path }, Path.Combine(dir, "cache"));
+            var read = new OcclusionNavClosure(world, ws, new[] { A, B, C });
+            read.Expand(10);
+            Assert.Equal(OcclusionNavStatus.Unread, read.Facts[A].Status);
+            Assert.Equal(OcclusionNavStatus.Duplicate, read.Facts[B].Status);
+            Assert.Equal(OcclusionNavStatus.Missing, read.Facts[C].Status);
+            Assert.All(read.Facts.Values, f => Assert.Null(f.Mesh));
+            Assert.Equal(1, read.CellSections);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+}
