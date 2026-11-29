@@ -12,6 +12,11 @@ static class OcclStationFactsSelfTest
         {
             var paths = MovedRefFixture.Write(dir);
             var source = StationSceneSource.Open(paths, Path.Combine(dir, "cache"));
+            var topology = source.Worlds(CancellationToken.None);
+            check("SF15 world topology reads no base metadata and reuses one immutable result", source.MetadataPluginReads == 0
+                && source.WorldMetadataPluginReads == paths.Count && topology.ContainsKey(MovedRefFixture.W.ToString())
+                && ReferenceEquals(topology, source.Worlds(CancellationToken.None)) && source.WorldMetadataPluginReads == paths.Count,
+                "world-record-only scope preparation");
             var read = source.Read;
             var names = read.PluginNames;
             var masters = names.Select(_ => (IReadOnlyCollection<string>)Array.Empty<string>()).ToArray();
@@ -64,7 +69,7 @@ static class OcclStationFactsSelfTest
             int metadataReads = source.MetadataPluginReads;
             var repeated = new StationSceneFacts(source, snapshot, MovedRefFixture.W, squares);
             check("SF12 station contexts reuse the same snapshot's metadata", source.MetadataPluginReads == metadataReads
-                && repeated.Complete, $"{metadataReads} plugin reads before and after a repeated context");
+                && repeated.Complete && source.WorldMetadataPluginReads == paths.Count, $"{metadataReads} plugin reads before and after a repeated context");
             var other = StationSceneSource.Open(new[] { paths[0] }, Path.Combine(dir, "other-cache"));
             bool mismatched = false;
             try { _ = new StationSceneFacts(other, snapshot, MovedRefFixture.W, squares); }

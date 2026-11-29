@@ -727,7 +727,7 @@
       "answers": [
         "Which occlusion planes hide an object of another mod from a standing place, and does the hiding need both mods?"
       ],
-      "useWhen": "The geometry pass of the environment.occlusion check (not yet a check: no registry row uses it). From a load order and the standing places in viewprobe --stations files, every plane against every object a mod touched near each place, by the Engine's attribution rule (OcclusionAttribution over OcclusionRule): a candidate when the hiding needs both mods (hidden in the order, not without the plane's mod, not without the object's mod); counted when one side is the base game or one mod hides its own object; cannot tell when the rule refuses the plane, the model cannot be read or the enable chain does not resolve. No renders: the pixel count that makes a candidate a row is a later pass. --official-files-as-mods is an instrument flag for Bethesda's files against each other. --self-test runs its known answers.",
+      "useWhen": "A held exterior occlusion search for selected mods: --check derives the relevant source/holder worlds, proposes finite observing cameras, and renders exact proven candidates under one allowance. It preserves possible witnesses, partial and unassessed coverage, and a portable continuation checkpoint; it is not game admission or a clear-world conclusion. Explicit --directed, recorded --stations and bounded audit modes remain available as instruments. Attribution and pixel scoring keep their Engine owners. Controller and UI integration are separate from the normal command.",
       "evidence": [
         {
           "path": "_geometry-harness/occlprobe/Program.cs",
@@ -735,10 +735,10 @@
         }
       ],
       "inputs": [
-        "A load order (profile or --order candidate), the occlusion rule file (--occlusion-rule) and either --directed REQUEST.json or viewprobe --stations files; alternatively, a bounded --audit-records key list or --audit-views exact-pair request."
+        "A load order (profile or --order candidate) and --check --target PLUGIN, using the packaged held research rule; alternatively an explicit occlusion rule with --directed REQUEST.json or viewprobe --stations files, or a bounded record/view audit request."
       ],
       "outputs": [
-        "A recorded geometry result (occlprobe/geometry/1), a directed-geometry/1 result and resumable .work.jsonl checkpoint with explicit partial coverage, a record-audit/1 document, or a view-audit/1 document. Geometry candidates still require rendered visibility evidence."
+        "A skywright.occlusion-check/1 result with hashed portable scope/request/rule/search/checkpoint/report artifacts; or a directed measured/geometry result, recorded geometry result, record audit or view audit. Geometry candidates require rendered visibility evidence; all current visibility claims remain held."
       ],
       "flagCoverage": {
         "parser": "csharp-args",
@@ -754,6 +754,7 @@
         "--target": "A selected plugin: a candidate is kept only when one of its two mods is a target's mod (repeatable; none lists every candidate).",
         "--official-files-as-mods": "An instrument flag: each of the game's own files is a mod of its own (Bethesda's files against each other).",
         "--only-planes": "An instrument flag: test only the planes a file names (plane FormKeys, one a line).",
+        "--check": "Automatically scope selected mods' source/holder worlds and measure proven candidates under one allowance; emit a portable held result with possible witnesses, partial coverage and a continuation checkpoint.",
         "--audit-records": "Export the requested record version chains and enable-parent closure, bounded to 256 keys, using a file of FormKeys; no stations, rule, models or render required, and no hiding verdict inferred.",
         "--audit-views": "Replay one to 128 explicit plane/content/eye requests through the attribution owner, with bounded record closure, model hashes and diagnostic counterfactual steps; no station survey or render, and no legal-station or visible-loss claim.",
         "--directed": "Read an occlprobe/directed-request/1 request naming plane cells, relevant worlds and explicit child footprints; search finite live viewpoints with lazy model reads and no route survey. Results are geometry candidates, not rendered findings.",
@@ -773,9 +774,9 @@
       "adapter": "csharp",
       "stageSource": "counted",
       "answers": [
-        "Which load doors does a load order leave with an arrival point characters cannot walk on from, or with a far door that no longer leads back, where the door's own plugin had them right?"
+        "Which load-door return links changed, and which authored support surfaces and local navigation facts surround the declared arrival?"
       ],
-      "useWhen": "The geometry.load-door check (held: a scan does not run it until a look in game confirms it; its limits are placeholders not yet set in game). Per load door, in the door's own plugin's view (that plugin and its masters) and in the load order: characters arriving off the navmesh (across, above or below by more than the limits; indoors the far door's cell, outdoors the arrival's cell and its eight neighbours, 'more than N units' when nothing is found), and the far door leading back. No row when the far side's records are the door plugin's own, when both are the game's own files, or when the plugin that changed the far side has the door's plugin among its masters. Whether the player falls or is stuck there is not built yet and is counted not judged. --self-test runs its known answers; --write-kd-emits writes runcontrol's conflictdiff fixture and the app's wording fixture.",
+      "useWhen": "The held geometry.load-door check. Prepared source/far/enable histories compare return links in the door's own view and the combination. A changed return link is a record fact, not proof that an intentional one-way door is broken. Nearest-navmesh distance has no admitted unusable-arrival threshold. Optional --arrival-facts acquires all support storeys, local navigation and optional caller-specified capsule contact facts under one allowance; physical completeness is separate from unknown landing, movement, transition and fall behavior. No game launch or behavioral admission is supplied by this probe.",
       "evidence": [
         {
           "path": "_geometry-harness/doorprobe/Program.cs",
@@ -786,7 +787,7 @@
         "A load order (profile or --order candidate); optionally an earlier emit (--base)."
       ],
       "outputs": [
-        "A conflict file of DOOR-ARRIVAL and DOOR-PAIR rows: reported (Holds) and not judged (Unmeasured, with the reason), and the coverage counts by reason, the player's clause counted not judged; with --base, the earlier rows re-asked (Holds, Unmeasured, or Gone).",
+        "A conflict file of held DOOR-PAIR record rows and explicit unjudged arrival behavior, with separate support/navigation coverage when requested; historical --base rows are re-asked under the current held rules.",
         "Beside it OUT.json.doors.json: every door's readings in both views, its far door and its verdicts."
       ],
       "flagCoverage": {
@@ -803,6 +804,9 @@
         "--cells": "Only the doors in these cells (editor ids or FormKeys, comma-separated): an instrument run.",
         "--world-read": "on (default) reads compact prepared source/far/enable histories with no geometry; off retains the whole-order comparison and descriptive navmesh diagnostics.",
         "--world-read-cache": "Folder for the shared prepared world files (else SKYWRIGHT_WORLD_READ_CACHE).",
+        "--arrival-facts": "With prepared world reads, acquire shared physical support and local navigation facts at declared arrivals; unvisited or incomplete views remain explicit, with no landing or behavioral verdict.",
+        "--arrival-body": "With --arrival-facts, BOTTOM,TOP,RADIUS specifies a caller-supplied capsule hypothesis; no default body or calibrated movement claim is inferred.",
+        "--arrival-allowance-seconds": "One allowance for the entire arrival-fact phase, default 120 seconds; final input verification is mandatory and can extend wall time.",
         "--self-test": "Run the known answers on a synthetic order and exit.",
         "--write-kd-emits": "Write the self-test's KD22 emits (baseline, arm, reverse) and the wording fixture kd-full.json into a folder, and exit."
       }
@@ -3765,6 +3769,7 @@
         "--tex": "Set tex for this invocation; consult the linked parser for accepted values.",
         "--visibility-budget": "Set visibility budget for this invocation; consult the linked parser for accepted values.",
         "--planes-report-selection": "Limit completed report rows to the planes and subjects in an occlusion-report-selection/1 file; preserve the full measured scene, refuse missing requested keys, and disclose selected scope and file identity.",
+        "--planes-report-selection-map": "Use an occlusion-report-selection-map/1 file to bind each view to its own hashed plane/subject selection, preserving the full blocker scene while batching exact cameras.",
         "--planes-measure-selection": "With --depth-measurement and --planes-report-selection: isolate only requested subjects culled by requested planes; preserve the full blocker scene, mark omitted measurements unassessed, and report partial measurement counts and identity.",
         "--depth-measurement": "With --planes-report: the same depth measurement without appearance work (only alpha-tested diffuses load; masks only for shapes with visible pixels).",
         "--occlusion-band-counts": "With --depth-measurement and a 1200-square frame: include per-shape visible counts in the frozen central rows [262,938), using the same depth comparison as the full visibility count; every worklist shot must remain square.",

@@ -412,7 +412,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which leads does a pass hold for this mod, this cell or these two plugins?](#tool-orderleads.read) — `orderleads.read`
 - [Which lighting clashes does the combination of the selected mods with the rest of the load order make that neither makes alone (a light left with no fixture, a fixture left with no light, a light behind a wall, a light that lights nothing, a fixture lit twice, and the over-limit count), interiors and exteriors?](#tool-lightprobe) — `lightprobe`
 - [Which lights does a load order place in an interior cell, with what radius, shadow and portal-strict flags, and are they enabled at load?](#tool-lightprobe) — `lightprobe`
-- [Which load doors does a load order leave with an arrival point characters cannot walk on from, or with a far door that no longer leads back, where the door's own plugin had them right?](#tool-doorprobe) — `doorprobe`
+- [Which load-door return links changed, and which authored support surfaces and local navigation facts surround the declared arrival?](#tool-doorprobe) — `doorprobe`
 - [Which measured point on each participant does an eye-level camera see, and from which bearings?](#tool-capture-points.pick) — `capture-points.pick`
 - [Which meshes contribute to this winning scene?](#tool-viewprobe.list-meshes) — `viewprobe.list-meshes`
 - [Which navmesh belongs to the storey being inspected?](#tool-viewprobe.nav-z) — `viewprobe.nav-z`
@@ -2467,19 +2467,22 @@ Source: [_geometry-harness/differential-sweep.ps1](../_geometry-harness/differen
 
 ### doorprobe
 
-**Which load doors does a load order leave with an arrival point characters cannot walk on from, or with a far door that no longer leads back, where the door's own plugin had them right?**
+**Which load-door return links changed, and which authored support surfaces and local navigation facts surround the declared arrival?**
 
-The geometry.load-door check (held: a scan does not run it until a look in game confirms it; its limits are placeholders not yet set in game). Per load door, in the door's own plugin's view (that plugin and its masters) and in the load order: characters arriving off the navmesh (across, above or below by more than the limits; indoors the far door's cell, outdoors the arrival's cell and its eight neighbours, 'more than N units' when nothing is found), and the far door leading back. No row when the far side's records are the door plugin's own, when both are the game's own files, or when the plugin that changed the far side has the door's plugin among its masters. Whether the player falls or is stuck there is not built yet and is counted not judged. --self-test runs its known answers; --write-kd-emits writes runcontrol's conflictdiff fixture and the app's wording fixture.
+The held geometry.load-door check. Prepared source/far/enable histories compare return links in the door's own view and the combination. A changed return link is a record fact, not proof that an intentional one-way door is broken. Nearest-navmesh distance has no admitted unusable-arrival threshold. Optional --arrival-facts acquires all support storeys, local navigation and optional caller-specified capsule contact facts under one allowance; physical completeness is separate from unknown landing, movement, transition and fall behavior. No game launch or behavioral admission is supplied by this probe.
 
 Inputs: A load order (profile or --order candidate); optionally an earlier emit (--base).
 
-Outputs: A conflict file of DOOR-ARRIVAL and DOOR-PAIR rows: reported (Holds) and not judged (Unmeasured, with the reason), and the coverage counts by reason, the player's clause counted not judged; with --base, the earlier rows re-asked (Holds, Unmeasured, or Gone).; Beside it OUT.json.doors.json: every door's readings in both views, its far door and its verdicts.
+Outputs: A conflict file of held DOOR-PAIR record rows and explicit unjudged arrival behavior, with separate support/navigation coverage when requested; historical --base rows are re-asked under the current held rules.; Beside it OUT.json.doors.json: every door's readings in both views, its far door and its verdicts.
 
 Source: [_geometry-harness/doorprobe/Program.cs](../_geometry-harness/doorprobe/Program.cs) — `// doorprobe — load doors another mod broke on the far side`
 
 
 Modifiers (do not select a separate mode):
 
+- `--arrival-allowance-seconds` — One allowance for the entire arrival-fact phase, default 120 seconds; final input verification is mandatory and can extend wall time.
+- `--arrival-body` — With --arrival-facts, BOTTOM,TOP,RADIUS specifies a caller-supplied capsule hypothesis; no default body or calibrated movement claim is inferred.
+- `--arrival-facts` — With prepared world reads, acquire shared physical support and local navigation facts at declared arrivals; unvisited or incomplete views remain explicit, with no landing or behavioral verdict.
 - `--base` — An earlier doorprobe emit: each of its rows re-asked under this order (Predicates).
 - `--cells` — Only the doors in these cells (editor ids or FormKeys, comma-separated): an instrument run.
 - `--emit` — Write the conflict file here (required); OUT.json.doors.json beside it.
@@ -4873,11 +4876,11 @@ Source: [_geometry-harness/niflyprobe/Program.cs](../_geometry-harness/niflyprob
 
 **Which occlusion planes hide an object of another mod from a standing place, and does the hiding need both mods?**
 
-The geometry pass of the environment.occlusion check (not yet a check: no registry row uses it). From a load order and the standing places in viewprobe --stations files, every plane against every object a mod touched near each place, by the Engine's attribution rule (OcclusionAttribution over OcclusionRule): a candidate when the hiding needs both mods (hidden in the order, not without the plane's mod, not without the object's mod); counted when one side is the base game or one mod hides its own object; cannot tell when the rule refuses the plane, the model cannot be read or the enable chain does not resolve. No renders: the pixel count that makes a candidate a row is a later pass. --official-files-as-mods is an instrument flag for Bethesda's files against each other. --self-test runs its known answers.
+A held exterior occlusion search for selected mods: --check derives the relevant source/holder worlds, proposes finite observing cameras, and renders exact proven candidates under one allowance. It preserves possible witnesses, partial and unassessed coverage, and a portable continuation checkpoint; it is not game admission or a clear-world conclusion. Explicit --directed, recorded --stations and bounded audit modes remain available as instruments. Attribution and pixel scoring keep their Engine owners. Controller and UI integration are separate from the normal command.
 
-Inputs: A load order (profile or --order candidate), the occlusion rule file (--occlusion-rule) and either --directed REQUEST.json or viewprobe --stations files; alternatively, a bounded --audit-records key list or --audit-views exact-pair request.
+Inputs: A load order (profile or --order candidate) and --check --target PLUGIN, using the packaged held research rule; alternatively an explicit occlusion rule with --directed REQUEST.json or viewprobe --stations files, or a bounded record/view audit request.
 
-Outputs: A recorded geometry result (occlprobe/geometry/1), a directed-geometry/1 result and resumable .work.jsonl checkpoint with explicit partial coverage, a record-audit/1 document, or a view-audit/1 document. Geometry candidates still require rendered visibility evidence.
+Outputs: A skywright.occlusion-check/1 result with hashed portable scope/request/rule/search/checkpoint/report artifacts; or a directed measured/geometry result, recorded geometry result, record audit or view audit. Geometry candidates require rendered visibility evidence; all current visibility claims remain held.
 
 Source: [_geometry-harness/occlprobe/Program.cs](../_geometry-harness/occlprobe/Program.cs) — `// occlprobe — which occlusion planes hide another mod's content, and from where`
 
@@ -4887,6 +4890,7 @@ Modifiers (do not select a separate mode):
 - `--allowance-seconds` — Directed cooperative allowance including setup, default 120 seconds; mandatory input verification and in-flight operations may extend elapsed time and are reported. Budget expiry preserves partial scope with exit 3.
 - `--audit-records` — Export the requested record version chains and enable-parent closure, bounded to 256 keys, using a file of FormKeys; no stations, rule, models or render required, and no hiding verdict inferred.
 - `--audit-views` — Replay one to 128 explicit plane/content/eye requests through the attribution owner, with bounded record closure, model hashes and diagnostic counterfactual steps; no station survey or render, and no legal-station or visible-loss claim.
+- `--check` — Automatically scope selected mods' source/holder worlds and measure proven candidates under one allowance; emit a portable held result with possible witnesses, partial coverage and a continuation checkpoint.
 - `--directed` — Read an occlprobe/directed-request/1 request naming plane cells, relevant worlds and explicit child footprints; search finite live viewpoints with lazy model reads and no route survey. Results are geometry candidates, not rendered findings.
 - `--game` — Game directory (else the harness config, only for its own instance).
 - `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config).
@@ -8145,6 +8149,7 @@ Modifiers (do not select a separate mode):
 - `--planes-measure-selection` — With --depth-measurement and --planes-report-selection: isolate only requested subjects culled by requested planes; preserve the full blocker scene, mark omitted measurements unassessed, and report partial measurement counts and identity.
 - `--planes-reach` — Set planes reach for this invocation; consult the linked parser for accepted values.
 - `--planes-report-selection` — Limit completed report rows to the planes and subjects in an occlusion-report-selection/1 file; preserve the full measured scene, refuse missing requested keys, and disclose selected scope and file identity.
+- `--planes-report-selection-map` — Use an occlusion-report-selection-map/1 file to bind each view to its own hashed plane/subject selection, preserving the full blocker scene while batching exact cameras.
 - `--prepare-out` — write the prepared --ring square as a live-scene area (LiveArea.cs) and stop, for a host to load later
 - `--profile` — Set profile for this invocation; consult the linked parser for accepted values.
 - `--progress-dir` — Set progress dir for this invocation; consult the linked parser for accepted values.

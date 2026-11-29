@@ -211,6 +211,7 @@ static class OcclDirectedSearchSelfTest
         refuses = false;
         try { changed.ConfirmUnchanged(); } catch (IOException) { refuses = true; }
         check("DR5 changed rule bytes invalidate the driver before publication", refuses, "mandatory final revalidation");
+        OcclCheckSelfTest.Run(dir, cfg, mods, assets, options, check);
     }
 
     static void Live(string dir, Action<string, bool, string> check)

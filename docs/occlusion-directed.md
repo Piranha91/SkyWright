@@ -45,8 +45,22 @@ stay explicit. Physical geometry is still read only by the directed search.
 
 This scope covers source/holder worlds. It does not claim a global survey of
 indirect reverse dependencies in other worlds. An absent exterior footprint
-supplies no visibility negative. The scope builder alone does not enable the
-normal check; controller, partial-result and UI integration remain separate.
+supplies no visibility negative.
+
+`occlprobe --check --target PLUGIN --out RESULT.json` derives this scope for
+every plugin owned by the selected mod and measures proven candidates under
+one allowance, including scope preparation. It uses the packaged held A10
+research rule unless `--occlusion-rule` names another rule. World topology
+comes from world records only and is reused by later scene preparation.
+
+The normal result uses `skywright.occlusion-check/1`. It carries held possible
+witnesses with their exact cameras and pixel facts, unassessed pairs and views,
+unknown inventory, remaining work, and hashed portable artifacts. Exit 3 is a
+partial result, including a budget exhausted before scope construction. A
+finished finite search still makes no clear-world or admitted game claim.
+`--resume` accepts its portable checkpoint and writes a new segment. If scope
+preparation never completed there is no checkpoint; retry the check. Controller
+and UI integration remain separate from this command.
 
 Portable checkpoint export copies the exact completed measurement reports beside
 the new checkpoint and stores contained relative paths. Moving that package

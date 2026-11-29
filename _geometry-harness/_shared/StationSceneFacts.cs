@@ -10,13 +10,41 @@ sealed class StationSceneSource
     internal WorldRead Read { get; }
     internal IReadOnlyList<string> Paths { get; }
     StationRawFacts? _metadata;
+    (IReadOnlyDictionary<string, WorldFacts> Worlds, IReadOnlyList<StationLargeList> Lists)? _worlds;
     internal int MetadataPluginReads { get; private set; }
+    internal int WorldMetadataPluginReads { get; private set; }
     StationSceneSource(string[] paths, string cache)
     {
         Paths = Array.AsReadOnly(paths); Read = WorldRead.Open(Paths, cache);
     }
     internal static StationSceneSource Open(IEnumerable<string> paths, string cache)
         => new(paths.Select(Path.GetFullPath).ToArray(), cache);
+
+    /// <summary>World topology needs world records only, not every base or placed record in every plugin.</summary>
+    internal IReadOnlyDictionary<string, WorldFacts> Worlds(CancellationToken cancel)
+    {
+        cancel.ThrowIfCancellationRequested();
+        if (_worlds is { } saved) return saved.Worlds;
+        var worlds = new Dictionary<string, WorldFacts>(StringComparer.Ordinal);
+        var lists = new List<StationLargeList>();
+        for (int p = 0; p < Paths.Count; p++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            using var mod = SkyrimMod.CreateFromBinaryOverlay(Paths[p], SkyrimRelease.SkyrimSE);
+            WorldMetadataPluginReads++;
+            foreach (var ws in mod.Worldspaces)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (ws.IsDeleted) worlds.Remove(ws.FormKey.ToString());
+                else worlds[ws.FormKey.ToString()] = new(ws.LandDefaults?.DefaultWaterHeight,
+                    ws.Parent?.Worldspace.FormKeyNullable is { IsNull: false } parent ? parent.ToString() : null);
+                lists.Add(new(ws.FormKey, Read.PluginNames[p], Array.AsReadOnly(LargeReferenceLists.ListedIn(ws).ToArray()),
+                    !(ws.Parent?.Worldspace.FormKey ?? FormKey.Null).IsNull));
+            }
+        }
+        _worlds = (new System.Collections.ObjectModel.ReadOnlyDictionary<string, WorldFacts>(worlds), lists.AsReadOnly());
+        return _worlds.Value.Worlds;
+    }
 
     /// <summary>One retained metadata set, scoped to the bases the record snapshot can ask about. No
     /// placed-record walk or NIF parse. Returning a new scope evicts this memo, not any caller's facts.</summary>
@@ -25,8 +53,7 @@ sealed class StationSceneSource
         if (snapshot.WorldReadIdentity != Read.Identity) throw new ArgumentException("Station metadata belongs to another prepared read.");
         if (_metadata?.Snapshot == snapshot.Identity) return _metadata;
         var bases = new Dictionary<FormKey, StationBaseFacts>();
-        var worlds = new Dictionary<string, WorldFacts>(StringComparer.Ordinal);
-        var lists = new List<StationLargeList>();
+        var worlds = Worlds(cancel);
         var needed = snapshot.Bases.Keys.ToHashSet();
         var bounds = new FloorFeed.FloorIndex();
         for (int p = 0; p < Paths.Count; p++)
@@ -44,18 +71,10 @@ sealed class StationSceneSource
                     bases[rec.FormKey] = new(BaseModel.Of(rec), !seen.Add(rec.FormKey) || rec.IsDeleted,
                         bounds.ReachOf(FormKey.Null).BoundsOf(rec.FormKey));
                 }
-                if (rec is IWorldspaceGetter ws)
-                {
-                    if (ws.IsDeleted) worlds.Remove(ws.FormKey.ToString());
-                    else worlds[ws.FormKey.ToString()] = new(ws.LandDefaults?.DefaultWaterHeight,
-                        ws.Parent?.Worldspace.FormKeyNullable is { IsNull: false } parent ? parent.ToString() : null);
-                    lists.Add(new(ws.FormKey, Read.PluginNames[p], Array.AsReadOnly(LargeReferenceLists.ListedIn(ws).ToArray()),
-                        !(ws.Parent?.Worldspace.FormKey ?? FormKey.Null).IsNull));
-                }
             }
         }
         return _metadata = new(snapshot.Identity, new System.Collections.ObjectModel.ReadOnlyDictionary<FormKey, StationBaseFacts>(bases),
-            new System.Collections.ObjectModel.ReadOnlyDictionary<string, WorldFacts>(worlds), lists.AsReadOnly());
+            worlds, _worlds!.Value.Lists);
     }
 }
 

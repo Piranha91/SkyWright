@@ -35,6 +35,7 @@ static class OcclPortableSelfTest
                 && Refuses(() => OcclDirectedCheckpoint.Read(invalid, binding)), "the failed copy cannot be resumed");
         }
         finally { File.WriteAllBytes(measurement.ReportPath, sourceBytes); }
+        Projection(dir, source, binding, pair, measurement, check);
         string escape = Path.Combine(dir, "escaping.work.jsonl");
         using (var writer = new OcclDirectedCheckpoint(escape, binding))
         { writer.Pair(pair); writer.Measurement(measurement with { ReportPath = "../outside-planes.json" }); }
@@ -48,5 +49,40 @@ static class OcclPortableSelfTest
         File.WriteAllBytes(movedReport.ReportPath, Encoding.UTF8.GetBytes("{\"changed\":true}"));
         check("PC7 a changed bundled report still fails its measurement hash", Refuses(() => OcclRenderEvidence.ReadFile(movedReport.ReportPath, movedReport.ReportSha256)),
             "portable does not mean trusted without revalidation");
+    }
+
+    static void Projection(string dir, string checkpoint, OcclDirectedBinding binding, OcclDirectedPairResult pair,
+        OcclDirectedMeasurement measured, Action<string, bool, string> check)
+    {
+        var view = pair.Views.Single();
+        string search = Path.Combine(dir, "projection.search.json"), output = Path.Combine(dir, "projection.json");
+        var configuration = HarnessShared.ConfigurationIdentity.Compute("fixture", Array.Empty<HarnessShared.ConfigPlugin>(),
+            Array.Empty<HarnessShared.ConfigProvider>(), Array.Empty<HarnessShared.ConfigOverlay>(), "load-time", "baseline");
+        var score = new SkyWright.Engine.OcclusionPixelResult(true, 1, 1, 10, 1, 1, 0, Array.Empty<string>());
+        OcclAudit.WriteDocument(search, new { schema = "occlprobe/directed-measured/1", binding, configuration, checkpoint,
+            stop = "finite search completed", phase = "views", pairs = new[] { pair },
+            measurement = new { views = new[] { new OcclMeasuredView(view.Id, pair.Id, view.Cell, measured.ReportPath,
+                measured.ReportSha256, score, "fixture-depth", null, false) } },
+            coverage = new { recordInventoryKnown = true, potentialPairs = 1, completedPairs = 1, notAttempted = 0,
+                geometrySearchFinished = true, candidateViews = 1, pendingViews = 0, counts = new { unassessed = 0 },
+                unknownRecords = Array.Empty<string>(), missingDependencies = Array.Empty<string>() } });
+        var report = OcclCheck.FromSearch(output, search, new[] { "Selected.esp" }, Array.Empty<string>(), new(), true,
+            System.Diagnostics.Stopwatch.StartNew());
+        report.Validate(output);
+        var witness = report.Witnesses.SingleOrDefault();
+        check("OC14 one positive pixel and the exact observer camera survive result projection", witness is not null && witness.InBandPixels == 1
+            && witness.NativePixels == 10 && witness.PixelPolicy == SkyWright.Engine.OcclusionPixelScore.Policy
+            && witness.Plane == pair.Plane && witness.Content == pair.Content && witness.ViewId == view.Id
+            && witness.Cell == view.Cell && witness.Worldspace == view.Worldspace && witness.Eye.SequenceEqual(view.Eye!)
+            && witness.LookAt.SequenceEqual(view.LookAt!) && witness.Fov == view.Fov && witness.PlaneMod == view.PlaneMod
+            && witness.ContentMod == view.ContentMod && report.Artifacts.Any(a => a.Kind == "report" && a.Path == witness.Report),
+            "projection does not threshold, move or re-score a measurement");
+        if (witness is null) return;
+        bool Refuses(HarnessShared.OcclusionCheckReport bad)
+        { try { bad.Validate(output); return false; } catch (InvalidDataException) { return true; } }
+        check("OC15 a malformed witness camera cannot become a click-through pose", Refuses(report with
+            { Witnesses = new[] { witness with { Eye = new[] { float.NaN, 0, 0 } } } }), "finite exact camera");
+        check("OC16 a witness cannot outnumber the completed measurements", Refuses(report with
+            { Coverage = report.Coverage with { CandidateViews = 0, MeasuredViews = 0 } }), "consistent coverage accounting");
     }
 }

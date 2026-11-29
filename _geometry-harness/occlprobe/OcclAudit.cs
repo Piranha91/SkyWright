@@ -100,14 +100,14 @@ static class OcclAudit
                 throw new IOException($"The plugin {plugin.Name} changed during the audit; rerun against a stable load order.");
     }
 
-    internal static void WriteDocument(string outputPath, object document)
+    internal static void WriteDocument(string outputPath, object document, JsonSerializerOptions? options = null)
     {
         string partial = outputPath + ".writing-" + Guid.NewGuid().ToString("N");
         try
         {
             using (var stream = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, document, new JsonSerializerOptions { WriteIndented = true });
+                JsonSerializer.Serialize(stream, document, options ?? new JsonSerializerOptions { WriteIndented = true });
                 stream.Flush(true);
             }
             File.Move(partial, outputPath);

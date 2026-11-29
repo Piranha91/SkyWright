@@ -20,11 +20,13 @@ static class OcclDirectedSearch
 
     internal static int Write(ResolvedConfiguration cfg, string modsDir, AssetResolver assets, string requestPath,
         byte[] ruleBytes, string outputPath, IReadOnlyList<string> targets, double allowanceSeconds,
-        string? resumePath, Stopwatch elapsed, OcclRenderOptions? renderOptions = null)
+        string? resumePath, Stopwatch elapsed, OcclRenderOptions? renderOptions = null, StationSceneSource? preparedSource = null)
     {
         if (!double.IsFinite(allowanceSeconds) || allowanceSeconds <= 0 || allowanceSeconds > 3600)
             throw new ArgumentException("The directed allowance must be between zero and 3600 seconds; choose a finite allowance.");
         if (File.Exists(outputPath)) throw new IOException("The directed output already exists; choose a new path.");
+        if (preparedSource is not null && !preparedSource.Paths.SequenceEqual(cfg.OrderedPaths.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("The prepared occlusion scope belongs to another order; restart the check.");
         var requestBytes = File.ReadAllBytes(requestPath); var request = OcclDirectedRequest.Read(requestBytes);
         var rule = OcclusionRule.Load(ruleBytes).Rule;
         var renderer = renderOptions is null ? null : new OcclDirectedRenderer(renderOptions, cfg, assets, ruleBytes, outputPath, elapsed);
@@ -66,7 +68,7 @@ static class OcclDirectedSearch
             }
         }
         var completed = new List<OcclDirectedPairResult>();
-        StationSceneSource? source = null; OcclusionSnapshot? snapshot = null;
+        StationSceneSource? source = preparedSource; OcclusionSnapshot? snapshot = null;
         var planes = new List<OcclDirectedPlane>(); var unknownRecords = new List<string>();
         var contexts = new Dictionary<FormKey, OcclDirectedStationContext>();
         var stationFacts = new Dictionary<FormKey, OcclDirectedStationMemo>();
@@ -77,7 +79,7 @@ static class OcclDirectedSearch
         try
         {
             Tick();
-            source = StationSceneSource.Open(cfg.OrderedPaths, WorldReadSwitch.CacheFolder);
+            source ??= StationSceneSource.Open(cfg.OrderedPaths, WorldReadSwitch.CacheFolder);
             Tick();
             var read = source.Read;
             var tables = Enumerable.Range(0, names.Length).SelectMany(read.PluginCells).ToArray();
@@ -268,7 +270,8 @@ static class OcclDirectedSearch
                 stationEnvironmentHits = stationFacts.Values.Sum(m => m.EnvironmentHits),
                 stationProofReads = stationFacts.Values.Sum(m => m.ProofReads), stationProofHits = stationFacts.Values.Sum(m => m.ProofHits),
                 floorModels.Decodes, floorModels.Evictions, floorModels.RetainedBytes, modelSources.ByteReads,
-                metadataPluginReads = source?.MetadataPluginReads, records = snapshot?.Cost, prepared = source?.Read.Prepared, reused = source?.Read.Reused },
+                metadataPluginReads = source?.MetadataPluginReads, worldMetadataPluginReads = source?.WorldMetadataPluginReads,
+                records = snapshot?.Cost, prepared = source?.Read.Prepared, reused = source?.Read.Reused },
             measurement = renderer is null ? null : new { renderer.Identity, renderer.FirstVisibleSeconds, renderer.ChildJobs,
                 children = renderer.Children, views = renderer.Results, assets = renderer.AssetInputs },
             scope = "planes filed in requested/persistent cells; lightweight content records from relevant worlds retain giant/remote candidates; load-time authored models and existing station/floor policies; record-chain removal retains winning bases/assets and is not a loadable-order counterfactual",

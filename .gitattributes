@@ -5,3 +5,5 @@
 docs/TOOLS.md text eol=lf
 # frozen fixtures whose bytes a manifest hashes: never converted
 _geometry-harness/tests/fixtures/old-bundles/** -text
+# The packaged held occlusion rule retains the exact recorded research bytes.
+data/occlusion-rule-held.json -text
