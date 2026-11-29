@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using HousecarlCore;
+using HousecarlGenerator;
 using Xunit;
 
 namespace SkyWright.Engine.Tests;
@@ -73,5 +74,35 @@ public sealed class AssetInputSnapshotTests : IDisposable
         resumed.ConfirmUnchanged(); Put(Overwrite, "textures/cutout.dds", 2);
         Assert.Throws<IOException>(() => new AssetInputSnapshot(resolver).Restore(first.Identities));
         Assert.Throws<OperationCanceledException>(() => resumed.ConfirmUnchanged(new CancellationToken(true)));
+    }
+
+    [Fact]
+    public void Batched_verification_reads_each_archive_table_once_and_opens_it_afresh_next_pass()
+    {
+        string archive = Path.Combine(Data, "Inputs.bsa");
+        byte[] Pack(byte a, bool reverse = false)
+        {
+            var files = new[] { ("a.nif", new[] { a }), ("b.nif", new byte[] { 2 }) };
+            if (reverse) Array.Reverse(files);
+            return BsaBuilder.Build(105, BsaBuilder.HasFolderNames | BsaBuilder.HasFileNames, new[] { ("meshes", files) });
+        }
+        File.WriteAllBytes(archive, Pack(1));
+        using var resolver = AssetResolver.Build(Overwrite, Mods, Data, Array.Empty<string>(), new[] { new ActiveArchive(archive, "Inputs.esp", 0) });
+        var first = new AssetInputSnapshot(resolver);
+        first.Read("meshes/a.nif"); first.Read("meshes/b.nif");
+        var saved = first.Identities.ToArray();
+        var next = new AssetInputSnapshot(resolver); next.Restore(saved);
+        Assert.Equal(1, next.BatchArchiveTablesRead); Assert.Equal(2, next.ByteReads);
+        // Same length/time and same named bytes, different entry offsets: a retained table would read the wrong entry.
+        var stamp = File.GetLastWriteTimeUtc(archive);
+        File.WriteAllBytes(archive, Pack(1, reverse: true)); File.SetLastWriteTimeUtc(archive, stamp);
+        Assert.Null(Record.Exception(() => next.ConfirmUnchanged()));
+        Assert.Equal(2, next.BatchArchiveTablesRead); Assert.Equal(saved, next.Identities);
+        next.MatchDecodedBatch(saved.Select(s => KeyValuePair.Create(s.RelativePath, s.Sha256)));
+        Assert.Equal(3, next.BatchArchiveTablesRead); Assert.Equal(6, next.ByteReads);
+        File.WriteAllBytes(archive, Pack(3)); File.SetLastWriteTimeUtc(archive, stamp);
+        Assert.Throws<IOException>(() => next.ConfirmUnchanged());
+        Assert.Throws<IOException>(() => new AssetInputSnapshot(resolver).Restore(saved));
+        Assert.Throws<IOException>(() => new AssetInputSnapshot(resolver).MatchDecodedBatch(saved.Select(s => KeyValuePair.Create(s.RelativePath, s.Sha256))));
     }
 }

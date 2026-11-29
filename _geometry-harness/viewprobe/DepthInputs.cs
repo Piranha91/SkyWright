@@ -35,7 +35,8 @@ sealed class DepthInputs(AssetResolver assets)
         }
         if (string.IsNullOrEmpty(decodedHash))
         { snapshot.Read(path); issues.Add("a scene model has no consumed-byte identity"); }
-        else snapshot.MatchDecoded(path, decodedHash);
+        // Validate consumed hashes together before publishing the shot. Per-model validation would parse a
+        // whole BSA table for each decoded model, even though all of them belong to one scene read.
         decodedModels[path] = decodedHash;
     }
 
@@ -63,6 +64,7 @@ sealed class DepthInputs(AssetResolver assets)
 
     internal void ConfirmUnchanged()
     {
+        snapshot.MatchDecodedBatch(decodedModels.Where(m => !string.IsNullOrEmpty(m.Value)));
         snapshot.ConfirmUnchanged();
         foreach (var texture in decodedTextures)
             if (Hash(texture.Value.Path) != texture.Value.Sha256)
