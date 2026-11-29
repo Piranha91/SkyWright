@@ -185,8 +185,12 @@ public sealed class PreparedMeshCache(long maxBytes)
     readonly object _sync = new();
     readonly Dictionary<TriangleSoup, LinkedListNode<MeshIntersection.PreparedMesh>> _map = new(ReferenceEqualityComparer.Instance);
     readonly LinkedList<MeshIntersection.PreparedMesh> _lru = new();
-    readonly System.Collections.Concurrent.ConcurrentDictionary<TriangleSoup, bool> _zero = new(ReferenceEqualityComparer.Instance);
-    readonly HashSet<TriangleSoup> _evicted = new(ReferenceEqualityComparer.Instance);
+    // Metadata must not keep evicted candidate soups alive. A nudge makes a fresh
+    // world soup at every proposed position; only the bounded LRU owns those soups.
+    sealed record ZeroAreaReading(bool Value);
+    sealed class EvictedMarker { }
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<TriangleSoup, ZeroAreaReading> _zero = new();
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<TriangleSoup, EvictedMarker> _evicted = new();
     public long Bytes, PeakBytes, Hits, Misses, Evictions, Reprepared;
     public long MaxBytes => maxBytes;
 
@@ -198,7 +202,7 @@ public sealed class PreparedMeshCache(long maxBytes)
         {
             if (TryHit(soup, out held)) return held;
             bool repeat;
-            lock (_sync) { Misses++; repeat = _evicted.Contains(soup); if (repeat) Reprepared++; }
+            lock (_sync) { Misses++; repeat = _evicted.TryGetValue(soup, out _); if (repeat) Reprepared++; }
             var prepared = MeshIntersection.PreparedMesh.Create(soup, timer);
             if (repeat) prepared.MarkRepeat();
             lock (_sync)
@@ -210,7 +214,7 @@ public sealed class PreparedMeshCache(long maxBytes)
                 {
                     var last = _lru.Last!;
                     _lru.RemoveLast(); _map.Remove(last.Value.Source);
-                    _evicted.Add(last.Value.Source);
+                    _evicted.GetValue(last.Value.Source, static _ => new EvictedMarker());
                     Bytes -= last.Value.EstimatedBytes; Evictions++;
                 }
             }
@@ -237,7 +241,7 @@ public sealed class PreparedMeshCache(long maxBytes)
     /// <summary>Whether a prepared mesh for this soup object is held.</summary>
     public bool Holds(TriangleSoup soup) { lock (_sync) return _map.ContainsKey(soup); }
 
-    public bool AnyZeroArea(TriangleSoup soup) => _zero.TryGetValue(soup, out var z) ? z : _zero[soup] = PairFrame.AnyZeroArea(soup);
+    public bool AnyZeroArea(TriangleSoup soup) => _zero.GetValue(soup, static s => new ZeroAreaReading(PairFrame.AnyZeroArea(s))).Value;
 }
 
 /// <summary>Placed-pair results across runs (overlap acceleration P3). A result is kept under a key over EVERY argument of

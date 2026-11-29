@@ -38,6 +38,12 @@ public sealed class NudgeScope
     readonly Dictionary<string, NudgeShape> _shapes = new(StringComparer.Ordinal);
     readonly object _sync = new();
 
+    // Scope ownership shares unchanged neighbours across subjects and candidate
+    // positions. The existing cache evicts by estimated bytes, retaining at most
+    // one oversize entry. Pair-frame and invalid-geometry rules remain QueryPlaced's.
+    internal PreparedMeshCache? Prepared { get; set; } = Environment.GetEnvironmentVariable("WB_NUDGE_PREPARED") != "0"
+        ? new PreparedMeshCache(64L * 1024 * 1024) : null;
+
     public NudgeScope(IReadOnlyList<string> plugins, IReadOnlyList<bool> baseGame, IReadOnlyList<TriangleSoup> models, IReadOnlyList<Entry> entries,
                       IReadOnlyList<(string Key, string Space, Vec3 Pos)> noGeometry, IReadOnlyList<string> seeds, string order,
                       IReadOnlyList<string>? squares = null)
@@ -295,16 +301,16 @@ public sealed class NudgeQuick
         }
         int noGeometry = scope.NoGeometry.Count(n => n.Key != subject && n.Space == se.Space
                                                      && MathF.Abs(n.Pos.X - se.Pos.X) <= reach + 512 && MathF.Abs(n.Pos.Y - se.Pos.Y) <= reach + 512);
-        var homePlace = NudgeJudgeRule.At(me, se.Pos, near, others, ct: ct);
+        var homePlace = NudgeJudgeRule.At(me, se.Pos, near, others, ct: ct, prepared: scope.Prepared);
         return (new NudgeQuick(scope, me, others, near, nearMoved, homePlace, noGeometry, clock.Elapsed.TotalSeconds), null);
     }
 
     /// <summary>The place's crossings at one position (Gate D's re-judge reads which objects it crosses).</summary>
-    public NudgePlace PlaceAt(Vec3 pos, CancellationToken ct = default) => NudgeJudgeRule.At(Subject, pos, NearMoved, Others, ct: ct);
+    public NudgePlace PlaceAt(Vec3 pos, CancellationToken ct = default) => NudgeJudgeRule.At(Subject, pos, NearMoved, Others, ct: ct, prepared: _scope.Prepared);
 
     /// <summary>The word for each place.</summary>
     public IReadOnlyList<(int N, NudgeWord Word)> Judge(IReadOnlyList<(int N, Vec3 Pos)> places, CancellationToken ct = default)
-        => places.Select(p => (p.N, NudgeJudgeRule.Word(Home, NudgeJudgeRule.At(Subject, p.Pos, NearMoved, Others, ct: ct)))).ToList();
+        => places.Select(p => (p.N, NudgeJudgeRule.Word(Home, NudgeJudgeRule.At(Subject, p.Pos, NearMoved, Others, ct: ct, prepared: _scope.Prepared)))).ToList();
 
     /// <summary>"same mod", "other mod" or "base game" for a neighbour, against the subject's responsible plugin.</summary>
     public string Who(string key)

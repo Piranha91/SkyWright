@@ -177,16 +177,16 @@ public static class NudgeJudgeRule
     /// <summary>What <paramref name="subject"/> crosses at <paramref name="pos"/> (its rotation and scale kept) among
     /// <paramref name="near"/>. <paramref name="prefilter"/> false skips the footprint test (for the property test only).</summary>
     public static NudgePlace At(NudgeShape subject, Vec3 pos, IReadOnlyList<NudgeShape> near, string otherKey, bool prefilter = true,
-                                CancellationToken ct = default)
-        => At(subject, pos, near, k => k == otherKey, prefilter, ct);
+                                CancellationToken ct = default, PreparedMeshCache? prepared = null)
+        => At(subject, pos, near, k => k == otherKey, prefilter, ct, prepared);
 
     /// <summary>Gate D: the same rule for a mover with several rows: <see cref="NudgePlace.OtherHit"/> is "crosses any of
     /// <paramref name="others"/>", and <see cref="NudgePlace.OthersHit"/> says which.</summary>
     public static NudgePlace At(NudgeShape subject, Vec3 pos, IReadOnlyList<NudgeShape> near, IReadOnlySet<string> others, bool prefilter = true,
-                                CancellationToken ct = default)
-        => At(subject, pos, near, others.Contains, prefilter, ct);
+                                CancellationToken ct = default, PreparedMeshCache? prepared = null)
+        => At(subject, pos, near, others.Contains, prefilter, ct, prepared);
 
-    static NudgePlace At(NudgeShape subject, Vec3 pos, IReadOnlyList<NudgeShape> near, Func<string, bool> isOther, bool prefilter, CancellationToken ct)
+    static NudgePlace At(NudgeShape subject, Vec3 pos, IReadOnlyList<NudgeShape> near, Func<string, bool> isOther, bool prefilter, CancellationToken ct, PreparedMeshCache? prepared)
     {
         var world = SpatialOverlap.TransformSoup(subject.Summary.Model, pos, subject.Rot, subject.Scale);
         var bounds = SpatialOverlap.SoupBounds(world);
@@ -205,7 +205,7 @@ public static class NudgeJudgeRule
             // as the probe's own differential refuses it. Whether a pair is decidable is not known without the query, so the
             // query runs for every pair the bounds let through; the footprint now only counts the pairs it shows apart.
             if (prefilter && Footprint.Apart(plan, c.Footprint, PlanMargin)) ruledOut++; else exact++;
-            var q = SurfaceQueryOutcome.QueryPlaced(world, placed, c.World, c.Placed, Tolerance, MaxTrianglePairs, PairTimeout, ct);
+            var q = SurfaceQueryOutcome.QueryPlaced(world, placed, c.World, c.Placed, Tolerance, MaxTrianglePairs, PairTimeout, ct, prepared: prepared);
             if (q.Intersects == true) { if (isOther(c.Key)) { otherHit = true; othersHit.Add(c.Key); } else hits.Add((c.Key, q.SurfaceRelation)); }
             else if (q.Intersects is null) unknown.Add(c.Key);
         }
