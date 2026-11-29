@@ -13,34 +13,58 @@ namespace SkyWright.Engine;
 /// <summary>One plugin's version of a placed record. <paramref name="Plugin"/> is its load-order index;
 /// <paramref name="Mod"/> the mod that plugin belongs to (the base game's files share one label, the caller's).
 /// <paramref name="Primitive"/> is set for an occlusion plane, already placed by this version (its position, rotation and
-/// scale); <paramref name="Base"/> for content.</summary>
+/// scale); <paramref name="Base"/> for content. <paramref name="FactsComplete"/> is false when a reader has a record
+/// header but cannot supply placement/enable facts; an explicit deletion still establishes absence.</summary>
 public sealed record OcclusionVersion(int Plugin, string Mod, bool Deleted, bool InitiallyDisabled, FormKey? EnableParent,
                                       bool Opposite, Vec3 Position, Vec3 Rotation, float Scale, FormKey? Base,
-                                      OcclusionPrimitive? Primitive);
+                                      OcclusionPrimitive? Primitive, bool FactsComplete = true);
 
 /// <summary>Every plugin's version of every record the rule reads, in load order, and which plugins master which.</summary>
 public sealed class OcclusionChains
 {
     readonly Dictionary<FormKey, List<OcclusionVersion>> _chains = new();
     readonly Dictionary<int, HashSet<string>> _masterMods = new();
+    Dictionary<FormKey, IReadOnlyList<OcclusionVersion>>? _frozen;
+
+    /// <summary>Finish this snapshot before sharing it with discovery and viewpoint workers.</summary>
+    public OcclusionChains Freeze()
+    {
+        if (_frozen is not null) return this;
+        _frozen = _chains.ToDictionary(kv => kv.Key,
+            kv => (IReadOnlyList<OcclusionVersion>)Array.AsReadOnly(kv.Value.ToArray()));
+        _chains.Clear();
+        return this;
+    }
+
+    void RequireBuilding()
+    {
+        if (_frozen is not null)
+            throw new InvalidOperationException("The occlusion snapshot is frozen; build a new snapshot for changed inputs.");
+    }
 
     /// <summary>Record <paramref name="v"/> as the next version of <paramref name="key"/>. Call in load order.</summary>
     public void Add(FormKey key, OcclusionVersion v)
     {
+        RequireBuilding();
         if (!_chains.TryGetValue(key, out var list)) _chains[key] = list = new List<OcclusionVersion>();
         list.Add(v);
     }
 
     /// <summary>The mods whose plugins <paramref name="plugin"/> lists as masters (for the stated approximation).</summary>
-    public void SetMasterMods(int plugin, IEnumerable<string> mods) => _masterMods[plugin] = new HashSet<string>(mods, StringComparer.Ordinal);
+    public void SetMasterMods(int plugin, IEnumerable<string> mods)
+    {
+        RequireBuilding();
+        _masterMods[plugin] = new HashSet<string>(mods, StringComparer.Ordinal);
+    }
 
-    public IReadOnlyList<OcclusionVersion>? Of(FormKey key) => _chains.TryGetValue(key, out var l) ? l : null;
-    public IEnumerable<FormKey> Keys => _chains.Keys;
+    public IReadOnlyList<OcclusionVersion>? Of(FormKey key) => _frozen is not null ? _frozen.GetValueOrDefault(key)
+        : _chains.TryGetValue(key, out var l) ? l : null;
+    public IEnumerable<FormKey> Keys => _frozen is not null ? _frozen.Keys : _chains.Keys;
 
     /// <summary>The last version among plugins whose mod is not in <paramref name="without"/>; null when none.</summary>
     public OcclusionVersion? Version(FormKey key, IReadOnlySet<string>? without)
     {
-        if (!_chains.TryGetValue(key, out var list)) return null;
+        if (Of(key) is not { } list) return null;
         for (int i = list.Count - 1; i >= 0; i--)
             if (without is null || !without.Contains(list[i].Mod)) return list[i];
         return null;
@@ -75,6 +99,7 @@ public static class OcclusionAttribution
     public const string RuleRefuses = "cannot tell: the rule refuses this plane from here";
     public const string ModelUnread = "cannot tell: the object's model could not be read";
     public const string EnableUnresolved = "cannot tell: the enable chain does not resolve";
+    public const string RecordUnread = "cannot tell: a required record has no placement facts";
 
     /// <summary>The rule for plane <paramref name="plane"/> over content <paramref name="content"/> from
     /// <paramref name="eye"/>. <paramref name="shapes"/> gives the world spheres of a content version's shapes (its base's
@@ -92,6 +117,16 @@ public static class OcclusionAttribution
         }
         var p = chains.Version(plane, null);
         var r = chains.Version(content, null);
+        if (p is { Deleted: true } || r is { Deleted: true })
+        {
+            Note("full", p is { Deleted: true } ? p : r, null, "deleted");
+            return new(AttributionKind.NotHidden, p?.Mod, r?.Mod, NotHiddenText);
+        }
+        if (Incomplete(p) || Incomplete(r))
+        {
+            Note("full", Incomplete(p) ? p : r, null, "record unread");
+            return new(AttributionKind.CannotTell, p?.Mod, r?.Mod, RecordUnread);
+        }
         if (p?.Primitive is null || r is null)
         {
             Note("full", r, null, "plane or content absent");
@@ -117,6 +152,11 @@ public static class OcclusionAttribution
         {
             gone.Add(planeMod);
             var earlier = chains.Version(plane, gone);
+            if (Incomplete(earlier))
+            {
+                Note("without plane mod", earlier, gone, "record unread");
+                return new(AttributionKind.CannotTell, planeMod, r.Mod, RecordUnread);
+            }
             if (earlier?.Primitive is null) { Note("without plane mod", earlier, gone, "plane absent"); break; }
             var ee = Enabled(plane, earlier, chains, gone);
             if (ee != true) Note("without plane mod", earlier, gone, ee is null ? "enable unresolved" : "disabled");
@@ -138,6 +178,11 @@ public static class OcclusionAttribution
         {
             gone.Add(contentMod);
             var earlier = chains.Version(content, gone);
+            if (Incomplete(earlier))
+            {
+                Note("without content mod", earlier, gone, "record unread");
+                return new(AttributionKind.CannotTell, planeMod, contentMod, RecordUnread);
+            }
             if (earlier is null) { Note("without content mod", null, gone, "content absent"); break; }
             var ee = Enabled(content, earlier, chains, gone);
             if (ee != true) Note("without content mod", earlier, gone, ee is null ? "enable unresolved" : "disabled");
@@ -169,6 +214,8 @@ public static class OcclusionAttribution
         if (planeMod == contentMod) return new(AttributionKind.Counted, planeMod, contentMod, OwnPlane, viaDependent);
         return new(AttributionKind.Candidate, planeMod, contentMod, CandidateText, viaDependent);
     }
+
+    static bool Incomplete(OcclusionVersion? version) => version is { Deleted: false, FactsComplete: false };
 
     readonly record struct InsideResult(bool Hit, bool Refused, bool Unread)
     {
@@ -207,7 +254,9 @@ public static class OcclusionAttribution
         EnableFacts? Facts(FormKey k)
         {
             var x = k == key ? v : chains.Version(k, without);
-            return x is null ? null : new EnableFacts(x.InitiallyDisabled || x.Deleted, x.EnableParent, x.Opposite);
+            if (x is null || Incomplete(x)) return null;
+            // A deleted parent cannot inherit an enabled state from its own parent.
+            return x.Deleted ? new EnableFacts(true, null, false) : new EnableFacts(x.InitiallyDisabled, x.EnableParent, x.Opposite);
         }
         var res = EnableState.Resolve(key, Facts);
         return res.Resolved ? res.Enabled : null;

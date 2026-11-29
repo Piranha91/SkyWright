@@ -36,6 +36,10 @@ measure visible loss or prove in-game behavior. Removal of a mod follows record 
 and asset facts; it is an attribution approximation, not a promise that the reduced load order can run. The trace
 retains the dependent-plugin disclosure. Earlier evidence without input hashes cannot be assumed byte-identical.
 
+Version chains are frozen before evaluation so discovered bounds and attribution share the same record facts.
+Nondeleted records without placement facts remain unassessed, including earlier versions and enable parents;
+an explicit deletion still establishes absence. A deleted enable parent cannot inherit an enabled state.
+
 `--audit-records keys.txt` exports only the bounded record/parent chains and needs no rule or models. Both audit modes
 share the same record reader. `--self-test` checks parsing and refusals without game data; engine tests own the rule.
 

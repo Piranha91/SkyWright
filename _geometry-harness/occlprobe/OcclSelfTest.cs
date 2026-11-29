@@ -96,6 +96,10 @@ static class OcclSelfTest
         C("PF6 one invalid source sphere makes the bounds incomplete", OcclCandidates.PlaceAll(
             new[] { storedBound, storedBound with { ModelRadius = float.NaN } }, contentVersion) is null);
         C("PF7 absent source bounds remain unknown", OcclCandidates.PlaceAll(Array.Empty<NifShapeBound>(), contentVersion) is null);
+        chains.Add(contentKey, contentVersion with { FactsComplete = false });
+        C("PF8 incomplete record facts cannot be pruned using a fabricated placement",
+            OcclCandidates.Evaluate(planeKey, contentKey, Vector3.Zero, shadow, rule, chains,
+                _ => new[] { new SphereBound(new(5000, 2000, 0), 20) }, "base game") is { Kind: AttributionKind.CannotTell, Reason: OcclusionAttribution.RecordUnread });
 
         string auditDir = Path.Combine(Path.GetTempPath(), "occl-audit-selftest-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(auditDir);

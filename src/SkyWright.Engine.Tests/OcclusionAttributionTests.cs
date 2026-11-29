@@ -94,6 +94,101 @@ public sealed class OcclusionAttributionTests
     }
 
     [Fact]
+    public void Snapshot_incomplete_winning_content_is_not_a_geometric_answer()
+    {
+        var c = new OcclusionChains(); c.Add(P, Plane(2, S));
+        c.Add(R, Content(1, U, Inside) with { FactsComplete = false });
+        Assert.Equal(OcclusionAttribution.RecordUnread, Run(c).Reason);
+        Assert.Equal(AttributionKind.CannotTell, Run(c).Kind);
+    }
+
+    [Fact]
+    public void Snapshot_incomplete_winning_plane_is_not_absence()
+    {
+        var c = new OcclusionChains(); c.Add(P, Plane(2, S) with { Primitive = null, FactsComplete = false });
+        c.Add(R, Content(1, U, Inside));
+        Assert.Equal(OcclusionAttribution.RecordUnread, Run(c).Reason);
+        Assert.Equal(AttributionKind.CannotTell, Run(c).Kind);
+    }
+
+    [Fact]
+    public void Snapshot_incomplete_earlier_plane_cannot_prove_necessity()
+    {
+        var c = new OcclusionChains(); c.Add(P, Plane(0, Base) with { Primitive = null, FactsComplete = false });
+        c.Add(P, Plane(2, S)); c.Add(R, Content(1, U, Inside));
+        Assert.Equal(OcclusionAttribution.RecordUnread, Run(c).Reason);
+        Assert.Equal(AttributionKind.CannotTell, Run(c).Kind);
+    }
+
+    [Fact]
+    public void Snapshot_incomplete_earlier_content_cannot_prove_necessity()
+    {
+        var c = new OcclusionChains(); c.Add(P, Plane(2, S));
+        c.Add(R, Content(0, Base, Outside) with { FactsComplete = false }); c.Add(R, Content(1, U, Inside));
+        Assert.Equal(OcclusionAttribution.RecordUnread, Run(c).Reason);
+        Assert.Equal(AttributionKind.CannotTell, Run(c).Kind);
+    }
+
+    [Fact]
+    public void Snapshot_incomplete_parent_does_not_default_to_enabled()
+    {
+        var c = new OcclusionChains(); c.Add(P, Plane(2, S)); c.Add(R, Content(1, U, Inside, parent: E));
+        c.Add(E, Content(1, U, Outside) with { FactsComplete = false });
+        Assert.Equal(OcclusionAttribution.EnableUnresolved, Run(c).Reason);
+        Assert.Equal(AttributionKind.CannotTell, Run(c).Kind);
+    }
+
+    [Fact]
+    public void Snapshot_explicit_deletion_still_proves_absence_without_placement()
+    {
+        var c = new OcclusionChains(); c.Add(P, Plane(0, Base) with { Deleted = true, Primitive = null, FactsComplete = false });
+        c.Add(P, Plane(2, S)); c.Add(R, Content(1, U, Inside));
+        Assert.Equal(AttributionKind.Candidate, Run(c).Kind);
+    }
+
+    [Fact]
+    public void Snapshot_deleted_parent_cannot_inherit_an_enabled_state()
+    {
+        var c = new OcclusionChains(); c.Add(P, Plane(2, S)); c.Add(R, Content(1, U, Inside, parent: E));
+        c.Add(E, Content(1, U, Outside, parent: P) with { Deleted = true, FactsComplete = false });
+        Assert.Equal(AttributionKind.NotHidden, Run(c).Kind);
+    }
+
+    [Fact]
+    public void Snapshot_a_deleted_winner_does_not_need_the_other_incomplete_record()
+    {
+        foreach (bool deletePlane in new[] { false, true })
+        {
+            var c = new OcclusionChains();
+            c.Add(P, Plane(2, S) with { Deleted = deletePlane, FactsComplete = false, Primitive = null });
+            c.Add(R, Content(1, U, Inside) with { Deleted = !deletePlane, FactsComplete = false });
+            Assert.Equal(AttributionKind.NotHidden, Run(c).Kind);
+        }
+    }
+
+    [Fact]
+    public void Snapshot_freeze_refuses_record_and_dependency_mutations()
+    {
+        var c = new OcclusionChains(); c.Add(P, Plane(2, S)); c.Add(R, Content(1, U, Inside)); c.Freeze();
+        Assert.Throws<InvalidOperationException>(() => c.Add(P, Plane(3, U)));
+        Assert.Throws<InvalidOperationException>(() => c.SetMasterMods(2, new[] { U }));
+        Assert.Throws<NotSupportedException>(() => ((IList<OcclusionVersion>)c.Of(P)!).Add(Plane(3, U)));
+        Assert.Same(c, c.Freeze());
+        Assert.Equal(AttributionKind.Candidate, Run(c).Kind);
+    }
+
+    [Fact]
+    public void Snapshot_freeze_detaches_previously_exposed_builder_lists()
+    {
+        var c = new OcclusionChains(); c.Add(P, Plane(2, S)); c.Add(R, Content(1, U, Inside));
+        var before = (IList<OcclusionVersion>)c.Of(P)!;
+        c.Freeze(); before.Add(Plane(3, U));
+        Assert.Equal(S, c.Version(P, null)!.Mod);
+        Assert.Single(c.Of(P)!);
+        Assert.Equal(AttributionKind.Candidate, Run(c).Kind);
+    }
+
+    [Fact]
     public void KA_C2_a_mod_moving_a_rock_into_a_base_plane_shadow_is_counted_base_plane_over_mod()
     {
         var c = new OcclusionChains();

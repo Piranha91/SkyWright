@@ -20,7 +20,7 @@ static class OcclAudit
             baseForm = Placement?.Base?.ToString(), primitive = Placement?.Primitive, masters = Masters
         };
         internal OcclusionVersion AsOcclusion() => Placement is { } placed ? OcclMods.Version(Plugin, Mod, placed)
-            : new(Plugin, Mod, Deleted, InitiallyDisabled, EnableParent, Opposite, default, default, 1f, null, null);
+            : new(Plugin, Mod, Deleted, InitiallyDisabled, EnableParent, Opposite, default, default, 1f, null, null, FactsComplete: Deleted);
     }
     internal sealed record Facts(HashSet<FormKey> Requested, Dictionary<FormKey, List<Version>> Versions, int Passes);
 

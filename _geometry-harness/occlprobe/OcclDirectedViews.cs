@@ -29,6 +29,8 @@ static class OcclDirectedViews
     {
         var p = chains.Version(plane, null);
         var c = chains.Version(content, null);
+        if (p is { Deleted: false, FactsComplete: false } || c is { Deleted: false, FactsComplete: false })
+            return new(Policy, OcclusionAttribution.RecordUnread, Array.Empty<OcclDirectedView>());
         if (p?.Primitive is not { } primitive || c is null)
             return new(Policy, "the requested plane or content has no geometry facts", Array.Empty<OcclDirectedView>());
         var spheres = shapes(c);

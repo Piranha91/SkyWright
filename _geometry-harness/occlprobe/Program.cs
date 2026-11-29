@@ -165,6 +165,7 @@ for (int p = 0; p < paths.Count; p++)
     __run.Advance();
 }
 Console.WriteLine($"occlprobe: {paths.Count} plugins read, {chains.Keys.Count():N0} exterior references in {worldspaces.Count} worldspace(s), {sw.Elapsed.TotalSeconds:0.0} s");
+chains.Freeze();
 
 // ---- planes and the objects a mod touched, by worldspace -----------------------------------------------------------
 var planes = new List<(FormKey Key, FormKey Ws, Vector3 Pos, float Radius)>();

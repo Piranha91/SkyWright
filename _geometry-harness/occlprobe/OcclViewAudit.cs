@@ -73,6 +73,7 @@ static class OcclViewAudit
                 chains.Add(key, version.AsOcclusion());
                 chains.SetMasterMods(version.Plugin, version.Masters.Where(modOf.ContainsKey).Select(m => modOf[m]).Where(m => m != version.Mod));
             }
+        chains.Freeze();
         // Only the requested versions' base models are retained; the shared top-level reader avoids another placed-record walk.
         var bases = facts.Versions.Values.SelectMany(v => v).Select(v => v.Placement?.Base).OfType<FormKey>().ToHashSet();
         var models = new Dictionary<FormKey, string?>();

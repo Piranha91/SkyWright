@@ -26,7 +26,7 @@ static class OcclCandidates
         // Only known shape bounds against an admitted shadow can prove this pair ineligible.
         // An unread mesh or unsupported shadow must reach the rule's explicit refusal path.
         var version = chains.Version(content, null);
-        if (shadow is not null && version is not null && shapes(version) is { } bounds
+        if (shadow is not null && version is { FactsComplete: true } && shapes(version) is { } bounds
             && !bounds.Any(s => shadow.Classify(s) == ShadowRelation.Inside)) return null;
         return OcclusionAttribution.Attribute(plane, content, eye, rule, chains, shapes, baseGame);
     }
