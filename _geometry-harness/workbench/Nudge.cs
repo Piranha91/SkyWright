@@ -53,6 +53,20 @@ internal static class NudgeRule
     /// <summary>What a nudge's words say was checked: all three, or the two and that walking routes were not.</summary>
     internal static string Words(bool routesHeld) => routesHeld ? CheckedAll : $"{Checked}; {RoutesNotChecked}";
 
+    /// <summary>The banner once a commit has written <paramref name="written"/> (the staged edits as they stood) to
+    /// <paramref name="plugin"/>: what was written, in the modder's words, so no sentence from before the write (a proof's
+    /// "nothing is written until you commit") is left standing. A re-check that starts after the write says its own.</summary>
+    internal static string WrittenBanner(IReadOnlyList<PendingEdit> written, string plugin)
+    {
+        int nudged = written.Count(e => e.Nudge is not null), disabled = written.Count(e => e.Disable && e.Nudge is null);
+        int moved = written.Count - nudged - disabled;
+        var parts = new List<string>();
+        if (nudged > 0) parts.Add($"{nudged} nudged object(s) at the places the probes proved");
+        if (disabled > 0) parts.Add($"{disabled} disabled object(s)");
+        if (moved > 0) parts.Add($"{moved} object(s) moved by hand");
+        return $"Wrote {written.Count} edit(s) to {plugin}: {string.Join(", ", parts)}. The Edits list marks each one written. The patch is not enabled yet: enable {plugin} in your mod manager to play with it.";
+    }
+
     /// <summary>Gate F: a place the quick judge chose and the probes have not proven. Nothing beside it says "resolved", "clear of"
     /// or "still supported".</summary>
     internal const string QuickChosen = "chosen by the app's quick check, not yet proven";

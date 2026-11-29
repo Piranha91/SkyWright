@@ -126,6 +126,10 @@ internal static class NudgeBatchProof
 /// <c>Unread</c> says why the emits could not be read; then nothing stays proven on this evidence.</summary>
 internal sealed record NudgeDropEvidence(IReadOnlySet<string> Pairs, IReadOnlyDictionary<string, IReadOnlyList<string>>? NearOf, string? Unread)
 {
+    /// <summary>The route arm's floor reads (2026-11-29, <see cref="RouteRun.FloorFrom"/>), both runs together: per judged reference,
+    /// the moved references that could change a floor its route measurement read. Null when a run's file does not say it; then
+    /// a shared route window alone sends an object back to proof, as before.</summary>
+    internal IReadOnlyDictionary<string, IReadOnlyList<string>>? FloorFrom { get; init; }
     internal static string Pair(string a, string b)
     {
         var k = new[] { a.ToLowerInvariant(), b.ToLowerInvariant() }.OrderBy(x => x, StringComparer.Ordinal).ToArray();
@@ -157,7 +161,8 @@ internal sealed record NudgeDropEvidence(IReadOnlySet<string> Pairs, IReadOnlyDi
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
             { return new(pairs, null, $"{f} could not be read ({ex.Message.TrimEnd('.')})"); }
         }
-        Dictionary<string, IReadOnlyList<string>>? near = null;
+        Dictionary<string, IReadOnlyList<string>>? near = null, floor = new(StringComparer.Ordinal);
+        int floorRuns = 0;
         foreach (var f in new[] { "route-batch-unpatched.route-cut-rows.json", "route-batch-patched.route-cut-rows.json" })
         {
             var path = Path.Combine(proofDir, f);
@@ -165,10 +170,16 @@ internal sealed record NudgeDropEvidence(IReadOnlySet<string> Pairs, IReadOnlyDi
             var run = RouteCutProof.Read(path);
             if (run.Refused is not null || run.NearOf is null) return new(pairs, null, $"{f} names no route window ({run.Refused ?? "no near list"})");
             near ??= new(StringComparer.Ordinal);
-            foreach (var (k, v) in run.NearOf)
-                near[k] = (near.GetValueOrDefault(k) ?? Array.Empty<string>()).Concat(v.Select(x => x.ToLowerInvariant())).Distinct(StringComparer.Ordinal).ToList();
+            static void Union(Dictionary<string, IReadOnlyList<string>> into, IReadOnlyDictionary<string, IReadOnlyList<string>> from)
+            {
+                foreach (var (k, v) in from)
+                    into[k] = (into.GetValueOrDefault(k) ?? Array.Empty<string>()).Concat(v.Select(x => x.ToLowerInvariant())).Distinct(StringComparer.Ordinal).ToList();
+            }
+            Union(near, run.NearOf);
+            if (run.FloorFrom is null) floor = null; else if (floor is not null) { Union(floor, run.FloorFrom); floorRuns++; }
         }
-        return new(pairs, near, null);
+        // both runs: only the patched one read a remaining object's own route where it was proved
+        return new(pairs, near, null) { FloorFrom = floorRuns == 2 ? floor : null };
     }
 }
 
@@ -179,8 +190,9 @@ internal sealed record NudgeDropPlan(IReadOnlyList<FormKey> Dropped, IReadOnlyLi
 /// <summary>Owner's decision 5: a batch may drop its rejected objects and commit the proven rest. A remaining object R stays
 /// proven only when nothing the proof measured, and no place it did not measure, puts a dropped object X near it:
 /// (1) no row of the proof's four emits names R and X together (they touched or crossed before or after the move);
-/// (2) no route window reached both (a judged reference admitted by R's window and by X's: X's return changes what that
-///     reference's verdict was read with); a proof with the route arm whose windows cannot be read keeps nothing;
+/// (2) no walking-route check that counts for R read a floor X could change, at X's home or batch place (<see cref="RouteReach"/>:
+///     only then can X's return change what that check was read with); a proof whose route files do not list the floor reads
+///     falls back to "no route window reached both"; a proof with the route arm whose windows cannot be read keeps nothing;
 /// (3) X's home and X's batch place are farther from R's proven place than placement contact's reach, by the meshes' world
 ///     bounds as the probes' neighbourhood read places them: the proof measured R with X at its batch place, never with X back
 ///     at its home, so only a separation of the two meshes' bounds says X's home cannot reach R. Not the quick judge.
@@ -196,6 +208,7 @@ internal static class NudgeBatchDrop
         var dropped = batch.Where(e => e.Nudge is { } n && NudgeRule.Rejected(n)).Select(e => e.Ref).Distinct().ToList();
         var stay = new List<FormKey>(); var again = new List<(FormKey, string)>();
         var at = batch.GroupBy(e => e.Ref).ToDictionary(g => g.Key, g => g.Last());
+        var members = at.Keys.Select(k => k.ToString().ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
         foreach (var r in at.Values.Where(e => !dropped.Contains(e.Ref)))
         {
             string? why = null;
@@ -207,8 +220,13 @@ internal static class NudgeBatchDrop
                 {
                     string xk = x.ToString(), xn = nameOf(xk);
                     if (ev.Pairs.Contains(NudgeDropEvidence.Pair(rk, xk))) { why = $"the proof found {rn} and {xn} touching"; break; }
-                    if (ev.NearOf is { } near && near.Where(kv => kv.Value.Contains(rk.ToLowerInvariant()) && kv.Value.Contains(xk.ToLowerInvariant())).Select(kv => kv.Key).FirstOrDefault() is { } j)
-                    { why = $"the walking-route windows of {rn} and {xn} both reach {nameOf(j)}"; break; }
+                    if (RouteReach(ev, rk, xk, members) is { } j)
+                    {
+                        why = ev.FloorFrom is null ? $"the walking-route windows of {rn} and {xn} both reach {nameOf(j)}"
+                            : j == rk.ToLowerInvariant() ? $"{xn} could change a floor {rn}'s own walking-route check read"
+                            : $"{xn} could change a floor the walking-route check of {nameOf(j)} read, and that check counts for {rn}";
+                        break;
+                    }
                     if (scope?.Find(rk) is not { } er || scope.Find(xk) is not { } ex) { why = $"the neighbourhood the probes read does not hold the mesh of {(scope?.Find(rk) is null ? rn : xn)}"; break; }
                     var rb = scope.ShapeOf(er, r.After.Position).Bounds;
                     foreach (var (where, pos) in new[] { ("home", at[x].Before.Position), ("batch place", at[x].After.Position) })
@@ -221,6 +239,29 @@ internal static class NudgeBatchDrop
             if (why is null) stay.Add(r.Ref); else again.Add((r.Ref, why));
         }
         return new NudgeDropPlan(dropped, stay, again);
+    }
+
+    /// <summary>Condition (2): the judged reference through which the return of <paramref name="x"/> can change the route word of
+    /// <paramref name="r"/>, or null. With the floor reads (<see cref="NudgeDropEvidence.FloorFrom"/>): a reference whose verdict
+    /// counts for R (R itself, or one no other moved object is, whose window admitted R or that names no window: as
+    /// <see cref="RouteCutProof.JudgeOf"/> counts it) and one of whose floor readings X, at its home or its batch place, could
+    /// change. A verdict none of whose floor readings X could change cannot change when X goes home: the route rule measures each
+    /// object alone against the navmesh, on the floor (blockprobe's header), and a floor reading returns the highest up-facing
+    /// surface within its reach at the point (blockprobe records which near shapes give one). Without them, as before: any
+    /// reference whose window admitted both.</summary>
+    internal static string? RouteReach(NudgeDropEvidence ev, string r, string x, IReadOnlySet<string> members)
+    {
+        string rl = r.ToLowerInvariant(), xl = x.ToLowerInvariant();
+        if (ev.NearOf is not { } near) return null;
+        if (ev.FloorFrom is not { } floor)
+            return near.Where(kv => kv.Value.Contains(rl) && kv.Value.Contains(xl)).Select(kv => kv.Key).FirstOrDefault();
+        foreach (var (j, read) in floor.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            if (!read.Contains(xl)) continue;
+            bool counts = j == rl || (!members.Contains(j) && (near.GetValueOrDefault(j) is not { Count: > 0 } adm || adm.Contains(rl)));
+            if (counts) return j;
+        }
+        return null;
     }
 
     /// <summary>The banner after a drop: how many went back, how many stay proven, and which must be proved again and why.</summary>

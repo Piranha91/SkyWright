@@ -607,6 +607,59 @@ foreach (var (nkey, nearAlso) in nears)
                     + $"{nearOfMap.Count(kv => kv.Value.Contains(nkey.ToString())):N0} reference(s) whose route window (box + {RouteMargin:0} u) reaches it, in {targetCells.Count} cell(s)");
 }
 
+// ---- Gate D's drop rule (2026-11-29, --near-file only): per judged reference, the listed near references that could change a floor
+// its route measurement read (RouteConnectivity.Measure's floorAt). FloorField.FloorAt's answer at a point is the highest up-facing
+// surface within the reading's reach of the navmesh there (NavmeshFloor.Read: maxDepth below, upReach above), taken from candidates
+// whose box holds the point in plan and meets that reach (FloorField.Read); a surface out of reach or facing down changes nothing it
+// returns. So a near reference whose floor shape gives no up-facing surface within reach at any point the measurement read, at its
+// winning place or at any of its other places, cannot change that reference's floor wherever it stands among them: the app's drop of
+// a rejected object (NudgeBatchDrop) then needs no new proof for it. The places are the record's own (as FloorFeed files it), each
+// --also-at, and each --also-at shifted by the swapper's offset, since the app's places are the drawn ones.
+var floorFromMap = new Dictionary<FormKey, SortedSet<string>>();
+List<(string Key, Aabb Box, Lazy<MeshColumnIndex?> Columns)>? nearFloors = null;
+List<(string Key, Aabb Box, Lazy<MeshColumnIndex?> Columns)> NearFloors()
+{
+    if (nearFloors is not null) return nearFloors;
+    nearFloors = new();
+    foreach (var (nkey, nearAlso) in nears)
+    {
+        if (!winRef.TryGetValue(nkey, out var nr) || nr.Deleted || FloorGeometry(nr) is not { } fg) continue;
+        var places = new List<Vec3> { nr.Position };
+        places.AddRange(nearAlso);
+        if (winRefCell.TryGetValue(nkey, out var nc) && bos.Effective(nr, nc, new BosApplyReport()).Position is var ep)
+            places.AddRange(nearAlso.Select(a => new Vec3(a.X + nr.Position.X - ep.X, a.Y + nr.Position.Y - ep.Y, a.Z + nr.Position.Z - ep.Z)));
+        foreach (var at in places)
+        {
+            var soup = fg.Soup; var rot = nr.Rotation; float scale = nr.Scale;
+            nearFloors.Add((nkey.ToString(), SpatialOverlap.ToWorld(fg.Box, at, rot, scale), new Lazy<MeshColumnIndex?>(() => FloorFeed.Columns(soup, at, rot, scale))));
+        }
+    }
+    return nearFloors;
+}
+Func<float, float, float, float> FloorRead(FloorField field, FormKey judged)
+{
+    if (!multiNear) return field.FloorAt;
+    var floors = NearFloors();
+    if (!floorFromMap.TryGetValue(judged, out var seen)) floorFromMap[judged] = seen = new SortedSet<string>(StringComparer.Ordinal);
+    var surfaces = new List<(float Z, bool Up)>();
+    return (x, y, navZ) =>
+    {
+        float lo = navZ - field.MaxDepth, hi = navZ + field.UpReach;
+        foreach (var (k, b, cols) in floors)
+        {
+            if (x < b.Min.X || x > b.Max.X || y < b.Min.Y || y > b.Max.Y || b.Max.Z < lo || b.Min.Z > hi) continue;   // FloorField.Read's own test
+            lock (seen)
+            {
+                if (seen.Contains(k)) continue;
+                surfaces.Clear();
+                cols.Value?.SurfacesAt(x, y, surfaces);
+                if (surfaces.Any(s => s.Up && s.Z >= lo && s.Z <= hi)) seen.Add(k);   // NavmeshFloor.Read's: a surface it can return
+            }
+        }
+        return field.FloorAt(x, y, navZ);
+    };
+}
+
 sw.Restart();
 foreach (var (cellKey, tcell) in targetCells)
 {
@@ -729,7 +782,7 @@ foreach (var (cellKey, tcell) in targetCells)
             {
                 routeMeasured++;
                 gnodes ??= NavGraph.Build(index).Nodes;
-                var facts = RouteConnectivity.Measure(index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, physicalTop, Ladder, graph: gnodes, floorAt: floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
+                var facts = RouteConnectivity.Measure(index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, physicalTop, Ladder, graph: gnodes, floorAt: FloorRead(floor, r.FormKey), isStairsMaterial: DetectorModel.IsStairsMaterial);
                 var v64 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, Ladder, 64f);
                 var v128 = DetectorModel.RouteBlockage(facts.Judged, facts.Touched, facts.MaxIntactRung, facts.MaxIntactRungWithout, Ladder, 128f);
                 Tally(routeTally64, v64.Verdict); Tally(routeTally128, v128.Verdict);
@@ -812,7 +865,7 @@ foreach (var (cellKey, tcell) in targetCells)
             }
             if (!crosses) { navcutNoCross++; Judge(nk, ncell, "NotMeasured", "over no walkable ground", navcut: true); continue; }
             gnodes ??= NavGraph.Build(index).Nodes;
-            var facts = RouteConnectivity.Measure(index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, routeTop, Ladder, graph: gnodes, floorAt: floor.FloorAt, isStairsMaterial: DetectorModel.IsStairsMaterial);
+            var facts = RouteConnectivity.Measure(index, columns, world, RouteMargin, RouteStep, ActorBand.PhysicalStep, routeTop, Ladder, graph: gnodes, floorAt: FloorRead(floor, nk), isStairsMaterial: DetectorModel.IsStairsMaterial);
             var line = facts.Line;
             var vc = DetectorModel.RouteCut(facts.Judged, facts.Touched, line?.Found ?? false, line?.Why ?? "", line?.Cut ?? false, line?.Passage ?? float.NaN, cutRise: line?.CutRise ?? float.NaN, cutFloat: line?.CutFloat ?? float.NaN, cutOnStairs: line?.CutOnStairs ?? false);
             navcutMeasured++;
@@ -938,7 +991,10 @@ if (rowsPath is not null)
             Judge(nk2, "?", "NotJudged", "not held in the targets' cell under this order (deleted, or moved to another cell)");
     var judgedRows = judgedList.OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal)
                                .Select(kv => new RouteCutRows.Judged(kv.Key.ToString(), kv.Value.Cell, kv.Value.Verdict, kv.Value.Navcut, kv.Value.Why)
-                               { NearOf = multiNear ? (nearOfMap.TryGetValue(kv.Key, out var no) ? no.ToList() : new List<string>()) : null }).ToList();
+                               {
+                                   NearOf = multiNear ? (nearOfMap.TryGetValue(kv.Key, out var no) ? no.ToList() : new List<string>()) : null,
+                                   FloorFrom = multiNear ? (floorFromMap.TryGetValue(kv.Key, out var ff) ? ff.ToList() : new List<string>()) : null,
+                               }).ToList();
     var nearInfo = multiNear ? new RouteCutRows.Near(string.Join(", ", nears.Select(n => n.Key.ToString())), nears.SelectMany(n => n.AlsoAt).Select(a => new[] { a.X, a.Y, a.Z }).ToList(),
                                                      targetCells.Values.Select(c => c.CellEditorId ?? c.Cell.ToString()).ToList(), RouteMargin) { References = nears.Select(n => n.Key.ToString()).ToList() }
         : near is { } nk3 ? new RouteCutRows.Near(nk3.ToString(), alsoAt.Select(a => new[] { a.X, a.Y, a.Z }).ToList(),

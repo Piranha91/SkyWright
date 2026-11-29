@@ -828,6 +828,8 @@ var renderCache = new NifRenderGeometryCache();
 var geometryCounts = new Dictionary<string, long>(StringComparer.Ordinal);
 long geometryLookupHits = 0;
 long pathCacheHits = 0;
+// where the strict geometry's time goes (printed by --nudge-scope): resolving the winning provider, reading its bytes, measuring
+long geometryResolveTicks = 0, geometryReadTicks = 0, geometryMeasureTicks = 0, geometryReadBytes = 0;
 
 static string GeometryStatus(NifRenderGeometryStatus s) => s switch
 {
@@ -843,6 +845,13 @@ static string GeometryStatus(NifRenderGeometryStatus s) => s switch
     _ => "measurement_error",
 };
 
+// --nudge-scope fed from the world read: the neighbourhood's models read and measured ahead (NudgeModelPrefetch.cs)
+NudgeModelPrefetch? modelPrefetch = null;
+ArchiveReadScope? scopeArchives = null;   // that pass's archive reads, each archive's table read once (ArchiveReadScope.cs)
+// a base's model path as the geometry read keys it
+static string ModelPathOf(string rel)
+    => (rel.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? rel : Path.Combine("meshes", rel)).Replace('/', '\\');
+
 GeometryRead GeometryOf(FormKey baseKey)
 {
     if (geometryByBase.TryGetValue(baseKey, out var byBase)) { geometryLookupHits++; return byBase; }
@@ -854,10 +863,11 @@ GeometryRead GeometryOf(FormKey baseKey)
     if (!idx.BaseMesh.TryGetValue(baseKey, out var rel) || string.IsNullOrWhiteSpace(rel))
         return Finish(new("missing_asset", "the winning base record has no model path", null, null, null, null, null));
 
-    var full = rel.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? rel : Path.Combine("meshes", rel);
-    full = full.Replace('/', '\\');
+    var full = ModelPathOf(rel);
     if (geometryByPath.TryGetValue(full, out var byPath)) { pathCacheHits++; return Finish(byPath); }
+    long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
     var resolution = assets.ResolveForPlacement(full);
+    geometryResolveTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
     string pathAssetId = "asset-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(full.ToLowerInvariant()))).ToLowerInvariant()[..20];
     GeometryRead result;
     if (resolution.Sources.Count == 0)
@@ -877,13 +887,19 @@ GeometryRead GeometryOf(FormKey baseKey)
     else
     {
         var source = resolution.Sources[0];
-        var (bytes, readError) = AssetResolver.ReadPlacementSource(source);
+        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        var (bytes, readError) = modelPrefetch?.BytesOf(source) is { } prepared ? (prepared, (string?)null)
+                               : scopeArchives?.ReadPlacementSource(source) ?? AssetResolver.ReadPlacementSource(source);
+        geometryReadTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t1;
+        if (bytes is not null) geometryReadBytes += bytes.LongLength;
         if (bytes is null)
             result = new("asset_read_error", readError ?? "the resolved winner could not be read", full, pathAssetId,
                          resolution, source, null);
         else
         {
+            long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
             var measured = renderCache.Measure(bytes, includeTriangles: true);
+            geometryMeasureTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t2;
             if (motionSwept && measured.Status is NifRenderGeometryStatus.UnsupportedPose or NifRenderGeometryStatus.PartialGeometry) measured = SweptProxy(bytes, measured);
             result = new(GeometryStatus(measured.Status), measured.Reason, full, pathAssetId, resolution, source, measured,
                          bytes.LongLength, NifWind.Label(bytes));
@@ -1585,7 +1601,29 @@ string nudgeOrder = $"{paths.Count} plugins: {string.Join(", ", paths.Select(Pat
 if (nudgeRequestPath is not null)
     return NudgeJudge.Run(nudgeRequestPath, nudgeOutPath!, idx, NudgeCandidates, IsBaseGame, PluginName, NudgeNoGeometry, nudgeOrder);
 if (nudgeScopePath is not null)
-    return NudgeJudge.RunScope(scopeSeeds!, nudgeScopeOutPath!, idx, NudgeCandidates, IsBaseGame, PluginName, NudgeNoGeometry, nudgeOrder);
+{
+    if (scopeFeed is not null)
+    {
+        // the winner GeometryOf will take for each of the neighbourhood's models (its own rule: a path with no source, or an
+        // archived winner while an archive could not be scanned, is left to it)
+        var winners = new List<PlacementSource>();
+        foreach (var rel in idx.BaseMesh.Values.Where(r => !string.IsNullOrWhiteSpace(r)).Select(ModelPathOf).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (geometryByPath.ContainsKey(rel)) continue;
+            var res = assets.ResolveForPlacement(rel);
+            if (res.Sources.Count == 0 || (res.ReadIncomplete && res.Sources[0].Kind == AssetKind.Bsa)) continue;
+            winners.Add(res.Sources[0]);
+        }
+        scopeArchives = new ArchiveReadScope();
+        modelPrefetch = NudgeModelPrefetch.Run(winners, scopeArchives, renderCache, Environment.ProcessorCount);
+        Console.WriteLine(modelPrefetch.Describe());
+    }
+    int scopeExit = NudgeJudge.RunScope(scopeSeeds!, nudgeScopeOutPath!, idx, NudgeCandidates, IsBaseGame, PluginName, NudgeNoGeometry, nudgeOrder);
+    static double S(long ticks) => (double)ticks / System.Diagnostics.Stopwatch.Frequency;
+    scopeArchives?.Dispose();
+    Console.WriteLine(FormattableString.Invariant($"nudge scope geometry: {renderCache.Misses:N0} model file(s) measured ({renderCache.Hits:N0} by content already measured), {geometryByPath.Count:N0} path(s); resolve {S(geometryResolveTicks):0.00} s, read {S(geometryReadTicks):0.00} s ({geometryReadBytes / 1048576.0:0.0} MiB), measure {S(geometryMeasureTicks):0.00} s"));
+    return scopeExit;
+}
 var candidates = idx.SurfaceCandidates(CandidateGeometryOf, Obstructing, ExcludeResponsible, out var skips, enabledOf,
     sceneCapture ? InSceneScope : null, MarkerModel);
 candidates = candidates.Where(BoundsInSceneScope).ToList();

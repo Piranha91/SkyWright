@@ -16,6 +16,10 @@ using F = HarnessShared.RouteCutFixture;
 //   NR-6  --near-file (Gate D, a batch nudge's proof) with K and G judges the union of their two --near sets, and each Judged
 //         row's NearOf names the near reference(s) whose window admitted it
 //   NR-7  every verdict of that one run is the verdict of the --near run of its own near reference
+//   NR-8  each Judged row of a --near-file run names in FloorFrom the near references whose floor shape, at any of their places,
+//         gives an up-facing surface within a floor reading's reach at a point its route measurement read: K's names the slab S
+//         (its other place lies in K's window, its top 30 u up), not G (its box lies there too, its top 70 u up); unmeasured G's
+//         and S's name none
 static class BlockNearSelfTest
 {
     static string Fk(Mutagen.Bethesda.Plugins.FormKey k) => k.ToString();
@@ -39,6 +43,7 @@ static class BlockNearSelfTest
         }
 
         var nearOf = new Dictionary<string, Dictionary<string, List<string>>>(StringComparer.Ordinal);   // label -> judged key -> NearOf
+        var floorFrom = new Dictionary<string, Dictionary<string, List<string>?>>(StringComparer.Ordinal);   // label -> judged key -> FloorFrom
         (int Exit, string Out, Dictionary<string, string>? Judged, JsonElement? Near) Probe(string profile, string label, params string[] args)
         {
             var rows = Path.Combine(t.Root, label + ".route-cut-rows.json");
@@ -58,6 +63,9 @@ static class BlockNearSelfTest
                 judged = j.EnumerateArray().ToDictionary(x => x.GetProperty("FormKey").GetString()!, x => x.GetProperty("Verdict").GetString()!, StringComparer.OrdinalIgnoreCase);
                 nearOf[label] = j.EnumerateArray().ToDictionary(x => x.GetProperty("FormKey").GetString()!,
                     x => x.TryGetProperty("NearOf", out var no) && no.ValueKind == JsonValueKind.Array ? no.EnumerateArray().Select(y => y.GetString()!).ToList() : new List<string>(),
+                    StringComparer.OrdinalIgnoreCase);
+                floorFrom[label] = j.EnumerateArray().ToDictionary(x => x.GetProperty("FormKey").GetString()!,
+                    x => x.TryGetProperty("FloorFrom", out var ff) && ff.ValueKind == JsonValueKind.Array ? ff.EnumerateArray().Select(y => y.GetString()!).ToList() : null,
                     StringComparer.OrdinalIgnoreCase);
             }
             JsonElement? near = doc.RootElement.TryGetProperty("Near", out var n) && n.ValueKind == JsonValueKind.Object ? n.Clone() : null;
@@ -118,6 +126,28 @@ static class BlockNearSelfTest
                 batch.Judged is { } bj7 && near.Judged is { } kj && before.Judged is { } gj
                 && kj.All(kv => bj7.GetValueOrDefault(kv.Key) == kv.Value) && gj.All(kv => bj7.GetValueOrDefault(kv.Key) == kv.Value),
                 $"one run {Show(batch.Judged)} / K's {Show(near.Judged)} / G's {Show(before.Judged)}");
+
+        // Gate D's drop rule: K is measured (NR-2b) and its route window (box -70..70 grown 256 u) runs along the corridor over
+        // x -326..326. G's box at its other place (-300, 0) lies there, but its top stands 70 u up, out of a floor reading's reach,
+        // so it changes no floor K read; the slab S, given (-200, 0, -40) as its other place, has its top 30 u up there, a floor a
+        // reading can return. G and S at their own places are not measured: their verdicts read no floor.
+        var slab = Path.Combine(t.Root, "nr-floor.near.json");
+        File.WriteAllText(slab, JsonSerializer.Serialize(new object[]
+        {
+            new { key = Fk(F.K), alsoAt = Array.Empty<float[]>() },
+            new { key = Fk(F.S), alsoAt = new[] { new[] { F.SMoved.X, F.SMoved.Y, F.SMoved.Z } } },
+        }));
+        var floorRun = Probe("P", "nr-floor", "RnMaster.esm", "--near-file", slab);
+        var ffG = floorFrom.GetValueOrDefault("nr-batch"); var ffS = floorFrom.GetValueOrDefault("nr-floor");
+        static string ShowFf(Dictionary<string, List<string>?>? ff) => ff is null ? "no Judged list" : string.Join(", ", ff.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key} [{(kv.Value is null ? "none" : string.Join("+", kv.Value))}]"));
+        t.Check("NR-8 --near-file: each Judged row names the near references that could change a floor its route measurement read (an up-facing surface within reach)",
+                ffG is not null && ffS is not null && ffG.Values.Concat(ffS.Values).All(v => v is not null)
+                && batch.Judged?.GetValueOrDefault(Fk(F.K)) is "Blocked" or "LikelyBlocked" && floorRun.Judged?.GetValueOrDefault(Fk(F.K)) is "Blocked" or "LikelyBlocked"
+                && ffG.GetValueOrDefault(Fk(F.K)) is { } kg && !kg.Contains(Fk(F.G), StringComparer.OrdinalIgnoreCase)
+                && ffS.GetValueOrDefault(Fk(F.K)) is { } ks && ks.Contains(Fk(F.S), StringComparer.OrdinalIgnoreCase)
+                && batch.Judged?.GetValueOrDefault(Fk(F.G)) == "NotMeasured" && ffG.GetValueOrDefault(Fk(F.G)) is { Count: 0 }
+                && floorRun.Judged?.GetValueOrDefault(Fk(F.S)) == "NotMeasured" && ffS.GetValueOrDefault(Fk(F.S)) is { Count: 0 },
+                $"with G: FloorFrom {ShowFf(ffG)}; verdicts {Show(batch.Judged)} / with S: FloorFrom {ShowFf(ffS)}; verdicts {(floorRun.Exit == 0 ? Show(floorRun.Judged) : $"exit {floorRun.Exit}: {Last(floorRun.Out)}")}");
     }
 
     static void CopyDir(string from, string to)
