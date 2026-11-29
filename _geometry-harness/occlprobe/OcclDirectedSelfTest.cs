@@ -25,9 +25,10 @@ static class OcclDirectedSelfTest
             "cell", "world", dry);
         OcclStationValidation Good(StationPose pose) => new(true, StationRejection.None, pose.Eye, "synthetic complete station facts");
         OcclDirectedPair Run(Func<StationPose, OcclStationValidation>? validate = null, StationEnvironment? ground = null,
-            OcclusionChains? input = null, Func<OcclusionVersion, IReadOnlyList<SphereBound>?>? shapes = null)
+            OcclusionChains? input = null, Func<OcclusionVersion, IReadOnlyList<SphereBound>?>? shapes = null,
+            Func<float, float, StationEnvironment>? environment = null)
             => OcclDirectedViews.Compose(plane, content, "world", "cell", rule, input ?? chains, shapes ?? Spheres,
-                (_, _) => ground ?? env, validate ?? Good, "base game");
+                environment ?? ((_, _) => ground ?? env), validate ?? Good, "base game");
         var normal = Run();
         check("DV1 PortalBox search has twelve accounted proposals and both sides", normal.Proposed == 12 && normal.FactsRefusal is null
             && normal.Views.Select(v => v.Pose.Side).Distinct().Count() == 2 && normal.Views.Select(v => v.Id).Distinct().Count() == 12,
@@ -40,6 +41,30 @@ static class OcclDirectedSelfTest
         var repeat = Run();
         check("DV4 fixed input preserves proposal ids poses and outcomes",
             System.Text.Json.JsonSerializer.Serialize(normal) == System.Text.Json.JsonSerializer.Serialize(repeat), "complete document equality including refused proposals");
+        int reads = 0;
+        var partialFloor = Run(environment: (_, _) => reads++ == 3 ? throw new OcclStationUnreadable("unread floor model") : env);
+        check("SI1 unread floor stays on its exact proposed view", reads == 12 && partialFloor.Proposed == 12
+            && partialFloor.Views.Count(v => v.Disposition == OcclDirectedDisposition.StationUnassessed) == 1
+            && partialFloor.Views[3] is { Disposition: OcclDirectedDisposition.StationUnassessed, Reason: "unread floor model", Attribution: null },
+            "unread input is not a no-surface rejection or a healthy result");
+        OcclDirectedPair? unreadProof = null;
+        try { unreadProof = Run(validate: _ => throw new OcclStationUnreadable("unread station clearance")); }
+        catch (OcclStationUnreadable) { }
+        check("SI2 unread proof dependencies stay unassessed", unreadProof is { Candidates: 0 } && unreadProof.Views.Any(v =>
+            v.Disposition == OcclDirectedDisposition.StationUnassessed && v.Reason == "unread station clearance"), "preserve the provider's reason");
+        var unreadLand = Run(environment: (_, _) => throw new StationFloorUnreadable(0, 0, "fixture missing heights"));
+        check("SI3 shared LAND refusals remain unassessed for every proposal", unreadLand.Proposed == 12
+            && unreadLand.Views.All(v => v.Disposition == OcclDirectedDisposition.StationUnassessed), "the shared reader's typed refusal");
+        bool cancelledRead = false, cancelledProof = false, unexpected = false;
+        try { Run(environment: (_, _) => throw new OperationCanceledException()); }
+        catch (OperationCanceledException) { cancelledRead = true; }
+        try { Run(validate: _ => throw new OperationCanceledException()); }
+        catch (OperationCanceledException) { cancelledProof = true; }
+        try { Run(environment: (_, _) => throw new InvalidOperationException("broken provider")); }
+        catch (InvalidOperationException) { unexpected = true; }
+        check("SI4 cancelled input work propagates to the search budget owner", cancelledRead, "not a completed unknown view");
+        check("SI5 cancelled proof work propagates to the search budget owner", cancelledProof, "not a completed unknown proof");
+        check("SI6 unexpected provider faults remain fatal", unexpected, "only named input refusals become unassessed");
         var unknown = Run(p => OcclDirectedViews.ValidateStation(p, null, null, false));
         check("DV5 incomplete station dependencies never become a witness", unknown.Candidates == 0
             && unknown.Views.Any(v => v.Disposition == OcclDirectedDisposition.StationUnassessed), "unknown is not unreachable or healthy");

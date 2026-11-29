@@ -41,9 +41,24 @@ static class OcclDirectedViews
             primitive.Bounds * primitive.Scale, primitive.Position, new(primitive.Rotation.X, primitive.Rotation.Y, primitive.Rotation.Z), worldspace, cell);
         var bounds = spheres.Select(s => new ContentBound(content.ToString(), s)).ToArray();
         var aim = new Vector2(spheres[0].Center.X, spheres[0].Center.Y);
-        var composed = StationRule.ComposeObserving(geometry, Policy, environment, bounds,
+        var unread = new Dictionary<int, string>();
+        int environmentReads = 0;
+        StationEnvironment Read(float x, float y)
+        {
+            int index = environmentReads++;
+            try { return environment(x, y); }
+            catch (Exception ex) when (ex is OcclStationUnreadable or StationFloorUnreadable)
+            {
+                unread[index] = ex.Message;
+                // The composer still accounts for this proposal. This placeholder is never a legal eye:
+                // its result is replaced by the explicit unassessed input outcome below.
+                return new(false, false, false, 0, new(0, 0, FloorSource.None, NoFloorReason.NoSurface, false, 0),
+                    "", worldspace, WaterResolution.NotTested);
+            }
+        }
+        var composed = StationRule.ComposeObserving(geometry, Policy, Read, bounds,
             kValues: K, laterals: Laterals, bearingsDeg: Bearings, gazeAt: aim);
-        if (!composed.Closes || composed.Poses.Count != composed.Composed)
+        if (!composed.Closes || composed.Poses.Count != composed.Composed || environmentReads != composed.Composed)
             throw new InvalidDataException("The directed station accounting does not close; inspect the station rule before continuing.");
         var rows = new List<OcclDirectedView>(composed.Composed);
         // Retain every proposal, including duplicates caused by the composer's clamped standoff. Stable index order
@@ -51,12 +66,20 @@ static class OcclDirectedViews
         foreach (var pose in composed.Poses.OrderBy(pose => pose.StationIndex))
         {
             string id = $"{Policy}/{plane}/{content}/{pose.StationIndex}";
+            if (unread.TryGetValue(pose.StationIndex, out var why))
+            {
+                rows.Add(new(id, pose, OcclDirectedDisposition.StationUnassessed, why, null));
+                continue;
+            }
             if (!pose.Accepted)
             {
                 rows.Add(new(id, pose, OcclDirectedDisposition.CompositionRejected, pose.RejectionReason.ToString(), null));
                 continue;
             }
-            var station = validate(pose);
+            OcclStationValidation station;
+            try { station = validate(pose); }
+            catch (Exception ex) when (ex is OcclStationUnreadable or StationFloorUnreadable)
+            { station = new(false, StationRejection.None, pose.Eye, ex.Message); }
             if (!station.Complete || station.Eye != pose.Eye)
             {
                 rows.Add(new(id, pose, OcclDirectedDisposition.StationUnassessed,
