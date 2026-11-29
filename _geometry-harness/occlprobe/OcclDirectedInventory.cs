@@ -6,7 +6,7 @@ using Mutagen.Bethesda.Plugins;
 sealed record OcclDirectedInventory(IReadOnlyList<OcclDirectedPlane> Planes)
 {
     sealed record ContentChunk(int List, int Start, string[] Keys);
-    sealed record PlaneEntry(string Key, string Worldspace, string Cell, int Content);
+    sealed record PlaneEntry(string Key, string Worldspace, string Cell, int Content, int? KnownBoundsCount);
     sealed record End(int Lists, int Planes, int Quantum);
 
     internal IEnumerable<(string Kind, object Value)> Events()
@@ -26,7 +26,7 @@ sealed record OcclDirectedInventory(IReadOnlyList<OcclDirectedPlane> Planes)
             }
         }
         foreach (var plane in Planes)
-            yield return ("inventory-plane", new PlaneEntry(plane.Key.ToString(), plane.Worldspace.ToString(), plane.Cell, lists[plane.Content]));
+            yield return ("inventory-plane", new PlaneEntry(plane.Key.ToString(), plane.Worldspace.ToString(), plane.Cell, lists[plane.Content], plane.KnownBoundsCount));
         yield return ("inventory-end", new End(lists.Count, Planes.Count, OcclDirectedOrder.Quantum));
     }
 
@@ -62,13 +62,14 @@ sealed record OcclDirectedInventory(IReadOnlyList<OcclDirectedPlane> Planes)
                 case "inventory-plane":
                     var plane = value.Deserialize<PlaneEntry>(json) ?? throw Refusal();
                     if (plane.Content < 0 || plane.Content >= lists.Count || !planeKeys.Add(Key(plane.Key))) throw Refusal();
+                    if (plane.KnownBoundsCount is { } known && (known < 0 || known > lists[plane.Content].Count)) throw Refusal();
                     _ = Key(plane.Worldspace); _ = Key(plane.Cell); planes.Add(plane);
                     break;
                 case "inventory-end":
                     var end = value.Deserialize<End>(json) ?? throw Refusal();
                     if (end.Lists != lists.Count || end.Planes != planes.Count || end.Quantum != OcclDirectedOrder.Quantum) throw Refusal();
                     var shared = lists.Select(l => (IReadOnlyList<FormKey>)l.AsReadOnly()).ToArray();
-                    Complete = new(planes.Select(p => new OcclDirectedPlane(Key(p.Key), Key(p.Worldspace), p.Cell, shared[p.Content])).ToArray());
+                    Complete = new(planes.Select(p => new OcclDirectedPlane(Key(p.Key), Key(p.Worldspace), p.Cell, shared[p.Content], p.KnownBoundsCount)).ToArray());
                     unique.Clear(); planeKeys.Clear();
                     break;
                 default: throw Refusal();

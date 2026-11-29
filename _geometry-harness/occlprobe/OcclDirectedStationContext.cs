@@ -5,7 +5,12 @@ using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
 
 sealed record OcclDirectedStationPlan(string SourceIdentity, FormKey Plane, FormKey Worldspace, string Cell,
-    RouteWorld AreaInputs, IReadOnlySet<(int X, int Y)> Squares, IReadOnlySet<FormKey> RecordCells);
+    RouteWorld AreaInputs, IReadOnlySet<(int X, int Y)> Squares, Lazy<IReadOnlySet<FormKey>> Cells)
+{
+    // The full-world snapshot already closes these records. Only a caller planning a narrower
+    // snapshot needs to enumerate file sections; bounds scheduling needs station squares alone.
+    internal IReadOnlySet<FormKey> RecordCells => Cells.Value;
+}
 
 /// <summary>Connects the prepared input owners to exact directed station proof. No route survey runs here.
 /// Child-worldspace policy is an explicit input, as in RouteStationMode, not inferred from WRLD inheritance.
@@ -46,7 +51,7 @@ sealed class OcclDirectedStationContext
         var squares = OcclDirectedViews.RequiredSquares(geometry).ToHashSet();
         squares.UnionWith(RouteStations.Classify(world, requireDoorConnection: true).LoadedSquares);
         return new(read.Identity, plane, location.Worldspace, location.Cell.ToString(), world, squares.ToFrozenSet(),
-            StationSceneFacts.RequiredCells(read, location.Worldspace, squares).ToFrozenSet());
+            new(() => StationSceneFacts.RequiredCells(read, location.Worldspace, squares).ToFrozenSet()));
     }
 
     internal OcclDirectedStationContext(StationSceneSource source, OcclusionSnapshot snapshot,

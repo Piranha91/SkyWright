@@ -15,14 +15,45 @@ version/enable-parent ownership question once per distinct reference. A plane
 that may involve the selection keeps every content candidate. Other planes
 share a filtered content list. Missing or unread dependencies remain eligible.
 The later attribution rule still decides whether a selected mod is responsible.
-Without targets, the instrument search retains its unfiltered order.
+Without targets, the instrument search retains every ownership candidate.
 
-Coverage separates `inventoryPairs`, `excludedTargetPairs`, and `potentialPairs`
+The default `spatial-pairs-v1` policy builds the existing conservative bounds
+index once per shared content population. A plane queries its complete station
+square envelope plus the existing content reach, with unpruned height. This is
+the same `MayOverlap` decision previously made after scheduling each pair:
+placement origins, giant and off-origin spheres, touching bounds and unknown
+models keep their existing meaning. Equal envelopes share their shortlists.
+The exact floor-record dependency enumeration is lazy; a full-world snapshot
+does not need to repeat it merely to obtain a station envelope.
+
+Known bounds are scheduled first across all planes, followed by every unknown
+bound pair. Both passes use the existing finite per-plane slices, with original
+content order inside each bounds class. Unknown-only planes cannot delay all
+readable geometry. This changes discovery order, not station or attribution
+rules. The checkpoint stores and validates each list's known/unknown partition.
+`WB_OCCL_PAIR_INDEX=0` retains the Cartesian scheduling/reference path. The
+selector is part of the request binding, so continuation cannot cross policies.
+
+Coverage separates `inventoryPairs`, `excludedTargetPairs`, `excludedBoundsPairs`, and `potentialPairs`
 (the eligible worklist). `completedPairs`, `notAttempted` and `counts` describe
 that eligible worklist only. Excluded pairs do not get individual checkpoint
 rows. An interrupted inventory remains unknown; it is not a completed empty
 search. Stable dense ordinals apply to the eligible worklist. Checkpoints from
 another build are refused by their existing binding.
+
+Shortlist cost counters report distinct bound reads, indexes, regions and tree
+queries. Memory diagnostics distinguish private committed memory from managed
+heap estimates. Acquisition allocation counters are current-thread and nested:
+environment work can include context construction and physical model reads;
+those counters must not be added as exclusive phase totals.
+
+The first full independent UME/eFPS diagnostic excluded 737,720 of 912,435
+target-eligible pairs with the exact spatial rule. Making unused floor scopes
+lazy reduced shortlist setup from 26.374 to 4.442 seconds in subsequent finite
+acceptance runs. All 16,184 common completed pair results matched, ignoring
+scheduling ordinal. Both two-minute searches remained incomplete and produced
+no candidate view; these are intermediate diagnostics, not a full production
+benchmark or evidence that the overall performance target has been reached.
 
 The default allowance is 120 seconds for setup, geometry and requested renders
 together. Exit 3 preserves incomplete work. Final input verification is

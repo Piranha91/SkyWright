@@ -38,7 +38,7 @@ static class OcclDirectedSearch
         if (targets.Any(t => !modOf.ContainsKey(t))) throw new ArgumentException("A directed target plugin is absent; name plugins in the selected order.");
         var targetMods = targets.Select(t => modOf[t]).ToHashSet(StringComparer.Ordinal);
         var binding = new OcclDirectedBinding("occlprobe/directed-checkpoint/2", configuration.Fingerprint,
-            Hash(JsonSerializer.SerializeToUtf8Bytes(new { request = Hash(requestBytes), targets = targetMods.OrderBy(m => m, StringComparer.Ordinal).ToArray() })),
+            Hash(JsonSerializer.SerializeToUtf8Bytes(new { request = Hash(requestBytes), targets = targetMods.OrderBy(m => m, StringComparer.Ordinal).ToArray(), pairPolicy = OcclDirectedShortlist.Policy })),
             Hash(ruleBytes), Hash(JsonSerializer.SerializeToUtf8Bytes(new[] {
                 ConfigurationIdentity.Sha256File(typeof(OcclDirectedSearch).Assembly.Location),
                 ConfigurationIdentity.Sha256File(typeof(OcclusionRule).Assembly.Location),
@@ -53,6 +53,14 @@ static class OcclDirectedSearch
         using var cancel = new CancellationTokenSource();
         using var process = Process.GetCurrentProcess();
         bool userCancelled = false, memoryExceeded = false;
+        object? memoryStop = null;
+        object Memory()
+        {
+            process.Refresh(); var gc = GC.GetGCMemoryInfo();
+            return new { privateBytes = process.PrivateMemorySize64, managedBytes = GC.GetTotalMemory(false),
+                gc.HeapSizeBytes, gc.TotalCommittedBytes, gc.FragmentedBytes, allocatedBytes = GC.GetTotalAllocatedBytes(),
+                gen2Collections = GC.CollectionCount(2), serverGc = System.Runtime.GCSettings.IsServerGC };
+        }
         ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; userCancelled = true; cancel.Cancel(); };
         Console.CancelKeyPress += onCancel;
         if (elapsed.Elapsed.TotalSeconds >= allowanceSeconds) cancel.Cancel();
@@ -64,7 +72,11 @@ static class OcclDirectedSearch
             if (elapsed.ElapsedTicks >= memoryCheckAt)
             {
                 process.Refresh(); memoryCheckAt = elapsed.ElapsedTicks + Stopwatch.Frequency / 4;
-                if (process.PrivateMemorySize64 > MemoryLimit) { memoryExceeded = true; cancel.Cancel(); }
+                if (process.PrivateMemorySize64 > MemoryLimit)
+                {
+                    memoryStop = Memory();
+                    memoryExceeded = true; cancel.Cancel();
+                }
                 cancel.Token.ThrowIfCancellationRequested();
             }
         }
@@ -76,6 +88,16 @@ static class OcclDirectedSearch
         long? total = null; string phase = "prepared inputs", stop = "finite search completed";
         int graphReads = 0, contextsBuilt = 0, fieldsBuilt = 0; long freshPairs = 0;
         long excludedTargetPairs = 0; int targetOwnerQueries = 0;
+        long excludedBoundsPairs = 0; OcclDirectedShortlist.Result? shortlist = null;
+        double? shortlistSeconds = null;
+        long snapshotAllocated = 0, contextAllocated = 0, environmentAllocated = 0, floorModelAllocated = 0;
+        double snapshotSeconds = 0, contextSeconds = 0, environmentSeconds = 0, floorModelSeconds = 0;
+        T Track<T>(ref long allocated, ref double seconds, Func<T> action)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread(), at = Stopwatch.GetTimestamp();
+            try { return action(); }
+            finally { allocated += GC.GetAllocatedBytesForCurrentThread() - before; seconds += Stopwatch.GetElapsedTime(at).TotalSeconds; }
+        }
         double? firstCandidateSeconds = null;
         try
         {
@@ -103,8 +125,8 @@ static class OcclDirectedSearch
             phase = "record inventory";
             // Unknown/giant content outside a plane's filed cell cannot be ruled out from placement origins.
             // Read only relevant worlds' lightweight records, with global versions/parents; no all-model preload.
-            snapshot = OcclusionSnapshot.Read(read, tables.Where(c => !c.Interior && worlds.Contains(c.Worldspace))
-                .Select(c => c.Cell), Array.Empty<FormKey>(), owners, masters, cancel.Token);
+            snapshot = Track(ref snapshotAllocated, ref snapshotSeconds, () => OcclusionSnapshot.Read(read, tables.Where(c => !c.Interior && worlds.Contains(c.Worldspace))
+                .Select(c => c.Cell), Array.Empty<FormKey>(), owners, masters, cancel.Token));
             var content = worlds.ToDictionary(w => w, _ => new List<FormKey>());
             var selected = request.Worlds.ToDictionary(w => w.Worldspace, w => w.Cells.ToHashSet());
             foreach (var cell in tables.Where(c => c.IsPersistentCell && worlds.Contains(c.Worldspace))) selected[cell.Worldspace].Add(cell.Cell);
@@ -138,8 +160,6 @@ static class OcclDirectedSearch
                 planes = selectedWork.Planes.ToList();
                 excludedTargetPairs = selectedWork.ExcludedPairs; targetOwnerQueries = selectedWork.OwnerQueries;
             }
-            total = planes.Sum(p => (long)p.Content.Count);
-            checkpoint.Inventory(new(planes), cancel.Token);
             phase = "resume validation";
             if (saved is not null) modelSources.Restore(saved.Assets, cancel.Token);
             IReadOnlyList<SphereBound>? Spheres(OcclusionVersion version)
@@ -150,6 +170,30 @@ static class OcclDirectedSearch
                 return shapes.ReadIncomplete(mesh) ? null : OcclCandidates.PlaceAll(stored, version);
             }
             var plans = new Dictionary<FormKey, OcclDirectedStationPlan>();
+            if (OcclDirectedShortlist.Enabled)
+            {
+                phase = "spatial pair inventory"; var indexing = Stopwatch.StartNew();
+                shortlist = OcclDirectedShortlist.Select(planes, key =>
+                {
+                    Tick(); var win = snapshot.Chains.Version(key, null)!;
+                    return new(key, snapshot.Locations[key][^1].Worldspace,
+                        new(win.Position.X, win.Position.Y, win.Position.Z), Spheres(win));
+                }, plane =>
+                {
+                    Tick();
+                    try
+                    {
+                        if (!plans.TryGetValue(plane.Key, out var plan))
+                            plans[plane.Key] = plan = OcclDirectedStationContext.PlanFor(read, snapshot, plane.Key);
+                        return Region(plan.Squares);
+                    }
+                    catch (StationSceneUnreadable) { return null; } // the pair retains its existing explicit refusal
+                }, cancel.Token);
+                planes = shortlist.Planes.ToList(); excludedBoundsPairs = shortlist.ExcludedPairs;
+                shortlistSeconds = indexing.Elapsed.TotalSeconds;
+            }
+            checkpoint.Inventory(new(planes), cancel.Token);
+            total = planes.Sum(p => (long)p.Content.Count); // publish a known count only after the complete inventory
             var renderCells = renderer is null ? null : new OcclRenderCells(read.AllCells.Where(c => c.Worldspace is { } w && worlds.Contains(w)));
             var renderBatch = new OcclRenderBatch();
             void Measure(OcclDirectedPairResult? pair, bool finish = false)
@@ -174,8 +218,8 @@ static class OcclDirectedSearch
                 }
                 var children = request.Worlds.Single(w => w.Worldspace == plan.Worldspace).ChildWorldspaces;
                 Tick();
-                var context = new OcclDirectedStationContext(source, snapshot, plan, children,
-                    mesh => { Tick(); return floorModels.Read(mesh, cancel.Token); }, maxFields: 2, cancel.Token);
+                var context = Track(ref contextAllocated, ref contextSeconds, () => new OcclDirectedStationContext(source, snapshot, plan, children,
+                    mesh => { Tick(); return Track(ref floorModelAllocated, ref floorModelSeconds, () => floorModels.Read(mesh, cancel.Token)); }, maxFields: 2, cancel.Token));
                 contextsBuilt++; contexts.Add(plan.Plane, context); contextOrder.AddLast(plan.Plane); return context;
             }
             phase = "directed pairs";
@@ -224,7 +268,7 @@ static class OcclDirectedSearch
                                 return proof;
                             }
                             memo = new(plan.Plane.ToString(), plan.Worldspace.ToString(),
-                                (x, y) => { Tick(); return Context(plan).Environment(x, y, cancel.Token); }, Validate);
+                                (x, y) => { Tick(); return Track(ref environmentAllocated, ref environmentSeconds, () => Context(plan).Environment(x, y, cancel.Token)); }, Validate);
                             stationFacts.Add(plan.Plane, memo);
                         }
                         var answer = OcclDirectedViews.Compose(work.Plane.Key, work.Content, plan.Worldspace.ToString(), plan.Cell,
@@ -280,8 +324,8 @@ static class OcclDirectedSearch
         OcclAudit.WriteDocument(outputPath, new
         {
             schema = renderer is null ? Schema : "occlprobe/directed-measured/2", binding, configuration, checkpoint = checkpointPath, stop, phase,
-            coverage = new { recordInventoryKnown = snapshot is not null, inventoryPairs = total + excludedTargetPairs,
-                excludedTargetPairs, potentialPairs = total, completedPairs = completed.Count,
+            coverage = new { recordInventoryKnown = snapshot is not null, inventoryPairs = total + excludedTargetPairs + excludedBoundsPairs,
+                excludedTargetPairs, excludedBoundsPairs, potentialPairs = total, completedPairs = completed.Count,
                 pairInventoryComplete = inventoryComplete,
                 notAttempted = total - completed.Count, counts, unknownRecords, missingDependencies = snapshot?.Missing.Select(k => k.ToString()).ToArray(),
                 geometrySearchFinished = total is not null && completed.Count == total,
@@ -290,6 +334,12 @@ static class OcclDirectedSearch
                     : "finite exact-eye measurements in the declared static renderer population; unattempted and unassessed views retained; held admission, no exhaustive clear-world or general game-visibility conclusion" },
             costs = new { totalSeconds = elapsed.Elapsed.TotalSeconds, allowanceSeconds, firstGeometryCandidateSeconds = firstCandidateSeconds,
                 freshPairs, resumedPairs = completed.Count - freshPairs, targetOwnerQueries, contextsBuilt, fieldsBuilt, graphReads,
+                pairPolicy = OcclDirectedShortlist.Policy, shortlistSeconds, shortlistBoundReads = shortlist?.BoundReads,
+                shortlistIndexes = shortlist?.Indexes, shortlistRegions = shortlist?.Regions, shortlistQueries = shortlist?.Queries,
+                memoryStop, memoryAtCompletion = Memory(),
+                acquisition = new { snapshotSeconds, snapshotAllocated, contextSeconds, contextAllocated,
+                    environmentSeconds, environmentAllocated, floorModelSeconds, floorModelAllocated,
+                    statement = "current-thread managed allocation; nested/inclusive costs, not additive phase totals" },
                 stationEnvironmentReads = stationFacts.Values.Sum(m => m.EnvironmentReads),
                 stationEnvironmentHits = stationFacts.Values.Sum(m => m.EnvironmentHits),
                 stationProofReads = stationFacts.Values.Sum(m => m.ProofReads), stationProofHits = stationFacts.Values.Sum(m => m.ProofHits),

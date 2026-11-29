@@ -55,6 +55,8 @@ static class OcclDirectedContextSelfTest
             var masters = new IReadOnlyCollection<string>[] { Array.Empty<string>() };
             var initial = OcclusionSnapshot.Read(read, new[] { ground.FormKey }, Array.Empty<FormKey>(), read.PluginNames, masters);
             var plan = OcclDirectedStationContext.PlanFor(read, initial, plane);
+            check("SC11 bounds planning does not enumerate unused floor record scopes", !plan.Cells.IsValueCreated,
+                "the exact cell dependency owner runs on first demand");
             check("SC1 live plan requests floor dependency cells without reading all world records",
                 plan.RecordCells.Contains(neighbour.FormKey) && !plan.RecordCells.Contains(filedFar.FormKey)
                 && plan.Squares.Contains((0, 0)), "navmesh geometry is collected separately by actual bounds");

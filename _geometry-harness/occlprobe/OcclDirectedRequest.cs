@@ -46,7 +46,8 @@ sealed record OcclDirectedRequest(IReadOnlyList<OcclDirectedWorld> Worlds)
     }
 }
 
-sealed record OcclDirectedPlane(FormKey Key, FormKey Worldspace, string Cell, IReadOnlyList<FormKey> Content);
+sealed record OcclDirectedPlane(FormKey Key, FormKey Worldspace, string Cell, IReadOnlyList<FormKey> Content,
+    int? KnownBoundsCount = null);
 sealed record OcclDirectedWork(long Ordinal, OcclDirectedPlane Plane, FormKey Content)
 {
     internal string Id => $"{Plane.Key}/{Content}";
@@ -89,10 +90,20 @@ static class OcclDirectedOrder
     internal static IEnumerable<OcclDirectedWork> Enumerate(IReadOnlyList<OcclDirectedPlane> planes)
     {
         long ordinal = 0;
-        int maximum = planes.Count == 0 ? 0 : planes.Max(p => p.Content.Count);
-        for (long start = 0; start < maximum; start += Quantum)
-            foreach (var plane in planes)
-                for (long index = start; index < Math.Min(start + Quantum, plane.Content.Count); index++)
-                    yield return new(ordinal++, plane, plane.Content[(int)index]);
+        foreach (var plane in planes)
+            if (plane.KnownBoundsCount is { } known && (known < 0 || known > plane.Content.Count))
+                throw new InvalidDataException("The directed bounds partition exceeds its content inventory.");
+        // Unknown-only planes cannot consume the readable pass. Both phases retain bounded
+        // per-plane slices, every pair, and dense ordinals serialized in the same inventory.
+        for (int phase = 0; phase < 2; phase++)
+        {
+            int Begin(OcclDirectedPlane p) => phase == 0 ? 0 : p.KnownBoundsCount ?? p.Content.Count;
+            int End(OcclDirectedPlane p) => phase == 0 ? p.KnownBoundsCount ?? p.Content.Count : p.Content.Count;
+            int maximum = planes.Count == 0 ? 0 : planes.Max(p => End(p) - Begin(p));
+            for (long start = 0; start < maximum; start += Quantum)
+                foreach (var plane in planes)
+                    for (long index = Begin(plane) + start; index < Math.Min(Begin(plane) + start + Quantum, End(plane)); index++)
+                        yield return new(ordinal++, plane, plane.Content[(int)index]);
+        }
     }
 }

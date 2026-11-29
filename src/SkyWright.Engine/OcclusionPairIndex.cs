@@ -97,13 +97,25 @@ public sealed class OcclusionPairIndex
     {
         if (!SphereBound.Finite(center) || !float.IsFinite(reach) || reach < 0)
             throw new ArgumentException("The occlusion search region is invalid; supply a finite center and nonnegative reach.");
-        if (!worlds.TryGetValue(worldspace, out var world)) yield break;
         var d = new Vector3(reach);
         var lo = center - d; var hi = center + d;
         var box = new Aabb(new(MathF.BitDecrement(lo.X), MathF.BitDecrement(lo.Y), MathF.BitDecrement(lo.Z)),
             new(MathF.BitIncrement(hi.X), MathF.BitIncrement(hi.Y), MathF.BitIncrement(hi.Z)), false);
         // Overflow is an unprunable request, never an empty answer.
-        bool prune = SpatialOverlap.IsFinite(box);
+        foreach (var item in QueryCore(worldspace, box, SpatialOverlap.IsFinite(box), cost)) yield return item;
+    }
+
+    /// <summary>Query an exact finite envelope, including a full-height station region. Uses the same
+    /// bound and touching-edge rules as MayOverlap; unknown bounds are always retained.</summary>
+    public IEnumerable<OcclusionPairCandidate> Query(FormKey worldspace, Aabb region, OcclusionPairQueryCost? cost = null)
+    {
+        if (!SpatialOverlap.IsFinite(region)) throw new ArgumentException("The occlusion region must be finite.", nameof(region));
+        return QueryCore(worldspace, region, true, cost);
+    }
+
+    IEnumerable<OcclusionPairCandidate> QueryCore(FormKey worldspace, Aabb box, bool prune, OcclusionPairQueryCost? cost)
+    {
+        if (!worlds.TryGetValue(worldspace, out var world)) yield break;
         IEnumerable<OcclusionPairCandidate> Walk(Node node)
         {
             if (cost is not null) cost.Nodes++;

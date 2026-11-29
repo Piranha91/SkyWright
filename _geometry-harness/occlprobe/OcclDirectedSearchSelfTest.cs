@@ -66,6 +66,41 @@ static class OcclDirectedSearchSelfTest
         try { OcclDirectedOrder.SelectTargets(manyPlanes, _ => true, new CancellationToken(true)); }
         catch (OperationCanceledException) { targetCancelled = true; }
         check("DS27 cancelled target construction publishes no reduced inventory", targetCancelled, "caller retains unknown total until construction completes");
+        var boundFacts = manyContents.Select((key, i) => new OcclusionContentBounds(key, world,
+            new(i * 2000, 0, 0), i % 19 == 0 ? null : new[] { new SphereBound(new(i * 2000, 0, 50000), i % 13 == 0 ? 300000 : 10) }))
+            .ToDictionary(b => b.Key);
+        Aabb? Envelope(OcclDirectedPlane p) => p == manyPlanes[^1] ? null : OcclDirectedSearch.Region(new HashSet<(int, int)> { (0, 0) });
+        var boundOracle = OcclDirectedOrder.Enumerate(manyPlanes).Where(w => Envelope(w.Plane) is not { } box
+            || OcclusionPairIndex.MayOverlap(boundFacts[w.Content], box)).Select(w => w.Id).ToHashSet(StringComparer.Ordinal);
+        int boundReads = 0;
+        var shortlist = OcclDirectedShortlist.Select(manyPlanes, k => { boundReads++; return boundFacts[k]; }, Envelope);
+        var shortWork = OcclDirectedOrder.Enumerate(shortlist.Planes).ToArray();
+        check("DS32 spatial construction equals exhaustive pair bounds including unknowns and unplanned planes",
+            boundOracle.SetEquals(shortWork.Select(w => w.Id)) && shortWork.Length == boundOracle.Count
+            && shortlist.ExcludedPairs + shortWork.Length == 128L * 257, "exact conservative exclusion count and pair set");
+        check("DS33 shared populations and station envelopes are indexed once", boundReads == 257 && shortlist.BoundReads == boundReads
+            && shortlist.Indexes == 1 && shortlist.Regions == 1
+            && ReferenceEquals(shortlist.Planes[0].Content, shortlist.Planes[126].Content)
+            && ReferenceEquals(shortlist.Planes[^1].Content, manyPlanes[^1].Content), "no Cartesian bounds work; unplanned plane kept intact");
+        check("DS34 shortlist ordinals are dense and known bounds precede retained unknowns", shortWork.Select(w => w.Ordinal)
+            .SequenceEqual(Enumerable.Range(0, shortWork.Length).Select(i => (long)i))
+            && shortlist.Planes[0].Content.SequenceEqual(manyContents.Where(k => OcclusionPairIndex.MayOverlap(boundFacts[k], Envelope(manyPlanes[0])!.Value))
+                .OrderByDescending(k => boundFacts[k].Spheres is not null)),
+            "source order retained within known and unknown groups; no unknown pair is lost");
+        bool boundsCancelled = false;
+        using (var stopIndex = new CancellationTokenSource())
+        {
+            try { OcclDirectedShortlist.Select(manyPlanes, k => { stopIndex.Cancel(); return boundFacts[k]; }, Envelope, stopIndex.Token); }
+            catch (OperationCanceledException) { boundsCancelled = true; }
+        }
+        check("DS35 interrupted bound construction cannot publish a partial shortlist", boundsCancelled, "unknown count until the complete index and worklist exist");
+        var partitioned = shortlist.Planes.Where(p => p.KnownBoundsCount is not null).ToArray();
+        var knownPairs = partitioned.SelectMany(p => p.Content.Take(p.KnownBoundsCount!.Value).Select(k => $"{p.Key}/{k}")).ToHashSet();
+        var partitionedWork = OcclDirectedOrder.Enumerate(partitioned).ToArray();
+        check("DS38 readable work globally precedes unknown-only plane work", partitioned.Length > 0 && knownPairs.Count > 0
+            && partitionedWork.Length > knownPairs.Count && partitionedWork.Take(knownPairs.Count).All(w => knownPairs.Contains(w.Id))
+            && partitionedWork.Skip(knownPairs.Count).All(w => !knownPairs.Contains(w.Id))
+            && partitionedWork.Length == partitioned.Sum(p => p.Content.Count), "bounded slices within each phase, complete unknown suffix");
         var region = OcclDirectedSearch.Region(new HashSet<(int, int)> { (-1, 0) });
         check("DS5 lazy bounds retain giant off-origin and high-storey content", OcclusionPairIndex.MayOverlap(new(contents[0], world,
             new(100000, 100000, 0), new[] { new SphereBound(new(0, 0, 100000), 30) }), region), "unread ground does not prune Z");
@@ -81,6 +116,22 @@ static class OcclDirectedSearchSelfTest
             var pair = new OcclDirectedPairResult(0, order[0].Id, order[0].Plane.Key.ToString(), order[0].Content.ToString(),
                 "unassessed", "fixture", Array.Empty<OcclDirectedViewResult>());
             var inventory = new OcclDirectedInventory(planes);
+            string partitionedPath = Path.Combine(dir, "partitioned.jsonl");
+            using (var writer = new OcclDirectedCheckpoint(partitionedPath, binding))
+            {
+                writer.Inventory(new(partitioned));
+                foreach (var item in partitionedWork)
+                    writer.Pair(new(item.Ordinal, item.Id, item.Plane.Key.ToString(), item.Content.ToString(), "unassessed", "fixture", Array.Empty<OcclDirectedViewResult>()));
+            }
+            var partitionedSaved = OcclDirectedCheckpoint.Read(partitionedPath, binding);
+            check("DS39 checkpoint preserves the readable and unknown scheduling partition", partitionedSaved.Pairs.Select(p => p.Id)
+                .SequenceEqual(partitionedWork.Select(p => p.Id)) && partitionedSaved.Inventory!.Planes.Zip(partitioned)
+                .All(p => p.First.KnownBoundsCount == p.Second.KnownBoundsCount), "same order on replay and continuation");
+            string invalidPartition = Path.Combine(dir, "invalid-partition.jsonl");
+            using (var writer = new OcclDirectedCheckpoint(invalidPartition, binding))
+                writer.Inventory(new(new[] { planes[0] with { KnownBoundsCount = contents.Length + 1 } }));
+            check("DS40 invalid bounds partitions cannot forge a completed inventory", Refuses(() => OcclDirectedCheckpoint.Read(invalidPartition, binding)),
+                "known prefix must lie inside the full content list");
             using (var writer = new OcclDirectedCheckpoint(journal, binding)) { writer.Inventory(inventory); writer.Pair(pair); }
             using (var stream = new FileStream(journal, FileMode.Append)) stream.Write(new byte[] { (byte)'{', 0xE2, 0x82 });
             var restored = OcclDirectedCheckpoint.Read(journal, binding).Pairs.Single();
@@ -299,6 +350,23 @@ static class OcclDirectedSearchSelfTest
             && !File.Exists(stoppedResume) && originalPrefix.SequenceEqual(File.ReadAllBytes(interrupted)), "old work stays reusable after an early stop");
         check("DS31 search summaries do not duplicate the completed pair history", !fresh.RootElement.TryGetProperty("pairs", out _)
             && fresh.RootElement.GetProperty("pairDetails").GetString()!.Contains("checkpoint"), "full negative and unknown details stay in the journal");
+        string? oldSelector = Environment.GetEnvironmentVariable("WB_OCCL_PAIR_INDEX");
+        try
+        {
+            Environment.SetEnvironmentVariable("WB_OCCL_PAIR_INDEX", OcclDirectedShortlist.Enabled ? "0" : "1");
+            bool policyRefused = false;
+            try { OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, Path.Combine(dir, "wrong-policy.json"),
+                Array.Empty<string>(), 120, interrupted, Stopwatch.StartNew()); }
+            catch (InvalidDataException) { policyRefused = true; }
+            check("DS36 continuation cannot cross pair scheduling policies", policyRefused, "same binary, different request binding");
+            string referencePath = Path.Combine(dir, "reference-policy.json");
+            int referenceExit = OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, referencePath,
+                Array.Empty<string>(), 120, null, Stopwatch.StartNew());
+            using var reference = JsonDocument.Parse(File.ReadAllBytes(referencePath));
+            check("DS37 production reference selector retains exact unknown pair facts", referenceExit == 0
+                && PairFacts(reference.RootElement) == PairFacts(fresh.RootElement), "same finite facts from real plugin input");
+        }
+        finally { Environment.SetEnvironmentVariable("WB_OCCL_PAIR_INDEX", oldSelector); }
         string exhausted = Path.Combine(dir, "exhausted.json");
         result = OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, exhausted, Array.Empty<string>(), double.Epsilon, null, Stopwatch.StartNew());
         using var timed = JsonDocument.Parse(File.ReadAllBytes(exhausted));

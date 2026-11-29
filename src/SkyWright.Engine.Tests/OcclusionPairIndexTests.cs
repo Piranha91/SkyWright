@@ -100,6 +100,30 @@ public sealed class OcclusionPairIndexTests
     }
 
     [Fact]
+    public void Rectangular_full_height_queries_equal_individual_bound_decisions()
+    {
+        var random = new Random(377);
+        Vector3 Point() => new(random.Next(-20000, 20000), random.Next(-20000, 20000), random.Next(-90000, 90000));
+        var input = Enumerable.Range(1, 600).Select(i => Content(i, Point(), new SphereBound(Point(), 100))).ToList();
+        input.Add(Content(601, new(50000, 0, 0)));
+        input.Add(Content(602, new(50000, 0, 0), new SphereBound(new(50000, 0, 0), 50000)));
+        input.Add(Content(603, new(3, 2, 80000), new SphereBound(new(3, 2, 80000), 1)));
+        input.Add(Content(604, new(13, 0, 0), new SphereBound(new(13, 0, 0), 1)));
+        var index = new OcclusionPairIndex(input);
+        for (int q = 0; q < 30; q++)
+        {
+            var center = q == 0 ? Vector3.Zero : Point();
+            var region = new Aabb(new(center.X - 11, center.Y - 5100, -float.MaxValue),
+                new(center.X + 12, center.Y + 1200, float.MaxValue), false);
+            var expected = input.Where(i => OcclusionPairIndex.MayOverlap(i, region)).Select(i => i.Key).OrderBy(k => k.ToString());
+            var result = index.Query(W, region).Select(c => c.Key).OrderBy(k => k.ToString()).ToArray();
+            Assert.Equal(expected, result);
+            if (q == 0) foreach (int key in new[] { 601, 602, 603, 604 }) Assert.Contains(Key(key), result);
+        }
+        Assert.Throws<ArgumentException>(() => index.Query(W, new Aabb(new(float.NaN, 0, 0), new(1, 1, 1), false)).ToArray());
+    }
+
+    [Fact]
     public void Every_legacy_near_origin_and_every_near_sphere_survives_the_shortlist()
     {
         var random = new Random(3821);
