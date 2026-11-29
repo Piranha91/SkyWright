@@ -19,7 +19,7 @@ public static class DoorsNear
     {
         var near = NearReferences.Of(view, new[] { seed }, within, new[] { typeof(IPlacedObjectGetter) }, ct);
         if (near.Refusal is { } why) return new DoorsNearAnswer(Array.Empty<FormKey>(), 0, why);
-        var doors = near.Keys.Where(k => near.Winners![k] is IPlacedObjectGetter p && !p.IsDeleted && p.TeleportDestination is not null).ToList();
+        var doors = near.Keys.Where(k => LoadDoors.IsLoadDoor(near.Winners![k])).ToList();
         return new DoorsNearAnswer(doors.Take(listAtMost).ToList(), doors.Count, null, near.UnreadSentence);
     }
 }

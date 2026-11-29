@@ -36,6 +36,7 @@ internal static class ProbeNames
         "environment.lighting" => "Lights left glowing where their fixture is gone, shut behind another mod's wall, or lighting nothing.",
         "geometry.fixture-empty-space" => "Fixtures left hanging in empty air after another mod removed the room around them.",
         "geometry.stranded-object" => "Objects left out of reach after another mod moved the walkable ground away from them.",
+        "geometry.load-door" => "Doors whose far side another mod changed: characters cannot walk on from where they arrive, or the far door no longer leads back.",
         "geometry.declared-dependencies" => "Objects tied to another object (enable parent, linked reference, activate parent) that a later plugin moved apart.",
         "geometry.bos-overlay" => "Which objects the game really shows once Base Object Swapper's _SWAP.ini files apply.",
         "geometry.route-cut" => "Objects placed across a path NPCs walk.",

@@ -412,6 +412,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which leads does a pass hold for this mod, this cell or these two plugins?](#tool-orderleads.read) — `orderleads.read`
 - [Which lighting clashes does the combination of the selected mods with the rest of the load order make that neither makes alone (a light left with no fixture, a fixture left with no light, a light behind a wall, a light that lights nothing, a fixture lit twice, and the over-limit count), interiors and exteriors?](#tool-lightprobe) — `lightprobe`
 - [Which lights does a load order place in an interior cell, with what radius, shadow and portal-strict flags, and are they enabled at load?](#tool-lightprobe) — `lightprobe`
+- [Which load doors does a load order leave with an arrival point characters cannot walk on from, or with a far door that no longer leads back, where the door's own plugin had them right?](#tool-doorprobe) — `doorprobe`
 - [Which measured point on each participant does an eye-level camera see, and from which bearings?](#tool-capture-points.pick) — `capture-points.pick`
 - [Which meshes contribute to this winning scene?](#tool-viewprobe.list-meshes) — `viewprobe.list-meshes`
 - [Which navmesh belongs to the storey being inspected?](#tool-viewprobe.nav-z) — `viewprobe.nav-z`
@@ -2461,6 +2462,33 @@ Outputs: Per-patch before/after conflict results.
 
 Source: [_geometry-harness/differential-sweep.ps1](../_geometry-harness/differential-sweep.ps1) — `# DIFFERENTIAL SWEEP`
 
+
+<a id="tool-doorprobe"></a>
+
+### doorprobe
+
+**Which load doors does a load order leave with an arrival point characters cannot walk on from, or with a far door that no longer leads back, where the door's own plugin had them right?**
+
+The geometry.load-door check (held: a scan does not run it until a look in game confirms it; its limits are placeholders not yet set in game). Per load door, in the door's own plugin's view (that plugin and its masters) and in the load order: characters arriving off the navmesh (across, above or below by more than the limits; indoors the far door's cell, outdoors the arrival's cell and its eight neighbours, 'more than N units' when nothing is found), and the far door leading back. No row when the far side's records are the door plugin's own, when both are the game's own files, or when the plugin that changed the far side has the door's plugin among its masters. Whether the player falls or is stuck there is not built yet and is counted not judged. --self-test runs its known answers; --write-kd-emits writes runcontrol's conflictdiff fixture and the app's wording fixture.
+
+Inputs: A load order (profile or --order candidate); optionally an earlier emit (--base).
+
+Outputs: A conflict file of DOOR-ARRIVAL and DOOR-PAIR rows: reported (Holds) and not judged (Unmeasured, with the reason), and the coverage counts by reason, the player's clause counted not judged; with --base, the earlier rows re-asked (Holds, Unmeasured, or Gone).; Beside it OUT.json.doors.json: every door's readings in both views, its far door and its verdicts.
+
+Source: [_geometry-harness/doorprobe/Program.cs](../_geometry-harness/doorprobe/Program.cs) — `// doorprobe — load doors another mod broke on the far side`
+
+
+Modifiers (do not select a separate mode):
+
+- `--base` — An earlier doorprobe emit: each of its rows re-asked under this order (Predicates).
+- `--cells` — Only the doors in these cells (editor ids or FormKeys, comma-separated): an instrument run.
+- `--emit` — Write the conflict file here (required); OUT.json.doors.json beside it.
+- `--game` — Game directory (else the harness config, only for its own instance).
+- `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
+- `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
+- `--profile` — MO2 profile name (else the harness config, only for its own instance).
+- `--self-test` — Run the known answers on a synthetic order and exit.
+- `--write-kd-emits` — Write the self-test's KD22 emits (baseline, arm, reverse) and the wording fixture kd-full.json into a folder, and exit.
 
 <a id="tool-driftprobe"></a>
 

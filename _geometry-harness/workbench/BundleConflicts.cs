@@ -85,7 +85,7 @@ internal sealed class BundleConflicts
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return false; }
     }
 
-    internal static readonly string[] PlacedChecks = { "geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.stranded-object", LightRows.CheckId };
+    internal static readonly string[] PlacedChecks = { "geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.stranded-object", "geometry.load-door", LightRows.CheckId };
 
     internal required string Dir { get; init; }
     internal required string PlanId { get; init; }

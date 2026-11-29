@@ -76,6 +76,8 @@ public readonly record struct Vec3(float X, float Y, float Z)
 /// (a PROJ). Equal to <paramref name="Base"/> on PlacedObject and PlacedNpc. Null for an unset or null link. Whether a placed
 /// hazard or projectile has a body in game is not measured, so a consumer reads this only where it opts in.</param>
 /// <param name="ArmBaseLink">The Mutagen property <paramref name="ArmBase"/> was read from ("Base", "Hazard", "Projectile").</param>
+/// <param name="Teleport">XTEL: a load door's far door and arrival point (<see cref="LoadDoors.LinkOf"/>); null when the
+/// record carries none.</param>
 public sealed record PlacedRef(
     FormKey FormKey,
     string RecordType,
@@ -98,7 +100,8 @@ public sealed record PlacedRef(
     uint RecordFlags = 0,
     IReadOnlyList<string>? Scripts = null,
     FormKey? ArmBase = null,
-    string? ArmBaseLink = null);
+    string? ArmBaseLink = null,
+    PlacedTeleport? Teleport = null);
 
 /// <summary>One XPRM: the primitive's kind by the record's own enum name ("Box", "Sphere", "PortalBox", "None") and its
 /// bounds as stored. <paramref name="Bounds"/> are FULL extents, centred on the reference's position: the vanilla
@@ -369,7 +372,8 @@ public static class PlacementExtract
             unchecked((uint)placed.MajorRecordFlagsRaw),
             placed is IPlacedObjectGetter pv && pv.VirtualMachineAdapter is { } vm && vm.Scripts.Count > 0 ? vm.Scripts.Select(x => x.Name).ToList() : null,
             ReadArmBase(placed, out var armLink),
-            armLink);
+            armLink,
+            LoadDoors.LinkOf(placed));
     }
 
     // concrete getter type -> its CollisionLayer property. Declared on the PlacedObject arm, read like Base.

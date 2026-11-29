@@ -531,6 +531,55 @@
       "manualDecisionAllowed": false
     },
     {
+      "id": "geometry.load-door",
+      "family": "geometry",
+      "title": "Load doors whose far side another mod changed: characters cannot walk on from where the door puts them, or the far door no longer leads back",
+      "required": false,
+      "optIn": true,
+      "heldWhy": "it is held back until a look in the game sets where a door's arrival stops being usable",
+      "applicability": {
+        "trigger": {
+          "anyOf": [
+            {
+              "navmesh": true
+            },
+            {
+              "placed": true
+            }
+          ]
+        },
+        "note": "A target that places or changes doors can set an arrival point another mod's navmesh makes unusable, or have its far door re-linked; a target that edits navmesh or overrides doors can break another plugin's door the same way. Either footprint needs the check."
+      },
+      "prerequisites": [
+        "loadability.masters-and-order"
+      ],
+      "inputs": {
+        "arms": "all",
+        "states": "baseline"
+      },
+      "adapter": {
+        "kind": "ordersweep-probe",
+        "exe": "doorprobe",
+        "args": [
+          "--order",
+          "{order}",
+          "--emit",
+          "{emit}",
+          "--base",
+          "{base}"
+        ],
+        "reverse": true,
+        "output": "conflict-file",
+        "commonFlags": true
+      },
+      "evidence": {
+        "strength": "calibrated-inference",
+        "claim": "LOAD DOOR BROKEN BY THE OTHER MOD",
+        "limits": "Held: a scan does not run it until a look in the game confirms it, and its limits are not yet set in the game (placeholders: 32 u across, 32 u above or below the navmesh, a band of 8 u). A load door puts whoever goes through it at its arrival point, beside the far door. Two claims, each judged with the door's own plugin and that plugin's masters against the load order. Characters: reported when the arrival is beyond the limits from the navmesh that wins and within them with the navmesh its own plugin was made with; indoors the far door's cell is searched, outdoors the arrival's cell and its eight neighbours, and finding nothing there reads \"more than N units\". Within the band it is not judged, nor when a distance cannot be measured or the far door's worldspace cannot be read. Pairing: reported when the far door led back with the door's own plugin's records and does not now (it leads to another door, leads nowhere, or was removed); a removed far door gives that one row only. No row when the far side's records are the door plugin's own, when the door's plugin and the plugin that changed the far side are both the game's own files, or when that plugin has the door's plugin among its masters; a door already broken with its own plugin's records is counted, not shown. Not built yet: whether the player falls, is stuck or stands inside an object at the arrival (every door is counted not judged for it). The distance from the arrival to the far door is shown, not judged. Doors switched off for good are left out."
+      },
+      "manualDecisionAllowed": false
+    },
+    {
       "id": "geometry.terrain-support",
       "family": "geometry",
       "title": "Placed references left floating or buried after another mod reshaped the terrain under them",
