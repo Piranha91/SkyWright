@@ -1079,6 +1079,7 @@ public sealed class ManualWriteTests
             "routeAt" => null,                                       // nor a route arm's places (Gate E)
             "armReported" => null,                                   // nor a nudge's proof to report its arms to (Gate F)
             "batch" => false,                                        // nor a batch nudge's one route run (Gate D)
+            "asked" => null,                                         // nor a staged change to check the patch against (proposal 03 R0)
             _ => throw new Xunit.Sdk.XunitException($"Recheck.RunAll has a parameter {p.Name} this test does not know"),
         }).ToArray();
         RecheckResult result;
