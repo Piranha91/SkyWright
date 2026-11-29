@@ -428,9 +428,13 @@ public sealed class MeshColumnIndex
     readonly int[] _i;
     readonly string?[]? _materials;
     readonly Dictionary<(int, int), List<int>> _grid = new();   // bucket -> triangle ordinals
+    // A large valid triangle must not disappear merely because indexing it at the finest resolution is expensive.
+    // Each triangle lives at exactly one level, with at most 1024 bucket entries. Queries still use exact geometry.
+    readonly List<(int Shift, Dictionary<(int, int), List<int>> Grid)> _coarse = new();
     readonly float _cell;
 
     public int TriangleCount => _i.Length / 3;
+    internal int BucketCount => _grid.Count + _coarse.Sum(level => level.Grid.Count);
 
     MeshColumnIndex(Vector3[] v, int[] i, float cell, string?[]? materials) { _v = v; _i = i; _cell = cell; _materials = materials; }
 
@@ -447,15 +451,61 @@ public sealed class MeshColumnIndex
             int x1 = (int)MathF.Floor(MathF.Max(a.X, MathF.Max(b.X, c.X)) / cellSize);
             int y0 = (int)MathF.Floor(MathF.Min(a.Y, MathF.Min(b.Y, c.Y)) / cellSize);
             int y1 = (int)MathF.Floor(MathF.Max(a.Y, MathF.Max(b.Y, c.Y)) / cellSize);
-            if ((long)(x1 - x0 + 1) * (y1 - y0 + 1) > 1024) continue;    // degenerate sliver — skip rather than blow up the index
-            for (int gx = x0; gx <= x1; gx++)
-                for (int gy = y0; gy <= y1; gy++)
+            int shift = 0;
+            bool TooManyBuckets() => (long)x1 - x0 + 1 > 1024 || (long)y1 - y0 + 1 > 1024
+                || ((long)x1 - x0 + 1) * ((long)y1 - y0 + 1) > 1024;
+            while (TooManyBuckets()) { x0 >>= 1; x1 >>= 1; y0 >>= 1; y1 >>= 1; shift++; }
+            var grid = idx._grid;
+            if (shift > 0)
+            {
+                Dictionary<(int, int), List<int>>? coarse = null;
+                foreach (var level in idx._coarse) if (level.Shift == shift) { coarse = level.Grid; break; }
+                if (coarse is null) { coarse = new(); idx._coarse.Add((shift, coarse)); }
+                grid = coarse;
+            }
+            for (long gx = x0; gx <= x1; gx++)
+                for (long gy = y0; gy <= y1; gy++)
                 {
-                    if (!idx._grid.TryGetValue((gx, gy), out var list)) idx._grid[(gx, gy)] = list = new List<int>();
+                    if (!grid.TryGetValue(((int)gx, (int)gy), out var list)) grid[((int)gx, (int)gy)] = list = new List<int>();
                     list.Add(t);
                 }
         }
         return idx;
+    }
+
+    CandidateSet At(int gx, int gy) => new(this, gx, gy);
+
+    // Value cursors preserve allocation-free point queries, including mixed coarse/fine scenes. Floor rasters
+    // call these millions of times; IEnumerable/yield would allocate even when the result has no triangles.
+    readonly struct CandidateSet(MeshColumnIndex owner, int gx, int gy)
+    {
+        public Cursor GetEnumerator() => new(owner, gx, gy);
+    }
+
+    struct Cursor
+    {
+        readonly MeshColumnIndex owner;
+        readonly int gx, gy;
+        List<int>? list;
+        int at, level;
+        public int Current { get; private set; }
+
+        internal Cursor(MeshColumnIndex owner, int gx, int gy)
+        {
+            this.owner = owner; this.gx = gx; this.gy = gy;
+            owner._grid.TryGetValue((gx, gy), out list); at = level = Current = 0;
+        }
+
+        public bool MoveNext()
+        {
+            while (true)
+            {
+                if (list is not null && at < list.Count) { Current = list[at++]; return true; }
+                if (level >= owner._coarse.Count) return false;
+                var next = owner._coarse[level++]; at = 0;
+                next.Grid.TryGetValue((gx >> next.Shift, gy >> next.Shift), out list);
+            }
+        }
     }
 
     /// <summary>Classify a point by casting a vertical ray through the mesh at its (x,y) and reading the FACING of the
@@ -473,12 +523,12 @@ public sealed class MeshColumnIndex
     public ColumnPosition Classify(Vector3 p, float tolerance = 8f)
     {
         int gx = (int)MathF.Floor(p.X / _cell), gy = (int)MathF.Floor(p.Y / _cell);
-        if (!_grid.TryGetValue((gx, gy), out var list)) return ColumnPosition.Outside;
 
         float bestBelow = float.MinValue; bool belowUp = false, anyBelow = false;
+        int bestTriangle = int.MaxValue;
         bool anyAbove = false, anyHit = false;
 
-        foreach (var t in list)
+        foreach (var t in At(gx, gy))
         {
             var a = _v[_i[t * 3]]; var b = _v[_i[t * 3 + 1]]; var c = _v[_i[t * 3 + 2]];
             if (BarycentricZ(a, b, c, p.X, p.Y) is not { } z) continue;
@@ -487,7 +537,8 @@ public sealed class MeshColumnIndex
             float nz = Vector3.Cross(b - a, c - a).Z;          // >0 = up-facing, <0 = down-facing
             if (z <= p.Z + tolerance)
             {
-                if (z > bestBelow) { bestBelow = z; belowUp = nz >= 0; anyBelow = true; }
+                if (z > bestBelow || (z == bestBelow && t < bestTriangle))
+                { bestBelow = z; belowUp = nz >= 0; anyBelow = true; bestTriangle = t; }
             }
             else anyAbove = true;
         }
@@ -506,8 +557,7 @@ public sealed class MeshColumnIndex
     public void SurfacesAt(float x, float y, List<(float Z, bool Up)> into)
     {
         int gx = (int)MathF.Floor(x / _cell), gy = (int)MathF.Floor(y / _cell);
-        if (!_grid.TryGetValue((gx, gy), out var list)) return;
-        foreach (var t in list)
+        foreach (var t in At(gx, gy))
         {
             var a = _v[_i[t * 3]]; var b = _v[_i[t * 3 + 1]]; var c = _v[_i[t * 3 + 2]];
             if (BarycentricZ(a, b, c, x, y) is not { } z) continue;
@@ -520,11 +570,10 @@ public sealed class MeshColumnIndex
     public (float Lo, float Hi, bool Any) SurfaceSpan(float x, float y)
     {
         int gx = (int)MathF.Floor(x / _cell), gy = (int)MathF.Floor(y / _cell);
-        if (!_grid.TryGetValue((gx, gy), out var list)) return (0, 0, false);
 
         float lo = float.MaxValue, hi = float.MinValue;
         bool any = false;
-        foreach (var t in list)
+        foreach (var t in At(gx, gy))
         {
             var a = _v[_i[t * 3]]; var b = _v[_i[t * 3 + 1]]; var c = _v[_i[t * 3 + 2]];
             if (BarycentricZ(a, b, c, x, y) is not { } z) continue;
@@ -548,8 +597,7 @@ public sealed class MeshColumnIndex
         for (int gx = gx0; gx <= gx1; gx++)
             for (int gy = gy0; gy <= gy1; gy++)
             {
-                if (!_grid.TryGetValue((gx, gy), out var list)) continue;
-                foreach (var t in list)
+                foreach (var t in At(gx, gy))
                 {
                     if (_mark[t] == _epoch) continue;
                     _mark[t] = _epoch;
@@ -589,8 +637,7 @@ public sealed class MeshColumnIndex
         for (int gx = gx0; gx <= gx1; gx++)
             for (int gy = gy0; gy <= gy1; gy++)
             {
-                if (!_grid.TryGetValue((gx, gy), out var list)) continue;
-                foreach (var t in list)
+                foreach (var t in At(gx, gy))
                 {
                     if (_mark[t] == _epoch) continue;
                     _mark[t] = _epoch;
@@ -638,8 +685,7 @@ public sealed class MeshColumnIndex
         for (int gx = gx0; gx <= gx1; gx++)
             for (int gy = gy0; gy <= gy1; gy++)
             {
-                if (!_grid.TryGetValue((gx, gy), out var list)) continue;
-                foreach (var t in list)
+                foreach (var t in At(gx, gy))
                 {
                     if (_mark[t] == _epoch) continue;
                     _mark[t] = _epoch;
@@ -822,8 +868,7 @@ public sealed class MeshColumnIndex
         for (int gx = gx0; gx <= gx1; gx++)
             for (int gy = gy0; gy <= gy1; gy++)
             {
-                if (!_grid.TryGetValue((gx, gy), out var list)) continue;
-                foreach (var t in list)
+                foreach (var t in At(gx, gy))
                 {
                     if (_mark[t] == _epoch) continue;
                     _mark[t] = _epoch;
@@ -945,8 +990,7 @@ public sealed class MeshColumnIndex
         for (int gx = gx0; gx <= gx1; gx++)
             for (int gy = gy0; gy <= gy1; gy++)
             {
-                if (!_grid.TryGetValue((gx, gy), out var list)) continue;
-                foreach (var t in list)
+                foreach (var t in At(gx, gy))
                 {
                     if (_mark[t] == _epoch) continue;
                     _mark[t] = _epoch;
