@@ -30,7 +30,7 @@ public sealed class NudgeBatchLaneTests
 
     /// <summary>A crosses O (west of it) and B crosses P (east of it); A's nearest clear place is 8 east, and B's nearest place
     /// against A's old place (8 west) crosses A's new one.</summary>
-    static readonly (FormKey Key, float X)[] Layout = { (A, 0), (O, -15), (B, 34), (P, 49) };
+    static readonly (FormKey Key, float X)[] Layout = { (A, 0), (O, -15), (B, 30), (P, 45) };
 
     static NudgeScope Scope()
     {
@@ -69,6 +69,12 @@ public sealed class NudgeBatchLaneTests
         var staged = s.Pending.ToDictionary(e => e.Ref, e => e.After.Position);
         Assert.True(staged.ContainsKey(A) && staged.ContainsKey(B), $"the lane staged [{string.Join(", ", staged.Keys)}] ({said}); both A and B have a clear place within the cap");
         var scope = Scope();
+        // the fixture's premise (sabotage D2 found it too weak): B's nearest place against A's old place, 8 west at (22, 0), crosses
+        // A's place 8 east at (8, 0)
+        var (qb, _) = NudgeQuick.Prepare(scope, B.ToString(), Set(P), null, Reach, null, null);
+        var (qb2, _) = NudgeQuick.Prepare(scope, B.ToString(), Set(P), null, Reach, new Dictionary<string, Vec3> { [A.ToString()] = new Vec3(8, 0, 0) }, null);
+        Assert.True(NudgeJudgeRule.Word(qb!.Home, qb.PlaceAt(new Vec3(22, 0, 0))).Clear && !NudgeJudgeRule.Word(qb2!.Home, qb2.PlaceAt(new Vec3(22, 0, 0))).Clear,
+            "the fixture's premise: (22, 0) is clear for B against A's old place and not against A's place at (8, 0)");
         foreach (var (k, others) in new[] { (A, Set(O)), (B, Set(P)) })
         {
             var moved = staged.Where(kv => kv.Key != k).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value);
