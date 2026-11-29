@@ -248,8 +248,9 @@ public static class LightReach
 
 /// <summary>The opaque triangles around a light, placed in world space, with an owner index per triangle (the caller's
 /// reference index), in a bounding-volume hierarchy for segment and ray queries.</summary>
-public sealed class LightScene
+public sealed class LightScene : ILightQueries
 {
+    readonly LightSceneWork? _work;
     const int LeafSize = 8;
     readonly double[] _v;      // 9 per triangle: a, b, c
     readonly int[] _owner;
@@ -273,15 +274,16 @@ public sealed class LightScene
 
     /// <summary>Build from placed soups. Only triangles tagged opaque (or untagged) are kept: alpha and effect surfaces neither
     /// block a light's line nor are counted as lit (opaque-only policy).</summary>
-    public LightScene(IEnumerable<(TriangleSoup World, string[]? Tags, int Owner)> parts)
+    public LightScene(IEnumerable<(TriangleSoup World, string[]? Tags, int Owner)> parts, LightSceneWork? work = null)
     {
+        _work = work;
         var v = new List<double>(); var own = new List<int>();
         int degenerate = 0, nonOpaque = 0;
         foreach (var (w, tags, owner) in parts)
         {
             for (int t = 0; t < w.TriangleCount; t++)
             {
-                if (tags is not null && t < tags.Length && tags[t] != SurfaceMaterial.Opaque) { nonOpaque++; continue; }
+                if (!IsOpaque(tags, t)) { nonOpaque++; continue; }
                 var a = Vector3D.From(w.Vertices[w.Indices[3 * t]]); var b = Vector3D.From(w.Vertices[w.Indices[3 * t + 1]]); var c = Vector3D.From(w.Vertices[w.Indices[3 * t + 2]]);
                 var n = (b - a).Cross(c - a);
                 if (!(n.Length > 1e-9) || !double.IsFinite(n.Length)) { degenerate++; continue; }
@@ -293,6 +295,9 @@ public sealed class LightScene
         _order = Enumerable.Range(0, _owner.Length).ToArray();
         if (_owner.Length > 0) Build(0, _owner.Length);
     }
+
+    internal static bool IsOpaque(string[]? tags, int triangle) =>
+        tags is null || triangle >= tags.Length || tags[triangle] == SurfaceMaterial.Opaque;
 
     Vector3D A(int t) => new(_v[9 * t], _v[9 * t + 1], _v[9 * t + 2]);
     Vector3D B(int t) => new(_v[9 * t + 3], _v[9 * t + 4], _v[9 * t + 5]);
@@ -326,13 +331,18 @@ public sealed class LightScene
         return id;
     }
 
-    static bool SlabHit(Node n, Vector3D o, Vector3D d, double tmax)
+    static bool SlabHit(Node n, Vector3D o, Vector3D d, double tmax, bool conservative = false) =>
+        BoundsHit(n.Min, n.Max, o, d, tmax, conservative);
+
+    internal static bool BoundsHit(Vector3D min, Vector3D max, Vector3D o, Vector3D d, double tmax, bool conservative = false)
     {
         double t0 = 0, t1 = tmax;
         for (int k = 0; k < 3; k++)
         {
             double ok = k == 0 ? o.X : k == 1 ? o.Y : o.Z, dk = k == 0 ? d.X : k == 1 ? d.Y : d.Z;
-            double lo = k == 0 ? n.Min.X : k == 1 ? n.Min.Y : n.Min.Z, hi = k == 0 ? n.Max.X : k == 1 ? n.Max.Y : n.Max.Z;
+            double lo = k == 0 ? min.X : k == 1 ? min.Y : min.Z, hi = k == 0 ? max.X : k == 1 ? max.Y : max.Z;
+            // Instance grouping must not discard the intersection owner's tolerated near-edge candidates.
+            if (conservative) { double pad = 2e-9 * (hi - lo) + 1e-9; lo -= pad; hi += pad; }
             if (Math.Abs(dk) < 1e-15) { if (ok < lo - 1e-9 || ok > hi + 1e-9) return false; continue; }
             double a = (lo - ok) / dk, b = (hi - ok) / dk;
             if (a > b) (a, b) = (b, a);
@@ -343,34 +353,63 @@ public sealed class LightScene
     }
 
     // Moller-Trumbore; returns t along d (not normalised) or -1.
-    double Intersect(int t, Vector3D o, Vector3D d)
+    double Intersect(int t, Vector3D o, Vector3D d, out bool nearEdge)
     {
+        nearEdge = false;
         var a = A(t); var e1 = B(t) - a; var e2 = C(t) - a;
         var p = d.Cross(e2); double det = e1.Dot(p);
         if (Math.Abs(det) < 1e-12) return -1;
         double inv = 1 / det; var s = o - a;
         double u = s.Dot(p) * inv; if (u < -1e-9 || u > 1 + 1e-9) return -1;
         var q = s.Cross(e1); double w = d.Dot(q) * inv; if (w < -1e-9 || u + w > 1 + 1e-9) return -1;
+        nearEdge = u <= 1e-8 || w <= 1e-8 || u + w >= 1 - 1e-8;
         return e2.Dot(q) * inv;
     }
 
     /// <summary>The nearest triangle the ray o + t·d (0 &lt; t ≤ tmax, d unit) meets, and whether it meets its front face.</summary>
-    public (int Tri, double T, bool Front)? FirstHit(Vector3D o, Vector3D d, double tmax, int ignore = -1)
+    public (int Tri, double T, bool Front)? FirstHit(Vector3D o, Vector3D d, double tmax, int ignore = -1) =>
+        Trace(o, d, tmax, ignore, false, out _);
+
+    internal LightRayHit? Ray(Vector3D o, Vector3D d, double tmax, bool conservative = false)
     {
+        var hit = Trace(o, d, tmax, -1, conservative, out bool ambiguous);
+        return hit is { } h ? new(h.T, h.Front, _owner[h.Tri], ambiguous) : null;
+    }
+
+    (int Tri, double T, bool Front)? Trace(Vector3D o, Vector3D d, double tmax, int ignore, bool conservative, out bool ambiguous)
+    {
+        ambiguous = false;
         if (_nodes.Count == 0) return null;
-        (int, double, bool)? best = null; double bt = tmax;
+        (int Tri, double T, bool Front)? best = null; double bt = tmax;
         var stack = new Stack<int>(); stack.Push(0);
         while (stack.Count > 0)
         {
             var n = _nodes[stack.Pop()];
-            if (!SlabHit(n, o, d, bt)) continue;
+            if (!SlabHit(n, o, d, bt, conservative)) continue;
             if (n.Left < 0)
             {
                 for (int i = n.Start; i < n.Start + n.Count; i++)
                 {
                     int t = _order[i]; if (t == ignore) continue;
-                    double h = Intersect(t, o, d);
-                    if (h > 1e-6 && h <= bt) { bt = h; best = (t, h, Normal(t).Dot(d) < 0); }
+                    double h = Intersect(t, o, d, out bool edge);
+                    if (h > 1e-6 && h <= bt)
+                    {
+                        bool front = Normal(t).Dot(d) < 0;
+                        bool tie = best is { } prior && h == bt;
+                        bool attributionTie = tie && (front != best!.Value.Front || (!front && _owner[t] != _owner[best.Value.Tri]));
+                        // An accepted intersection must also survive a single-triangle original slab test.
+                        // Otherwise changing the BVH grouping can change whether the old traversal reaches it.
+                        bool uncertainBounds = false;
+                        if (conservative && !edge)
+                        {
+                            var a = A(t); var b = B(t); var c = C(t);
+                            var min = new Vector3D(Math.Min(a.X, Math.Min(b.X, c.X)), Math.Min(a.Y, Math.Min(b.Y, c.Y)), Math.Min(a.Z, Math.Min(b.Z, c.Z)));
+                            var max = new Vector3D(Math.Max(a.X, Math.Max(b.X, c.X)), Math.Max(a.Y, Math.Max(b.Y, c.Y)), Math.Max(a.Z, Math.Max(b.Z, c.Z)));
+                            uncertainBounds = !BoundsHit(min, max, o, d, h);
+                        }
+                        ambiguous = (tie && ambiguous) || attributionTie || (conservative && (edge || uncertainBounds));
+                        bt = h; best = (t, h, front);
+                    }
                 }
             }
             else { stack.Push(n.Left); stack.Push(n.Right); }
@@ -381,41 +420,94 @@ public sealed class LightScene
     /// <summary>Is the open segment a→b crossed by any triangle other than <paramref name="ignore"/>?</summary>
     public bool SegmentBlocked(Vector3D a, Vector3D b, int ignore = -1)
     {
+        if (_work is not null) _work.BlockingRays++;
         var d = b - a; double len = d.Length; if (len < 1e-9) return false;
         var u = d * (1 / len);
         return FirstHit(a, u, len - 1e-6, ignore) is not null;
     }
 
     /// <summary>Front / back / no first hit over <paramref name="rays"/> fixed directions (a Fibonacci sphere) from the light.</summary>
-    public FacingResult Facing(Vector3 light, double radius, int rays = 64)
+    public FacingResult Facing(Vector3 light, double radius, int rays = 64) =>
+        MeasureFacing(light, radius, rays, (o, d, r) => Ray(o, d, r), _work);
+
+    internal static FacingResult MeasureFacing(Vector3 light, double radius, int rays,
+        Func<Vector3D, Vector3D, double, LightRayHit?> trace, LightSceneWork? work)
     {
         var o = Vector3D.From(light); int f = 0, b = 0, none = 0;
         var backBy = new Dictionary<int, int>();
         double golden = Math.PI * (3 - Math.Sqrt(5));
         for (int i = 0; i < rays; i++)
         {
+            if (work is not null) work.FacingRays++;
             double z = 1 - 2 * (i + 0.5) / rays, rr = Math.Sqrt(Math.Max(0, 1 - z * z)), th = golden * i;
             var d = new Vector3D(rr * Math.Cos(th), rr * Math.Sin(th), z);
-            var h = FirstHit(o, d, radius);
+            var h = trace(o, d, radius);
             if (h is null) none++;
             else if (h.Value.Front) f++;
-            else { b++; int ow = _owner[h.Value.Tri]; backBy[ow] = backBy.GetValueOrDefault(ow) + 1; }
+            else { b++; int ow = h.Value.Owner; backBy[ow] = backBy.GetValueOrDefault(ow) + 1; }
         }
         return new FacingResult(rays, f, b, none) { BackByOwner = backBy };
+    }
+
+    /// <summary>Whether the existing area sampler contributes any lit or leaked area. Blocking only partitions that
+    /// area, so ordinary finite inputs need no shadow rays and stop at the first nonzero sample.</summary>
+    public bool HasReceiver(Vector3 light, double radius, double spacing = 32, CancellationToken cancellationToken = default)
+        => ReceiverPresence(light, radius, spacing, cancellationToken).Present;
+
+    /// <summary>The exact presence answer, retaining detailed totals if unusual numeric inputs required the legacy calculation.</summary>
+    public LightReceiverResult ReceiverPresence(Vector3 light, double radius, double spacing = 32, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_nodes.Count == 0) return new(false, null);
+        // The legacy sampler multiplies k*k as an int. Do not assume nonnegative weights when that can overflow,
+        // or when inputs are nonfinite: preserve the full query's result, including its unusual numeric cases.
+        var root = _nodes[0];
+        double maximumEdge = (root.Max - root.Min).Length;
+        if (!float.IsFinite(light.X) || !float.IsFinite(light.Y) || !float.IsFinite(light.Z)
+            || !double.IsFinite(radius) || !double.IsFinite(spacing) || spacing <= 0
+            || Math.Ceiling(maximumEdge / spacing) > 46340)
+        {
+            if (_work is not null) _work.LegacyFallbacks++;
+            var full = Leak(light, radius, spacing, cancellationToken);
+            return new(full.Lit + full.Leak != 0, full);
+        }
+        foreach (var sample in ReceiverSamples(light, radius, spacing, cancellationToken))
+            if (sample.Weight != 0) return new(true, null);
+        return new(false, null);
     }
 
     /// <summary>Lit and leaked attenuated area around a point light (see the file header). Each triangle inside the radius is
     /// sampled on a barycentric grid of about <paramref name="spacing"/> u; a sample's line to the light starts a small offset
     /// off its surface and is tested against every other triangle.</summary>
-    public LeakResult Leak(Vector3 light, double radius, double spacing = 32)
+    public LeakResult Leak(Vector3 light, double radius, double spacing = 32, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var L = Vector3D.From(light);
+        double lit = 0, leak = 0; int samples = 0, receivers = 0, lastTriangle = -1;
+        var leakBy = new Dictionary<int, double>(); var litBy = new Dictionary<int, double>();
+        foreach (var sample in ReceiverSamples(light, radius, spacing, cancellationToken))
+        {
+            int t = sample.Triangle; double w = sample.Weight;
+            samples++;
+            if (lastTriangle != t) { receivers++; lastTriangle = t; }
+            var start = sample.Point + sample.Normal * 0.5;
+            if (SegmentBlocked(start, L, t)) { leak += w; leakBy[_owner[t]] = leakBy.GetValueOrDefault(_owner[t]) + w; }
+            else { lit += w; litBy[_owner[t]] = litBy.GetValueOrDefault(_owner[t]) + w; }
+        }
+        return new(lit, leak, samples, receivers, leakBy, litBy);
+    }
+
+    readonly record struct ReceiverSample(int Triangle, Vector3D Point, Vector3D Normal, double Weight);
+
+    // Shared by presence and detailed area: retain the traversal, sample positions and arithmetic of Leak.
+    IEnumerable<ReceiverSample> ReceiverSamples(Vector3 light, double radius, double spacing, CancellationToken cancellationToken)
     {
         var L = Vector3D.From(light);
-        double lit = 0, leak = 0; int samples = 0, receivers = 0;
-        var leakBy = new Dictionary<int, double>(); var litBy = new Dictionary<int, double>();
-        if (_nodes.Count == 0) return new(0, 0, 0, 0, leakBy, litBy);
+        if (_nodes.Count == 0) yield break;
         var stack = new Stack<int>(); stack.Push(0);
         while (stack.Count > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var n = _nodes[stack.Pop()];
             double dx = Math.Max(0, Math.Max(n.Min.X - L.X, L.X - n.Max.X)), dy = Math.Max(0, Math.Max(n.Min.Y - L.Y, L.Y - n.Max.Y)), dz = Math.Max(0, Math.Max(n.Min.Z - L.Z, L.Z - n.Max.Z));
             if (dx * dx + dy * dy + dz * dz >= radius * radius) continue;
@@ -428,11 +520,14 @@ public sealed class LightScene
                 double edge = Math.Max((b - a).Length, Math.Max((c - b).Length, (a - c).Length));
                 int k = Math.Max(1, (int)Math.Ceiling(edge / spacing));
                 double subArea = area2 / 2 / (k * k);
-                bool any = false;
                 for (int p = 0; p < k; p++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
                     for (int q = 0; q < k - p; q++)
                         for (int up = 0; up < (q < k - p - 1 ? 2 : 1); up++)
                         {
+                            if ((q & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
+                            if (_work is not null) _work.SamplePoints++;
                             // centroid of the small triangle (upright, then the inverted one beside it)
                             double s1, s2;
                             if (up == 0) { s1 = (p + 1.0 / 3) / k; s2 = (q + 1.0 / 3) / k; }
@@ -443,14 +538,30 @@ public sealed class LightScene
                             double cos = nu.Dot(toL) / d;
                             if (cos <= 0) continue;
                             double w = LightReach.Attenuation(d, radius) * cos * subArea;
-                            samples++; any = true;
-                            var start = pt + nu * 0.5;
-                            if (SegmentBlocked(start, L, t)) { leak += w; leakBy[_owner[t]] = leakBy.GetValueOrDefault(_owner[t]) + w; }
-                            else { lit += w; litBy[_owner[t]] = litBy.GetValueOrDefault(_owner[t]) + w; }
+                            if (_work is not null) _work.ReceiverSamples++;
+                            yield return new(t, pt, nu, w);
                         }
-                if (any) receivers++;
+                }
             }
         }
-        return new(lit, leak, samples, receivers, leakBy, litBy);
     }
+}
+
+/// <summary>A completed presence query; legacy totals are supplied only when the nonnegative-weight shortcut was unsafe.</summary>
+public sealed record LightReceiverResult(bool Present, LeakResult? LegacyAreas);
+
+/// <summary>Actual scene operations, including work performed by numeric compatibility fallbacks.</summary>
+public sealed class LightSceneWork
+{
+    public long FacingRays { get; internal set; }
+    public long BlockingRays { get; internal set; }
+    public long SamplePoints { get; internal set; }
+    public long ReceiverSamples { get; internal set; }
+    public long LegacyFallbacks { get; internal set; }
+    public long InstanceParts { get; internal set; }
+    public long InstanceIndexesBuilt { get; internal set; }
+    public long WholeSceneFallbacks { get; internal set; }
+    public long AmbiguousRays { get; internal set; }
+    /// <summary>Included within query time; do not add it to elapsed phase totals a second time.</summary>
+    public double LazyBuildSeconds { get; internal set; }
 }

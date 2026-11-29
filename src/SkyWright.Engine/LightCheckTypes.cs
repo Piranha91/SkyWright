@@ -39,6 +39,11 @@ public sealed record LightCheckLight(string Key, string? Edid, bool Enabled, Vec
     public FacingResult? Facing { get; init; }
     public double Lit { get; init; }
     public double Leak { get; init; }
+    /// <summary>True for a completed detailed area reading; false means Lit/Leak and LitByRef were not requested.
+    /// Existing full-reading callers retain their original contract.</summary>
+    public bool AreasMeasured { get; init; } = true;
+    /// <summary>Completed receiver query, independent of blocking; null when not requested (or supplied by legacy totals).</summary>
+    public bool? ReceiverPresent { get; init; }
     /// <summary>References whose model could not be read and whose bounds the light's radius reaches.</summary>
     public IReadOnlyList<string> Incomplete { get; init; } = Array.Empty<string>();
     /// <summary>Back-face first hits per surface owner (reference key).</summary>

@@ -26,6 +26,8 @@
 //   --json OUT [--dump-arrangements DIR] [--scenes-file FILE] [--max-mb N]. Four order files (the arms runcontrol writes), each read as
 //   itself with one model cache shared across them; the sides are read from the arms; the scenes are those both sides touch (or the
 //   named ones); the rules are src/SkyWright.Engine/LightCheck.cs. Writes skywright.light-check/1 (CheckMode.cs).
+//   --measurement-mode demand|full: development comparison/rollback; full retains the original diagnostic work even without a dump.
+//   A requested --dump-arrangements always uses full measurements. Findings and their policy stay the same in either mode.
 
 using System.Diagnostics;
 using System.Numerics;
@@ -43,6 +45,7 @@ if (args.Length >= 1 && args[0] == "--self-test") return LightSelfTest.Run(args)
 
 string Instance = HarnessTarget.Instance, GamePath = HarnessTarget.Game, profileName = HarnessTarget.Profile;
 string? orderFile = null, jsonPath = null, cellsFile = null, dumpDir = null, scenesFile = null;
+string? measurementMode = null;
 var wantCells = new List<string>();
 var arrangements = new Dictionary<string, string>();   // --check: the four order files by role
 bool geometry = false, listInteriors = false, check = false;
@@ -71,6 +74,7 @@ for (int i = 0; i < args.Length; i++)
         case "--combined": arrangements["combined"] = Next(); break;
         case "--dump-arrangements": dumpDir = Next(); break;
         case "--scenes-file": scenesFile = Next(); break;
+        case "--measurement-mode": measurementMode = Next(); break;
         default: Console.Error.WriteLine($"unknown argument {a}"); return 2;
     }
 }
@@ -78,7 +82,9 @@ for (int i = 0; i < args.Length; i++)
 if (check && orderFile is not null && !arrangements.ContainsKey("combined")) { arrangements["combined"] = orderFile; orderFile = null; }
 if (check && (orderFile is not null || cellsFile is not null || wantCells.Count > 0 || listInteriors))
 { Console.Error.WriteLine("--check reads the four arrangements and finds its own scenes: drop --order, --cell, --cells-file and --list-interiors (name scenes with --scenes-file)."); return 2; }
-if (check) return CheckMode.Run(arrangements, jsonPath, dumpDir, scenesFile, maxMb, Instance, GamePath, profileName, __run);
+if (measurementMode is not null && (!check || measurementMode is not ("demand" or "full")))
+{ Console.Error.WriteLine("The measurement mode is not valid here; use --check --measurement-mode demand or full."); return 2; }
+if (check) return CheckMode.Run(arrangements, jsonPath, dumpDir, scenesFile, maxMb, Instance, GamePath, profileName, __run, measurementMode == "full");
 if (jsonPath is null) { Console.Error.WriteLine("--json OUT is required"); return 2; }
 if (cellsFile is not null) wantCells.AddRange(File.ReadAllLines(cellsFile).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#')));
 if (!listInteriors && wantCells.Count == 0) { Console.Error.WriteLine("name cells with --cell / --cells-file, or --list-interiors"); return 2; }
