@@ -28,7 +28,7 @@ static class OcclAssetsSelfTest
             using (var resolver = Resolver())
             {
                 var sources = new OcclModelSources(resolver);
-                var cache = new OcclFloorModels(sources, 400, 2, Decode);
+                var cache = new StationFloorModels(sources.Inputs, 400, 2, Decode);
                 var first = cache.Read("a.nif"); var again = cache.Read("meshes/a.nif");
                 check("AS1 floor reuse normalizes the model path without another byte read", ReferenceEquals(first, again)
                     && cache.Decodes == 1 && sources.ByteReads == 1, "one physical projection");
@@ -65,11 +65,11 @@ static class OcclAssetsSelfTest
             using (var resolver = Resolver())
             {
                 var sources = new OcclModelSources(resolver);
-                var cache = new OcclFloorModels(sources, 1, 1, Decode);
+                var cache = new StationFloorModels(sources.Inputs, 1, 1, Decode);
                 var model = cache.Read("a.nif");
                 check("AS8 an oversized memo entry is usable but not retained or truncated", model.Complete && model.Geometry!.Value.Soup.TriangleCount == 1
                     && cache.RetainedModels == 0 && cache.RetainedBytes == 0, "temporary decode is distinct from cache capacity");
-                var real = new OcclFloorModels(sources);
+                var real = new StationFloorModels(sources.Inputs);
                 check("AS9 a corrupt physical model remains unread under the production decoder", !real.Read("a.nif").Complete, "not an empty floor");
                 check("AS10 an absent physical model remains unread without a decoder call", !real.Read("absent.nif").Complete
                     && real.Decodes == 1, "no invented geometry");

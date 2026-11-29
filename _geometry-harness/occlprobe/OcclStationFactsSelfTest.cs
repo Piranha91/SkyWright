@@ -11,17 +11,17 @@ static class OcclStationFactsSelfTest
         try
         {
             var paths = MovedRefFixture.Write(dir);
-            var source = OcclStationSource.Open(paths, Path.Combine(dir, "cache"));
+            var source = StationSceneSource.Open(paths, Path.Combine(dir, "cache"));
             var read = source.Read;
             var names = read.PluginNames;
             var masters = names.Select(_ => (IReadOnlyCollection<string>)Array.Empty<string>()).ToArray();
             var cells = Enumerable.Range(0, names.Count).SelectMany(read.PluginCells).Select(c => c.Cell).Distinct().ToArray();
             var snapshot = OcclusionSnapshot.Read(read, cells, Array.Empty<FormKey>(), names, masters);
             var squares = new HashSet<(int X, int Y)> { (5, 0) };
-            var facts = new OcclStationFacts(source, snapshot, MovedRefFixture.W, squares);
-            var plannedCells = OcclStationFacts.RequiredCells(read, MovedRefFixture.W, squares);
+            var facts = new StationSceneFacts(source, snapshot, MovedRefFixture.W, squares);
+            var plannedCells = StationSceneFacts.RequiredCells(read, MovedRefFixture.W, squares);
             var plannedSnapshot = OcclusionSnapshot.Read(read, plannedCells, Array.Empty<FormKey>(), names, masters);
-            var plannedFacts = new OcclStationFacts(source, plannedSnapshot, MovedRefFixture.W, squares);
+            var plannedFacts = new StationSceneFacts(source, plannedSnapshot, MovedRefFixture.W, squares);
             check("SP3 planned dependency cells can construct the live floor input", plannedFacts.Complete
                 && plannedFacts.FloorReferencesAt((5, 0)).Select(r => r.FormKey).ToHashSet()
                     .SetEquals(facts.FloorReferencesAt((5, 0)).Select(r => r.FormKey)),
@@ -47,35 +47,35 @@ static class OcclStationFactsSelfTest
             void Refuses(string label, Action act)
             {
                 try { act(); check(label, false, "unexpectedly accepted"); }
-                catch (OcclStationUnreadable) { check(label, true, "explicit unread station inputs"); }
+                catch (StationSceneUnreadable) { check(label, true, "explicit unread station inputs"); }
             }
             Refuses("SF5 an eye outside the read squares refuses", () => reader.Read(0, 0));
             var unread = facts.Reader(_ => new[] { nav }, _ => new(null, false, "fallback", "incomplete actor collision"), 1);
             Refuses("SF6 diagnostic fallback cannot prove the live floor", () => unread.Read(20580, 100));
             var partial = OcclusionSnapshot.Read(read, new[] { MovedRefFixture.T }, Array.Empty<FormKey>(), names, masters);
             int beforeRefusal = source.MetadataPluginReads;
-            var incomplete = new OcclStationFacts(source, partial, MovedRefFixture.W, squares);
+            var incomplete = new StationSceneFacts(source, partial, MovedRefFixture.W, squares);
             Refuses("SF7 an incomplete record snapshot cannot supply a station", () => incomplete.Reader(_ => new[] { nav }, _ => new(null, true, "none", null), 1));
             check("SF7b refused scope stops before cell and metadata decoding", incomplete.CellSections == 0
                 && source.MetadataPluginReads == beforeRefusal, "a known unassessed case does no expensive preparation");
-            var far = new OcclStationFacts(source, snapshot, MovedRefFixture.W, new HashSet<(int, int)> { (50, 50) });
+            var far = new StationSceneFacts(source, snapshot, MovedRefFixture.W, new HashSet<(int, int)> { (50, 50) });
             check("SF8 a far station does not decode unrelated cell sections", far.CellSections < facts.CellSections,
                 $"near {facts.CellSections}, far {far.CellSections}; persistent sections still included");
             int metadataReads = source.MetadataPluginReads;
-            var repeated = new OcclStationFacts(source, snapshot, MovedRefFixture.W, squares);
+            var repeated = new StationSceneFacts(source, snapshot, MovedRefFixture.W, squares);
             check("SF12 station contexts reuse the same snapshot's metadata", source.MetadataPluginReads == metadataReads
                 && repeated.Complete, $"{metadataReads} plugin reads before and after a repeated context");
-            var other = OcclStationSource.Open(new[] { paths[0] }, Path.Combine(dir, "other-cache"));
+            var other = StationSceneSource.Open(new[] { paths[0] }, Path.Combine(dir, "other-cache"));
             bool mismatched = false;
-            try { _ = new OcclStationFacts(other, snapshot, MovedRefFixture.W, squares); }
+            try { _ = new StationSceneFacts(other, snapshot, MovedRefFixture.W, squares); }
             catch (ArgumentException) { mismatched = true; }
             check("SF9 mixed prepared and record snapshots refuse", mismatched, "raw paths are bound to their prepared read by construction");
             bool cancelled = false;
-            try { _ = new OcclStationFacts(source, snapshot, MovedRefFixture.W, squares, new CancellationToken(true)); }
+            try { _ = new StationSceneFacts(source, snapshot, MovedRefFixture.W, squares, new CancellationToken(true)); }
             catch (OperationCanceledException) { cancelled = true; }
             check("SF10 cancellation stops station input construction", cancelled, "no partial reader published");
             var reachPaths = FloorReachFixture.Write(Path.Combine(dir, "reach"));
-            var reachSource = OcclStationSource.Open(reachPaths, Path.Combine(dir, "reach-cache"));
+            var reachSource = StationSceneSource.Open(reachPaths, Path.Combine(dir, "reach-cache"));
             var rr = reachSource.Read;
             var reachSnapshot = OcclusionSnapshot.Read(rr,
                 Enumerable.Range(0, rr.PluginNames.Count).SelectMany(rr.PluginCells).Select(c => c.Cell), Array.Empty<FormKey>(),
@@ -84,11 +84,36 @@ static class OcclStationFactsSelfTest
                 (FloorReachFixture.R, FloorReachFixture.ExpectedR00, "SF13 root floor keeps ring 2 and the large-list union"),
                 (FloorReachFixture.RC, FloorReachFixture.ExpectedRC00, "SF14 child floor uses its own large lists") })
             {
-                var reach = new OcclStationFacts(reachSource, reachSnapshot, world, new HashSet<(int, int)> { (0, 0) });
+                var reach = new StationSceneFacts(reachSource, reachSnapshot, world, new HashSet<(int, int)> { (0, 0) });
                 var keys = reach.FloorReferencesAt((0, 0)).Select(r => r.FormKey).ToArray();
                 check(label, reach.Complete && keys.Length == expected.Count && expected.SetEquals(keys),
                     string.Join(", ", keys.Select(FloorReachFixture.Name)) + "; " + string.Join("; ", reach.Refusals));
             }
+            var roomSnapshot = OcclusionSnapshot.Read(read, new[] { MovedRefFixture.I2 }, Array.Empty<FormKey>(), names, masters);
+            var room = StationSceneFacts.Interior(source, roomSnapshot, MovedRefFixture.I2);
+            check("SF15 interior scene keeps a reference and navmesh moved from another cell", room.Complete
+                && room.InteriorReferences.Any(r => r.FormKey == MovedRefFixture.M3 && r.Position.X == 400)
+                && !room.InteriorReferences.Any(r => r.FormKey == MovedRefFixture.M1)
+                && room.NavmeshSeeds.Contains(MovedRefFixture.NVI) && room.RecordCells.SetEquals(new[] { MovedRefFixture.I2 })
+                && room.CellSections <= names.Count, "only destination sections; global winners retained");
+            var moved = room.InteriorReferences.SingleOrDefault(r => r.FormKey == MovedRefFixture.M3);
+            check("SF16 interior model and enable facts use the shared owners", moved is not null && room.Enabled(moved.FormKey)
+                && room.ModelOf(moved) is { } roomModel
+                && string.Equals(StationFloorGeometry.PathOf(roomModel), "meshes\\mr\\static.nif", StringComparison.Ordinal)
+                && room.Landscape.Count == 0 && room.UnreadableLand.Count == 0, "no exterior terrain invented");
+            Refuses("SF17 an interior cannot supply an exterior station reader", () => room.Reader(_ => new[] { nav }, _ => new(null, true, "none", null), 1));
+            var missedRoom = StationSceneFacts.Interior(source, partial, MovedRefFixture.I2);
+            check("SF18 missing interior inventory remains refused without decoding", !missedRoom.Complete
+                && missedRoom.CellSections == 0, string.Join("; ", missedRoom.Refusals));
+            var ownRoomSnapshot = OcclusionSnapshot.Read(other.Read, new[] { MovedRefFixture.I2 }, Array.Empty<FormKey>(),
+                other.Read.PluginNames, new[] { (IReadOnlyCollection<string>)Array.Empty<string>() });
+            var ownRoom = StationSceneFacts.Interior(other, ownRoomSnapshot, MovedRefFixture.I2);
+            check("SF19 own view does not inherit the combined room population", ownRoom.Complete
+                && !ownRoom.InteriorReferences.Any(r => r.FormKey == MovedRefFixture.M3), "the move exists only in the later view");
+            bool exteriorRefused = false;
+            try { _ = StationSceneFacts.Interior(source, snapshot, MovedRefFixture.E00); }
+            catch (ArgumentException) { exteriorRefused = true; }
+            check("SF20 interior domain rejects an exterior cell", exteriorRefused, "explicit coordinate domain");
             source.Read.ConfirmUnchanged();
             File.AppendAllText(paths[0], "changed after station read");
             bool changed = false;

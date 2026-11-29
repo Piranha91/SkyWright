@@ -58,7 +58,7 @@ static class OcclDirectedSelfTest
             "same XY is insufficient for a route proof");
         bool Foreign(StationPose pose)
         {
-            try { _ = storeys.Validate(pose); return false; } catch (OcclStationUnreadable) { return true; }
+            try { _ = storeys.Validate(pose); return false; } catch (StationSceneUnreadable) { return true; }
         }
         check("SM4 foreign plane or world cannot reuse a station proof", Foreign(poseForMemo with { Primitive = "another" })
             && Foreign(poseForMemo with { Worldspace = "another" }), "one memo per plane and snapshot");
@@ -70,7 +70,7 @@ static class OcclDirectedSelfTest
             "cancellation propagates and does not publish a placeholder");
         var finiteMemo = new OcclDirectedStationMemo(plane.ToString(), "world", (_, _) => env, Good);
         for (int n = 0; n < 24; n++) _ = finiteMemo.Environment(n, 0);
-        bool bounded = false; try { _ = finiteMemo.Environment(24, 0); } catch (OcclStationUnreadable) { bounded = true; }
+        bool bounded = false; try { _ = finiteMemo.Environment(24, 0); } catch (StationSceneUnreadable) { bounded = true; }
         check("SM6 finite proposals bound retained answers", bounded && finiteMemo.EnvironmentReads == 24,
             "a changed composer cannot silently grow a full-world cache");
         var unknownMemo = new OcclDirectedStationMemo(plane.ToString(), "world", (_, _) => env,
@@ -97,7 +97,7 @@ static class OcclDirectedSelfTest
         bool badPlan = false;
         try { OcclDirectedViews.RequiredSquares(OcclDirectedViews.Geometry(plane,
             primitive with { Position = new(float.PositiveInfinity, 0, 0) }, "world", "cell")); }
-        catch (OcclStationUnreadable) { badPlan = true; }
+        catch (StationSceneUnreadable) { badPlan = true; }
         check("SP2 invalid station grid refuses before reading cells", badPlan, "nonfinite input is not mapped to an arbitrary integer grid");
         check("DV1 PortalBox search has twelve accounted proposals and both sides", normal.Proposed == 12 && normal.FactsRefusal is null
             && normal.Views.Select(v => v.Pose.Side).Distinct().Count() == 2 && normal.Views.Select(v => v.Id).Distinct().Count() == 12,
@@ -111,14 +111,14 @@ static class OcclDirectedSelfTest
         check("DV4 fixed input preserves proposal ids poses and outcomes",
             System.Text.Json.JsonSerializer.Serialize(normal) == System.Text.Json.JsonSerializer.Serialize(repeat), "complete document equality including refused proposals");
         int reads = 0;
-        var partialFloor = Run(environment: (_, _) => reads++ == 3 ? throw new OcclStationUnreadable("unread floor model") : env);
+        var partialFloor = Run(environment: (_, _) => reads++ == 3 ? throw new StationSceneUnreadable("unread floor model") : env);
         check("SI1 unread floor stays on its exact proposed view", reads == 12 && partialFloor.Proposed == 12
             && partialFloor.Views.Count(v => v.Disposition == OcclDirectedDisposition.StationUnassessed) == 1
             && partialFloor.Views[3] is { Disposition: OcclDirectedDisposition.StationUnassessed, Reason: "unread floor model", Attribution: null },
             "unread input is not a no-surface rejection or a healthy result");
         OcclDirectedPair? unreadProof = null;
-        try { unreadProof = Run(validate: _ => throw new OcclStationUnreadable("unread station clearance")); }
-        catch (OcclStationUnreadable) { }
+        try { unreadProof = Run(validate: _ => throw new StationSceneUnreadable("unread station clearance")); }
+        catch (StationSceneUnreadable) { }
         check("SI2 unread proof dependencies stay unassessed", unreadProof is { Candidates: 0 } && unreadProof.Views.Any(v =>
             v.Disposition == OcclDirectedDisposition.StationUnassessed && v.Reason == "unread station clearance"), "preserve the provider's reason");
         var unreadLand = Run(environment: (_, _) => throw new StationFloorUnreadable(0, 0, "fixture missing heights"));

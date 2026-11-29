@@ -9,6 +9,12 @@ internal sealed record StationFloorModel((Aabb Box, TriangleSoup Soup)? Geometry
 
 internal static class StationFloorGeometry
 {
+    internal static string PathOf(string mesh)
+    {
+        string path = HousecarlCore.AssetResolver.ValidateRelPath(mesh);
+        return (path.StartsWith("meshes\\", StringComparison.OrdinalIgnoreCase) ? path : "meshes\\" + path).ToLowerInvariant();
+    }
+
     /// <summary>Preserves viewprobe's collision / render fallback / no-floor projection. The
     /// fallback limit belongs to that diagnostic projection, never to a proof of empty space.</summary>
     internal static StationFloorModel Select(NifGeometryModel? model)

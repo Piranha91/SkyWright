@@ -46,7 +46,7 @@ static class OcclDirectedSearch
         string checkpointPath = outputPath + ".work.jsonl";
         using var checkpoint = new OcclDirectedCheckpoint(checkpointPath, binding);
         var modelSources = new OcclModelSources(assets) { FirstRead = checkpoint.Asset };
-        var shapes = new OcclShapes(modelSources); var floorModels = new OcclFloorModels(modelSources);
+        var shapes = new OcclShapes(modelSources); var floorModels = new StationFloorModels(modelSources.Inputs);
         using var cancel = new CancellationTokenSource();
         using var process = Process.GetCurrentProcess();
         bool userCancelled = false, memoryExceeded = false;
@@ -66,7 +66,7 @@ static class OcclDirectedSearch
             }
         }
         var completed = new List<OcclDirectedPairResult>();
-        OcclStationSource? source = null; OcclusionSnapshot? snapshot = null;
+        StationSceneSource? source = null; OcclusionSnapshot? snapshot = null;
         var planes = new List<OcclDirectedPlane>(); var unknownRecords = new List<string>();
         var contexts = new Dictionary<FormKey, OcclDirectedStationContext>();
         var stationFacts = new Dictionary<FormKey, OcclDirectedStationMemo>();
@@ -76,7 +76,7 @@ static class OcclDirectedSearch
         try
         {
             Tick();
-            source = OcclStationSource.Open(cfg.OrderedPaths, WorldReadSwitch.CacheFolder);
+            source = StationSceneSource.Open(cfg.OrderedPaths, WorldReadSwitch.CacheFolder);
             Tick();
             var read = source.Read;
             var tables = Enumerable.Range(0, names.Length).SelectMany(read.PluginCells).ToArray();
@@ -221,7 +221,7 @@ static class OcclDirectedSearch
                         }
                     }
                 }
-                catch (Exception ex) when (ex is OcclStationUnreadable or StationFloorUnreadable)
+                catch (Exception ex) when (ex is StationSceneUnreadable or StationFloorUnreadable)
                 { result = Result("unassessed", ex.Message); }
                 Tick(); // an interrupted pair has no committed result, even if some of its views were evaluated
                 completed.Add(result); checkpoint.Pair(result); freshPairs++;

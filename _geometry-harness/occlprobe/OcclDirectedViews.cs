@@ -37,7 +37,7 @@ static class OcclDirectedViews
         {
             if (!float.IsFinite(x) || !float.IsFinite(y) || Math.Abs((double)x / 4096) >= int.MaxValue - 8
                 || Math.Abs((double)y / 4096) >= int.MaxValue - 8)
-                throw new OcclStationUnreadable("the primitive proposes coordinates outside the supported station grid");
+                throw new StationSceneUnreadable("the primitive proposes coordinates outside the supported station grid");
             squares.Add(StationLookup.GridOf(x, y));
             return new(false, false, false, 0, new(0, 0, FloorSource.None, NoFloorReason.NoSurface, false, 0),
                 geometry.Cell, geometry.Worldspace, WaterResolution.NotTested);
@@ -69,7 +69,7 @@ static class OcclDirectedViews
         {
             int index = environmentReads++;
             try { return environment(x, y); }
-            catch (Exception ex) when (ex is OcclStationUnreadable or StationFloorUnreadable)
+            catch (Exception ex) when (ex is StationSceneUnreadable or StationFloorUnreadable)
             {
                 unread[index] = ex.Message;
                 // The composer still accounts for this proposal. This placeholder is never a legal eye:
@@ -100,7 +100,7 @@ static class OcclDirectedViews
             }
             OcclStationValidation station;
             try { station = validate(pose); }
-            catch (Exception ex) when (ex is OcclStationUnreadable or StationFloorUnreadable)
+            catch (Exception ex) when (ex is StationSceneUnreadable or StationFloorUnreadable)
             { station = new(false, StationRejection.None, pose.Eye, ex.Message); }
             if (!station.Complete || station.Eye != pose.Eye)
             {

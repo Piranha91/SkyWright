@@ -7,6 +7,7 @@ sealed class OcclModelSources
 {
     internal sealed record Identity(string Mesh, PlacementSource? Source, string? Sha256, bool ReadIncomplete, bool Ambiguous);
     readonly AssetInputSnapshot snapshot;
+    internal AssetInputSnapshot Inputs => snapshot;
     internal OcclModelSources(AssetResolver assets)
         => snapshot = new(assets) { FirstRead = i => FirstRead?.Invoke(From(i)) };
     internal IReadOnlyCollection<Identity> Identities => snapshot.Identities.Select(From).ToArray();
@@ -15,10 +16,7 @@ sealed class OcclModelSources
     static Identity From(AssetInputSnapshot.Identity i) => new(i.RelativePath, i.Source, i.Sha256, i.ReadIncomplete, i.Ambiguous);
 
     internal static string PathOf(string mesh)
-    {
-        string path = AssetResolver.ValidateRelPath(mesh);
-        return (path.StartsWith("meshes\\", StringComparison.OrdinalIgnoreCase) ? path : "meshes\\" + path).ToLowerInvariant();
-    }
+        => HarnessShared.StationFloorGeometry.PathOf(mesh);
 
     internal (Identity Identity, byte[]? Bytes) Read(string mesh)
     {

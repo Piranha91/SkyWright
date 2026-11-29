@@ -4,18 +4,18 @@ using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using SkyWright.Engine;
 
-/// <summary>Bind raw record paths to the same prepared read by construction, once per search.</summary>
-sealed class OcclStationSource
+/// <summary>Bind raw record paths to the same prepared read by construction, once per scene analysis.</summary>
+sealed class StationSceneSource
 {
     internal WorldRead Read { get; }
     internal IReadOnlyList<string> Paths { get; }
     StationRawFacts? _metadata;
     internal int MetadataPluginReads { get; private set; }
-    OcclStationSource(string[] paths, string cache)
+    StationSceneSource(string[] paths, string cache)
     {
         Paths = Array.AsReadOnly(paths); Read = WorldRead.Open(Paths, cache);
     }
-    internal static OcclStationSource Open(IEnumerable<string> paths, string cache)
+    internal static StationSceneSource Open(IEnumerable<string> paths, string cache)
         => new(paths.Select(Path.GetFullPath).ToArray(), cache);
 
     /// <summary>One retained metadata set, scoped to the bases the record snapshot can ask about. No
@@ -67,7 +67,7 @@ sealed record StationRawFacts(string Snapshot, IReadOnlyDictionary<FormKey, Stat
 /// <summary>Prepared cell sections for a finite set of station squares. Floor filing, large-reference
 /// reach, water and enable resolution retain their existing owners. No NIF is decoded until a field
 /// actually asks for it, and no route sampling runs here. The caller owns navmesh/child/primitive proof.</summary>
-sealed class OcclStationFacts
+sealed class StationSceneFacts
 {
     /// <summary>The same cell selection used by the reader, exposed before record closure is built.
     /// Persistent, displaced and large-reference anchor cells cannot disappear from the planned scope.</summary>
@@ -94,6 +94,8 @@ sealed class OcclStationFacts
     }
 
     readonly FormKey _world;
+    readonly FormKey? _interior;
+    readonly List<PlacedRef> _interiorRefs = new();
     readonly OcclusionSnapshot _snapshot;
     readonly FloorFeed.FloorIndex _floor;
     readonly Dictionary<(int, int), GridCellFacts> _cells = new();
@@ -109,23 +111,38 @@ sealed class OcclStationFacts
     internal IReadOnlyDictionary<(int, int), Dictionary<FormKey, PlacedRef>> References => _floor.RefsOf(_world);
     internal IReadOnlyDictionary<(int, int), float[,]> Landscape => _floor.LandOf(_world);
     internal IReadOnlySet<FormKey> NavmeshSeeds { get; }
+    internal IReadOnlySet<FormKey> RecordCells { get; }
+    internal IReadOnlyList<PlacedRef> InteriorReferences => _interiorRefs.AsReadOnly();
+    internal IReadOnlyDictionary<(int X, int Y), string> UnreadableLand => _floor.UnreadableLandWhy
+        .Where(kv => kv.Key.Ws == _world).ToDictionary(kv => (kv.Key.X, kv.Key.Y), kv => kv.Value);
 
     /// <summary>Authored floor candidates before model reads, for input coverage and dependency accounting.</summary>
     internal IReadOnlyList<PlacedRef> FloorReferencesAt((int X, int Y) grid)
     {
-        if (!_squares.Contains(grid)) throw new OcclStationUnreadable("floor inventory requested outside the read station squares");
+        if (!_squares.Contains(grid)) throw new StationSceneUnreadable("floor inventory requested outside the read station squares");
         return _floor.NeighbourhoodOf(_world, grid).Refs.AsReadOnly();
     }
 
-    internal OcclStationFacts(OcclStationSource source, OcclusionSnapshot snapshot,
+    internal StationSceneFacts(StationSceneSource source, OcclusionSnapshot snapshot,
         FormKey world, IReadOnlySet<(int X, int Y)> stationSquares, CancellationToken cancel = default)
+        : this(source, snapshot, world, stationSquares, null, cancel) { }
+
+    internal static StationSceneFacts Interior(StationSceneSource source, OcclusionSnapshot snapshot,
+        FormKey cell, CancellationToken cancel = default)
+        => new(source, snapshot, FormKey.Null, new HashSet<(int, int)>(), cell, cancel);
+
+    StationSceneFacts(StationSceneSource source, OcclusionSnapshot snapshot, FormKey world,
+        IReadOnlySet<(int X, int Y)> stationSquares, FormKey? interior, CancellationToken cancel)
     {
+        cancel.ThrowIfCancellationRequested();
         var read = source.Read; var paths = source.Paths;
-        if (world.IsNull || stationSquares.Count == 0)
+        if (interior is null && (world.IsNull || stationSquares.Count == 0))
             throw new ArgumentException("Station input needs a worldspace and at least one proposed square.");
+        if (interior is { } room && (room.IsNull || !read.AllCells.Any(c => c.Cell == room && c.Interior)))
+            throw new ArgumentException("Interior input needs a known interior cell in this plugin view.");
         if (snapshot.WorldReadIdentity != read.Identity)
             throw new ArgumentException("Station records and prepared cells belong to different input snapshots.");
-        _world = world; _snapshot = snapshot; _squares = stationSquares.ToHashSet();
+        _world = world; _interior = interior; _snapshot = snapshot; _squares = stationSquares.ToHashSet();
         var floorSquares = FloorSquares(_squares);
         bool Anchor((int X, int Y) a) => _squares.Any(g => Math.Abs((long)a.X - g.X) <= RingReach.LargeRadius
             && Math.Abs((long)a.Y - g.Y) <= RingReach.LargeRadius);
@@ -134,7 +151,8 @@ sealed class OcclStationFacts
             ? new EnableFacts(v.InitiallyDisabled, v.EnableParent, v.Opposite) : null, EnablePopulation.BaselineStateName);
         var navs = new HashSet<FormKey>(); NavmeshSeeds = navs;
         var tables = Enumerable.Range(0, paths.Count).Select(read.PluginCells).ToArray();
-        var selectedCells = RequiredCells(read, world, _squares);
+        var selectedCells = interior is { } inside ? new HashSet<FormKey> { inside } : RequiredCells(read, world, _squares);
+        RecordCells = selectedCells;
         var covered = snapshot.Cells.ToHashSet();
         foreach (var missing in selectedCells.Except(covered).OrderBy(k => k.ToString(), StringComparer.Ordinal))
             _refusals.Add($"record dependency snapshot does not cover station cell {missing}");
@@ -162,9 +180,11 @@ sealed class OcclStationFacts
                 var cp = read.PluginCellAt(p, row); CellSections++;
                 var winners = cp.Refs.Where(r => snapshot.Chains.Version(r.FormKey, null) is { Deleted: false, FactsComplete: true } v
                     && v.Plugin == p && snapshot.Locations.TryGetValue(r.FormKey, out var loc) && loc[^1].Cell == cp.Cell).ToArray();
+                if (interior is { } interiorCell && cp.Interior && cp.Cell == interiorCell) _interiorRefs.AddRange(winners);
                 foreach (var r in winners) if (r.Base is { } b) basesNeeded.Add(b);
                 _floor.Observe(cp with { Refs = winners, DeletedRefs = Array.Empty<DeletedRef>() }, read.PluginNames[p]);
-                if (!cp.Interior && cp.Worldspace == world && cp.Grid is { } g && floorSquares.Contains(g))
+                if (interior is { } target ? cp.Interior && cp.Cell == target
+                    : !cp.Interior && cp.Worldspace == world && cp.Grid is { } g && floorSquares.Contains(g))
                 {
                     foreach (var mesh in cp.Navmeshes) navs.Add(mesh.FormKey);
                     if (cp.DeletedNavmeshes is { } gone) foreach (var mesh in gone) navs.Add(mesh.FormKey);
@@ -174,7 +194,7 @@ sealed class OcclStationFacts
         // One shared top-level read per record snapshot, not per station context or pair. Replay scalar
         // OBND/RNAM facts through the same floor/list owners; no disposed record getters are retained.
         var metadata = source.Metadata(snapshot, cancel);
-        if (!metadata.Worlds.ContainsKey(world.ToString())) _refusals.Add($"station worldspace {world} is unread or deleted");
+        if (interior is null && !metadata.Worlds.ContainsKey(world.ToString())) _refusals.Add($"station worldspace {world} is unread or deleted");
         foreach (var (name, facts) in metadata.Worlds) _worlds[name] = facts;
         foreach (var list in metadata.Lists.Where(l => l.World == world))
             _floor.ReachOf(world).Lists.Observe(list.Plugin, list.References, list.HasParent);
@@ -185,6 +205,7 @@ sealed class OcclStationFacts
                 _models[key] = facts.Model;
                 if (facts.Unread) _unreadModels.Add(key);
             }
+        if (interior is not null) return; // interiors have no exterior LAND/grid/water survey
         for (int p = 0; p < paths.Count; p++)
         {
             cancel.ThrowIfCancellationRequested();
@@ -217,27 +238,20 @@ sealed class OcclStationFacts
     internal StationEnvironmentReader Reader(Func<(float X, float Y), IEnumerable<NavmeshGeometry>> navsNear,
         Func<string, StationFloorModel> model, int maxFields)
     {
-        if (!Complete) throw new OcclStationUnreadable(string.Join("; ", _refusals));
-        bool Enabled(FormKey key)
-        {
-            var answer = _population.Resolution(key);
-            if (!answer.Resolved) throw new OcclStationUnreadable($"the enable chain of floor reference {key} is unread");
-            return answer.Enabled;
-        }
+        if (!Complete) throw new StationSceneUnreadable(string.Join("; ", _refusals));
+        if (_interior is not null) throw new StationSceneUnreadable("an interior scene has no exterior station grid");
         (Aabb Box, TriangleSoup Soup)? Geometry(PlacedRef r)
         {
-            if (r.Base is not { } key) return null;
-            if (!_models.TryGetValue(key, out var path) || _unreadModels.Contains(key))
-                throw new OcclStationUnreadable($"the base of floor reference {r.FormKey} is unread");
+            string? path = ModelOf(r);
             if (string.IsNullOrEmpty(path)) return null;
             var selected = model(path);
-            if (!selected.Complete) throw new OcclStationUnreadable($"floor model {path}: {selected.Refusal}");
+            if (!selected.Complete) throw new StationSceneUnreadable($"floor model {path}: {selected.Refusal}");
             return selected.Geometry;
         }
         IEnumerable<NavmeshGeometry> Navs((float X, float Y) xy)
         {
             if (!_squares.Contains(StationLookup.GridOf(xy.X, xy.Y)))
-                throw new OcclStationUnreadable("the proposed eye lies outside the station squares that were read");
+                throw new StationSceneUnreadable("the proposed eye lies outside the station squares that were read");
             return navsNear(xy);
         }
         var unreadLand = _floor.UnreadableLandWhy.Where(kv => kv.Key.Ws == _world)
@@ -245,8 +259,23 @@ sealed class OcclStationFacts
         return new(Navs, _floor.RefsOf(_world), _floor.LandOf(_world), Geometry, Enabled,
             g => _cells.TryGetValue(g, out var cell) ? cell : null,
             name => _worlds.TryGetValue(name, out var ws) ? ws : null, _world.ToString(), unreadLand,
-            _floor.ReachOf(_world), maxFields, (_, _, why) => new OcclStationUnreadable(why));
+            _floor.ReachOf(_world), maxFields, (_, _, why) => new StationSceneUnreadable(why));
+    }
+
+    internal bool Enabled(FormKey key)
+    {
+        var answer = _population.Resolution(key);
+        if (!answer.Resolved) throw new StationSceneUnreadable($"the enable chain of floor reference {key} is unread");
+        return answer.Enabled;
+    }
+
+    internal string? ModelOf(PlacedRef reference)
+    {
+        if (reference.Base is not { } key) return null;
+        if (!_models.TryGetValue(key, out var path) || _unreadModels.Contains(key))
+            throw new StationSceneUnreadable($"the base of floor reference {reference.FormKey} is unread");
+        return path;
     }
 }
 
-sealed class OcclStationUnreadable(string detail) : IOException(detail);
+sealed class StationSceneUnreadable(string detail) : IOException(detail);

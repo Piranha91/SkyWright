@@ -50,7 +50,7 @@ static class OcclDirectedContextSelfTest
             // The synthetic Skyrim master deliberately defines the real reserved PlaneMarker key.
             // This writer exception is confined to the fixture, not any user's patch path.
             mod.BeginWrite.ToPath(path).WithLoadOrder(Array.Empty<ISkyrimModGetter>()).NoCheckIfLowerRangeDisallowed().Write();
-            var source = OcclStationSource.Open(new[] { path }, Path.Combine(dir, "cache"));
+            var source = StationSceneSource.Open(new[] { path }, Path.Combine(dir, "cache"));
             var read = source.Read;
             var masters = new IReadOnlyCollection<string>[] { Array.Empty<string>() };
             var initial = OcclusionSnapshot.Read(read, new[] { ground.FormKey }, Array.Empty<FormKey>(), read.PluginNames, masters);
@@ -62,7 +62,7 @@ static class OcclDirectedContextSelfTest
             StationFloorModel Model(string _) { models++; return new(null, true, "none", null); }
             bool partial = false;
             try { _ = new OcclDirectedStationContext(source, initial, plan, Array.Empty<FormKey>(), Model, 1); }
-            catch (OcclStationUnreadable) { partial = true; }
+            catch (StationSceneUnreadable) { partial = true; }
             check("SC2 incomplete planned record coverage refuses live assembly", partial && models == 0, "no premature physical model decode");
             var snapshot = OcclusionSnapshot.Read(read, plan.RecordCells, new[] { plane }, read.PluginNames, masters);
             var context = new OcclDirectedStationContext(source, snapshot, plan, Array.Empty<FormKey>(), Model, 1);
@@ -93,7 +93,7 @@ static class OcclDirectedContextSelfTest
                 && childVerdict.Reason == StationRejection.InChildWorldspaceFootprint, childVerdict.Detail);
             bool missingChild = false, wrongIdentity = false, cancelled = false;
             try { _ = new OcclDirectedStationContext(source, snapshot, plan, new[] { K(0xFFF) }, Model, 1); }
-            catch (OcclStationUnreadable) { missingChild = true; }
+            catch (StationSceneUnreadable) { missingChild = true; }
             try { _ = new OcclDirectedStationContext(source, snapshot, plan with { SourceIdentity = "different" }, Array.Empty<FormKey>(), Model, 1); }
             catch (ArgumentException) { wrongIdentity = true; }
             try { _ = new OcclDirectedStationContext(source, snapshot, plan, Array.Empty<FormKey>(), Model, 1, new CancellationToken(true)); }

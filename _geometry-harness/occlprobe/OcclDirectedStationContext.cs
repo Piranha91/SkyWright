@@ -15,7 +15,7 @@ sealed class OcclDirectedStationContext
     readonly RouteWorld _world;
     RouteArea _area;
     internal OcclDirectedStationPlan Plan { get; }
-    internal OcclStationFacts Floors { get; }
+    internal StationSceneFacts Floors { get; }
     internal OcclNavScope Navmeshes { get; }
     internal IReadOnlyList<OcclNavScope> ChildScopes { get; }
     internal StationEnvironmentReader Reader { get; }
@@ -28,11 +28,11 @@ sealed class OcclDirectedStationContext
         if (snapshot.WorldReadIdentity != read.Identity) throw new ArgumentException("Station planning belongs to another prepared read.");
         var versions = snapshot.Chains.Of(plane);
         if (versions is not { Count: > 0 } || versions.Any(v => !v.FactsComplete))
-            throw new OcclStationUnreadable("the plane's version facts are incomplete");
+            throw new StationSceneUnreadable("the plane's version facts are incomplete");
         var win = versions[^1];
         if (win.Deleted || win.Primitive is not { } primitive || !snapshot.Locations.TryGetValue(plane, out var locations)
             || locations.Count == 0 || locations[^1] is not { Interior: false } location || location.Worldspace.IsNull)
-            throw new OcclStationUnreadable("the requested plane has no winning exterior primitive");
+            throw new StationSceneUnreadable("the requested plane has no winning exterior primitive");
         var world = new RouteWorld
         {
             Worldspace = location.Worldspace, WorldspaceEditorId = location.Worldspace.ToString(),
@@ -46,10 +46,10 @@ sealed class OcclDirectedStationContext
         var squares = OcclDirectedViews.RequiredSquares(geometry).ToHashSet();
         squares.UnionWith(RouteStations.Classify(world, requireDoorConnection: true).LoadedSquares);
         return new(read.Identity, plane, location.Worldspace, location.Cell.ToString(), world, squares.ToFrozenSet(),
-            OcclStationFacts.RequiredCells(read, location.Worldspace, squares).ToFrozenSet());
+            StationSceneFacts.RequiredCells(read, location.Worldspace, squares).ToFrozenSet());
     }
 
-    internal OcclDirectedStationContext(OcclStationSource source, OcclusionSnapshot snapshot,
+    internal OcclDirectedStationContext(StationSceneSource source, OcclusionSnapshot snapshot,
         OcclDirectedStationPlan plan, IReadOnlyCollection<FormKey> childWorldspaces,
         Func<string, StationFloorModel> model, int maxFields, CancellationToken cancel = default)
     {
@@ -61,16 +61,16 @@ sealed class OcclDirectedStationContext
         cancel.ThrowIfCancellationRequested();
         Plan = plan;
         Floors = new(source, snapshot, plan.Worldspace, plan.Squares, cancel);
-        if (!Floors.Complete) throw new OcclStationUnreadable(string.Join("; ", Floors.Refusals));
+        if (!Floors.Complete) throw new StationSceneUnreadable(string.Join("; ", Floors.Refusals));
         var metadata = source.Metadata(snapshot, cancel);
         OcclNavScope ReadLocal(FormKey world)
         {
             if (!metadata.Worlds.ContainsKey(world.ToString()))
-                throw new OcclStationUnreadable($"footprint worldspace {world} is unread or deleted");
+                throw new StationSceneUnreadable($"footprint worldspace {world} is unread or deleted");
             var scope = new OcclNavScope(source.Read, world, plan.Squares);
             while (scope.PendingSections > 0) scope.ReadSections(1, cancel);
             while (scope.Closure.PendingRequested > 0) scope.ResolveLocal(16, cancel);
-            if (scope.LocalRefusal is { } why) throw new OcclStationUnreadable(why);
+            if (scope.LocalRefusal is { } why) throw new StationSceneUnreadable(why);
             return scope;
         }
         Navmeshes = ReadLocal(plan.Worldspace);

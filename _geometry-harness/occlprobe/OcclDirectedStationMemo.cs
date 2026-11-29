@@ -16,12 +16,12 @@ sealed class OcclDirectedStationMemo(string plane, string world,
 
     internal StationEnvironment Environment(float x, float y)
     {
-        if (!float.IsFinite(x) || !float.IsFinite(y)) throw new OcclStationUnreadable("the proposed station coordinates are not finite");
+        if (!float.IsFinite(x) || !float.IsFinite(y)) throw new StationSceneUnreadable("the proposed station coordinates are not finite");
         if (_environments.TryGetValue((x, y), out var hit)) { EnvironmentHits++; return hit; }
         if (_environments.Count >= OcclDirectedViews.MaximumProposals)
-            throw new OcclStationUnreadable("the plane exceeded its finite station proposal inventory");
+            throw new StationSceneUnreadable("the plane exceeded its finite station proposal inventory");
         var result = environment(x, y); // a thrown/cancelled read is never a completed fact
-        if (result.Worldspace != world) throw new OcclStationUnreadable("the station environment belongs to another worldspace");
+        if (result.Worldspace != world) throw new StationSceneUnreadable("the station environment belongs to another worldspace");
         _environments.Add((x, y), result);
         return result;
     }
@@ -29,13 +29,13 @@ sealed class OcclDirectedStationMemo(string plane, string world,
     internal OcclStationValidation Validate(StationPose pose)
     {
         if (pose.Primitive != plane || pose.Worldspace != world)
-            throw new OcclStationUnreadable("the station proof belongs to another plane or worldspace");
+            throw new StationSceneUnreadable("the station proof belongs to another plane or worldspace");
         if (!float.IsFinite(pose.Eye.X) || !float.IsFinite(pose.Eye.Y) || !float.IsFinite(pose.Eye.Z) || !float.IsFinite(pose.NavZ))
-            throw new OcclStationUnreadable("the proposed eye or navmesh height is not finite");
+            throw new StationSceneUnreadable("the proposed eye or navmesh height is not finite");
         var key = (pose.Eye, pose.NavZ, pose.Cell);
         if (_proofs.TryGetValue(key, out var hit)) { ProofHits++; return hit; }
         if (_proofs.Count >= OcclDirectedViews.MaximumProposals)
-            throw new OcclStationUnreadable("the plane exceeded its finite station proof inventory");
+            throw new StationSceneUnreadable("the plane exceeded its finite station proof inventory");
         // ValidateStation uses world, exact eye and navmesh storey; gaze and content do not enter route proof.
         // The driver's deterministic remote-link allowance is exhausted before an unreachable result returns.
         var result = validate(pose);
