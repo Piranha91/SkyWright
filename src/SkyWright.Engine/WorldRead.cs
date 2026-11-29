@@ -103,7 +103,7 @@ public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interi
 public sealed class WorldRead
 {
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
-    public const int Schema = 7;
+    public const int Schema = 8;
 
     /// <summary>The reader/writer source and parser dependencies that determine prepared facts. Unrelated Engine
     /// edits and Debug/Release builds share this identity; changes to a preparation source or parser invalidate it.</summary>
@@ -504,6 +504,36 @@ public sealed class WorldRead
             if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.DirCell[i]].Cell, (f.DirFlags[i] & WorldFile.FlagDeleted) != 0, (f.DirFlags[i] & WorldFile.FlagDuplicate) != 0));
         }
         return list;
+    }
+
+    /// <summary>Per-plugin cells containing a placement whose raw base is <paramref name="baseKey"/>. Membership
+    /// includes every historical version, disabled/deleted placements and duplicate records. Read the cell payload
+    /// and apply the caller's existing winner/population rules; membership alone is not a current reference.</summary>
+    public IEnumerable<(int Plugin, int Row)> PlacementCellsUsingBase(FormKey baseKey)
+    {
+        for (int p = 0; p < _files.Length; p++)
+            foreach (int row in _files[p].PlacementCells(baseKey, parent: false)) yield return (p, row);
+    }
+
+    /// <summary>Per-plugin cells containing a placement whose raw enable parent is <paramref name="parent"/>.
+    /// Locates historical children without reading unrelated cell payloads. Missing parents still have memberships;
+    /// resolution, cycles and opposite-of-parent semantics remain the enable-state owner's job.</summary>
+    public IEnumerable<(int Plugin, int Row)> PlacementCellsNamingParent(FormKey parent)
+    {
+        for (int p = 0; p < _files.Length; p++)
+            foreach (int row in _files[p].PlacementCells(parent, parent: true)) yield return (p, row);
+    }
+
+    /// <summary>Modeled base keys held anywhere in this order, once each. Ask <see cref="Base"/> for winning facts.</summary>
+    public IEnumerable<FormKey> ModeledBaseKeys()
+    {
+        var seen = new HashSet<FormKey>();
+        foreach (var f in _files)
+            foreach (ulong packed in f.BaseKeys)
+            {
+                var key = new FormKey(f.Keys[checked((int)(packed >> 32))], (uint)packed);
+                if (seen.Add(key)) yield return key;
+            }
     }
 
     /// <summary>Every plugin's record of a navmesh, in load order, with the cell each files it under.</summary>

@@ -17,7 +17,8 @@ namespace SkyWright.Engine;
 //             total file length (int64), section count (int32), then per section: kind (int32), offset (int64),
 //             length (int64), sha256 of its bytes (32 bytes)
 //    sections Placements (every cell's placed records, one blob per cell), Meta (plugin name, key table), Cells,
-//             Directory, Bases; a later schema adds kinds (navmesh, land, more base facts) to the table. Schema 6 adds conservative
+//             Directory, Bases; later schemas add kinds to the table. Schema 8 adds raw base/enable-parent -> cell memberships.
+//             Schema 6 adds conservative
 //             navmesh vertex-grid bounds and completeness to cell rows, and duplicate bits to the navmesh directory. Schema 5 gives each cell row
 //             the box of the grid squares its placed records stand in, and each directory row a duplicate bit. Schema 3 gives each
 //             cell row where its record sits in the plugin (WorldCellLocation) and whether it holds a persistent reference.
@@ -78,6 +79,8 @@ sealed class WorldFile
     public required byte[] DirFlags { get; init; }
     public required ulong[] BaseKeys { get; init; }
     public required WorldFileBase[] Bases { get; init; }
+    public required Dictionary<ulong, int[]> BaseCells { get; init; }
+    public required Dictionary<ulong, int[]> ParentCells { get; init; }
     public required ulong[] NavKeys { get; init; }
     public required int[] NavCell { get; init; }
     public required byte[] NavFlags { get; init; }
@@ -117,6 +120,10 @@ sealed class WorldFile
     public int FindBase(FormKey key) => Search(BaseKeys, key);
     /// <summary>The navmesh directory row of a navmesh, or -1 when this plugin holds no record of it.</summary>
     public int FindNav(FormKey key) => Search(NavKeys, key);
+
+    public IReadOnlyList<int> PlacementCells(FormKey key, bool parent)
+        => KeyIndex.TryGetValue(key.ModKey, out var li)
+            && (parent ? ParentCells : BaseCells).TryGetValue(((ulong)li << 32) | key.ID, out var rows) ? rows : Array.Empty<int>();
 
     int Search(ulong[] keys, FormKey key)
     {
@@ -166,9 +173,9 @@ sealed class WorldFileUnreadable(string why) : Exception(why);
 static class WorldReadFile
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWWORLD1"), EndMarker = Encoding.ASCII.GetBytes("SWWEND!!");
-    const int KindPlacements = 1, KindMeta = 2, KindCells = 3, KindDirectory = 4, KindBases = 5, KindNavDirectory = 6, KindBos = 7;
+    const int KindPlacements = 1, KindMeta = 2, KindCells = 3, KindDirectory = 4, KindBases = 5, KindNavDirectory = 6, KindBos = 7, KindPlacementLinks = 8;
     const int FixedHeader = 8 + 4 + 16 + 32 + 8 + 4, SectionRow = 4 + 8 + 8 + 32;
-    static readonly int[] Kinds = { KindPlacements, KindMeta, KindCells, KindDirectory, KindBases, KindNavDirectory, KindBos };
+    static readonly int[] Kinds = { KindPlacements, KindMeta, KindCells, KindDirectory, KindBases, KindNavDirectory, KindBos, KindPlacementLinks };
     /// <summary>The header's length; the first cell's data starts here.</summary>
     internal static int HeaderLength => FixedHeader + Kinds.Length * SectionRow;
 
@@ -458,6 +465,30 @@ static class WorldReadFile
             foreach (var c in noted) { WriteKey(bw, c.Cp.Cell, keys); WriteKey(bw, c.Cp.Worldspace.IsNull ? null : c.Cp.Worldspace, keys); }
             bw.Write(cells.Sum(c => c.Cp.Refs.Count));
             foreach (var c in cells) foreach (var r in c.Cp.Refs) { WriteKey(bw, r.FormKey, keys); bw.Write(r.Persistent); }
+        });
+        Section(KindPlacementLinks, bw =>
+        {
+            // Raw per-plugin memberships, including old/disabled/deleted placements and duplicates. These locate
+            // cell payloads; they are not a winning-reference or an enable-state judgment.
+            foreach (bool parent in new[] { false, true })
+            {
+                var links = new Dictionary<ulong, SortedSet<int>>();
+                for (int row = 0; row < cells.Count; row++)
+                    foreach (var e in cells[row].Entries)
+                    {
+                        var link = parent ? e.Ref?.EnableParent : e.Ref?.Base;
+                        if (link is not { } key || key.IsNull) continue;
+                        var packed = keys.Packed(key);
+                        if (!links.TryGetValue(packed, out var found)) links[packed] = found = new();
+                        found.Add(row);
+                    }
+                bw.Write(links.Count);
+                foreach (var (key, found) in links.OrderBy(v => v.Key))
+                {
+                    bw.Write(key); bw.Write(found.Count);
+                    foreach (int row in found) bw.Write(row);
+                }
+            }
         });
         Section(KindMeta, bw =>
         {
@@ -831,10 +862,38 @@ static class WorldReadFile
             bases[i] = new WorldFileBase(type, edid, model, female, obnd, (f & 2) != 0, (f & 4) != 0);
         }
 
+        using var linksReader = new BinaryReader(new MemoryStream(Sec(KindPlacementLinks)));
+        Dictionary<ulong, int[]> LinkCells()
+        {
+            int count = linksReader.ReadInt32();
+            if (count < 0 || count > (linksReader.BaseStream.Length - linksReader.BaseStream.Position) / 12)
+                throw new WorldFileUnreadable("placement link count out of range");
+            var found = new Dictionary<ulong, int[]>(count);
+            ulong previous = 0;
+            for (int i = 0; i < count; i++)
+            {
+                ulong key = linksReader.ReadUInt64(); int n = linksReader.ReadInt32();
+                if ((key >> 32) >= (ulong)keys.Length || (i > 0 && key <= previous) || n <= 0 || n > cells.Length
+                    || n > (linksReader.BaseStream.Length - linksReader.BaseStream.Position) / 4)
+                    throw new WorldFileUnreadable("placement link row out of range");
+                var at = new int[n];
+                for (int r = 0; r < n; r++)
+                {
+                    at[r] = linksReader.ReadInt32();
+                    if (at[r] < 0 || at[r] >= cells.Length || (r > 0 && at[r] <= at[r - 1]))
+                        throw new WorldFileUnreadable("placement link cell out of range");
+                }
+                found.Add(key, at); previous = key;
+            }
+            return found;
+        }
+        var baseCells = LinkCells(); var parentCells = LinkCells();
+        if (linksReader.BaseStream.Position != linksReader.BaseStream.Length) throw new WorldFileUnreadable("placement link trailing bytes");
         return new WorldFile
         {
             FilePath = path, PluginName = pluginName, Keys = keys, KeyIndex = keyIndex, Cells = cells,
             DirKeys = dirKeys, DirCell = dirCell, DirFlags = dirFlags, BaseKeys = baseKeys, Bases = bases,
+            BaseCells = baseCells, ParentCells = parentCells,
             NavKeys = navKeys, NavCell = navCell, NavFlags = navFlags, BosAt = sections.TryGetValue(KindBos, out var bs) ? bs : throw new WorldFileUnreadable("section missing"),
         };
     }
