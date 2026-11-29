@@ -735,10 +735,10 @@
         }
       ],
       "inputs": [
-        "A load order (profile or --order candidate), the occlusion rule file (--occlusion-rule) and one or more viewprobe --stations files (--stations); alternatively, a bounded --audit-records key list or --audit-views exact-pair request."
+        "A load order (profile or --order candidate), the occlusion rule file (--occlusion-rule) and either --directed REQUEST.json or viewprobe --stations files; alternatively, a bounded --audit-records key list or --audit-views exact-pair request."
       ],
       "outputs": [
-        "A geometry result (schema occlprobe/geometry/1): the candidates, reason counts and per-plane totals; or a record-audit/1 document; or a view-audit/1 document with exact requests, model hashes, stored spheres and attribution traces."
+        "A recorded geometry result (occlprobe/geometry/1), a directed-geometry/1 result and resumable .work.jsonl checkpoint with explicit partial coverage, a record-audit/1 document, or a view-audit/1 document. Geometry candidates still require rendered visibility evidence."
       ],
       "flagCoverage": {
         "parser": "csharp-args",
@@ -756,7 +756,10 @@
         "--only-planes": "An instrument flag: test only the planes a file names (plane FormKeys, one a line).",
         "--audit-records": "Export the requested record version chains and enable-parent closure, bounded to 256 keys, using a file of FormKeys; no stations, rule, models or render required, and no hiding verdict inferred.",
         "--audit-views": "Replay one to 128 explicit plane/content/eye requests through the attribution owner, with bounded record closure, model hashes and diagnostic counterfactual steps; no station survey or render, and no legal-station or visible-loss claim.",
-        "--world-read-cache": "Prepared world-read folder for recorded-station mode, else SKYWRIGHT_WORLD_READ_CACHE or the shared default; cold preparation cost is included.",
+        "--directed": "Read an occlprobe/directed-request/1 request naming plane cells, relevant worlds and explicit child footprints; search finite live viewpoints with lazy model reads and no route survey. Results are geometry candidates, not rendered findings.",
+        "--allowance-seconds": "Directed cooperative allowance including setup, default 120 seconds; mandatory input verification and in-flight operations may extend elapsed time and are reported. Budget expiry preserves partial scope with exit 3.",
+        "--resume": "Continue a directed .work.jsonl checkpoint under identical configuration, scope, state, rule, camera policy and build; revalidate all consumed model providers and bytes first.",
+        "--world-read-cache": "Prepared world-read folder for recorded and directed modes, else SKYWRIGHT_WORLD_READ_CACHE or the shared default; cold preparation cost is included.",
         "--out": "Write the geometry result here (required).",
         "--self-test": "Run the probe's known answers (plane recognition, mod labels, station files) and exit."
       }

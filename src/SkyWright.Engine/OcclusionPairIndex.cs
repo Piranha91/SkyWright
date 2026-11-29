@@ -60,6 +60,17 @@ public sealed class OcclusionPairIndex
         return box;
     }
 
+    /// <summary>The same conservative bound decision for a lazily decoded item. Unknown bounds cannot
+    /// exclude a pair; callers may use an unbounded Z interval when station height has not been read.</summary>
+    public static bool MayOverlap(OcclusionContentBounds item, Aabb region)
+    {
+        if (!SpatialOverlap.IsFinite(region)) throw new ArgumentException("The occlusion region must be finite.", nameof(region));
+        return BoundsOf(item) is not { } box || Overlaps(box, region);
+    }
+
+    static bool Overlaps(Aabb a, Aabb b) => a.Min.X <= b.Max.X && a.Max.X >= b.Min.X
+        && a.Min.Y <= b.Max.Y && a.Max.Y >= b.Min.Y && a.Min.Z <= b.Max.Z && a.Max.Z >= b.Min.Z;
+
     static Node? Build(Entry[] entries)
     {
         if (entries.Length == 0) return null;
@@ -93,8 +104,6 @@ public sealed class OcclusionPairIndex
             new(MathF.BitIncrement(hi.X), MathF.BitIncrement(hi.Y), MathF.BitIncrement(hi.Z)), false);
         // Overflow is an unprunable request, never an empty answer.
         bool prune = SpatialOverlap.IsFinite(box);
-        static bool Overlaps(Aabb a, Aabb b) => a.Min.X <= b.Max.X && a.Max.X >= b.Min.X
-            && a.Min.Y <= b.Max.Y && a.Max.Y >= b.Min.Y && a.Min.Z <= b.Max.Z && a.Max.Z >= b.Min.Z;
         IEnumerable<OcclusionPairCandidate> Walk(Node node)
         {
             if (cost is not null) cost.Nodes++;

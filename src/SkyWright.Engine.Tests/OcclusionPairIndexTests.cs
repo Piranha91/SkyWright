@@ -81,6 +81,25 @@ public sealed class OcclusionPairIndexTests
     }
 
     [Fact]
+    public void Lazy_bound_decisions_match_the_indexed_region_with_unknowns_retained()
+    {
+        var random = new Random(985);
+        Vector3 Point() => new(random.Next(-20_000, 20_000), random.Next(-20_000, 20_000), random.Next(-20_000, 20_000));
+        var input = Enumerable.Range(1, 150).Select(i => Content(i, Point(), new SphereBound(Point(), 100))).ToList();
+        input.Add(Content(151, Point()));
+        var index = new OcclusionPairIndex(input);
+        for (int q = 0; q < 10; q++)
+        {
+            var eye = Point(); const float reach = 6144;
+            var lo = eye - new Vector3(reach); var hi = eye + new Vector3(reach);
+            var region = new Aabb(new(MathF.BitDecrement(lo.X), MathF.BitDecrement(lo.Y), MathF.BitDecrement(lo.Z)),
+                new(MathF.BitIncrement(hi.X), MathF.BitIncrement(hi.Y), MathF.BitIncrement(hi.Z)), false);
+            Assert.Equal(index.Query(W, eye, reach).Select(c => c.Key).OrderBy(k => k.ToString()),
+                input.Where(i => OcclusionPairIndex.MayOverlap(i, region)).Select(i => i.Key).OrderBy(k => k.ToString()));
+        }
+    }
+
+    [Fact]
     public void Every_legacy_near_origin_and_every_near_sphere_survives_the_shortlist()
     {
         var random = new Random(3821);

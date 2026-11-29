@@ -9,11 +9,12 @@ sealed class OcclModelSources(AssetResolver assets)
     readonly Dictionary<string, Identity> _identities = new(StringComparer.OrdinalIgnoreCase);
     internal IReadOnlyCollection<Identity> Identities => _identities.Values;
     internal long ByteReads { get; private set; }
+    internal Action<Identity>? FirstRead { get; init; }
 
     internal static string PathOf(string mesh)
     {
-        string path = mesh.Replace('/', '\\');
-        return path.StartsWith("meshes\\", StringComparison.OrdinalIgnoreCase) ? path : "meshes\\" + path;
+        string path = AssetResolver.ValidateRelPath(mesh);
+        return (path.StartsWith("meshes\\", StringComparison.OrdinalIgnoreCase) ? path : "meshes\\" + path).ToLowerInvariant();
     }
 
     (Identity Identity, byte[]? Bytes) Current(string mesh)
@@ -32,8 +33,24 @@ sealed class OcclModelSources(AssetResolver assets)
         var current = Current(mesh);
         if (_identities.TryGetValue(mesh, out var earlier) && earlier != current.Identity)
             throw new IOException($"The model {mesh} changed during the read; retry with stable assets.");
+        if (!_identities.ContainsKey(mesh)) FirstRead?.Invoke(current.Identity);
         _identities[mesh] = current.Identity;
         return current;
+    }
+
+    internal void Restore(IEnumerable<Identity> saved, CancellationToken cancel = default)
+    {
+        assets.RefreshIfStale();
+        foreach (var expected in saved)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (PathOf(expected.Mesh) != expected.Mesh || Current(expected.Mesh).Identity != expected)
+                throw new IOException($"The saved model {expected.Mesh} or its provider changed; start a new search.");
+            if (_identities.TryGetValue(expected.Mesh, out var old) && old != expected)
+                throw new IOException("The saved model identities conflict; start a new search.");
+            if (!_identities.ContainsKey(expected.Mesh)) FirstRead?.Invoke(expected);
+            _identities[expected.Mesh] = expected;
+        }
     }
 
     internal void ConfirmUnchanged(CancellationToken cancel = default)

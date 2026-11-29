@@ -154,6 +154,7 @@ static class OcclSelfTest
         OcclNavScopeSelfTest.Run(C);
         OcclDirectedContextSelfTest.Run(C);
         OcclAssetsSelfTest.Run(C);
+        OcclDirectedSearchSelfTest.Run(C);
         Console.WriteLine($"occlprobe self-test: {ran - failed} of {ran} passed");
         return failed == 0 ? 0 : 1;
     }

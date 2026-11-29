@@ -40,6 +40,14 @@ public sealed class OcclusionSnapshot
 
     /// <summary>True also when a dependency is missing: an unknown parent cannot prove a base-only object.</summary>
     public bool MayInvolveMod(FormKey reference, string baseGame)
+        => MayInvolve(reference, mod => mod != baseGame);
+
+    /// <summary>Conservative target filter over all versions and enable-parent branches. Missing or
+    /// unread facts cannot prove a target uninvolved; attribution still decides the actual owners.</summary>
+    public bool MayInvolveAnyMod(FormKey reference, IReadOnlySet<string> mods)
+        => MayInvolve(reference, mods.Contains);
+
+    bool MayInvolve(FormKey reference, Func<string, bool> includes)
     {
         var pending = new Stack<FormKey>(); pending.Push(reference);
         var visited = new HashSet<FormKey>();
@@ -47,7 +55,7 @@ public sealed class OcclusionSnapshot
         {
             if (!visited.Add(key)) continue;
             var chain = Chains.Of(key);
-            if (chain is null || chain.Any(v => !v.FactsComplete || v.Mod != baseGame)) return true;
+            if (chain is null || chain.Any(v => !v.FactsComplete || includes(v.Mod))) return true;
             foreach (var version in chain)
                 if (version.EnableParent is { } parent) pending.Push(parent);
         }

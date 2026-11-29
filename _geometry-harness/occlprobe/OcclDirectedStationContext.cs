@@ -19,6 +19,7 @@ sealed class OcclDirectedStationContext
     internal OcclNavScope Navmeshes { get; }
     internal IReadOnlyList<OcclNavScope> ChildScopes { get; }
     internal StationEnvironmentReader Reader { get; }
+    internal int GraphExpansionReads { get; private set; }
 
     /// <summary>Plan the record dependency scope before floor metadata or geometry is read. A later,
     /// expanded record snapshot may reuse the plan only under the same prepared-read identity.</summary>
@@ -111,6 +112,7 @@ sealed class OcclDirectedStationContext
     internal int ExpandGraph(int maximum, CancellationToken cancel = default)
     {
         int read = Navmeshes.Closure.Expand(maximum, cancel);
+        GraphExpansionReads += read;
         if (read > 0) { cancel.ThrowIfCancellationRequested(); _area = Classify(); }
         return read;
     }

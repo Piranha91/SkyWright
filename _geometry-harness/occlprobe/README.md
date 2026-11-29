@@ -57,10 +57,47 @@ observing composer supplies physical floor, water, eye height and level gaze; th
 the camera looks while preserving its height. Each proposal keeps a stable id and its composition, station or
 attribution outcome. A finite search without a witness is not evidence that every possible view is clear.
 
+`--directed request.json --occlusion-rule rule.json --out result.json` connects this provider to live prepared inputs.
+The request is explicit about plane cells and child footprints:
+
+```json
+{
+  "schema": "occlprobe/directed-request/1",
+  "state": "load-time",
+  "worlds": [
+    { "worldspace": "000800:Example.esp", "cells": ["000801:Example.esp"], "childWorldspaces": [] }
+  ]
+}
+```
+
+Plane inventory includes references ever filed in those cells or their persistent cell whose winner remains in the
+requested world. Lightweight content records cover the relevant worlds so remotely filed and giant models cannot
+vanish from the search. Models are decoded lazily, after target filtering; complete source bounds can exclude content
+outside the finite station-square envelope plus the recorded path's 6144-unit content reach. Unknown bounds remain
+unassessed. The request does not claim exhaustive plane discovery outside its named cells.
+
+Work order gives each plane eight potential pairs per pass. Contexts retain two planes and two floor fields each;
+physical model storage retains at most 256 MiB of estimated geometry and 512 entries. Oversized models are used once,
+not truncated. Each plane may follow the same deterministic prefix of at most 64 remote navigation lookups, independently
+of prior pairs or cache history; an unproved connection remains unassessed. No route sampler runs.
+
+The default `--allowance-seconds 120` includes setup. Cancellation and the 6 GiB process-memory allowance are cooperative:
+an in-flight decode or cold prepared read may finish before stopping. Mandatory final plugin/provider/byte verification
+also contributes to the reported total. Exit 3 means partial work; exit 130 means a handled user cancellation. A finite
+completed geometry search exits 0 even when individual pairs remain unassessed; the coverage block preserves those cases.
+None of these statuses establishes a rendered finding or an exhaustive negative.
+
+Each result has a `.work.jsonl` checkpoint. `--resume previous.json.work.jsonl --out next.json` validates configuration,
+request/targets, state, rule, camera policy, executable/engine/asset-reader builds and all previously read asset providers
+and bytes. Only complete newline-terminated pair events are reusable; an interrupted last pair is attempted again.
+Each invocation writes new artifacts and preserves earlier evidence. A changed input refuses continuation. Model receipts
+survive geometry eviction, including missing assets that could become available later. These are geometry checkpoints;
+renderer identity and completed pixel measurements belong to the later render stage.
+
 Before a proposal becomes a geometric render candidate, it needs a complete station proof for that exact eye.
 The route owner's per-point validator supplies reachability, clearance and child-worldspace checks without running
-the route sampler. A cut or otherwise incomplete dependency context remains unassessed. The provider is currently
-checked on synthetic inputs; connecting the live input consumers to directed scanning and scan integration remains pending.
+the route sampler. A cut or otherwise incomplete dependency context remains unassessed. The live command has synthetic
+plugin checks; production measurements, held-out directed recall, rendered evidence and scan integration remain pending.
 
 The station input consumer reads prepared sections around a finite set of proposed squares, retaining persistent,
 moved and large-reference floor candidates through the existing floor-filing owners. Base bounds, model paths,

@@ -42,16 +42,16 @@ static class OcclViewAudit
         return result.AsReadOnly();
     }
 
-    static void CheckFields(JsonElement item, params string[] names)
+    internal static void CheckFields(JsonElement item, params string[] names)
     {
         if (item.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException("A view audit entry is not an object; correct the request.");
+            throw new InvalidDataException("An occlusion request entry is not an object; correct the request.");
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in item.EnumerateObject())
             if (!names.Contains(property.Name, StringComparer.Ordinal) || !seen.Add(property.Name))
-                throw new InvalidDataException("A view audit has an unknown or repeated field; correct the request.");
+                throw new InvalidDataException("An occlusion request has an unknown or repeated field; correct the request.");
         if (seen.Count != names.Length)
-            throw new InvalidDataException("A view audit is missing a required field; correct the request.");
+            throw new InvalidDataException("An occlusion request is missing a required field; correct the request.");
     }
 
     internal static int Write(ResolvedConfiguration configuration, string modsDir, AssetResolver assets,

@@ -23,6 +23,8 @@ using SkyWright.Engine;
 // usage: occlprobe --self-test
 //        occlprobe --audit-records KEYS.txt --out AUDIT.json --instance DIR --profile NAME --game DIR
 //        occlprobe --audit-views REQUEST.json --occlusion-rule RULE.json --out AUDIT.json --instance DIR --profile NAME --game DIR
+//        occlprobe --directed REQUEST.json --occlusion-rule RULE.json [--allowance-seconds 120]
+//                  [--resume CHECKPOINT.work.jsonl] [--target PLUGIN ...] --out RESULT.json --instance DIR --profile NAME --game DIR
 //        occlprobe [--order CANDIDATE.json] --occlusion-rule RULE.json --stations STATIONS.json [--stations ...]
 //                  [--target PLUGIN ...] [--official-files-as-mods] [--only-planes FILE] --out OUT.json --instance DIR --profile NAME --game DIR
 //   --stations   a viewprobe --stations file (stations-<worldspace>.json); its accepted stations are the standing places
@@ -37,6 +39,9 @@ using SkyWright.Engine;
 //                no stations/rule required, no geometry read, no hiding claim (schema occlprobe/record-audit/1)
 //   --audit-views  replay at most 128 explicit plane/content/eye requests through the attribution owner;
 //                bounded record closure and required models only, no station survey or rendering
+//   --directed   finite live pair/view geometry search; explicit cells/worlds, lazy physical models, no route survey
+//   --allowance-seconds  cooperative directed allowance including setup, default 120; verification cleanup is reported
+//   --resume     a directed .work.jsonl checkpoint; inputs/code must match and assets are revalidated
 
 const string Schema = "occlprobe/geometry/1";
 const string BaseGame = "base game";
@@ -47,6 +52,9 @@ if (args.Length == 1 && args[0] == "--self-test") return OcclSelfTest.Run();
 
 string Instance = HarnessTarget.Instance, GamePath = HarnessTarget.Game, profileName = HarnessTarget.Profile;
 string? orderFile = null, rulePath = null, outPath = null, onlyPlanesPath = null, auditRecordsPath = null, auditViewsPath = null;
+string? directedPath = null, resumePath = null;
+double allowanceSeconds = 120;
+bool hasAllowance = false;
 var stationFiles = new List<string>();
 var targets = new List<string>();
 bool officialAsMods = false;
@@ -69,6 +77,12 @@ for (int i = 0; i < args.Length; i++)
             case "--only-planes": onlyPlanesPath = Next(); break;
             case "--audit-records": auditRecordsPath = Next(); break;
             case "--audit-views": auditViewsPath = Next(); break;
+            case "--directed": directedPath = Next(); break;
+            case "--resume": resumePath = Next(); break;
+            case "--allowance-seconds":
+                if (!double.TryParse(Next(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out allowanceSeconds))
+                    throw new ArgumentException("--allowance-seconds needs a number");
+                hasAllowance = true; break;
             case "--world-read-cache": WorldReadSwitch.CacheOption = Next(); break;
             case "--out": outPath = Next(); break;
             default: Console.Error.WriteLine($"occlprobe: unknown argument {a}; see the usage at the top of Program.cs."); return 2;
@@ -77,11 +91,16 @@ for (int i = 0; i < args.Length; i++)
     catch (ArgumentException ex) { Console.Error.WriteLine($"occlprobe: {ex.Message}."); return 2; }
 }
 if (outPath is null) { Console.Error.WriteLine("occlprobe: no --out OUT.json was given, so the result would go nowhere; name the file to write."); return 2; }
-if (auditRecordsPath is not null && auditViewsPath is not null) { Console.Error.WriteLine("occlprobe: two audit modes were given; choose --audit-records or --audit-views."); return 2; }
+if (new[] { auditRecordsPath, auditViewsPath, directedPath }.Count(p => p is not null) > 1)
+{ Console.Error.WriteLine("occlprobe: incompatible modes were given; choose one audit or directed mode."); return 2; }
+if (directedPath is null && (resumePath is not null || hasAllowance))
+{ Console.Error.WriteLine("occlprobe: continuation options need --directed; supply a directed request."); return 2; }
+if (directedPath is not null && (stationFiles.Count > 0 || onlyPlanesPath is not null || officialAsMods))
+{ Console.Error.WriteLine("occlprobe: directed and survey options were mixed; give the directed request without survey filters."); return 2; }
 if ((auditRecordsPath is not null || auditViewsPath is not null) && (stationFiles.Count > 0 || onlyPlanesPath is not null || targets.Count > 0 || officialAsMods))
 { Console.Error.WriteLine("occlprobe: audit and survey options were mixed; give the audit request without station, plane, target or official-file filters."); return 2; }
 if (auditRecordsPath is null && rulePath is null) { Console.Error.WriteLine("occlprobe: no --occlusion-rule RULE.json was given; name the occlusion rule file the renders use."); return 2; }
-if (auditRecordsPath is null && auditViewsPath is null && stationFiles.Count == 0) { Console.Error.WriteLine("occlprobe: no --stations file was given, so there is no standing place to look from; run viewprobe --stations and name its stations file."); return 2; }
+if (auditRecordsPath is null && auditViewsPath is null && directedPath is null && stationFiles.Count == 0) { Console.Error.WriteLine("occlprobe: no standing-place input was given; supply --directed REQUEST.json or a --stations file."); return 2; }
 OcclusionRule rule = null!;
 byte[] ruleBytes = Array.Empty<byte>();
 try { if (auditRecordsPath is null) { ruleBytes = File.ReadAllBytes(rulePath!); rule = OcclusionRule.Load(ruleBytes).Rule; } }
@@ -116,6 +135,12 @@ if (auditRecordsPath is not null)
     { Console.Error.WriteLine("occlprobe: the record audit failed; correct the inputs and retry: " + ex.Message); return 2; }
 }
 using var assets = AssetResolver.Build(overwriteDir, modsDir, dataDir, cfg.EnabledMods, cfg.Archives.Archives);
+if (directedPath is not null)
+{
+    try { return OcclDirectedSearch.Write(cfg, modsDir, assets, directedPath, ruleBytes, outPath, targets, allowanceSeconds, resumePath, sw); }
+    catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or InvalidOperationException or WorldReadException)
+    { Console.Error.WriteLine("occlprobe: the directed search failed; correct the inputs and retry: " + ex.Message); return 2; }
+}
 if (auditViewsPath is not null)
 {
     try { return OcclViewAudit.Write(cfg, modsDir, assets, auditViewsPath, ruleBytes, outPath); }

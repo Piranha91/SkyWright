@@ -1,0 +1,265 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using HarnessShared;
+using HousecarlCore;
+using Mutagen.Bethesda.Plugins;
+using SkyWright.Engine;
+
+/// <summary>Finite live geometry search. Pixel measurement remains a separate, held admission stage.
+/// Metadata covers relevant worlds to retain remotely filed and giant content; NIFs and floor fields are lazy.
+/// Only planes filed in the explicitly requested cells (including their persistent cell) are investigated.</summary>
+static class OcclDirectedSearch
+{
+    internal const string Schema = "occlprobe/directed-geometry/1";
+    internal const int RemoteLinksPerPlane = 64;
+    internal const float ContentReach = 6144;
+    const long MemoryLimit = 6L * 1024 * 1024 * 1024;
+    const string BaseGame = "base game";
+
+    internal static int Write(ResolvedConfiguration cfg, string modsDir, AssetResolver assets, string requestPath,
+        byte[] ruleBytes, string outputPath, IReadOnlyList<string> targets, double allowanceSeconds,
+        string? resumePath, Stopwatch elapsed)
+    {
+        if (!double.IsFinite(allowanceSeconds) || allowanceSeconds <= 0 || allowanceSeconds > 3600)
+            throw new ArgumentException("The directed allowance must be between zero and 3600 seconds; choose a finite allowance.");
+        if (File.Exists(outputPath)) throw new IOException("The directed output already exists; choose a new path.");
+        var requestBytes = File.ReadAllBytes(requestPath); var request = OcclDirectedRequest.Read(requestBytes);
+        var rule = OcclusionRule.Load(ruleBytes).Rule;
+        var configuration = cfg.Identity("load-time", EnablePopulation.BaselineStateName);
+        string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+        var names = cfg.OrderedPaths.Select(p => Path.GetFileName(p)!).ToArray();
+        var owners = names.Select((name, p) => OcclMods.Of(name, cfg.OrderedPaths[p], modsDir, false, BaseGame)).ToArray();
+        var modOf = names.Select((name, p) => (name, owner: owners[p])).ToDictionary(x => x.name, x => x.owner, StringComparer.OrdinalIgnoreCase);
+        if (targets.Any(t => !modOf.ContainsKey(t))) throw new ArgumentException("A directed target plugin is absent; name plugins in the selected order.");
+        var targetMods = targets.Select(t => modOf[t]).ToHashSet(StringComparer.Ordinal);
+        var binding = new OcclDirectedBinding("occlprobe/directed-checkpoint/1", configuration.Fingerprint,
+            Hash(JsonSerializer.SerializeToUtf8Bytes(new { request = Hash(requestBytes), targets = targetMods.OrderBy(m => m, StringComparer.Ordinal).ToArray() })),
+            Hash(ruleBytes), Hash(JsonSerializer.SerializeToUtf8Bytes(new[] {
+                ConfigurationIdentity.Sha256File(typeof(OcclDirectedSearch).Assembly.Location),
+                ConfigurationIdentity.Sha256File(typeof(OcclusionRule).Assembly.Location),
+                ConfigurationIdentity.Sha256File(typeof(AssetResolver).Assembly.Location) })),
+            OcclDirectedViews.Policy, "load-time", "none: geometry candidates only");
+        var saved = resumePath is null ? null : OcclDirectedCheckpoint.Read(resumePath, binding);
+        string checkpointPath = outputPath + ".work.jsonl";
+        using var checkpoint = new OcclDirectedCheckpoint(checkpointPath, binding);
+        var modelSources = new OcclModelSources(assets) { FirstRead = checkpoint.Asset };
+        var shapes = new OcclShapes(modelSources); var floorModels = new OcclFloorModels(modelSources);
+        using var cancel = new CancellationTokenSource();
+        using var process = Process.GetCurrentProcess();
+        bool userCancelled = false, memoryExceeded = false;
+        ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; userCancelled = true; cancel.Cancel(); };
+        Console.CancelKeyPress += onCancel;
+        if (elapsed.Elapsed.TotalSeconds >= allowanceSeconds) cancel.Cancel();
+        else cancel.CancelAfter(TimeSpan.FromSeconds(allowanceSeconds - elapsed.Elapsed.TotalSeconds));
+        long memoryCheckAt = 0;
+        void Tick()
+        {
+            cancel.Token.ThrowIfCancellationRequested();
+            if (elapsed.ElapsedTicks >= memoryCheckAt)
+            {
+                process.Refresh(); memoryCheckAt = elapsed.ElapsedTicks + Stopwatch.Frequency / 4;
+                if (process.PrivateMemorySize64 > MemoryLimit) { memoryExceeded = true; cancel.Cancel(); }
+                cancel.Token.ThrowIfCancellationRequested();
+            }
+        }
+        var completed = new List<OcclDirectedPairResult>();
+        OcclStationSource? source = null; OcclusionSnapshot? snapshot = null;
+        var planes = new List<OcclDirectedPlane>(); var unknownRecords = new List<string>();
+        var contexts = new Dictionary<FormKey, OcclDirectedStationContext>();
+        long? total = null; string phase = "prepared inputs", stop = "finite search completed";
+        int graphReads = 0, contextsBuilt = 0, fieldsBuilt = 0, freshPairs = 0;
+        double? firstCandidateSeconds = null;
+        try
+        {
+            Tick();
+            source = OcclStationSource.Open(cfg.OrderedPaths, WorldReadSwitch.CacheFolder);
+            Tick();
+            var read = source.Read;
+            var tables = Enumerable.Range(0, names.Length).SelectMany(read.PluginCells).ToArray();
+            foreach (var world in request.Worlds)
+                foreach (var cell in world.Cells)
+                    if (!tables.Any(c => c.Cell == cell && !c.Interior && c.Worldspace == world.Worldspace))
+                        throw new InvalidDataException($"The requested cell {cell} does not belong to {world.Worldspace}; correct the scope.");
+            var worlds = request.Worlds.Select(w => w.Worldspace).ToHashSet();
+            var masters = cfg.OrderedPaths.Select((path, p) => (IReadOnlyCollection<string>)(PluginHeader.TryRead(path)
+                ?? throw new InvalidDataException($"The header of {names[p]} could not be read; repair the plugin and retry."))
+                .Masters.Select(m => modOf.TryGetValue(m, out var owner) ? owner
+                    : throw new InvalidDataException($"The master {m} is absent; restore the load order and retry."))
+                .Where(m => m != owners[p]).ToArray()).ToArray();
+            phase = "record inventory";
+            // Unknown/giant content outside a plane's filed cell cannot be ruled out from placement origins.
+            // Read only relevant worlds' lightweight records, with global versions/parents; no all-model preload.
+            snapshot = OcclusionSnapshot.Read(read, tables.Where(c => !c.Interior && worlds.Contains(c.Worldspace))
+                .Select(c => c.Cell), Array.Empty<FormKey>(), owners, masters, cancel.Token);
+            var content = worlds.ToDictionary(w => w, _ => new List<FormKey>());
+            var selected = request.Worlds.ToDictionary(w => w.Worldspace, w => w.Cells.ToHashSet());
+            foreach (var cell in tables.Where(c => c.IsPersistentCell && worlds.Contains(c.Worldspace))) selected[cell.Worldspace].Add(cell.Cell);
+            var planeFacts = new List<(FormKey Key, FormKey World, string Cell)>();
+            foreach (var key in snapshot.Inventory)
+            {
+                Tick();
+                var win = snapshot.Chains.Version(key, null);
+                if (win is null || !win.FactsComplete) { unknownRecords.Add(key.ToString()); continue; }
+                if (win.Deleted || !snapshot.Locations.TryGetValue(key, out var locations)) continue;
+                var at = locations[^1];
+                if (at.Interior || !worlds.Contains(at.Worldspace)) continue;
+                if (win.Primitive is not null)
+                {
+                    if (locations.Any(l => l.Worldspace == at.Worldspace && selected[at.Worldspace].Contains(l.Cell)))
+                        planeFacts.Add((key, at.Worldspace, at.Cell.ToString()));
+                }
+                else if (!(win.Base is { } b && snapshot.Bases.GetValueOrDefault(b) is { IsMarker: true })
+                    && snapshot.MayInvolveMod(key, BaseGame)) content[at.Worldspace].Add(key);
+            }
+            // Prioritize content filed in requested cells, preserving all other world content for later work.
+            var orderedContent = content.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<FormKey>)kv.Value
+                .OrderByDescending(k => snapshot.Locations[k].Any(l => selected[kv.Key].Contains(l.Cell)))
+                .ThenBy(k => k.ToString(), StringComparer.Ordinal).ToArray());
+            planes = planeFacts.OrderBy(p => p.Key.ToString(), StringComparer.Ordinal)
+                .Select(p => new OcclDirectedPlane(p.Key, p.World, p.Cell, orderedContent[p.World])).ToList();
+            total = planes.Sum(p => (long)p.Content.Count);
+            phase = "resume validation";
+            if (saved is not null) modelSources.Restore(saved.Assets, cancel.Token);
+            IReadOnlyList<SphereBound>? Spheres(OcclusionVersion version)
+            {
+                Tick();
+                if (!version.FactsComplete || version.Base is not { } b || snapshot.Bases.GetValueOrDefault(b)?.Model is not { } mesh) return null;
+                var stored = shapes.Stored(mesh);
+                return shapes.ReadIncomplete(mesh) ? null : OcclCandidates.PlaceAll(stored, version);
+            }
+            var plans = new Dictionary<FormKey, OcclDirectedStationPlan>();
+            var contextOrder = new LinkedList<FormKey>();
+            OcclDirectedStationContext Context(OcclDirectedStationPlan plan)
+            {
+                if (contexts.TryGetValue(plan.Plane, out var hit)) { contextOrder.Remove(plan.Plane); contextOrder.AddLast(plan.Plane); return hit; }
+                while (contexts.Count >= 2)
+                {
+                    var old = contextOrder.First!.Value; fieldsBuilt += contexts[old].Reader.FieldsBuilt;
+                    contexts.Remove(old); contextOrder.RemoveFirst();
+                }
+                var children = request.Worlds.Single(w => w.Worldspace == plan.Worldspace).ChildWorldspaces;
+                Tick();
+                var context = new OcclDirectedStationContext(source, snapshot, plan, children,
+                    mesh => { Tick(); return floorModels.Read(mesh, cancel.Token); }, maxFields: 2, cancel.Token);
+                contextsBuilt++; contexts.Add(plan.Plane, context); contextOrder.AddLast(plan.Plane); return context;
+            }
+            phase = "directed pairs";
+            foreach (var work in OcclDirectedOrder.Enumerate(planes))
+            {
+                Tick();
+                if (saved is not null && work.Ordinal < saved.Pairs.Count)
+                {
+                    var previous = saved.Pairs[(int)work.Ordinal];
+                    if (previous.Id != work.Id || previous.Plane != work.Plane.Key.ToString() || previous.Content != work.Content.ToString())
+                        throw new InvalidDataException("The checkpoint's pair inventory changed; start a new search.");
+                    completed.Add(previous); checkpoint.Pair(previous); continue;
+                }
+                OcclDirectedPairResult Result(string status, string? refusal = null, IReadOnlyList<OcclDirectedViewResult>? views = null)
+                    => new(work.Ordinal, work.Id, work.Plane.Key.ToString(), work.Content.ToString(), status, refusal,
+                        views ?? Array.Empty<OcclDirectedViewResult>());
+                OcclDirectedPairResult result;
+                try
+                {
+                    if (targetMods.Count > 0 && !snapshot.MayInvolveAnyMod(work.Plane.Key, targetMods) && !snapshot.MayInvolveAnyMod(work.Content, targetMods))
+                        result = Result("excluded-target", "no selected mod in either version/enable-parent closure");
+                    else
+                    {
+                        if (!plans.TryGetValue(work.Plane.Key, out var plan)) plans[work.Plane.Key] = plan = OcclDirectedStationContext.PlanFor(read, snapshot, work.Plane.Key);
+                        var win = snapshot.Chains.Version(work.Content, null)!;
+                        var spheres = Spheres(win);
+                        var region = Region(plan.Squares);
+                        if (!OcclusionPairIndex.MayOverlap(new(work.Content, work.Plane.Worldspace,
+                            new(win.Position.X, win.Position.Y, win.Position.Z), spheres), region))
+                            result = Result("excluded-bounds", "complete winning bounds outside all proposed station squares and content reach");
+                        else if (spheres is not { Count: > 0 }) result = Result("unassessed", OcclusionAttribution.ModelUnread);
+                        else
+                        {
+                            var context = Context(plan);
+                            OcclStationValidation Validate(StationPose pose)
+                            {
+                                Tick(); var proof = context.Validate(pose, cancel.Token);
+                                // The same deterministic graph prefix is available after eviction/resume. Letting
+                                // every preceding pair extend it would make a later pair depend on cache history.
+                                if (!proof.Complete && proof.Reason == StationRejection.Unreachable
+                                    && context.Navmeshes.Closure.Pending > 0 && context.GraphExpansionReads < RemoteLinksPerPlane)
+                                {
+                                    graphReads += context.ExpandGraph(RemoteLinksPerPlane - context.GraphExpansionReads, cancel.Token);
+                                    proof = context.Validate(pose, cancel.Token);
+                                }
+                                return proof;
+                            }
+                            var answer = OcclDirectedViews.Compose(work.Plane.Key, work.Content, plan.Worldspace.ToString(), plan.Cell,
+                                rule, snapshot.Chains, Spheres, (x, y) => { Tick(); return context.Environment(x, y, cancel.Token); },
+                                Validate, BaseGame);
+                            var views = answer.Views.Select(v => View(v, targetMods)).ToArray();
+                            string status = views.Any(v => v.Disposition == "Candidate") ? "render-candidate"
+                                : answer.FactsRefusal is not null || views.Any(v => v.Disposition is "StationUnassessed" or "AttributionUnassessed")
+                                    ? "unassessed" : "sampled-without-witness";
+                            result = Result(status, answer.FactsRefusal, views);
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is OcclStationUnreadable or StationFloorUnreadable)
+                { result = Result("unassessed", ex.Message); }
+                Tick(); // an interrupted pair has no committed result, even if some of its views were evaluated
+                completed.Add(result); checkpoint.Pair(result); freshPairs++;
+                if (firstCandidateSeconds is null && result.Status == "render-candidate") firstCandidateSeconds = elapsed.Elapsed.TotalSeconds;
+            }
+            if (saved is not null && saved.Pairs.Count > completed.Count)
+                throw new InvalidDataException("The checkpoint contains pairs outside this inventory; start a new search.");
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        { stop = userCancelled ? "cancelled" : memoryExceeded ? "memory allowance reached" : "time allowance reached"; }
+        catch (Exception ex)
+        { checkpoint.Invalidate(ex.Message); throw; }
+        finally { Console.CancelKeyPress -= onCancel; }
+        fieldsBuilt += contexts.Values.Sum(c => c.Reader.FieldsBuilt);
+        // Verification is mandatory cleanup after cooperative budget expiry. It is reported in total cost and
+        // may extend wall time; no completed pair is trusted merely because its process reached a time boundary.
+        try { source?.Read.ConfirmUnchanged(); OcclAudit.ConfirmUnchanged(cfg); modelSources.ConfirmUnchanged(); }
+        catch (Exception ex) { checkpoint.Invalidate(ex.Message); throw; }
+        bool finished = total is not null && completed.Count == total && stop == "finite search completed";
+        var counts = completed.GroupBy(p => p.Status).ToDictionary(g => g.Key, g => g.Count());
+        OcclAudit.WriteDocument(outputPath, new
+        {
+            schema = Schema, binding, configuration, checkpoint = checkpointPath, stop, phase,
+            coverage = new { recordInventoryKnown = snapshot is not null, potentialPairs = total, completedPairs = completed.Count,
+                pairInventoryComplete = snapshot is not null && unknownRecords.Count == 0 && snapshot.Missing.Count == 0,
+                notAttempted = total - completed.Count, counts, unknownRecords, missingDependencies = snapshot?.Missing.Select(k => k.ToString()).ToArray(),
+                geometrySearchFinished = finished, visibleWitnesses = 0,
+                statement = "finite viewpoint search; geometry candidates require rendering; no exhaustive clear-world conclusion" },
+            costs = new { totalSeconds = elapsed.Elapsed.TotalSeconds, allowanceSeconds, firstGeometryCandidateSeconds = firstCandidateSeconds,
+                freshPairs, resumedPairs = completed.Count - freshPairs, contextsBuilt, fieldsBuilt, graphReads,
+                floorModels.Decodes, floorModels.Evictions, floorModels.RetainedBytes, modelSources.ByteReads,
+                metadataPluginReads = source?.MetadataPluginReads, records = snapshot?.Cost, prepared = source?.Read.Prepared, reused = source?.Read.Reused },
+            scope = "planes filed in requested/persistent cells; lightweight content records from relevant worlds retain giant/remote candidates; load-time authored models and existing station/floor policies; record-chain removal retains winning bases/assets and is not a loadable-order counterfactual",
+            models = modelSources.Identities, pairs = completed
+        });
+        Console.WriteLine($"occlprobe: {completed.Count} of {total?.ToString() ?? "unknown"} potential pairs completed, {counts.GetValueOrDefault("render-candidate")} need rendering; {stop}; wrote {outputPath}");
+        return finished ? 0 : userCancelled ? 130 : 3;
+    }
+
+    internal static Aabb Region(IReadOnlySet<(int X, int Y)> squares)
+    {
+        // The composer owns exact XY positions. Whole grid squares plus the recorded path's content reach
+        // are a conservative envelope; unknown ground height leaves Z unpruned.
+        float minX = MathF.BitDecrement((float)((double)squares.Min(g => g.X) * 4096 - ContentReach));
+        float minY = MathF.BitDecrement((float)((double)squares.Min(g => g.Y) * 4096 - ContentReach));
+        float maxX = MathF.BitIncrement((float)(((double)squares.Max(g => g.X) + 1) * 4096 + ContentReach));
+        float maxY = MathF.BitIncrement((float)(((double)squares.Max(g => g.Y) + 1) * 4096 + ContentReach));
+        return new(new(minX, minY, -float.MaxValue), new(maxX, maxY, float.MaxValue), false);
+    }
+
+    internal static OcclDirectedViewResult View(OcclDirectedView view, IReadOnlySet<string> targets)
+    {
+        static float[]? Xyz(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z)
+            ? new[] { value.X, value.Y, value.Z } : null;
+        string disposition = view.Disposition.ToString();
+        if (view.Disposition == OcclDirectedDisposition.Candidate && targets.Count > 0
+            && !targets.Contains(view.Attribution!.PlaneMod!) && !targets.Contains(view.Attribution.ContentMod!)) disposition = "OutsideTarget";
+        return new(view.Id, disposition, view.Reason, view.Pose.Cell, view.Pose.Worldspace, Xyz(view.Pose.Eye), Xyz(view.Pose.LookAt),
+            view.Pose.FovDeg, view.Attribution?.PlaneMod, view.Attribution?.ContentMod, view.Attribution?.ViaDependent ?? false);
+    }
+}

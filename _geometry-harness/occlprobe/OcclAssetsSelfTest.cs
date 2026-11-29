@@ -32,6 +32,9 @@ static class OcclAssetsSelfTest
                 var first = cache.Read("a.nif"); var again = cache.Read("meshes/a.nif");
                 check("AS1 floor reuse normalizes the model path without another byte read", ReferenceEquals(first, again)
                     && cache.Decodes == 1 && sources.ByteReads == 1, "one physical projection");
+                var alias = sources.Read("MESHES\\A.NIF");
+                check("AS13 asset identity follows the resolver's case-insensitive path semantics", alias.Bytes is { Length: 1 }
+                    && sources.Identities.Count == 1 && alias.Identity.Mesh == "meshes\\a.nif", "spelling is not a provider change");
                 cache.Read("b.nif");
                 check("AS2 bounded model storage evicts geometry but retains all source receipts", cache.RetainedModels == 1
                     && cache.RetainedBytes <= 400 && cache.Evictions == 1 && sources.Identities.Count == 2, "no loss of freshness obligations");

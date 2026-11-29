@@ -70,6 +70,17 @@ public sealed class OcclusionSnapshotTests : IClassFixture<WorldReadWorld>
         Assert.True(snapshot.MayInvolveMod(key, "base game"));
         Assert.Equal(0, snapshot.Cost.CellSections);
         Assert.Equal(1, snapshot.Cost.MissingRecords);
+        Assert.True(snapshot.MayInvolveAnyMod(key, new HashSet<string> { "unseen" }));
+    }
+
+    [Fact]
+    public void Target_scope_includes_nonlocal_parent_owners_and_earlier_versions()
+    {
+        var snapshot = Read(WorldReadWorld.E00);
+        Assert.True(snapshot.MayInvolveAnyMod(WorldReadWorld.R10, new HashSet<string> { "B" })); // remote P1
+        Assert.True(snapshot.MayInvolveAnyMod(WorldReadWorld.R1, new HashSet<string> { "A" })); // earlier version
+        Assert.False(snapshot.MayInvolveAnyMod(WorldReadWorld.R2, new HashSet<string> { "A", "B" }));
+        Assert.True(snapshot.MayInvolveAnyMod(WorldReadWorld.R2, new HashSet<string> { "C" }));
     }
 
     [Fact]

@@ -4845,17 +4845,19 @@ Source: [_geometry-harness/niflyprobe/Program.cs](../_geometry-harness/niflyprob
 
 The geometry pass of the environment.occlusion check (not yet a check: no registry row uses it). From a load order and the standing places in viewprobe --stations files, every plane against every object a mod touched near each place, by the Engine's attribution rule (OcclusionAttribution over OcclusionRule): a candidate when the hiding needs both mods (hidden in the order, not without the plane's mod, not without the object's mod); counted when one side is the base game or one mod hides its own object; cannot tell when the rule refuses the plane, the model cannot be read or the enable chain does not resolve. No renders: the pixel count that makes a candidate a row is a later pass. --official-files-as-mods is an instrument flag for Bethesda's files against each other. --self-test runs its known answers.
 
-Inputs: A load order (profile or --order candidate), the occlusion rule file (--occlusion-rule) and one or more viewprobe --stations files (--stations); alternatively, a bounded --audit-records key list or --audit-views exact-pair request.
+Inputs: A load order (profile or --order candidate), the occlusion rule file (--occlusion-rule) and either --directed REQUEST.json or viewprobe --stations files; alternatively, a bounded --audit-records key list or --audit-views exact-pair request.
 
-Outputs: A geometry result (schema occlprobe/geometry/1): the candidates, reason counts and per-plane totals; or a record-audit/1 document; or a view-audit/1 document with exact requests, model hashes, stored spheres and attribution traces.
+Outputs: A recorded geometry result (occlprobe/geometry/1), a directed-geometry/1 result and resumable .work.jsonl checkpoint with explicit partial coverage, a record-audit/1 document, or a view-audit/1 document. Geometry candidates still require rendered visibility evidence.
 
 Source: [_geometry-harness/occlprobe/Program.cs](../_geometry-harness/occlprobe/Program.cs) — `// occlprobe — which occlusion planes hide another mod's content, and from where`
 
 
 Modifiers (do not select a separate mode):
 
+- `--allowance-seconds` — Directed cooperative allowance including setup, default 120 seconds; mandatory input verification and in-flight operations may extend elapsed time and are reported. Budget expiry preserves partial scope with exit 3.
 - `--audit-records` — Export the requested record version chains and enable-parent closure, bounded to 256 keys, using a file of FormKeys; no stations, rule, models or render required, and no hiding verdict inferred.
 - `--audit-views` — Replay one to 128 explicit plane/content/eye requests through the attribution owner, with bounded record closure, model hashes and diagnostic counterfactual steps; no station survey or render, and no legal-station or visible-loss claim.
+- `--directed` — Read an occlprobe/directed-request/1 request naming plane cells, relevant worlds and explicit child footprints; search finite live viewpoints with lazy model reads and no route survey. Results are geometry candidates, not rendered findings.
 - `--game` — Game directory (else the harness config, only for its own instance).
 - `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config).
 - `--occlusion-rule` — The occlusion rule file the renders use (A10); required.
@@ -4864,10 +4866,11 @@ Modifiers (do not select a separate mode):
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
 - `--out` — Write the geometry result here (required).
 - `--profile` — MO2 profile name (else the harness config, only for its own instance).
+- `--resume` — Continue a directed .work.jsonl checkpoint under identical configuration, scope, state, rule, camera policy and build; revalidate all consumed model providers and bytes first.
 - `--self-test` — Run the probe's known answers (plane recognition, mod labels, station files) and exit.
 - `--stations` — A viewprobe --stations file; its accepted stations are the standing places (repeatable; at least one).
 - `--target` — A selected plugin: a candidate is kept only when one of its two mods is a target's mod (repeatable; none lists every candidate).
-- `--world-read-cache` — Prepared world-read folder for recorded-station mode, else SKYWRIGHT_WORLD_READ_CACHE or the shared default; cold preparation cost is included.
+- `--world-read-cache` — Prepared world-read folder for recorded and directed modes, else SKYWRIGHT_WORLD_READ_CACHE or the shared default; cold preparation cost is included.
 
 <a id="tool-orderleads"></a>
 
