@@ -2841,6 +2841,8 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             if (!dryRun && text.Contains("wrote ", StringComparison.Ordinal))
             {
                 _session.MarkWritten(PluginName(patchName));
+                // the write replaces whatever the banner said before it (a proof's "nothing is written until you commit")
+                Shell.SetBanner(NudgeRule.WrittenBanner(net, PluginName(patchName)));
                 if ((net.FirstOrDefault(e => e.Ref == _session.Selected) ?? net.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
             }
             // After a write, the detector re-runs on the patch's cell when a conflict row is open (stage 4).
