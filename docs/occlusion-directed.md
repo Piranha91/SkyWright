@@ -47,3 +47,11 @@ This scope covers source/holder worlds. It does not claim a global survey of
 indirect reverse dependencies in other worlds. An absent exterior footprint
 supplies no visibility negative. The scope builder alone does not enable the
 normal check; controller, partial-result and UI integration remain separate.
+
+Portable checkpoint export copies the exact completed measurement reports beside
+the new checkpoint and stores contained relative paths. Moving that package
+does not depend on the original run folder. Export checks report bytes before
+and after copying; changed bytes invalidate the attempted export. Existing
+destinations are refused. Continuation still enforces the original input and
+code binding and revalidates assets and measurement semantics. Older run-local
+checkpoints with absolute report paths remain readable.

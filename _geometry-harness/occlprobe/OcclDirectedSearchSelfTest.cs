@@ -113,6 +113,7 @@ static class OcclDirectedSearchSelfTest
                 "the report bytes are separate immutable evidence");
             using (var stream = new FileStream(measuredPath, FileMode.Append)) stream.Write(Encoding.UTF8.GetBytes("{\"kind\":\"view\""));
             check("DS18 a torn measurement tail cannot change completed views", OcclDirectedCheckpoint.Read(measuredPath, binding).Measurements.Count == 1, "newline commits");
+            OcclPortableSelfTest.Run(dir, measuredPath, binding, candidate, measurement, check);
             string unknownView = Path.Combine(dir, "unknown-view.jsonl");
             using (var writer = new OcclDirectedCheckpoint(unknownView, binding)) { writer.Pair(pair); writer.Measurement(measurement); }
             check("DS19 a measurement needs a previously completed candidate", Refuses(() => OcclDirectedCheckpoint.Read(unknownView, binding)), "a refused/missing station cannot be promoted by a report");

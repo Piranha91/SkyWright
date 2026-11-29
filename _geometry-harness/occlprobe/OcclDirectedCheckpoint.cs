@@ -39,6 +39,57 @@ sealed class OcclDirectedCheckpoint : IDisposable
     internal void Invalidate(string reason) => Append("invalidated", reason);
     public void Dispose() => _stream.Dispose();
 
+    /// <summary>A portable committed checkpoint plus the exact completed reports it consumes.
+    /// The destination and adjacent report folder must be new; source artifacts are never changed.</summary>
+    internal static IReadOnlyList<string> Export(string source, string destination, OcclDirectedBinding binding,
+        CancellationToken cancel = default)
+    {
+        cancel.ThrowIfCancellationRequested();
+        var saved = Read(source, binding);
+        string target = Path.GetFullPath(destination), folder = target + ".reports";
+        if (File.Exists(target) || Directory.Exists(folder))
+            throw new IOException("The portable checkpoint destination already exists; choose a new path.");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var files = new List<string> { target };
+        using var writer = new OcclDirectedCheckpoint(target, binding);
+        try
+        {
+            foreach (var asset in saved.Assets) { cancel.ThrowIfCancellationRequested(); writer.Asset(asset); }
+            foreach (var pair in saved.Pairs) { cancel.ThrowIfCancellationRequested(); writer.Pair(pair); }
+            var copied = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var measured in saved.Measurements.Values.OrderBy(v => v.ViewId, StringComparer.Ordinal))
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (!copied.TryGetValue(measured.ReportSha256, out var path))
+                {
+                    // The established report reader enforces completion, size and exact bytes.
+                    OcclRenderEvidence.ReadFile(measured.ReportPath, measured.ReportSha256);
+                    Directory.CreateDirectory(folder);
+                    path = Path.Combine(folder, measured.ReportSha256.ToLowerInvariant() + "-planes.json");
+                    File.Copy(measured.ReportPath, path, overwrite: false);
+                    OcclRenderEvidence.ReadFile(path, measured.ReportSha256);
+                    copied.Add(measured.ReportSha256, path); files.Add(path);
+                }
+                writer.Measurement(measured with { ReportPath = Path.GetRelativePath(Path.GetDirectoryName(target)!, path) });
+            }
+            cancel.ThrowIfCancellationRequested();
+            return files.AsReadOnly();
+        }
+        catch (Exception ex) { writer.Invalidate(ex.Message); throw; }
+    }
+
+    static string ReportPath(string checkpoint, string stored)
+    {
+        if (string.IsNullOrWhiteSpace(stored)) throw new InvalidDataException("The checkpoint report path is empty; start a new search.");
+        if (Path.IsPathRooted(stored)) return Path.GetFullPath(stored); // existing run-local checkpoints
+        string folder = Path.GetDirectoryName(Path.GetFullPath(checkpoint))!;
+        string full = Path.GetFullPath(stored, folder), relative = Path.GetRelativePath(folder, full);
+        if (relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || Path.IsPathRooted(relative))
+            throw new InvalidDataException("The portable checkpoint report leaves its folder; restore the complete package.");
+        return full;
+    }
+
     internal static Saved Read(string path, OcclDirectedBinding expected)
     {
         // Read complete newline-terminated events only. A syntactically complete but unflushed final JSON
@@ -81,9 +132,9 @@ sealed class OcclDirectedCheckpoint : IDisposable
                 case "view":
                     var measured = entry.Value.Deserialize<OcclDirectedMeasurement>(Json)
                         ?? throw new InvalidDataException("The checkpoint measurement is incomplete; start a new search.");
-                    if (!candidates.Contains(measured.ViewId) || !Path.IsPathRooted(measured.ReportPath)
+                    if (!candidates.Contains(measured.ViewId)
                         || measured.ReportSha256 is not { Length: 64 } || !measured.ReportSha256.All(Uri.IsHexDigit)
-                        || !measurements.TryAdd(measured.ViewId, measured))
+                        || !measurements.TryAdd(measured.ViewId, measured with { ReportPath = ReportPath(path, measured.ReportPath) }))
                         throw new InvalidDataException("The checkpoint measurement has no unique completed candidate or report identity; start a new search.");
                     break;
                 case "invalidated": throw new InvalidDataException("The checkpoint was invalidated by changed inputs; start a new search.");
