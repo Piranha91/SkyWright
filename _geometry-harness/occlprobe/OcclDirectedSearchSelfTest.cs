@@ -12,6 +12,13 @@ static class OcclDirectedSearchSelfTest
 {
     internal static void Run(Action<string, bool, string> check, bool renderDriver = false)
     {
+        var launch = OcclDirectedRenderer.Arguments("viewprobe.exe", "work list.json", "render folder", "selection file.json",
+            "rule.json", new("lab", "game", "profile", "order file.json"), "prepared cache").ToList();
+        string? Value(string flag) => launch.IndexOf(flag) is var i && i >= 0 && i + 1 < launch.Count ? launch[i + 1] : null;
+        check("DS24 actual renderer launch supplies both selection values", Value("--planes-measure-selection") == "selection file.json"
+            && Value("--planes-report-selection") == "selection file.json" && Value("--size") == "1200"
+            && Value("--order") == "order file.json" && Value("--world-read-cache") == "prepared cache",
+            "paths with spaces remain single arguments; no flag is consumed as a filename");
         var world = FormKey.Factory("000800:Search.esp"); var cell = FormKey.Factory("000801:Search.esp");
         byte[] Request(string state = "load-time") => JsonSerializer.SerializeToUtf8Bytes(new
         {

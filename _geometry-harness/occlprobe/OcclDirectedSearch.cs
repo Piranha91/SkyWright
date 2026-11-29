@@ -233,6 +233,8 @@ static class OcclDirectedSearch
         catch (Exception ex) { checkpoint.Invalidate(ex.Message); throw; }
         int candidateViews = completed.Sum(p => p.Views.Count(v => v.Disposition == "Candidate"));
         int? pendingViews = renderer is null ? null : candidateViews - renderer.Results.Count;
+        if (pendingViews is > 0 && stop == "finite search completed")
+            stop = "render allowance exhausted";
         bool finished = total is not null && completed.Count == total && stop == "finite search completed" && pendingViews is not > 0;
         var counts = completed.GroupBy(p => p.Status).ToDictionary(g => g.Key, g => g.Count());
         OcclAudit.WriteDocument(outputPath, new

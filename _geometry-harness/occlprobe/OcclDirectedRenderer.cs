@@ -126,12 +126,7 @@ sealed class OcclDirectedRenderer
         File.WriteAllBytes(selection, selectionBytes);
         WorklistIo.Write(shots, new("Directed occlusion candidates", plans.Values.GroupBy(p => p.Cell)
             .Select(g => new WorklistCell(g.Key, g.Select(p => p.Shot).ToArray())).ToArray(), Probe: "occlprobe"));
-        var argv = new List<string> { renderer, "--worklist", shots, "--instance", options.Instance, "--game", options.Game,
-            "--profile", options.Profile, "--config-identity", "--out", rendered, "--planes-report", "--occlusion-rule", rulePath,
-            "--depth-measurement", "--occlusion-band-counts", "--planes-report-selection", selection, "--planes-measure-selection",
-            "--size", "1200", "--aspect", "1", "--msaa", "0", "--nav", "off", "--bos", "on", "--visibility-budget", "4096" };
-        if (options.Order is not null) argv.AddRange(new[] { "--order", options.Order });
-        if (WorldReadSwitch.CacheOption is { } cache) argv.AddRange(new[] { "--world-read-cache", cache });
+        var argv = Arguments(renderer, shots, rendered, selection, rulePath, options, WorldReadSwitch.CacheOption);
         var result = new ChildRunner("occlprobe-directed-render", logs, deadline, null, cancellation)
             .Run(new ChildJob("render-" + pair.Ordinal, argv), echo: true);
         children.Add(result);
@@ -159,6 +154,19 @@ sealed class OcclDirectedRenderer
                 results.Add(id, new(id, pair.Id, plan.Cell, path, null, null, null, ex.Message, false));
             }
         }
+    }
+
+    internal static IReadOnlyList<string> Arguments(string renderer, string shots, string rendered, string selection,
+        string rulePath, OcclRenderOptions options, string? cache)
+    {
+        var argv = new List<string> { renderer, "--worklist", shots, "--instance", options.Instance, "--game", options.Game,
+            "--profile", options.Profile, "--config-identity", "--out", rendered, "--planes-report", "--occlusion-rule", rulePath,
+            "--depth-measurement", "--occlusion-band-counts", "--planes-report-selection", selection, "--planes-measure-selection",
+            selection,
+            "--size", "1200", "--aspect", "1", "--msaa", "0", "--nav", "off", "--bos", "on", "--visibility-budget", "4096" };
+        if (options.Order is not null) argv.AddRange(new[] { "--order", options.Order });
+        if (cache is not null) argv.AddRange(new[] { "--world-read-cache", cache });
+        return argv;
     }
 
     internal void ConfirmUnchanged()
