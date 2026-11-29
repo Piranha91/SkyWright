@@ -393,5 +393,5 @@ internal sealed class NudgeBatchLane
     /// <summary>The batch rows each moved object moves for, by key (set by the caller; the proof reads each object's own rows).</summary>
     internal Func<FormKey, IReadOnlyList<string>>? RowIdsOf { get; set; }
 
-    string Done(string said, string detail) { _log?.Invoke(detail); Phase = "done"; _say?.Invoke(said); return said; }
+    string Done(string said, string detail) { _log?.Invoke(detail); if (Phase != "proving") Phase = "done"; _say?.Invoke(said); return said; }
 }

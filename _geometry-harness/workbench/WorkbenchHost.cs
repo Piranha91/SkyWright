@@ -2205,7 +2205,9 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             if (lane.Proof is { } proof) NudgeProving = Proven(proof);
             return said;
         }
-        NudgeRunning = Go();
+        // off the UI thread: the batch's search runs synchronously until its master count (the quick judge answers at once), and
+        // the window stays usable meanwhile
+        NudgeRunning = Task.Run(Go);
         NudgeChanged?.Invoke();
         return $"nudging {label}: {movers.Count} object(s) to move for {chosen.Count} overlap row(s), {left.Count} left alone so far; each is judged in this window with the places before it applied, then all are staged as one change, not yet proven, and the probes prove the whole nudge in one run in the background. The window stays usable, and Abort stops it.";
     }

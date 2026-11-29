@@ -806,7 +806,7 @@ internal sealed class StateTools
                     var u = sc.Session.Undo();
                     sc.AfterStage();
                     if (u is null) return Refuse(sc.Session.Written.Count > 0 ? "there is no staged edit to undo; a written edit is undone with revert, which removes it from its patch." : "there is no staged edit to undo.");
-                    said = u.Disable ? $"undid the disable of {u.Ref}: it is shown again" : $"undid {u.Ref}: back at {EditSession.Describe(u.Before)}";
+                    said = u.Batch is { } ub ? $"undid the nudge of {NudgeRule.BatchLabel(ub)}: every object of it is back where it was" : u.Disable ? $"undid the disable of {u.Ref}: it is shown again" : $"undid {u.Ref}: back at {EditSession.Describe(u.Before)}";
                     break;
                 }
                 case "commit":
