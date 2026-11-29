@@ -497,6 +497,51 @@ public sealed class LauncherProcessTests
         }
         finally { if (!p.HasExited) p.Kill(entireProcessTree: true); }
     }
+
+    /// <summary>B12 (r12, defect 1): closing the window when no scene was ever opened ends the program, and its state
+    /// server stops listening. Before the fix the window closed but the process waited for a scene for ever, its port open.</summary>
+    [Fact]
+    public async Task B12_closing_the_window_with_no_scene_ends_the_process_and_frees_its_port()
+    {
+        var exe = WorkbenchExe();
+        Assert.True(File.Exists(exe), $"build the workbench first: {exe}");
+        var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int port = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop();
+        var tmp = Path.Combine(Path.GetTempPath(), "hc-wb-close-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmp);
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WindowStyle = ProcessWindowStyle.Minimized };
+        psi.Environment["WB_MCP_PORT"] = port.ToString();
+        psi.Environment["WB_OUT"] = tmp;
+        psi.Environment["WB_LOG_DIR"] = tmp;
+        psi.Environment["WB_SETTINGS"] = Path.Combine(tmp, "workbench-settings.json");
+        using var p = Process.Start(psi)!;
+        p.OutputDataReceived += (_, _) => { }; p.ErrorDataReceived += (_, _) => { };
+        p.BeginOutputReadLine(); p.BeginErrorReadLine();
+        try
+        {
+            bool served = false;
+            var clock = Stopwatch.StartNew();
+            while (!served && clock.Elapsed < TimeSpan.FromSeconds(60) && !p.HasExited)
+            {
+                try
+                {
+                    await using var c = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+                    { Endpoint = new Uri($"http://127.0.0.1:{port}/"), TransportMode = HttpTransportMode.StreamableHttp }));
+                    var r = await c.CallToolAsync("workbench_state", new Dictionary<string, object?> { ["project"] = new[] { "launcher" } });
+                    served = r.IsError != true;
+                }
+                catch (System.Net.Http.HttpRequestException) { await Task.Delay(500); }
+            }
+            Assert.True(served, $"no launcher answered on port {port}");
+            p.Refresh();
+            while (p.MainWindowHandle == IntPtr.Zero && clock.Elapsed < TimeSpan.FromSeconds(90)) { await Task.Delay(200); p.Refresh(); }
+            Assert.True(p.CloseMainWindow(), "the window could not be asked to close");
+            bool exited = p.WaitForExit(30_000);
+            bool listening = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port);
+            Assert.True(exited, $"the window closed but the process still runs 30 s later (its port {port} {(listening ? "still listening" : "closed")})");
+            Assert.False(listening, $"the process exited but port {port} still listens");
+        }
+        finally { if (!p.HasExited) p.Kill(entireProcessTree: true); try { Directory.Delete(tmp, true); } catch { } }
+    }
 }
 
 
@@ -1032,6 +1077,8 @@ public sealed class ManualWriteTests
             "moved" => null,                                         // and no edit in it came from a nudge (Gate C)
             "ct" => CancellationToken.None,
             "routeAt" => null,                                       // nor a route arm's places (Gate E)
+            "armReported" => null,                                   // nor a nudge's proof to report its arms to (Gate F)
+            "batch" => false,                                        // nor a batch nudge's one route run (Gate D)
             _ => throw new Xunit.Sdk.XunitException($"Recheck.RunAll has a parameter {p.Name} this test does not know"),
         }).ToArray();
         RecheckResult result;

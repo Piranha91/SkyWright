@@ -42,5 +42,8 @@ static class OverlapSelfTest
 
         // Gate C: the nudge judge's rule (NudgeSelfTest.cs).
         NudgeSelfTest.Run(t);
+
+        // The nudge's first press: the neighbourhood from the world read is the whole-order one (NudgeScopeFeedSelfTest.cs).
+        NudgeScopeFeedSelfTest.Run(t);
     });
 }

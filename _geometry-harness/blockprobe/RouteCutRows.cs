@@ -19,8 +19,18 @@ static class RouteCutRows
                              int Touched, int? Passage, int? PassageLeft, int? PassageRight, int? PassageCap, string? PassageShare,
                              bool Navcut, string Why);
 
-    public sealed record Judged(string FormKey, string Cell, string Verdict, bool Navcut, string? Why);
-    public sealed record Near(string Reference, IReadOnlyList<float[]> AlsoAt, IReadOnlyList<string> Cells, float RouteMargin);
+    public sealed record Judged(string FormKey, string Cell, string Verdict, bool Navcut, string? Why)
+    {
+        /// <summary>Gate D (--near-file only): the listed near references whose route window admitted this one.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<string>? NearOf { get; init; }
+    }
+    public sealed record Near(string Reference, IReadOnlyList<float[]> AlsoAt, IReadOnlyList<string> Cells, float RouteMargin)
+    {
+        /// <summary>Gate D (--near-file only): every listed near reference.</summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<string>? References { get; init; }
+    }
 
     static int? Round(float v) => float.IsFinite(v) ? (int)Math.Round(v, MidpointRounding.AwayFromZero) : null;
 

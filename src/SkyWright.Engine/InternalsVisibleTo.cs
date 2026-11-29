@@ -6,3 +6,6 @@ using System.Runtime.CompilerServices;
 
 // The engine's tests reach internal helpers such as ConvexHull.
 [assembly: InternalsVisibleTo("SkyWright.Engine.Tests")]
+
+// The app's tests hold a world-read preparation open at its parse while the app's patch writer writes (WorldReadPrepareTests).
+[assembly: InternalsVisibleTo("workbench.tests")]

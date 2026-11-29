@@ -32,7 +32,7 @@ internal sealed class StateTools
     static readonly string[] EditVerbs = { "stage", "disable", "nudge", "undo", "commit", "recheck", "revert", "drop", "move_with", "find_clear", "choose" };
     /// <summary>Every verb workbench_act takes, as its description and its unknown-verb refusal name them (one list:
     /// <c>StateToolsTests</c> holds each to the dispatch).</summary>
-    internal const string VerbList = "select, stage, disable, nudge, undo, revert, drop, view, decide, commit, recheck, move_with, find_clear, choose, repair_preview, repair_write, layer, frame_log, load_order, map, results, world, open_profile, select_mods, select_probes, set_output, set_work_folder, run, abort, capture_window, show_tab, search_mods or open";
+    internal const string VerbList = "select, stage, disable, nudge, undo, revert, drop, view, decide, commit, recheck, move_with, find_clear, choose, repair_preview, repair_write, repair_take_back, layer, frame_log, load_order, map, results, world, open_profile, select_mods, select_probes, set_output, set_work_folder, run, abort, capture_window, show_tab, search_mods or open";
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     internal static CallToolResult Refuse(string sentence) => new() { IsError = true, Content = [new TextContentBlock { Text = sentence }] };
@@ -121,12 +121,13 @@ internal sealed class StateTools
                  "reference; or select a drawn reference with `ref`, or ref \"none\"); stage (move and/or turn a reference: relative with `delta` " +
                  "and `turn_degrees`, or absolute with `position` and `rotation_degrees`; the selected reference unless `ref` names one); " +
                  "disable (stage the selected reference, or `ref`, to be written initially disabled in the patch plugin, never deleted: refused in one sentence when another record depends on it, such as an enable parent, a linked reference, an activate parent, a door's far side, a quest, a package, a script property, or a large-reference list; an object takes one fix, a move or a disable. " + DisableRule.Limits + "); " +
-                 "nudge (find the smallest move, within 107 units including the drop, that clears the open overlap for the selected reference or `ref`: refused in one sentence when something depends on where it stands (data/nudge-refusals.json) or it already has a fix; runs in the background, " + NudgeLane.CostWords + " by the open row's probe, contactprobe and blockprobe's route cut, at most 3; a position that blocks a walking route is rejected; the first position the probes confirm is staged, never written, and says whether walking routes were checked (not when the scan did not include the route-cut check); `op` abort stops it; read with workbench_state project [\"nudge\"]); " +
+                 "nudge (find the smallest move, within 107 units including the drop, that clears the open overlap for the selected reference or `ref`: refused in one sentence when something depends on where it stands (data/nudge-refusals.json) or it already has a fix; runs in the background: " + NudgeLane.CostWords + " by the open row's probe, contactprobe and blockprobe's route cut; the nearest place the app's quick check finds clear is staged at once, worded not yet proven, never written, and the proof's words replace those (a place the probes reject says so: nudge again for the next place, or revert); a staged nudge not yet proven is refused at commit; `op` cell or plugin nudges a batch instead: every overlap row of the scene's own cell, or every overlap row an object of `plugin` (default the selected object's plugin) is in among the drawn objects, judged one after another with the places before applied, staged as one change undone in one step, every line not yet proven, then proved in one run; `op` abort stops the search or the proof; read with workbench_state project [\"nudge\"]); " +
                  "undo (the last staged edit, a disable too); commit (write the staged edits to the new patch plugin `patch`: `dry_run` true, the default, " +
                  "previews the values and masters and writes nothing; false writes, and then re-checks the open conflict in the background, " +
                  "about 70-80 s, read with workbench_state wait_seconds); recheck (re-check the open conflict against the written patch `patch`). " +
-                 "repair_preview (plan the repair of the navmesh Findings row `finding`: relink a broken border, or move vertices to follow ground a later plugin moved; nothing is written) and " +
-                 "repair_write (write that row's previewed plan to the new patch `patch` under the Output Folder, read every planned navmesh back against its winner, and re-check the order with the patch added: each link repaired, cut or refused). " +
+                 "repair_preview (plan the repair of the navmesh Findings row `finding`: relink a broken border, or move vertices to follow ground a later plugin moved; nothing is written), " +
+                 "repair_write (write that row's previewed plan to the new patch `patch` under the Output Folder, read every planned navmesh back against its winner, and re-check the order with the patch added: each link repaired, cut or refused); " +
+                 "repair_take_back (remove the last written repair's patch, and its folder when the write made it and it is then empty; refused when the patch changed since the write or the profile enables it). " +
                  "stage also takes `offset` (typed, such as \"+120 x\" or \"15°\"), `axis` (lock the move to x, y, z or xy), `snap` (round the moved axes to a grid, units) and `angle_snap` (degrees). " +
                  "revert (drop one reference's staged edits; a written one is removed from its patch); drop (lower a reference straight down onto the drawn surface or terrain below it, measured from the reference's lowest 16 units, so a wider part higher up that would touch first is not seen; it lowers only, and is refused when another surface already crosses the reference; render triangles, not collision); " +
                  "view (`op`: show_original, show_edited, ghost_on, ghost_off, hide, hide_part with `part`, hide_in_front, see_through with `ref`, `mod` or `plugin`, isolate, restore; view only, never written); " +
@@ -221,8 +222,9 @@ internal sealed class StateTools
             if (v == "find_clear") return FindClear(hub.Surface, max, snap);
             if (v == "choose") { var ch = await Choose(hub.Surface, n); if (ch.IsError != true) SaveSession(hub.Surface); return ch; }
             if (v is "repair_preview" or "repair_write") return await Repair(hub.Surface, v, finding, patch);
+            if (v == "repair_take_back") return await RepairTakeBack(hub.Surface);
             if (v == "disable") { var dr = await DisableOnUi(hub.Surface, @ref); if (dr.IsError != true) SaveSession(hub.Surface); return dr; }
-            if (v == "nudge") return await NudgeOnUi(hub.Surface, @ref, op);
+            if (v == "nudge") return await NudgeOnUi(hub.Surface, @ref, op, plugin);
             if (finding is { } fr) return await SelectFinding(hub.Surface, verb, fr);
             var r = v switch
             {
@@ -362,11 +364,16 @@ internal sealed class StateTools
             : "about 70-80 s";
 
     /// <summary>The <c>nudge</c> verb: the window's Nudge button, by the same path; <c>op</c> abort stops a running one.</summary>
-    static async Task<CallToolResult> NudgeOnUi(IWorkbenchSurface s, string? refKey, string? op)
+    static async Task<CallToolResult> NudgeOnUi(IWorkbenchSurface s, string? refKey, string? op, string? plugin = null)
     {
         var sc = SceneOr(s, out var none); if (sc is null) return none!;
         if (string.Equals(op?.Trim(), "abort", StringComparison.OrdinalIgnoreCase)) return Answer(new { said = sc.AbortNudge(), nudge = sc.NudgeState });
-        if (op is { Length: > 0 }) return Refuse($"'{op}' is not a nudge operation; give no op to start one, or abort to stop it.");
+        if (op?.Trim().ToLowerInvariant() is "cell" or "plugin")
+        {
+            try { var said = await sc.NudgeBatchAsync(op.Trim().ToLowerInvariant(), plugin); return Answer(new { said, nudge = sc.NudgeState }); }
+            catch (InvalidOperationException ex) { return Refuse(ex.Message); }
+        }
+        if (op is { Length: > 0 }) return Refuse($"'{op}' is not a nudge operation; give no op to nudge one object, cell or plugin to nudge a batch, or abort to stop it.");
         FormKey k;
         if (refKey is not null) { var key = Key(refKey, out var bad); if (key is null) return bad!; k = key.Value; }
         else if (sc.Session.Selected is { } sel) k = sel;
@@ -483,14 +490,30 @@ internal sealed class StateTools
         var row = s.Findings.FirstOrDefault(r => r.Rank == rank);
         if (row is null) return Refuse($"no Findings row ranked {rank} is listed; read workbench_state with project [\"findings\"] to see the ranks.");
         if (v == "repair_write" && string.IsNullOrWhiteSpace(patch)) return Refuse("repair_write needs patch, the new plugin's name (for example WbNavRepair).");
+        s.ShowFinding(row);                                  // the row it is about, marked in the list as a click leaves it
         string said;
         try
         {
-            said = v == "repair_preview" ? "repair preview, nothing written: " + (await s.RepairPreviewAsync(row)).Sentence
-                                         : "repair written: " + (await s.RepairWriteAsync(row, patch!.Trim())).Sentence;
+            if (v == "repair_preview") said = "repair preview, nothing written: " + (await s.RepairPreviewAsync(row)).Sentence;
+            else
+            {
+                // a patch written whose check could not finish is not a clean success: the prefix says so
+                var w = await s.RepairWriteAsync(row, patch!.Trim());
+                said = (w.NotChecked is null ? "repair written: " : "repair written, not checked: ") + w.Sentence;
+            }
         }
         catch (InvalidOperationException ex) { return Refuse(ex.Message); }
         s.Say(said);                                         // the window says it, as its own Preview and Write buttons do
+        return Answer(new { said, state = Project(s, new[] { "repair" }, 20, 0, null) });
+    }
+
+    /// <summary>repair_take_back: the window's Take back button, by the same path (<see cref="RepairDesk.TakeBackAsync"/>).</summary>
+    static async Task<CallToolResult> RepairTakeBack(IWorkbenchSurface s)
+    {
+        string said;
+        try { said = await s.RepairTakeBackAsync(); }
+        catch (InvalidOperationException ex) { return Refuse(ex.Message); }
+        s.Say(said);
         return Answer(new { said, state = Project(s, new[] { "repair" }, 20, 0, null) });
     }
 
@@ -783,7 +806,7 @@ internal sealed class StateTools
                     var u = sc.Session.Undo();
                     sc.AfterStage();
                     if (u is null) return Refuse(sc.Session.Written.Count > 0 ? "there is no staged edit to undo; a written edit is undone with revert, which removes it from its patch." : "there is no staged edit to undo.");
-                    said = u.Disable ? $"undid the disable of {u.Ref}: it is shown again" : $"undid {u.Ref}: back at {EditSession.Describe(u.Before)}";
+                    said = u.Batch is { } ub ? $"undid the nudge of {NudgeRule.BatchLabel(ub)}: every object of it is back where it was" : u.Disable ? $"undid the disable of {u.Ref}: it is shown again" : $"undid {u.Ref}: back at {EditSession.Describe(u.Before)}";
                     break;
                 }
                 case "commit":
@@ -947,7 +970,7 @@ internal sealed class StateTools
         {
             d["pending"] = sc?.Session.Pending.Select(e => new
             {
-                @ref = e.Ref.ToString(), sentence = EditSession.Sentence(e, sc.Session.IsDrawn(e.Ref) ? sc.Session.RefOf(e.Ref).Ref.BaseEditorId : null),
+                @ref = e.Ref.ToString(), sentence = sc.Session.Line(e, sc.Session.IsDrawn(e.Ref) ? sc.Session.RefOf(e.Ref).Ref.BaseEditorId : null),
                 disable = e.Disable, nudge = e.Nudge, before = PoseJson(e.Before), after = PoseJson(e.After),
                 moved = new[] { e.After.Position.X - e.Before.Position.X, e.After.Position.Y - e.Before.Position.Y, e.After.Position.Z - e.Before.Position.Z },
             }).ToList();
@@ -974,9 +997,17 @@ internal sealed class StateTools
                 row = rp.RowId, navmesh = rp.Navmesh, sentence = rp.Sentence, plan = rp.Plan, edits = rp.Ops.Count,
                 plans = rp.Plans.Select(e => new { navmesh = e.Navmesh, @class = e.Class, status = e.Status, why = e.Why, adjacencyChange = e.AdjacencyChange, edits = e.Edits, invariants = e.Invariants }).ToList(),
                 unproven = rp.Unproven,
+                // a plan that carries a set: the mod, each navmesh with whose version it replaces, the border-link repairs left out
+                set = rp.Set is not { } st ? null : new
+                {
+                    mod = st.Mod, members = st.Members.Select(m => new { navmesh = m.Navmesh, replaces = m.Replaces }).ToList(),
+                    repointed = st.Repointed, linksRepointed = st.LinksRepointed,
+                    superseded = st.Superseded.Select(x => new { navmesh = x.Navmesh, line = x.Line }).ToList(),
+                },
                 written = rw is null ? null : new
                 {
-                    patch = rw.Patch, readBackHolds = rw.ReadBackHolds, readBack = rw.ReadBack, sentence = rw.Sentence,
+                    patch = rw.Patch, route = rw.Route, checkFinished = rw.NotChecked is null, checkNotFinished = rw.NotChecked,
+                    readBackHolds = rw.ReadBackHolds, readBack = rw.ReadBack, sentence = rw.Sentence,
                     readBackChecked = rw.Checked.Select(c => new { record = c.Record, holds = c.Holds }).ToList(), forwarded = rw.Forwarded,
                     verdicts = rw.Verdicts.Select(v => new { row = v.Row, kind = v.Kind, verdict = v.Verdict }).ToList(), created = rw.Created,
                 },

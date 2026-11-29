@@ -177,6 +177,8 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the report say each record in words (a placed object by its kind and base, a name, an editor ID in words, a navmesh by its place), keep two different values apart and number records named alike, say once per check across mod pairs what to check in game, keep a patch verdict's names out of the reel, say why a cell could not be read, and say a long mod name in full once and then by its own short form?](#tool-integration-housecarl-tests-test_report_record_labels.py) — `integration/housecarl/tests/test_report_record_labels.py`
 - [Does the report show the frame that states a clash (the marked view, both halves of a split), and does the reel drop capital mod prefixes from names?](#tool-integration-housecarl-tests-test_report_figures.py) — `integration/housecarl/tests/test_report_figures.py`
 - [Does the requested canvas aspect reach every worklist and capture path?](#tool-_geometry-harness-tests-test_worklist_aspect.py) — `_geometry-harness/tests/test_worklist_aspect.py`
+- [Does the retained scene look a resident texture up under the key this SkyRender package stores it by, under each texture policy?](#tool-_geometry-harness-viewprobe-tools-test_resident_key.py) — `_geometry-harness/viewprobe/tools/test_resident_key.py`
+- [Does the retained scene look a resident texture up under the key this SkyRender package stores it by, under each texture policy?](#tool-viewprobe.resident-key-selftest) — `viewprobe.resident-key-selftest`
 - [Does the review reel plan and render Piranha's vignette format by rule: opening still, without/with/highlight vignettes, data stills, plain words, own-pair patch sentences and a closing still?](#tool-integration-housecarl-tests-test_reel_vignettes.py) — `integration/housecarl/tests/test_reel_vignettes.py`
 - [Does the route-cut check read each arm's candidate and only the targets that arm loads?](#tool-_geometry-harness-tests-test_route_cut_adapter.py) — `_geometry-harness/tests/test_route_cut_adapter.py`
 - [Does the run controller still write the JSON bytes, hashes, orderings and stage ledger its known answers record?](#tool-runcontrol) — `runcontrol`
@@ -405,6 +407,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which helpers do the evaluation tools on both sides of the houseCARL integration fence share?](#tool-evalbase) — `evalbase`
 - [Which installed plugins should one new mod be evaluated against, and why is each other plugin left out?](#tool-selectprobe) — `selectprobe`
 - [Which installer patch options were offered but not selected?](#tool-fomodprobe) — `fomodprobe`
+- [Which items did one mod add to a form list, or quest, dialogue, location and package fields did it change, that a later mod's plugin, not made with it, undoes?](#tool-recordprobe) — `recordprobe`
 - [Which kinds of edit does a patch make to a record, in the fixed vocabulary (ADD, DISABLE, MOVE, ENABLE-PARENT, FIELD:<name> and the rest)?](#tool-editkinds) — `editkinds`
 - [Which leads does a pass hold for this mod, this cell or these two plugins?](#tool-orderleads.read) — `orderleads.read`
 - [Which lighting clashes does the combination of the selected mods with the rest of the load order make that neither makes alone (a light left with no fixture, a fixture left with no light, a light behind a wall, a light that lights nothing, a fixture lit twice, and the over-limit count), interiors and exteriors?](#tool-lightprobe) — `lightprobe`
@@ -1796,6 +1799,21 @@ Outputs: Assertion results or generated fixture data for: Does the render concur
 Source: [_geometry-harness/viewprobe/tools/test_renderlimit.py](../_geometry-harness/viewprobe/tools/test_renderlimit.py) — `How many renders may run side by side, and what happens when the machine will not say.`
 
 
+<a id="tool-_geometry-harness-viewprobe-tools-test_resident_key.py"></a>
+
+### _geometry-harness/viewprobe/tools/test_resident_key.py
+
+**Does the retained scene look a resident texture up under the key this SkyRender package stores it by, under each texture policy?**
+
+Run viewprobe's resident-key known answers against the built viewprobe after a SkyRender package or texture policy change.
+
+Inputs: The built viewprobe; a GL context.
+
+Outputs: Assertion results for: Does the retained scene look a resident texture up under the key this SkyRender package stores it by, under each texture policy?
+
+Source: [_geometry-harness/viewprobe/tools/test_resident_key.py](../_geometry-harness/viewprobe/tools/test_resident_key.py) — `Runs viewprobe's resident-key known answers`
+
+
 <a id="tool-_geometry-harness-viewprobe-tools-test_shotplan_camera.py"></a>
 
 ### _geometry-harness/viewprobe/tools/test_shotplan_camera.py
@@ -1921,6 +1939,7 @@ Modifiers (do not select a separate mode):
 - `--list` — Set list for this invocation; consult the linked parser for accepted values.
 - `--moved-ref-selftest` — Set moved ref selftest for this invocation; consult the linked parser for accepted values.
 - `--near` — --near FORMKEY: the per-reference arm (Gate E, a nudge's proof): judge only that reference and every reference held in its cell (and, outdoors, the eight around it) whose route window (its box grown 256 u in plan) reaches it, the navcut boxes there too; the targets name the plugin that places it. The rows file's Judged list gives each one's verdict and Near says what was asked.
+- `--near-file` — --near-file FILE (Gate D, a batch nudge's proof): --near for several references in one run; FILE is JSON [{key, alsoAt: [[x,y,z]]}]. The set is the union of each reference's --near set over the cells holding any of them, and each Judged row's NearOf names the listed references whose route window admitted it. Does not combine with --near or --also-at.
 - `--order` — Set order for this invocation; consult the linked parser for accepted values.
 - `--profile` — Refused: blockprobe reads the profile from HOUSECARL_MO2_PROFILE (or the harness config); the argument exits 2 with that sentence.
 - `--rows` — --rows FILE: also write every listed route-cut row (Blocked, LikelyBlocked, NoLine, Unjudgeable; objects and navcut boxes) to FILE as JSON, uncapped by --list (blockprobe/RouteCutRows.cs); the route-cut check's adapter passes it. Since Gate E the file also lists every reference the run judged with its verdict (Judged: the six, NotMeasured or NotJudged with the reason), so a reference judged fine is told from one never tested.
@@ -5144,6 +5163,8 @@ Modifiers (do not select a separate mode):
 - `--motion-delta` — With --motion swept, the target bound (u) on motion between samples (default 0.5).
 - `--nudge` — Gate C: judge one object's nudge candidates instead of an emit pass. REQUEST is JSON {subject, other, home [x,y,z], reach, candidates [{n, position [x,y,z]}]} written by the app; each candidate is the object at that position, rotation and scale kept, against every reference (the base game included) whose bounds reach it in the 3x3 grid squares around it (its cell indoors). Needs --nudge-out; does not combine with --emit, --population, scene capture or --responsible-pair.
 - `--nudge-out` — Gate C: where --nudge writes its answer (nudge-answer/1): per candidate clear or not, whether it still crosses the other object, the new crossings by who is responsible (another mod, the same mod, the base game), the undecided pairs, and the crossings already there at home that are not held against it; or one refusal sentence (exit 2).
+- `--nudge-scope` — Gate F: write the nudge neighbourhood of the objects REQUEST names ({subjects: [FormKey, ...]}) instead of an emit pass: every candidate this probe would judge in each object's 3x3 grid squares (its cell indoors), the base game included, each model's strict render soup once, and the obstructing objects there with no readable shape. The app's quick judge reads it (NudgeScope) and judges a nudge's places in its own process with --nudge's rule. Needs --nudge-scope-out; does not combine with --nudge, --emit, --population, scene capture or --responsible-pair.
+- `--nudge-scope-out` — Gate F: where --nudge-scope writes the neighbourhood (a binary file of the engine's NudgeScope format, version 2, with the squares it holds in full); exit 2 with one sentence when the request cannot be read.
 - `--order` — Evaluate this candidate configuration (CandidateFile) instead of the profile's order.
 - `--pair-cache-read` — FILE (repeatable): placed-pair results an earlier run of this same build wrote, keyed by every argument of the query; a file of another build or pair time limit is not read, and the run says so. Results do not depend on it.
 - `--pair-cache-write` — FILE: write the placed-pair results this run measured (gzip JSON lines; time-outs and failures are never kept), for a later run's --pair-cache-read.
@@ -5175,6 +5196,8 @@ Modifiers (do not select a separate mode):
 - `--surface-tolerance` — Distance (u) at which two strict render surfaces count as touching (default 1e-5).
 - `--switch-map` — A switch map file the --state arm resolves through.
 - `--threads` — N: the pair sweep's measuring threads (default 8; 1 is the sequential sweep). Results do not depend on it.
+- `--world-read` — With --nudge-scope only: on (the default, or SKYWRIGHT_WORLD_READ) reads the neighbourhood from the shared world read's prepared files instead of indexing every reference of the load order, and writes the same file byte for byte; off indexes every reference as before. One line says which; --state, --force-enable, --scene-cell, a swapper line giving a base an absolute position, or a plugin holding a reference twice read every plugin instead, said in one line.
+- `--world-read-cache` — With --nudge-scope only: the folder of the world read's prepared files (default SKYWRIGHT_WORLD_READ_CACHE, else %LOCALAPPDATA%/SkyWright/world-read); the app passes its own world-read folder so its views and the probe share one set.
 
 <a id="tool-patchfind"></a>
 
@@ -5638,22 +5661,24 @@ Modifiers (do not select a separate mode):
 
 **Which files do a mod's records use that the game cannot find because another mod's archive of the same name replaces the one that has them?**
 
-The record checks, one per run (--check). loadability.dangling-references (held: a scan does not run it unless it is ticked, until it finds a real clash between two mods): houseCARL's errors sweep over the whole order, called in process; a link is a row only between two mods' plugins, the target's plugin loaded and either plugin in the selection; links in or into the game's own files, within one plugin or one mod, or into a plugin missing from the order are counted under their reasons. records.contested-fields and records.cell-attributes (on by default since 2026-11-27, when a person read the lab's rows): houseCARL's record tool in process reads each contested record the selection touches and each other version's change against what its plugin was made with; a field one mod changed whose winning value is another mod's, the winner not made with the loser, is a row, both directions judged; made-with pairs, one mod, game files, navmesh and registration records, positions within the field scope's tolerance and derived cell data are counted under their reasons. loadability.missing-assets (held, until it finds a real clash between two mods): each record the selection touches is read as its winning plugin holds it with houseCARL's file-field reading, and houseCARL's file tool in process says whether the game finds each file; a file it does not find is asked again with only the record's own mod and its masters' mods enabled, and is a row only when one of them has it in an archive another mod's archive of the same name replaces; files the game finds, the game's own records and files no such mod has are counted under their reasons. --instrument gives the earlier Python capture's rule as a known answer, never a scan. --self-test runs its known answers; --write-self-test-emit writes runcontrol's fixture.
+**Which items did one mod add to a form list, or quest, dialogue, location and package fields did it change, that a later mod's plugin, not made with it, undoes?**
+
+The record checks, one per run (--check). loadability.dangling-references (held: a scan does not run it unless it is ticked, until it finds a real clash between two mods): houseCARL's errors sweep over the whole order, called in process; a link is a row only between two mods' plugins, the target's plugin loaded and either plugin in the selection; links in or into the game's own files, within one plugin or one mod, or into a plugin missing from the order are counted under their reasons. records.contested-fields and records.cell-attributes (on by default since 2026-11-27, when a person read the lab's rows): houseCARL's record tool in process reads each contested record the selection touches and each other version's change against what its plugin was made with; a field one mod changed whose winning value is another mod's, the winner not made with the loser, is a row, both directions judged; made-with pairs, one mod, game files, navmesh and registration records, positions within the field scope's tolerance and derived cell data are counted under their reasons. loadability.missing-assets (held, until it finds a real clash between two mods): each record the selection touches is read as its winning plugin holds it with houseCARL's file-field reading, and houseCARL's file tool in process says whether the game finds each file; a file it does not find is asked again with only the record's own mod and its masters' mods enabled, and is a row only when one of them has it in an archive another mod's archive of the same name replaces; files the game finds, the game's own records and files no such mod has are counted under their reasons. records.registration-and-dialogue (held, until it finds a real clash between two mods): the same lost-edit rule on quests, topics and their lines, scenes, form lists, locations, story-manager nodes and packages, with a form list's items judged item by item (an item one mod added that the winning list lacks, or removed that it holds, is a row naming the item); houseCARL's own script and dialogue findings on the selection are counted, never rows; the order of a topic's lines is not read. --instrument gives the earlier Python capture's rule as a known answer, never a scan. --self-test runs its known answers; --write-self-test-emit writes runcontrol's fixture.
 
 Inputs: A load order (profile or --order candidate) and the check to run; optionally the plan's population file (--population), whose plugins and mod folders are the selection.
 
-Outputs: A conflict file of the check's rows (DANGLING: the record that uses the missing one, and the missing record; LOST-EDIT: the record, and its field and losing plugin; MISSING-ASSET: the record, and the file and its archive) and its coverage: every link houseCARL reported counted under its reason, and what could not be judged.; Beside it OUT.json.view (the order as houseCARL read it) and OUT.json.housecarl (houseCARL's own store).; For the lost-edit checks, OUT.json.rows.json: each row's record, field, the two plugins and their mods, the lost, winning and made-with values, and whether the winner changed the field itself.; For the missing-assets check, OUT.json.rows.json: every file the game does not find, its plugin, record, archive, the mod with the file and the mod whose archive wins, and the verdict; and OUT.json.own-N (the order with only one plugin's own mods enabled) with its store.
+Outputs: A conflict file of the check's rows (DANGLING: the record that uses the missing one, and the missing record; LOST-EDIT: the record, and its field and losing plugin (and the item, for a form list); MISSING-ASSET: the record, and the file and its archive) and its coverage: every link houseCARL reported counted under its reason, and what could not be judged.; Beside it OUT.json.view (the order as houseCARL read it) and OUT.json.housecarl (houseCARL's own store).; For the lost-edit checks (registration and dialogue too), OUT.json.rows.json: each row's record, field, the two plugins and their mods, the lost, winning and made-with values, whether the winner changed the field itself, and for a form list the item and whether the losing plugin added or removed it.; For the missing-assets check, OUT.json.rows.json: every file the game does not find, its plugin, record, archive, the mod with the file and the mod whose archive wins, and the verdict; and OUT.json.own-N (the order with only one plugin's own mods enabled) with its store.
 
 Source: [_geometry-harness/recordprobe/Program.cs](../_geometry-harness/recordprobe/Program.cs) — `// recordprobe — the record checks: clashes between two mods that houseCARL's record and check tools find`
 
 
 Modifiers (do not select a separate mode):
 
-- `--check` — The registry id of the record check to run (required): loadability.dangling-references, loadability.missing-assets, records.contested-fields or records.cell-attributes.
+- `--check` — The registry id of the record check to run (required): loadability.dangling-references, loadability.missing-assets, records.contested-fields, records.cell-attributes or records.registration-and-dialogue.
 - `--emit` — Write the conflict file here (required).
 - `--game` — Game directory (else the harness config, only for its own instance).
 - `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
-- `--instrument` — Lost-edit checks only: the earlier Python capture's rule (the selection's plugins as the only losers, each against the plugin beneath it, no between-mods clause), a known answer; never in the registry, never a scan.
+- `--instrument` — The three lost-edit checks only (a form list compared as one value): the earlier Python capture's rule (the selection's plugins as the only losers, each against the plugin beneath it, no between-mods clause), a known answer; never in the registry, never a scan.
 - `--order` — Read this candidate configuration (CandidateFile) instead of the profile's order.
 - `--population` — The plan's population file: its plugins and mod folders are the selection; without it every plugin is.
 - `--profile` — MO2 profile name (else the harness config, only for its own instance).
@@ -7799,6 +7824,23 @@ Outputs: Diagnostic assertions and exit status; fault arms deliberately refuse.
 Source: [_geometry-harness/viewprobe/Program.cs](../_geometry-harness/viewprobe/Program.cs) — `--report-sink-selftest`
 
 
+<a id="tool-viewprobe.resident-key-selftest"></a>
+
+### viewprobe.resident-key-selftest
+
+**Does the retained scene look a resident texture up under the key this SkyRender package stores it by, under each texture policy?**
+
+Check ResidentKey.cs after a SkyRender package change, or when a --reuse-cell render refuses a texture as evicted: a real texture is uploaded through GlTextureManager under the decoded and the compressed policy and must be found through the helper.
+
+Selector: `--resident-key-selftest`
+
+Inputs: No arguments; needs a GL context but no MO2 instance or game.
+
+Outputs: One line per known answer (the route each upload took, and the entry found under the helper's key), and exit status 0 when all hold.
+
+Source: [_geometry-harness/viewprobe/Program.cs](../_geometry-harness/viewprobe/Program.cs) — `--resident-key-selftest`
+
+
 <a id="tool-viewprobe.route"></a>
 
 ### viewprobe.route
@@ -8066,6 +8108,7 @@ Modifiers (do not select a separate mode):
 - `--red` — Set red for this invocation; consult the linked parser for accepted values.
 - `--ref` — Set ref for this invocation; consult the linked parser for accepted values.
 - `--ref-surface-opacity` — Set ref surface opacity for this invocation; consult the linked parser for accepted values.
+- `--resident-key-selftest` — Known answers for the key the retained scene finds a resident texture by, against this SkyRender package under each texture policy; needs a GL context, no MO2 instance and no game.
 - `--reuse-cell` — Set reuse cell for this invocation; consult the linked parser for accepted values.
 - `--ring` — Loaded area for exteriors: 1 (default, the 3x3), N (radius N) or visible (every cell whose ground the frame sees); opt-in because it multiplies load time.
 - `--ring-cap` — With --ring visible: the most cells loaded (default 160), nearest the eye kept.
@@ -8087,6 +8130,8 @@ Modifiers (do not select a separate mode):
 - `--weather-slot` — The weather's time of day: day (default), sunrise, sunset or night.
 - `--worklist-readiness-sha256` — Set worklist readiness sha256 for this invocation; consult the linked parser for accepted values.
 - `--worklist-selection` — Set worklist selection for this invocation; consult the linked parser for accepted values.
+- `--world-read` — on | off: read the load order through the shared world read's prepared files (on) or walk every cell of every plugin (off, the reference); SKYWRIGHT_WORLD_READ says the same; options that need every cell (--stations, --state, a watched NPC, --nav-link) walk it whole and say so; the Base Object Swapper's index comes from the prepared files too.
+- `--world-read-cache` — The folder of the world read's prepared files; else SKYWRIGHT_WORLD_READ_CACHE, else %LOCALAPPDATA%/SkyWright/world-read.
 - `--yaw` — Set yaw for this invocation; consult the linked parser for accepted values.
 
 <a id="tool-waterprobe"></a>

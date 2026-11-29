@@ -158,10 +158,21 @@ internal sealed record RankedFinding(int Rank, FindingRow Row, bool InvolvesTarg
 /// manual run's bundle opened on its review arm, "new on this arm" reads "new with the selected mods", which is what that arm is.</summary>
 internal static class FindingWords
 {
+    /// <summary>A Findings row as the Other issues list shows it: its sentence, then what a modder needs to know about it:
+    /// whether it is new with the selected mods or was there before (or could not be compared), a role other than a plain
+    /// finding (such as incomplete), and whether it opens in the 3D view. The check is named by the list's check lines.</summary>
     internal static string Line(RankedFinding f, bool manual)
     {
-        string isNew = manual && f.Row.NewOnArm == true ? "new with the selected mods" : f.NewLabel;
-        return $"{f.Rank}. {f.Row.Summary}   ({isNew}; {f.Row.Role}; {f.Row.CheckId})" + (f.Row.Clickable ? "" : "   (does not open the viewer)");
+        string isNew = f.Row.NewOnArm switch
+        {
+            true => manual ? "new with the selected mods" : "new with the mods checked",
+            false => "was there before",
+            null => manual ? "not compared with the load order without the selected mods" : "not compared with the load order without the mods checked",
+        };
+        var parts = new List<string> { isNew };
+        if (f.Row.Role is { Length: > 0 } role && role != "finding") parts.Add(role);
+        parts.Add(f.Row.Clickable ? "opens in the 3D view" : "does not open in the 3D view");
+        return $"{f.Rank}. {f.Row.Summary}   ({string.Join("; ", parts)})";
     }
 }
 

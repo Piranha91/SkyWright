@@ -37,13 +37,17 @@ sealed class BlockWalk
     /// <summary>--near (Gate E): the exterior grid whose eight neighbours are judged too; their cells are admitted as the walk
     /// meets them (with no references of the targets' own: the caller judges the near set there), and the floor is filed for
     /// their own 3x3, so out to two cells from it.</summary>
-    readonly (FormKey Ws, int X, int Y)? _around;
+    readonly IReadOnlyList<(FormKey Ws, int X, int Y)> _around;
 
     public BlockWalk(Dictionary<FormKey, CellPlacements> targetCells, (FormKey Ws, int X, int Y)? around = null)
+        : this(targetCells, around is { } a ? new[] { a } : Array.Empty<(FormKey, int, int)>()) { }
+
+    /// <summary>Gate D (--near-file): several near grids, each admitting its eight neighbours.</summary>
+    public BlockWalk(Dictionary<FormKey, CellPlacements> targetCells, IReadOnlyList<(FormKey Ws, int X, int Y)> around)
     {
         TargetCells = targetCells;
         _around = around;
-        int reach = around is null ? 1 : 2;
+        int reach = around.Count == 0 ? 1 : 2;
         foreach (var tc in targetCells.Values)
             if (!tc.Interior && tc.Grid is { } tg)
                 for (int dx = -reach; dx <= reach; dx++) for (int dy = -reach; dy <= reach; dy++) FloorGrids.Add((tc.Worldspace, tg.X + dx, tg.Y + dy));
@@ -51,8 +55,8 @@ sealed class BlockWalk
     }
 
     /// <summary>A cell the walk admits as a target cell because it borders the --near grid.</summary>
-    bool Admits(CellPlacements cp) => _around is { } a && !cp.Interior && cp.Grid is { } g && cp.Worldspace == a.Ws
-                                      && Math.Abs(g.X - a.X) <= 1 && Math.Abs(g.Y - a.Y) <= 1;
+    bool Admits(CellPlacements cp) => !cp.Interior && cp.Grid is { } g
+                                      && _around.Any(a => cp.Worldspace == a.Ws && Math.Abs(g.X - a.X) <= 1 && Math.Abs(g.Y - a.Y) <= 1);
 
     /// <summary>Open one plugin of the order, or throw PluginUnreadableException (refused, never skipped).</summary>
     public static ISkyrimModGetter? Open(string path) => PluginOpen.Open(path, "blockprobe's walk of the load order");

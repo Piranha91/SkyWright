@@ -217,6 +217,10 @@ public sealed record CellPlacements(
     /// <summary>The partition key two references must SHARE before they can possibly touch: the same worldspace, or the
     /// same interior cell. Exterior refs in ADJACENT cells can overlap, so the grid is deliberately NOT part of this.</summary>
     public string SpaceKey => Interior ? $"int:{Cell}" : $"wrld:{Worldspace}";
+
+    /// <summary>The cell holds placed content: references, navmeshes or reference deletions. The render's walk notes such
+    /// a cell for the Base Object Swapper (and passes over the rest), and the world read's prepared file lists the same.</summary>
+    public bool HasPlacedContent => Refs.Count > 0 || Navmeshes.Count > 0 || DeletedRefs is { Count: > 0 };
 }
 
 public static class PlacementExtract

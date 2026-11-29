@@ -29,6 +29,7 @@ internal static class Program
         }
         if (dir is null) return args;
         Shell.BundleOrder = LoadOrderSpec.FromArgs(rest, "the bundle's profile");
+        if (Shell.BundleOrder is { } bo) WorldReadPrepare.Start(bo, Shell.Launcher.WorkFolder);   // its plugins' world-read files, in the background
         arm ??= BundleConflicts.DefaultArm(dir);               // the plan's review arm in manual mode, else baseline
         var work = Environment.GetEnvironmentVariable("WB_OUT") is { Length: > 0 } o ? o : outDir ?? Path.Combine(Path.GetTempPath(), "workbench");
         Directory.CreateDirectory(work);
@@ -200,6 +201,7 @@ internal static class Program
             var entry = typeof(InteractiveViewer).Assembly.EntryPoint
                 ?? throw new InvalidOperationException("viewprobe has no entry point");
             SceneDirector.Began(order, request);
+            WorldReadFolder.Apply(Shell.Launcher.WorkFolder);   // the world read's prepared files under the Work Folder (WorldReadFolder.cs)
             object? r;
             try { r = entry.Invoke(null, new object[] { a }); }
             finally { SceneDirector.Ended(); }

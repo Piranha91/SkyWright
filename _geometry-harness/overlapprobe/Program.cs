@@ -111,6 +111,8 @@ overlapprobe: bounded strict render-surface scene capture
   --self-check-imported-accounting FIXTURE.json (no load order; prints the accounting receipt)
   --self-check-declared-cells FIXTURE.json (no load order; prints each declared cell's presence outcome)
   --nudge REQUEST.json --nudge-out ANSWER.json --order CANDIDATE.json (Gate C: judge one object's nudge candidates; NudgeJudge.cs)
+  --nudge-scope REQUEST.json --nudge-scope-out SCOPE.bin --order CANDIDATE.json (Gate F: write the nudge neighbourhood of the
+      objects REQUEST names, {"subjects": [FormKey, ...]}, for the app's quick judge; NudgeScope in the engine)
 Scene candidates require explicit Mods asset priority; preflight checks MO2 names and relative priority, and refuses
 an arm whose plugins name meshes its Mods lack while an installed folder outside them has them.
 An exterior persistent cell cannot define a bounded scope. Unknown geometry remains explicit.
@@ -235,7 +237,7 @@ long preparedCacheMib = 2048;
 // --threads N: the pair sweep's measuring threads. Rows do not depend on it; 1 is the sequential sweep.
 int pairThreads = 8;
 // --pair-cache-read FILE (repeatable) / --pair-cache-write FILE (P3): placed-pair results from earlier runs of this same build,
-// keyed by every argument of the query (PairResultCache in _shared/OverlapIndex.cs); this run's own results are written to the
+// keyed by every argument of the query (PairResultCache in src/SkyWright.Engine/SurfaceQuery.cs); this run's own results are written to the
 // write file. A file of another build or pair time limit is not read, and says so. Results do not depend on it.
 var pairCacheReads = new List<string>();
 string? pairCacheWrite = null;
@@ -270,6 +272,11 @@ var enablePlugins = new List<string>();
 var disablePlugins = new List<string>();
 string? orderFile = null;
 string? nudgeRequestPath = null, nudgeOutPath = null;   // --nudge REQUEST --nudge-out ANSWER (Gate C, NudgeJudge.cs)
+string? nudgeScopePath = null, nudgeScopeOutPath = null;   // --nudge-scope REQUEST --nudge-scope-out FILE (Gate F, NudgeJudge.cs)
+// --world-read on|off, --world-read-cache DIR (--nudge-scope only): read the neighbourhood from the shared world read's prepared
+// files (NudgeScopeFeed.cs); the switch and folder rule is _shared/WorldReadSwitch.cs, viewprobe's too.
+bool worldReadGiven = false;
+List<FormKey>? scopeSeeds = null;
 // --population FILE (P25): the plan's population (_shared/PopulationScope.cs); --population-audit EMIT OUT writes, for every
 // row of EMIT, whether it is in that population (the equivalence check reads it).
 string? populationPath = null, populationAuditEmit = null, populationAuditOut = null;
@@ -346,6 +353,15 @@ try
         else if (flag == "--order") { orderFile = NeedValue(i, flag); i++; }
         else if (flag == "--nudge") { nudgeRequestPath = NeedValue(i, flag); i++; }
         else if (flag == "--nudge-out") { nudgeOutPath = NeedValue(i, flag); i++; }
+        else if (flag == "--nudge-scope") { nudgeScopePath = NeedValue(i, flag); i++; }
+        else if (flag == "--nudge-scope-out") { nudgeScopeOutPath = NeedValue(i, flag); i++; }
+        else if (flag == "--world-read")
+        {
+            var wr = NeedValue(i, flag);
+            WorldReadSwitch.Option = wr == "on" ? true : wr == "off" ? false : throw new ArgumentException("--world-read takes on or off");
+            worldReadGiven = true; i++;
+        }
+        else if (flag == "--world-read-cache") { WorldReadSwitch.CacheOption = NeedValue(i, flag); worldReadGiven = true; i++; }
         else if (flag == "--population") { populationPath = NeedValue(i, flag); i++; }
         else if (flag == "--mesh-reach") { meshReachPath = NeedValue(i, flag); i++; }
         else if (flag == "--population-audit")
@@ -374,6 +390,23 @@ if (declaredCellsFixture is not null) return DeclaredCellPresence.SelfCheck(decl
 
 bool sceneCapture = sceneId is not null;
 if ((nudgeRequestPath is null) != (nudgeOutPath is null)) { Console.Error.WriteLine("--nudge REQUEST and --nudge-out ANSWER go together"); return 2; }
+if ((nudgeScopePath is null) != (nudgeScopeOutPath is null)) { Console.Error.WriteLine("--nudge-scope REQUEST and --nudge-scope-out FILE go together"); return 2; }
+if (nudgeScopePath is not null && (nudgeRequestPath is not null || sceneCapture || scenePreflight || emitPath is not null || populationPath is not null || geometryManifestPath is not null || responsiblePairNames.Count > 0))
+{
+    Console.Error.WriteLine("--nudge-scope writes the neighbourhood of the objects it names; it does not combine with --nudge, --emit, --population, scene capture, --scene-preflight, --geometry-manifest or --responsible-pair");
+    return 2;
+}
+if (worldReadGiven && nudgeScopePath is null)
+{
+    Console.Error.WriteLine("--world-read and --world-read-cache apply to --nudge-scope only; drop them, or ask for a nudge neighbourhood.");
+    return 2;
+}
+if (nudgeScopePath is not null)
+{
+    var (seedsRead, seedsRefused) = NudgeJudge.ReadScopeSeeds(nudgeScopePath);
+    if (seedsRefused is not null) { Console.Error.WriteLine(seedsRefused); return 2; }
+    scopeSeeds = seedsRead;
+}
 if (nudgeRequestPath is not null && (sceneCapture || scenePreflight || emitPath is not null || populationPath is not null || geometryManifestPath is not null || responsiblePairNames.Count > 0))
 {
     Console.Error.WriteLine("--nudge judges one object's candidate positions; it does not combine with --emit, --population, scene capture, --scene-preflight, --geometry-manifest or --responsible-pair");
@@ -568,53 +601,102 @@ var Obstructing = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
 // --bos on (default): the Base Object Swapper reader replaces each reference's record base with the base the
 // game loads, and a moving override becomes a placement step under a pseudo-plugin after the last real one.
 // --bos off: the record bases, as before 2026-09-04. The summary says how much the pass's input moved.
-var idx = new OverlapIndex { Bos = bosOn ? new BosFormIndex() : null };
+// --nudge-scope with the world read on (NudgeScopeFeed.cs): pass 1 records only the neighbourhood's references, fed from the
+// prepared files; every rule after it runs unchanged. A reason found before anything is read, a world read that cannot open,
+// or a case the feed cannot serve (NudgeScopeFeed.Populate) reads every plugin instead, as before, and says why in one line.
+NudgeScopeFeed? scopeFeed = null;
+if (nudgeScopePath is not null)
+{
+    string? whole = !WorldReadSwitch.On(out var switchRefusal) ? (switchRefusal ?? "off")
+        : stateSpec is not null ? "--state looks its switches up among every reference of the load order"
+        : forceEnable.Count > 0 ? "--force-enable checks its references against every enable parent of the load order"
+        : explicitSceneCells.Count > 0 || sceneScopeFromPaths.Count > 0 ? "--scene-cell and --scene-scope-from read every reference of the load order"
+        : null;
+    if (whole == "off") Console.WriteLine("world read: off (the neighbourhood is read from every plugin)");
+    else if (whole is not null) Console.WriteLine("   world read: this neighbourhood is read from every plugin instead, because " + whole);
+    else
+    {
+        try { scopeFeed = NudgeScopeFeed.Open(paths, WorldReadSwitch.CacheFolder); }
+        catch (WorldReadException ex) { Console.WriteLine("   world read: this neighbourhood is read from every plugin instead, because " + ex.Message); }
+    }
+}
+bool scopeBos = scopeFeed is not null && bosOn && BosDiscovery.Discover(assets.LooseRoots).Count > 0;
+OverlapIndex idx = null!;
 var pluginKey = new ModKey[paths.Count];
 var masterIdx = new HashSet<int>[paths.Count + (bosOn ? 1 : 0)];
 var lightness = new List<(ModKey, bool)>();
 var unreadablePlugins = new List<string>();
 __run.Feature("plugins", paths.Count, "plugins").Stage("scan", "reading plugins", paths.Count, "plugins");
 
-for (int p = 0; p < paths.Count; p++)
+void Pass1()
 {
-    __run.Advance();
-    ISkyrimModGetter mod;
-    try { mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], SkyrimRelease.SkyrimSE); }
-    catch { unreadablePlugins.Add(Path.GetFileName(paths[p])); pluginKey[p] = ModKey.Null; masterIdx[p] = new HashSet<int>(); lightness.Add((ModKey.Null, false)); continue; }
-    using (mod as IDisposable)
+    idx = new OverlapIndex { Bos = bosOn ? new BosFormIndex() : null };
+    lightness.Clear(); unreadablePlugins.Clear();
+    for (int p = 0; p < paths.Count; p++)
     {
-        pluginKey[p] = mod.ModKey;
-        lightness.Add((mod.ModKey, BosHook.IsLight(mod)));
-        var mset = new HashSet<int>();
-        try
+        __run.Advance();
+        ISkyrimModGetter mod;
+        try { mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], SkyrimRelease.SkyrimSE); }
+        catch { unreadablePlugins.Add(Path.GetFileName(paths[p])); pluginKey[p] = ModKey.Null; masterIdx[p] = new HashSet<int>(); lightness.Add((ModKey.Null, false)); continue; }
+        using (mod as IDisposable)
         {
-            var names = mod.ModHeader.MasterReferences.Select(m => m.Master).ToHashSet();
-            for (int q = 0; q < p; q++) if (names.Contains(pluginKey[q])) mset.Add(q);
+            pluginKey[p] = mod.ModKey;
+            lightness.Add((mod.ModKey, BosHook.IsLight(mod)));
+            var mset = new HashSet<int>();
+            try
+            {
+                var names = mod.ModHeader.MasterReferences.Select(m => m.Master).ToHashSet();
+                for (int q = 0; q < p; q++) if (names.Contains(pluginKey[q])) mset.Add(q);
+            }
+            catch { }
+            masterIdx[p] = mset;
+            if (reachRules?.Contains("physics") == true) idx.TrackLand = true;
+            if (scopeFeed is null) idx.Ingest(p, mod);
+            else if (scopeBos) scopeFeed.FillBos(idx.Bos!, p, mod);
         }
-        catch { }
-        masterIdx[p] = mset;
-        if (reachRules?.Contains("physics") == true) idx.TrackLand = true;
-        idx.Ingest(p, mod);
+        if ((p + 1) % 150 == 0) Console.WriteLine($"   ... {p + 1}/{paths.Count} plugins, {sw.Elapsed.TotalSeconds:0}s");
     }
-    if ((p + 1) % 150 == 0) Console.WriteLine($"   ... {p + 1}/{paths.Count} plugins, {sw.Elapsed.TotalSeconds:0}s");
 }
+void IndexedLines()
+{
+    Console.WriteLine($"\nindexed {idx.History.Count:N0} winning refs ({idx.Placements:N0} placements)  ({sw.Elapsed.TotalSeconds:0.0}s)");
+    Console.WriteLine($"   plugins that could not be read (contribute nothing, counted per rule 6): {unreadablePlugins.Count:N0}"
+                    + (unreadablePlugins.Count > 0 ? "  — " + string.Join(", ", unreadablePlugins) : ""));
+    Console.WriteLine($"   overrides that changed only rotation or scale (not a step in the history; the plugin is not responsible): {idx.SilentRePlacements:N0}");
+}
+BosLayer? activeBosLayer = null;
+void LoadBos()
+{
+    if (!bosOn) return;
+    idx.Bos!.SetLoadOrder(lightness);
+    activeBosLayer = BosHook.Load(assets.LooseRoots, idx.Bos);
+}
+Pass1();
 int bosPlugin = bosOn ? paths.Count : -1;
 if (bosOn) masterIdx[bosPlugin] = BosHook.PseudoMasters(paths.Count);
 var closure = DetectorModel.MasterClosure(masterIdx);
-Console.WriteLine($"\nindexed {idx.History.Count:N0} winning refs ({idx.Placements:N0} placements)  ({sw.Elapsed.TotalSeconds:0.0}s)");
-Console.WriteLine($"   plugins that could not be read (contribute nothing, counted per rule 6): {unreadablePlugins.Count:N0}"
-                + (unreadablePlugins.Count > 0 ? "  — " + string.Join(", ", unreadablePlugins) : ""));
-Console.WriteLine($"   overrides that changed only rotation or scale (not a step in the history; the plugin is not responsible): {idx.SilentRePlacements:N0}");
-BosLayer? activeBosLayer = null;
+if (scopeFeed is null) IndexedLines();
+LoadBos();
+if (scopeFeed is not null)
+{
+    if (scopeFeed.Populate(idx, activeBosLayer, bosPlugin, scopeSeeds!) is { } fellBack)
+    {
+        Console.WriteLine("   world read: this neighbourhood is read from every plugin instead, because " + fellBack);
+        scopeFeed = null;
+        Pass1();
+        IndexedLines();
+        LoadBos();
+    }
+    else Console.WriteLine("\n" + scopeFeed.Describe());
+}
 if (bosOn)
 {
-    idx.Bos!.SetLoadOrder(lightness);
-    activeBosLayer = BosHook.Load(assets.LooseRoots, idx.Bos);
-    var bosRep = BosHook.Apply(idx, activeBosLayer, bosPlugin);
-    Console.WriteLine($"   BOS: {activeBosLayer.Inis.Count} *_SWAP.ini read ({activeBosLayer.LinesRead:N0} lines, {activeBosLayer.LinesFailed:N0} the game would refuse, {activeBosLayer.Anomalies.Count:N0} anomalies — bosprobe lists them)");
-    foreach (var l in bosRep.Summary()) Console.WriteLine("   " + l);
+    var bosRep = BosHook.Apply(idx, activeBosLayer!, bosPlugin);
+    Console.WriteLine($"   BOS: {activeBosLayer!.Inis.Count} *_SWAP.ini read ({activeBosLayer.LinesRead:N0} lines, {activeBosLayer.LinesFailed:N0} the game would refuse, {activeBosLayer.Anomalies.Count:N0} anomalies — bosprobe lists them)");
+    foreach (var l in bosRep.Summary()) Console.WriteLine("   " + (scopeFeed is null ? l : l + " (the neighbourhood's references only)"));
 }
 else Console.WriteLine("   BOS: off — record bases (--bos on to apply the *_SWAP.ini layer)");
+scopeFeed?.FillBases(idx);   // the swapper's effective bases too
 if (population is not null)
 {
     population.Bind(idx);
@@ -1495,13 +1577,15 @@ __run.Stage("render-geometry", "preparing strict render geometry and candidates"
 }
 // --nudge (Gate C): the cheap judge of one object's candidate positions (NudgeJudge.cs), over the same candidates, the base
 // game included, in the object's neighbourhood only; then stop.
+// --nudge-scope (Gate F): the same neighbourhood written for the app's quick judge (NudgeScope), then stop.
+List<SurfaceOverlapCandidate> NudgeCandidates(Func<FormKey, Snap, bool> include)
+    => NudgeJudge.Candidates(idx, CandidateGeometryOf, Obstructing, enabledOf, MarkerModel, StateGates, include);
+bool NudgeNoGeometry(FormKey k) => NudgeJudge.NoGeometry(idx, k, enabledOf, Obstructing, MarkerModel, b => SurfaceGeometryOf(b).Soup);
+string nudgeOrder = $"{paths.Count} plugins: {string.Join(", ", paths.Select(Path.GetFileName))}";
 if (nudgeRequestPath is not null)
-    return NudgeJudge.Run(nudgeRequestPath, nudgeOutPath!, idx,
-        include => idx.SurfaceCandidates(CandidateGeometryOf, Obstructing, _ => false, out var nudgeSkips, enabledOf, include, MarkerModel)
-                      .Where(c => StateGates(c, nudgeSkips)).ToList(),
-        IsBaseGame, PluginName,
-        k => enabledOf?.Invoke(k) != false && idx.RefBase.TryGetValue(k, out var nb) && idx.BaseInfo.TryGetValue(nb, out var nbi) && Obstructing.Contains(nbi.Type)
-             && !idx.BaseIsMarker.Contains(nb) && DetectorModel.ClassifyHost(nbi.Type, nbi.Edid) != HostClass.Marker && !MarkerModel(nb) && SurfaceGeometryOf(nb).Soup is null);
+    return NudgeJudge.Run(nudgeRequestPath, nudgeOutPath!, idx, NudgeCandidates, IsBaseGame, PluginName, NudgeNoGeometry, nudgeOrder);
+if (nudgeScopePath is not null)
+    return NudgeJudge.RunScope(scopeSeeds!, nudgeScopeOutPath!, idx, NudgeCandidates, IsBaseGame, PluginName, NudgeNoGeometry, nudgeOrder);
 var candidates = idx.SurfaceCandidates(CandidateGeometryOf, Obstructing, ExcludeResponsible, out var skips, enabledOf,
     sceneCapture ? InSceneScope : null, MarkerModel);
 candidates = candidates.Where(BoundsInSceneScope).ToList();
@@ -1533,13 +1617,7 @@ if (sceneCapture)
     }
 var sceneIncludedKeys = candidates.Select(c => c.Key).Concat(sceneReferenceSeeds).Concat(importedSceneReferences)
     .Concat(sceneUnknownScope.Keys).ToHashSet();
-bool StateGates(SurfaceOverlapCandidate c, CandidateSkips s)
-{
-    if (popMode != PopulationMode.Flags && !arms.Winner(c.Key).Resolved) { s.EnableStateUnresolved++; return false; }
-    if (idx.BosSwaps.TryGetValue(c.Key, out var bos) && (bos.Random || bos.PerSession || bos.PropertiesRandom || bos.Alternatives.Count != 1))
-    { s.BosUnresolved++; return false; }
-    return true;
-}
+bool StateGates(SurfaceOverlapCandidate c, CandidateSkips s) => NudgeJudge.StateGate(idx, arms, popMode, c, s);
 candidates = candidates.Where(c => StateGates(c, skips)).ToList();
 // THE FOLDER RULE (overlapprobe/MeshRule.cs): which base-game references come back in, in the emit pass only. Scene capture
 // and --responsible-pair keep the plugin rule and say so in their manifests.

@@ -13,7 +13,8 @@ static class NavRepairRun
 {
     public static JsonObject Write(string path, NavRepairPlan relink, NavRepairPlan ground, IEnumerable<NavBorderLinks.Row> unproven,
                                    Func<FormKey, (string Plugin, string Path)?> winner, EdgeTolerance tol, EdgeTolerance wide, IReadOnlyList<string> order,
-                                   NaviPlan navi, IReadOnlyList<JsonObject>? useVersions = null)
+                                   NaviPlan navi, IReadOnlyList<JsonObject>? useVersions = null,
+                                   IReadOnlyDictionary<FormKey, (FormKey Seed, string Mover, string Why)>? superseded = null)
     {
         var plans = new JsonArray();
         foreach (var u in useVersions ?? Array.Empty<JsonObject>()) plans.Add(u);
@@ -34,6 +35,10 @@ static class NavRepairRun
                 ["edits"] = Ops(p.Edits),
                 ["change"] = ChangeJson(p.Change),
             });
+            // a row a planned set wins over (Superseded): which set, of which plugin, so a reader names it without parsing "why";
+            // only a row refused for that reason (a ground row refused for its mover, or one refused with a neighbour, is not)
+            if (p.Status == "refused" && superseded is not null && superseded.TryGetValue(p.Nav, out var sup) && p.Why.Contains("refused: " + sup.Why))
+                ((JsonObject)plans[^1]!)["supersededBy"] = new JsonObject { ["set"] = sup.Seed.ToString(), ["plugin"] = sup.Mover };
         }
         var doc = new JsonObject
         {
@@ -68,21 +73,35 @@ static class NavRepairRun
     /// (the patch's source, hashed like any winner), "useVersion" navedit's row object, "edits" its ops and "changes" the
     /// navmeshes it changes. Its ops are not in the plan's top-level "ops": navedit write --repair-plan re-plans the row on
     /// the order and writes its own ops after requiring them equal to these.</summary>
+    /// <summary>THE SET WINS A NAVMESH (the unit after R10, r11-window/GATE-A.md section 2): the planned relink and ground rows
+    /// (<paramref name="planned"/>) that the set seeded at <paramref name="seed"/> from <paramref name="mover"/> supersedes, each
+    /// with its one sentence: a navmesh it changes (<paramref name="changes"/>: its members and the neighbours it re-points) and
+    /// one it was matched against (<paramref name="around"/>), the same two lists <see cref="UseVersionClash"/> reads. Only
+    /// the loser changed: where these once refused the set, the set now refuses them.</summary>
+    public static Dictionary<FormKey, string> Superseded(FormKey seed, string mover, IEnumerable<FormKey> changes, IEnumerable<FormKey> around, ISet<FormKey> planned)
+    {
+        var ch = changes.ToList();
+        var d = new Dictionary<FormKey, string>();
+        foreach (var k in ch.Where(planned.Contains))
+            d[k] = $"{k} is carried from {mover} with {seed}'s set, so its border links become that mod's own; write the set, then check again for what is left.";
+        foreach (var k in around.Where(k => !ch.Contains(k) && planned.Contains(k)))
+            d.TryAdd(k, $"{k} borders {seed}'s set from {mover}, so its border links are matched against that mod's own; write the set, then check again for what is left.");
+        return d;
+    }
+
     /// <summary>Why carrying <paramref name="mover"/>'s version of <paramref name="nav"/> cannot share this plan's patch, in one
     /// sentence, or null. It changes <paramref name="changes"/> and was matched against <paramref name="around"/> (the navmeshes
     /// linking into it, those its version links into, and the planned rows pointing a link at it) as they stand before the patch.
-    /// Refused: a navmesh it changes or was matched against is a planned relink or ground row's (<paramref name="planned"/>), or
-    /// an earlier use_version row changes it (<paramref name="claimed"/>); or a navmesh it changes was an earlier use_version
-    /// row's match (<paramref name="matched"/>). Review of slice B, 2026-11-22, finding 1: a neighbour whose link already fits
-    /// the version is not re-pointed, so a relink of it planned on the old winner went unchecked.</summary>
+    /// Refused: a navmesh it changes or was matched against an earlier use_version row changes (<paramref name="claimed"/>); or
+    /// a navmesh it changes was an earlier use_version row's match (<paramref name="matched"/>). Review of slice B, 2026-11-22,
+    /// finding 1: a neighbour whose link already fits the version is not re-pointed, so a relink of it planned on the old
+    /// winner went unchecked.</summary>
     public static string? UseVersionClash(FormKey nav, string mover, IEnumerable<FormKey> changes, IEnumerable<FormKey> around,
-                                          ISet<FormKey> planned, IReadOnlyDictionary<FormKey, FormKey> claimed, IReadOnlyDictionary<FormKey, FormKey> matched)
+                                          IReadOnlyDictionary<FormKey, FormKey> claimed, IReadOnlyDictionary<FormKey, FormKey> matched)
     {
         var ch = changes.ToList();
         foreach (var k in ch.Concat(around))
         {
-            if (planned.Contains(k))
-                return $"Carrying {mover}'s version of {nav} {(ch.Contains(k) ? "changes" : "is matched against")} {k}, which a relink or ground row in this plan changes too; write them as separate patches.";
             if (claimed.TryGetValue(k, out var by))
                 return $"Carrying {mover}'s version of {nav} {(ch.Contains(k) ? "changes" : "is matched against")} {k}, which carrying a version of {by} in this plan changes too; write them as separate patches.";
         }
@@ -91,6 +110,24 @@ static class NavRepairRun
                 return $"Carrying {mover}'s version of {nav} changes {k}, against which carrying a version of {by} in this plan was matched; write them as separate patches.";
         return null;
     }
+
+    /// <summary>R10: why a use_version row needs no plan of its own, in one sentence, or null: an earlier set of the same plugin
+    /// (<paramref name="carried"/>: navmesh to that set's first navmesh and plugin) already carries <paramref name="nav"/>. Carried
+    /// by another plugin's set it is planned as its own, and UseVersionClash refuses it.</summary>
+    public static string? CarriedWith(FormKey nav, string mover, IReadOnlyDictionary<FormKey, (FormKey Seed, string Mover)> carried)
+        => carried.TryGetValue(nav, out var c) && string.Equals(c.Mover, mover, StringComparison.OrdinalIgnoreCase)
+            ? $"Planned: carried with {c.Seed}'s set from {mover}, which writes {nav} too, so this row has no edits of its own." : null;
+
+    /// <summary>R10: the row of a navmesh carried with an earlier set (<see cref="CarriedWith"/>): planned, no edits, no changes,
+    /// "carriedWith" naming the set's first navmesh, so the writer and the read-back skip it.</summary>
+    public static JsonObject CarriedWithRow(FormKey nav, string mover, string moverPath, FormKey seed, string why) => new()
+    {
+        ["source"] = nav.ToString(), ["class"] = "use_version", ["status"] = "planned", ["why"] = why,
+        ["whyKinds"] = new JsonArray(), ["whyAll"] = new JsonArray(),
+        ["winner"] = new JsonObject { ["plugin"] = mover, ["path"] = moverPath, ["sha256"] = Sha(moverPath) },
+        ["links"] = new JsonArray(), ["adjacencyChange"] = false, ["invariants"] = new JsonArray(), ["useVersion"] = null,
+        ["carriedWith"] = seed.ToString(), ["edits"] = new JsonArray(), ["changes"] = new JsonArray(),
+    };
 
     public static JsonObject UseVersionRow(FormKey nav, string mover, string moverPath, string? refused, UseVersionPlan? u)
     {
@@ -134,9 +171,14 @@ static class NavRepairRun
     };
 
     /// <summary>The re-check: every planned link's verdict on this run (the order with the patch added), from its row's
-    /// physical predicate here, and every row this run has that the base emit lacks.</summary>
+    /// physical predicate here, and every row this run has that the base emit lacks.
+    /// <para>Each planned set (a use_version row with edits of its own) gets its navmeshes' rows instead
+    /// (<paramref name="rowsOn"/>, RowsAt.Compare: base against this run), under "sets": per member and per navmesh it
+    /// re-points, every row gone, new and unchanged, with its kind; <paramref name="unplaced"/>, when the base cannot be
+    /// matched by place, is said there instead.</para></summary>
     public static int Recheck(string planPath, string outPath, Func<string, FormKey, FormKey, int, bool> stillHolds,
-                              IReadOnlySet<string> baseIds, IEnumerable<(string Id, string Kind, string Summary)> rowsHere)
+                              IReadOnlySet<string> baseIds, IEnumerable<(string Id, string Kind, string Summary)> rowsHere,
+                              Func<FormKey, (List<string> Gone, List<string> New, List<string> Same)>? rowsOn = null, string? unplaced = null)
     {
         var plan = JsonNode.Parse(File.ReadAllText(planPath))!;
         var links = new JsonArray();
@@ -167,7 +209,23 @@ static class NavRepairRun
             }
         }
         var created = rowsHere.Where(r => !baseIds.Contains(r.Id)).Select(r => (JsonNode)new JsonObject { ["id"] = r.Id, ["kind"] = r.Kind, ["summary"] = r.Summary }).ToArray();
-        var doc = new JsonObject { ["links"] = links, ["created"] = new JsonArray(created),
+        var sets = new JsonArray();
+        foreach (var p in plan["plans"]!.AsArray().Where(p => (string?)p!["class"] == "use_version" && (string?)p["status"] == "planned" && p["carriedWith"] is null && p["edits"]!.AsArray().Count > 0))
+        {
+            var uv = p!["useVersion"];
+            var navs = new JsonArray();
+            JsonArray Rows(IEnumerable<string> keys) => new(keys.Select(k => (JsonNode)new JsonObject { ["kind"] = k.Split('|')[0], ["key"] = k }).ToArray());
+            void Add(string nav, string role)
+            {
+                if (unplaced is not null || rowsOn is null) return;
+                var (gone, fresh, same) = rowsOn(FormKey.Factory(nav));
+                navs.Add(new JsonObject { ["navmesh"] = nav, ["role"] = role, ["gone"] = Rows(gone), ["new"] = Rows(fresh), ["unchanged"] = Rows(same) });
+            }
+            foreach (var m in uv?["members"] as JsonArray ?? new JsonArray()) Add((string)m!["navmesh"]!, "carried");
+            foreach (var m in uv?["navmeshesRepointed"] as JsonArray ?? new JsonArray()) Add((string)m!, "re-pointed");
+            sets.Add(new JsonObject { ["set"] = (string)p["source"]!, ["plugin"] = (string?)p["winner"]?["plugin"], ["unplaced"] = unplaced, ["navmeshes"] = navs });
+        }
+        var doc = new JsonObject { ["links"] = links, ["created"] = new JsonArray(created), ["sets"] = sets,
                                    ["tally"] = new JsonObject(tally.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))) };
         File.WriteAllText(outPath, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"   re-check of {Path.GetFileName(planPath)}: " + string.Join(", ", tally.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key} {kv.Value}"))

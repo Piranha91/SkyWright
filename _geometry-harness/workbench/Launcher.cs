@@ -303,12 +303,13 @@ internal sealed class Launcher : IAsyncDisposable
             Output = o;
             if (!WorkFolderChosen)
             {
-                try { WorkFolder = WorkFolderRule.Default(o, Instance!); said = $"the Output Folder is '{o}'; the Work Folder is '{WorkFolder}'"; }
+                try { WorkFolder = WorkFolderRule.Default(o, Instance!); WorldReadFolder.Apply(WorkFolder); said = $"the Output Folder is '{o}'; the Work Folder is '{WorkFolder}'"; }
                 catch (InvalidOperationException ex) { WorkFolder = null; said = $"the Output Folder is '{o}'; " + ex.Message.TrimEnd('.'); }
             }
             else said = $"the Output Folder is '{o}'; the Work Folder stays '{WorkFolder}'";
         }
         Remember();
+        PrepareWorldRead();
         return said;
     }
 
@@ -317,8 +318,18 @@ internal sealed class Launcher : IAsyncDisposable
         NeedProfile();
         if (WorkFolderRule.Check(path ?? "", Instance!, Profile!, Game!) is { } why) throw new InvalidOperationException(why);
         lock (_gate) { WorkFolder = OutputFolderPolicy.Full(path!); WorkFolderChosen = true; }
+        WorldReadFolder.Apply(WorkFolder);   // the world read's prepared files follow the Work Folder (WorldReadFolder.cs)
         Remember();
+        PrepareWorldRead();
         return $"the Work Folder is '{WorkFolder}'";
+    }
+
+    /// <summary>The profile's load order and the Work Folder are known: its plugins' world-read files are prepared in the
+    /// background (WorldReadPrepare.cs), so the first cell opened does not prepare them.</summary>
+    void PrepareWorldRead()
+    {
+        if (Instance is { } i && Profile is { } p && Game is { } g && WorkFolder is { } w)
+            WorldReadPrepare.Start(new LoadOrderSpec(i, p, g, null, $"profile '{p}'"), w);
     }
 
     /// <summary>Start a run of the selection; refused in one sentence until the launcher has

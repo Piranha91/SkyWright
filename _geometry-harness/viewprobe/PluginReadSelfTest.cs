@@ -202,7 +202,7 @@ internal static class PluginReadSelfTest
     sealed record Child(int Exit, string Out, string Err, List<JsonElement> Dump);
 
     static Child RunViewprobe(string armDir, string master, string? plugin, bool listPlugin, string[] extraArgs, string? dumpTo,
-                               string[]? modlist = null)
+                               string[]? modlist = null, Dictionary<string, string>? env = null)
     {
         string inst = Path.Combine(armDir, "inst"), game = Path.Combine(armDir, "game"), prof = Path.Combine(inst, "profiles", "P");
         Directory.CreateDirectory(Path.Combine(game, "Data"));
@@ -224,6 +224,7 @@ internal static class PluginReadSelfTest
         foreach (var v in new[] { "HOUSECARL_HARNESS_CONFIG", "HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH" })
             psi.Environment.Remove(v);
         psi.Environment["HOUSECARL_RUNLOG_DIR"] = Path.Combine(armDir, "runlog");
+        if (env is not null) foreach (var (k, v) in env) psi.Environment[k] = v;
         using var p = Process.Start(psi)!;
         var so = p.StandardOutput.ReadToEndAsync();
         var se = p.StandardError.ReadToEndAsync();
@@ -291,6 +292,23 @@ internal static class PluginReadSelfTest
         Check("CTRL-MA master + undamaged override: R1 moved out (absent); terrain (0,0) is the override's",
               cA.Exit == 0 && cA.Dump.Count == 1 && RefIn(cA, R1) is null && aDigest is not null && aDigest != mDigest && aLayers == mLayers + 1,
               Brief(cA) + $"; terrain {aDigest?[..12]} layers {aLayers}");
+
+        // ---- MX1: the override changes after the world read opened it (open risk 2 of the shared world read) ------------------
+        // The fed walk takes cells from the prepared files, keyed by each plugin's hash at the open, and every other record
+        // from the plugins themselves; the seam changes PrA.esp just after the open. With the world read on, the view must be
+        // refused, naming the plugin; with it off there is nothing to mix (every record is read live) and it draws.
+        {
+            bool on = WorldReadChoice.On();
+            var c = RunViewprobe(Path.Combine(root, "arm-changed"), mPath, aPath, true, terrainArgs, Path.Combine(root, "changed.jsonl"),
+                                 env: new() { ["VP_WORLD_READ_CHANGE_AFTER_OPEN"] = "PrA.esp" });
+            if (on)
+                Check("MX1     the override changed after the world read opened it: refused, the plugin named (not two versions mixed)",
+                      c.Exit != 0 && c.Dump.Count == 0 && !Unhandled(c) && Named(c, "PrA.esp", "changed while this view was reading it"),
+                      Brief(c));
+            else
+                Check("MX1     (world read off) the same seam: every record read live, so the view draws",
+                      c.Exit == 0 && c.Dump.Count == 1 && RefIn(c, R1) is null, Brief(c));
+        }
 
         // ---- P2-open: the plugin's header reads, its body does not open -----------------------------------------------------
         {
@@ -543,6 +561,46 @@ internal static class PluginReadSelfTest
               cA.Exit == 0 && cA.Dump.Count == 1 && cA.Dump[0].GetProperty("plugins").GetArrayLength() == 2, Brief(cA));
         Check("OPEN-b  no plugin or record refusal on the undamaged order (CTRL-MA)",
               cA.Exit == 0 && !Named(cA, "could not be read") && !Named(cA, "failed while reading"), Brief(cA));
+        // ---- W1-W5: a view that walks every cell of every plugin never opens the world read (WorldReadFeed.cs): with world
+        // read on and an empty cache folder, each fall-back reason prints its line and leaves no prepared file behind ----
+        foreach (var (name, reason, args, swap) in new (string, string, string[], bool)[]
+        {
+            ("W1      --state", "--state", new[] { "--state", "baseline" }, false),
+            ("W2      --nav-link", "--nav-link", new[] { "--nav-link", $"{M(0x960)}={M(0x961)}" }, false),
+            ("W3      a watched NPC", "a watched NPC", new[] { "--npc", R1.ToString() }, false),
+            ("W4      --stations", "--stations", new[] { "--stations", "0,0" }, false),
+        })
+        {
+            string arm = Path.Combine(root, "arm-whole-" + name[..2].ToLowerInvariant()), cache = Path.Combine(arm, "world-read");
+            if (swap) { Directory.CreateDirectory(Path.Combine(arm, "inst", "mods", "Pr")); File.WriteAllLines(Path.Combine(arm, "inst", "mods", "Pr", "PrTest_SWAP.ini"), new[] { "[Forms]" }); }
+            var w = RunViewprobe(arm, mPath, aPath, true, new[] { target, "--world-read", "on", "--world-read-cache", cache }.Concat(args).ToArray(), Path.Combine(arm, "dump.jsonl"));
+            var left = Directory.Exists(cache) ? Directory.GetFiles(cache, "*", SearchOption.AllDirectories)
+                .Where(f => f.EndsWith(".swr", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(f).Contains(".partial-")).ToList() : new List<string>();
+            bool line = w.Out.Contains("this view walks every cell of every plugin instead, because", StringComparison.Ordinal) && w.Out.Contains(reason, StringComparison.Ordinal);
+            Check($"{name}: walks whole, says so, and prepares no world read file on an empty cache folder",
+                  line && left.Count == 0,
+                  (line ? "fall-back line printed" : "NO fall-back line") + $"; {left.Count} prepared file(s) left in the cache folder"
+                  + (left.Count > 0 ? $" ({string.Join(", ", left.Select(Path.GetFileName).Take(3))})" : "") + $"; {Brief(w)}");
+        }
+        // ---- W5: a *_SWAP.ini view is FED (the swapper's index comes from the prepared files, WorldRead.FillBosIndex) and
+        // equals the whole walk: the same winning state and the same BOS line (lines read, lines the game refuses, anomalies) ----
+        {
+            Child Swap(string wr)
+            {
+                string arm = Path.Combine(root, "arm-swap-" + wr);
+                Directory.CreateDirectory(Path.Combine(arm, "inst", "mods", "Pr"));
+                File.WriteAllLines(Path.Combine(arm, "inst", "mods", "Pr", "PrTest_SWAP.ini"),
+                    new[] { "[Forms]", $"0x{Stat.ID:X}~PrMaster.esm|0x{Stat.ID:X}~PrMaster.esm", "PrNoSuchForm|0x801~PrMaster.esm" });
+                return RunViewprobe(arm, mPath, aPath, true, new[] { target, "--world-read", wr, "--world-read-cache", Path.Combine(arm, "world-read") }, Path.Combine(arm, "dump.jsonl"));
+            }
+            var on = Swap("on"); var off = Swap("off");
+            static string BosLine(Child c) => c.Out.Split('\n').FirstOrDefault(l => l.Contains("*_SWAP.ini read from the VFS", StringComparison.Ordinal))?.Trim() ?? "(no BOS line)";
+            static string Refs(Child c) => c.Dump.Count == 0 ? "(no dump)" : c.Dump[^1].GetProperty("refs").GetRawText();
+            bool fed = on.Out.Contains("plugin cells fed to the walk", StringComparison.Ordinal) && !on.Out.Contains("walks every cell of every plugin instead", StringComparison.Ordinal);
+            bool same = on.Exit == 0 && off.Exit == 0 && BosLine(on) == BosLine(off) && BosLine(on).Contains("1 *_SWAP.ini") && Refs(on) == Refs(off);
+            Check("W5      a *_SWAP.ini in the order: the view is fed, and its winning state and BOS line equal the whole walk's",
+                  fed && same, $"{(fed ? "fed" : "NOT fed")}; on: {BosLine(on)}; off: {BosLine(off)}; refs {(Refs(on) == Refs(off) ? "equal" : "DIFFER")}; {Brief(on)}");
+        }
         {
             var f = RunViewprobe(Path.Combine(root, "arm-findltex-ok"), mPath, aPath, true,
                                  new[] { target, "--eye", "100,100,600", "--look", "2000,2000,0", "--find-ltex", "PrLtex" }, null);
