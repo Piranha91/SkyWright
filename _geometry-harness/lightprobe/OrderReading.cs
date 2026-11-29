@@ -357,9 +357,11 @@ sealed class OrderReading : IDisposable
             }
             string OwnerKey(int o) => o < on.Count ? on[o].Key.ToString() : groundKeys[o - on.Count];
             long buildStarted = Stopwatch.GetTimestamp();
-            var scene = needsScene ? new LightScene(parts, LightingWork.Sampling) : null;
+            ILightQueries? scene = !needsScene ? null : measurements.Diagnostics
+                ? new LightScene(parts, LightingWork.Sampling) : new LightInstanceScene(parts, LightingWork.Sampling);
             geometrySeconds += Stopwatch.GetElapsedTime(buildStarted).TotalSeconds;
-            if (measurements.Diagnostics) geom = new { triangles = scene!.Triangles, degenerateSkipped = scene.DegenerateSkipped, nonOpaqueSkipped = scene.NonOpaqueSkipped,
+            var detailedScene = scene as LightScene;
+            if (measurements.Diagnostics) geom = new { triangles = detailedScene!.Triangles, degenerateSkipped = detailedScene.DegenerateSkipped, nonOpaqueSkipped = detailedScene.NonOpaqueSkipped,
                          unreadable = refused.Select(r => new { key = r.Key.ToString(), reason = r.Why }).ToList() };
             var litLights = lights.Where(l => l.On).ToList();
             foreach (var l in litLights)

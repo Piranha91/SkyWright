@@ -58,7 +58,7 @@ public sealed class LightCheckMeasurementRequest
     public bool NeedsAreas(string key) => Diagnostics || _areas.Contains(key);
     public bool NeedsFacing(string key) => Diagnostics || _facing is null || _facing.Contains(key) || NeedsAreas(key);
 
-    public LightCheckMeasurement Measure(LightScene? scene, string key, Vector3 at, double radius, LightCheckWork work,
+    public LightCheckMeasurement Measure(ILightQueries? scene, string key, Vector3 at, double radius, LightCheckWork work,
                                           CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
