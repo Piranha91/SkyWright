@@ -32,6 +32,31 @@ static class OcclDirectedSearchSelfTest
         check("DS4 a dense plane yields after a finite slice without losing or repeating pairs", order.Length == 34
             && order[8].Plane == planes[1] && order.Select(i => i.Id).Distinct().Count() == 34
             && order.Select(i => i.Ordinal).SequenceEqual(Enumerable.Range(0, 34).Select(i => (long)i)), "stable resumable work order");
+        var manyContents = Enumerable.Range(0, 257).Select(i => new FormKey(world.ModKey, (uint)(0x1000 + i))).ToArray();
+        var manyPlanes = Enumerable.Range(0, 128).Select(i => new OcclDirectedPlane(new(world.ModKey, (uint)(0x2000 + i)),
+            world, cell.ToString(), manyContents)).ToArray();
+        manyPlanes[^1] = manyPlanes[^1] with { Content = manyContents.ToArray() }; // distinct list, same reference keys
+        var targetKeys = manyPlanes.Where((_, i) => i % 7 == 0).Select(p => p.Key)
+            .Concat(manyContents.Where((_, i) => i % 11 == 0)).ToHashSet();
+        // Independent oracle: enumerate the old full product, then apply the owner answer.
+        var oracle = OcclDirectedOrder.Enumerate(manyPlanes).Where(w => targetKeys.Contains(w.Plane.Key) || targetKeys.Contains(w.Content))
+            .Select(w => w.Id).ToHashSet(StringComparer.Ordinal);
+        int questions = 0;
+        var selectedWork = OcclDirectedOrder.SelectTargets(manyPlanes, k => { questions++; return targetKeys.Contains(k); });
+        var reduced = OcclDirectedOrder.Enumerate(selectedWork.Planes).ToArray();
+        check("DS24 selected construction preserves every eligible pair from the exhaustive product", oracle.SetEquals(reduced.Select(w => w.Id))
+            && reduced.Length == oracle.Count && selectedWork.ExcludedPairs + reduced.Length == 128L * 257,
+            "no duplicate, omitted or invented selected pair");
+        check("DS25 owner questions and filtered content storage scale with records, not pairs", questions == 128 + 257
+            && selectedWork.OwnerQueries == questions && ReferenceEquals(selectedWork.Planes[1].Content, selectedWork.Planes[2].Content)
+            && ReferenceEquals(selectedWork.Planes[0].Content, manyContents), "one closure answer per key, one filtered list per shared world population");
+        check("DS26 selected work keeps deterministic dense continuation ordinals", reduced.Select(w => w.Ordinal)
+            .SequenceEqual(Enumerable.Range(0, reduced.Length).Select(i => (long)i))
+            && reduced.Select(w => w.Id).SequenceEqual(OcclDirectedOrder.Enumerate(selectedWork.Planes).Select(w => w.Id)), "repeated enumeration is identical");
+        bool targetCancelled = false;
+        try { OcclDirectedOrder.SelectTargets(manyPlanes, _ => true, new CancellationToken(true)); }
+        catch (OperationCanceledException) { targetCancelled = true; }
+        check("DS27 cancelled target construction publishes no reduced inventory", targetCancelled, "caller retains unknown total until construction completes");
         var region = OcclDirectedSearch.Region(new HashSet<(int, int)> { (-1, 0) });
         check("DS5 lazy bounds retain giant off-origin and high-storey content", OcclusionPairIndex.MayOverlap(new(contents[0], world,
             new(100000, 100000, 0), new[] { new SphereBound(new(0, 0, 100000), 30) }), region), "unread ground does not prune Z");
@@ -257,7 +282,9 @@ static class OcclDirectedSearchSelfTest
         result = OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, selected, new[] { "Skyrim.esm" }, 120, null, Stopwatch.StartNew());
         using var targeted = JsonDocument.Parse(File.ReadAllBytes(selected));
         check("DS15 target exclusion avoids model and floor work", result == 0
-            && targeted.RootElement.GetProperty("coverage").GetProperty("counts").GetProperty("excluded-target").GetInt32() == 2
+            && targeted.RootElement.GetProperty("coverage").GetProperty("excludedTargetPairs").GetInt32() == 2
+            && targeted.RootElement.GetProperty("coverage").GetProperty("potentialPairs").GetInt32() == 0
+            && targeted.RootElement.GetProperty("pairs").GetArrayLength() == 0
             && targeted.RootElement.GetProperty("models").GetArrayLength() == 0, "actual chain owners precede expensive reads");
         Directory.CreateDirectory(Path.Combine(dir, "meshes", "search")); File.WriteAllBytes(Path.Combine(dir, "meshes", "search", "2304.nif"), new byte[] { 1 });
         bool changed = false;

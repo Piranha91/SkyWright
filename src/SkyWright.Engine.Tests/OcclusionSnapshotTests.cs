@@ -203,6 +203,8 @@ public sealed class OcclusionSnapshotTests : IClassFixture<WorldReadWorld>
             Assert.Equal(new[] { missing }, snapshot.Missing);
             Assert.DoesNotContain(parent, snapshot.Inventory);
             Assert.True(snapshot.MayInvolveMod(unchanged, "base game")); // only its remote parent changed
+            Assert.True(snapshot.MayInvolveAnyMod(unchanged, new HashSet<string> { "A" }));
+            Assert.True(snapshot.MayInvolveAnyMod(child, new HashSet<string> { "not present" })); // missing branch cannot prove exclusion
             Assert.Equal(2, snapshot.Cost.DependencyRecords);
             Assert.Equal(4, snapshot.Cost.CellSections);
         }

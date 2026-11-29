@@ -48,6 +48,35 @@ sealed record OcclDirectedWork(long Ordinal, OcclDirectedPlane Plane, FormKey Co
 static class OcclDirectedOrder
 {
     internal const int Quantum = 8;
+    /// <summary>Apply the existing conservative owner question once per reference, before
+    /// constructing any plane/content product. Unknown ownership must return true.</summary>
+    internal static (IReadOnlyList<OcclDirectedPlane> Planes, long ExcludedPairs, int OwnerQueries) SelectTargets(
+        IReadOnlyList<OcclDirectedPlane> planes, Func<FormKey, bool> mayInvolve, CancellationToken cancel = default)
+    {
+        var owners = new Dictionary<FormKey, bool>();
+        var lists = new Dictionary<IReadOnlyList<FormKey>, IReadOnlyList<FormKey>>(ReferenceEqualityComparer.Instance);
+        bool May(FormKey key)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (!owners.TryGetValue(key, out bool involved)) owners[key] = involved = mayInvolve(key);
+            return involved;
+        }
+        long excluded = 0;
+        var selected = new List<OcclDirectedPlane>(planes.Count);
+        foreach (var plane in planes)
+        {
+            IReadOnlyList<FormKey> content = plane.Content;
+            if (!May(plane.Key))
+            {
+                if (!lists.TryGetValue(content, out var kept)) lists[content] = kept = content.Where(May).ToArray();
+                excluded += content.Count - kept.Count;
+                content = kept;
+            }
+            selected.Add(plane with { Content = content });
+        }
+        return (selected, excluded, owners.Count);
+    }
+
     // Stable bounded slices prevent a dense plane from monopolizing the allowance. Shared per-world content
     // arrays are retained once; no plane x content product is materialized, including on continuation.
     internal static IEnumerable<OcclDirectedWork> Enumerate(IReadOnlyList<OcclDirectedPlane> planes)

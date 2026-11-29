@@ -72,6 +72,7 @@ static class OcclDirectedSearch
         var stationFacts = new Dictionary<FormKey, OcclDirectedStationMemo>();
         long? total = null; string phase = "prepared inputs", stop = "finite search completed";
         int graphReads = 0, contextsBuilt = 0, fieldsBuilt = 0, freshPairs = 0;
+        long excludedTargetPairs = 0; int targetOwnerQueries = 0;
         double? firstCandidateSeconds = null;
         try
         {
@@ -121,6 +122,13 @@ static class OcclDirectedSearch
                 .ThenBy(k => k.ToString(), StringComparer.Ordinal).ToArray());
             planes = planeFacts.OrderBy(p => p.Key.ToString(), StringComparer.Ordinal)
                 .Select(p => new OcclDirectedPlane(p.Key, p.World, p.Cell, orderedContent[p.World])).ToList();
+            if (targetMods.Count > 0)
+            {
+                var selectedWork = OcclDirectedOrder.SelectTargets(planes,
+                    key => snapshot.MayInvolveAnyMod(key, targetMods), cancel.Token);
+                planes = selectedWork.Planes.ToList();
+                excludedTargetPairs = selectedWork.ExcludedPairs; targetOwnerQueries = selectedWork.OwnerQueries;
+            }
             total = planes.Sum(p => (long)p.Content.Count);
             phase = "resume validation";
             if (saved is not null) modelSources.Restore(saved.Assets, cancel.Token);
@@ -177,48 +185,43 @@ static class OcclDirectedSearch
                 OcclDirectedPairResult result;
                 try
                 {
-                    if (targetMods.Count > 0 && !snapshot.MayInvolveAnyMod(work.Plane.Key, targetMods) && !snapshot.MayInvolveAnyMod(work.Content, targetMods))
-                        result = Result("excluded-target", "no selected mod in either version/enable-parent closure");
+                    if (!plans.TryGetValue(work.Plane.Key, out var plan)) plans[work.Plane.Key] = plan = OcclDirectedStationContext.PlanFor(read, snapshot, work.Plane.Key);
+                    var win = snapshot.Chains.Version(work.Content, null)!;
+                    var spheres = Spheres(win);
+                    var region = Region(plan.Squares);
+                    if (!OcclusionPairIndex.MayOverlap(new(work.Content, work.Plane.Worldspace,
+                        new(win.Position.X, win.Position.Y, win.Position.Z), spheres), region))
+                        result = Result("excluded-bounds", "complete winning bounds outside all proposed station squares and content reach");
+                    else if (spheres is not { Count: > 0 }) result = Result("unassessed", OcclusionAttribution.ModelUnread);
                     else
                     {
-                        if (!plans.TryGetValue(work.Plane.Key, out var plan)) plans[work.Plane.Key] = plan = OcclDirectedStationContext.PlanFor(read, snapshot, work.Plane.Key);
-                        var win = snapshot.Chains.Version(work.Content, null)!;
-                        var spheres = Spheres(win);
-                        var region = Region(plan.Squares);
-                        if (!OcclusionPairIndex.MayOverlap(new(work.Content, work.Plane.Worldspace,
-                            new(win.Position.X, win.Position.Y, win.Position.Z), spheres), region))
-                            result = Result("excluded-bounds", "complete winning bounds outside all proposed station squares and content reach");
-                        else if (spheres is not { Count: > 0 }) result = Result("unassessed", OcclusionAttribution.ModelUnread);
-                        else
+                        if (!stationFacts.TryGetValue(plan.Plane, out var memo))
                         {
-                            if (!stationFacts.TryGetValue(plan.Plane, out var memo))
+                            OcclStationValidation Validate(StationPose pose)
                             {
-                                OcclStationValidation Validate(StationPose pose)
+                                Tick(); var context = Context(plan); var proof = context.Validate(pose, cancel.Token);
+                                // Same deterministic prefix after eviction/resume. A preceding content pair
+                                // cannot extend another pair's proof allowance or alter a cached answer.
+                                if (!proof.Complete && proof.Reason == StationRejection.Unreachable
+                                    && context.Navmeshes.Closure.Pending > 0 && context.GraphExpansionReads < RemoteLinksPerPlane)
                                 {
-                                    Tick(); var context = Context(plan); var proof = context.Validate(pose, cancel.Token);
-                                    // Same deterministic prefix after eviction/resume. A preceding content pair
-                                    // cannot extend another pair's proof allowance or alter a cached answer.
-                                    if (!proof.Complete && proof.Reason == StationRejection.Unreachable
-                                        && context.Navmeshes.Closure.Pending > 0 && context.GraphExpansionReads < RemoteLinksPerPlane)
-                                    {
-                                        graphReads += context.ExpandGraph(RemoteLinksPerPlane - context.GraphExpansionReads, cancel.Token);
-                                        proof = context.Validate(pose, cancel.Token);
-                                    }
-                                    return proof;
+                                    graphReads += context.ExpandGraph(RemoteLinksPerPlane - context.GraphExpansionReads, cancel.Token);
+                                    proof = context.Validate(pose, cancel.Token);
                                 }
-                                memo = new(plan.Plane.ToString(), plan.Worldspace.ToString(),
-                                    (x, y) => { Tick(); return Context(plan).Environment(x, y, cancel.Token); }, Validate);
-                                stationFacts.Add(plan.Plane, memo);
+                                return proof;
                             }
-                            var answer = OcclDirectedViews.Compose(work.Plane.Key, work.Content, plan.Worldspace.ToString(), plan.Cell,
-                                rule, snapshot.Chains, Spheres, (x, y) => { Tick(); return memo.Environment(x, y); },
-                                pose => { Tick(); return memo.Validate(pose); }, BaseGame);
-                            var views = answer.Views.Select(v => View(v, targetMods)).ToArray();
-                            string status = views.Any(v => v.Disposition == "Candidate") ? "render-candidate"
-                                : answer.FactsRefusal is not null || views.Any(v => v.Disposition is "StationUnassessed" or "AttributionUnassessed")
-                                    ? "unassessed" : "sampled-without-witness";
-                            result = Result(status, answer.FactsRefusal, views);
+                            memo = new(plan.Plane.ToString(), plan.Worldspace.ToString(),
+                                (x, y) => { Tick(); return Context(plan).Environment(x, y, cancel.Token); }, Validate);
+                            stationFacts.Add(plan.Plane, memo);
                         }
+                        var answer = OcclDirectedViews.Compose(work.Plane.Key, work.Content, plan.Worldspace.ToString(), plan.Cell,
+                            rule, snapshot.Chains, Spheres, (x, y) => { Tick(); return memo.Environment(x, y); },
+                            pose => { Tick(); return memo.Validate(pose); }, BaseGame);
+                        var views = answer.Views.Select(v => View(v, targetMods)).ToArray();
+                        string status = views.Any(v => v.Disposition == "Candidate") ? "render-candidate"
+                            : answer.FactsRefusal is not null || views.Any(v => v.Disposition is "StationUnassessed" or "AttributionUnassessed")
+                                ? "unassessed" : "sampled-without-witness";
+                        result = Result(status, answer.FactsRefusal, views);
                     }
                 }
                 catch (Exception ex) when (ex is StationSceneUnreadable or StationFloorUnreadable)
@@ -251,7 +254,8 @@ static class OcclDirectedSearch
         OcclAudit.WriteDocument(outputPath, new
         {
             schema = renderer is null ? Schema : "occlprobe/directed-measured/1", binding, configuration, checkpoint = checkpointPath, stop, phase,
-            coverage = new { recordInventoryKnown = snapshot is not null, potentialPairs = total, completedPairs = completed.Count,
+            coverage = new { recordInventoryKnown = snapshot is not null, inventoryPairs = total + excludedTargetPairs,
+                excludedTargetPairs, potentialPairs = total, completedPairs = completed.Count,
                 pairInventoryComplete = snapshot is not null && unknownRecords.Count == 0 && snapshot.Missing.Count == 0,
                 notAttempted = total - completed.Count, counts, unknownRecords, missingDependencies = snapshot?.Missing.Select(k => k.ToString()).ToArray(),
                 geometrySearchFinished = total is not null && completed.Count == total,
@@ -259,7 +263,7 @@ static class OcclDirectedSearch
                 statement = renderer is null ? "finite viewpoint search; geometry candidates require rendering; no exhaustive clear-world conclusion"
                     : "finite exact-eye measurements in the declared static renderer population; unattempted and unassessed views retained; held admission, no exhaustive clear-world or general game-visibility conclusion" },
             costs = new { totalSeconds = elapsed.Elapsed.TotalSeconds, allowanceSeconds, firstGeometryCandidateSeconds = firstCandidateSeconds,
-                freshPairs, resumedPairs = completed.Count - freshPairs, contextsBuilt, fieldsBuilt, graphReads,
+                freshPairs, resumedPairs = completed.Count - freshPairs, targetOwnerQueries, contextsBuilt, fieldsBuilt, graphReads,
                 stationEnvironmentReads = stationFacts.Values.Sum(m => m.EnvironmentReads),
                 stationEnvironmentHits = stationFacts.Values.Sum(m => m.EnvironmentHits),
                 stationProofReads = stationFacts.Values.Sum(m => m.ProofReads), stationProofHits = stationFacts.Values.Sum(m => m.ProofHits),

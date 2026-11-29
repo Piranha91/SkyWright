@@ -1,0 +1,36 @@
+# Directed occlusion search
+
+`occlprobe --directed REQUEST.json --occlusion-rule RULE.json --out RESULT.json`
+investigates a finite exterior scope using the existing attribution and station
+proof owners. `--measure-directed` adds exact-camera rendering of proven
+candidates. It does not sample a route through the whole worldspace.
+
+Requests use schema `occlprobe/directed-request/1`, state `load-time`, and a
+`worlds` array. Each world has a plugin-qualified `worldspace`, explicit `cells`
+and explicit `childWorldspaces`. The command also accepts the usual load-order
+and instance arguments. `--target PLUGIN` may be repeated.
+
+For selected mods, worklist construction asks the existing conservative
+version/enable-parent ownership question once per distinct reference. A plane
+that may involve the selection keeps every content candidate. Other planes
+share a filtered content list. Missing or unread dependencies remain eligible.
+The later attribution rule still decides whether a selected mod is responsible.
+Without targets, the instrument search retains its unfiltered order.
+
+Coverage separates `inventoryPairs`, `excludedTargetPairs`, and `potentialPairs`
+(the eligible worklist). `completedPairs`, `notAttempted` and `counts` describe
+that eligible worklist only. Excluded pairs do not get individual checkpoint
+rows. An interrupted inventory remains unknown; it is not a completed empty
+search. Stable dense ordinals apply to the eligible worklist. Checkpoints from
+another build are refused by their existing binding.
+
+The default allowance is 120 seconds for setup, geometry and requested renders
+together. Exit 3 preserves incomplete work. Final input verification is
+mandatory and may extend the allowance. `--resume CHECKPOINT.work.jsonl`
+continues only when configuration, assets, rules, code, camera and renderer
+identities still match; every invocation writes a new output/checkpoint.
+
+Sampling without a witness is not a clear-world conclusion. The measured path
+retains exact camera, attribution, input refusals and pixel facts under its
+declared static scene policy. Game admission remains held; this optimization
+changes neither the pixel threshold nor the behavioral claim.
