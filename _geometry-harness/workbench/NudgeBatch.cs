@@ -1,5 +1,6 @@
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
+using ViewProbe;
 
 namespace Workbench;
 
@@ -147,5 +148,57 @@ internal static class NudgeMasters
         if (masters.Count > l)
             return $"the nudge of {scope} would give the patch {masters.Count} masters, more than the {l} a plugin can have, so nothing is staged; nudge one cell at a time, or commit what is staged and nudge the rest into a second patch.";
         return null;
+    }
+}
+
+/// <summary>What the batch's one proof gives back: the whole re-check (its created rows, contactprobe's), the row probe's two
+/// emits on disk, the route arm per moved object, and the population line.</summary>
+internal sealed record NudgeBatchProofRun(RecheckResult Whole, string UnpatchedEmit, string PatchedEmit, IReadOnlyDictionary<FormKey, RouteArmResult> Route, string Population);
+
+/// <summary>The batch's proof as the session takes it: each object's note, the places proved, whether every line was confirmed,
+/// its word and the banner.</summary>
+internal sealed record NudgeBatchProved(string Batch, IReadOnlyDictionary<FormKey, string> Notes, IReadOnlyDictionary<FormKey, RefPlacementEdit.Pose> Poses,
+                                        bool Confirmed, string Word, string Banner);
+
+/// <summary>A cell's or a plugin's nudge as one batch (Gate D): the movers judged one after another, most crowded first, by the
+/// quick judge with the places already chosen applied (and what is staged outside the batch); the re-judge at the staged places;
+/// the master count; the batch staged as one undo, every line not yet proven; then one proof in the background whose words are
+/// read per object. Abort is the token: during the search nothing is staged.</summary>
+internal sealed class NudgeBatchLane
+{
+    internal delegate Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> SettleFor(FormKey key, IReadOnlyDictionary<FormKey, RefPlacementEdit.Pose> moved);
+    internal delegate Task<NudgeBatchProofRun> ProveBatch(IReadOnlyList<PendingEdit> edits, CancellationToken ct);
+
+    readonly SettleFor _settle;
+    readonly Func<IReadOnlyList<(FormKey Key, RefPlacementEdit.Pose After, string Note)>, string, string> _stage;
+    readonly ProveBatch _prove;
+    readonly Func<IReadOnlyList<PendingEdit>, CancellationToken, Task<IReadOnlyList<string>>> _masters;
+    readonly Action<string>? _say, _log;
+    readonly Func<string, string> _nameOf;
+
+    internal NudgeBatchLane(SettleFor settle, Func<IReadOnlyList<(FormKey Key, RefPlacementEdit.Pose After, string Note)>, string, string> stage, ProveBatch prove,
+                            Func<IReadOnlyList<PendingEdit>, CancellationToken, Task<IReadOnlyList<string>>> masters,
+                            Action<string>? say = null, Func<string, string>? nameOf = null, Action<string>? log = null)
+    { _settle = settle; _stage = stage; _prove = prove; _masters = masters; _say = say; _nameOf = nameOf ?? (k => k); _log = log; }
+
+    internal string Phase { get; private set; } = "not started";
+    internal string? BatchId { get; private set; }
+    internal IReadOnlyList<string> Order { get; private set; } = Array.Empty<string>();
+    internal IReadOnlyList<(FormKey Key, string Move, string Note)> Moved { get; private set; } = Array.Empty<(FormKey, string, string)>();
+    internal IReadOnlyList<NudgeLeftAlone> LeftAlone { get; private set; } = Array.Empty<NudgeLeftAlone>();
+    internal double? StagedSeconds { get; private set; }
+    internal Task<NudgeBatchProved>? Proof { get; private set; }
+
+    /// <summary>GATE 3 STUB (red first): stages every mover 8 units west of its home without judging, and says it is clear.</summary>
+    internal Task<string> RunAsync(string label, NudgeScope scope, IReadOnlyList<NudgeMover> movers, IReadOnlyList<NudgeLeftAlone> leftAlone,
+        IReadOnlyDictionary<FormKey, RefPlacementEdit.Pose> homes, Func<FormKey, string?> refusal, IReadOnlyList<PendingEdit> stagedBefore,
+        IReadOnlyDictionary<string, Vec3> outside, IReadOnlySet<string> removed, CancellationToken ct)
+    {
+        BatchId = NudgeRule.BatchId(label);
+        var moves = movers.Select(m => (m.Key, homes[m.Key] with { Position = new Vec3(homes[m.Key].Position.X - 8, homes[m.Key].Position.Y, homes[m.Key].Position.Z) },
+                                        $"moved 8 units (8 west) from where the load order places it; {NudgeRule.Checked}")).ToList();
+        var said = _stage(moves, BatchId);
+        Moved = moves.Select(m => (m.Key, "8 units (8 west)", m.Item3)).ToList();
+        return Task.FromResult($"Staged a nudge of {moves.Count} objects in {label}: {said}");
     }
 }
