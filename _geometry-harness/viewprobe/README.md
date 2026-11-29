@@ -2711,6 +2711,15 @@ or unrecorded inputs, failed alpha decoding, posed NPCs and requested distant LO
 qualification incomplete. The plugin/camera/renderer identities and scene coverage must still be
 validated by the consumer; this asset receipt alone does not certify a complete game scene.
 
+`depthScene` schema `occlusion-depth-scene/2`, policy `authored-static-loaded-grid/2`, separates
+blocker coverage from culling-prediction limitations. A bad stored sphere or alpha-test flag does
+not imply missing uploaded geometry. Missing/unread source shapes, ambiguous joins, unequal
+geometry counts, invalid uploaded vertices/indices, omitted non-effect materials and unresolved
+runtime poses still refuse coverage. The existing static hidden/effect/editor-marker exclusions
+remain explicit. Coverage is checked once per model per shot, using existing source and renderer
+facts without another NIF decode. Subject culling, scene population, alpha-input verification and
+pixel thresholds are unchanged; a complete finite static scene is not a complete live-game scene.
+
 #### `--occlusion-query`: count the isolated draws on the GPU
 
 `--occlusion-query` (only with `--depth-measurement`) keeps every isolated draw as it is and replaces the read-back,

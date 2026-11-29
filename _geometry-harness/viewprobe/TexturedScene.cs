@@ -889,6 +889,7 @@ static class TexturedScene
         else if (live is null) { graphicsShot?.TrackOwnedTexture("diagnostic-orange", orange); shotResources.TrackTexture(orange); }
 
         var builtCache = new Dictionary<string, List<NifMeshBuilder.BuiltMesh>?>(StringComparer.OrdinalIgnoreCase);
+        var depthCoverageRead = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // A MATO names a MODEL, not a texture, so the covering's diffuse is whatever that model's
         // first drawable shape carries in slot 0 (vanilla snow: landscape/snowmatshader.nif). Built
@@ -1097,6 +1098,12 @@ static class TexturedScene
                 geometryInputIssues.TryGetValue(rel, out var observedIssue) ? observedIssue : null,
                 source.Issue, source.Hash, rendererInputHash);
             if (geometryInputIssues.TryGetValue(rel, out var geometryInputIssue)) ro.Issue ??= geometryInputIssue;
+            if (depthMeasurement is not null && depthCoverageRead.Add(rel))
+            {
+                if (source.Issue is not null) occl.DepthIssues.Add($"{rel}: {source.Issue}");
+                if (geometryInputIssue is not null) occl.DepthIssues.Add($"{rel}: {geometryInputIssue}");
+                foreach (var issue in DepthCoverage.Model(source.Model, built)) occl.DepthIssues.Add($"{rel}: {issue}");
+            }
             if (built is null || built.Count == 0)
             {
                 missingMesh++; ro.Issue ??= "renderer produced no geometry"; noGeometry.Add(rel);
@@ -2532,6 +2539,9 @@ static class TexturedScene
             if (stateView.BuiltMode == "diff") occl.SceneIssues.Add("state diff combines two populations and is not a gameplay state");
             if (npcActors.Count > 0) occl.SceneIssues.Add("posed NPCs are rendered but their engine culling bounds are unsupported");
             if (occl.Refs.Any(r => r.Ref.BosRandom)) occl.SceneIssues.Add("random BOS state is not pinned to a measured game state");
+            if (cullAbove is not null) occl.DepthIssues.Add("height clipping changes occluding geometry");
+            if (stateView.BuiltMode == "diff") occl.DepthIssues.Add("state diff combines two populations and is not a gameplay state");
+            if (occl.Refs.Any(r => r.Ref.BosRandom)) occl.DepthIssues.Add("random BOS state is not pinned to a measured game state");
             // Both depth passes use the same single-sample FBO. Resolving MSAA depth can select
             // different covered samples when the rest of the scene is removed. Off-mode colour
             // rendering still uses its original MSAA path after every saved visibility flag is restored.
@@ -2643,7 +2653,11 @@ static class TexturedScene
                             + "cache hit(s) re-encoded to different bytes");
                 }
             }
-            else occl.SceneIssues.Add("interactive view has no captured shape visibility measurement");
+            else
+            {
+                occl.SceneIssues.Add("interactive view has no captured shape visibility measurement");
+                occl.DepthIssues.Add("interactive view has no captured shape visibility measurement");
+            }
             // BEFORE the sink, because the sink WRITES the report and the report carries the
             // unreadable-asset block. Classifying only at the census - which prints after this -
             // left every report's block empty, which is how this ordering was found.
@@ -2653,8 +2667,13 @@ static class TexturedScene
                 if (npcActors.Count > 0) measuredInputs.Unmodelled("posed NPC asset inputs are not fingerprinted by this measurement");
                 if (DistantLodLayer.Requested) measuredInputs.Unmodelled("distant LOD inputs are not fingerprinted by this measurement");
                 measuredInputs.ConfirmUnchanged();
-                if (!measuredInputs.Complete) occl.SceneIssues.Add("depth-affecting asset inputs are incomplete");
+                if (!measuredInputs.Complete)
+                {
+                    occl.SceneIssues.Add("depth-affecting asset inputs are incomplete");
+                    occl.DepthIssues.Add("depth-affecting asset inputs are incomplete");
+                }
             }
+            else occl.DepthIssues.Add("depth-affecting asset inputs were not measured");
             planeReport(occl);
             ViewProbe.RenderStages.Progress(occl.VisibilityDraws);
         }

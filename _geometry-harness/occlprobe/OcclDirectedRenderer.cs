@@ -60,7 +60,7 @@ sealed class OcclDirectedRenderer
         Identity = Policy + ":" + Hash(JsonSerializer.SerializeToUtf8Bytes(new { packageDigest,
             controller = ConfigurationIdentity.Sha256File(Path.ChangeExtension(controller, ".dll")),
             camera = OcclDirectedViews.Policy, band = OcclusionPixelScore.Policy,
-            scene = "authored-static-loaded-grid/1", raster = 1200, aspect = 1, msaa = 0, visibilityBudget = 4096,
+            scene = "authored-static-loaded-grid/2", raster = 1200, aspect = 1, msaa = 0, visibilityBudget = 4096,
             bos = "on", state = "load-time", measurement = "selected depth" }));
     }
 

@@ -367,6 +367,7 @@ sealed class OcclusionState
     public readonly List<RefOcclusion> Refs = new();
     public readonly IReadOnlyList<PlaneRender> Planes;
     public readonly List<string> SceneIssues = new();
+    public readonly List<string> DepthIssues = new();
     public string? SceneDepthHash;
     public string? SceneDepthPath;
     public const int DefaultVisibilityBudget = 256;

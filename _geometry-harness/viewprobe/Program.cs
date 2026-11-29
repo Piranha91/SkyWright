@@ -5281,9 +5281,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 // qualify this finite renderer population; this never asserts a complete live-game population.
                 var depthScene = visibleBandCounts ? new
                 {
-                    schema = "occlusion-depth-scene/1", issues = os.SceneIssues.ToArray(), unreadBase,
-                    complete = os.SceneIssues.Count == 0 && unreadBase == 0,
-                    policy = "authored-static-loaded-grid/1",
+                    schema = ViewProbe.DepthCoverage.Schema, issues = os.DepthIssues.ToArray(), unreadBase,
+                    complete = os.DepthIssues.Count == 0 && unreadBase == 0,
+                    policy = ViewProbe.DepthCoverage.Policy,
                     scope = "same-camera unculled renderer population; ±2 edge and ±5 listed large references entering the 3x3; excludes runtime populations and does not certify general game visibility"
                 } : null;
                 // The scene's scope, said where a reader of the verdicts looks (V1, lane V 2026-10-10): the ±2 game grid

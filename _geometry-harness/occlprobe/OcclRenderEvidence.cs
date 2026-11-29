@@ -74,7 +74,7 @@ sealed record OcclRenderEvidence(OcclusionPixelResult Score, string SceneDepthSh
         var scope = doc["sceneScope"];
         Need(Number(scope?["edgeRadius"], 2) && Number(scope?["largeRadius"], 5), "blocker scope");
         var scene = doc["depthScene"];
-        Need(Text(scene?["schema"]) == "occlusion-depth-scene/1" && Text(scene?["policy"]) == "authored-static-loaded-grid/1"
+        Need(Text(scene?["schema"]) == "occlusion-depth-scene/2" && Text(scene?["policy"]) == "authored-static-loaded-grid/2"
             && scene?["issues"] is JsonArray, "scene receipt");
         var inputs = mode?["depthInputs"];
         Need(Text(inputs?["schema"]) == "occlusion-depth-inputs/1" && Bool(inputs?["verified"], true)

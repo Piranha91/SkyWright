@@ -62,7 +62,7 @@ static class OcclRenderSelfTest
                     measurementSelection = new { schema = "occlusion-measurement-selection/1", selectionSha256 = expected.Selection, planes = new[] { plan.Plane }, subjects = new[] { plan.Subject } },
                     depthInputs = new { schema = "occlusion-depth-inputs/1", verified = true, complete = true, assets = new[] { asset }, issues = Array.Empty<string>() } } },
                 sceneScope = new { edgeRadius = 2, largeRadius = 5 },
-                depthScene = new { schema = "occlusion-depth-scene/1", policy = "authored-static-loaded-grid/1", complete = true, issues = Array.Empty<string>(), unreadBase = 0 },
+                depthScene = new { schema = "occlusion-depth-scene/2", policy = "authored-static-loaded-grid/2", complete = true, issues = Array.Empty<string>(), unreadBase = 0 },
                 unreadableAssets = (object?)null, terrainLayersUnreadable = (object?)null, sceneDepthSha256 = H('2'), inputSha256 = H('3'),
                 candidateBodies = new[] { new { id = 0, subject = plan.Subject, baseForm = expected.Subject.BaseForm, mesh,
                     constructed = false, shape = "wall", block = 7, assetSha256 = expected.Subject.Sha256,
@@ -114,5 +114,7 @@ static class OcclRenderSelfTest
         check("RV29 assembly enumeration order is immaterial", Read(reordered).Score.VisibleHiding, "file identity owns build matching");
         Reject("RV30 a changed plugin order refuses", d => { var a = d["plugins"]!.AsArray(); var f = a[0]; a.RemoveAt(0); a.Add(f); });
         Reject("RV31 the subject must occur in the consumed asset receipt", d => d["appearance"]!["measurementMode"]!["depthInputs"]!["assets"]!.AsArray().Clear());
+        Reject("RV32 old scene coverage contracts refuse", d => d["depthScene"]!["schema"] = "occlusion-depth-scene/1");
+        Reject("RV33 old population policies refuse", d => d["depthScene"]!["policy"] = "authored-static-loaded-grid/1");
     }
 }

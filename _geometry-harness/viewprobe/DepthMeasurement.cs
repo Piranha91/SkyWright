@@ -174,6 +174,7 @@ public sealed class DepthMeasurement
         Check("requested band identifies its frozen policy", System.Text.Json.JsonSerializer.Serialize(new DepthMeasurement { VisibleBand = true }.ReportEntry()).Contains(SkyWright.Engine.OcclusionPixelScore.Policy), true);
         DepthInputsSelfTest.Run(Check);
         RenderBaseFacts.SelfTest(Check);
+        DepthCoverageSelfTest.Run(Check);
         Console.WriteLine($"depth-measurement selftest: {n} cases, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
