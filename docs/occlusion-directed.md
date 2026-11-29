@@ -69,6 +69,22 @@ artifact becomes a receipt output. Run integrity, reuse checks and bundle
 verification reject an artifact omitted from the receipt even if the remaining
 files and manifest were rehashed.
 
+Exhausting the available pair worklist is separate from establishing its record
+inventory. Exit 0 means that finite worklist finished; when records or dependencies
+are unknown the stop text says the inventory remains incomplete, and coverage
+retains those unknowns. It never means a complete visibility survey. A renderer
+crash or a successful child missing requested reports is reported as a renderer
+failure, with completed reports retained for continuation, not as spent time.
+
+Station construction refuses missing, duplicate or deleted base metadata before
+large-reference reach filtering. Otherwise an unknown giant floor outside the
+ordinary neighbour cells could disappear before its geometry reader is called.
+
+The extended default renderer report adds configuration/depth-input identity
+fields. Its input hash can differ from reports from older builds even where
+pixels agree. Compare shared input facts, camera and measurements explicitly;
+do not treat whole-report byte equality across these versions as the contract.
+
 An explicit runcontrol `resume` schedules one further bounded segment of an
 unfinished accepted search. It checks the previous result and artifacts before
 launching, then the probe rechecks its checkpoint binding. Every segment has a

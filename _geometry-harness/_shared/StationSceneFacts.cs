@@ -222,8 +222,15 @@ sealed class StationSceneFacts
             {
                 _floor.NoteBase(key, facts.Bounds);
                 _models[key] = facts.Model;
-                if (facts.Unread) _unreadModels.Add(key);
+                if (facts.Unread)
+                {
+                    _unreadModels.Add(key);
+                    _refusals.Add($"station base {key} has unread or deleted metadata");
+                }
             }
+            // Reach filtering precedes ModelOf. Without OBND/model facts an outside-neighbourhood reference
+            // could disappear there before ModelOf has any opportunity to report the missing base.
+            else _refusals.Add($"station base {key} is missing from the metadata inventory");
         if (interior is not null) return; // interiors have no exterior LAND/grid/water survey
         for (int p = 0; p < paths.Count; p++)
         {

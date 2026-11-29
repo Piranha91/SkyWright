@@ -48,6 +48,12 @@ static class OcclCheckSelfTest
                 double.NaN, null, Stopwatch.StartNew(), options)) && !File.Exists(Path.Combine(dir, "missing-target.json.rule.json")), "no empty selected scan");
         check("OC7 claimed completion with pending views refuses", Refuses(() => (result with
             { Coverage = result.Coverage with { CandidateViews = 1, PendingViews = 1 } }).Validate(path)), "no success from partial measurements");
+        var unknownFinished = result with { Stop = OcclusionCheckReport.FinishedWithUnknownInventory,
+            Coverage = result.Coverage with { UnknownRecords = 1 } };
+        check("OC21 finished finite work retains unknown inventory in the shared contract",
+            !Refuses(() => unknownFinished.Validate(path)) && Refuses(() => (unknownFinished with
+            { Coverage = unknownFinished.Coverage with { UnknownRecords = 0, MissingDependencies = 0 } }).Validate(path)),
+            "new completion wording is bound to nonzero unknown coverage");
         check("OC8 partial result cannot hide unknown inventory behind a zero total", Refuses(() => (partial with
             { Coverage = partial.Coverage with { PotentialPairs = 0, NotAttempted = 0, GeometrySearchFinished = true } }).Validate(expired)), "unknown is not zero");
         check("OC9 escaped and absolute artifact paths refuse", Refuses(() => (result with { Artifacts = new[] {

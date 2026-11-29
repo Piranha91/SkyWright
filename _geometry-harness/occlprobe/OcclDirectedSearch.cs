@@ -251,14 +251,18 @@ static class OcclDirectedSearch
         int? pendingViews = renderer is null ? null : candidateViews - renderer.Results.Count;
         if (pendingViews is > 0 && stop == "finite search completed")
             stop = "render allowance exhausted";
+        if (renderer?.Failure is { } failure && !userCancelled)
+            stop = failure + (stop is "finite search completed" or "render allowance exhausted" ? "" : "; " + stop);
         bool finished = total is not null && completed.Count == total && stop == "finite search completed" && pendingViews is not > 0;
+        bool inventoryComplete = snapshot is not null && unknownRecords.Count == 0 && snapshot.Missing.Count == 0;
+        if (finished && !inventoryComplete) stop = OcclusionCheckReport.FinishedWithUnknownInventory;
         var counts = completed.GroupBy(p => p.Status).ToDictionary(g => g.Key, g => g.Count());
         OcclAudit.WriteDocument(outputPath, new
         {
             schema = renderer is null ? Schema : "occlprobe/directed-measured/1", binding, configuration, checkpoint = checkpointPath, stop, phase,
             coverage = new { recordInventoryKnown = snapshot is not null, inventoryPairs = total + excludedTargetPairs,
                 excludedTargetPairs, potentialPairs = total, completedPairs = completed.Count,
-                pairInventoryComplete = snapshot is not null && unknownRecords.Count == 0 && snapshot.Missing.Count == 0,
+                pairInventoryComplete = inventoryComplete,
                 notAttempted = total - completed.Count, counts, unknownRecords, missingDependencies = snapshot?.Missing.Select(k => k.ToString()).ToArray(),
                 geometrySearchFinished = total is not null && completed.Count == total,
                 candidateViews, pendingViews, visibleWitnesses = renderer?.Results.Count(v => v.Score?.VisibleHiding == true) ?? 0,

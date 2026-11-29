@@ -102,6 +102,31 @@ static class OcclDirectedContextSelfTest
             check("SC9 a plan from different source bytes cannot be combined", wrongIdentity, "prepared identity boundary");
             check("SC10 cancellation propagates out of live assembly", cancelled, "no complete context published");
             source.Read.ConfirmUnchanged();
+
+            // Filed in a required neighbouring cell, but anchored outside the ordinary 3x3. Missing base
+            // bounds cannot silently remove this possible giant floor in the large-reference reach pass.
+            var absentBase = K(0x920);
+            var uncertain = new PlacedObject(K(0x921), rel) { Placement = new Placement { Position = new(4 * 4096 + 1000, 500, 0) } };
+            uncertain.Base.SetTo(absentBase); neighbour.Temporary.Add(uncertain);
+            foreach (string variant in new[] { "missing", "deleted" })
+            {
+                if (variant == "deleted") mod.Statics.Add(new Static(absentBase, rel) { IsDeleted = true });
+                string subdir = Path.Combine(dir, variant); Directory.CreateDirectory(subdir);
+                string brokenPath = Path.Combine(subdir, mod.ModKey.FileName.String);
+                mod.BeginWrite.ToPath(brokenPath).WithLoadOrder(Array.Empty<ISkyrimModGetter>()).NoCheckIfLowerRangeDisallowed().Write();
+                var brokenSource = StationSceneSource.Open(new[] { brokenPath }, Path.Combine(subdir, "cache"));
+                var brokenRead = brokenSource.Read;
+                var seed = OcclusionSnapshot.Read(brokenRead, new[] { ground.FormKey }, Array.Empty<FormKey>(), brokenRead.PluginNames, masters);
+                var brokenPlan = OcclDirectedStationContext.PlanFor(brokenRead, seed, plane);
+                var brokenSnapshot = OcclusionSnapshot.Read(brokenRead, brokenPlan.RecordCells, new[] { plane }, brokenRead.PluginNames, masters);
+                string? refused = null; int beforeModels = models;
+                try { _ = new OcclDirectedStationContext(brokenSource, brokenSnapshot, brokenPlan, Array.Empty<FormKey>(), Model, 1); }
+                catch (StationSceneUnreadable ex) { refused = ex.Message; }
+                check("SC11 " + variant + " base outside the floor neighbourhood refuses before reach filtering",
+                    refused?.Contains(absentBase.ToString(), StringComparison.Ordinal) == true && models == beforeModels,
+                    refused ?? "incorrectly built a complete station context");
+                brokenRead.ConfirmUnchanged();
+            }
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

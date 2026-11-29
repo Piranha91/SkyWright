@@ -21,6 +21,7 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
     IReadOnlyList<OcclusionArtifact> Artifacts)
 {
     internal const string CurrentSchema = "skywright.occlusion-check/1";
+    internal const string FinishedWithUnknownInventory = "available pair worklist completed; record inventory remains incomplete";
     internal static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true,
@@ -81,7 +82,8 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
         Need((long)c.MeasuredViews + c.PendingViews == c.CandidateViews && Witnesses!.Count + UnassessedViews!.Count <= c.MeasuredViews,
             "measured view count");
         Need(!SearchFinished || (c.RecordInventoryKnown && c.GeometrySearchFinished && c.PendingViews == 0
-            && Stop == "finite search completed"), "completion claim");
+            && (Stop == "finite search completed" || (Stop == FinishedWithUnknownInventory
+                && (c.UnknownRecords > 0 || c.MissingDependencies > 0)))), "completion claim");
         var files = new Dictionary<string, OcclusionArtifact>(StringComparer.OrdinalIgnoreCase);
         foreach (var artifact in Artifacts!)
         {

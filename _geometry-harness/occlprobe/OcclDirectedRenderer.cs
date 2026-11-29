@@ -30,6 +30,7 @@ sealed class OcclDirectedRenderer
     internal string Identity { get; }
     internal double? FirstVisibleSeconds { get; private set; }
     internal int ChildJobs { get; private set; }
+    internal string? Failure { get; private set; }
     internal IReadOnlyList<ChildResult> Children => children;
     internal IReadOnlyCollection<AssetInputSnapshot.Identity> AssetInputs => assets.Identities;
 
@@ -156,7 +157,9 @@ sealed class OcclDirectedRenderer
             throw new IOException("The renderer's process tree was not confirmed stopped; inspect the child log before continuing.");
         // Each file acquires its final name only after ReportSink.Flush/Move. A later stopped shot cannot erase
         // preceding completed measurements. Malformed/mismatched files are refusals, never successful zeroes.
-        if (!Directory.Exists(rendered)) return;
+        bool hasReports = Directory.Exists(rendered);
+        Failure ??= ChildFailure(result, hasReports);
+        if (!hasReports) return;
         foreach (string path in Directory.EnumerateFiles(rendered, "*-planes.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
             string? id = null;
@@ -174,6 +177,14 @@ sealed class OcclDirectedRenderer
                 results.Add(id, new(id, owners[id].Pair.Id, plan.Cell, path, null, null, null, ex.Message, false));
             }
         }
+        Failure ??= ChildFailure(result, plans.Keys.All(results.ContainsKey));
+    }
+
+    internal static string? ChildFailure(ChildResult result, bool reportsComplete)
+    {
+        if (result.Attempt == 0 || result.Stopped is not null) return null; // runner's explicit deadline/cancellation owner
+        if (result.ExitCode != 0) return $"renderer failed with exit {result.ExitCodeUnsigned?.ToString() ?? "unknown"}; inspect the render child log and retry";
+        return reportsComplete ? null : "renderer ended without every requested report; inspect the render child log and retry";
     }
 
     internal static IReadOnlyList<string> Arguments(string renderer, string shots, string rendered, string selection,

@@ -12,6 +12,15 @@ static class OcclDirectedSearchSelfTest
 {
     internal static void Run(Action<string, bool, string> check, bool renderDriver = false)
     {
+        var child = new ChildResult("render-fixture", 0, 1, null, 1);
+        check("DR8 failed renderer is not a spent allowance", OcclDirectedRenderer.ChildFailure(child with { ExitCode = 17 }, false)
+            is { } failure && failure.Contains("exit 17") && !failure.Contains("allowance"), "preserve child failure even without a report directory");
+        check("DR9 successful renderer missing reports is an explicit failure", OcclDirectedRenderer.ChildFailure(child, false) is not null
+            && OcclDirectedRenderer.ChildFailure(child, true) is null, "exit zero alone does not supply measurements");
+        check("DR10 real runner stops retain their deadline or cancellation meaning",
+            OcclDirectedRenderer.ChildFailure(child with { ExitCode = null, Stopped = "deadline", TreeStopped = true }, false) is null
+            && OcclDirectedRenderer.ChildFailure(child with { ExitCode = null, Stopped = "cancellation", TreeStopped = true }, false) is null
+            && OcclDirectedRenderer.ChildFailure(child with { Attempt = 0, Stopped = "before-launch" }, false) is null, "no invented crash on a stopped child");
         var world = FormKey.Factory("000800:Search.esp"); var cell = FormKey.Factory("000801:Search.esp");
         byte[] Request(string state = "load-time") => JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -294,5 +303,21 @@ static class OcclDirectedSearchSelfTest
         try { OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, Path.Combine(dir, "stale.json"), Array.Empty<string>(), 120, interrupted, Stopwatch.StartNew()); }
         catch (IOException) { changed = true; }
         check("DS16 resumed work revalidates previously missing winning assets", changed && !File.Exists(Path.Combine(dir, "stale.json")), "changed input refuses publication");
+
+        var unread = new PlacedObject(K(0x902), release); // nondeleted header without a readable placement
+        unread.Base.SetTo(K(0xA00)); ground.Temporary.Add(unread);
+        mod.BeginWrite.ToPath(path).WithLoadOrder(new ISkyrimModGetter[] { master }).Write();
+        var unknownCfg = cfg with { Plugins = cfg.Plugins.Select(p => p with
+            { Sha256 = ConfigurationIdentity.Sha256File(p.Path), Bytes = new FileInfo(p.Path).Length }).ToArray() };
+        string unknownPath = Path.Combine(dir, "unknown-inventory.json");
+        result = OcclDirectedSearch.Write(unknownCfg, modsDir, assets, request, rule, unknownPath, Array.Empty<string>(), 120, null, Stopwatch.StartNew());
+        using var unknown = JsonDocument.Parse(File.ReadAllBytes(unknownPath));
+        var unknownCoverage = unknown.RootElement.GetProperty("coverage");
+        check("DI1 finished available work does not claim a complete record inventory", result == 0
+            && unknownCoverage.GetProperty("geometrySearchFinished").GetBoolean()
+            && !unknownCoverage.GetProperty("pairInventoryComplete").GetBoolean()
+            && unknownCoverage.GetProperty("unknownRecords").GetArrayLength() > 0
+            && unknown.RootElement.GetProperty("stop").GetString()!.Contains("record inventory remains incomplete"),
+            "terminal finite queue, explicit unknown population, no clean visibility conclusion");
     }
 }
