@@ -191,9 +191,12 @@ internal static class Recheck
         IEnumerable<string> buildDirs, string? localProbesRoot, Action<string> say, IReadOnlyList<string>? disabled = null,
         IReadOnlyList<string>? moved = null, CancellationToken ct = default,
         IReadOnlyList<(string Key, SkyWright.Engine.Vec3 Home, SkyWright.Engine.Vec3 At)>? routeAt = null, Action<string>? armReported = null,
-        bool batch = false, IReadOnlyList<RequestedEdit>? asked = null)
+        bool batch = false, IReadOnlyList<RequestedEdit>? asked = null, RecheckPairReuse? pairReuse = null)
     {
         var clock = Stopwatch.StartNew();
+        pairReuse ??= new RecheckPairReuse();
+        bool reusePairs = Environment.GetEnvironmentVariable("WB_RECHECK_PAIR_REUSE") != "0";
+        var pairJobs = new List<RecheckPairReuse.Job>();
         Directory.CreateDirectory(workDir);
         if (!ProbeOfCheck.TryGetValue(row.CheckId, out var probe)) throw new InvalidOperationException($"a {row.CheckId} row has no probe re-run here.");
         var (adapter, candidate) = FromBundle(bundleDir, row.CheckId, arm);
@@ -223,6 +226,12 @@ internal static class Recheck
             {
                 var emit = Path.Combine(workDir, $"{prefix}{label}.json");
                 var args = Args(adapter, order, emit, baseEmit, workDir, label, population, instance, profile, game);
+                var pairJob = reusePairs ? pairReuse.Prepare(probe, folder, local, digest ?? "", workDir, args) : null;
+                if (pairJob is not null)
+                {
+                    pairJobs.Add(pairJob);
+                    say($"geometry reuse for {probe} {label}: {pairJob.Inputs.Count} verified pair-result file(s); the current population and attribution are still evaluated");
+                }
                 var sw = Stopwatch.StartNew();
                 var (x, _) = Run(exe, args, Path.Combine(workDir, $"{prefix}{label}.log"), ct);
                 sw.Stop();
@@ -230,6 +239,8 @@ internal static class Recheck
                 if (x != 0 || !File.Exists(emit)) throw new InvalidOperationException($"{probe} {label} exited {x} without an emit; see {Path.Combine(workDir, prefix + label + ".log")}.");
                 // The build that made it, read again after the run: a folder rebuilt mid-run is not the build chosen.
                 var after = engine.PackageDigest(folder, workDir) ?? "";
+                RecheckPairReuse.VerifyInputs(pairJob);
+                pairReuse.Complete(pairJob, x, after);
                 return new ProbeRun(label, emit, after, sw.Elapsed.TotalSeconds, x, Path.Combine(workDir, $"{prefix}{label}.log"));
             }
             var u = Go("unpatched", unOrder, null);
@@ -260,6 +271,7 @@ internal static class Recheck
         // R1: the patch is the bytes every arm measured until the proof's end, and the receipt says what was measured
         RecheckResult Finish(RecheckResult r, string? routeNote)
         {
+            foreach (var job in pairJobs) RecheckPairReuse.VerifyInputs(job);
             var now = RecheckDelta.Sha256Of(pluginPath);
             if (!string.Equals(now, delta.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"{patchPlugin} changed while it was proved (content {delta.Sha256[..12]} read back, {now[..12]} now), so the proof is not of the patch on disk; prove again.");

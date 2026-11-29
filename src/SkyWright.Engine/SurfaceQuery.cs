@@ -264,6 +264,8 @@ public sealed class PairResultCache
         ["path"] = "an output: the call's path, stored with the result",
     };
     public const string Format = "overlapprobe-pair-results-1";
+    public const int DefaultMaxEntries = 100_000;
+    readonly int _maxEntries;
 
     readonly object _sync = new();
     readonly string _probeSha, _coreSha, _header;
@@ -274,8 +276,10 @@ public sealed class PairResultCache
     public long Hits, Misses, NotStored, ReadEntries;
     public readonly List<string> FilesRead = new(), FilesSkipped = new();
 
-    public PairResultCache(string probeSha, string coreSha, double pairSeconds)
+    public PairResultCache(string probeSha, string coreSha, double pairSeconds, int maxEntries = DefaultMaxEntries)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxEntries, 1);
+        _maxEntries = maxEntries;
         _probeSha = probeSha; _coreSha = coreSha; _pairSeconds = pairSeconds;
         _header = System.Text.Json.JsonSerializer.Serialize(new Header(Format, probeSha, coreSha, MeshIntersection.PolicyVersion, pairSeconds));
     }
@@ -350,6 +354,8 @@ public sealed class PairResultCache
         {
             if (outcome.Reason is "cancelled" or "pair time budget exhausted" || (outcome.Reason?.StartsWith("mesh query failed", StringComparison.Ordinal) ?? false))
             { NotStored++; return; }
+            if (_read.Count + _mine.Count >= _maxEntries && !_mine.ContainsKey(key) && !_read.ContainsKey(key))
+            { NotStored++; return; }
             _mine[key] = (outcome, path);
         }
     }
@@ -379,6 +385,12 @@ public sealed class PairResultCache
             string? line;
             while ((line = r.ReadLine()) is not null)
             {
+                // Read is atomic. A file beyond this run's remaining capacity is a miss, never a partial receipt.
+                if (entries.Count >= _maxEntries - _read.Count - _mine.Count)
+                {
+                    FilesSkipped.Add($"{Path.GetFileName(path)}: pair-result capacity reached");
+                    return "capacity";
+                }
                 var l = System.Text.Json.JsonSerializer.Deserialize<Line>(line) ?? throw new InvalidDataException("an empty line");
                 var v = l.V;
                 entries.Add((l.K, (new SurfaceQueryOutcome(v.Status, v.Reason, v.SurfaceRelation, v.Containment, v.Intersects, v.TrianglePairsTested)
