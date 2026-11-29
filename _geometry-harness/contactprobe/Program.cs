@@ -668,11 +668,18 @@ if (threads > 1 && (geomReport is not null || MemStages.On || Environment.GetEnv
 }
 // Built with the one-thread (lean) budget whatever the route: the hashes before the route is decided then hold the same memory
 // on either route; the fit check raises it for the fast route.
-try { cidx = new ContactIndex(GeomOf, cacheBudget, memoiseGeometry: !boundedGeometry, automaticThreads: 1) { Epsilon = eps, Reach = reach, NearBand = 2f * eps, BoxBand = 2f * eps + 2f, ReadRadius = radiusOn }; }
+bool localQueryOrder = selectedModes == 0 && Environment.GetEnvironmentVariable("WB_CONTACT_LOCAL_ORDER") != "0";
+ContactIndex NewIndex()
+{
+    var index = new ContactIndex(GeomOf, cacheBudget, memoiseGeometry: !boundedGeometry, automaticThreads: 1)
+        { Epsilon = eps, Reach = reach, NearBand = 2f * eps, BoxBand = 2f * eps + 2f, ReadRadius = radiusOn, LocalQueryOrder = localQueryOrder };
+    index.Budget.StableLargestTie = threads > 1;
+    meshReader.Store(boundedGeometry, index.Budget);
+    if (phaseTimersPath is not null) index.Timer = new ContactTimer();
+    return index;
+}
+try { cidx = NewIndex(); }
 catch (CacheBudget.AutomaticBudgetUnavailableException ex) { Console.Error.WriteLine(ex.Message + "; " + ex.Selection.Describe()); return 2; }
-cidx.Budget.StableLargestTie = threads > 1;
-meshReader.Store(boundedGeometry, cidx.Budget);
-if (phaseTimersPath is not null) cidx.Timer = new ContactTimer();
 var idx = cidx.Index;
 // --bos on (default): the Base Object Swapper reader replaces each reference's record base with the base the
 // game loads, and a moving override becomes a placement step under a pseudo-plugin after the last real one
@@ -689,6 +696,21 @@ var unreadable = new List<string>();
 var landIndex = terrain ? new CellBoundaryIndex() : null;   // --terrain: every plugin's LAND, in the same pass
 __run.Feature("plugins", paths.Count, "plugins").Stage("scan", "reading plugins", paths.Count, "plugins");
 
+PopulationReadFeed? populationFeed = null;
+if (population is not null && localQueryOrder)
+{
+    string? whole = !WorldReadSwitch.On(out var why) ? why ?? "off"
+        : stateSpec is not null || forceEnable.Count > 0 ? "explicit enable states need the whole-order index"
+        : bosOn && BosDiscovery.Discover(assets.LooseRoots).Count > 0 ? "active BOS rules need the whole-order form index"
+        : null;
+    if (whole is not null) Console.WriteLine("   world read: contact population reads every plugin instead, because " + whole);
+    else
+        try { populationFeed = PopulationReadFeed.Open(paths, population, WorldReadSwitch.CacheFolder); }
+        catch (WorldReadException ex) { Console.WriteLine("   world read: contact population reads every plugin instead, because " + ex.Message); }
+}
+void Pass1()
+{
+lightness.Clear(); unreadable.Clear();
 for (int p = 0; p < paths.Count; p++)
 {
     __run.Advance();
@@ -707,10 +729,32 @@ for (int p = 0; p < paths.Count; p++)
         }
         catch { }
         masterIdx[p] = mset;
-        idx.Ingest(p, mod);
+        if (populationFeed is null) idx.Ingest(p, mod);
+        else idx.IngestRecords(p, WorldRead.TopLevelRecords(mod));
         landIndex?.Ingest(p, mod);
     }
     if ((p + 1) % 150 == 0) Console.WriteLine($"   ... {p + 1}/{paths.Count} plugins, {sw.Elapsed.TotalSeconds:0}s");
+}
+}
+Pass1();
+if (populationFeed is not null)
+{
+    try
+    {
+        var predicateKeys = basePath is null ? Enumerable.Empty<FormKey>() : ConflictIo.Read(basePath).Conflicts
+            .SelectMany(c => c.Necessary.Concat(c.Alternative ?? new List<ConflictRecord>())).Select(r => FormKey.Factory(r.FormKey));
+        populationFeed.Populate(idx, population!, predicateKeys, completePredicateSpaces: true, completeReferenceSpaces: true);
+        Console.WriteLine(populationFeed.Describe());
+    }
+    catch (WorldReadException ex)
+    {
+        Console.WriteLine("   world read: contact population reads every plugin instead, because " + ex.Message);
+        populationFeed = null;
+        try { cidx = NewIndex(); }
+        catch (CacheBudget.AutomaticBudgetUnavailableException budget) { Console.Error.WriteLine(budget.Message + "; " + budget.Selection.Describe()); return 2; }
+        idx = cidx.Index; idx.Bos = bosOn ? new BosFormIndex() : null;
+        Pass1();
+    }
 }
 int bosPlugin = bosOn ? paths.Count : -1;
 if (bosOn) masterIdx[bosPlugin] = BosHook.PseudoMasters(paths.Count);
@@ -1150,6 +1194,8 @@ string sweepPopulation = (population?.Identity("load-time") ?? "load-time") + me
 string sweepState = cidx.State?.Name ?? EnablePopulation.BaselineStateName;
 string sweepPolicy = ContactCredit.SweepPolicy(eps, reach, radiusOn, bosOn, allRows, forceEnable);
 if (contactDomain is not null) sweepPolicy += "; " + ContactDependencyDomain.Policy;
+if (localQueryOrder) sweepPolicy += "; " + ContactIndex.LocalQueryPolicy;
+if (populationFeed is not null) sweepPolicy += PopulationReadFeed.Policy;
 // --reverse-of: the baseline order's rows and coverage are the baseline emit's, once it is shown to be this run's own; only the
 // --base rows are measured, with the code a full reverse uses.
 if (reverseOfPath is not null)

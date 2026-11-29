@@ -713,6 +713,49 @@ def prepared_overlap_controls():
 TESTS.append(("C428 prepared/full overlap inputs and workers1/2 preserve rows, out-of-scope predicates and query coverage", prepared_overlap_controls))
 
 
+def prepared_contact_controls():
+    """The local-query policy must give identical complete relationship facts with full and prepared inputs."""
+    L = lab()
+    variables = ("WB_CONTACT_LOCAL_ORDER", "SKYWRIGHT_WORLD_READ", "SKYWRIGHT_WORLD_READ_CACHE")
+    previous = {k: os.environ.get(k) for k in variables}
+    try:
+        os.environ["WB_CONTACT_LOCAL_ORDER"] = "1"
+        os.environ["SKYWRIGHT_WORLD_READ_CACHE"] = str(L.tmp / "world-read")
+        for arm in ("with", "without"):
+            docs, details = {}, {}
+            other = "without" if arm == "with" else "with"
+            for reader in ("off", "on"):
+                os.environ["SKYWRIGHT_WORLD_READ"] = reader
+                for threads in (1, 2):
+                    dest = L.tmp / f"contact-read-{arm}-{reader}-{threads}.json"
+                    detail = dest.with_suffix(".rows.json")
+                    result = L.probe("contactprobe", arm, ["--population", L.population, "--threads", str(threads),
+                        "--emit", dest, "--json", detail, "--base", L.out[("contactprobe", other)][0]])
+                    assert result.returncode == 0, result.stdout[-1500:] + result.stderr[-1500:]
+                    if reader == "on":
+                        assert "world read: population spaces and complete holders:" in result.stdout, result.stdout[:1500]
+                    doc = L.load(dest)
+                    assert "contact/local-query-order/1" in doc["MeasurementPolicy"]
+                    assert doc["MeasurementPolicy"].endswith("+population-spaces-v1") == (reader == "on")
+                    docs[(reader, threads)], details[(reader, threads)] = doc, L.load(detail)
+            oracle = docs[("off", 1)]
+            for key, doc in docs.items():
+                assert rows_of(doc) == rows_of(oracle), (arm, key, "changed findings")
+                assert doc.get("Predicates") == oracle.get("Predicates"), (arm, key, "changed predicates")
+                assert details[key] == details[("off", 1)], (arm, key, "changed complete relationships")
+                for line in ("dependent-host pairs", "mesh responsibility"):
+                    assert coverage(doc, line) == coverage(oracle, line), (arm, key, line)
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+TESTS.append(("C429 canonical contact full/prepared inputs and workers1/2 preserve every relationship and predicate", prepared_contact_controls))
+
+
 def main():
     for name, fn in TESTS:
         check(name, fn)

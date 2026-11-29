@@ -63,6 +63,77 @@ static class PopulationReadFeedSelfTest
             t.Check("PR6 " + arm + ": planning exhaustion requests full walk", bounded, "zero budget");
         }
         Restoration(t);
+        CrossSpaceContact(t);
+    }
+
+    static void CrossSpaceContact(ProbeSelfTest t)
+    {
+        const SkyrimRelease rel = SkyrimRelease.SkyrimSE;
+        string dir = Path.Combine(t.Root, "population-cross-space"); Directory.CreateDirectory(dir);
+        var master = new SkyrimMod(ModKey.FromFileName("PopulationRooms.esm"), rel);
+        FormKey K(uint n) => new(master.ModKey, n);
+        var body = K(0x800); var origin = K(0x810); var destination = K(0x811);
+        var seed = K(0x900); var dependent = K(0x901); var host = K(0x902);
+        var outside = K(0x812); var predicate = K(0x903); var replacement = K(0x904);
+        master.Statics.Add(new Static(body, rel) { EditorID = "SolidBox", Model = new Model { File = "fixture-box.nif" } });
+        void Place(SkyrimMod mod, FormKey cell, params FormKey[] refs)
+        {
+            var c = new Cell(cell, rel) { Flags = Cell.Flag.IsInteriorCell };
+            foreach (var key in refs)
+            {
+                var r = new PlacedObject(key, rel) { Placement = new Placement { Position = new P3Float(0, 0, 0) } };
+                r.Base.SetTo(body); c.Temporary.Add(r);
+            }
+            MovedRefFixture.FileInterior(mod, c);
+        }
+        Place(master, origin, seed, dependent); Place(master, destination, host);
+        Place(master, outside, predicate, replacement);
+        var mover = new SkyrimMod(ModKey.FromFileName("PopulationRoomMover.esp"), rel); Place(mover, destination, dependent);
+        var delta = new SkyrimMod(ModKey.FromFileName("PopulationRoomPatch.esp"), rel); Place(delta, origin, seed);
+        var paths = new List<string>(); var mods = new List<ISkyrimModGetter>();
+        foreach (var mod in new[] { master, mover, delta })
+        {
+            string path = Path.Combine(dir, mod.ModKey.FileName.String);
+            mod.BeginWrite.ToPath(path).WithLoadOrder(mods).Write(); paths.Add(path); mods.Add(mod);
+        }
+        string manifest = Path.Combine(dir, "population.json");
+        File.WriteAllText(manifest, JsonSerializer.Serialize(new { schema = 1, plugins = new[] { new
+        { name = delta.ModKey.FileName.String, path = paths[^1], sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(paths[^1]))).ToLowerInvariant() } } }));
+        var population = PopulationScope.Load(manifest);
+        var box = new Aabb(new(-5, -5, -5), new(5, 5, 5), false);
+        var soup = ContactIndex.BoxSoup(box);
+        RefGeometry geometry = new(box, soup, soup, 'c', 'c', true, Array.Empty<(string, string)>(), false);
+        ContactIndex Index() => new(_ => geometry, 64L << 20) { LocalQueryOrder = true };
+        var full = Index(); var scoped = Index();
+        var arm = paths.Take(2).ToList();
+        for (int p = 0; p < arm.Count; p++)
+        {
+            using var mod = SkyrimMod.CreateFromBinaryOverlay(arm[p], rel);
+            full.Index.Ingest(p, mod); scoped.Index.IngestRecords(p, WorldRead.TopLevelRecords(mod));
+        }
+        PopulationReadFeed.Open(arm, population, Path.Combine(dir, "world-read"))
+            .Populate(scoped.Index, population, [], completePredicateSpaces: true, completeReferenceSpaces: true);
+        ArmContact? Contact(ContactIndex index, FormKey key)
+        {
+            var pose = index.Index.WinningGeometryPose(key)!.Value;
+            return index.BestContact(key, 1, body, pose, box, index.PhysicalWinners(), index.WinnerPlacement,
+                (k, _) => index.WinnerBase(k), out _);
+        }
+        var expected = Contact(full, dependent); var got = Contact(scoped, dependent);
+        t.Check("PR12 a dependent moved to another room retains all possible replacement hosts there",
+            expected is not null && expected.Against == host && got == expected, $"full {expected?.Against}; scoped {got?.Against}");
+        var predicateIndex = Index();
+        for (int p = 0; p < arm.Count; p++)
+        {
+            using var mod = SkyrimMod.CreateFromBinaryOverlay(arm[p], rel);
+            predicateIndex.Index.IngestRecords(p, WorldRead.TopLevelRecords(mod));
+        }
+        PopulationReadFeed.Open(arm, population, Path.Combine(dir, "world-read"))
+            .Populate(predicateIndex.Index, population, [predicate], completePredicateSpaces: true);
+        expected = Contact(full, predicate); got = Contact(predicateIndex, predicate);
+        t.Check("PR13 an out-of-population predicate retains every possible replacement host",
+            expected is not null && expected.Against == replacement && got == expected,
+            $"full {expected?.Against}; scoped {got?.Against}");
     }
 
     static void Restoration(ProbeSelfTest t)

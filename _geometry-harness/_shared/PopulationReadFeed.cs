@@ -3,7 +3,7 @@ using HarnessShared;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
 
-/// <summary>Read complete spaces reached by S1-S4, then every holder and enable ancestor. No mesh-size
+/// <summary>Shared probe input: complete spaces reached by S1-S4, then every holder and enable ancestor. No mesh-size
 /// or cell-ring assumption. Delta files absent from this arm are planning input only, never indexed.</summary>
 sealed class PopulationReadFeed
 {
@@ -61,25 +61,46 @@ sealed class PopulationReadFeed
 
     static FormKey Space(WorldPluginCell c) => c.Worldspace.IsNull ? c.Cell : c.Worldspace;
 
-    public void Populate(OverlapIndex idx, PopulationScope population, IEnumerable<FormKey> predicateKeys)
+    public void Populate(OverlapIndex idx, PopulationScope population, IEnumerable<FormKey> predicateKeys,
+        bool completePredicateSpaces = false, bool completeReferenceSpaces = false)
     {
         var clock = Stopwatch.StartNew();
         var seeds = population.AcquisitionSeeds(Read, idx, Placed);
+        var predicates = predicateKeys.ToHashSet();
+        // Overlap remeasures an explicit pair. Contact remeasures a dependent against every possible host.
+        if (completePredicateSpaces) seeds.UnionWith(predicates);
         var spaces = new HashSet<FormKey>();
         foreach (var key in seeds)
             foreach (var (p, row) in Holders(key)) spaces.Add(Space(_cells[p][row]));
         foreach (var c in _cells.SelectMany(c => c))
             if (population.FileCells.Contains(c.Cell)) spaces.Add(Space(c));
-        _spaces = spaces.Count;
-        for (int p = 0; p < _cells.Length; p++)
-            for (int row = 0; row < _cells[p].Count; row++)
-                if (spaces.Contains(Space(_cells[p][row])))
-                {
-                    _selected.Add((p, row));
-                    _keys.UnionWith(Placed(p, row).Select(r => r.Reference));
-                }
+        void ReadSpaces(IReadOnlySet<FormKey> wanted)
+        {
+            for (int p = 0; p < _cells.Length; p++)
+                for (int row = 0; row < _cells[p].Count; row++)
+                    if (wanted.Contains(Space(_cells[p][row])))
+                    {
+                        _selected.Add((p, row));
+                        _keys.UnionWith(Placed(p, row).Select(r => r.Reference));
+                    }
+        }
+        ReadSpaces(spaces);
         _keys.UnionWith(seeds);
-        _keys.UnionWith(predicateKeys);
+        _keys.UnionWith(predicates);
+        if (completeReferenceSpaces)
+        {
+            // A dependent asked about in the original population can now stand in another room/worldspace.
+            // Acquire every such destination's possible hosts. These peers are context, not new questions:
+            // their own history and ancestors are followed below, but do not recursively add whole spaces.
+            var context = new HashSet<FormKey>();
+            foreach (var key in _keys)
+                foreach (var (p, row) in Holders(key))
+                    if (Placed(p, row).Any(e => e.Reference == key && e.Ref is not null)) context.Add(Space(_cells[p][row]));
+            context.ExceptWith(spaces);
+            ReadSpaces(context);
+            spaces.UnionWith(context);
+        }
+        _spaces = spaces.Count;
         var queue = new Queue<FormKey>(_keys);
         while (queue.TryDequeue(out var key))
             foreach (var (p, row) in Holders(key))
