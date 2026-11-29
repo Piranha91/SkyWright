@@ -900,4 +900,61 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
         Assert.True(partial.Length == 0 && FilesClaiming(cache, Sha(path)).Count == 1,
             $"[rule 29] one whole prepared file and no temporary file must be left; temporary {partial.Length}, prepared {FilesClaiming(cache, Sha(path)).Count}");
     }
+
+    // ---- rule 31 (open risk 2): a reader that also reads the plugins live can tell a plugin changed under it ----
+
+    [Fact]
+    public void Rule31_a_plugin_changed_after_the_open_is_refused_by_the_end_check_and_an_unchanged_one_is_not()
+    {
+        string cache = Path.Combine(_dir, "cache"), dir = Path.Combine(_dir, "plugins");
+        var path = WrPlugins.Save(dir, OnePlugin(One, 100));
+        var read = WorldRead.Open(new[] { path }, cache);
+        Exception? quiet = null;
+        try { read.ConfirmUnchanged(); } catch (Exception e) { quiet = e; }
+        Assert.True(quiet is null, $"[rule 31] an unchanged plugin must pass the end check; it threw {quiet?.GetType().Name}: {quiet?.Message}");
+        WrPlugins.Save(dir, OnePlugin(One, 900));   // the modder's tool rewrites the plugin while the view reads it
+        Exception? err = null;
+        try { read.ConfirmUnchanged(); } catch (Exception e) { err = e; }
+        Assert.True(err is WorldReadException w && w.PluginPath == path && err.Message.Contains(Path.GetFileName(path))
+                    && err.Message.Contains("changed while") && err.Message.TrimEnd().EndsWith('.') && err.Message.Count(c => c == '.') <= 3,
+            $"[rule 31] a plugin changed after the open must be refused by the end check in one sentence naming it; got {(err is null ? "no refusal" : $"{err.GetType().Name}: {err.Message}")}");
+    }
+
+    // ---- rule 30 (open risk 3): a reader that holds the turn to prepare a file past the bound blocks nobody ----
+
+    [Fact]
+    public void Rule30_an_open_whose_turn_another_reader_holds_past_the_bound_prepares_the_file_itself()
+    {
+        string cache = Path.Combine(_dir, "cache");
+        var path = WrPlugins.Save(Path.Combine(_dir, "plugins"), OnePlugin(One, 100));
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        // the first reader to prepare this plugin hangs inside its turn until the test ends
+        WorldRead.BeforePrepare = p => { if (p == path && !inside.IsSet) { inside.Set(); release.Wait(TimeSpan.FromSeconds(120)); } };
+        var limit = WorldRead.PrepareWaitLimit;
+        WorldRead.PrepareWaitLimit = TimeSpan.FromSeconds(1);
+        WorldRead? second = null; WorldRead first;
+        bool answered;
+        try
+        {
+            var hung = Task.Run(() => WorldRead.Open(new[] { path }, cache));
+            Assert.True(inside.Wait(TimeSpan.FromSeconds(30)), "[rule 30] precondition: the first open must be inside its turn to prepare the plugin");
+            var view = Task.Run(() => WorldRead.Open(new[] { path }, cache));
+            answered = view.Wait(TimeSpan.FromSeconds(21));   // the bound (1 s) and a generous margin for the preparation itself
+            if (answered) second = view.Result;
+            release.Set();
+            first = hung.Result;
+            second ??= view.Result;
+        }
+        finally { release.Set(); WorldRead.BeforePrepare = null; WorldRead.PrepareWaitLimit = limit; }
+        Assert.True(answered && second!.Prepared == 1 && second.PreparedPastWait == 1 && second.Waited == 0,
+            $"[rule 30] an open whose turn another reader holds past the bound must prepare the file itself: answered within 21 s: {answered}; "
+            + $"prepared {second.Prepared}, of them past the wait {second.PreparedPastWait}, waited {second.Waited} (true, 1, 1, 0 expected)");
+        var x = second!.Lookup(One)?.Ref?.Position.X;
+        Assert.True(x == 100f, $"[rule 30] the open that prepared past the wait must answer from the plugin: x 100 expected, got {x?.ToString() ?? "nothing"}");
+        Assert.True(first.Lookup(One)?.Ref?.Position.X == 100f, "[rule 30] the reader that held the turn must still answer once it goes on");
+        var partial = Directory.GetFiles(cache, "*.partial-*", SearchOption.AllDirectories);
+        Assert.True(partial.Length == 0 && FilesClaiming(cache, Sha(path)).Count == 1,
+            $"[rule 30] one whole prepared file and no temporary file must be left; temporary {partial.Length}, prepared {FilesClaiming(cache, Sha(path)).Count}");
+    }
 }
