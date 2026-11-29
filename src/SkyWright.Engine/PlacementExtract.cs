@@ -242,29 +242,40 @@ public static class PlacementExtract
     /// existed.</summary>
     public static IEnumerable<CellPlacements> FromMod(ISkyrimModGetter mod, bool includeEmpty = false, bool includeDeletions = false)
     {
+        foreach (var (cell, world) in CellRecords(mod))
+        {
+            var cp = FromCell(cell, world);
+            if (includeEmpty || cp.Refs.Count > 0 || cp.Navmeshes.Count > 0 || (includeDeletions && HasDeletions(cp))) yield return cp;
+        }
+    }
+
+    // Keep the structural order in one place, including persistent cells and duplicate records.
+    static IEnumerable<(ICellGetter Cell, FormKey World)> CellRecords(ISkyrimModGetter mod)
+    {
         foreach (var block in mod.Cells.Records)
             foreach (var sub in block.SubBlocks)
                 foreach (var cell in sub.Cells)
-                {
-                    var cp = FromCell(cell, FormKey.Null);
-                    if (includeEmpty || cp.Refs.Count > 0 || cp.Navmeshes.Count > 0 || (includeDeletions && HasDeletions(cp))) yield return cp;
-                }
+                    yield return (cell, FormKey.Null);
 
         foreach (var wrld in mod.Worldspaces.Records)
         {
             if (wrld.TopCell is { } top)
-            {
-                var cp = FromCell(top, wrld.FormKey);
-                if (includeEmpty || cp.Refs.Count > 0 || cp.Navmeshes.Count > 0 || (includeDeletions && HasDeletions(cp))) yield return cp;
-            }
+                yield return (top, wrld.FormKey);
             foreach (var block in wrld.SubCells)
                 foreach (var sub in block.Items)
                     foreach (var cell in sub.Items)
-                    {
-                        var cp = FromCell(cell, wrld.FormKey);
-                        if (includeEmpty || cp.Refs.Count > 0 || cp.Navmeshes.Count > 0 || (includeDeletions && HasDeletions(cp))) yield return cp;
-                    }
+                        yield return (cell, wrld.FormKey);
         }
+    }
+
+    /// <summary>The first decodable occurrence of one NAVM, in the same structural order as <see cref="FromMod"/>.
+    /// Reads no placed references, LAND or unrelated navmesh payloads. Deletion remains a fact for the caller to interpret.</summary>
+    public static NavmeshGeometry? ReadNavmesh(ISkyrimModGetter mod, FormKey key)
+    {
+        foreach (var (cell, _) in CellRecords(mod))
+            foreach (var nav in cell.NavigationMeshes)
+                if (nav.FormKey == key && ToNav(nav) is { } geometry) return geometry;
+        return null;
     }
 
     static bool HasDeletions(CellPlacements cp) => cp.DeletedRefs!.Count > 0 || cp.DeletedNavmeshes!.Count > 0;
