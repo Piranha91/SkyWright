@@ -257,8 +257,13 @@ public static class RouteStations
     /// <param name="requireDoorConnection">For directed evidence, build the graph from every supplied winning mesh
     /// and require a connected door triangle. Do not count missing/outside link targets as exits. A caller with partial
     /// graph inputs must keep an unsuccessful search unassessed; the default preserves the sealed survey contract.</param>
-    public static RouteArea Classify(RouteWorld w, bool requireDoorConnection = false)
+    /// <param name="localNavmeshes">Directed mode only: the caller's complete covering-mesh population, selected by
+    /// actual geometry bounds. Keep these triangles local even when their records are filed in remote cells. This
+    /// parameter does not certify the caller's population; its completeness remains an input proof obligation.</param>
+    public static RouteArea Classify(RouteWorld w, bool requireDoorConnection = false, IReadOnlySet<FormKey>? localNavmeshes = null)
     {
+        if (localNavmeshes is not null && !requireDoorConnection)
+            throw new ArgumentException("An explicit local navmesh population requires directed door-connection mode.", nameof(localNavmeshes));
         var winning = new Dictionary<FormKey, NavmeshGeometry>();
         var squareOf = new Dictionary<FormKey, (int X, int Y)?>();
         var graphKeys = new HashSet<FormKey>();
@@ -270,6 +275,8 @@ public static class RouteStations
             if (winning.TryAdd(n.Mesh.FormKey, n.Mesh)) squareOf[n.Mesh.FormKey] = n.Square;
         }
         var cityNav = new HashSet<FormKey>(w.CityNavmeshes);
+        if (localNavmeshes is not null && localNavmeshes.Any(k => !winning.ContainsKey(k)))
+            throw new InvalidDataException("A local navmesh has no undeleted winning geometry; resolve the population before testing a station.");
 
         // ---- §2 X_W ------------------------------------------------------------------------------
         var xs = XPointsOf(w);
@@ -294,6 +301,12 @@ public static class RouteStations
         int noSquare = 0;
         foreach (var (k, nv) in winning)
         {
+            if (localNavmeshes is not null)
+            {
+                if (squareOf[k] is null) noSquare++;
+                if (localNavmeshes.Contains(k)) loaded[k] = nv;
+                continue;
+            }
             if (squareOf[k] is not { } sq) { noSquare++; continue; }        // AMENDMENT-01 r5: counted
             if (loadedSq.Contains(sq)) loaded[k] = nv;
         }

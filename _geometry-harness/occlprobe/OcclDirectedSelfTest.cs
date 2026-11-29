@@ -175,5 +175,25 @@ static class OcclDirectedSelfTest
         catch (InvalidOperationException) { surveyRefused = true; }
         catch (InvalidDataException) { }
         check("DG11 directed proof cannot accidentally start a route survey", surveyRefused, "bounded composer required");
+        var misfiled = extended with { Navmeshes = new[] {
+            extended.Navmeshes[0] with { Square = (50, 50) }, extended.Navmeshes[1] } };
+        var local = new HashSet<FormKey> { nearKey };
+        var localArea = RouteStations.Classify(misfiled, true, local);
+        local.Clear();
+        var localProof = OcclDirectedViews.ValidateStation(atGround, localArea, Reader(localArea), true);
+        check("DG12 directed local geometry survives a distant filed cell", localProof.Complete
+            && localProof.Reason == StationRejection.None && localProof.Eye == atGround.Eye
+            && localArea.Loaded.ContainsKey(nearKey), "explicit local coverage, same remote door path and physical eye");
+        check("DG13 absent local override preserves the survey's filed-grid contract",
+            !RouteStations.Classify(misfiled).Loaded.ContainsKey(nearKey), "no implicit change to the sealed survey");
+        bool surveyLocal = false, missingLocal = false, deletedLocal = false;
+        try { RouteStations.Classify(misfiled, localNavmeshes: new HashSet<FormKey> { nearKey }); }
+        catch (ArgumentException) { surveyLocal = true; }
+        try { RouteStations.Classify(misfiled, true, new HashSet<FormKey> { doorKey }); }
+        catch (InvalidDataException) { missingLocal = true; }
+        try { RouteStations.Classify(deleted, true, new HashSet<FormKey> { farKey }); }
+        catch (InvalidDataException) { deletedLocal = true; }
+        check("DG14 explicit local population refuses invalid proof modes and missing or deleted geometry",
+            surveyLocal && missingLocal && deletedLocal, "the input list cannot invent a graph node");
     }
 }
