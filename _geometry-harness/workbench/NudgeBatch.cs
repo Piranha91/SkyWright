@@ -189,16 +189,202 @@ internal sealed class NudgeBatchLane
     internal double? StagedSeconds { get; private set; }
     internal Task<NudgeBatchProved>? Proof { get; private set; }
 
-    /// <summary>GATE 3 STUB (red first): stages every mover 8 units west of its home without judging, and says it is clear.</summary>
-    internal Task<string> RunAsync(string label, NudgeScope scope, IReadOnlyList<NudgeMover> movers, IReadOnlyList<NudgeLeftAlone> leftAlone,
+    /// <summary>The batch's search, re-judge, master count and staging; then its proof starts in the background (<see cref="Proof"/>).
+    /// Returns the banner's sentences. <paramref name="movers"/> come from <see cref="NudgeBatchPlan.Movers"/>; <paramref name="homes"/>
+    /// are where the load order places every object of the batch; <paramref name="refusal"/> is asked again only for a row's other
+    /// side when its mover finds nothing clear; <paramref name="stagedBefore"/> is the session's net staged edits (the patch a
+    /// commit writes holds them too, so the master count includes them); <paramref name="outside"/> and <paramref name="removed"/>
+    /// are what the batch starts from (<see cref="NudgeBatchPlan.Seed"/>).</summary>
+    internal async Task<string> RunAsync(string label, NudgeScope scope, IReadOnlyList<NudgeMover> movers, IReadOnlyList<NudgeLeftAlone> leftAlone,
         IReadOnlyDictionary<FormKey, RefPlacementEdit.Pose> homes, Func<FormKey, string?> refusal, IReadOnlyList<PendingEdit> stagedBefore,
         IReadOnlyDictionary<string, Vec3> outside, IReadOnlySet<string> removed, CancellationToken ct)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        const float reach = NudgeRule.Cap + 30f;
+        string cap = FormattableString.Invariant($"{NudgeRule.Cap:0} units");
+        Phase = "searching";
+        var left = leftAlone.ToList();
+        var order = NudgeBatchRule.Order(scope, movers.Select(m => (m.Key.ToString(), m.Rank)).ToList(), reach);
+        Order = order;
+        var byKey = movers.ToDictionary(m => m.Key.ToString(), m => m, StringComparer.OrdinalIgnoreCase);
+        _log?.Invoke($"nudge of {label}: {movers.Count} object(s) to judge, most crowded first: {string.Join(", ", order.Take(40))}{(order.Count > 40 ? ", ..." : "")}");
+        var moved = new Dictionary<FormKey, (RefPlacementEdit.Pose Pose, string Note, IReadOnlySet<string> Others)>();
+        var stays = new List<(FormKey Key, IReadOnlySet<string> Others, string Why)>();
+        var done = new HashSet<FormKey>();
+        int judgedAll = 0, n = 0;
+        Dictionary<string, Vec3> Places(FormKey except) => outside.Concat(moved.Where(m => m.Key != except).Select(m => KeyValuePair.Create(m.Key.ToString(), m.Value.Pose.Position)))
+                                                                 .GroupBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal);
+
+        // one object: the nearest clear place against the batch's places so far; null with why when there is none
+        async Task<(RefPlacementEdit.Pose Pose, string Note)?> Place(FormKey key, IReadOnlySet<string> others, Action<string> why)
+        {
+            if (!homes.TryGetValue(key, out var home)) { why($"{_nameOf(key.ToString())} is not drawn in this scene, so it is not nudged here"); return null; }
+            var (q, no) = NudgeQuick.Prepare(scope, key.ToString(), others, home.Position, reach, Places(key), removed, ct);
+            if (q is null) { why(no!); return null; }
+            // its clash may already be cleared by an earlier move of this nudge: then it stays where it stands
+            var atHome = q.PlaceAt(home.Position, ct);
+            if (!atHome.OtherHit && NudgeJudgeRule.Word(q.Home, atHome) is { Clear: true }) return (home, "");
+            var otherKey = others.Order(StringComparer.Ordinal).First();
+            var sb = q.Subject.Bounds;
+            var ob = scope.Find(otherKey) is { } oe ? scope.ShapeOf(oe).Bounds : sb;
+            int onlyBatch = 0, judged = 0;
+            var movedKeys = moved.Keys.Select(k => k.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            Task<IReadOnlyDictionary<int, bool>> Judge(IReadOnlyList<NudgeSettled> batch, CancellationToken t)
+            {
+                var each = new (int N, NudgeWord Word)[batch.Count];
+                Parallel.For(0, batch.Count, new ParallelOptions { CancellationToken = t }, i => each[i] = q.Judge(new[] { (batch[i].Candidate.N, batch[i].Pose.Position) }, t)[0]);
+                foreach (var (_, w) in each)
+                {
+                    judged++;
+                    if (!w.Clear && !w.OtherHit && w.NewUnknown.Count == 0 && w.NewCrossings.Count > 0 && w.NewCrossings.All(c => movedKeys.Contains(c.Key))) onlyBatch++;
+                }
+                return Task.FromResult<IReadOnlyDictionary<int, bool>>(each.ToDictionary(x => x.N, x => x.Word.Clear));
+            }
+            var search = await NudgeSearch.NearestAsync(home, NudgeSearch.Candidates(sb, ob), _settle(key, moved.ToDictionary(m => m.Key, m => m.Value.Pose)), Judge, null,
+                                                        NudgeRule.Cap, NudgeLane.Batch, ct).ConfigureAwait(false);
+            judgedAll += search.Judged;
+            if (search.Best is not { } best)
+            {
+                why(search.Judged == 0 ? $"wherever it was set down, the drop took it past {cap}"
+                    : onlyBatch == search.Judged - search.Clear && onlyBatch > 0 ? $"the places within {cap} that were clear are taken by objects this nudge moved first"
+                    : $"each of the {search.Judged} places within {cap} still touches what it clashes with or touches something new");
+                return null;
+            }
+            var note = FormattableString.Invariant($"moved {NudgeRule.Move(home, best.Pose)} from where the load order places it, {best.Candidate.Rule}; {best.Drop}; the nearest clear place by the app's quick check with this nudge's earlier places applied ({search.Judged} place(s) checked against {q.NearMoved.Count} object(s) near it); {NudgeRule.QuickChosen}");
+            return (best.Pose, note);
+        }
+
+        foreach (var k in order)
+        {
+            ct.ThrowIfCancellationRequested();
+            var m = byKey[k];
+            if (done.Contains(m.Key)) continue;
+            n++;
+            _say?.Invoke($"nudge of {label}: judging {n} of {order.Count}: {_nameOf(k)}");
+            // its others, and every earlier mover whose row has it as the other side (so it does not land on that one's new place)
+            var others = m.Others.Select(o => o.ToString()).Concat(moved.Where(x => x.Value.Others.Contains(k)).Select(x => x.Key.ToString()))
+                          .ToHashSet(StringComparer.Ordinal);
+            string? whyNot = null;
+            var got = await Place(m.Key, others, w => whyNot = w).ConfigureAwait(false);
+            if (got is { Note.Length: 0 }) { stays.Add((m.Key, others, $"its clash is cleared by this nudge's earlier moves ({string.Join(", ", m.Others.Select(o => _nameOf(o.ToString())))})")); done.Add(m.Key); continue; }
+            if (got is { } g) { moved[m.Key] = (g.Pose, g.Note, others); done.Add(m.Key); continue; }
+            // Q2, rule 5: nothing clear within the cap; the row's other side is tried once, when there is one and it may move
+            if (m.Others.Count == 1 && m.Others[0] is var alt && !moved.ContainsKey(alt) && !done.Contains(alt) && !byKey.ContainsKey(alt.ToString()) && refusal(alt) is null)
+            {
+                string? whyAlt = null;
+                var got2 = await Place(alt, new HashSet<string>(StringComparer.Ordinal) { m.Key.ToString() }, w => whyAlt = w).ConfigureAwait(false);
+                if (got2 is { Note.Length: > 0 } g2)
+                {
+                    moved[alt] = (g2.Pose, g2.Note + $" (moved instead of {_nameOf(k)}, which has no clear place: {whyNot})", new HashSet<string>(StringComparer.Ordinal) { k });
+                    done.Add(alt); done.Add(m.Key); continue;
+                }
+                whyNot += $"; nor has {_nameOf(alt.ToString())} ({whyAlt})";
+            }
+            left.Add(new NudgeLeftAlone(m.Key, $"no clear place within {cap}: {whyNot}"));
+            done.Add(m.Key);
+        }
+
+        // review finding 1: every object judged again at the places the whole batch stages, the cascade included
+        var check = moved.Select(x => new NudgeBatchMove(x.Key.ToString(), x.Value.Others, x.Value.Pose.Position))
+                         .Concat(stays.Select(s => new NudgeBatchMove(s.Key.ToString(), s.Others, homes[s.Key].Position, Stays: true))).ToList();
+        var (kept, held) = NudgeBatchRule.Recheck(scope, check, outside, removed, reach, ct);
+        foreach (var h in held)
+        {
+            var hk = FormKey.Factory(h.Key);
+            moved.Remove(hk); stays.RemoveAll(s => s.Key == hk);
+            left.Add(new NudgeLeftAlone(hk, $"held back: {h.Why}"));
+        }
+        LeftAlone = left;
+        foreach (var s in stays) _log?.Invoke($"nudge of {label}: {_nameOf(s.Key.ToString())} stays where it stands: {s.Why}");
+        ct.ThrowIfCancellationRequested();
+        string leftWords = left.Count == 0 ? "" : $" {left.Count} object(s) were left alone: {Summary(left)}.";
+        if (moved.Count == 0)
+            return Done($"Nothing is staged for {label}: no object has a clear place within {cap} that the others leave free.{leftWords}",
+                        FormattableString.Invariant($"nudge of {label}: nothing staged; {judgedAll} place(s) judged, {left.Count} left alone, {stays.Count} cleared by others, {clock.Elapsed.TotalSeconds:0.00} s"));
+
+        // the master count, before anything is staged (GATE-1.md section 9; review finding 4)
+        var ordered = order.Select(k => FormKey.Factory(k)).Where(moved.ContainsKey).Concat(moved.Keys.Where(k => !order.Contains(k.ToString(), StringComparer.OrdinalIgnoreCase))).ToList();
+        var edits = ordered.Select(k => new PendingEdit(k, homes[k], moved[k].Pose, Nudge: moved[k].Note)).ToList();
+        Phase = "counting masters";
+        IReadOnlyList<string> masters;
+        try { masters = await _masters(stagedBefore.Concat(edits).ToList(), ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { return Done($"Nothing is staged for {label}: the patch's masters could not be counted ({(ex is AggregateException ae ? ae.GetBaseException() : ex).Message.TrimEnd('.')}).", "nudge masters: " + ex.Message); }
+        _log?.Invoke($"nudge of {label}: the patch would have {masters.Count} master(s): {string.Join(", ", masters)}");
+        if (NudgeMasters.Refusal(masters, label) is { } tooMany) return Done(tooMany, "nudge masters refused: " + tooMany);
+        ct.ThrowIfCancellationRequested();
+
         BatchId = NudgeRule.BatchId(label);
-        var moves = movers.Select(m => (m.Key, homes[m.Key] with { Position = new Vec3(homes[m.Key].Position.X - 8, homes[m.Key].Position.Y, homes[m.Key].Position.Z) },
-                                        $"moved 8 units (8 west) from where the load order places it; {NudgeRule.Checked}")).ToList();
-        var said = _stage(moves, BatchId);
-        Moved = moves.Select(m => (m.Key, "8 units (8 west)", m.Item3)).ToList();
-        return Task.FromResult($"Staged a nudge of {moves.Count} objects in {label}: {said}");
+        int count = edits.Count;
+        var moves = edits.Select(e => (e.Ref, e.After, $"{e.Nudge} (part of the nudge of {label}, {count} objects)")).ToList();
+        var staged = _stage(moves, BatchId);
+        if (staged.StartsWith("nothing is staged", StringComparison.Ordinal)) return Done(staged, staged);
+        StagedSeconds = clock.Elapsed.TotalSeconds;
+        Moved = moves.Select(m => (m.Ref, NudgeRule.Move(homes[m.Ref], m.After), m.Item3)).ToList();
+        _log?.Invoke(FormattableString.Invariant($"nudge of {label}: staged {count} move(s) {StagedSeconds:0.00} s after the start ({judgedAll} place(s) judged, {left.Count} left alone, {stays.Count} cleared by others)"));
+        foreach (var (k, move, _) in Moved) _log?.Invoke($"nudge of {label}: moved {_nameOf(k.ToString())} {move}");
+        foreach (var l in left) _log?.Invoke($"nudge of {label}: left alone {_nameOf(l.Key.ToString())}: {l.Why}");
+        var stagedEdits = moves.Select(m => new PendingEdit(m.Ref, homes[m.Ref], m.After, Nudge: m.Item3, Batch: BatchId)).ToList();
+        var id = BatchId;
+        Proof = Task.Run(() => ProveAsync(label, id, stagedEdits, ct), CancellationToken.None);
+        Phase = "proving";
+        return Done($"Staged a nudge of {count} object(s) in {label} as one change. The app's quick check chose each place with the places before it applied, and none is proven yet: the probes are checking the whole nudge now (the conflicts' own probe, placement contact and walking routes).{leftWords} Undo takes the whole nudge back; nothing is written until you commit.",
+                    $"nudge of {label}: {staged}");
     }
+
+    static string Summary(IReadOnlyList<NudgeLeftAlone> left)
+    {
+        static string Kind(string why) => why.StartsWith("held back", StringComparison.Ordinal) ? "held back so they do not cross another's new place"
+            : why.StartsWith("no clear place", StringComparison.Ordinal) ? "have no clear place within the cap"
+            : why.Contains("one fix", StringComparison.Ordinal) ? "already have a fix"
+            : why.Contains("a nudge does not move it", StringComparison.Ordinal) ? "are something the game uses where it stands"
+            : "cannot be judged";
+        return string.Join(", ", left.GroupBy(l => Kind(l.Why)).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
+    }
+
+    /// <summary>The batch's one proof; its words read per object.</summary>
+    async Task<NudgeBatchProved> ProveAsync(string label, string batch, IReadOnlyList<PendingEdit> edits, CancellationToken ct)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var poses = edits.ToDictionary(e => e.Ref, e => e.After);
+        string? failure = null;
+        IReadOnlyDictionary<FormKey, (TrialVerdict V, TrialRecheck Rc)>? proved = null;
+        try
+        {
+            var run = await _prove(edits, ct).ConfigureAwait(false);
+            var refused = run.Whole.Lines.FirstOrDefault(l => l.Contains("! REFUSED", StringComparison.Ordinal))
+                          ?? (run.Whole.Verdict.Contains("UNJUDGED", StringComparison.Ordinal) || run.Whole.Verdict.Contains("REFUSED", StringComparison.Ordinal) ? run.Whole.Verdict : null);
+            if (refused is not null) failure = $"conflictdiff refused a gate ({refused.Trim().Replace("! REFUSED: ", "")}), so the probes could not measure part of what the nudge changed";
+            else
+            {
+                var movers = edits.Select(e => new NudgeMover(e.Ref, Array.Empty<FormKey>(), RowIdsOf?.Invoke(e.Ref) ?? Array.Empty<string>(), 0)).ToList();
+                var per = NudgeBatchProof.PerObject(run.Whole, run.UnpatchedEmit, run.PatchedEmit, movers, run.Route, run.Population);
+                // a created row naming no moved object cannot be attributed: the proof fails as a whole
+                var unowned = run.Whole.New.Concat(run.Whole.ContactNew ?? Array.Empty<RowVerdict>())
+                                 .Where(r => !edits.Any(e => NudgeProofRule.PairOf(r.Id) is { } p && p.Split('|').Contains(e.Ref.ToString().ToLowerInvariant()))).ToList();
+                if (unowned.Count > 0) failure = $"the probes found {unowned.Count} new row(s) naming no moved object ({string.Join(", ", unowned.Take(3).Select(u => u.Id))})";
+                else proved = per.ToDictionary(kv => kv.Key, kv => (NudgeProofRule.Verdict(kv.Value), kv.Value));
+            }
+        }
+        catch (OperationCanceledException) { failure = "its proof was stopped"; }
+        catch (Exception ex) { failure = (ex is AggregateException ae ? ae.GetBaseException() : ex).Message.TrimEnd('.'); }
+        var notes = NudgeBatchProof.Notes(edits, proved, failure, _nameOf);
+        int rejected = proved?.Count(p => p.Value.V.Word is not ("clear" or "resolved here, but")) ?? 0;
+        bool confirmed = failure is null && rejected == 0;
+        string word = failure is not null ? (failure == "its proof was stopped" ? "stopped" : "not checked") : rejected > 0 ? "rejected" : "proved";
+        _log?.Invoke(FormattableString.Invariant($"nudge of {label}: the proof of the batch ({edits.Count} objects), {clock.Elapsed.TotalSeconds:0.0} s: {word}{(failure is null ? "" : ": " + failure)}"));
+        if (proved is not null) foreach (var (k, p) in proved) _log?.Invoke($"nudge of {label}: proof of {_nameOf(k.ToString())}: {p.V.Sentence}");
+        string banner = failure is not null
+            ? $"The proof of the nudge of {label} could not finish ({failure}), so all {edits.Count} places stay staged and not yet proven; press the same Nudge button to prove them again, or Undo."
+            : rejected > 0
+                ? $"The probes rejected {rejected} of the {edits.Count} places of the nudge of {label}: {string.Join(", ", proved!.Where(p => p.Value.V.Word is not ("clear" or "resolved here, but")).Select(p => _nameOf(p.Key.ToString())).Take(5))}. Revert those and press the same Nudge button to prove the rest again, or undo the whole nudge; nothing is written until you commit."
+                : $"The probes proved all {edits.Count} places of the nudge of {label}; each line says what was checked. Nothing is written until you commit.";
+        Phase = "done";
+        return new NudgeBatchProved(batch, notes, poses, confirmed, word, banner);
+    }
+
+    /// <summary>The batch rows each moved object moves for, by key (set by the caller; the proof reads each object's own rows).</summary>
+    internal Func<FormKey, IReadOnlyList<string>>? RowIdsOf { get; set; }
+
+    string Done(string said, string detail) { _log?.Invoke(detail); Phase = "done"; _say?.Invoke(said); return said; }
 }

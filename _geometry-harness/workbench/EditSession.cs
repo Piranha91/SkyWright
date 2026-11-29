@@ -133,7 +133,9 @@ internal sealed class EditSession
     {
         var line = Sentence(e, baseName);
         if (e.Nudge is not { } n || !NudgeRule.Unproven(n)) return line;
-        return line + (Proving(e.Ref) ? $" ({NudgeRule.ProofProgress(ArmsReported(e.Ref))})" : " (its proof has not run: press Nudge to prove it)");
+        return line + (Proving(e.Ref) ? $" ({NudgeRule.ProofProgress(ArmsReported(e.Ref))})"
+                       : e.Batch is not null || _pending.LastOrDefault(x => x.Ref == e.Ref)?.Batch is not null ? " (its proof has not run: press Nudge cell or Nudge plugin again to prove the whole nudge)"
+                       : " (its proof has not run: press Nudge to prove it)");
     }
 
     /// <summary>The written edits that are disables ("initially disabled" in their patch), not moves.</summary>
