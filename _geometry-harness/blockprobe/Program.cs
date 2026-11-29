@@ -607,18 +607,20 @@ foreach (var (nkey, nearAlso) in nears)
                     + $"{nearOfMap.Count(kv => kv.Value.Contains(nkey.ToString())):N0} reference(s) whose route window (box + {RouteMargin:0} u) reaches it, in {targetCells.Count} cell(s)");
 }
 
-// ---- Gate D's drop rule (2026-11-29, --near-file only): per judged reference, the listed near references whose floor shape lies
-// under a point its route measurement read the floor at (RouteConnectivity.Measure's floorAt). A FloorField reads a point only from
-// candidates whose plan box holds it (FloorField.Read), so a near reference whose floor box, at its winning place and at each of its
-// other places, holds no such point cannot change that reference's floor wherever it stands among them: the app's drop of a
-// rejected object (NudgeBatchDrop) then needs no new proof for the reference. The places are the record's own (as FloorFeed files
-// it), each --also-at, and each --also-at shifted by the swapper's offset, since the app's places are the drawn ones.
+// ---- Gate D's drop rule (2026-11-29, --near-file only): per judged reference, the listed near references that could change a floor
+// its route measurement read (RouteConnectivity.Measure's floorAt). FloorField.FloorAt's answer at a point is the highest up-facing
+// surface within the reading's reach of the navmesh there (NavmeshFloor.Read: maxDepth below, upReach above), taken from candidates
+// whose box holds the point in plan and meets that reach (FloorField.Read); a surface out of reach or facing down changes nothing it
+// returns. So a near reference whose floor shape gives no up-facing surface within reach at any point the measurement read, at its
+// winning place or at any of its other places, cannot change that reference's floor wherever it stands among them: the app's drop of
+// a rejected object (NudgeBatchDrop) then needs no new proof for it. The places are the record's own (as FloorFeed files it), each
+// --also-at, and each --also-at shifted by the swapper's offset, since the app's places are the drawn ones.
 var floorFromMap = new Dictionary<FormKey, SortedSet<string>>();
-List<(string Key, Aabb Box)>? nearFloorBoxes = null;
-List<(string Key, Aabb Box)> NearFloorBoxes()
+List<(string Key, Aabb Box, Lazy<MeshColumnIndex?> Columns)>? nearFloors = null;
+List<(string Key, Aabb Box, Lazy<MeshColumnIndex?> Columns)> NearFloors()
 {
-    if (nearFloorBoxes is not null) return nearFloorBoxes;
-    nearFloorBoxes = new();
+    if (nearFloors is not null) return nearFloors;
+    nearFloors = new();
     foreach (var (nkey, nearAlso) in nears)
     {
         if (!winRef.TryGetValue(nkey, out var nr) || nr.Deleted || FloorGeometry(nr) is not { } fg) continue;
@@ -626,20 +628,35 @@ List<(string Key, Aabb Box)> NearFloorBoxes()
         places.AddRange(nearAlso);
         if (winRefCell.TryGetValue(nkey, out var nc) && bos.Effective(nr, nc, new BosApplyReport()).Position is var ep)
             places.AddRange(nearAlso.Select(a => new Vec3(a.X + nr.Position.X - ep.X, a.Y + nr.Position.Y - ep.Y, a.Z + nr.Position.Z - ep.Z)));
-        foreach (var at in places) nearFloorBoxes.Add((nkey.ToString(), SpatialOverlap.ToWorld(fg.Box, at, nr.Rotation, nr.Scale)));
+        foreach (var at in places)
+        {
+            var soup = fg.Soup; var rot = nr.Rotation; float scale = nr.Scale;
+            nearFloors.Add((nkey.ToString(), SpatialOverlap.ToWorld(fg.Box, at, rot, scale), new Lazy<MeshColumnIndex?>(() => FloorFeed.Columns(soup, at, rot, scale))));
+        }
     }
-    return nearFloorBoxes;
+    return nearFloors;
 }
 Func<float, float, float, float> FloorRead(FloorField field, FormKey judged)
 {
     if (!multiNear) return field.FloorAt;
-    var boxes = NearFloorBoxes();
+    var floors = NearFloors();
     if (!floorFromMap.TryGetValue(judged, out var seen)) floorFromMap[judged] = seen = new SortedSet<string>(StringComparer.Ordinal);
-    return (x, y, z) =>
+    var surfaces = new List<(float Z, bool Up)>();
+    return (x, y, navZ) =>
     {
-        foreach (var (k, b) in boxes)
-            if (x >= b.Min.X && x <= b.Max.X && y >= b.Min.Y && y <= b.Max.Y) lock (seen) seen.Add(k);
-        return field.FloorAt(x, y, z);
+        float lo = navZ - field.MaxDepth, hi = navZ + field.UpReach;
+        foreach (var (k, b, cols) in floors)
+        {
+            if (x < b.Min.X || x > b.Max.X || y < b.Min.Y || y > b.Max.Y || b.Max.Z < lo || b.Min.Z > hi) continue;   // FloorField.Read's own test
+            lock (seen)
+            {
+                if (seen.Contains(k)) continue;
+                surfaces.Clear();
+                cols.Value?.SurfacesAt(x, y, surfaces);
+                if (surfaces.Any(s => s.Up && s.Z >= lo && s.Z <= hi)) seen.Add(k);   // NavmeshFloor.Read's: a surface it can return
+            }
+        }
+        return field.FloorAt(x, y, navZ);
     };
 }
 

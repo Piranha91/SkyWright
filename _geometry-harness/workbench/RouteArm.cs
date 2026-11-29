@@ -12,7 +12,8 @@ internal sealed record RouteRun(IReadOnlyDictionary<string, RouteJudged> Judged,
                                 IReadOnlyDictionary<string, IReadOnlyList<string>>? NearOf = null)
 {
     /// <summary>Gate D's drop rule (<c>--near-file</c>, blockprobe since 2026-11-29): per judged reference (lower case), the moved
-    /// references whose floor shape, at any of their places, lies under a point its route measurement read the floor at. Null when
+    /// references whose floor shape, at any of their places, could change a floor its route measurement read (an up-facing surface
+    /// within the reading's reach at a point it read). Null when
     /// any judged row lacks the list (a blockprobe from before it): then nothing shows whose floor a verdict read.</summary>
     internal IReadOnlyDictionary<string, IReadOnlyList<string>>? FloorFrom { get; init; }
 }

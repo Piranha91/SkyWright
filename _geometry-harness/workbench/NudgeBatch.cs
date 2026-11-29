@@ -127,7 +127,7 @@ internal static class NudgeBatchProof
 internal sealed record NudgeDropEvidence(IReadOnlySet<string> Pairs, IReadOnlyDictionary<string, IReadOnlyList<string>>? NearOf, string? Unread)
 {
     /// <summary>The route arm's floor reads (2026-11-29, <see cref="RouteRun.FloorFrom"/>), both runs together: per judged reference,
-    /// the moved references whose floor lay under what its route measurement read. Null when a run's file does not say it; then
+    /// the moved references that could change a floor its route measurement read. Null when a run's file does not say it; then
     /// a shared route window alone sends an object back to proof, as before.</summary>
     internal IReadOnlyDictionary<string, IReadOnlyList<string>>? FloorFrom { get; init; }
     internal static string Pair(string a, string b)
@@ -190,7 +190,7 @@ internal sealed record NudgeDropPlan(IReadOnlyList<FormKey> Dropped, IReadOnlyLi
 /// <summary>Owner's decision 5: a batch may drop its rejected objects and commit the proven rest. A remaining object R stays
 /// proven only when nothing the proof measured, and no place it did not measure, puts a dropped object X near it:
 /// (1) no row of the proof's four emits names R and X together (they touched or crossed before or after the move);
-/// (2) no walking-route check that counts for R read a floor under X, at X's home or batch place (<see cref="RouteReach"/>:
+/// (2) no walking-route check that counts for R read a floor X could change, at X's home or batch place (<see cref="RouteReach"/>:
 ///     only then can X's return change what that check was read with); a proof whose route files do not list the floor reads
 ///     falls back to "no route window reached both"; a proof with the route arm whose windows cannot be read keeps nothing;
 /// (3) X's home and X's batch place are farther from R's proven place than placement contact's reach, by the meshes' world
@@ -223,8 +223,8 @@ internal static class NudgeBatchDrop
                     if (RouteReach(ev, rk, xk, members) is { } j)
                     {
                         why = ev.FloorFrom is null ? $"the walking-route windows of {rn} and {xn} both reach {nameOf(j)}"
-                            : j == rk.ToLowerInvariant() ? $"{xn} lies under the floor {rn}'s own walking-route check read"
-                            : $"{xn} lies under the floor the walking-route check of {nameOf(j)} read, and that check counts for {rn}";
+                            : j == rk.ToLowerInvariant() ? $"{xn} could change a floor {rn}'s own walking-route check read"
+                            : $"{xn} could change a floor the walking-route check of {nameOf(j)} read, and that check counts for {rn}";
                         break;
                     }
                     if (scope?.Find(rk) is not { } er || scope.Find(xk) is not { } ex) { why = $"the neighbourhood the probes read does not hold the mesh of {(scope?.Find(rk) is null ? rn : xn)}"; break; }
@@ -244,10 +244,11 @@ internal static class NudgeBatchDrop
     /// <summary>Condition (2): the judged reference through which the return of <paramref name="x"/> can change the route word of
     /// <paramref name="r"/>, or null. With the floor reads (<see cref="NudgeDropEvidence.FloorFrom"/>): a reference whose verdict
     /// counts for R (R itself, or one no other moved object is, whose window admitted R or that names no window: as
-    /// <see cref="RouteCutProof.JudgeOf"/> counts it) and whose route measurement read a floor under X at its home or its batch
-    /// place. A verdict that read no floor under X cannot change when X goes home: the route rule measures each object alone
-    /// against the navmesh, on the floor (blockprobe's header), and the floor at a point is read only from shapes whose plan box
-    /// holds it. Without them, as before: any reference whose window admitted both.</summary>
+    /// <see cref="RouteCutProof.JudgeOf"/> counts it) and one of whose floor readings X, at its home or its batch place, could
+    /// change. A verdict none of whose floor readings X could change cannot change when X goes home: the route rule measures each
+    /// object alone against the navmesh, on the floor (blockprobe's header), and a floor reading returns the highest up-facing
+    /// surface within its reach at the point (blockprobe records which near shapes give one). Without them, as before: any
+    /// reference whose window admitted both.</summary>
     internal static string? RouteReach(NudgeDropEvidence ev, string r, string x, IReadOnlySet<string> members)
     {
         string rl = r.ToLowerInvariant(), xl = x.ToLowerInvariant();

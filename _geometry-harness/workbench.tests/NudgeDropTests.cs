@@ -105,7 +105,7 @@ public sealed class NudgeDropTests
         string Of(FormKey k) => plan.ProveAgain.FirstOrDefault(a => a.Key == k).Why ?? "stays proven";
         Assert.True(plan.StayProven.OrderBy(k => k.ID).SequenceEqual(new[] { R1, R4, R7 }),
             $"R1, R4 (its shared check read no floor under X) and R7 (it shares only R8's own check) must stay proven: kept [{string.Join(", ", plan.StayProven)}]; R4 {Of(R4)}; R6 {Of(R6)}; R7 {Of(R7)}; R8 {Of(R8)}; R9 {Of(R9)}");
-        Assert.True(Of(R6).Contains("lies under the floor the walking-route check of", StringComparison.Ordinal)
+        Assert.True(Of(R6).Contains("could change a floor the walking-route check of", StringComparison.Ordinal)
                     && Of(R8).Contains("own walking-route check", StringComparison.Ordinal) && Of(R9).Contains("own walking-route check", StringComparison.Ordinal),
             $"each object to prove again must say why: R6 {Of(R6)}; R8 {Of(R8)}; R9 {Of(R9)}");
 

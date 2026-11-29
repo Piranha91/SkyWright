@@ -25,8 +25,9 @@ static class RouteCutRows
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public IReadOnlyList<string>? NearOf { get; init; }
         /// <summary>Gate D's drop rule (--near-file only): the listed near references whose floor shape, at any of their places,
-        /// lies under a point this reference's route measurement read the floor at; empty when its verdict read no floor (it was
-        /// not measured) or no near reference lies under what it read.</summary>
+        /// gives an up-facing surface within a floor reading's reach at a point this reference's route measurement read the floor
+        /// at (so could change what that reading returns); empty when its verdict read no floor (it was not measured) or no near
+        /// reference could change what it read.</summary>
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public IReadOnlyList<string>? FloorFrom { get; init; }
     }
