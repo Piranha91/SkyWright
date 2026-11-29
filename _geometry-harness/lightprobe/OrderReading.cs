@@ -24,6 +24,7 @@ sealed class OrderReading : IDisposable
     public readonly Dictionary<FormKey, float?> RefRadius = new();
     public double IndexSeconds { get; private set; }
     public double BasesSeconds { get; private set; }
+    public LightCheckWork LightingWork { get; } = new();
 
     readonly Run _run;
     readonly Action<string> _cap;
@@ -224,8 +225,10 @@ sealed class OrderReading : IDisposable
     /// reading. <paramref name="subject"/> says which references are the scene's subjects (all, for an interior); <paramref name="terrain"/>
     /// the exterior cells whose ground is a surface (worldspace and grid).</summary>
     public (object Cell, LightCheckReading Reading) ReadScene(string cedid, FormKey ck, List<FormKey> refs, Func<FormKey, bool> subject, bool geometry,
-                                                              FormKey terrainWs, IEnumerable<(int X, int Y)> terrain, bool llf, ref int pointInSolidRows)
+                                                              FormKey terrainWs, IEnumerable<(int X, int Y)> terrain, bool llf, ref int pointInSolidRows,
+                                                              LightCheckMeasurementRequest? measurements = null)
     {
+        measurements ??= LightCheckMeasurementRequest.Full;
         var reading = new LightCheckReading(PluginName) { LlfInstalled = llf };
         var refRows = new List<object>();
         var placed = new List<(FormKey Key, Snap Pose, FormKey Base, bool On)>();
@@ -246,18 +249,19 @@ sealed class OrderReading : IDisposable
                 else if (em.Parts.Count > 0)
                 {
                     checkEmitters = new();
-                    emitters = em.Parts.Select(pt =>
+                    if (measurements.Diagnostics) emitters = new();
+                    foreach (var pt in em.Parts)
                     {
                         var (o, ex, ey, ez) = LightReach.PlaceBox(pt.Min, pt.Max, pose.Value.Pos, pose.Value.Rot, pose.Value.Scale);
                         checkEmitters.Add(new LightCheckEmitter(pt.Part, pt.Kind, pt.Value, o, ex, ey, ez));
-                        return (object)new { part = pt.Part, kind = pt.Kind, value = pt.Value, box = new[] { W(o), W(ex), W(ey), W(ez) } };
-                    }).ToList();
+                        emitters?.Add(new { part = pt.Part, kind = pt.Kind, value = pt.Value, box = new[] { W(o), W(ex), W(ey), W(ez) } });
+                    }
                 }
             }
             var mesh = Idx.BaseMesh.GetValueOrDefault(b);
             var responsible = Plugin(pose.Value.Plugin);
             Vec3? obnd = Idx.BaseObnd.TryGetValue(b, out var ob) ? ob : null;
-            refRows.Add(new { key = r.ToString(), @base = b.IsNull ? null : b.ToString(), type = bt, edid = bed, mesh,
+            if (measurements.Diagnostics) refRows.Add(new { key = r.ToString(), @base = b.IsNull ? null : b.ToString(), type = bt, edid = bed, mesh,
                               emitters, emitterStatus,
                               pos = V(pose.Value.Pos), rot = V(pose.Value.Rot), scale = pose.Value.Scale, enabled = en.Enabled, resolved = en.Resolved, viaParent = en.ViaParent,
                               deleted, responsible,
@@ -310,7 +314,7 @@ sealed class OrderReading : IDisposable
                 }
                 var world = SpatialOverlap.TransformSoup(m.Soup, x.Pose.Pos, x.Pose.Rot, x.Pose.Scale);
                 parts.Add((world, m.Tags, o));
-                bounds.Add((o, SpatialOverlap.SoupBounds(world), world, m.Tags, x.Pose, m.Soup));
+                if (measurements.Diagnostics) bounds.Add((o, SpatialOverlap.SoupBounds(world), world, m.Tags, x.Pose, m.Soup));
                 foreach (var s in m.Shapes.Where(s => s.Lit && s.ModelRadius > 0))
                 {
                     var c = SpatialOverlap.TransformSoup(new TriangleSoup(new[] { s.ModelCenter }, Array.Empty<int>()), x.Pose.Pos, x.Pose.Rot, x.Pose.Scale).Vertices[0];
@@ -339,7 +343,7 @@ sealed class OrderReading : IDisposable
             }
             string OwnerKey(int o) => o < on.Count ? on[o].Key.ToString() : groundKeys[o - on.Count];
             var scene = new LightScene(parts);
-            geom = new { triangles = scene.Triangles, degenerateSkipped = scene.DegenerateSkipped, nonOpaqueSkipped = scene.NonOpaqueSkipped,
+            if (measurements.Diagnostics) geom = new { triangles = scene.Triangles, degenerateSkipped = scene.DegenerateSkipped, nonOpaqueSkipped = scene.NonOpaqueSkipped,
                          unreadable = refused.Select(r => new { key = r.Key.ToString(), reason = r.Why }).ToList() };
             var litLights = lights.Where(l => l.On).ToList();
             foreach (var l in litLights)
@@ -347,33 +351,32 @@ sealed class OrderReading : IDisposable
                 var row = lightRow[l.Key];
                 var at = new Vector3(l.Pose.Pos.X, l.Pose.Pos.Y, l.Pose.Pos.Z);
                 float r = (float)row["radius"]!;
-                var facing = scene.Facing(at, r);
-                var leak = scene.Leak(at, r);
-                row["facing"] = new { facing.Rays, facing.Front, facing.Back, facing.None };
-                row["leak"] = new { leak.Lit, leak.Leak, leak.Samples, leak.ReceiverTriangles,
-                                    leakByRef = leak.LeakByOwner.ToDictionary(kv => OwnerKey(kv.Key), kv => kv.Value),
-                                    litByRef = leak.LitByOwner.ToDictionary(kv => OwnerKey(kv.Key), kv => kv.Value) };
-                var pis = new List<object>();
-                foreach (var bx in bounds)
+                var measured = measurements.Measure(scene, l.Key.ToString(), at, r, LightingWork);
+                if (measurements.Diagnostics)
                 {
-                    if (at.X < bx.Box.Min.X || at.Y < bx.Box.Min.Y || at.Z < bx.Box.Min.Z || at.X > bx.Box.Max.X || at.Y > bx.Box.Max.Y || at.Z > bx.Box.Max.Z) continue;
-                    try
+                    var facing = measured.Facing;
+                    var leak = measured.Areas!;
+                    row["facing"] = new { facing.Rays, facing.Front, facing.Back, facing.None };
+                    row["leak"] = new { leak.Lit, leak.Leak, leak.Samples, leak.ReceiverTriangles,
+                                        leakByRef = leak.LeakByOwner.ToDictionary(kv => OwnerKey(kv.Key), kv => kv.Value),
+                                        litByRef = leak.LitByOwner.ToDictionary(kv => OwnerKey(kv.Key), kv => kv.Value) };
+                    var pis = new List<object>();
+                    foreach (var bx in bounds)
                     {
-                        var ar = MeshAnchor.TestPlaced(bx.ModelSoup, bx.Tags, bx.Pose.Pos, bx.Pose.Rot, bx.Pose.Scale, at, new BodyExtent(0, 10, 1));
-                        pis.Add(new { @ref = on[bx.Owner].Key.ToString(), point = ar.Point, reason = ar.PointReason });
+                        if (at.X < bx.Box.Min.X || at.Y < bx.Box.Min.Y || at.Z < bx.Box.Min.Z || at.X > bx.Box.Max.X || at.Y > bx.Box.Max.Y || at.Z > bx.Box.Max.Z) continue;
+                        try
+                        {
+                            var ar = MeshAnchor.TestPlaced(bx.ModelSoup, bx.Tags, bx.Pose.Pos, bx.Pose.Rot, bx.Pose.Scale, at, new BodyExtent(0, 10, 1));
+                            pis.Add(new { @ref = on[bx.Owner].Key.ToString(), point = ar.Point, reason = ar.PointReason });
+                        }
+                        catch (Exception ex) { pis.Add(new { @ref = on[bx.Owner].Key.ToString(), point = "refused", reason = ex.Message }); }
                     }
-                    catch (Exception ex) { pis.Add(new { @ref = on[bx.Owner].Key.ToString(), point = "refused", reason = ex.Message }); }
+                    row["pointInSolid"] = pis;
+                    pointInSolidRows += pis.Count;
                 }
-                row["pointInSolid"] = pis;
-                pointInSolidRows += pis.Count;
                 var inc = refused.Where(u => Vector3.Distance(u.At, at) <= r + u.Reach).Select(u => u.Key.ToString()).ToList();
                 if (inc.Count > 0) row["incomplete"] = inc;
-                checkLight[l.Key] = checkLight[l.Key] with
-                {
-                    Facing = facing, Lit = leak.Lit, Leak = leak.Leak, Incomplete = inc,
-                    BackByRef = facing.BackByOwner.ToDictionary(kv => OwnerKey(kv.Key), kv => kv.Value),
-                    LitByRef = leak.LitByOwner.ToDictionary(kv => OwnerKey(kv.Key), kv => kv.Value),
-                };
+                checkLight[l.Key] = measured.Apply(checkLight[l.Key], OwnerKey) with { Incomplete = inc };
             }
             foreach (var s in shapes)
             {
@@ -385,7 +388,7 @@ sealed class OrderReading : IDisposable
                     ? sphere.Where(l => LightReach.MeetsShapeBox(new Vector3(l.Pose.Pos.X, l.Pose.Pos.Y, l.Pose.Pos.Z), (float)lightRow[l.Key]["radius"]!, bx4[0], bx4[1], bx4[2], bx4[3])).ToList()
                     : sphere;
                 if (met.Count == 0) continue;
-                shapeRows.Add(new { @ref = on[s.Owner].Key.ToString(), shape = s.Shape.Index, name = s.Shape.Name, center = W(s.Center), radius = s.Radius, boundSource = s.Shape.BoundSource,
+                if (measurements.Diagnostics) shapeRows.Add(new { @ref = on[s.Owner].Key.ToString(), shape = s.Shape.Index, name = s.Shape.Name, center = W(s.Center), radius = s.Radius, boundSource = s.Shape.BoundSource,
                                     assign = s.Box is null ? "sphere (no vertex box)" : "box", countSphere = sphere.Count,
                                     count = met.Count, shadow = met.Count(l => LightBase[l.Base].Shadow), strict = met.Count(l => LightBase[l.Base].Strict),
                                     lights = met.Select(l => l.Key.ToString()).ToList() });

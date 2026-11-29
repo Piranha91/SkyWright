@@ -142,8 +142,11 @@ static class CheckMode
                     var subjects = mem.Where(m => m.Subject).Select(m => m.P.Key).ToHashSet(StringComparer.Ordinal);
                     FormKey cellKey = s.Exterior ? FormKey.Null : keyOf.GetValueOrDefault(s.Space, FormKey.Null);
                     FormKey wsKey = s.Exterior ? keyOf.GetValueOrDefault(s.Space, FormKey.Null) : FormKey.Null;
+                    var measurements = dumpDir is not null ? LightCheckMeasurementRequest.Full
+                        : LightCheckMeasurementRequest.Decisions(role == "combined" ? null
+                            : LightCheck.CounterfactualAreaKeys(readings["combined"][s.Id]));
                     var (cellJson, reading) = rd.ReadScene(display[s.Id], cellKey, mem.Select(m => keyOf[m.P.Key]).ToList(), k => subjects.Contains(k.ToString()), true,
-                                                           wsKey, LightCheckSceneIndex.TerrainGrids(s), llfOn, ref pis);
+                                                           wsKey, LightCheckSceneIndex.TerrainGrids(s), llfOn, ref pis, measurements);
                     readings[role][s.Id] = reading;
                     if (dumpDir is not null) dumpCells.Add(cellJson);
                 }
@@ -152,7 +155,7 @@ static class CheckMode
                     File.WriteAllText(Path.Combine(dumpDir, role + ".json"), JsonSerializer.Serialize(new { identity = LightProbeIdentity.Of(rd.Cfg, rd.PluginName, llfJson, pis), geometry = true, cells = dumpCells }, jsonOpts));
                 timing.Add(new { role, plugins = rd.PluginName.Length, indexSeconds = Math.Round(rd.IndexSeconds, 2), lightBasesSeconds = Math.Round(tLights, 2),
                                  basesSeconds = Math.Round(rd.BasesSeconds, 2), scenesSeconds = Math.Round(tScenes, 2), modelReads = cache.Reads - reads0, modelCacheHits = cache.Hits - hits0,
-                                 totalSeconds = Math.Round(sw.Elapsed.TotalSeconds - t0, 2) });
+                                 measurements = rd.LightingWork, totalSeconds = Math.Round(sw.Elapsed.TotalSeconds - t0, 2) });
             }
             return 0;
         }

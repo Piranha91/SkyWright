@@ -265,7 +265,17 @@ public static class LightCheck
     }
 
     /// <summary>Lights nothing, raw: no ray hits a surface and the leak sampler finds no lit area.</summary>
-    public static bool LightsNothing(LightCheckLight? l) => l?.Facing is { } f && f.Front + f.Back == 0 && l.Lit + l.Leak == 0;
+    public static bool LightsNothing(LightCheckLight? l)
+    {
+        if (l?.Facing is not { } f || f.Front + f.Back != 0) return false;
+        if (l.ReceiverPresent is bool present) return !present;
+        if (!l.AreasMeasured) throw new InvalidOperationException("The light's receiver reading is missing; request it before judging its reach.");
+        return l.Lit + l.Leak == 0;
+    }
+
+    /// <summary>Only combined lights-nothing candidates can need area-ranked owners from their own arrangement.</summary>
+    public static IReadOnlySet<string> CounterfactualAreaKeys(LightCheckReading combined) => combined.Lights.Values
+        .Where(l => l.Subject && l.Enabled && LightsNothing(l)).Select(l => l.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Over the light limit, raw: the vanilla renderer's (more than 7 lights, or more than 4 shadow lights, on one shape), or Light
     /// Limit Fix's when it is installed (more than 7 portal-strict lights).</summary>
@@ -455,6 +465,8 @@ public static class LightCheck
             {
                 LightCheckMod? other = null;
                 var lOwnRead = lo;
+                if (lOwnRead is { AreasMeasured: false })
+                    throw new InvalidOperationException("The light's own surface areas are missing; request them before naming the changed surface.");
                 if (lOwnRead is not null)
                     foreach (var (owner, _) in lOwnRead.LitByRef.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal))
                         if (ChangedBy(c.Refs.GetValueOrDefault(owner), own) is { } p) { other = Mod(p); break; }
