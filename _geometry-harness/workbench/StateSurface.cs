@@ -101,6 +101,8 @@ internal interface IWorkbenchScene
     Task<string> NudgeAsync(FormKey key) => throw new InvalidOperationException("this scene cannot nudge: it has no write target or no bundle to prove a position with.");
     /// <summary>Gate C: stop a running nudge; one sentence.</summary>
     string AbortNudge() => "no nudge is running.";
+    /// <summary>Gate D: nudge a cell's (<paramref name="scope"/> "cell") or a plugin's ("plugin") overlap rows as one batch.</summary>
+    Task<string> NudgeBatchAsync(string scope, string? plugin) => throw new InvalidOperationException("this scene cannot nudge: it has no write target or no bundle to prove a position with.");
     Task<string>? NudgeRunning => null;
     object? NudgeState => null;
     /// <summary>Item 8: the boxes of a reference and the open row's other reference, Skyrim space; null when not drawn.</summary>

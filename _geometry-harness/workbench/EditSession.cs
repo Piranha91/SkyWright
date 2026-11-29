@@ -127,6 +127,18 @@ internal sealed class EditSession
         return true;
     }
 
+    /// <summary>Gate D: the batch proof's notes replace the quick ones, when every object of the batch is still staged at the place
+    /// proved (else nothing changes and false: the batch was undone or changed while its proof ran).</summary>
+    internal bool UpdateBatch(string batch, IReadOnlyDictionary<FormKey, string> notes, IReadOnlyDictionary<FormKey, RefPlacementEdit.Pose> poses)
+    {
+        foreach (var k in poses.Keys) _proving.Remove(k);
+        var idx = Enumerable.Range(0, _pending.Count).Where(i => _pending[i].Batch == batch && poses.ContainsKey(_pending[i].Ref)).ToList();
+        if (idx.Count != poses.Count || idx.Any(i => _pending[i].After != poses[_pending[i].Ref] || _pending.FindLastIndex(e => e.Ref == _pending[i].Ref) != i)) return false;
+        foreach (var i in idx) _pending[i] = _pending[i] with { Nudge = notes[_pending[i].Ref] };
+        Changed?.Invoke($"the nudge {NudgeRule.BatchLabel(batch)}: its proof's words replace the quick check's on {idx.Count} line(s)");
+        return true;
+    }
+
     /// <summary>An edit's line for the Edits list and the state tools: <see cref="Sentence"/>, and for a nudge not yet proven,
     /// which of its proof's arms have reported, or that its proof has not run.</summary>
     internal string Line(PendingEdit e, string? baseName)

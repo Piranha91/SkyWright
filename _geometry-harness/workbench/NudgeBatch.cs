@@ -383,6 +383,13 @@ internal sealed class NudgeBatchLane
         return new NudgeBatchProved(batch, notes, poses, confirmed, word, banner);
     }
 
+    /// <summary>Prove a staged batch again (a restored session's, one whose proof was stopped, or one whose object was reverted).</summary>
+    internal Task<NudgeBatchProved> ProveStagedAsync(string label, string batch, IReadOnlyList<PendingEdit> edits, CancellationToken ct)
+    {
+        BatchId = batch; Phase = "proving";
+        return Proof = Task.Run(() => ProveAsync(label, batch, edits, ct), CancellationToken.None);
+    }
+
     /// <summary>The batch rows each moved object moves for, by key (set by the caller; the proof reads each object's own rows).</summary>
     internal Func<FormKey, IReadOnlyList<string>>? RowIdsOf { get; set; }
 

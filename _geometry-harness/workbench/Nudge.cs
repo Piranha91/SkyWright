@@ -634,6 +634,34 @@ internal sealed class NudgeScopes
     internal int Held { get { lock (_lock) return _held.Count; } }
     /// <summary>A held neighbourhood covers <paramref name="key"/>: a press needs no read.</summary>
     internal bool Holds(string key) { lock (_lock) return _held.Any(h => h.Covers(key)); }
+    /// <summary>Gate D: a held neighbourhood covers every one of <paramref name="keys"/>.</summary>
+    internal bool HoldsAll(IReadOnlyList<string> keys) { lock (_lock) return _held.Any(h => keys.All(h.Covers)); }
+    /// <summary>A held neighbourhood covering <paramref name="keys"/> (or the last held, when none of them is given), or null.</summary>
+    internal NudgeScope? HeldFor(IReadOnlyList<string> keys) { lock (_lock) return _held.LastOrDefault(h => keys.All(h.Covers)) ?? (keys.Count == 0 ? _held.LastOrDefault() : null); }
+
+    /// <summary>Gate D: one neighbourhood for a whole batch: a held one covering every key; the read in flight when it covers them
+    /// all (awaited); else one read seeded with <paramref name="seeds"/> (the batch's objects and the scene's).</summary>
+    internal async Task<(NudgeScope Scope, string? Waited)> ForAllAsync(IReadOnlyList<string> keys, IReadOnlyList<string> seeds, CancellationToken ct)
+    {
+        Task<NudgeScope>? pending;
+        lock (_lock)
+        {
+            var held = _held.LastOrDefault(h => keys.All(h.Covers));
+            if (held is not null) return (held, null);
+            pending = _reading is { Task.IsCompleted: false } r ? r.Task : null;
+        }
+        if (pending is not null)
+        {
+            var w = System.Diagnostics.Stopwatch.StartNew();
+            var got = await pending.WaitAsync(ct).ConfigureAwait(false);
+            if (keys.All(got.Covers)) return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read; the nudge waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+        }
+        var own = await Begin(seeds).WaitAsync(ct).ConfigureAwait(false);
+        var missing = keys.Where(k => !own.Covers(k)).ToList();
+        if (missing.Count > 0)
+            throw new InvalidOperationException($"the neighbourhood read for the nudge does not hold {missing.Count} of its objects in full (for example {missing[0]}); reopen the scene and nudge again.");
+        return (own, "no neighbourhood held covered every object of the nudge, so one was read for it");
+    }
     /// <summary>Why the held neighbourhoods were last dropped.</summary>
     internal string? Dropped { get; private set; }
 

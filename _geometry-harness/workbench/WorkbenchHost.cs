@@ -1884,6 +1884,13 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         notChecked = (Shell.Bundle is { } nb && Recheck.RouteArmMissing(nb.Dir, nb.Arm) is { } rm ? new[] { $"walking routes (route cut): {rm}, so a nudge says walking routes were not checked" } : Array.Empty<string>())
                      .Concat(new[] { "rotation: not searched", "scripts that find the object at run time, packages that pick furniture by type, and LOD built from it: not read" }).ToArray(),
         routeArm = "blockprobe --near on the moved object and every object whose walking route its move can reach, before and after the move; a move that cuts one is rejected",
+        batch = _batch is { } nb2 ? new
+        {
+            label = _batchLabel, id = nb2.BatchId, phase = nb2.Phase, stagedSeconds = nb2.StagedSeconds, order = nb2.Order,
+            moved = nb2.Moved.Select(m => new { @ref = m.Key.ToString(), name = NameOf(m.Key.ToString()), move = m.Move, line = _session.Pending.LastOrDefault(e => e.Ref == m.Key) is { } pe ? _session.Line(pe, null) : m.Note }).ToList(),
+            leftAlone = nb2.LeftAlone.Select(l => new { @ref = l.Key.ToString(), name = NameOf(l.Key.ToString()), why = l.Why }).ToList(),
+            dryRunMasters = _batchDryMasters, mastersCompared = _batchMastersCompared,
+        } : null,
     };
 
     string IWorkbenchScene.AbortNudge() => AbortNudge();
@@ -1891,6 +1898,10 @@ internal sealed class WorkbenchHost : IWorkbenchScene
     {
         if (NudgeRunning is not { IsCompleted: false } && NudgeProving is not { IsCompleted: false }) return "no nudge is running.";
         _nudgeStop?.Cancel();
+        if (_nudgeKey is null && _batchLabel is { } bl)
+            return NudgeRunning is { IsCompleted: false }
+                ? $"stopping the nudge of {bl}: nothing is staged."
+                : $"stopping the proof of the nudge of {bl}: its places stay staged and not yet proven.";
         return NudgeRunning is { IsCompleted: false }
             ? $"stopping the nudge of {_nudgeKey}: nothing is staged."
             : $"stopping the proof of the nudge of {_nudgeKey}: the place stays staged and not yet proven.";
@@ -1981,7 +1992,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             s => _window?.Dispatcher.BeginInvoke(() => { Say(s); Shell.SetBanner(s); }),
             NameOf,
             s => _window?.Dispatcher.BeginInvoke(() => Say(s)));
-        _nudge = lane; _nudgeStop = stop; _nudgeKey = key; _nudgeSaid = null; _nudgeScopeSeconds = null;
+        _nudge = lane; _nudgeStop = stop; _nudgeKey = key; _nudgeSaid = null; _nudgeScopeSeconds = null; _batch = null; _batchLabel = null;
         void Show(string said)
         {
             _nudgeSaid = said;
@@ -2038,6 +2049,256 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         NudgeChanged?.Invoke();
         return FormattableString.Invariant($"nudging {name ?? key.ToString()} ({key}) away from {ok}: {NudgeLane.CostWords}; the window stays usable, and Abort stops it. Nothing is written: the place is staged, worded not yet proven until the probes prove it.")
                + (note is null ? "" : " " + note);
+    }
+
+    // ---- Gate D: a cell's or a plugin's overlap rows nudged as one batch ------------------------------------------------
+    NudgeBatchLane? _batch;
+    string? _batchLabel;
+    IReadOnlyList<string>? _batchDryMasters;
+    string? _batchMastersCompared;
+    int _batchAsk;
+
+    Task<string> IWorkbenchScene.NudgeBatchAsync(string scope, string? plugin) => NudgeBatchAsync(scope, plugin);
+
+    /// <summary>The Nudge cell and Nudge plugin buttons' and the <c>nudge</c> verb's (<c>op</c> cell or plugin) one path (Gate D):
+    /// every refusal first in one sentence, then in the background the neighbourhood, the batch's search with the places before
+    /// each object applied, the re-judge, the master count, one staging as one undo (every line not yet proven), then one proof.
+    /// A cell batch is the overlap rows of the scene's own cell; a plugin batch every overlap row an object of the plugin is in
+    /// among the scene's drawn objects (its cell and its ring), and it says how many of the plugin's rows lie elsewhere.</summary>
+    internal async Task<string> NudgeBatchAsync(string scope, string? plugin)
+    {
+        var pressed = System.Diagnostics.Stopwatch.StartNew();
+        if (ReadOnly) throw new InvalidOperationException(ReadOnlyWhy);
+        if (NudgeRunning is { IsCompleted: false }) throw new InvalidOperationException($"a nudge of {_batchLabel ?? _nudgeKey?.ToString()} is already running; wait for it or abort it.");
+        if (NudgeProving is { IsCompleted: false }) throw new InvalidOperationException($"the probes are proving the nudge of {_batchLabel ?? _nudgeKey?.ToString()}; wait for the proof, or abort it.");
+        if (_trials?.Running is { IsCompleted: false }) throw new InvalidOperationException("a find_clear is running; wait for it before nudging.");
+        if (scope is not ("cell" or "plugin")) throw new InvalidOperationException($"'{scope}' is not a batch nudge; nudge a cell or a plugin.");
+        var b = Shell.Bundle ?? throw new InvalidOperationException("no bundle is open, so a nudge has no probe command to prove a position with.");
+        if (Recheck.ContactArm(b.Dir, b.Arm, new[] { "x" }).Why is not null)
+            throw new InvalidOperationException("this scan did not include placement contact, so a nudge cannot prove that nothing is left in the air; scan again with the placement-contact check ticked, or move the objects by hand.");
+        var work = new LiveSurface().WorkFolder ?? throw new InvalidOperationException("with no Work Folder, a nudge's trial patches have nowhere to go; choose one outside the instance and the game folder (workbench_act verb set_work_folder).");
+        var harness = Shell.Launcher.Engine.HarnessDir();
+        var probeExe = HarnessShared.CheckoutLayout.ProgramExe(harness, "overlapprobe");
+        if (!File.Exists(probeExe)) throw new InvalidOperationException($"overlapprobe is not built at {probeExe}, so the nudge's neighbourhood cannot be read; build SkyWright (scripts\\build.ps1).");
+        var src = ((IWorkbenchScene)this).ContextSource ?? throw new InvalidOperationException("this scene has no write target to read what depends on the objects from; open it from the launcher's profile.");
+        if (scope == "plugin")
+        {
+            plugin ??= _session.Selected is { } sel ? sel.ModKey.FileName.String : null;
+            if (plugin is null) throw new InvalidOperationException("a plugin's nudge needs a plugin: select one of its objects, or name it (plugin).");
+        }
+        var w = await WriterAsync();
+        var t = w.Target;
+        var game = Path.GetDirectoryName(Path.GetFullPath(t.DataDir.TrimEnd('\\', '/')))!;
+        var candidate = Recheck.FromBundle(b.Dir, "geometry.object-overlap", b.Arm).Candidate;
+        var scopes = NudgeScopesFor(probeExe, candidate, t, game, work);
+
+        // the rows: both objects drawn; a cell batch the scene's own cell, a plugin batch the rows an object of the plugin is in
+        bool Drawn(string? k) => k is not null && FormKey.TryFactory(k, out var f) && _session.IsDrawn(f);
+        var overlap = Shell.Ranked.Where(r => r.Row.CheckId == "geometry.object-overlap").ToList();
+        NudgeScope? held = scopes.HeldFor(overlap.Where(r => Drawn(r.Row.RefKey)).Select(r => r.Row.RefKey).Take(1).ToList());
+        bool OfPlugin(FormKey k) => string.Equals(k.ModKey.FileName.String, plugin, StringComparison.OrdinalIgnoreCase)
+                                    || (held?.Find(k.ToString()) is { } e && string.Equals(held.Plugins[e.Plugin], plugin, StringComparison.OrdinalIgnoreCase));
+        bool OfPluginKey(string? k) => k is not null && FormKey.TryFactory(k, out var f) && OfPlugin(f);
+        var chosen = overlap.Where(r => Drawn(r.Row.RefKey) && Drawn(r.Row.OtherKey)
+                                        && (scope == "cell" ? string.Equals(r.Row.Cell, SceneCell, StringComparison.OrdinalIgnoreCase) : OfPluginKey(r.Row.RefKey) || OfPluginKey(r.Row.OtherKey)))
+                            .ToList();
+        string label = scope == "cell" ? $"cell {_opt.CellLabel} ({SceneCell})" : $"plugin {plugin}";
+        string elsewhere = "";
+        if (scope == "plugin")
+        {
+            var away = overlap.Where(r => !chosen.Contains(r) && (OfPluginKey(r.Row.RefKey) || OfPluginKey(r.Row.OtherKey))).ToList();
+            if (away.Count > 0)
+                elsewhere = $" {away.Count} more of {plugin}'s overlap row(s) lie in {away.Select(r => r.Row.Cell).Distinct(StringComparer.OrdinalIgnoreCase).Count()} cell(s) this scene does not draw; open each to nudge them.";
+        }
+        if (chosen.Count == 0) throw new InvalidOperationException($"{(scope == "cell" ? $"cell {SceneCell}" : $"{plugin}")} has no overlap row whose two objects this scene draws, so there is nothing to nudge.{elsewhere}");
+
+        var rowOf = chosen.ToDictionary(r => r.Row.Identity, r => r.Row);
+        var stop = new CancellationTokenSource();
+        NudgeBatchLane MakeLane(IReadOnlyList<NudgeMover> mv, PatchWriter pw) => new NudgeBatchLane(BatchSettle(mv.Select(m => m.Key).Concat(mv.SelectMany(m => m.Others)).Distinct().ToList()),
+            (moves, id) => _window!.Dispatcher.Invoke(() =>
+            {
+                try { _session.StageBatch(moves, id); }
+                catch (InvalidOperationException ex) { return ex.Message.StartsWith("nothing is staged", StringComparison.Ordinal) ? ex.Message : "nothing is staged: " + ex.Message; }
+                foreach (var m in moves) _session.ProofStarted(m.Key);
+                AfterStage();
+                return $"staged {moves.Count} move(s) as one change";
+            }),
+            (edits, ct) => ProveBatchAsync(edits, mv, rowOf, work, ct),
+            (edits, ct) => BatchMastersAsync(pw, edits, ct),
+            s => _window?.Dispatcher.BeginInvoke(() => Shell.SetBanner(s)), NameOf, s => _window?.Dispatcher.BeginInvoke(() => Say(s)))
+            { RowIdsOf = k => mv.FirstOrDefault(m => m.Key == k)?.RowIds ?? Array.Empty<string>() };
+        void Show(string said)
+        {
+            _nudgeSaid = said;
+            _window?.Dispatcher.BeginInvoke(() => { Say(said); Shell.SetBanner(said); UpdateStatus(); NudgeChanged?.Invoke(); });
+        }
+        async Task<string> Proven(Task<NudgeBatchProved> proof)
+        {
+            NudgeBatchProved r;
+            try { r = await proof; }
+            catch (Exception ex) { return "the proof of the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
+            string said = _window!.Dispatcher.Invoke(() => _session.UpdateBatch(r.Batch, r.Notes, r.Poses) ? r.Banner
+                : $"the nudge of {label} was undone or changed while its proof ran, so the proof's word ({r.Word}) is not kept.");
+            Say(FormattableString.Invariant($"NUDGE BATCH PROOF of {label} ended {pressed.Elapsed.TotalSeconds:0.0} s after the press: {r.Word}"));
+            Show(said);
+            return said;
+        }
+        // a staged batch of this scope not yet proven: the press proves it again (a restored session, a stopped proof, a revert)
+        var stagedBatch = _session.Pending.Where(e => e.Batch is { } bid && NudgeRule.BatchLabel(bid) == label).GroupBy(e => e.Batch!).LastOrDefault()?.ToList();
+        if (stagedBatch is { Count: > 0 })
+        {
+            if (stagedBatch.All(e => e.Nudge is { } n && !NudgeRule.Unproven(n) && !NudgeRule.Rejected(n)))
+                throw new InvalidOperationException($"the nudge of {label} is staged and proven; commit it, or undo it to nudge again.");
+            var only = stagedBatch.Where(e => !NudgeRule.Rejected(e.Nudge!)).ToList();
+            var mv = only.Select(e => new NudgeMover(e.Ref, chosen.Where(r => r.Row.RefKey == e.Ref.ToString() || r.Row.OtherKey == e.Ref.ToString())
+                                                              .Select(r => FormKey.Factory(r.Row.RefKey == e.Ref.ToString() ? r.Row.OtherKey! : r.Row.RefKey)).Distinct().ToList(),
+                                                     chosen.Where(r => string.Equals(r.Row.RefKey, e.Ref.ToString(), StringComparison.OrdinalIgnoreCase) || string.Equals(r.Row.OtherKey, e.Ref.ToString(), StringComparison.OrdinalIgnoreCase))
+                                                           .Select(r => r.Row.Identity).ToList(), 0)).ToList();
+            var again = MakeLane(mv, w);
+            _batch = again; _batchLabel = label; _nudge = null; _nudgeKey = null; _nudgeStop = stop; _nudgeSaid = null;
+            _window?.Dispatcher.Invoke(() => { foreach (var e in only) _session.ProofStarted(e.Ref); });
+            NudgeProving = Proven(again.ProveStagedAsync(label, stagedBatch[0].Batch!, only, stop.Token));
+            NudgeChanged?.Invoke();
+            return $"proving the staged nudge of {label} ({only.Count} objects): the probes check the conflicts' own probe, placement contact and walking routes in one proof; the window stays usable, and Abort stops it.";
+        }
+
+        // the refusals, read once per object (the one-object nudge's rule and its one-fix rule)
+        var factsClock = System.Diagnostics.Stopwatch.StartNew();
+        var kinds = NudgeKinds.Load(NudgeKinds.DefaultPath());
+        var keys = chosen.SelectMany(r => new[] { FormKey.Factory(r.Row.RefKey), FormKey.Factory(r.Row.OtherKey!) }).Distinct().ToList();
+        var refused = new Dictionary<FormKey, string?>();
+        foreach (var k in keys)
+        {
+            string? why = NudgeRule.OneFix(_session, k) ?? await src.MismatchAsync(k);
+            why ??= NudgeRule.Refusal(await DisableRule.ReadAsync(src, k), kinds).Refusal;
+            refused[k] = why;
+        }
+        Say(FormattableString.Invariant($"nudge of {label}: {chosen.Count} overlap row(s), {keys.Count} object(s); what depends on where each stands read in {factsClock.Elapsed.TotalSeconds:0.00} s ({refused.Count(r => r.Value is not null)} refused)"));
+        var rows = chosen.Select(r => new NudgeBatchRow(r.Row.Identity, FormKey.Factory(r.Row.RefKey), FormKey.Factory(r.Row.OtherKey!), r.Rank)).ToList();
+        var (movers, left) = NudgeBatchPlan.Movers(rows, k => refused.GetValueOrDefault(k), scope == "plugin" ? OfPlugin : null);
+        if (movers.Count == 0)
+            throw new InvalidOperationException($"nothing in {label} may be nudged: {left.Count} object(s) are refused (the Log lists each).{elsewhere}");
+        foreach (var l in left) Say($"nudge of {label}: left alone {NameOf(l.Key.ToString())}: {l.Why}");
+        var homes = keys.ToDictionary(k => k, k => RefPlacementEdit.BakedPose(_session.RefOf(k).Ref));
+        var (outside, removed) = NudgeBatchPlan.Seed(_session, keys.ToHashSet());
+        var lane = MakeLane(movers, w);
+        _batch = lane; _batchLabel = label; _nudge = null; _nudgeKey = null; _nudgeStop = stop; _nudgeSaid = null; _batchDryMasters = null; _batchMastersCompared = null;
+        var net = _session.Net();
+        var seeds = SceneNudgeSeeds().Concat(keys.Select(k => k.ToString())).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        async Task<string> Go()
+        {
+            string said;
+            try
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var allKeys = movers.Select(m => m.Key.ToString()).Concat(movers.SelectMany(m => m.Others.Select(o => o.ToString()))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (!scopes.HoldsAll(allKeys)) Show($"nudge of {label}: waiting for the neighbourhood the probe judges on ({(scopes.Reading ? "the scene's read is still running" : "no neighbourhood held covers all of it, so one is read for it")})");
+                var (have, waited) = await scopes.ForAllAsync(allKeys, seeds, stop.Token);
+                double scopeSeconds = sw.Elapsed.TotalSeconds;
+                if (waited is not null) Say("nudge: " + waited);
+                said = await lane.RunAsync(label, have, movers, left, homes, k => refused.TryGetValue(k, out var r) ? r : NudgeRule.OneFix(_session, k), net, outside, removed, stop.Token) + elsewhere;
+                Say(FormattableString.Invariant($"NUDGE BATCH {(lane.StagedSeconds is null ? "nothing staged" : "STAGED")} {label}: {pressed.Elapsed.TotalSeconds:0.00} s after the press (neighbourhood {scopeSeconds:0.00} s, search, re-judge, master count and staging {lane.StagedSeconds?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"} s; {lane.Moved.Count} moved, {lane.LeftAlone.Count} left alone; {scopes.Reads} neighbourhood read(s) so far)"));
+            }
+            catch (OperationCanceledException) { said = $"the nudge of {label} was stopped; nothing is staged."; }
+            catch (Exception ex) { said = "the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
+            Show(said);
+            if (lane.Proof is { } proof) NudgeProving = Proven(proof);
+            return said;
+        }
+        NudgeRunning = Go();
+        NudgeChanged?.Invoke();
+        return $"nudging {label}: {movers.Count} object(s) to move for {chosen.Count} overlap row(s), {left.Count} left alone so far; each is judged in this window with the places before it applied, then all are staged as one change, not yet proven, and the probes prove the whole nudge in one run in the background. The window stays usable, and Abort stops it.";
+    }
+
+    /// <summary>The batch's drop: one copy of the drawn shapes near any of <paramref name="keys"/>, taken now on the UI thread; each
+    /// object is settled with the batch's places so far applied (a moved object's drawn shape carried to its place), so no object
+    /// is set down on another's old place.</summary>
+    NudgeBatchLane.SettleFor BatchSettle(IReadOnlyCollection<FormKey> keys)
+    {
+        const float margin = 600f;
+        var reach = margin + NudgeRule.Cap + 40f;
+        var centres = keys.Select(k => TexturedScene.YUp(ToV(RefPlacementEdit.BakedPose(_session.RefOf(k).Ref).Position))).ToList();
+        bool Near(GeoShape s) => centres.Any(c => s.Max.X >= c.X - reach && s.Min.X <= c.X + reach && s.Max.Y >= c.Y - reach && s.Min.Y <= c.Y + reach && s.Max.Z >= c.Z - reach && s.Min.Z <= c.Z + reach);
+        var all = OthersOf(FormKey.Null, false).Where(Near).Select(s => s with { Verts = s.Verts.ToArray(), Tris = s.Tris.ToArray() }).ToList();
+        var subjects = keys.ToDictionary(k => k, k => SubjectOf(k, true).ToList());
+        var baked = keys.ToDictionary(k => k, k => RefPlacementEdit.BakedPose(_session.RefOf(k).Ref));
+        return (key, moved) =>
+        {
+            string k = key.ToString();
+            var movedKeys = moved.Keys.Select(m => m.ToString()).ToHashSet(StringComparer.Ordinal);
+            var others = all.Where(s => s.Key != k && !movedKeys.Contains(s.Key)).ToList();
+            foreach (var (m, pose) in moved)
+            {
+                if (m == key || !subjects.TryGetValue(m, out var parts)) continue;
+                var d = RefPlacementEdit.DeltaYUp(baked[m], pose);
+                foreach (var (name, verts, tris) in parts)
+                {
+                    var v = verts.Select(x => Vector3.Transform(x, d)).ToArray();
+                    if (v.Length == 0) continue;
+                    others.Add(new GeoShape(false, m.ToString(), name, v, tris, new Vector3(v.Min(x => x.X), v.Min(x => x.Y), v.Min(x => x.Z)), new Vector3(v.Max(x => x.X), v.Max(x => x.Y), v.Max(x => x.Z))));
+                }
+            }
+            var subject = subjects[key];
+            var bk = baked[key];
+            return target => TrialLane.SettleBy(target, p => CaptureViews.Drop(Compose(k, others, subject, RefPlacementEdit.DeltaYUp(bk, p), TexturedScene.YUp(ToV(p.Position)), margin), k));
+        };
+    }
+
+    /// <summary>The master list of the patch a commit would write with <paramref name="edits"/>: houseCARL's dry run's
+    /// "expected masters" (GATE-1.md section 9).</summary>
+    async Task<IReadOnlyList<string>> BatchMastersAsync(PatchWriter w, IReadOnlyList<PendingEdit> edits, CancellationToken ct)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var text = await w.CommitAsync(edits.Select(e => e with { Nudge = null, Batch = null }).ToList(), "WbNudgeMasters", dryRun: true, ct: ct);
+        var line = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("expected masters:", StringComparison.Ordinal))
+                   ?? throw new InvalidOperationException("houseCARL's dry run did not say which masters the patch would have");
+        var list = line["expected masters:".Length..].Split("  [", 2)[0].Trim();
+        var masters = list == "(none)" ? new List<string>() : list.Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
+        _batchDryMasters = masters;
+        Say(FormattableString.Invariant($"NUDGE MASTERS dry run of {edits.Count} edit(s): {masters.Count} master(s) in {clock.Elapsed.TotalSeconds:0.00} s: {string.Join(", ", masters)}"));
+        return masters;
+    }
+
+    /// <summary>The batch's one proof: one trial patch with every move under the Work Folder's trials folder (never the Output
+    /// Folder), its masters read back by Mutagen beside the dry run's (review finding 4), then the row probe and contactprobe once
+    /// and blockprobe once per side over every moved object (<see cref="Recheck.RunAll"/> with <c>batch</c>).</summary>
+    async Task<NudgeBatchProofRun> ProveBatchAsync(IReadOnlyList<PendingEdit> edits, IReadOnlyList<NudgeMover> movers, IReadOnlyDictionary<string, ConflictRow> rows, string work, CancellationToken ct)
+    {
+        var w = await WriterAsync();
+        var b = Shell.Bundle ?? throw new InvalidOperationException("no bundle is open, so the re-check has no detector command to run.");
+        var t = w.Target;
+        int ask = Interlocked.Increment(ref _batchAsk);
+        var folder = Path.Combine(work, "trials", DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture) + "-batch-" + ask);
+        Directory.CreateDirectory(folder);
+        var patch = $"WbBatch{ask}";
+        ct.ThrowIfCancellationRequested();
+        var writeClock = System.Diagnostics.Stopwatch.StartNew();
+        await w.CommitAsync(edits.Select(e => e with { Nudge = null, Batch = null }).ToList(), patch, dryRun: false, outPath: folder, ct: ct);
+        var plugin = PluginName(patch);
+        var mod = Recheck.PatchFolder(folder, plugin);
+        using (var back = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(Path.Combine(mod, plugin), Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE))
+        {
+            var tes4 = back.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
+            var dry = _batchDryMasters ?? new List<string>();
+            bool equal = tes4.Count == dry.Count && tes4.Zip(dry).All(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase));
+            bool sameSet = tes4.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(dry);
+            _batchMastersCompared = $"dry run {dry.Count} [{string.Join(", ", dry)}] / trial patch read back {tes4.Count} [{string.Join(", ", tes4)}]: equal in order {equal}, equal as a set {sameSet}";
+            Say(FormattableString.Invariant($"NUDGE MASTERS trial patch {plugin} written in {writeClock.Elapsed.TotalSeconds:0.00} s; {_batchMastersCompared}"));
+        }
+        var engine = Shell.Launcher.Engine;
+        var harness = engine.HarnessDir();
+        var conflictdiff = Environment.GetEnvironmentVariable("WB_CONFLICTDIFF") is { Length: > 0 } cd ? cd : HarnessShared.CheckoutLayout.ProgramExe(harness, "conflictdiff");
+        var buildDirs = (Environment.GetEnvironmentVariable("WB_PROBE_DIRS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var game = Path.GetDirectoryName(Path.GetFullPath(t.DataDir.TrimEnd('\\', '/')))!;
+        var keys = edits.Select(e => e.Ref.ToString()).ToList();
+        var row = rows[movers.First(m => m.Key == edits[0].Ref).RowIds[0]];
+        var dir = folder + "-recheck";
+        var r = await Task.Run(() => Recheck.RunAll(b.Dir, b.Arm, row, plugin, mod, t.Instance, t.Profile, game, dir, engine, conflictdiff, buildDirs, harness,
+            s => _window?.Dispatcher.BeginInvoke(() => Say("batch proof: " + s)), moved: keys, ct: ct,
+            routeAt: edits.Select(e => (e.Ref.ToString(), e.Before.Position, e.After.Position)).ToList(),
+            armReported: arm => _window?.Dispatcher.BeginInvoke(() => { foreach (var e in edits) _session.ArmReported(e.Ref, arm); }), batch: true), ct);
+        var route = edits.ToDictionary(e => e.Ref, e => r.RouteEach?.GetValueOrDefault(e.Ref.ToString()) ?? r.Route ?? new RouteArmResult("not run", "the route arm did not run", Array.Empty<string>()));
+        return new NudgeBatchProofRun(r, Path.Combine(dir, "unpatched.json"), Path.Combine(dir, "patched.json"), route, "population of the trial patch");
     }
 
     /// <summary>An object in the modder's words: its base's editor ID and its plugin as the scene spells it.</summary>
@@ -2194,6 +2455,24 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         };
         NudgeChanged += () => nudge.Content = NudgeRunning is { IsCompleted: false } ? "Abort nudge" : NudgeProving is { IsCompleted: false } ? "Abort proof" : "Nudge";
         row.Children.Add(nudge);
+        // Gate D: the scene's cell, or the selected object's plugin, nudged as one batch
+        foreach (var (scopeName, text, tip) in new[]
+        {
+            ("cell", "Nudge cell", $"nudge every object overlap in this cell (the cell the scene opened, not the ring around it): each object that may move is moved the smallest distance within {NudgeRule.Cap:0} units that clears it, chosen by the app's quick check with the places already chosen applied, and all are staged at once as one change you undo in one step, not yet proven and never written; the probes then prove the whole nudge in one run in the background. Press again to abort."),
+            ("plugin", "Nudge plugin", $"nudge every object overlap that an object of the selected object's plugin is in, among the objects this scene draws (the same way as Nudge cell); the plugin's overlaps in cells this scene does not draw are counted, not nudged. Press again to abort."),
+        })
+        {
+            var bt = new Button { Content = text, Margin = new Thickness(4), ToolTip = tip };
+            var sn = scopeName;
+            bt.Click += async (_, _) =>
+            {
+                if (NudgeRunning is { IsCompleted: false } || NudgeProving is { IsCompleted: false }) { var a = AbortNudge(); Say(a); Shell.SetBanner(a); return; }
+                try { var s = await NudgeBatchAsync(sn, null); Say(s); Shell.SetBanner(s); }
+                catch (InvalidOperationException ex) { Say("nudge refused: " + ex.Message); Shell.SetBanner(ex.Message); }
+                UpdateStatus(); Invalidate();
+            };
+            row.Children.Add(bt);
+        }
         var snap = new ComboBox { Margin = new Thickness(4), ToolTip = "snap moves to a grid and turns to a step", ItemsSource = new[] { "no snap", "grid 1", "grid 8", "grid 32", "grid 128", "turn 5°", "turn 15°", "turn 45°" }, SelectedIndex = 0 };
         snap.SelectionChanged += (_, _) =>
         {
@@ -2292,6 +2571,17 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         void Fill()
         {
             _pendingRows.Children.Clear();
+            // Gate D: a batch nudge's header, and what it left alone and why (its moved lines follow among the edits)
+            foreach (var g in _session.Pending.Where(e => e.Batch is not null).GroupBy(e => e.Batch!))
+            {
+                var mine = _batch?.BatchId == g.Key ? _batch : null;
+                _pendingRows.Children.Add(new TextBlock { Margin = new Thickness(6, 2, 6, 1), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+                    Text = $"Nudge of {NudgeRule.BatchLabel(g.Key)}: {g.Select(e => e.Ref).Distinct().Count()} moved{(mine is null ? "" : $", {mine.LeftAlone.Count} left alone")}; one Undo takes it all back" });
+                if (mine is not null)
+                    foreach (var l in mine.LeftAlone.Take(60))
+                        _pendingRows.Children.Add(new TextBlock { Margin = new Thickness(14, 0, 6, 0), Foreground = System.Windows.Media.Brushes.DimGray, TextWrapping = TextWrapping.Wrap,
+                            Text = $"left alone: {NameOf(l.Key.ToString())}: {l.Why}" });
+            }
             foreach (var k in _session.Edited())
             {
                 var line = new DockPanel { Margin = new Thickness(6, 1, 6, 1) };
@@ -2316,7 +2606,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         }
         _session.Changed += _ => Fill();
         Fill();
-        return new Expander { Header = "Edits", IsExpanded = true, Content = new ScrollViewer { Height = 90, Content = _pendingRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
+        return new Expander { Header = "Edits", IsExpanded = true, Content = new ScrollViewer { Height = 140, Content = _pendingRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
     }
     readonly ViewTints _tints = new();
     internal ViewState View => _viewState;
