@@ -104,7 +104,9 @@ public static class OcclusionAttribution
             if (ee == false) break;
             var still = Inside(earlier, r, eye, rule, shapes);
             if (still.Unread) return new(AttributionKind.CannotTell, planeMod, r.Mod, ModelUnread);
-            if (still.Refused || !still.Hit) break;
+            // Necessity needs a supported negative counterfactual, not an earlier shape the rule cannot judge.
+            if (still.Refused) return new(AttributionKind.CannotTell, planeMod, r.Mod, RuleRefuses);
+            if (!still.Hit) break;
             viaDependent |= chains.FromDependent(earlier, gone);
             planeMod = earlier.Mod;          // the hiding does not need planeMod: re-attribute to the earlier version's mod
         }

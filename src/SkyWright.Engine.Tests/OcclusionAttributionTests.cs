@@ -126,6 +126,17 @@ public sealed class OcclusionAttributionTests
     }
 
     [Fact]
+    public void An_unsupported_earlier_plane_cannot_establish_both_mods_are_needed()
+    {
+        var c = new OcclusionChains();
+        c.Add(P, Plane(0, Base, tilted: true));
+        c.Add(P, Plane(2, S));
+        c.Add(R, Content(1, U, Inside));
+        Expect(Run(c), AttributionKind.CannotTell, OcclusionAttribution.RuleRefuses, S, U,
+               "refusing the earlier plane was treated as proof that its shadow does not hide the object");
+    }
+
+    [Fact]
     public void KA5_one_mods_plane_over_its_own_rock_is_its_own()
     {
         var c = new OcclusionChains();
