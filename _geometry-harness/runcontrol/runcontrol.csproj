@@ -20,6 +20,7 @@
     <Compile Include="..\_shared\HousecarlCalls.cs" Link="HousecarlCalls.cs" />
     <Compile Include="..\_shared\HousecarlRulebook.cs" Link="HousecarlRulebook.cs" />
     <Compile Include="..\_shared\Configuration.cs" Link="Configuration.cs" />
+    <Compile Include="..\_shared\OcclusionCheck.cs" Link="OcclusionCheck.cs" />
     <Compile Include="..\_shared\CheckoutLayout.cs" Link="CheckoutLayout.cs" />
     <Compile Include="..\_shared\HarnessOrderCli.cs" Link="HarnessOrderCli.cs" />
     <Compile Include="..\_shared\SyntheticOrder.cs" Link="SyntheticOrder.cs" />

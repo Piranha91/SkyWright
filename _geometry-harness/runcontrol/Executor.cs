@@ -335,6 +335,8 @@ public sealed class Executor
         if (Ev.Eq(PyValue.Truthy(adapter.Get("output")) ? adapter["output"] : "conflict-file", "text") && Ev.Exists(log))
             outputs = [log, .. outputs];   // the log, then any adapter.files
         var v = Validator.Validate(check, arm, part, adapter, res.ExitCodeUnsigned, text, outputs, pre, started);
+        if (OcclusionRun.Applies(check, adapter))
+            outputs = outputs.Concat(Ev.Items(v.Get("artifactOutputs")).Select(Ev.Str)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         Checked = ["launch", "acceptance"];
         PyDict receipt;
         try

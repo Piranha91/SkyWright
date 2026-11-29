@@ -59,8 +59,16 @@ unknown inventory, remaining work, and hashed portable artifacts. Exit 3 is a
 partial result, including a budget exhausted before scope construction. A
 finished finite search still makes no clear-world or admitted game claim.
 `--resume` accepts its portable checkpoint and writes a new segment. If scope
-preparation never completed there is no checkpoint; retry the check. Controller
-and UI integration remain separate from this command.
+preparation never completed there is no checkpoint; retry the check.
+
+The registry exposes `environment.occlusion` as a held, optional opt-in check
+on the selected order. Runcontrol accepts exit 3 only for a validated partial
+result whose configuration and targets match the plan. Both partial and
+finished results remain inconclusive while admission is held. Every portable
+artifact becomes a receipt output. Run integrity, reuse checks and bundle
+verification reject an artifact omitted from the receipt even if the remaining
+files and manifest were rehashed. App witness views and controller continuation
+scheduling are subsequent integration steps.
 
 Portable checkpoint export copies the exact completed measurement reports beside
 the new checkpoint and stores contained relative paths. Moving that package

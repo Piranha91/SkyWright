@@ -6206,6 +6206,7 @@ Modifiers (do not select a separate mode):
 - `--max-candidates` — plan: hold back the candidate arms after this many; a held-back arm stays in the plan as skipped-budget
 - `--mesh-reach` — plan: the combined arm's mesh reach (scope/mesh-reach.json); the placedMeshes trigger reads it, and the plan refuses a reach about other folders than its population credits.
 - `--no-reverse` — plan: no reverse comparison of the swept probes
+- `--occlusion-self-test` — Run the held occlusion registry, partial-result validation, portable artifact closure and executor receipt controls without a render or game.
 - `--opt-in` — plan: plan an opt-in check and make it required for this run (repeatable)
 - `--out` — the run folder, for run and status (arms takes it and reads nothing from it); for plan, the new evaluation folder; for bundle, the bundle folder (default RUN/bundle); for verify-bundle and population, the file to write
 - `--population-from` — plan: use another plan's population.json byte for byte; refused unless it names every plugin and mod folder this plan's own population needs

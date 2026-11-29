@@ -281,6 +281,17 @@ public sealed class Validator
         if (Ev.Eq(adapter.Get("kind"), "scopeprobe") && exitCode == 1 && produced && !refused && Ev.Eq(outKind, "json"))
             omission = ScopeOmission(arm, part, PyJson.LoadEvalFile(primary!));
         bool legalOmission = omission != null && PyValue.Truthy(omission["legal"]);
+        bool occlusion = OcclusionRun.Applies(check, adapter);
+        OcclusionCheckReport? occlusionReport = null;
+        if (occlusion && produced)
+        {
+            try { occlusionReport = OcclusionCheckReport.Read(primary!); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or ArgumentException)
+            { rej.Add(Rejection("occlusion-contract", ex.Message)); }
+            if (occlusionReport is not null && exitCode != occlusionReport.ExitCode)
+                rej.Add(Rejection("occlusion-exit", "the exit code does not match the occlusion search completion"));
+        }
+        bool legalPartial = occlusionReport is { SearchFinished: false } && exitCode == 3;
 
         if (exitCode == 2 && refused && !produced && orderKind)
         {
@@ -294,7 +305,7 @@ public sealed class Validator
             rej.Add(Rejection("refused", $"refusal marker in the child's log (stderr included): {PyText.Repr(PyValue.Strip(marker.Value))}"));
             if (failedExit) rej.Add(Rejection("exit-nonzero", $"exit code {exitCode}"));
         }
-        else if (legalOmission) { }
+        else if (legalOmission || legalPartial) { }
         else if (failedExit)
             rej.Add(Rejection("exit-nonzero", $"exit code {exitCode}" + (omission != null ? $": {Ev.Str(omission["why"])}" : "")));
 
@@ -352,6 +363,19 @@ public sealed class Validator
                     // the order resolved to exactly this arm's request, so its loadability is answered
                     findings = 0L;
                     coverage = [omission!["coverage"]];
+                }
+            }
+            else if (occlusion)
+            {
+                identity = EmitIdentity(d);
+                if (identity == null) rej.Add(Rejection("identity-missing", "the occlusion result has no configuration"));
+                else rej.AddRange(IdentityChecks(identity, arm, d, adapter, part, identityLimits));
+                if (part is not null) rej.Add(Rejection("wrong-check", "the held occlusion check is a single selected-order search"));
+                if (occlusionReport is not null)
+                {
+                    if (OcclusionRun.TargetMismatch(Plan, occlusionReport) is { } mismatch) rej.Add(Rejection("wrong-targets", mismatch));
+                    coverage = OcclusionRun.Coverage(occlusionReport);
+                    findings = (long)occlusionReport.Witnesses.Count;
                 }
             }
             else
@@ -426,17 +450,20 @@ public sealed class Validator
             else detector = PyValue.AboveZero(findings) ? "finding" : "no-finding";
             if (Ev.Eq(adapter.Get("kind"), "scopeprobe") && doc is PyDict sd && sd.ContainsKey("complete") && !PyValue.Truthy(sd.Get("complete")) && !legalOmission)
                 detector = "inconclusive";
+            if (occlusion) detector = "inconclusive"; // a finished finite search still has held admission
             if (PyValue.Truthy(identity))
             {
                 var reference = ReferenceArm(arm, part);
                 _armFingerprints.TryAdd((Ev.Str(reference["armId"]), Ev.Str(identity!.Get("population")), Ev.Str(identity.Get("state"))), identity["fingerprint"]);
             }
         }
-        return new PyDict
+        var validation = new PyDict
         {
             ["accepted"] = accepted, ["rejections"] = rej, ["detector"] = detector, ["findings"] = findings,
             ["coverage"] = coverage, ["verdict"] = null, ["identity"] = identity, ["identityLimits"] = identityLimits,
         };
+        if (occlusionReport is not null) validation["artifactOutputs"] = OcclusionRun.ArtifactOutputs(primary!, occlusionReport);
+        return validation;
     }
 
     /// <summary>The fingerprint of a stated configuration by the probes' own rule (ConfigurationIdentity.Compute): a

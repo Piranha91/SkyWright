@@ -12,6 +12,14 @@ public static partial class SelfTest
 {
     static int _green, _red, _skipped;
 
+    public static int RunOcclusion()
+    {
+        _green = _red = _skipped = 0;
+        SelfTestOcclusion.Run(Case);
+        Console.WriteLine($"occlusion integration: {_green} passed, {_red} failed");
+        return _red == 0 ? 0 : 1;
+    }
+
     /// <summary>Focused door integration, including the real differential owner; a missing build is a failure.</summary>
     public static int RunDoors()
     {
@@ -172,6 +180,7 @@ public static partial class SelfTest
         BoundaryCases(Skip);
         LiveCases();
         SelfTestStranded.Run(Case, Skip);
+        SelfTestOcclusion.Run(Case);
         SelfTestDoors.Run(Case, Skip);
         SelfTestDangling.Run(Case, Skip);
         SelfTestLostEdits.Run(Case, Skip);

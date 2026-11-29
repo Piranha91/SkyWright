@@ -7273,6 +7273,7 @@
       "modifiers": {
         "--self-test": "Run every known answer; exit 0 when all pass. The live cases with the Python tools that remain are skipped, visibly, when python is not on PATH.",
         "--doors-self-test": "Run only the held-door registry and real differential integration controls; missing required probe builds fail instead of passing by omission.",
+        "--occlusion-self-test": "Run the held occlusion registry, partial-result validation, portable artifact closure and executor receipt controls without a render or game.",
         "--entry": "the mod's selection entry (JSON), for run and arms",
         "--out": "the run folder, for run and status (arms takes it and reads nothing from it); for plan, the new evaluation folder; for bundle, the bundle folder (default RUN/bundle); for verify-bundle and population, the file to write",
         "--machine": "the machine file: lab, game, heavy-stage prefix, lock folder, disk figures",

@@ -123,6 +123,7 @@ public static class Revalidate
     {
         memo ??= new HashMemo();
         var changes = new List<string>();
+        if (OcclusionRun.ReceiptClosure(run, receipt) is { } closure) changes.Add(closure);
         void Verify(string p, object? recorded, string what)
         {
             if (!Ev.Exists(p)) changes.Add($"{what} is gone at {p}");
