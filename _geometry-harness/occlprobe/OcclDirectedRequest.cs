@@ -4,6 +4,13 @@ using Mutagen.Bethesda.Plugins;
 sealed record OcclDirectedWorld(FormKey Worldspace, IReadOnlyList<FormKey> Cells, IReadOnlyList<FormKey> ChildWorldspaces);
 sealed record OcclDirectedRequest(IReadOnlyList<OcclDirectedWorld> Worlds)
 {
+    internal byte[] ToBytes() => JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        schema = "occlprobe/directed-request/1", state = "load-time",
+        worlds = Worlds.Select(w => new { worldspace = w.Worldspace.ToString(),
+            cells = w.Cells.Select(k => k.ToString()).ToArray(), childWorldspaces = w.ChildWorldspaces.Select(k => k.ToString()).ToArray() }).ToArray()
+    });
+
     internal static OcclDirectedRequest Read(byte[] bytes)
     {
         using var document = JsonDocument.Parse(bytes);

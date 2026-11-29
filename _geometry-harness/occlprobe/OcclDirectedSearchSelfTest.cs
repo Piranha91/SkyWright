@@ -126,6 +126,7 @@ static class OcclDirectedSearchSelfTest
             File.Copy(report, report + ".writing");
             check("DS23 a temporary renderer file cannot be imported as complete", Refuses(() => OcclRenderEvidence.ReadFile(report + ".writing", null)), "ReportSink's completion boundary");
             Live(dir, check);
+            OcclTargetScopeSelfTest.Run(Path.Combine(dir, "target-scope"), check);
             if (renderDriver) Driver(dir, check);
         }
         finally { WorldReadSwitch.CacheOption = priorCache; Directory.Delete(dir, recursive: true); }

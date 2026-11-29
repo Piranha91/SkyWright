@@ -34,3 +34,16 @@ Sampling without a witness is not a clear-world conclusion. The measured path
 retains exact camera, attribution, input refusals and pixel facts under its
 declared static scene policy. Game admission remains held; this optimization
 changes neither the pixel threshold nor the behavioral claim.
+
+The automatic scope builder reads each selected plugin's placed sections once
+and follows global holder directories, including moved and deleted versions.
+It retains every lightweight exterior cell in each touched world, so a plane
+filed outside the selected cell is not lost. Child navigation footprints come
+from the shared world-metadata owner's declared parent relations. Interior
+cells, missing world metadata, parent cycles and absent exterior footprints
+stay explicit. Physical geometry is still read only by the directed search.
+
+This scope covers source/holder worlds. It does not claim a global survey of
+indirect reverse dependencies in other worlds. An absent exterior footprint
+supplies no visibility negative. The scope builder alone does not enable the
+normal check; controller, partial-result and UI integration remain separate.
