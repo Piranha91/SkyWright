@@ -8,8 +8,10 @@ using ViewProbe;
 namespace Workbench;
 
 /// <summary>One staged edit: the reference and its pose before and after, or (<paramref name="Disable"/>) the reference to be
-/// written "initially disabled" at the pose it has. Nothing is on disk until a commit.</summary>
-internal sealed record PendingEdit(FormKey Ref, RefPlacementEdit.Pose Before, RefPlacementEdit.Pose After, bool Disable = false, string? Nudge = null);
+/// written "initially disabled" at the pose it has. Nothing is on disk until a commit. <paramref name="Batch"/> (Gate D): the id
+/// of the batch nudge (one cell's or one plugin's) the edit is part of; one Undo takes the whole batch back.</summary>
+internal sealed record PendingEdit(FormKey Ref, RefPlacementEdit.Pose Before, RefPlacementEdit.Pose After, bool Disable = false, string? Nudge = null,
+                                   string? Batch = null);
 
 /// <summary>The workbench's session state: the selected reference and the ordered list of staged edits. The window and
 /// (stage 5) the MCP state tools both call these methods; nothing keeps a second copy of the state.
@@ -125,13 +127,27 @@ internal sealed class EditSession
         return true;
     }
 
+    /// <summary>Gate D: the batch proof's notes replace the quick ones, when every object of the batch is still staged at the place
+    /// proved (else nothing changes and false: the batch was undone or changed while its proof ran).</summary>
+    internal bool UpdateBatch(string batch, IReadOnlyDictionary<FormKey, string> notes, IReadOnlyDictionary<FormKey, RefPlacementEdit.Pose> poses)
+    {
+        foreach (var k in poses.Keys) _proving.Remove(k);
+        var idx = Enumerable.Range(0, _pending.Count).Where(i => _pending[i].Batch == batch && poses.ContainsKey(_pending[i].Ref)).ToList();
+        if (idx.Count != poses.Count || idx.Any(i => _pending[i].After != poses[_pending[i].Ref] || _pending.FindLastIndex(e => e.Ref == _pending[i].Ref) != i)) return false;
+        foreach (var i in idx) _pending[i] = _pending[i] with { Nudge = notes[_pending[i].Ref] };
+        Changed?.Invoke($"the nudge {NudgeRule.BatchLabel(batch)}: its proof's words replace the quick check's on {idx.Count} line(s)");
+        return true;
+    }
+
     /// <summary>An edit's line for the Edits list and the state tools: <see cref="Sentence"/>, and for a nudge not yet proven,
     /// which of its proof's arms have reported, or that its proof has not run.</summary>
     internal string Line(PendingEdit e, string? baseName)
     {
         var line = Sentence(e, baseName);
         if (e.Nudge is not { } n || !NudgeRule.Unproven(n)) return line;
-        return line + (Proving(e.Ref) ? $" ({NudgeRule.ProofProgress(ArmsReported(e.Ref))})" : " (its proof has not run: press Nudge to prove it)");
+        return line + (Proving(e.Ref) ? $" ({NudgeRule.ProofProgress(ArmsReported(e.Ref))})"
+                       : e.Batch is not null || _pending.LastOrDefault(x => x.Ref == e.Ref)?.Batch is not null ? " (its proof has not run: press Nudge cell or Nudge plugin again to prove the whole nudge)"
+                       : " (its proof has not run: press Nudge to prove it)");
     }
 
     /// <summary>The written edits that are disables ("initially disabled" in their patch), not moves.</summary>
@@ -232,6 +248,32 @@ internal sealed class EditSession
         return e;
     }
 
+    /// <summary>Gate D: stage a batch nudge as one change: every move checked first (drawn, one fix per object), then staged
+    /// together at the end of the list, each with <paramref name="batch"/>, so one <see cref="Undo"/> takes them all back.
+    /// A refusal names the first object that cannot take the move, and nothing is staged.</summary>
+    internal IReadOnlyList<PendingEdit> StageBatch(IReadOnlyList<(FormKey Key, RefPlacementEdit.Pose After, string Note)> moves, string batch)
+    {
+        if (moves.Count == 0) throw new InvalidOperationException("the nudge has no move to stage.");
+        foreach (var (k, _, _) in moves)
+        {
+            RefOf(k);
+            if (NudgeRule.OneFix(this, k) is { } why) throw new InvalidOperationException("nothing is staged: " + why);
+        }
+        if (moves.Select(m => m.Key).Distinct().Count() != moves.Count) throw new InvalidOperationException("the nudge names one object twice, so nothing is staged; nudge again.");
+        var staged = new List<PendingEdit>();
+        foreach (var (k, after, note) in moves)
+        {
+            var e = Stage(k, after, note);
+            int i = _pending.Count - 1;
+            _pending[i] = e with { Batch = batch };
+            staged.Add(_pending[i]);
+        }
+        return staged;
+    }
+
+    /// <summary>The edits of one batch nudge, in staging order.</summary>
+    internal IReadOnlyList<PendingEdit> BatchOf(string batch) => _pending.Where(e => e.Batch == batch).ToList();
+
     /// <summary>Stage "disable this object": the reference is to be written initially disabled at the pose it has, and the
     /// view hides it (<see cref="ViewState"/>). An object takes one fix: a reference with a staged or written move, or
     /// already disabled here, is refused in one sentence. Whether the records allow a disable is <see cref="DisableRule"/>'s,
@@ -269,6 +311,21 @@ internal sealed class EditSession
         if (_pending.Count == 0) { Changed?.Invoke(_written.Count > 0 ? "nothing staged to undo; a written edit is undone by removing it from its patch" : "nothing to undo"); return null; }
         Replacing?.Invoke();
         var last = _pending[^1];
+        if (last.Batch is { } batch)
+        {
+            // Gate D: one Undo takes the whole batch back (its edits are staged together at the end)
+            int n = 0;
+            while (_pending.Count > 0 && _pending[^1].Batch == batch)
+            {
+                var e = _pending[^1];
+                _pending.RemoveAt(_pending.Count - 1);
+                if (!_pending.Any(x => x.Ref == e.Ref)) _proving.Remove(e.Ref);
+                RefPlacementEdit.Apply(RefOf(e.Ref), e.Before);
+                n++;
+            }
+            Changed?.Invoke($"undid the nudge of {NudgeRule.BatchLabel(batch)}: {n} object(s) are back where they were");
+            return last;
+        }
         _pending.RemoveAt(_pending.Count - 1);
         if (!_pending.Any(e => e.Ref == last.Ref)) _proving.Remove(last.Ref);
         RefPlacementEdit.Apply(RefOf(last.Ref), last.Before);
@@ -286,6 +343,11 @@ internal sealed class EditSession
         _pending.RemoveAll(e => e.Ref == key);
         _proving.Remove(key);
         RefPlacementEdit.Apply(RefOf(key), mine[0].Before);
+        // Gate D: the rest of its batch was judged and proved with this object's batch place, so it is not proven any more
+        foreach (var batch in mine.Select(e => e.Batch).OfType<string>().Distinct())
+            for (int i = 0; i < _pending.Count; i++)
+                if (_pending[i].Batch == batch && _pending[i].Nudge is { } note && !NudgeRule.Unproven(note))
+                    _pending[i] = _pending[i] with { Nudge = NudgeRule.BatchChangedNote(_pending[i].Before, _pending[i].After) };
         Changed?.Invoke(mine.Any(e => e.Disable) ? $"reverted the disable of {key}: it is shown again" : $"reverted {key}: back at {Describe(mine[0].Before)}");
         return new PendingEdit(key, mine[0].Before, mine[^1].After, mine.Any(e => e.Disable));
     }
@@ -296,7 +358,7 @@ internal sealed class EditSession
         var order = new List<FormKey>();
         foreach (var e in _pending) if (!order.Contains(e.Ref)) order.Add(e.Ref);
         return order.Select(k => new PendingEdit(k, RefPlacementEdit.BakedPose(RefOf(k).Ref), Current(k), _pending.Any(e => e.Ref == k && e.Disable),
-                                                 _pending.Last(e => e.Ref == k).Nudge)).ToList();
+                                                 _pending.Last(e => e.Ref == k).Nudge, _pending.Last(e => e.Ref == k).Batch)).ToList();
     }
 
     static string N(float v) => v.ToString("0.##", CultureInfo.InvariantCulture);

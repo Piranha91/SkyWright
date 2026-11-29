@@ -4,8 +4,10 @@ using ViewProbe;
 
 namespace Workbench;
 
-/// <summary>A staged edit as saved: the reference and its pose before and after.</summary>
-internal sealed record SavedEdit(string Ref, RefPlacementEdit.Pose Before, RefPlacementEdit.Pose After, bool Disable = false, string? Nudge = null);
+/// <summary>A staged edit as saved: the reference and its pose before and after; <paramref name="Batch"/> the batch nudge it is part
+/// of (Gate D).</summary>
+internal sealed record SavedEdit(string Ref, RefPlacementEdit.Pose Before, RefPlacementEdit.Pose After, bool Disable = false, string? Nudge = null,
+                                 string? Batch = null);
 
 /// <summary>A written edit as saved: the reference and the patch (and its folder) that holds it.</summary>
 internal sealed record SavedWritten(string Ref, string Patch, string PatchFolder, bool Disable = false, bool Nudge = false);
@@ -50,12 +52,15 @@ internal static class SessionFile
         s.Written.Select(kv => new SavedWritten(kv.Key.ToString(), kv.Value.Patch, folderOf(kv.Value.Patch) ?? "", s.WrittenDisabled.Contains(kv.Key),
                                                 s.WrittenNudged.Contains(kv.Key))).ToList();
 
+    /// <summary>The staged edits as the session file keeps them, in staging order, with the batch each is part of.</summary>
+    internal static List<SavedEdit> StagedOf(EditSession s) => s.Pending.Select(e => new SavedEdit(e.Ref.ToString(), e.Before, e.After, e.Disable, e.Nudge, e.Batch)).ToList();
+
     /// <summary>The session as it stands, from the surface's own objects.</summary>
     internal static SessionData? Capture(IWorkbenchSurface s)
     {
         if (s.PlanId is not { } plan || s.Arm is not { } arm) return null;
         var sc = s.Scene;
-        var staged = sc?.Session.Pending.Select(e => new SavedEdit(e.Ref.ToString(), e.Before, e.After, e.Disable, e.Nudge)).ToList() ?? new List<SavedEdit>();
+        var staged = sc is null ? new List<SavedEdit>() : StagedOf(sc.Session);
         var written = sc is null ? new List<SavedWritten>() : WrittenOf(sc.Session, sc.PatchFolderOf);
         return new SessionData(plan, arm, sc?.Session.Selected?.ToString(), s.OpenRow?.Rank, sc?.Camera, staged, written, sc?.Cell);
     }
@@ -65,7 +70,9 @@ internal static class SessionFile
     internal static SessionData Merge(SessionData? previous, SessionData now, Func<string, bool> drawnHere)
     {
         if (previous is null || previous.PlanId != now.PlanId || previous.Arm != now.Arm) return now;
-        var staged = now.Staged.Concat(previous.Staged.Where(e => !drawnHere(e.Ref))).ToList();
+        // a batch is kept whole: one that was not restored here (one of its objects is another cell's) keeps every entry
+        bool KeptBatch(SavedEdit e) => e.Batch is { } b && !now.Staged.Any(x => x.Batch == b) && previous.Staged.Any(x => x.Batch == b && !drawnHere(x.Ref));
+        var staged = now.Staged.Concat(previous.Staged.Where(e => !drawnHere(e.Ref) || KeptBatch(e))).ToList();
         var written = now.Written.Concat(previous.Written.Where(w => !drawnHere(w.Ref) && !now.Written.Any(x => string.Equals(x.Ref, w.Ref, StringComparison.OrdinalIgnoreCase)))).ToList();
         return now.Camera is null ? now with { Staged = staged, Written = written, Camera = previous.Camera, CameraCell = previous.CameraCell }
                                   : now with { Staged = staged, Written = written };
@@ -108,8 +115,23 @@ internal static class SessionFile
             else notes.Add($"{w.Ref}'s written edit was not restored: {w.Patch} no longer holds it.");
         }
         var stale = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var batchesDone = new HashSet<string>(StringComparer.Ordinal);
         foreach (var e in data.Staged)
         {
+            if (e.Batch is { } batch)
+            {
+                // Gate D: a batch is restored whole or not at all
+                if (!batchesDone.Add(batch)) continue;
+                var members = data.Staged.Where(x => x.Batch == batch).ToList();
+                string what = $"the staged nudge of {NudgeRule.BatchLabel(batch)} ({members.Count} objects)";
+                var undrawn = members.FirstOrDefault(x => !FormKey.TryFactory(x.Ref, out var xk) || !session.IsDrawn(xk));
+                if (undrawn is not null) { notes.Add($"{what} is kept for its cells: {undrawn.Ref} is not drawn here, so it is staged again when a scene draws all of it."); continue; }
+                var moved = members.FirstOrDefault(x => !Same(session.Current(FormKey.Factory(x.Ref)), x.Before));
+                if (moved is not null) { notes.Add($"{what} was not restored: {moved.Ref}'s placement changed since the session was saved, so none of it is staged."); continue; }
+                try { session.StageBatch(members.Select(x => (FormKey.Factory(x.Ref), x.After, x.Nudge ?? "")).ToList(), batch); }
+                catch (InvalidOperationException ex) { notes.Add($"{what} was not restored: {ex.Message.TrimEnd('.')}."); }
+                continue;
+            }
             if (stale.Contains(e.Ref)) continue;
             if (!FormKey.TryFactory(e.Ref, out var k) || !session.IsDrawn(k)) { if (stale.Add(e.Ref)) notes.Add($"{e.Ref}'s staged edit is kept for its cell; it is staged again when that cell is open."); continue; }
             var now = session.Current(k);

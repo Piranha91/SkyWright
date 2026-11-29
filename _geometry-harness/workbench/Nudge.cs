@@ -57,7 +57,9 @@ internal static class NudgeRule
     /// or "still supported".</summary>
     internal const string QuickChosen = "chosen by the app's quick check, not yet proven";
     const string RejectedMark = "the probes rejected this place: ";
-    const string NextOrRevert = "; press Nudge for the next place, or Revert";
+    internal const string NextOrRevert = "; press Nudge for the next place, or Revert";
+    /// <summary>Gate D: what to try after a rejection of one object of a batch.</summary>
+    internal const string BatchNextOrRevert = "; revert it (the rest of the nudge is then proved again), or undo the whole nudge";
 
     /// <summary>The note's tail when the proof rejected the staged place.</summary>
     internal static string RejectedNote(string why) => RejectedMark + why + NextOrRevert;
@@ -83,8 +85,26 @@ internal static class NudgeRule
     /// null when every staged nudge is proven (or none is staged).</summary>
     internal static string? CommitRefusal(IEnumerable<PendingEdit> net, Func<FormKey, bool> proving)
     {
-        foreach (var e in net)
+        var all = net.ToList();
+        // Gate D: a batch nudge is written whole or not at all, so one sentence speaks for the batch
+        foreach (var g in all.Where(e => e.Batch is not null && e.Nudge is not null).GroupBy(e => e.Batch!))
         {
+            var members = g.ToList();
+            string what = $"the staged nudge of {BatchLabel(g.Key)} ({members.Count} objects)";
+            var rejected = members.Where(e => Rejected(e.Nudge!)).ToList();
+            if (rejected.Count > 0)
+                return $"the probes rejected {rejected.Count} of the {members.Count} places of {what}, so none of it is written; revert {(rejected.Count == 1 ? "that object" : "those objects")} and press Nudge again to prove the rest, or undo the whole nudge, then commit.";
+            var unproven = members.Where(e => Unproven(e.Nudge!)).ToList();
+            if (unproven.Count == 0) continue;
+            if (unproven.Any(e => e.Nudge!.Contains(BatchChanged, StringComparison.Ordinal)))
+                return $"{what} is not yet proven ({BatchChanged}), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
+            return unproven.Any(e => proving(e.Ref))
+                ? $"{what} is not yet proven (its proof is running), so none of it is written; wait for the proof, or undo it, then commit."
+                : $"{what} is not yet proven (its proof has not run), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
+        }
+        foreach (var e in all)
+        {
+            if (e.Batch is not null) continue;
             if (e.Nudge is not { } note) continue;
             if (Rejected(note)) return $"the probes rejected the staged nudge of {e.Ref}, so it is not written; press Nudge for the next place, or undo it, then commit.";
             if (Unproven(note))
@@ -94,6 +114,17 @@ internal static class NudgeRule
         }
         return null;
     }
+
+    /// <summary>Gate D: a batch nudge's id is its label, '#', and a suffix that makes it unique; the label is what the words say
+    /// ("cell MarkarthOrigin (020EE7:Skyrim.esm)").</summary>
+    internal static string BatchLabel(string batch) => batch.LastIndexOf('#') is var i and > 0 ? batch[..i] : batch;
+    internal static string BatchId(string label) => label + "#" + Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>Gate D: an object of a batch was reverted after the batch was proved: the rest were judged and proved with its
+    /// batch place, so they are not proven any more.</summary>
+    internal const string BatchChanged = "the nudge it is part of changed after its proof";
+    internal static string BatchChangedNote(RefPlacementEdit.Pose before, RefPlacementEdit.Pose after)
+        => $"moved {Move(before, after)} from where the load order places it; {QuickChosen} ({BatchChanged})";
 
     /// <summary>The Edits line of a written nudge (review E2): only what is known. Before a re-check, that it is written and not
     /// yet re-checked; after one, the re-check's own short words (<see cref="Recheck.NudgeOutcome"/>).</summary>
@@ -165,6 +196,9 @@ internal static class NudgeRule
     internal static (string Action, string? Refusal) Press(EditSession s, FormKey key)
     {
         var mine = s.Pending.Where(e => e.Ref == key).ToList();
+        // Gate D: an object of a staged batch takes the batch's fix; it is nudged alone only after it leaves the batch
+        if (mine.FirstOrDefault(e => e.Batch is not null) is { Batch: { } batch })
+            return ("refused", $"{key} is part of the staged nudge of {BatchLabel(batch)}; revert {key} to nudge it alone, or undo that nudge.");
         if (mine.Count == 1 && mine[0].Nudge is { } note && !mine[0].Disable && !s.Written.ContainsKey(key))
         {
             if (s.Proving(key)) return ("refused", $"the staged nudge of {key} is being proved now; wait for its proof, or abort it.");
@@ -535,6 +569,12 @@ internal sealed class NudgeLane
         lock (_lock) _proofs.Add(new NudgeProofRun(n, v.Word, v.Sentence, clock.Elapsed.TotalSeconds));
         _log?.Invoke(FormattableString.Invariant($"nudge {what}: the proof of the staged place ({move}), {clock.Elapsed.TotalSeconds:0.0} s: {v.Sentence}"));
         Phase = "done";
+        return Outcome(key, pose, move, v, rc, me, them, _nameOf);
+    }
+
+    /// <summary>A proof's word as the staged line's note and the banner (the one-object nudge's, and each object's of a batch, Gate D).</summary>
+    internal static NudgeProved Outcome(FormKey key, RefPlacementEdit.Pose pose, string move, TrialVerdict v, TrialRecheck? rc, string me, string them, Func<string, string> _nameOf)
+    {
         // confirmed: the open row resolved and nothing was created ("clear"), or the same with only crossings shown to have been
         // there before the move still there ("resolved here, but", checked by NudgeProofRule.NotThereBefore)
         if (v.Word is not ("clear" or "resolved here, but") || rc is null)
@@ -594,6 +634,34 @@ internal sealed class NudgeScopes
     internal int Held { get { lock (_lock) return _held.Count; } }
     /// <summary>A held neighbourhood covers <paramref name="key"/>: a press needs no read.</summary>
     internal bool Holds(string key) { lock (_lock) return _held.Any(h => h.Covers(key)); }
+    /// <summary>Gate D: a held neighbourhood covers every one of <paramref name="keys"/>.</summary>
+    internal bool HoldsAll(IReadOnlyList<string> keys) { lock (_lock) return _held.Any(h => keys.All(h.Covers)); }
+    /// <summary>A held neighbourhood covering <paramref name="keys"/> (or the last held, when none of them is given), or null.</summary>
+    internal NudgeScope? HeldFor(IReadOnlyList<string> keys) { lock (_lock) return _held.LastOrDefault(h => keys.All(h.Covers)) ?? (keys.Count == 0 ? _held.LastOrDefault() : null); }
+
+    /// <summary>Gate D: one neighbourhood for a whole batch: a held one covering every key; the read in flight when it covers them
+    /// all (awaited); else one read seeded with <paramref name="seeds"/> (the batch's objects and the scene's).</summary>
+    internal async Task<(NudgeScope Scope, string? Waited)> ForAllAsync(IReadOnlyList<string> keys, IReadOnlyList<string> seeds, CancellationToken ct)
+    {
+        Task<NudgeScope>? pending;
+        lock (_lock)
+        {
+            var held = _held.LastOrDefault(h => keys.All(h.Covers));
+            if (held is not null) return (held, null);
+            pending = _reading is { Task.IsCompleted: false } r ? r.Task : null;
+        }
+        if (pending is not null)
+        {
+            var w = System.Diagnostics.Stopwatch.StartNew();
+            var got = await pending.WaitAsync(ct).ConfigureAwait(false);
+            if (keys.All(got.Covers)) return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read; the nudge waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+        }
+        var own = await Begin(seeds).WaitAsync(ct).ConfigureAwait(false);
+        var missing = keys.Where(k => !own.Covers(k)).ToList();
+        if (missing.Count > 0)
+            throw new InvalidOperationException($"the neighbourhood read for the nudge does not hold {missing.Count} of its objects in full (for example {missing[0]}); reopen the scene and nudge again.");
+        return (own, "no neighbourhood held covered every object of the nudge, so one was read for it");
+    }
     /// <summary>Why the held neighbourhoods were last dropped.</summary>
     internal string? Dropped { get; private set; }
 

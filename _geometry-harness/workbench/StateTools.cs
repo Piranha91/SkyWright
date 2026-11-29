@@ -121,7 +121,7 @@ internal sealed class StateTools
                  "reference; or select a drawn reference with `ref`, or ref \"none\"); stage (move and/or turn a reference: relative with `delta` " +
                  "and `turn_degrees`, or absolute with `position` and `rotation_degrees`; the selected reference unless `ref` names one); " +
                  "disable (stage the selected reference, or `ref`, to be written initially disabled in the patch plugin, never deleted: refused in one sentence when another record depends on it, such as an enable parent, a linked reference, an activate parent, a door's far side, a quest, a package, a script property, or a large-reference list; an object takes one fix, a move or a disable. " + DisableRule.Limits + "); " +
-                 "nudge (find the smallest move, within 107 units including the drop, that clears the open overlap for the selected reference or `ref`: refused in one sentence when something depends on where it stands (data/nudge-refusals.json) or it already has a fix; runs in the background: " + NudgeLane.CostWords + " by the open row's probe, contactprobe and blockprobe's route cut; the nearest place the app's quick check finds clear is staged at once, worded not yet proven, never written, and the proof's words replace those (a place the probes reject says so: nudge again for the next place, or revert); a staged nudge not yet proven is refused at commit; `op` abort stops the search or the proof; read with workbench_state project [\"nudge\"]); " +
+                 "nudge (find the smallest move, within 107 units including the drop, that clears the open overlap for the selected reference or `ref`: refused in one sentence when something depends on where it stands (data/nudge-refusals.json) or it already has a fix; runs in the background: " + NudgeLane.CostWords + " by the open row's probe, contactprobe and blockprobe's route cut; the nearest place the app's quick check finds clear is staged at once, worded not yet proven, never written, and the proof's words replace those (a place the probes reject says so: nudge again for the next place, or revert); a staged nudge not yet proven is refused at commit; `op` cell or plugin nudges a batch instead: every overlap row of the scene's own cell, or every overlap row an object of `plugin` (default the selected object's plugin) is in among the drawn objects, judged one after another with the places before applied, staged as one change undone in one step, every line not yet proven, then proved in one run; `op` abort stops the search or the proof; read with workbench_state project [\"nudge\"]); " +
                  "undo (the last staged edit, a disable too); commit (write the staged edits to the new patch plugin `patch`: `dry_run` true, the default, " +
                  "previews the values and masters and writes nothing; false writes, and then re-checks the open conflict in the background, " +
                  "about 70-80 s, read with workbench_state wait_seconds); recheck (re-check the open conflict against the written patch `patch`). " +
@@ -224,7 +224,7 @@ internal sealed class StateTools
             if (v is "repair_preview" or "repair_write") return await Repair(hub.Surface, v, finding, patch);
             if (v == "repair_take_back") return await RepairTakeBack(hub.Surface);
             if (v == "disable") { var dr = await DisableOnUi(hub.Surface, @ref); if (dr.IsError != true) SaveSession(hub.Surface); return dr; }
-            if (v == "nudge") return await NudgeOnUi(hub.Surface, @ref, op);
+            if (v == "nudge") return await NudgeOnUi(hub.Surface, @ref, op, plugin);
             if (finding is { } fr) return await SelectFinding(hub.Surface, verb, fr);
             var r = v switch
             {
@@ -364,11 +364,16 @@ internal sealed class StateTools
             : "about 70-80 s";
 
     /// <summary>The <c>nudge</c> verb: the window's Nudge button, by the same path; <c>op</c> abort stops a running one.</summary>
-    static async Task<CallToolResult> NudgeOnUi(IWorkbenchSurface s, string? refKey, string? op)
+    static async Task<CallToolResult> NudgeOnUi(IWorkbenchSurface s, string? refKey, string? op, string? plugin = null)
     {
         var sc = SceneOr(s, out var none); if (sc is null) return none!;
         if (string.Equals(op?.Trim(), "abort", StringComparison.OrdinalIgnoreCase)) return Answer(new { said = sc.AbortNudge(), nudge = sc.NudgeState });
-        if (op is { Length: > 0 }) return Refuse($"'{op}' is not a nudge operation; give no op to start one, or abort to stop it.");
+        if (op?.Trim().ToLowerInvariant() is "cell" or "plugin")
+        {
+            try { var said = await sc.NudgeBatchAsync(op.Trim().ToLowerInvariant(), plugin); return Answer(new { said, nudge = sc.NudgeState }); }
+            catch (InvalidOperationException ex) { return Refuse(ex.Message); }
+        }
+        if (op is { Length: > 0 }) return Refuse($"'{op}' is not a nudge operation; give no op to nudge one object, cell or plugin to nudge a batch, or abort to stop it.");
         FormKey k;
         if (refKey is not null) { var key = Key(refKey, out var bad); if (key is null) return bad!; k = key.Value; }
         else if (sc.Session.Selected is { } sel) k = sel;
@@ -801,7 +806,7 @@ internal sealed class StateTools
                     var u = sc.Session.Undo();
                     sc.AfterStage();
                     if (u is null) return Refuse(sc.Session.Written.Count > 0 ? "there is no staged edit to undo; a written edit is undone with revert, which removes it from its patch." : "there is no staged edit to undo.");
-                    said = u.Disable ? $"undid the disable of {u.Ref}: it is shown again" : $"undid {u.Ref}: back at {EditSession.Describe(u.Before)}";
+                    said = u.Batch is { } ub ? $"undid the nudge of {NudgeRule.BatchLabel(ub)}: every object of it is back where it was" : u.Disable ? $"undid the disable of {u.Ref}: it is shown again" : $"undid {u.Ref}: back at {EditSession.Describe(u.Before)}";
                     break;
                 }
                 case "commit":

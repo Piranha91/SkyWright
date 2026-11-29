@@ -6,8 +6,10 @@ namespace Workbench;
 internal sealed record RouteJudged(string FormKey, string Verdict, string Cell, bool Navcut, string? Why);
 
 /// <summary>What one blockprobe run of the route arm judged: every reference it tested, by form key (lower case), and the
-/// reference it was asked about (<c>--near</c>); or why the file cannot be read as a list of what was judged.</summary>
-internal sealed record RouteRun(IReadOnlyDictionary<string, RouteJudged> Judged, string? Near, string Path, string? Refused = null);
+/// reference it was asked about (<c>--near</c>); or why the file cannot be read as a list of what was judged. <paramref name="NearOf"/>
+/// (Gate D, <c>--near-file</c>): per judged reference (lower case), the moved references whose route window admitted it.</summary>
+internal sealed record RouteRun(IReadOnlyDictionary<string, RouteJudged> Judged, string? Near, string Path, string? Refused = null,
+                                IReadOnlyDictionary<string, IReadOnlyList<string>>? NearOf = null);
 
 /// <summary>The route arm's word on a nudge (Gate E): "held" (no walking route cut), "cut" (the move makes one), "not confirmed"
 /// (the two runs cannot show it), or "not run" (the scan did not include the route-cut check); its sentence, the cuts that were
@@ -45,6 +47,7 @@ internal static class RouteCutProof
                 return new(new Dictionary<string, RouteJudged>(), near, rowsPath,
                            "its rows file lists no judged references (a blockprobe from before this check could prove a nudge), so what it leaves out cannot be read as fine");
             var map = new Dictionary<string, RouteJudged>(StringComparer.Ordinal);
+            Dictionary<string, IReadOnlyList<string>>? nearOf = null;
             foreach (var e in j.EnumerateArray())
             {
                 static string? S(JsonElement x, string k) => x.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -52,8 +55,10 @@ internal static class RouteCutProof
                 if (fk is null) continue;
                 map[fk.ToLowerInvariant()] = new RouteJudged(fk, S(e, "Verdict") ?? "NotJudged", S(e, "Cell") ?? "?",
                                                              e.TryGetProperty("Navcut", out var nc) && nc.ValueKind == JsonValueKind.True, S(e, "Why"));
+                if (e.TryGetProperty("NearOf", out var no) && no.ValueKind == JsonValueKind.Array)
+                    (nearOf ??= new(StringComparer.Ordinal))[fk.ToLowerInvariant()] = no.EnumerateArray().Select(x => (x.GetString() ?? "").ToLowerInvariant()).Where(x => x.Length > 0).ToList();
             }
-            return new(map, near, rowsPath);
+            return new(map, near, rowsPath, null, nearOf);
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -74,6 +79,20 @@ internal static class RouteCutProof
     {
         var l = names.ToList();
         return l.Count <= 1 ? string.Join("", l) : string.Join(", ", l.Take(l.Count - 1)) + " and " + l[^1];
+    }
+
+    /// <summary>Gate D: the route arm's word for one object of a batch whose two runs judged every moved object's neighbourhood
+    /// at once (<c>--near-file</c>): only the references that are this object's count, itself and every judged reference its route
+    /// window admitted (<see cref="RouteRun.NearOf"/>), so a cut reached by several moved objects' windows rejects each of them.
+    /// A judged reference with no <c>NearOf</c> in either run counts for every moved object (nothing shows whose it is).</summary>
+    internal static RouteArmResult JudgeOf(RouteRun unpatched, RouteRun patched, string moved, IReadOnlySet<string> movedAll, Func<string, string>? nameOf = null)
+    {
+        var m = moved.ToLowerInvariant();
+        var all = movedAll.Select(x => x.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+        IReadOnlyList<string>? Admitted(string k) => (unpatched.NearOf?.GetValueOrDefault(k) ?? Array.Empty<string>()).Concat(patched.NearOf?.GetValueOrDefault(k) ?? Array.Empty<string>()) is var l && l.Any() ? l.ToList() : null;
+        bool Mine(string k) => k == m || (!all.Contains(k) && (Admitted(k) is not { } a || a.Contains(m)));
+        RouteRun Of(RouteRun r) => r with { Judged = r.Judged.Where(kv => Mine(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal) };
+        return Judge(Of(unpatched), Of(patched), moved, nameOf);
     }
 
     internal static RouteArmResult Judge(RouteRun unpatched, RouteRun patched, string moved, Func<string, string>? nameOf = null)
