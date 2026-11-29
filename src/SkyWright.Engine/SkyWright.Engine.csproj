@@ -24,6 +24,7 @@
   <ItemGroup>
     <!-- The child-runner guard plants a containment failure through ChildRunner.FailContainmentForGuard. -->
     <InternalsVisibleTo Include="SkyWright.Guards" />
+    <InternalsVisibleTo Include="SkyWright.Engine.Tests" />
   </ItemGroup>
 
 </Project>

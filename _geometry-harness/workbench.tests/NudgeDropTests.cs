@@ -18,8 +18,12 @@ public sealed class NudgeDropTests
     // X is rejected; R1 is far from X; R2's place is 2 units from X's home; R3 touched X in the proof; R4 shares a route window
     // with X; R5's place is 2 units from X's batch place
     static readonly FormKey X = K(0xD01), R1 = K(0xD02), R2 = K(0xD03), R3 = K(0xD04), R4 = K(0xD05), R5 = K(0xD06);
+    // the floor reads (2026-11-29): R6 shares a route check that read X's floor; R7 shares only R8's own check (a moved object's,
+    // which counts for R8 alone); R8's and R9's own checks read X's floor
+    static readonly FormKey R6 = K(0xD07), R7 = K(0xD08), R8 = K(0xD09), R9 = K(0xD0A);
     static readonly (FormKey Key, float Home, float Staged)[] Layout =
-        { (X, 0, 50), (R1, 300, 310), (R2, -200, -22), (R3, 600, 610), (R4, 900, 905), (R5, 1200, 72) };
+        { (X, 0, 50), (R1, 300, 310), (R2, -200, -22), (R3, 600, 610), (R4, 900, 905), (R5, 1200, 72),
+          (R6, 1500, 1510), (R7, 1800, 1810), (R8, 2100, 2110), (R9, 2400, 2410) };
 
     static TriangleSoup Box(float h)
     {
@@ -72,6 +76,65 @@ public sealed class NudgeDropTests
             Assert.True(s.Pending.Last(e => e.Ref == k).Nudge is { } n && NudgeRule.Unproven(n), $"{k} must be not yet proven after the drop: {s.Pending.Last(e => e.Ref == k).Nudge}");
         var refusal = NudgeRule.CommitRefusal(s.Net(), _ => false);
         Assert.True(refusal is not null && refusal.Contains("not yet proven", StringComparison.Ordinal), $"a commit with places to prove again must be refused: {refusal ?? "allowed"}");
+    }
+
+    static string L(FormKey k) => k.ToString().ToLowerInvariant();
+
+    /// <summary>The route arm's evidence with its floor reads: J1 admitted R4 and X but read no floor under X; J2 admitted R6 and X
+    /// and read X's floor; R8's own row admitted R7 and read X's floor; R9's own row read X's floor.</summary>
+    static NudgeDropEvidence FloorEvidence(bool withFloor) => new(
+        new HashSet<string>(StringComparer.Ordinal),
+        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            ["0aa001:skyrim.esm"] = new[] { L(R4), L(X) }, ["0aa002:skyrim.esm"] = new[] { L(R6), L(X) },
+            [L(R8)] = new[] { L(R7), L(R8), L(X) }, [L(R9)] = new[] { L(R9) },
+        }, null)
+    {
+        FloorFrom = !withFloor ? null : new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            ["0aa001:skyrim.esm"] = new[] { L(R4) }, ["0aa002:skyrim.esm"] = new[] { L(X) }, [L(R8)] = new[] { L(X) }, [L(R9)] = new[] { L(X), L(R9) },
+            [L(R1)] = Array.Empty<string>(), [L(R7)] = Array.Empty<string>(),
+        },
+    };
+
+    [Fact]
+    public void With_the_floor_reads_only_a_route_check_that_counts_for_R_and_read_X_s_floor_sends_R_back()
+    {
+        var (s, batch) = Staged(X, R1, R4, R6, R7, R8, R9);
+        var plan = NudgeBatchDrop.Plan(s.BatchOf(batch), FloorEvidence(withFloor: true), Scope());
+        string Of(FormKey k) => plan.ProveAgain.FirstOrDefault(a => a.Key == k).Why ?? "stays proven";
+        Assert.True(plan.StayProven.OrderBy(k => k.ID).SequenceEqual(new[] { R1, R4, R7 }),
+            $"R1, R4 (its shared check read no floor under X) and R7 (it shares only R8's own check) must stay proven: kept [{string.Join(", ", plan.StayProven)}]; R4 {Of(R4)}; R6 {Of(R6)}; R7 {Of(R7)}; R8 {Of(R8)}; R9 {Of(R9)}");
+        Assert.True(Of(R6).Contains("could change a floor the walking-route check of", StringComparison.Ordinal)
+                    && Of(R8).Contains("own walking-route check", StringComparison.Ordinal) && Of(R9).Contains("own walking-route check", StringComparison.Ordinal),
+            $"each object to prove again must say why: R6 {Of(R6)}; R8 {Of(R8)}; R9 {Of(R9)}");
+
+        // a proof from before the floor reads: a shared window alone sends R back, as it always did
+        var coarse = NudgeBatchDrop.Plan(s.BatchOf(batch), FloorEvidence(withFloor: false), Scope());
+        Assert.True(coarse.ProveAgain.Select(a => a.Key).ToHashSet().SetEquals(new[] { R4, R6, R7, R8 }) && coarse.StayProven.OrderBy(k => k.ID).SequenceEqual(new[] { R1, R9 }),
+            $"without the floor reads R4, R6, R7 and R8 prove again on their shared windows: kept [{string.Join(", ", coarse.StayProven)}], again [{string.Join(", ", coarse.ProveAgain.Select(a => a.Key))}]");
+    }
+
+    [Fact]
+    public void The_floor_reads_are_used_only_when_both_route_runs_list_them()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "sw-drop-floor-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            foreach (var f in new[] { "unpatched.json", "patched.json", "contact-unpatched.json", "contact-patched.json" }) File.WriteAllText(Path.Combine(dir, f), """{"Conflicts":[]}""");
+            string Row(bool floor) => $$"""{"Judged":[{"FormKey":"{{R4}}","Cell":"C","Verdict":"Clipped","Navcut":false,"NearOf":["{{R4}}","{{X}}"]{{(floor ? $",\"FloorFrom\":[\"{R4}\"]" : "")}}}]}""";
+            File.WriteAllText(Path.Combine(dir, "route-batch-unpatched.route-cut-rows.json"), Row(true));
+            File.WriteAllText(Path.Combine(dir, "route-batch-patched.route-cut-rows.json"), Row(true));
+            var both = NudgeDropEvidence.Read(dir);
+            Assert.True(both.Unread is null && both.FloorFrom is { } ff && ff.GetValueOrDefault(L(R4)) is { } r4 && r4.SequenceEqual(new[] { L(R4) }),
+                $"both runs list the floor reads: they must be read ({both.Unread ?? "read"}; {(both.FloorFrom is null ? "none" : string.Join("; ", both.FloorFrom.Select(kv => kv.Key + " " + string.Join("+", kv.Value))))})");
+            File.WriteAllText(Path.Combine(dir, "route-batch-patched.route-cut-rows.json"), Row(false));
+            Assert.True(NudgeDropEvidence.Read(dir).FloorFrom is null, "a run whose rows do not list the floor reads must leave the coarse rule in place");
+            File.Delete(Path.Combine(dir, "route-batch-patched.route-cut-rows.json"));
+            Assert.True(NudgeDropEvidence.Read(dir).FloorFrom is null, "the unpatched run alone never read a remaining object's own route where it was proved");
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
 
     [Fact]

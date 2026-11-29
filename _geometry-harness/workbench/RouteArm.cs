@@ -9,7 +9,14 @@ internal sealed record RouteJudged(string FormKey, string Verdict, string Cell, 
 /// reference it was asked about (<c>--near</c>); or why the file cannot be read as a list of what was judged. <paramref name="NearOf"/>
 /// (Gate D, <c>--near-file</c>): per judged reference (lower case), the moved references whose route window admitted it.</summary>
 internal sealed record RouteRun(IReadOnlyDictionary<string, RouteJudged> Judged, string? Near, string Path, string? Refused = null,
-                                IReadOnlyDictionary<string, IReadOnlyList<string>>? NearOf = null);
+                                IReadOnlyDictionary<string, IReadOnlyList<string>>? NearOf = null)
+{
+    /// <summary>Gate D's drop rule (<c>--near-file</c>, blockprobe since 2026-11-29): per judged reference (lower case), the moved
+    /// references whose floor shape, at any of their places, could change a floor its route measurement read (an up-facing surface
+    /// within the reading's reach at a point it read). Null when
+    /// any judged row lacks the list (a blockprobe from before it): then nothing shows whose floor a verdict read.</summary>
+    internal IReadOnlyDictionary<string, IReadOnlyList<string>>? FloorFrom { get; init; }
+}
 
 /// <summary>The route arm's word on a nudge (Gate E): "held" (no walking route cut), "cut" (the move makes one), "not confirmed"
 /// (the two runs cannot show it), or "not run" (the scan did not include the route-cut check); its sentence, the cuts that were
@@ -48,6 +55,8 @@ internal static class RouteCutProof
                            "its rows file lists no judged references (a blockprobe from before this check could prove a nudge), so what it leaves out cannot be read as fine");
             var map = new Dictionary<string, RouteJudged>(StringComparer.Ordinal);
             Dictionary<string, IReadOnlyList<string>>? nearOf = null;
+            var floorFrom = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            bool everyFloor = true;
             foreach (var e in j.EnumerateArray())
             {
                 static string? S(JsonElement x, string k) => x.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -57,8 +66,11 @@ internal static class RouteCutProof
                                                              e.TryGetProperty("Navcut", out var nc) && nc.ValueKind == JsonValueKind.True, S(e, "Why"));
                 if (e.TryGetProperty("NearOf", out var no) && no.ValueKind == JsonValueKind.Array)
                     (nearOf ??= new(StringComparer.Ordinal))[fk.ToLowerInvariant()] = no.EnumerateArray().Select(x => (x.GetString() ?? "").ToLowerInvariant()).Where(x => x.Length > 0).ToList();
+                if (e.TryGetProperty("FloorFrom", out var ff) && ff.ValueKind == JsonValueKind.Array)
+                    floorFrom[fk.ToLowerInvariant()] = ff.EnumerateArray().Select(x => (x.GetString() ?? "").ToLowerInvariant()).Where(x => x.Length > 0).ToList();
+                else everyFloor = false;
             }
-            return new(map, near, rowsPath, null, nearOf);
+            return new(map, near, rowsPath, null, nearOf) { FloorFrom = everyFloor && map.Count > 0 ? floorFrom : null };
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {

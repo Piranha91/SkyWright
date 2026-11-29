@@ -81,6 +81,31 @@ public sealed class NudgeScope
     /// <summary>The world bounds of an entry without making its world soup twice.</summary>
     public Aabb BoundsOf(Entry e) => ShapeOf(e).Bounds;
 
+    /// <summary>How far <see cref="ReachOf"/> grows the placed model box: float rounding at the world's coordinates (about 0.016
+    /// near 170,000 units) can put a placed vertex a hair outside the box placed from the same transform, never a unit.</summary>
+    public const float ReachSlack = 1f;
+
+    /// <summary>A box that holds the entry's placed shape at <paramref name="at"/> (its own place when null), made without
+    /// placing its soup: its model's bounds (one per model, made once) placed as the soup is (<see cref="SpatialOverlap.ToWorld"/>,
+    /// the composition <see cref="SpatialOverlap.TransformSoup"/> applies to every vertex), grown by <see cref="ReachSlack"/>. A
+    /// place whose box is apart from this one is apart from the shape; it can only rule a neighbour out, never in
+    /// (proposal 04 N3: the quick judge's neighbourhood builds only the shapes it may need).</summary>
+    public Aabb ReachOf(Entry e, Vec3? at = null)
+    {
+        Aabb model;
+        lock (_sync)
+        {
+            if (!_modelBounds.TryGetValue(e.Model, out model)) _modelBounds[e.Model] = model = SpatialOverlap.SoupBounds(Models[e.Model]);
+        }
+        var w = SpatialOverlap.ToWorld(model, at ?? e.Pos, e.Rot, e.Scale);
+        return w.IsEmpty ? w : new Aabb(new Vec3(w.Min.X - ReachSlack, w.Min.Y - ReachSlack, w.Min.Z - ReachSlack),
+                                        new Vec3(w.Max.X + ReachSlack, w.Max.Y + ReachSlack, w.Max.Z + ReachSlack), false);
+    }
+    readonly Dictionary<int, Aabb> _modelBounds = new();
+
+    /// <summary>How many placed shapes this scope has made (its load-order ones and a batch's places).</summary>
+    public int ShapesMade { get { lock (_sync) return _shapes.Count + _atPlaces.Count; } }
+
     // ---- the file ----------------------------------------------------------------------------------------------------
     public void Write(string path)
     {
@@ -178,6 +203,11 @@ public sealed class NudgeQuick
 
     static (int X, int Y) Grid(Vec3 p) => WorldGrid.Of(p);
 
+    /// <summary>The reference mode for the equivalence tests only: every neighbour's exact shape is made before its bounds are
+    /// tested, as before N3 (<see cref="NudgeScope.ReachOf"/>). Per thread: <see cref="Prepare(NudgeScope, string, IReadOnlySet{string}, Vec3?, float, IReadOnlyDictionary{string, Vec3}?, IReadOnlySet{string}?, CancellationToken)"/>
+    /// runs on its caller's thread.</summary>
+    [ThreadStatic] internal static bool Exact;
+
     /// <summary>Which objects a nudge's judge reads for an object (the rule's one owner; overlapprobe calls it): an interior's own
     /// cell; outdoors, the 3x3 grid squares of the worldspace around the object's square, by where each object's origin is.</summary>
     public static bool InNeighbourhood(bool interior, string space, Vec3 pos, bool otherInterior, string otherSpace, Vec3 otherPos)
@@ -252,12 +282,16 @@ public sealed class NudgeQuick
             // the subject's own neighbourhood only: a scope written for several objects holds more than one (chosen by the
             // load-order origin: a move within the cap cannot bring an object from outside the 3x3 squares into reach)
             if (e.Key == subject || !InNeighbourhood(se.Interior, se.Space, se.Pos, e.Interior, e.Space, e.Pos)) continue;
-            var s = scope.ShapeOf(e);
-            if (SpatialOverlap.BoxDistance(box, s.Bounds) <= 0) near.Add(s);
+            // N3: a neighbour whose placed model box is apart from the reach box is apart by its exact bounds too, so its world
+            // soup is never made; every other is tested on its exact bounds, as before
+            NudgeShape? s = Exact || SpatialOverlap.BoxDistance(box, scope.ReachOf(e)) <= 0 ? scope.ShapeOf(e) : null;
+            if (s is not null && SpatialOverlap.BoxDistance(box, s.Bounds) <= 0) near.Add(s);
             if (!batch || removed?.Contains(e.Key) == true) continue;
             // Gate D: the entry where the batch (or a staged move) puts it, its bounds tested there
-            var m = moved is not null && moved.TryGetValue(e.Key, out var at) ? scope.ShapeOf(e, at) : s;
-            if (SpatialOverlap.BoxDistance(box, m.Bounds) <= 0) nearMoved.Add(m);
+            NudgeShape? m = moved is not null && moved.TryGetValue(e.Key, out var at)
+                ? (Exact || SpatialOverlap.BoxDistance(box, scope.ReachOf(e, at)) <= 0 ? scope.ShapeOf(e, at) : null)
+                : s;
+            if (m is not null && SpatialOverlap.BoxDistance(box, m.Bounds) <= 0) nearMoved.Add(m);
         }
         int noGeometry = scope.NoGeometry.Count(n => n.Key != subject && n.Space == se.Space
                                                      && MathF.Abs(n.Pos.X - se.Pos.X) <= reach + 512 && MathF.Abs(n.Pos.Y - se.Pos.Y) <= reach + 512);
