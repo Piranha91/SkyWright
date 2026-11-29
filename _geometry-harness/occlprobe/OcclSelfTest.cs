@@ -90,6 +90,29 @@ static class OcclSelfTest
                 _ => new[] { new SphereBound(new Vector3(0, 2000, 0), 20) }, "base game")
                 is { Kind: AttributionKind.CannotTell, Reason: OcclusionAttribution.RuleRefuses });
 
+        string auditDir = Path.Combine(Path.GetTempPath(), "occl-audit-selftest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(auditDir);
+        string auditRequest = Path.Combine(auditDir, "keys.txt"), auditOutput = Path.Combine(auditDir, "audit.json");
+        void AuditRefuses(string name, string input)
+        {
+            File.WriteAllText(auditRequest, input);
+            try { OcclAudit.Write(null!, "", auditRequest, auditOutput); C(name, false); }
+            catch (InvalidDataException) { C(name, !File.Exists(auditOutput)); }
+        }
+        try
+        {
+            AuditRefuses("AU1 empty audit refuses before reading an order or creating a report", "\n");
+            AuditRefuses("AU2 malformed audit key refuses before reading an order or creating a report", "not-a-key");
+            AuditRefuses("AU3 audit request over the bound refuses without truncation", string.Join('\n', Enumerable.Range(1, 257).Select(i => $"{i:X6}:Skyrim.esm")));
+            File.WriteAllText(auditOutput, "preserve existing evidence");
+            try { OcclAudit.Write(null!, "", auditRequest, auditOutput); C("AU4 audit refuses to replace evidence", false); }
+            catch (IOException) { C("AU4 audit refuses to replace evidence", File.ReadAllText(auditOutput) == "preserve existing evidence"); }
+        }
+        finally
+        {
+            File.Delete(auditRequest); File.Delete(auditOutput); Directory.Delete(auditDir);
+        }
+
         Console.WriteLine($"occlprobe self-test: {ran - failed} of {ran} passed");
         return failed == 0 ? 0 : 1;
     }

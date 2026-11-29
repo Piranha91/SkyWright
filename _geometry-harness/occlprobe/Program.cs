@@ -21,6 +21,7 @@ using SkyWright.Engine;
 // turns a candidate into a row is the render pass (unit 3).
 //
 // usage: occlprobe --self-test
+//        occlprobe --audit-records KEYS.txt --out AUDIT.json --instance DIR --profile NAME --game DIR
 //        occlprobe [--order CANDIDATE.json] --occlusion-rule RULE.json --stations STATIONS.json [--stations ...]
 //                  [--target PLUGIN ...] [--official-files-as-mods] [--only-planes FILE] --out OUT.json --instance DIR --profile NAME --game DIR
 //   --stations   a viewprobe --stations file (stations-<worldspace>.json); its accepted stations are the standing places
@@ -30,6 +31,8 @@ using SkyWright.Engine;
 //                against each other, the no-clash population); never for a check run
 //   --only-planes  an instrument flag: test only the planes a file names (FormKeys, one a line)
 //   --out        the geometry result (schema occlprobe/geometry/1): candidates, counts by reason, per-plane totals
+//   --audit-records  export requested record versions and enable-parent closure, at most 256 records;
+//                no stations/rule required, no geometry read, no hiding claim (schema occlprobe/record-audit/1)
 
 const string Schema = "occlprobe/geometry/1";
 const string BaseGame = "base game";
@@ -39,7 +42,7 @@ using var __run = RunLog.BeginProcess("occlprobe", args);
 if (args.Length == 1 && args[0] == "--self-test") return OcclSelfTest.Run();
 
 string Instance = HarnessTarget.Instance, GamePath = HarnessTarget.Game, profileName = HarnessTarget.Profile;
-string? orderFile = null, rulePath = null, outPath = null, onlyPlanesPath = null;
+string? orderFile = null, rulePath = null, outPath = null, onlyPlanesPath = null, auditRecordsPath = null;
 var stationFiles = new List<string>();
 var targets = new List<string>();
 bool officialAsMods = false;
@@ -60,6 +63,7 @@ for (int i = 0; i < args.Length; i++)
             case "--target": targets.Add(Next()); break;
             case "--official-files-as-mods": officialAsMods = true; break;
             case "--only-planes": onlyPlanesPath = Next(); break;
+            case "--audit-records": auditRecordsPath = Next(); break;
             case "--out": outPath = Next(); break;
             default: Console.Error.WriteLine($"occlprobe: unknown argument {a}; see the usage at the top of Program.cs."); return 2;
         }
@@ -67,10 +71,10 @@ for (int i = 0; i < args.Length; i++)
     catch (ArgumentException ex) { Console.Error.WriteLine($"occlprobe: {ex.Message}."); return 2; }
 }
 if (outPath is null) { Console.Error.WriteLine("occlprobe: no --out OUT.json was given, so the result would go nowhere; name the file to write."); return 2; }
-if (rulePath is null) { Console.Error.WriteLine("occlprobe: no --occlusion-rule RULE.json was given; name the occlusion rule file the renders use."); return 2; }
-if (stationFiles.Count == 0) { Console.Error.WriteLine("occlprobe: no --stations file was given, so there is no standing place to look from; run viewprobe --stations and name its stations file."); return 2; }
-OcclusionRule rule;
-try { rule = OcclusionRule.Load(File.ReadAllBytes(rulePath)).Rule; }
+if (auditRecordsPath is null && rulePath is null) { Console.Error.WriteLine("occlprobe: no --occlusion-rule RULE.json was given; name the occlusion rule file the renders use."); return 2; }
+if (auditRecordsPath is null && stationFiles.Count == 0) { Console.Error.WriteLine("occlprobe: no --stations file was given, so there is no standing place to look from; run viewprobe --stations and name its stations file."); return 2; }
+OcclusionRule rule = null!;
+try { if (auditRecordsPath is null) rule = OcclusionRule.Load(File.ReadAllBytes(rulePath!)).Rule; }
 catch (Exception ex) when (ex is IOException or ArgumentException or JsonException)
 { Console.Error.WriteLine($"occlprobe: the occlusion rule {rulePath} could not be used ({ex.Message}); name a rule file such as A10."); return 2; }
 HashSet<string>? onlyPlanes = null;
@@ -95,6 +99,12 @@ string overwriteDir = Path.Combine(Instance, "overwrite"), dataDir = Path.Combin
 var sw = Stopwatch.StartNew();
 var cfg = HarnessOrderCli.Resolve(profileName, profileDir, modsDir, dataDir, overwriteDir, GamePath, orderFile, null, null);
 if (cfg.Refused) { Console.Error.WriteLine(cfg.RefusedReason); return 2; }
+if (auditRecordsPath is not null)
+{
+    try { return OcclAudit.Write(cfg, modsDir, auditRecordsPath, outPath); }
+    catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException)
+    { Console.Error.WriteLine("occlprobe: the record audit failed; correct the inputs and retry: " + ex.Message); return 2; }
+}
 using var assets = AssetResolver.Build(overwriteDir, modsDir, dataDir, cfg.EnabledMods, cfg.Archives.Archives);
 HarnessOrderCli.Print(cfg);
 var paths = cfg.OrderedPaths.ToList();
@@ -263,7 +273,7 @@ var list = candidates.OrderBy(c => c.Plane, StringComparer.Ordinal).ThenBy(c => 
 var doc = new
 {
     schema = Schema, probe = "occlprobe", generatedUtc = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"),
-    rule = new { rule.Identity, sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(rulePath))) },
+    rule = new { rule.Identity, sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(rulePath!))) },
     order = names, targets, targetMods = targetMods.OrderBy(m => m).ToList(), officialFilesAsMods = officialAsMods,
     stations = stations.Select(s => new { s.Path, worldspace = s.Worldspace.ToString(), standingPlaces = s.Eyes.Count }).ToList(),
     standingPlaces = eyes, standingPlacesGiven = eyesByWs.Values.Sum(l => l.Count), planes = planes.Count,

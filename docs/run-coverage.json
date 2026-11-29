@@ -754,6 +754,7 @@
         "--target": "A selected plugin: a candidate is kept only when one of its two mods is a target's mod (repeatable; none lists every candidate).",
         "--official-files-as-mods": "An instrument flag: each of the game's own files is a mod of its own (Bethesda's files against each other).",
         "--only-planes": "An instrument flag: test only the planes a file names (plane FormKeys, one a line).",
+        "--audit-records": "Export the requested record version chains and enable-parent closure, bounded to 256 keys, using a file of FormKeys; no stations, rule, models or render required, and no hiding verdict inferred.",
         "--out": "Write the geometry result here (required).",
         "--self-test": "Run the probe's known answers (plane recognition, mod labels, station files) and exit."
       }

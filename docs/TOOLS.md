@@ -4853,6 +4853,7 @@ Source: [_geometry-harness/occlprobe/Program.cs](../_geometry-harness/occlprobe/
 
 Modifiers (do not select a separate mode):
 
+- `--audit-records` — Export the requested record version chains and enable-parent closure, bounded to 256 keys, using a file of FormKeys; no stations, rule, models or render required, and no hiding verdict inferred.
 - `--game` — Game directory (else the harness config, only for its own instance).
 - `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config).
 - `--occlusion-rule` — The occlusion rule file the renders use (A10); required.
