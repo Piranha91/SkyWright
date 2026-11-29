@@ -106,9 +106,12 @@ byte[]? ReadMesh(string mesh)
 }
 
 ScanResult result;
-try { result = StrandScan.Run(new ScanInput(paths, p => folderOf.GetValueOrDefault(p) ?? StrandFamily.ByName(p), ReadMesh, table, mirror, cells, KeepAll: cells is not null)); }
+try { result = StrandScan.Run(new ScanInput(paths, p => folderOf.GetValueOrDefault(p) ?? StrandFamily.ByName(p), ReadMesh, table, mirror, cells,
+    KeepAll: cells is not null, DemandClearance: Environment.GetEnvironmentVariable("WB_STRAND_CLEARANCE") != "0")); }
 catch (PluginUnreadableException ex) { Console.Error.WriteLine(ex.Message); return 2; }
 Console.WriteLine($"strandprobe: {result.Population:N0} interior objects there at load; the identity cut leaves {result.LeftByCut:N0} to measure; {result.Measured:N0} measured; {sw.Elapsed.TotalSeconds:0.0} s");
+Console.WriteLine($"   clearance work: {result.ClearanceQueries:N0} questions, {result.BlockerCells:N0} room populations; {result.ReachShortcuts:N0} no-row reach decisions need no clearance");
+if (result.UncertainClearanceCells > 0) Console.WriteLine($"   {result.UncertainClearanceCells:N0} rooms retain full clearance work because an enable chain is unresolved");
 foreach (var (why, n) in result.Coverage) Console.WriteLine($"   {n,8:N0}  {why}");
 StrandEmit.Write(emitPath, result, baseFile, basePath, Instance, cfg.Identity("load-time", "baseline"), mirror);
 Console.WriteLine($"wrote {result.Rows.Count:N0} row(s) -> {emitPath}; elapsed {sw.Elapsed.TotalSeconds:0.0} s");

@@ -211,6 +211,19 @@ static class StrandSelfTest
         ex.Add(new("KS28", "a static whose model cannot be read: not judged, its shape", Stranded(34, Missing), StrandedState.NotJudged, "shape could not be read"));
         ex.Add(new("KS29", "an editor marker (Is Marker flag) stranded otherwise: no row, counted", Stranded(35, XMarker), StrandedState.NoRow, "editor marker"));
 
+        Room(36); var reachable = Place(a, 36, Light, 0, 0, 100); Raise(b, 36, 40);
+        Place(b, 36, Missing, 0, 450, 100); // its own view equals the winner; only the unused clearance asks for this model
+        ex.Add(new("KS31", "within reach needs no other-mod model to decide no row", reachable, StrandedState.NoRow, "within reach"));
+        Room(37, floor: null); var noOwn = Place(a, 37, Light, 0, 0, 50); Raise(b, 37, 0); Far(37);
+        ex.Add(new("KS32", "winning reach does not erase an unknown own-view distance", noOwn, StrandedState.NoRow, "a distance could not be measured"));
+        Room(38, floor: null); var triggerUnknown = Place(a, 38, Trig, 0, 0, 32, box64); Raise(b, 38, 0); Far(38);
+        ex.Add(new("KS33", "a trigger touching winning ground still needs its own-view distance", triggerUnknown, StrandedState.NotJudged, "could not be measured"));
+        Room(39); Place(a, 39, Light, 0, 0, 100); Raise(b, 39, 40); Place(b, 39, Missing, 0, 450, 100);
+        var cycleA = Ref(b.New(), Marker, 0, 0, 500); var cycleB = Ref(b.New(), Marker, 0, 0, 600);
+        cycleA.EnableParent = new EnableParent { Flags = EnableParent.Flag.SetEnableStateToOppositeOfParent };
+        cycleA.EnableParent.Reference.SetTo(cycleB.FormKey); cycleB.EnableParent = new EnableParent();
+        cycleB.EnableParent.Reference.SetTo(cycleA.FormKey); b.Cell(39).Temporary.Add(cycleA); b.Cell(39).Temporary.Add(cycleB);
+
         // write the order
         var written = new Dictionary<ModKey, string>();
         string Save(Build pb, params ModKey[] masters)
@@ -239,6 +252,35 @@ static class StrandSelfTest
             Console.WriteLine($"   {(problem is null ? "PASS" : "FAIL")}  {id,-6} {what}{(problem is null ? "" : "  -- " + problem)}");
         }
         var res = Scan(full);
+        var legacy = StrandScan.Run(new ScanInput(full, StrandFamily.ByName, _ => null, table, Mirror: true, Cells: null, KeepAll: true, DemandClearance: false));
+        Line("KS34", "all emitted geometry, verdicts, no-row reasons and unknown coverage match the full clearance path",
+            System.Text.Json.JsonSerializer.Serialize(res.Rows) == System.Text.Json.JsonSerializer.Serialize(legacy.Rows)
+            && res.All.SequenceEqual(legacy.All) && res.Coverage.SequenceEqual(legacy.Coverage)
+            && res.Population == legacy.Population && res.LeftByCut == legacy.LeftByCut && res.Measured == legacy.Measured
+            ? null : "the demand path changed a promised result");
+        Line("KS35", "only rule-independent clearance questions disappear",
+            res.ClearanceQueries < legacy.ClearanceQueries && res.ReachShortcuts == legacy.ClearanceQueries - res.ClearanceQueries
+            ? null : $"queries {res.ClearanceQueries}/{legacy.ClearanceQueries}; shortcuts {res.ReachShortcuts}");
+        int demandReads = 0, legacyReads = 0;
+        var onlyReachable = new HashSet<string> { CellKey(36).ToString() };
+        var demandRoom = StrandScan.Run(new ScanInput(full, StrandFamily.ByName, _ => { demandReads++; return null; }, table,
+            Mirror: true, Cells: onlyReachable, KeepAll: true));
+        var legacyRoom = StrandScan.Run(new ScanInput(full, StrandFamily.ByName, _ => { legacyReads++; return null; }, table,
+            Mirror: true, Cells: onlyReachable, KeepAll: true, DemandClearance: false));
+        Line("KS36", "the actual reader never requests an unused room model",
+            demandReads == 0 && legacyReads == 2 && demandRoom.BlockerCells == 0 && legacyRoom.BlockerCells == 1
+            && demandRoom.Rows.Count == 0 && demandRoom.All.SequenceEqual(legacyRoom.All)
+            && demandRoom.Coverage.SequenceEqual(legacyRoom.Coverage)
+            ? null : $"model requests {demandReads}/{legacyReads}, room builds {demandRoom.BlockerCells}/{legacyRoom.BlockerCells}");
+        var cycleCells = new HashSet<string> { CellKey(39).ToString() };
+        var cycleInput = new ScanInput(full, StrandFamily.ByName, _ => null, table, Mirror: true, Cells: cycleCells, KeepAll: true);
+        var cycleDemand = StrandScan.Run(cycleInput); var cycleLegacy = StrandScan.Run(cycleInput with { DemandClearance = false });
+        Line("KS37", "unresolved enable cycles retain full clearance and original query order",
+            cycleDemand.UncertainClearanceCells == 1 && cycleDemand.ReachShortcuts == 0
+            && cycleDemand.ClearanceQueries == cycleLegacy.ClearanceQueries
+            && cycleDemand.All.SequenceEqual(cycleLegacy.All) && cycleDemand.Coverage.SequenceEqual(cycleLegacy.Coverage)
+            && System.Text.Json.JsonSerializer.Serialize(cycleDemand.Rows) == System.Text.Json.JsonSerializer.Serialize(cycleLegacy.Rows)
+            ? null : "an uncertain cell used the shortcut or changed its fallback results");
         var rows = res.Rows.ToDictionary(r => r.Ref);
         foreach (var e in ex)
         {

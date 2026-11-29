@@ -21,7 +21,8 @@ using SkyWright.Engine;
 // A navmesh is read in the cell it is filed in; a navmesh moved to another interior cell is not followed (none is known).
 
 sealed record ScanInput(IReadOnlyList<string> Paths, Func<string, string> Family, Func<string, byte[]?> ReadMesh,
-                        IReadOnlyList<PrimitiveMeasurement>? Table, bool Mirror, IReadOnlySet<string>? Cells, bool KeepAll);
+                        IReadOnlyList<PrimitiveMeasurement>? Table, bool Mirror, IReadOnlySet<string>? Cells, bool KeepAll,
+                        bool DemandClearance = true);
 
 /// <summary>One judged reference (a row, or measured with no row): its cell, plugins, distances, verdict.</summary>
 sealed record ScanRow(FormKey Ref, FormKey Cell, string? CellEdid, string Placer, string? NavPlugin, string? BaseType, string? BaseEdid,
@@ -35,6 +36,7 @@ sealed class ScanResult
     public readonly SortedDictionary<string, long> Coverage = new(StringComparer.Ordinal);
     public readonly Dictionary<FormKey, (StrandedState State, string Reason)> All = new();
     public long Population, LeftByCut, Measured;
+    public long ClearanceQueries, BlockerCells, ReachShortcuts, UncertainClearanceCells;
     public void Count(string why) => Coverage[why] = Coverage.GetValueOrDefault(why) + 1;
 }
 
@@ -100,6 +102,21 @@ static class StrandScan
         var views = new Dictionary<(FormKey Cell, int Placer), NavView>();
         var winViews = new Dictionary<FormKey, NavView>();
         var blockers = new Dictionary<FormKey, List<Blocker>>();
+        var clearanceSafe = new Dictionary<FormKey, bool>();
+        var inspectedPopulation = EnablePopulation.LoadTime(enable);
+        bool CanDeferClearance(FormKey cell)
+        {
+            if (!clearanceSafe.TryGetValue(cell, out bool safe))
+            {
+                // BlockersOf also queries enable state. Skipping it must not reorder the old resolver's
+                // cycle/unknown fallback; inspect a separate memo and keep the full path in uncertain rooms.
+                safe = (byCell.GetValueOrDefault(cell) ?? new()).Where(k => !refs.Refs[k].Deleted)
+                    .All(k => inspectedPopulation.Resolution(k).Resolved);
+                clearanceSafe[cell] = safe;
+                if (!safe) res.UncertainClearanceCells++;
+            }
+            return safe;
+        }
 
         NavView MakeView(FormKey cell, Func<int, bool> include) => navViews.Make(cell, include);
 
@@ -114,6 +131,7 @@ static class StrandScan
         List<Blocker> BlockersOf(FormKey cell)
         {
             if (blockers.TryGetValue(cell, out var have)) return have;
+            res.BlockerCells++;
             var list = new List<Blocker>();
             foreach (var k in byCell.GetValueOrDefault(cell) ?? new())
             {
@@ -193,9 +211,20 @@ static class StrandScan
             if (input.Mirror && nav is { } nv0 && StrandedRule.AuthorHad(closure[nv0], placer))
             { res.Count(StrandedRule.AuthorHadIt); if (input.KeepAll) res.All[k] = (StrandedState.NoRow, StrandedRule.AuthorHadIt); continue; }
 
+            // Use the rule's own prefix, not a second reach predicate. Keep full explanatory geometry for every
+            // emitted row, including unknown bodies/distances; only a guaranteed no-row needs no clearance.
+            if (input.DemandClearance && StrandedRule.BeforeClearance(trigger, dw, dow, shape.Unread) is { State: StrandedState.NoRow } decided
+                && CanDeferClearance(cell))
+            {
+                res.ReachShortcuts++; res.Count(decided.Reason);
+                if (input.KeepAll) res.All[k] = (decided.State, decided.Reason);
+                continue;
+            }
+
             string fam = input.Family(names[placer]);
             var subjectBox = shape.World is { } sw ? SpatialOverlap.SoupBounds(sw) : new Aabb(r.Position, r.Position, false);
             double? nearest = null, unread = null; string? nearestName = null, unreadName = null; bool anyOther = false; Blocker? nearestB = null;
+            res.ClearanceQueries++;
             foreach (var b in BlockersOf(cell))
             {
                 if (b.Name.EndsWith($"({k})", StringComparison.Ordinal) || StrandedRule.SameMod(b.Family, fam)) continue;

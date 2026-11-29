@@ -111,20 +111,31 @@ public static class StrandedRule
 
     static double? D(NavDistance d) => d.Status == "measured" && d.Distance is { } x ? x : null;
 
-    public static StrandedVerdict Decide(StrandedFacts f)
+    /// <summary>The decisive reach/body questions, before any other-mod clearance is consumed.
+    /// Null asks for clearance; a returned verdict is independent of every clearance value. Both distances
+    /// remain inputs: an unknown own-view distance can change even a within-reach result's refusal.</summary>
+    public static StrandedVerdict? BeforeClearance(bool trigger, NavDistance winning, NavDistance own, string? bodyUnread)
     {
-        if (f.BodyUnread is { } body) return new(StrandedState.NotJudged, $"its shape could not be read: {body}");
-        double R = f.Trigger ? 0 : Reach, T = Tolerance;
-        double? dw = D(f.Winning), dow = D(f.Own);
+        if (bodyUnread is { } body) return new(StrandedState.NotJudged, $"its shape could not be read: {body}");
+        double R = trigger ? 0 : Reach;
+        double? dw = D(winning), dow = D(own);
         if (dw is null || dow is null)
         {
-            string why = dw is null ? $"with the navmesh that wins, {f.Winning.Reason}" : $"with the navmesh its mod was made with, {f.Own.Reason}";
-            if (f.Trigger) return new(StrandedState.NotJudged, $"its distance from walkable ground could not be measured: {why}");
+            string why = dw is null ? $"with the navmesh that wins, {winning.Reason}" : $"with the navmesh its mod was made with, {own.Reason}";
+            if (trigger) return new(StrandedState.NotJudged, $"its distance from walkable ground could not be measured: {why}");
             bool form = (dw is null || dw > R) && (dow is null || dow <= R);
             return form ? new(StrandedState.NotJudged, $"its distance from walkable ground could not be measured: {why}") : new(StrandedState.NoRow, RefusedNoForm);
         }
         if (!(dw > R)) return new(StrandedState.NoRow, WithinReach);
         if (!(dow <= R)) return new(StrandedState.NoRow, OutOfReachAlone);
+        return null;
+    }
+
+    public static StrandedVerdict Decide(StrandedFacts f)
+    {
+        if (BeforeClearance(f.Trigger, f.Winning, f.Own, f.BodyUnread) is { } decided) return decided;
+        double R = f.Trigger ? 0 : Reach, T = Tolerance;
+        double dw = D(f.Winning)!.Value, dow = D(f.Own)!.Value;
         var c = f.Clearance;
         if (!c.AnyOther) return new(StrandedState.NotJudged, "no other mod's solid object stands in the room, so whether the room was taken away is not known");
         if (c.Nearest is { } near && near <= 0) return new(StrandedState.NotJudged, $"it touches {c.NearestName}, so it may still stand in that mod's room");
