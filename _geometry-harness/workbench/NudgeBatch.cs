@@ -386,7 +386,7 @@ internal sealed class NudgeBatchLane
         Dictionary<string, Vec3> Places(FormKey except) => outside.Concat(moved.Where(m => m.Key != except).Select(m => KeyValuePair.Create(m.Key.ToString(), m.Value.Pose.Position)))
                                                                  .GroupBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.Ordinal);
 
-        // one object: the nearest clear place against the batch's places so far; null with why when there is none
+        // one object: an acceptable place against the batch's choices so far; null with why when there is none
         async Task<(RefPlacementEdit.Pose Pose, string Note)?> Place(FormKey key, IReadOnlySet<string> others, Action<string> why)
         {
             if (!homes.TryGetValue(key, out var home)) { why($"{_nameOf(key.ToString())} is not drawn in this scene, so it is not nudged here"); return null; }
@@ -411,8 +411,7 @@ internal sealed class NudgeBatchLane
                 }
                 return Task.FromResult<IReadOnlyDictionary<int, bool>>(each.ToDictionary(x => x.N, x => x.Word.Clear));
             }
-            var search = await NudgeSearch.NearestAsync(home, NudgeSearch.Candidates(sb, ob), _settle(key, moved.ToDictionary(m => m.Key, m => m.Value.Pose)), Judge, null,
-                                                        NudgeRule.Cap, NudgeLane.Batch, ct).ConfigureAwait(false);
+            var search = await NudgeSearch.FindAsync(home, sb, ob, _settle(key, moved.ToDictionary(m => m.Key, m => m.Value.Pose)), Judge, null, ct).ConfigureAwait(false);
             judgedAll += search.Judged;
             if (search.Best is not { } best)
             {
@@ -421,7 +420,7 @@ internal sealed class NudgeBatchLane
                     : $"each of the {search.Judged} places within {cap} still touches what it clashes with or touches something new");
                 return null;
             }
-            var note = FormattableString.Invariant($"moved {NudgeRule.Move(home, best.Pose)} from where the load order places it, {best.Candidate.Rule}; {best.Drop}; the nearest clear place by the app's quick check with this nudge's earlier places applied ({search.Judged} place(s) checked against {q.NearMoved.Count} object(s) near it); {NudgeRule.QuickChosen}");
+            var note = FormattableString.Invariant($"moved {NudgeRule.Move(home, best.Pose)} from where the load order places it, {best.Candidate.Rule}; {best.Drop}; {NudgeSearch.ChoiceWords} by the app's quick check with this nudge's earlier places applied ({search.Judged} place(s) checked against {q.NearMoved.Count} object(s) near it); {NudgeRule.QuickChosen}");
             return (best.Pose, note);
         }
 
