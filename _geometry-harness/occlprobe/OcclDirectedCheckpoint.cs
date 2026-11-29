@@ -1,4 +1,4 @@
-using System.Text;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -19,8 +19,13 @@ sealed class OcclDirectedCheckpoint : IDisposable
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
     readonly FileStream _stream;
     sealed record Event(string Kind, JsonElement Value);
-    internal sealed record Saved(IReadOnlyList<OcclModelSources.Identity> Assets, IReadOnlyList<OcclDirectedPairResult> Pairs,
-        IReadOnlyDictionary<string, OcclDirectedMeasurement> Measurements);
+    internal sealed record Saved(OcclDirectedInventory? Inventory, IReadOnlyList<OcclModelSources.Identity> Assets, long PairCount,
+        IReadOnlyDictionary<string, OcclDirectedMeasurement> Measurements, string Path, string Sha256)
+    {
+        internal IEnumerable<OcclDirectedPairResult> Pairs => EnumeratePairs();
+        internal IEnumerable<OcclDirectedPairResult> EnumeratePairs(CancellationToken cancel = default)
+            => ReadPairs(Path, Sha256, cancel);
+    }
 
     internal OcclDirectedCheckpoint(string path, OcclDirectedBinding binding)
     {
@@ -34,6 +39,10 @@ sealed class OcclDirectedCheckpoint : IDisposable
         _stream.Write(bytes); _stream.WriteByte((byte)'\n'); _stream.Flush(true);
     }
     internal void Asset(OcclModelSources.Identity asset) => Append("asset", asset);
+    internal void Inventory(OcclDirectedInventory inventory, CancellationToken cancel = default)
+    {
+        foreach (var (kind, value) in inventory.Events()) { cancel.ThrowIfCancellationRequested(); Append(kind, value); }
+    }
     internal void Pair(OcclDirectedPairResult pair) => Append("pair", pair);
     internal void Measurement(OcclDirectedMeasurement view) => Append("view", view);
     internal void Invalidate(string reason) => Append("invalidated", reason);
@@ -42,10 +51,10 @@ sealed class OcclDirectedCheckpoint : IDisposable
     /// <summary>A portable committed checkpoint plus the exact completed reports it consumes.
     /// The destination and adjacent report folder must be new; source artifacts are never changed.</summary>
     internal static IReadOnlyList<string> Export(string source, string destination, OcclDirectedBinding binding,
-        CancellationToken cancel = default)
+        CancellationToken cancel = default, Action<OcclDirectedPairResult>? visit = null)
     {
         cancel.ThrowIfCancellationRequested();
-        var saved = Read(source, binding);
+        var saved = Read(source, binding, cancel);
         string target = Path.GetFullPath(destination), folder = target + ".reports";
         if (File.Exists(target) || Directory.Exists(folder))
             throw new IOException("The portable checkpoint destination already exists; choose a new path.");
@@ -54,8 +63,9 @@ sealed class OcclDirectedCheckpoint : IDisposable
         using var writer = new OcclDirectedCheckpoint(target, binding);
         try
         {
+            if (saved.Inventory is not null) writer.Inventory(saved.Inventory, cancel);
             foreach (var asset in saved.Assets) { cancel.ThrowIfCancellationRequested(); writer.Asset(asset); }
-            foreach (var pair in saved.Pairs) { cancel.ThrowIfCancellationRequested(); writer.Pair(pair); }
+            foreach (var pair in saved.EnumeratePairs(cancel)) { writer.Pair(pair); visit?.Invoke(pair); }
             var copied = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var measured in saved.Measurements.Values.OrderBy(v => v.ViewId, StringComparer.Ordinal))
             {
@@ -90,28 +100,69 @@ sealed class OcclDirectedCheckpoint : IDisposable
         return full;
     }
 
-    internal static Saved Read(string path, OcclDirectedBinding expected)
+    static IEnumerable<Event> Events(Stream stream, CancellationToken cancel)
     {
-        // Read complete newline-terminated events only. A syntactically complete but unflushed final JSON
-        // value has not committed and cannot turn an interrupted pair into completed work.
+        // Read chunks, retaining at most one bounded event. An unterminated tail, even torn UTF-8,
+        // has not committed and is never parsed. Every complete event remains in the journal.
+        using var line = new MemoryStream(); var buffer = new byte[64 * 1024];
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            cancel.ThrowIfCancellationRequested();
+            for (int at = 0; at < read;)
+            {
+                int newline = Array.IndexOf(buffer, (byte)'\n', at, read - at);
+                int end = newline < 0 ? read : newline, length = end - at;
+                if (line.Length + length > 4 * 1024 * 1024) throw new InvalidDataException("A checkpoint event is too large; start a new search.");
+                line.Write(buffer, at, length); at = end + (newline < 0 ? 0 : 1);
+                if (newline < 0) continue;
+                var entry = JsonSerializer.Deserialize<Event>(line.GetBuffer().AsSpan(0, checked((int)line.Length)), Json)
+                    ?? throw new InvalidDataException("The directed checkpoint is empty; use a valid checkpoint.");
+                line.SetLength(0); yield return entry;
+            }
+        }
+    }
+
+    static string Hash(Stream stream, CancellationToken cancel)
+    {
+        stream.Position = 0; using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[64 * 1024]; int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0) { cancel.ThrowIfCancellationRequested(); hash.AppendData(buffer, 0, read); }
+        stream.Position = 0; return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    static IEnumerable<OcclDirectedPairResult> ReadPairs(string path, string sha256, CancellationToken cancel)
+    {
+        cancel.ThrowIfCancellationRequested();
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var line = new MemoryStream(); bool bound = false;
-        var utf8 = new UTF8Encoding(false, true);
+        if (Hash(stream, cancel) != sha256)
+            throw new InvalidDataException("The checkpoint changed after validation; restore the verified checkpoint.");
+        // The same read-only handle excludes writers throughout replay; the validated bytes stay fixed.
+        foreach (var entry in Events(stream, cancel))
+            if (entry.Kind == "pair") yield return entry.Value.Deserialize<OcclDirectedPairResult>(Json)!;
+    }
+
+    internal static Saved Read(string path, OcclDirectedBinding expected, CancellationToken cancel = default)
+    {
+        cancel.ThrowIfCancellationRequested();
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        bool bound = false; long pairCount = 0;
+        var inventory = new OcclDirectedInventory.Builder();
+        IEnumerator<OcclDirectedWork>? work = null;
         var assets = new Dictionary<string, OcclModelSources.Identity>(StringComparer.OrdinalIgnoreCase);
-        var pairs = new List<OcclDirectedPairResult>(); var ids = new HashSet<string>(StringComparer.Ordinal);
         var candidates = new HashSet<string>(StringComparer.Ordinal);
         var measurements = new Dictionary<string, OcclDirectedMeasurement>(StringComparer.Ordinal);
-        void EventLine()
+        try
         {
-            var entry = JsonSerializer.Deserialize<Event>(utf8.GetString(line.GetBuffer(), 0, checked((int)line.Length)), Json)
-                ?? throw new InvalidDataException("The directed checkpoint is empty; use a valid checkpoint.");
-            line.SetLength(0);
+          foreach (var entry in Events(stream, cancel))
+          {
             if (!bound)
             {
                 if (entry.Kind != "binding" || entry.Value.Deserialize<OcclDirectedBinding>(Json) != expected)
                     throw new InvalidDataException("The directed checkpoint belongs to different inputs or code; start a new search.");
-                bound = true; return;
+                bound = true; continue;
             }
+            if (inventory.Take(entry.Kind, entry.Value, Json)) continue;
             switch (entry.Kind)
             {
                 case "asset":
@@ -123,12 +174,23 @@ sealed class OcclDirectedCheckpoint : IDisposable
                 case "pair":
                     var pair = entry.Value.Deserialize<OcclDirectedPairResult>(Json)
                         ?? throw new InvalidDataException("The checkpoint pair is incomplete; start a new search.");
-                    if (pair.Ordinal != pairs.Count || !ids.Add(pair.Id))
+                    if (inventory.Complete is null)
+                        throw new InvalidDataException("The checkpoint pair has no complete worklist; start a new search.");
+                    work ??= OcclDirectedOrder.Enumerate(inventory.Complete.Planes).GetEnumerator();
+                    if (pair.Ordinal != pairCount || !work.MoveNext() || pair.Id != work.Current.Id
+                        || pair.Plane != work.Current.Plane.Key.ToString() || pair.Content != work.Current.Content.ToString())
                         throw new InvalidDataException("The checkpoint pair order is incomplete or repeated; start a new search.");
+                    if (!OcclDirectedProgress.KnownStatus(pair.Status) || pair.Views is null || pair.Views.Count > OcclDirectedViews.MaximumProposals)
+                        throw new InvalidDataException("The checkpoint has an invalid directed view list; start a new search.");
+                    var viewIds = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var view in pair.Views)
-                        if (view.Disposition == "Candidate" && !candidates.Add(view.Id))
+                    {
+                        string prefix = expected.CameraPolicy + "/" + pair.Id + "/";
+                        if (view.Id is null || !view.Id.StartsWith(prefix, StringComparison.Ordinal) || !viewIds.Add(view.Id))
                             throw new InvalidDataException("The checkpoint repeats a directed view; start a new search.");
-                    pairs.Add(pair); break;
+                        if (view.Disposition == "Candidate") candidates.Add(view.Id);
+                    }
+                    pairCount++; break;
                 case "view":
                     var measured = entry.Value.Deserialize<OcclDirectedMeasurement>(Json)
                         ?? throw new InvalidDataException("The checkpoint measurement is incomplete; start a new search.");
@@ -140,18 +202,10 @@ sealed class OcclDirectedCheckpoint : IDisposable
                 case "invalidated": throw new InvalidDataException("The checkpoint was invalidated by changed inputs; start a new search.");
                 default: throw new InvalidDataException("The checkpoint has an unknown event; use a compatible checkpoint.");
             }
+          }
         }
-        int next;
-        while ((next = stream.ReadByte()) >= 0)
-        {
-            if (next == '\n') EventLine();
-            else
-            {
-                if (line.Length >= 4 * 1024 * 1024) throw new InvalidDataException("A checkpoint event is too large; start a new search.");
-                line.WriteByte((byte)next);
-            }
-        }
+        finally { work?.Dispose(); }
         if (!bound) throw new InvalidDataException("The checkpoint has no complete identity; start a new search.");
-        return new(assets.Values.ToArray(), pairs.AsReadOnly(), measurements);
+        return new(inventory.Complete, assets.Values.ToArray(), pairCount, measurements, System.IO.Path.GetFullPath(path), Hash(stream, cancel));
     }
 }

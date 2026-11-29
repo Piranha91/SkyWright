@@ -30,6 +30,22 @@ mandatory and may extend the allowance. `--resume CHECKPOINT.work.jsonl`
 continues only when configuration, assets, rules, code, camera and renderer
 identities still match; every invocation writes a new output/checkpoint.
 
+Geometry and measured summaries use schema 2. Full pair and view details live
+in the newline-committed checkpoint, including rejected and unknown work; the
+summary holds counts and measured evidence. The checkpoint stores shared content
+lists and plane entries, then validates each completed pair against the existing
+scheduler's exact prefix. It does not retain a completed-pair list or a set of all
+pair identities in memory. Report projection streams the journal, verifies all
+summary counts, and retains only the candidate views needed for measured results.
+Candidate and measurement evidence still grows with actual candidate work.
+
+Replay checks the journal hash on a handle that excludes writers. A stopped
+continuation that has not revalidated its earlier prefix refuses publication and
+tells the caller to keep the previous checkpoint. Schema-1/build-mismatched
+checkpoints require a fresh search; previously verified result bundles remain
+viewable. These storage changes retain per-event durable writes and additional
+hash/replay passes, so reduced retained memory is not a production speed claim.
+
 Sampling without a witness is not a clear-world conclusion. The measured path
 retains exact camera, attribution, input refusals and pixel facts under its
 declared static scene policy. Game admission remains held; this optimization

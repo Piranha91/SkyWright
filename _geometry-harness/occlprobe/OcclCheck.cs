@@ -94,18 +94,30 @@ static class OcclCheck
         IReadOnlyList<string> scopeLimits, List<OcclusionArtifact> artifacts, bool finished, Stopwatch elapsed)
     {
         using var document = JsonDocument.Parse(File.ReadAllBytes(searchPath)); var root = document.RootElement;
-        if (root.GetProperty("schema").GetString() != "occlprobe/directed-measured/1")
+        if (root.GetProperty("schema").GetString() != "occlprobe/directed-measured/2")
             throw new InvalidDataException("The check has no measured search result; rerun the measured check.");
         var binding = root.GetProperty("binding").Deserialize<OcclDirectedBinding>()!;
+        var measured = root.GetProperty("measurement").GetProperty("views").Deserialize<OcclMeasuredView[]>()!;
+        var wanted = measured.Select(v => v.ViewId).ToHashSet(StringComparer.Ordinal);
+        if (wanted.Count != measured.Length) throw new InvalidDataException("The search repeats a measured view; rerun the check.");
+        var views = new Dictionary<string, (OcclDirectedPairResult p, OcclDirectedViewResult v)>(StringComparer.Ordinal);
+        var progress = new OcclDirectedProgress();
+        void Visit(OcclDirectedPairResult pair)
+        {
+            progress.Add(pair);
+            foreach (var view in pair.Views)
+                if (view.Disposition == "Candidate" && wanted.Contains(view.Id)) views.Add(view.Id, (pair, view));
+        }
         string checkpoint = output + ".resume.work.jsonl";
-        foreach (string file in OcclDirectedCheckpoint.Export(root.GetProperty("checkpoint").GetString()!, checkpoint, binding))
+        foreach (string file in OcclDirectedCheckpoint.Export(root.GetProperty("checkpoint").GetString()!, checkpoint, binding, visit: Visit))
             artifacts.Add(OcclusionCheckReport.Capture(output, file, file == Path.GetFullPath(checkpoint) ? "checkpoint" : "report"));
         artifacts.Add(OcclusionCheckReport.Capture(output, searchPath, "search"));
         var reportFiles = artifacts.Where(a => a.Kind == "report").ToDictionary(a => a.Sha256, a => a.Path, StringComparer.OrdinalIgnoreCase);
-        var pairs = root.GetProperty("pairs").Deserialize<OcclDirectedPairResult[]>()!;
-        var views = pairs.SelectMany(p => p.Views.Where(v => v.Disposition == "Candidate").Select(v => (p, v)))
-            .ToDictionary(t => t.v.Id, StringComparer.Ordinal);
-        var measured = root.GetProperty("measurement").GetProperty("views").Deserialize<OcclMeasuredView[]>()!;
+        var c = root.GetProperty("coverage");
+        var counts = c.GetProperty("counts").Deserialize<Dictionary<string, long>>()!;
+        if (progress.Count != c.GetProperty("completedPairs").GetInt64() || progress.CandidateViews != c.GetProperty("candidateViews").GetInt32()
+            || progress.Counts.Count != counts.Count || progress.Counts.Any(p => counts.GetValueOrDefault(p.Key, -1) != p.Value))
+            throw new InvalidDataException("The search summary differs from its committed checkpoint; restore the complete result.");
         var witnesses = new List<OcclusionWitness>(); var issues = new List<OcclusionViewIssue>();
         foreach (var value in measured)
         {
@@ -122,7 +134,6 @@ static class OcclCheck
             else if (value.Score?.Assessed != true) issues.Add(new(value.ViewId,
                 value.Refusal ?? string.Join("; ", value.Score?.Issues ?? new[] { "the view has no valid pixel measurement" })));
         }
-        var c = root.GetProperty("coverage");
         long? Count(string key) => c.GetProperty(key).ValueKind == JsonValueKind.Null ? null : c.GetProperty(key).GetInt64();
         int CountArray(string key) => c.GetProperty(key).ValueKind == JsonValueKind.Null ? 0 : c.GetProperty(key).GetArrayLength();
         return new(OcclusionCheckReport.CurrentSchema, "held", root.GetProperty("configuration").Deserialize<ConfigurationIdentity>()!,

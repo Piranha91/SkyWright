@@ -38,7 +38,7 @@ static class OcclPortableSelfTest
         Projection(dir, source, binding, pair, measurement, check);
         string escape = Path.Combine(dir, "escaping.work.jsonl");
         using (var writer = new OcclDirectedCheckpoint(escape, binding))
-        { writer.Pair(pair); writer.Measurement(measurement with { ReportPath = "../outside-planes.json" }); }
+        { writer.Inventory(saved.Inventory!); writer.Pair(pair); writer.Measurement(measurement with { ReportPath = "../outside-planes.json" }); }
         check("PC4 portable report paths cannot escape the package", Refuses(() => OcclDirectedCheckpoint.Read(escape, binding)), "relative path containment");
         check("PC5 export refuses existing destinations and changed builds", Refuses(() => OcclDirectedCheckpoint.Export(source, destination, binding))
             && Refuses(() => OcclDirectedCheckpoint.Read(destination, binding with { Build = "changed" })), "no overwrite or identity relaxation");
@@ -59,16 +59,24 @@ static class OcclPortableSelfTest
         var configuration = HarnessShared.ConfigurationIdentity.Compute("fixture", Array.Empty<HarnessShared.ConfigPlugin>(),
             Array.Empty<HarnessShared.ConfigProvider>(), Array.Empty<HarnessShared.ConfigOverlay>(), "load-time", "baseline");
         var score = new SkyWright.Engine.OcclusionPixelResult(true, 1, 1, 10, 1, 1, 0, Array.Empty<string>());
-        OcclAudit.WriteDocument(search, new { schema = "occlprobe/directed-measured/1", binding, configuration, checkpoint,
-            stop = "finite search completed", phase = "views", pairs = new[] { pair },
+        OcclAudit.WriteDocument(search, new { schema = "occlprobe/directed-measured/2", binding, configuration, checkpoint,
+            stop = "finite search completed", phase = "views",
             measurement = new { views = new[] { new OcclMeasuredView(view.Id, pair.Id, view.Cell, measured.ReportPath,
                 measured.ReportSha256, score, "fixture-depth", null, false) } },
             coverage = new { recordInventoryKnown = true, potentialPairs = 1, completedPairs = 1, notAttempted = 0,
-                geometrySearchFinished = true, candidateViews = 1, pendingViews = 0, counts = new { unassessed = 0 },
+                geometrySearchFinished = true, candidateViews = 1, pendingViews = 0, counts = new Dictionary<string, int> { ["render-candidate"] = 1 },
                 unknownRecords = Array.Empty<string>(), missingDependencies = Array.Empty<string>() } });
         var report = OcclCheck.FromSearch(output, search, new[] { "Selected.esp" }, Array.Empty<string>(), new(), true,
             System.Diagnostics.Stopwatch.StartNew());
         report.Validate(output);
+        string changedSearch = Path.Combine(dir, "projection-changed.search.json");
+        File.WriteAllText(changedSearch, File.ReadAllText(search).Replace("\"completedPairs\": 1", "\"completedPairs\": 2"));
+        bool badSummary = false;
+        try { OcclCheck.FromSearch(Path.Combine(dir, "projection-changed.json"), changedSearch, new[] { "Selected.esp" },
+            Array.Empty<string>(), new(), true, System.Diagnostics.Stopwatch.StartNew()); }
+        catch (InvalidDataException ex) { badSummary = ex.Message.Contains("summary differs", StringComparison.Ordinal); }
+        check("PC8 compact summaries are checked against all committed pair counts", badSummary,
+            "a summary cannot omit unknown work or invent completed coverage");
         var witness = report.Witnesses.SingleOrDefault();
         check("OC14 one positive pixel and the exact observer camera survive result projection", witness is not null && witness.InBandPixels == 1
             && witness.NativePixels == 10 && witness.PixelPolicy == SkyWright.Engine.OcclusionPixelScore.Policy

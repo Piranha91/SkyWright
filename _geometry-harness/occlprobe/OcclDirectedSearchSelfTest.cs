@@ -80,7 +80,8 @@ static class OcclDirectedSearchSelfTest
             string journal = Path.Combine(dir, "prefix.jsonl");
             var pair = new OcclDirectedPairResult(0, order[0].Id, order[0].Plane.Key.ToString(), order[0].Content.ToString(),
                 "unassessed", "fixture", Array.Empty<OcclDirectedViewResult>());
-            using (var writer = new OcclDirectedCheckpoint(journal, binding)) writer.Pair(pair);
+            var inventory = new OcclDirectedInventory(planes);
+            using (var writer = new OcclDirectedCheckpoint(journal, binding)) { writer.Inventory(inventory); writer.Pair(pair); }
             using (var stream = new FileStream(journal, FileMode.Append)) stream.Write(new byte[] { (byte)'{', 0xE2, 0x82 });
             var restored = OcclDirectedCheckpoint.Read(journal, binding).Pairs.Single();
             check("DS7 a torn UTF-8 tail cannot create or erase completed pairs", restored.Id == pair.Id && restored.Ordinal == 0 && restored.Views.Count == 0,
@@ -90,12 +91,12 @@ static class OcclDirectedSearchSelfTest
                 binding with { State = "changed" }, binding with { Renderer = "changed" } })
                 check("DS8 changed dependency identity refuses continuation", Refuses(() => OcclDirectedCheckpoint.Read(journal, mismatch)), mismatch.ToString());
             string invalid = Path.Combine(dir, "invalid.jsonl");
-            using (var writer = new OcclDirectedCheckpoint(invalid, binding)) { writer.Pair(pair); writer.Invalidate("changed inputs"); }
+            using (var writer = new OcclDirectedCheckpoint(invalid, binding)) { writer.Inventory(inventory); writer.Pair(pair); writer.Invalidate("changed inputs"); }
             check("DS9 a previously invalidated checkpoint cannot be resumed", Refuses(() => OcclDirectedCheckpoint.Read(invalid, binding)), "no reuse of mixed snapshots");
             string duplicate = Path.Combine(dir, "duplicate.jsonl");
-            using (var writer = new OcclDirectedCheckpoint(duplicate, binding)) { writer.Pair(pair); writer.Pair(pair); }
+            using (var writer = new OcclDirectedCheckpoint(duplicate, binding)) { writer.Inventory(inventory); writer.Pair(pair); writer.Pair(pair); }
             check("DS10 repeated or non-prefix pair completions refuse", Refuses(() => OcclDirectedCheckpoint.Read(duplicate, binding)), "complete accounting");
-            var view = new OcclDirectedViewResult("view/0", "Candidate", "exact eye", cell.ToString(), world.ToString(), new[] { 1f, 2, 3 },
+            var view = new OcclDirectedViewResult(binding.CameraPolicy + "/" + pair.Id + "/0", "Candidate", "exact eye", cell.ToString(), world.ToString(), new[] { 1f, 2, 3 },
                 new[] { 4f, 5, 3 }, 65, "A", "B", false);
             var candidate = pair with { Status = "render-candidate", Refusal = null, Views = new[] { view } };
             var batch = new OcclRenderBatch();
@@ -117,17 +118,17 @@ static class OcclDirectedSearchSelfTest
             var readReport = OcclRenderEvidence.ReadFile(report, null);
             var measurement = new OcclDirectedMeasurement(view.Id, report, readReport.Sha256);
             string measuredPath = Path.Combine(dir, "measured.jsonl");
-            using (var writer = new OcclDirectedCheckpoint(measuredPath, binding)) { writer.Pair(candidate); writer.Measurement(measurement); }
+            using (var writer = new OcclDirectedCheckpoint(measuredPath, binding)) { writer.Inventory(inventory); writer.Pair(candidate); writer.Measurement(measurement); }
             check("DS17 complete measurement receipts survive a later interrupted write", OcclDirectedCheckpoint.Read(measuredPath, binding).Measurements[view.Id] == measurement,
                 "the report bytes are separate immutable evidence");
             using (var stream = new FileStream(measuredPath, FileMode.Append)) stream.Write(Encoding.UTF8.GetBytes("{\"kind\":\"view\""));
             check("DS18 a torn measurement tail cannot change completed views", OcclDirectedCheckpoint.Read(measuredPath, binding).Measurements.Count == 1, "newline commits");
             OcclPortableSelfTest.Run(dir, measuredPath, binding, candidate, measurement, check);
             string unknownView = Path.Combine(dir, "unknown-view.jsonl");
-            using (var writer = new OcclDirectedCheckpoint(unknownView, binding)) { writer.Pair(pair); writer.Measurement(measurement); }
+            using (var writer = new OcclDirectedCheckpoint(unknownView, binding)) { writer.Inventory(inventory); writer.Pair(pair); writer.Measurement(measurement); }
             check("DS19 a measurement needs a previously completed candidate", Refuses(() => OcclDirectedCheckpoint.Read(unknownView, binding)), "a refused/missing station cannot be promoted by a report");
             string duplicateView = Path.Combine(dir, "duplicate-view.jsonl");
-            using (var writer = new OcclDirectedCheckpoint(duplicateView, binding)) { writer.Pair(candidate); writer.Measurement(measurement); writer.Measurement(measurement); }
+            using (var writer = new OcclDirectedCheckpoint(duplicateView, binding)) { writer.Inventory(inventory); writer.Pair(candidate); writer.Measurement(measurement); writer.Measurement(measurement); }
             check("DS20 repeated measured views refuse", Refuses(() => OcclDirectedCheckpoint.Read(duplicateView, binding)), "no repeated score or contradictory report");
             check("DS21 unchanged completed report bytes validate against their receipt", OcclRenderEvidence.ReadFile(report, measurement.ReportSha256).Sha256 == measurement.ReportSha256,
                 "content identity, not timestamp");
@@ -135,11 +136,18 @@ static class OcclDirectedSearchSelfTest
             check("DS22 changed report bytes refuse reuse", Refuses(() => OcclRenderEvidence.ReadFile(report, measurement.ReportSha256)), "no trusted stale score");
             File.Copy(report, report + ".writing");
             check("DS23 a temporary renderer file cannot be imported as complete", Refuses(() => OcclRenderEvidence.ReadFile(report + ".writing", null)), "ReportSink's completion boundary");
+            OcclCheckpointStreamingSelfTest.Run(dir, binding, inventory, candidate, check);
             Live(dir, check);
             OcclTargetScopeSelfTest.Run(Path.Combine(dir, "target-scope"), check);
             if (renderDriver) Driver(dir, check);
         }
         finally { WorldReadSwitch.CacheOption = priorCache; Directory.Delete(dir, recursive: true); }
+    }
+
+    static string PairFacts(JsonElement summary)
+    {
+        var binding = summary.GetProperty("binding").Deserialize<OcclDirectedBinding>()!;
+        return JsonSerializer.Serialize(OcclDirectedCheckpoint.Read(summary.GetProperty("checkpoint").GetString()!, binding).Pairs);
     }
 
     static void Driver(string dir, Action<string, bool, string> check)
@@ -197,7 +205,7 @@ static class OcclDirectedSearchSelfTest
             Array.Empty<string>(), 120, null, Stopwatch.StartNew(), options);
         using var doc = JsonDocument.Parse(File.ReadAllBytes(output)); var root = doc.RootElement;
         check("DR1 the actual measured driver binds the package and preserves unknown geometry", result == 0
-            && root.GetProperty("schema").GetString() == "occlprobe/directed-measured/1"
+            && root.GetProperty("schema").GetString() == "occlprobe/directed-measured/2"
             && root.GetProperty("coverage").GetProperty("counts").GetProperty("unassessed").GetInt32() == 2
             && root.GetProperty("measurement").GetProperty("Identity").GetString()!.StartsWith("occlprobe/directed-measurement/1:", StringComparison.Ordinal),
             "real ToolIdentity.Package JSON, synthetic configuration, no valid render candidates");
@@ -209,7 +217,7 @@ static class OcclDirectedSearchSelfTest
         using var next = JsonDocument.Parse(File.ReadAllBytes(resumed));
         check("DR3 measured continuation reuses only the completed matching geometry", result == 0
             && next.RootElement.GetProperty("costs").GetProperty("freshPairs").GetInt32() == 0
-            && next.RootElement.GetProperty("pairs").GetRawText() == root.GetProperty("pairs").GetRawText(), "same package/configuration, new output folder");
+            && PairFacts(next.RootElement) == PairFacts(root), "same package/configuration, new output folder");
         bool refuses = false;
         try { new OcclDirectedRenderer(options, cfg, assets, rule, output, Stopwatch.StartNew()); }
         catch (IOException) { refuses = true; }
@@ -280,9 +288,17 @@ static class OcclDirectedSearchSelfTest
         result = OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, resumedPath, Array.Empty<string>(), 120, interrupted, Stopwatch.StartNew());
         using var resumed = JsonDocument.Parse(File.ReadAllBytes(resumedPath));
         check("DS13 interrupted pair resumes once with identical completed facts", result == 0
-            && resumed.RootElement.GetProperty("pairs").GetRawText() == fresh.RootElement.GetProperty("pairs").GetRawText()
+            && PairFacts(resumed.RootElement) == PairFacts(fresh.RootElement)
             && resumed.RootElement.GetProperty("costs").GetProperty("freshPairs").GetInt32() == 1
             && resumed.RootElement.GetProperty("costs").GetProperty("resumedPairs").GetInt32() == 1, "stable pair identity and prefix");
+        string stoppedResume = Path.Combine(dir, "stopped-resume.json");
+        byte[] originalPrefix = File.ReadAllBytes(interrupted); bool prefixRefused = false;
+        try { OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, stoppedResume, Array.Empty<string>(), double.Epsilon, interrupted, Stopwatch.StartNew()); }
+        catch (IOException ex) { prefixRefused = ex.Message.Contains("keep the previous checkpoint", StringComparison.Ordinal); }
+        check("DS30 an expired continuation cannot replace its previous completed prefix", prefixRefused
+            && !File.Exists(stoppedResume) && originalPrefix.SequenceEqual(File.ReadAllBytes(interrupted)), "old work stays reusable after an early stop");
+        check("DS31 search summaries do not duplicate the completed pair history", !fresh.RootElement.TryGetProperty("pairs", out _)
+            && fresh.RootElement.GetProperty("pairDetails").GetString()!.Contains("checkpoint"), "full negative and unknown details stay in the journal");
         string exhausted = Path.Combine(dir, "exhausted.json");
         result = OcclDirectedSearch.Write(cfg, modsDir, assets, request, rule, exhausted, Array.Empty<string>(), double.Epsilon, null, Stopwatch.StartNew());
         using var timed = JsonDocument.Parse(File.ReadAllBytes(exhausted));
@@ -296,7 +312,7 @@ static class OcclDirectedSearchSelfTest
         check("DS15 target exclusion avoids model and floor work", result == 0
             && targeted.RootElement.GetProperty("coverage").GetProperty("excludedTargetPairs").GetInt32() == 2
             && targeted.RootElement.GetProperty("coverage").GetProperty("potentialPairs").GetInt32() == 0
-            && targeted.RootElement.GetProperty("pairs").GetArrayLength() == 0
+            && targeted.RootElement.GetProperty("coverage").GetProperty("completedPairs").GetInt64() == 0
             && targeted.RootElement.GetProperty("models").GetArrayLength() == 0, "actual chain owners precede expensive reads");
         Directory.CreateDirectory(Path.Combine(dir, "meshes", "search")); File.WriteAllBytes(Path.Combine(dir, "meshes", "search", "2304.nif"), new byte[] { 1 });
         bool changed = false;

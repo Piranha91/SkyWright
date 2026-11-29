@@ -12,7 +12,7 @@ using SkyWright.Engine;
 /// Only planes filed in the explicitly requested cells (including their persistent cell) are investigated.</summary>
 static class OcclDirectedSearch
 {
-    internal const string Schema = "occlprobe/directed-geometry/1";
+    internal const string Schema = "occlprobe/directed-geometry/2";
     internal const int RemoteLinksPerPlane = 64;
     internal const float ContentReach = 6144;
     const long MemoryLimit = 6L * 1024 * 1024 * 1024;
@@ -37,14 +37,15 @@ static class OcclDirectedSearch
         var modOf = names.Select((name, p) => (name, owner: owners[p])).ToDictionary(x => x.name, x => x.owner, StringComparer.OrdinalIgnoreCase);
         if (targets.Any(t => !modOf.ContainsKey(t))) throw new ArgumentException("A directed target plugin is absent; name plugins in the selected order.");
         var targetMods = targets.Select(t => modOf[t]).ToHashSet(StringComparer.Ordinal);
-        var binding = new OcclDirectedBinding("occlprobe/directed-checkpoint/1", configuration.Fingerprint,
+        var binding = new OcclDirectedBinding("occlprobe/directed-checkpoint/2", configuration.Fingerprint,
             Hash(JsonSerializer.SerializeToUtf8Bytes(new { request = Hash(requestBytes), targets = targetMods.OrderBy(m => m, StringComparer.Ordinal).ToArray() })),
             Hash(ruleBytes), Hash(JsonSerializer.SerializeToUtf8Bytes(new[] {
                 ConfigurationIdentity.Sha256File(typeof(OcclDirectedSearch).Assembly.Location),
                 ConfigurationIdentity.Sha256File(typeof(OcclusionRule).Assembly.Location),
                 ConfigurationIdentity.Sha256File(typeof(AssetResolver).Assembly.Location) })),
             OcclDirectedViews.Policy, "load-time", renderer?.Identity ?? "none: geometry candidates only");
-        var saved = resumePath is null ? null : OcclDirectedCheckpoint.Read(resumePath, binding);
+        OcclDirectedCheckpoint.Saved? saved = null;
+        bool savedPrefixCopied = resumePath is null;
         string checkpointPath = outputPath + ".work.jsonl";
         using var checkpoint = new OcclDirectedCheckpoint(checkpointPath, binding);
         var modelSources = new OcclModelSources(assets) { FirstRead = checkpoint.Asset };
@@ -67,18 +68,24 @@ static class OcclDirectedSearch
                 cancel.Token.ThrowIfCancellationRequested();
             }
         }
-        var completed = new List<OcclDirectedPairResult>();
+        var completed = new OcclDirectedProgress();
         StationSceneSource? source = preparedSource; OcclusionSnapshot? snapshot = null;
         var planes = new List<OcclDirectedPlane>(); var unknownRecords = new List<string>();
         var contexts = new Dictionary<FormKey, OcclDirectedStationContext>();
         var stationFacts = new Dictionary<FormKey, OcclDirectedStationMemo>();
         long? total = null; string phase = "prepared inputs", stop = "finite search completed";
-        int graphReads = 0, contextsBuilt = 0, fieldsBuilt = 0, freshPairs = 0;
+        int graphReads = 0, contextsBuilt = 0, fieldsBuilt = 0; long freshPairs = 0;
         long excludedTargetPairs = 0; int targetOwnerQueries = 0;
         double? firstCandidateSeconds = null;
         try
         {
             Tick();
+            if (resumePath is not null)
+            {
+                phase = "checkpoint validation";
+                saved = OcclDirectedCheckpoint.Read(resumePath, binding, cancel.Token);
+                savedPrefixCopied = saved.PairCount == 0;
+            }
             source ??= StationSceneSource.Open(cfg.OrderedPaths, WorldReadSwitch.CacheFolder);
             Tick();
             var read = source.Read;
@@ -132,6 +139,7 @@ static class OcclDirectedSearch
                 excludedTargetPairs = selectedWork.ExcludedPairs; targetOwnerQueries = selectedWork.OwnerQueries;
             }
             total = planes.Sum(p => (long)p.Content.Count);
+            checkpoint.Inventory(new(planes), cancel.Token);
             phase = "resume validation";
             if (saved is not null) modelSources.Restore(saved.Assets, cancel.Token);
             IReadOnlyList<SphereBound>? Spheres(OcclusionVersion version)
@@ -171,15 +179,18 @@ static class OcclDirectedSearch
                 contextsBuilt++; contexts.Add(plan.Plane, context); contextOrder.AddLast(plan.Plane); return context;
             }
             phase = "directed pairs";
+            using var previousPairs = saved?.EnumeratePairs(cancel.Token).GetEnumerator();
             foreach (var work in OcclDirectedOrder.Enumerate(planes))
             {
                 Tick();
-                if (saved is not null && work.Ordinal < saved.Pairs.Count)
+                if (saved is not null && work.Ordinal < saved.PairCount)
                 {
-                    var previous = saved.Pairs[(int)work.Ordinal];
+                    if (!previousPairs!.MoveNext()) throw new InvalidDataException("The checkpoint prefix ended early; restore the complete checkpoint.");
+                    var previous = previousPairs.Current;
                     if (previous.Id != work.Id || previous.Plane != work.Plane.Key.ToString() || previous.Content != work.Content.ToString())
                         throw new InvalidDataException("The checkpoint's pair inventory changed; start a new search.");
-                    completed.Add(previous); checkpoint.Pair(previous); Measure(previous); continue;
+                    completed.Add(previous); checkpoint.Pair(previous); savedPrefixCopied = completed.Count == saved.PairCount;
+                    Measure(previous); continue;
                 }
                 OcclDirectedPairResult Result(string status, string? refusal = null, IReadOnlyList<OcclDirectedViewResult>? views = null)
                     => new(work.Ordinal, work.Id, work.Plane.Key.ToString(), work.Content.ToString(), status, refusal,
@@ -234,11 +245,20 @@ static class OcclDirectedSearch
                 Measure(result);
             }
             Measure(null, finish: true);
-            if (saved is not null && saved.Pairs.Count > completed.Count)
+            if (saved is not null && saved.PairCount > completed.Count)
                 throw new InvalidDataException("The checkpoint contains pairs outside this inventory; start a new search.");
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
-        { stop = userCancelled ? "cancelled" : memoryExceeded ? "memory allowance reached" : "time allowance reached"; }
+        {
+            stop = userCancelled ? "cancelled" : memoryExceeded ? "memory allowance reached" : "time allowance reached";
+            // Publishing a shorter continuation would replace the last accepted prefix with less work.
+            // The controller keeps its previous accepted checkpoint when this segment cannot validate/copy it.
+            if (!savedPrefixCopied)
+            {
+                checkpoint.Invalidate(stop);
+                throw new IOException("The continuation stopped before its saved work was revalidated; keep the previous checkpoint and retry.");
+            }
+        }
         catch (Exception ex)
         { checkpoint.Invalidate(ex.Message); throw; }
         finally { Console.CancelKeyPress -= onCancel; }
@@ -247,7 +267,7 @@ static class OcclDirectedSearch
         // may extend wall time; no completed pair is trusted merely because its process reached a time boundary.
         try { source?.Read.ConfirmUnchanged(); OcclAudit.ConfirmUnchanged(cfg); modelSources.ConfirmUnchanged(); renderer?.ConfirmUnchanged(); }
         catch (Exception ex) { checkpoint.Invalidate(ex.Message); throw; }
-        int candidateViews = completed.Sum(p => p.Views.Count(v => v.Disposition == "Candidate"));
+        int candidateViews = completed.CandidateViews;
         int? pendingViews = renderer is null ? null : candidateViews - renderer.Results.Count;
         if (pendingViews is > 0 && stop == "finite search completed")
             stop = "render allowance exhausted";
@@ -256,10 +276,10 @@ static class OcclDirectedSearch
         bool finished = total is not null && completed.Count == total && stop == "finite search completed" && pendingViews is not > 0;
         bool inventoryComplete = snapshot is not null && unknownRecords.Count == 0 && snapshot.Missing.Count == 0;
         if (finished && !inventoryComplete) stop = OcclusionCheckReport.FinishedWithUnknownInventory;
-        var counts = completed.GroupBy(p => p.Status).ToDictionary(g => g.Key, g => g.Count());
+        var counts = completed.Counts;
         OcclAudit.WriteDocument(outputPath, new
         {
-            schema = renderer is null ? Schema : "occlprobe/directed-measured/1", binding, configuration, checkpoint = checkpointPath, stop, phase,
+            schema = renderer is null ? Schema : "occlprobe/directed-measured/2", binding, configuration, checkpoint = checkpointPath, stop, phase,
             coverage = new { recordInventoryKnown = snapshot is not null, inventoryPairs = total + excludedTargetPairs,
                 excludedTargetPairs, potentialPairs = total, completedPairs = completed.Count,
                 pairInventoryComplete = inventoryComplete,
@@ -279,7 +299,7 @@ static class OcclDirectedSearch
             measurement = renderer is null ? null : new { renderer.Identity, renderer.FirstVisibleSeconds, renderer.ChildJobs,
                 children = renderer.Children, views = renderer.Results, assets = renderer.AssetInputs },
             scope = "planes filed in requested/persistent cells; lightweight content records from relevant worlds retain giant/remote candidates; load-time authored models and existing station/floor policies; record-chain removal retains winning bases/assets and is not a loadable-order counterfactual",
-            models = modelSources.Identities, pairs = completed
+            models = modelSources.Identities, pairDetails = "all newline-committed pair and view details are in the checkpoint"
         });
         Console.WriteLine($"occlprobe: {completed.Count} of {total?.ToString() ?? "unknown"} potential pairs completed, {counts.GetValueOrDefault("render-candidate")} need rendering; {stop}; wrote {outputPath}");
         return finished ? 0 : userCancelled ? 130 : 3;
