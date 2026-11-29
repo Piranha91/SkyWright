@@ -17,7 +17,8 @@ namespace SkyWright.Engine;
 //             total file length (int64), section count (int32), then per section: kind (int32), offset (int64),
 //             length (int64), sha256 of its bytes (32 bytes)
 //    sections Placements (every cell's placed records, one blob per cell), Meta (plugin name, key table), Cells,
-//             Directory, Bases; a later schema adds kinds (navmesh, land, more base facts) to the table. Schema 5 gives each cell row
+//             Directory, Bases; a later schema adds kinds (navmesh, land, more base facts) to the table. Schema 6 adds conservative
+//             navmesh vertex-grid bounds and completeness to cell rows, and duplicate bits to the navmesh directory. Schema 5 gives each cell row
 //             the box of the grid squares its placed records stand in, and each directory row a duplicate bit. Schema 3 gives each
 //             cell row where its record sits in the plugin (WorldCellLocation) and whether it holds a persistent reference.
 //    end      "SWWEND!!"
@@ -37,7 +38,8 @@ readonly record struct WorldEntry(FormKey Key, PlacedRef? Ref, bool Persistent, 
 sealed record WorldFileCell(FormKey Cell, string? EditorId, bool Interior, FormKey? Worldspace, (int X, int Y)? Grid, bool IsPersistentCell,
                             long Offset, int Length, ulong Check,
                             bool FcInterior, FormKey FcWorldspace, (int X, int Y)? FcGrid, long DataOffset, int DataLength, ulong DataCheck,
-                            bool HoldsPersistent, WorldCellLocation Location, (int MinX, int MinY, int MaxX, int MaxY)? PlacedSquares = null);
+                            bool HoldsPersistent, WorldCellLocation Location, (int MinX, int MinY, int MaxX, int MaxY)? PlacedSquares = null,
+                            (int MinX, int MinY, int MaxX, int MaxY)? NavmeshSquares = null, bool NavmeshBoundsComplete = false);
 
 /// <summary>Where a cell record sits in its plugin, as <see cref="PlacementExtract.FromMod"/> walks it: an interior by its
 /// block, sub-block and place in the sub-block; a worldspace's persistent cell by the worldspace's place in the
@@ -106,7 +108,7 @@ sealed class WorldFile
     /// one): its temporary copy is then deleted at once, so none is left behind.</summary>
     public byte[]? Bytes { get; set; }
 
-    /// <summary><see cref="FlagDuplicate"/> (schema 5): the plugin holds more than one record of the reference; the row is the
+    /// <summary><see cref="FlagDuplicate"/> (references from schema 5, navmeshes from schema 6): the plugin holds more than one record; the row is the
     /// last one walked.</summary>
     public const byte FlagPersistent = 1, FlagDeleted = 2, FlagPlacement = 4, FlagDuplicate = 8;
 
@@ -261,6 +263,29 @@ static class WorldReadFile
         return SkyrimMod.CreateFromBinaryOverlay(new MemoryStream(content, writable: false), SkyrimRelease.SkyrimSE, ModKey.FromFileName(Path.GetFileName(pluginPath)), p);
     }
 
+    static ((int MinX, int MinY, int MaxX, int MaxY)? Squares, bool Complete) NavBounds(CellPlacements cell)
+    {
+        bool complete = cell.DeletedNavmeshes?.All(n => n.FlaggedDeleted) ?? false;
+        (int MinX, int MinY, int MaxX, int MaxY)? bounds = null;
+        foreach (var mesh in cell.Navmeshes)
+        {
+            if (mesh.Deleted) continue;
+            if (mesh.Vertices.Count == 0 || mesh.Triangles.Any(t => t.A < 0 || t.B < 0 || t.C < 0
+                || t.A >= mesh.Vertices.Count || t.B >= mesh.Vertices.Count || t.C >= mesh.Vertices.Count)) complete = false;
+            foreach (var v in mesh.Vertices)
+            {
+                if (!float.IsFinite(v.X) || !float.IsFinite(v.Y) || !float.IsFinite(v.Z)
+                    || Math.Abs((double)v.X / WorldGrid.Size) >= int.MaxValue - 1
+                    || Math.Abs((double)v.Y / WorldGrid.Size) >= int.MaxValue - 1)
+                { complete = false; continue; }
+                var g = WorldGrid.Of(v);
+                bounds = bounds is { } b ? (Math.Min(b.MinX, g.X), Math.Min(b.MinY, g.Y),
+                    Math.Max(b.MaxX, g.X), Math.Max(b.MaxY, g.Y)) : (g.X, g.Y, g.X, g.Y);
+            }
+        }
+        return (bounds, complete);
+    }
+
     static void Write(FileStream fs, string pluginPath, byte[]? content, string contentSha, int schema, Guid engine)
     {
         var keys = new KeyTable();
@@ -345,6 +370,11 @@ static class WorldReadFile
                 var squares = c.Entries.Where(e => e.Ref is not null).Select(e => WorldGrid.Of(e.Ref!.Position)).ToList();
                 bw.Write(squares.Count > 0);
                 if (squares.Count > 0) { bw.Write(squares.Min(q => q.X)); bw.Write(squares.Min(q => q.Y)); bw.Write(squares.Max(q => q.X)); bw.Write(squares.Max(q => q.Y)); }
+                // Conservative vertex bounds, not the filed cell or untrusted authored Min/Max. This is computed
+                // during the existing preparation walk; callers can select cell blobs without loading their meshes.
+                var navBounds = NavBounds(c.Cp);
+                bw.Write(navBounds.Complete); bw.Write(navBounds.Squares is not null);
+                if (navBounds.Squares is { } nb) { bw.Write(nb.MinX); bw.Write(nb.MinY); bw.Write(nb.MaxX); bw.Write(nb.MaxY); }
             }
         }
 
@@ -385,10 +415,17 @@ static class WorldReadFile
             }
         });
         var nav = new Dictionary<ulong, (int Cell, byte Flags)>();
+        void NoteNav(FormKey key, int cell, bool deleted)
+        {
+            var packed = keys.Packed(key);
+            byte flags = (byte)(deleted ? WorldFile.FlagDeleted : 0);
+            if (nav.ContainsKey(packed)) flags |= WorldFile.FlagDuplicate;
+            nav[packed] = (cell, flags);
+        }
         for (int i = 0; i < cells.Count; i++)
         {
-            foreach (var n in cells[i].Cp.Navmeshes) nav[keys.Packed(n.FormKey)] = (i, (byte)(n.Deleted ? WorldFile.FlagDeleted : 0));
-            foreach (var d in cells[i].Cp.DeletedNavmeshes!) nav[keys.Packed(d.FormKey)] = (i, (byte)(d.FlaggedDeleted ? WorldFile.FlagDeleted : 0));
+            foreach (var n in cells[i].Cp.Navmeshes) NoteNav(n.FormKey, i, n.Deleted);
+            foreach (var d in cells[i].Cp.DeletedNavmeshes!) NoteNav(d.FormKey, i, d.FlaggedDeleted);
         }
         var navKeys = nav.Keys.ToArray(); Array.Sort(navKeys);
         Section(KindNavDirectory, bw =>
@@ -756,8 +793,10 @@ static class WorldReadFile
             long doff = cr.ReadInt64(); int dlen = cr.ReadInt32(); ulong dchk = cr.ReadUInt64();
             var loc = new WorldCellLocation((WorldCellKind)cr.ReadByte(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32());
             (int, int, int, int)? squares = cr.ReadBoolean() ? (cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32()) : null;
+            bool navComplete = cr.ReadBoolean();
+            (int, int, int, int)? navSquares = cr.ReadBoolean() ? (cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32()) : null;
             cells[i] = new WorldFileCell(key, edid, (f & 1) != 0, ws, grid, (f & 8) != 0, off, len, chk,
-                                         (ff & 1) != 0, fws, fgrid, doff, dlen, dchk, (f & 16) != 0, loc, squares);
+                                         (ff & 1) != 0, fws, fgrid, doff, dlen, dchk, (f & 16) != 0, loc, squares, navSquares, navComplete);
         }
 
         var dirBytes = Sec(KindDirectory);

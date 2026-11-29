@@ -80,8 +80,8 @@ public sealed record WorldPlacedRecord(FormKey Reference, PlacedRef? Ref, bool P
 public sealed record WorldReadTimings(double HashSeconds, double PrepareSeconds, double LoadSeconds);
 
 /// <summary>One plugin's record of a reference or a navmesh: the plugin, the cell it files the record under, and whether
-/// the record is flagged deleted. <paramref name="Duplicate"/>: the plugin holds more than one record of the reference
-/// (schema 5), so <paramref name="Cell"/> names only the last one walked.</summary>
+/// the record is flagged deleted. <paramref name="Duplicate"/>: the plugin holds more than one record of the key
+/// (references from schema 5, navmeshes from schema 6), so <paramref name="Cell"/> names only the last one walked.</summary>
 public sealed record WorldHolder(int Plugin, FormKey Cell, bool Deleted, bool Duplicate = false);
 
 /// <summary>One cell one plugin holds, with the facts <see cref="PlacementExtract.FromCell"/> gives it: the Interior flag as
@@ -91,14 +91,19 @@ public sealed record WorldHolder(int Plugin, FormKey Cell, bool Deleted, bool Du
 /// <param name="Location">Where the cell record sits in the plugin (schema 3; <see cref="WorldRead.CellRecords"/>).</param>
 /// <param name="PlacedSquares">The grid squares (<see cref="WorldGrid.Of"/>) its placed records with placement data stand
 /// in, as a box: their least and greatest X and Y (schema 5); null when it holds none.</param>
+/// <param name="NavmeshSquares">The box of grid squares touched by actual undeleted navmesh vertices (schema 6),
+/// independent of the cell's filed grid and the navmesh's declared Min/Max. Null when no known vertices exist.</param>
+/// <param name="NavmeshBoundsComplete">Every undeleted navmesh has finite, supported vertices; false means this cell
+/// cannot be excluded by its bounds. Deleted headers do not supply geometry; unread undeleted headers remain unknown.</param>
 public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interior, FormKey Worldspace, (int X, int Y)? Grid, bool IsPersistentCell,
-                                     bool HoldsPersistent, WorldCellLocation Location, (int MinX, int MinY, int MaxX, int MaxY)? PlacedSquares = null);
+                                     bool HoldsPersistent, WorldCellLocation Location, (int MinX, int MinY, int MaxX, int MaxY)? PlacedSquares = null,
+                                     (int MinX, int MinY, int MaxX, int MaxY)? NavmeshSquares = null, bool NavmeshBoundsComplete = false);
 
 /// <summary>The shared world read over one load order. Thread-safe for reads once open.</summary>
 public sealed class WorldRead
 {
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
-    public const int Schema = 5;
+    public const int Schema = 6;
 
     /// <summary>The Engine build the prepared files are made by: any change to the Engine's code prepares every plugin
     /// once more, so a reader never reads a file an older reader wrote.</summary>
@@ -506,7 +511,8 @@ public sealed class WorldRead
         for (int p = 0; p < _files.Length; p++)
         {
             var f = _files[p]; int i = f.FindNav(navmesh);
-            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.NavCell[i]].Cell, (f.NavFlags[i] & WorldFile.FlagDeleted) != 0));
+            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.NavCell[i]].Cell, (f.NavFlags[i] & WorldFile.FlagDeleted) != 0,
+                (f.NavFlags[i] & WorldFile.FlagDuplicate) != 0));
         }
         return list;
     }
@@ -515,7 +521,7 @@ public sealed class WorldRead
     /// includeEmpty and includeDeletions (every cell record): keys and facts only, no cell data read.</summary>
     public IReadOnlyList<WorldPluginCell> PluginCells(int plugin)
         => _files[plugin].Cells.Select(c => new WorldPluginCell(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, c.IsPersistentCell,
-                                                                c.HoldsPersistent, c.Location, c.PlacedSquares)).ToList();
+                                                                c.HoldsPersistent, c.Location, c.PlacedSquares, c.NavmeshSquares, c.NavmeshBoundsComplete)).ToList();
 
     // Every top-level record group of a plugin (ISkyrimModGetter's IGroupGetter properties). The cell groups are not one
     // (a list group), and the worldspace group's records come without their cells.
