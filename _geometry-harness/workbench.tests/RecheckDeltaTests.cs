@@ -186,11 +186,11 @@ public sealed class RecheckDeltaTests : IDisposable
         var g = RecheckDelta.Enlarge(new[] { A.ToString() }, new[] { callers }, d);
         Assert.Equal(new[] { A.ToString(), E.ToString() }, g.Moved);
         Assert.Equal(new[] { E.ToString() }, g.Added);
-        Assert.Equal(callers, g.At.Single(x => x.Key == A.ToString()));
-        Assert.Equal((E.ToString(), new Vec3(400, 0, 0), new Vec3(900, 0, 0)), g.At.Single(x => x.Key == E.ToString()));
+        Assert.Equal(callers, Assert.Single(g.At, x => x.Key == A.ToString()));
+        Assert.Equal((E.ToString(), new Vec3(400, 0, 0), new Vec3(900, 0, 0)), Assert.Single(g.At, x => x.Key == E.ToString()));
         // with no places from the caller, both come from the read-back
         var none = RecheckDelta.Enlarge(new[] { A.ToString() }, null, d);
-        Assert.Equal((A.ToString(), new Vec3(0, 0, 0), new Vec3(40, 0, 0)), none.At.Single(x => x.Key == A.ToString()));
+        Assert.Equal((A.ToString(), new Vec3(0, 0, 0), new Vec3(40, 0, 0)), Assert.Single(none.At, x => x.Key == A.ToString()));
     }
 
     /// <summary>R0, R2: a nudge's proof of a patch outside the first class is never called resolved, in the Edits line or the banner.</summary>
