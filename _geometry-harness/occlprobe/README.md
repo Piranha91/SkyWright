@@ -71,9 +71,11 @@ identity, and the caller must recheck plugin/model bytes before publishing any p
 
 The navmesh consumer resolves winning records and outgoing links incrementally. It retains deleted, moved, unread
 and missing targets, and can stop once the graph owner has enough facts for a requested positive door connection.
-It does not classify an unfinished or unsuccessful graph search as inaccessible. The prepared reader's cross-cell
-duplicate-NAVM directory gap is still pending with its owner; the consumer already rejects a duplicate flag or
-duplicates visible in its winning section. These consumers have synthetic-plugin checks, not a production speed claim.
+It does not classify an unfinished or unsuccessful graph search as inaccessible. Schema 6 of the prepared reader
+preserves cross-cell duplicate NAVM flags and actual vertex-grid bounds with explicit completeness. The local navmesh
+reader uses those bounds to retain nearby giant geometry filed remotely and every unknown bound. It resolves local
+seeds before remote links, so a long graph branch cannot starve the covering-mesh population. These consumers have
+synthetic-plugin checks, not a production speed claim.
 
 Directed station proofs opt into `RouteStations.Classify(..., requireDoorConnection: true)`. That mode requires a
 connection through supplied navmesh nodes to a door triangle, using the existing graph and link policy. A dangling

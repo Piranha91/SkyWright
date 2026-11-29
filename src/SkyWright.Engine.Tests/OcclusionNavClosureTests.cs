@@ -15,6 +15,21 @@ public sealed class OcclusionNavClosureTests
         new[] { "Nav.esp" }, null, "fixture");
 
     [Fact]
+    public void Requested_local_records_are_not_starved_by_remote_expansion()
+    {
+        var calls = new List<FormKey>();
+        var source = new Dictionary<FormKey, OcclusionNavFact> { [A] = Known(A), [B] = Known(B, A), [C] = Known(C) };
+        var read = new OcclusionNavClosure("fixed", new[] { B, C }, key => { calls.Add(key); return source[key]; });
+        Assert.Equal(2, read.PendingRequested);
+        read.Expand(read.PendingRequested, preferRequested: true);
+        Assert.Equal(new[] { B, C }, calls); Assert.Equal(0, read.PendingRequested); Assert.Equal(1, read.Pending);
+        read.AddSeeds(new[] { A, C });
+        Assert.Equal(1, read.PendingRequested);
+        read.Expand(1, preferRequested: true);
+        Assert.Equal(new[] { B, C, A }, calls); Assert.Equal(0, read.PendingRequested); Assert.Equal(0, read.Pending);
+    }
+
+    [Fact]
     public void Expands_on_demand_and_reads_each_cycle_member_once()
     {
         var calls = new List<FormKey>();

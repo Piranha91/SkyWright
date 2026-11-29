@@ -16,11 +16,13 @@ public sealed class OcclusionNavClosure
 {
     readonly Func<FormKey, OcclusionNavFact> _lookup;
     readonly Action? _confirm;
-    readonly SortedSet<FormKey> _pending = new(Comparer<FormKey>.Create((a, b) => StringComparer.Ordinal.Compare(a.ToString(), b.ToString())));
+    static readonly IComparer<FormKey> KeyOrder = Comparer<FormKey>.Create((a, b) => StringComparer.Ordinal.Compare(a.ToString(), b.ToString()));
+    readonly SortedSet<FormKey> _pending = new(KeyOrder), _requested = new(KeyOrder);
     readonly Dictionary<FormKey, OcclusionNavFact> _facts = new();
     readonly ReadOnlyDictionary<FormKey, OcclusionNavFact> _view;
     public IReadOnlyDictionary<FormKey, OcclusionNavFact> Facts => _view;
     public int Pending => _pending.Count;
+    public int PendingRequested => _requested.Count;
     public int Lookups { get; private set; }
     public int CellSections { get; private set; }
     public string Identity { get; }
@@ -89,21 +91,23 @@ public sealed class OcclusionNavClosure
         foreach (var key in seeds)
         {
             if (key.IsNull) throw new ArgumentException("A navmesh seed cannot be Null.", nameof(seeds));
-            if (!_facts.ContainsKey(key)) _pending.Add(key);
+            if (!_facts.ContainsKey(key)) { _pending.Add(key); _requested.Add(key); }
         }
     }
 
     /// <summary>Resolve at most maxRecords keys. Cancellation or a source exception leaves the current key
     /// pending, never committed as an empty graph. Each known record adds its stated outgoing mesh links;
-    /// missing targets are retained, and cycles/duplicate links resolve only once.</summary>
-    public int Expand(int maxRecords, CancellationToken cancel = default)
+    /// missing targets are retained, and cycles/duplicate links resolve only once. preferRequested resolves
+    /// explicit local seeds before chasing remote links, so a long remote branch cannot starve local coverage.
+    /// Pass at most PendingRequested to finish only that population, without starting remote traversal.</summary>
+    public int Expand(int maxRecords, CancellationToken cancel = default, bool preferRequested = false)
     {
         if (maxRecords <= 0) throw new ArgumentOutOfRangeException(nameof(maxRecords));
         int done = 0;
         while (done < maxRecords && _pending.Count > 0)
         {
             cancel.ThrowIfCancellationRequested();
-            var key = _pending.Min;
+            var key = preferRequested && _requested.Count > 0 ? _requested.Min : _pending.Min;
             var fact = _lookup(key);
             if (fact.Key != key || (fact.Status == OcclusionNavStatus.Known && (fact.Mesh is null || fact.Mesh.FormKey != key || fact.Mesh.Deleted)))
                 throw new InvalidDataException("The navmesh source returned facts for another key or invalid winning geometry.");
@@ -113,9 +117,10 @@ public sealed class OcclusionNavClosure
                 EdgeLinks = m.EdgeLinks is null ? null : Array.AsReadOnly(m.EdgeLinks.ToArray()),
                 DoorTriangles = m.DoorTriangles is null ? null : Array.AsReadOnly(m.DoorTriangles.ToArray()) } };
             fact = fact with { Chain = Array.AsReadOnly(fact.Chain.ToArray()) };
-            _facts.Add(key, fact); _pending.Remove(key); Lookups++; done++;
+            _facts.Add(key, fact); _pending.Remove(key); _requested.Remove(key); Lookups++; done++;
             if (fact.Status == OcclusionNavStatus.Known && fact.Mesh?.EdgeLinks is { } links)
-                AddSeeds(links.Where(e => !e.Mesh.IsNull).Select(e => e.Mesh));
+                foreach (var link in links)
+                    if (!link.Mesh.IsNull && !_facts.ContainsKey(link.Mesh)) _pending.Add(link.Mesh);
         }
         return done;
     }
