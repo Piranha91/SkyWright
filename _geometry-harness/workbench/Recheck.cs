@@ -243,7 +243,8 @@ internal static class Recheck
         if (RecheckSnapshot.Unbound(unFile, paFile, delta, population) is { } unbound) throw new InvalidOperationException(unbound);
         var receipts = new List<ArmReceipt> { RecheckSnapshot.Arm(un, unFile, probe), RecheckSnapshot.Arm(pa, paFile, probe) };
         say($"the patch read back: {delta.Class}; {delta.Refs.Count(r => r.Kind != PatchChange.Unchanged)} changed reference(s), {delta.Containers.Count} parent record(s) carried"
-            + (delta.Other.Count > 0 ? $", {delta.Other.Count} other record(s)" : "") + $" ({delta.Plugin} {delta.Sha256[..12]})");
+            + (delta.Other.Count > 0 ? $", {delta.Other.Count} other record(s)" : "") + (delta.Navmesh.Count > 0 ? $", of them {delta.Navmesh.Count} navmesh record(s), which this proof does not judge" : "")
+            + $" ({delta.Plugin} {delta.Sha256[..12]})");
         if (asked is not null && RecheckDelta.Against(delta, asked) is { Exact: false } off && (off.Missing.Count + off.Displaced.Count > 0 || batch))
             throw new InvalidOperationException(off.Sentence);
         var (rv, news, verdict, lines) = Compare(un, pa, row.Identity, conflictdiffExe, ct);
@@ -499,6 +500,8 @@ internal static class Recheck
         string news = created.Count == 0 ? $"no new conflict involving {what}" : $"{created.Count} new conflict(s) involving {what}: " + string.Join("; ", created.Select(n => n.Id));
         string word = r.ContactNote is { } note ? $"{r.Row.Word} as an overlap, but {note}" : r.Row.Word;
         if (r.Row.Word == "resolved" && LostWords(r) is { } lost) word += $", but {lost}, so it is not called resolved";
+        // R5: the properties proved, stated: an overlap re-check says nothing about navigation over a navmesh the patch changes
+        if (r.Delta is { Navmesh.Count: > 0 } nd) word += $" (the patch also changes {nd.Navmesh.Count} navmesh record(s), which this re-check does not judge; navigation is not shown sound by it)";
         if (r.Others is { Count: > 0 } others)
             news += $". The {others.Count} other row(s) naming them: " + string.Join(", ", others.GroupBy(o => o.Word).Select(g => $"{g.Count()} {g.Key}"));
         return FormattableString.Invariant($"re-check of conflict {rank}: {word}. {news}. ({r.Verdict}; {r.WallSeconds:0.0} s)");
@@ -545,7 +548,8 @@ internal static class Recheck
     {
         var what = d.Refs.Where(x => x.Kind is PatchChange.OtherFields or PatchChange.Created)
             .Select(x => x.Kind == PatchChange.Created ? $"{x.Key} is a new record" : $"{x.Key} changes {string.Join(", ", x.Fields.Where(f => f != "Placement"))}")
-            .Concat(d.Other.Select(o => $"{o} is another record")).ToList();
+            .Concat(d.Navmesh.Count > 0 ? new[] { $"it changes {d.Navmesh.Count} navmesh record(s), and navigation is not judged by this proof" } : Array.Empty<string>())
+            .Concat(d.Other.Except(d.Navmesh).Select(o => $"{o} is another record")).ToList();
         return what.Count <= 2 ? string.Join("; ", what) : $"{string.Join("; ", what.Take(2))} and {what.Count - 2} more";
     }
 

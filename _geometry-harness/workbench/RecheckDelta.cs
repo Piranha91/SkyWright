@@ -25,6 +25,10 @@ internal sealed record PatchDelta(string Plugin, string Sha256, IReadOnlyList<De
         : Refs.Any(r => r.Kind is PatchChange.Disabled or PatchChange.MovedAndDisabled) ? PatchClass.Disables
         : PatchClass.Moves;
 
+    /// <summary>R5: the navmesh records the patch carries (NAVM, NAVI). A placement proof judges none of them: navigation over a
+    /// changed navmesh is the navmesh repair's own check (NavRepair's read-back), whole component, never this proof.</summary>
+    public IReadOnlyList<string> Navmesh => Other.Where(o => o.EndsWith("(NavigationMesh)", StringComparison.Ordinal) || o.EndsWith("(NavigationMeshInfoMap)", StringComparison.Ordinal)).ToList();
+
     /// <summary>Every reference whose place the patch changes (a move, or a move with a disable).</summary>
     public IEnumerable<DeltaRef> Moved => Refs.Where(r => r.Kind is PatchChange.Moved or PatchChange.MovedAndDisabled);
 }

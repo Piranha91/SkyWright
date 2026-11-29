@@ -287,6 +287,33 @@ public sealed class RecheckDeltaTests : IDisposable
         Assert.True(check.Exact, check.Sentence);
     }
 
+    /// <summary>R5: a patch carrying a navmesh (NAVM in its cell, NAVI at the top) is outside the placement class; the nudge words say
+    /// navigation is not judged, and an overlap re-check's banner states that it does not judge navigation.</summary>
+    [Fact]
+    public void A_patch_that_changes_a_navmesh_is_never_proved_sound_for_navigation_by_a_placement_proof()
+    {
+        var d = RecheckDelta.Read(Patch("PNav", p =>
+        {
+            var data = new NavigationMeshData { NavmeshVersion = 12, Parent = new CellNavmeshParent { Parent = new FormLink<ICellGetter>(Cell) } };
+            data.Vertices.Add(new P3Float(0, 0, 0)); data.Vertices.Add(new P3Float(100, 0, 0)); data.Vertices.Add(new P3Float(0, 100, 0));
+            data.Min = new P3Float(0, 0, 0); data.Max = new P3Float(100, 100, 0);
+            data.Triangles.Add(new NavmeshTriangle { Vertices = new P3Int16(0, 1, 2), EdgeLink_0_1 = -1, EdgeLink_1_2 = -1, EdgeLink_2_0 = -1 });
+            var cell = p.Cells.Records[0].SubBlocks[0].Cells[0];
+            cell.NavigationMeshes.Add(new NavigationMesh(new FormKey(p.ModKey, 0x901), Rel) { Data = data });
+            p.NavigationMeshInfoMaps.Add(new NavigationMeshInfoMap(new FormKey(p.ModKey, 0x902), Rel) { NavMeshVersion = 12 });
+        }, (A, MoveTo(40))), Order);
+        Assert.Equal(PatchClass.Outside, d.Class);
+        Assert.Equal(2, d.Navmesh.Count);
+        var what = Recheck.OutsideWhat(d);
+        Assert.Contains("it changes 2 navmesh record(s), and navigation is not judged by this proof", what);
+        Assert.DoesNotContain("is another record", what);
+        var plain = new RecheckResult(new RowVerdict("open", "resolved", "repaired", "resolved."), Array.Empty<RowVerdict>(), "verdict", Array.Empty<string>(), "b", 1) { Delta = d };
+        Assert.Contains("navigation is not shown sound by it", Recheck.Banner(1, plain));
+        var moved = RecheckDelta.Read(Patch("PNoNav", (A, MoveTo(40))), Order);
+        Assert.Empty(moved.Navmesh);
+        Assert.DoesNotContain("navmesh", Recheck.Banner(1, plain with { Delta = moved }));
+    }
+
     [Fact]
     public void A_reference_with_no_winner_is_a_new_record()
     {
