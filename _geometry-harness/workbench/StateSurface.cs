@@ -103,6 +103,10 @@ internal interface IWorkbenchScene
     string AbortNudge() => "no nudge is running.";
     /// <summary>Gate D: nudge a cell's (<paramref name="scope"/> "cell") or a plugin's ("plugin") overlap rows as one batch.</summary>
     Task<string> NudgeBatchAsync(string scope, string? plugin) => throw new InvalidOperationException("this scene cannot nudge: it has no write target or no bundle to prove a position with.");
+    /// <summary>Owner's decision 9: answer the plugin nudge's question about other mods' objects; one sentence.</summary>
+    string AnswerNudge(bool yes) => "no nudge is asking a question.";
+    /// <summary>Owner's decision 5: drop a proved batch's rejected objects and keep the rest proven where the proof shows it; one sentence.</summary>
+    string DropRejected() => throw new InvalidOperationException("this scene cannot nudge, so it has no batch to drop objects from.");
     Task<string>? NudgeRunning => null;
     object? NudgeState => null;
     /// <summary>Item 8: the boxes of a reference and the open row's other reference, Skyrim space; null when not drawn.</summary>

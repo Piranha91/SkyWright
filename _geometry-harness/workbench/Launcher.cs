@@ -329,7 +329,7 @@ internal sealed class Launcher : IAsyncDisposable
     void PrepareWorldRead()
     {
         if (Instance is { } i && Profile is { } p && Game is { } g && WorkFolder is { } w)
-            WorldReadPrepare.Start(new LoadOrderSpec(i, p, g, null, $"profile '{p}'"), w);
+            WorldReadPrepare.Start(new LoadOrderSpec(i, p, g, null, $"profile '{p}'"), WorldReadPrepare.SettingsFor(Array.Empty<string>(), w));
     }
 
     /// <summary>Start a run of the selection; refused in one sentence until the launcher has

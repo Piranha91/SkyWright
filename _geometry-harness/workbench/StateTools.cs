@@ -368,12 +368,18 @@ internal sealed class StateTools
     {
         var sc = SceneOr(s, out var none); if (sc is null) return none!;
         if (string.Equals(op?.Trim(), "abort", StringComparison.OrdinalIgnoreCase)) return Answer(new { said = sc.AbortNudge(), nudge = sc.NudgeState });
+        if (op?.Trim().ToLowerInvariant() is "yes" or "no") return Answer(new { said = sc.AnswerNudge(op.Trim().Equals("yes", StringComparison.OrdinalIgnoreCase)), nudge = sc.NudgeState });
+        if (string.Equals(op?.Trim(), "drop_rejected", StringComparison.OrdinalIgnoreCase))
+        {
+            try { return Answer(new { said = sc.DropRejected(), nudge = sc.NudgeState }); }
+            catch (InvalidOperationException ex) { return Refuse(ex.Message); }
+        }
         if (op?.Trim().ToLowerInvariant() is "cell" or "plugin")
         {
             try { var said = await sc.NudgeBatchAsync(op.Trim().ToLowerInvariant(), plugin); return Answer(new { said, nudge = sc.NudgeState }); }
             catch (InvalidOperationException ex) { return Refuse(ex.Message); }
         }
-        if (op is { Length: > 0 }) return Refuse($"'{op}' is not a nudge operation; give no op to nudge one object, cell or plugin to nudge a batch, or abort to stop it.");
+        if (op is { Length: > 0 }) return Refuse($"'{op}' is not a nudge operation; give no op to nudge one object, cell or plugin to nudge a batch, yes or no to answer its question, drop_rejected to take back a batch's rejected objects, or abort to stop it.");
         FormKey k;
         if (refKey is not null) { var key = Key(refKey, out var bad); if (key is null) return bad!; k = key.Value; }
         else if (sc.Session.Selected is { } sel) k = sel;
