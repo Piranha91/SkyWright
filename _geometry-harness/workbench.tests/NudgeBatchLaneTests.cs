@@ -119,4 +119,38 @@ public sealed class NudgeBatchLaneTests
         Assert.True(s.Pending.Any(e => e.Ref == O) && !s.Pending.Any(e => e.Ref == A),
             $"A has no place within the cap, so its row's other object O moves instead; staged [{string.Join(", ", s.Pending.Select(e => e.Ref))}] ({said})");
     }
+
+    // ---- owner's decision 9: a plugin's nudge asks before it moves other mods' objects ------------------------------------
+
+    [Fact]
+    public async Task A_plugin_nudge_asks_before_it_moves_other_mods_objects_and_on_No_leaves_their_rows_alone()
+    {
+        var asked = new List<string>();
+        var (s, lane) = Setup();
+        lane.Plugin = "HcWbLane.esp";
+        lane.NotOwn = k => k == B ? "OtherMod.esp" : null;
+        lane.Confirm = (q, ct) => { asked.Add(q); return Task.FromResult(false); };
+        var said = await Run(lane, s, CancellationToken.None);
+        Assert.True(asked.Count == 1, $"the nudge asked {asked.Count} time(s) before staging another mod's object; it must ask once ({said})");
+        var q = asked[0];
+        Assert.True(q.Contains("1 object(s) of other mods", StringComparison.Ordinal) && q.Contains("1 of OtherMod.esp", StringComparison.Ordinal)
+                    && q.Contains("No to leave those overlaps alone", StringComparison.Ordinal) && q.TrimEnd().EndsWith('?') && System.Text.RegularExpressions.Regex.Matches(q, @"[.?!]\s").Count == 0,
+            $"the question must be one sentence naming how many objects, which mods own them and what No does: {q}");
+        Assert.True(!s.Pending.Any(e => e.Ref == B) && s.Pending.Any(e => e.Ref == A),
+            $"on No another mod's object was staged, or the plugin's own was not: staged [{string.Join(", ", s.Pending.Select(e => e.Ref))}]");
+        Assert.True(lane.LeftAlone.FirstOrDefault(l => l.Key == B) is { } lb && lb.Why.Contains("OtherMod.esp", StringComparison.Ordinal) && lb.Why.Contains("left alone", StringComparison.Ordinal),
+            $"on No the other mod's row must be left alone with the reason: {string.Join("; ", lane.LeftAlone.Select(l => $"{l.Key}: {l.Why}"))}");
+
+        var (s2, lane2) = Setup();
+        lane2.Plugin = "HcWbLane.esp"; lane2.NotOwn = k => k == B ? "OtherMod.esp" : null;
+        int asked2 = 0; lane2.Confirm = (q2, ct) => { asked2++; return Task.FromResult(true); };
+        await Run(lane2, s2, CancellationToken.None);
+        Assert.True(asked2 == 1 && s2.Pending.Any(e => e.Ref == B), "on Yes the other mod's object must be staged");
+
+        var (s3, lane3) = Setup();
+        lane3.Plugin = "HcWbLane.esp"; lane3.NotOwn = _ => null;
+        int asked3 = 0; lane3.Confirm = (q3, ct) => { asked3++; return Task.FromResult(false); };
+        await Run(lane3, s3, CancellationToken.None);
+        Assert.True(asked3 == 0 && s3.Pending.Count(e => e.Ref == A || e.Ref == B) == 2, "a nudge moving only the plugin's own objects must not ask");
+    }
 }

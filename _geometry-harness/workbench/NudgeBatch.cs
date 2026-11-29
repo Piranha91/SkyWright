@@ -120,6 +120,22 @@ internal static class NudgeBatchProof
     }
 }
 
+/// <summary>Owner's decision 9 (yes, with a confirmation, 2026-11-28): the one sentence that asks before a plugin's nudge moves
+/// other mods' objects, and the reason each such row is left alone on No.</summary>
+internal static class NudgeOthers
+{
+    /// <summary>Every object a staged plugin nudge would move that is not the plugin's own, with the mod that owns it.</summary>
+    internal static string Question(string label, string plugin, IReadOnlyList<string> owners)
+    {
+        var by = owners.GroupBy(o => o, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                       .Select(g => $"{g.Count()} of {g.Key}").ToList();
+        return $"The nudge of {label} would also move {owners.Count} object(s) of other mods ({string.Join(", ", by)}) where {plugin}'s own object cannot move or has no clear place: answer Yes to move them too, or No to leave those overlaps alone, each with the reason, and stage only {plugin}'s own objects?";
+    }
+
+    internal static string LeftWhy(string owner, string plugin) =>
+        $"it belongs to {owner}, not {plugin}, and you chose not to move other mods' objects, so its overlap is left alone";
+}
+
 /// <summary>The patch's master count against the game's limit (GATE-1.md section 9). The limit's owner is Mutagen
 /// (<c>Mutagen.Bethesda.Plugins.Internals.Constants.PluginMasterLimit</c>, enforced in <c>MasterReferenceCollection.SetTo</c>); the
 /// count is houseCARL's dry run's master list.</summary>
@@ -294,6 +310,29 @@ internal sealed class NudgeBatchLane
             moved.Remove(hk); stays.RemoveAll(s => s.Key == hk);
             left.Add(new NudgeLeftAlone(hk, $"held back: {h.Why}"));
         }
+        // owner's decision 9: a plugin's nudge asks before it stages other mods' objects; on No they stay and their rows are left alone
+        if (NotOwn is { } notOwn && Confirm is { } confirm && moved.Keys.Where(k => notOwn(k) is not null).ToList() is { Count: > 0 } theirs)
+        {
+            Phase = "asking";
+            var question = NudgeOthers.Question(label, Plugin ?? label, theirs.Select(k => notOwn(k)!).ToList());
+            bool yes = await confirm(question, ct).ConfigureAwait(false);
+            _log?.Invoke($"nudge of {label}: asked whether to move {theirs.Count} object(s) of other mods: {(yes ? "yes" : "no")}");
+            if (!yes)
+            {
+                foreach (var k in theirs) { moved.Remove(k); left.Add(new NudgeLeftAlone(k, NudgeOthers.LeftWhy(notOwn(k)!, Plugin ?? label))); }
+                // the rest judged again with those back where the load order places them
+                var check2 = moved.Select(x => new NudgeBatchMove(x.Key.ToString(), x.Value.Others, x.Value.Pose.Position))
+                                  .Concat(stays.Select(s => new NudgeBatchMove(s.Key.ToString(), s.Others, homes[s.Key].Position, Stays: true))).ToList();
+                var (_, held2) = NudgeBatchRule.Recheck(scope, check2, outside, removed, reach, ct);
+                foreach (var h in held2)
+                {
+                    var hk = FormKey.Factory(h.Key);
+                    moved.Remove(hk); stays.RemoveAll(s => s.Key == hk);
+                    left.Add(new NudgeLeftAlone(hk, $"held back: {h.Why}"));
+                }
+            }
+            Phase = "searching";
+        }
         LeftAlone = left;
         foreach (var s in stays) _log?.Invoke($"nudge of {label}: {_nameOf(s.Key.ToString())} stays where it stands: {s.Why}");
         ct.ThrowIfCancellationRequested();
@@ -389,6 +428,13 @@ internal sealed class NudgeBatchLane
         BatchId = batch; Phase = "proving";
         return Proof = Task.Run(() => ProveAsync(label, batch, edits, ct), CancellationToken.None);
     }
+
+    /// <summary>Owner's decision 9: for a plugin's nudge, the mod that owns an object that is not the plugin's own (null for its own).</summary>
+    internal Func<FormKey, string?>? NotOwn { get; set; }
+    /// <summary>The plugin a plugin nudge is for (the question names it).</summary>
+    internal string? Plugin { get; set; }
+    /// <summary>Asks the question (one sentence) and answers yes or no; asked only when <see cref="NotOwn"/> names a staged mover.</summary>
+    internal Func<string, CancellationToken, Task<bool>>? Confirm { get; set; }
 
     /// <summary>The batch rows each moved object moves for, by key (set by the caller; the proof reads each object's own rows).</summary>
     internal Func<FormKey, IReadOnlyList<string>>? RowIdsOf { get; set; }
