@@ -8,6 +8,7 @@ sealed record OcclDirectedViewResult(string Id, string Disposition, string Reaso
     float[]? Eye, float[]? LookAt, float Fov, string? PlaneMod, string? ContentMod, bool ViaDependent);
 sealed record OcclDirectedPairResult(long Ordinal, string Id, string Plane, string Content, string Status,
     string? Refusal, IReadOnlyList<OcclDirectedViewResult> Views);
+sealed record OcclDirectedMeasurement(string ViewId, string ReportPath, string ReportSha256);
 
 /// <summary>Completed geometry work, not a child-process ledger. Each newline commits a whole input receipt or
 /// pair; an interrupted last write is ignored. Reuse always requires fresh plugin/configuration/asset validation.
@@ -18,7 +19,8 @@ sealed class OcclDirectedCheckpoint : IDisposable
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
     readonly FileStream _stream;
     sealed record Event(string Kind, JsonElement Value);
-    internal sealed record Saved(IReadOnlyList<OcclModelSources.Identity> Assets, IReadOnlyList<OcclDirectedPairResult> Pairs);
+    internal sealed record Saved(IReadOnlyList<OcclModelSources.Identity> Assets, IReadOnlyList<OcclDirectedPairResult> Pairs,
+        IReadOnlyDictionary<string, OcclDirectedMeasurement> Measurements);
 
     internal OcclDirectedCheckpoint(string path, OcclDirectedBinding binding)
     {
@@ -33,6 +35,7 @@ sealed class OcclDirectedCheckpoint : IDisposable
     }
     internal void Asset(OcclModelSources.Identity asset) => Append("asset", asset);
     internal void Pair(OcclDirectedPairResult pair) => Append("pair", pair);
+    internal void Measurement(OcclDirectedMeasurement view) => Append("view", view);
     internal void Invalidate(string reason) => Append("invalidated", reason);
     public void Dispose() => _stream.Dispose();
 
@@ -45,6 +48,8 @@ sealed class OcclDirectedCheckpoint : IDisposable
         var utf8 = new UTF8Encoding(false, true);
         var assets = new Dictionary<string, OcclModelSources.Identity>(StringComparer.OrdinalIgnoreCase);
         var pairs = new List<OcclDirectedPairResult>(); var ids = new HashSet<string>(StringComparer.Ordinal);
+        var candidates = new HashSet<string>(StringComparer.Ordinal);
+        var measurements = new Dictionary<string, OcclDirectedMeasurement>(StringComparer.Ordinal);
         void EventLine()
         {
             var entry = JsonSerializer.Deserialize<Event>(utf8.GetString(line.GetBuffer(), 0, checked((int)line.Length)), Json)
@@ -69,7 +74,18 @@ sealed class OcclDirectedCheckpoint : IDisposable
                         ?? throw new InvalidDataException("The checkpoint pair is incomplete; start a new search.");
                     if (pair.Ordinal != pairs.Count || !ids.Add(pair.Id))
                         throw new InvalidDataException("The checkpoint pair order is incomplete or repeated; start a new search.");
+                    foreach (var view in pair.Views)
+                        if (view.Disposition == "Candidate" && !candidates.Add(view.Id))
+                            throw new InvalidDataException("The checkpoint repeats a directed view; start a new search.");
                     pairs.Add(pair); break;
+                case "view":
+                    var measured = entry.Value.Deserialize<OcclDirectedMeasurement>(Json)
+                        ?? throw new InvalidDataException("The checkpoint measurement is incomplete; start a new search.");
+                    if (!candidates.Contains(measured.ViewId) || !Path.IsPathRooted(measured.ReportPath)
+                        || measured.ReportSha256 is not { Length: 64 } || !measured.ReportSha256.All(Uri.IsHexDigit)
+                        || !measurements.TryAdd(measured.ViewId, measured))
+                        throw new InvalidDataException("The checkpoint measurement has no unique completed candidate or report identity; start a new search.");
+                    break;
                 case "invalidated": throw new InvalidDataException("The checkpoint was invalidated by changed inputs; start a new search.");
                 default: throw new InvalidDataException("The checkpoint has an unknown event; use a compatible checkpoint.");
             }
@@ -85,6 +101,6 @@ sealed class OcclDirectedCheckpoint : IDisposable
             }
         }
         if (!bound) throw new InvalidDataException("The checkpoint has no complete identity; start a new search.");
-        return new(assets.Values.ToArray(), pairs.AsReadOnly());
+        return new(assets.Values.ToArray(), pairs.AsReadOnly(), measurements);
     }
 }

@@ -20,13 +20,14 @@ static class OcclDirectedSearch
 
     internal static int Write(ResolvedConfiguration cfg, string modsDir, AssetResolver assets, string requestPath,
         byte[] ruleBytes, string outputPath, IReadOnlyList<string> targets, double allowanceSeconds,
-        string? resumePath, Stopwatch elapsed)
+        string? resumePath, Stopwatch elapsed, OcclRenderOptions? renderOptions = null)
     {
         if (!double.IsFinite(allowanceSeconds) || allowanceSeconds <= 0 || allowanceSeconds > 3600)
             throw new ArgumentException("The directed allowance must be between zero and 3600 seconds; choose a finite allowance.");
         if (File.Exists(outputPath)) throw new IOException("The directed output already exists; choose a new path.");
         var requestBytes = File.ReadAllBytes(requestPath); var request = OcclDirectedRequest.Read(requestBytes);
         var rule = OcclusionRule.Load(ruleBytes).Rule;
+        var renderer = renderOptions is null ? null : new OcclDirectedRenderer(renderOptions, cfg, assets, ruleBytes, outputPath, elapsed);
         var configuration = cfg.Identity("load-time", EnablePopulation.BaselineStateName);
         string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
         var names = cfg.OrderedPaths.Select(p => Path.GetFileName(p)!).ToArray();
@@ -40,7 +41,7 @@ static class OcclDirectedSearch
                 ConfigurationIdentity.Sha256File(typeof(OcclDirectedSearch).Assembly.Location),
                 ConfigurationIdentity.Sha256File(typeof(OcclusionRule).Assembly.Location),
                 ConfigurationIdentity.Sha256File(typeof(AssetResolver).Assembly.Location) })),
-            OcclDirectedViews.Policy, "load-time", "none: geometry candidates only");
+            OcclDirectedViews.Policy, "load-time", renderer?.Identity ?? "none: geometry candidates only");
         var saved = resumePath is null ? null : OcclDirectedCheckpoint.Read(resumePath, binding);
         string checkpointPath = outputPath + ".work.jsonl";
         using var checkpoint = new OcclDirectedCheckpoint(checkpointPath, binding);
@@ -130,6 +131,15 @@ static class OcclDirectedSearch
                 return shapes.ReadIncomplete(mesh) ? null : OcclCandidates.PlaceAll(stored, version);
             }
             var plans = new Dictionary<FormKey, OcclDirectedStationPlan>();
+            var renderCells = renderer is null ? null : new OcclRenderCells(read.AllCells.Where(c => c.Worldspace is { } w && worlds.Contains(w)));
+            void Measure(OcclDirectedPairResult pair)
+            {
+                if (renderer is null) return;
+                phase = "directed measurements";
+                renderer.Measure(pair, renderCells!, snapshot, modelSources, checkpoint, saved,
+                    ChildRunner.Now() + Math.Max(0, allowanceSeconds - elapsed.Elapsed.TotalSeconds), cancel.Token);
+                phase = "directed pairs";
+            }
             var contextOrder = new LinkedList<FormKey>();
             OcclDirectedStationContext Context(OcclDirectedStationPlan plan)
             {
@@ -154,7 +164,7 @@ static class OcclDirectedSearch
                     var previous = saved.Pairs[(int)work.Ordinal];
                     if (previous.Id != work.Id || previous.Plane != work.Plane.Key.ToString() || previous.Content != work.Content.ToString())
                         throw new InvalidDataException("The checkpoint's pair inventory changed; start a new search.");
-                    completed.Add(previous); checkpoint.Pair(previous); continue;
+                    completed.Add(previous); checkpoint.Pair(previous); Measure(previous); continue;
                 }
                 OcclDirectedPairResult Result(string status, string? refusal = null, IReadOnlyList<OcclDirectedViewResult>? views = null)
                     => new(work.Ordinal, work.Id, work.Plane.Key.ToString(), work.Content.ToString(), status, refusal,
@@ -206,6 +216,7 @@ static class OcclDirectedSearch
                 Tick(); // an interrupted pair has no committed result, even if some of its views were evaluated
                 completed.Add(result); checkpoint.Pair(result); freshPairs++;
                 if (firstCandidateSeconds is null && result.Status == "render-candidate") firstCandidateSeconds = elapsed.Elapsed.TotalSeconds;
+                Measure(result);
             }
             if (saved is not null && saved.Pairs.Count > completed.Count)
                 throw new InvalidDataException("The checkpoint contains pairs outside this inventory; start a new search.");
@@ -218,22 +229,28 @@ static class OcclDirectedSearch
         fieldsBuilt += contexts.Values.Sum(c => c.Reader.FieldsBuilt);
         // Verification is mandatory cleanup after cooperative budget expiry. It is reported in total cost and
         // may extend wall time; no completed pair is trusted merely because its process reached a time boundary.
-        try { source?.Read.ConfirmUnchanged(); OcclAudit.ConfirmUnchanged(cfg); modelSources.ConfirmUnchanged(); }
+        try { source?.Read.ConfirmUnchanged(); OcclAudit.ConfirmUnchanged(cfg); modelSources.ConfirmUnchanged(); renderer?.ConfirmUnchanged(); }
         catch (Exception ex) { checkpoint.Invalidate(ex.Message); throw; }
-        bool finished = total is not null && completed.Count == total && stop == "finite search completed";
+        int candidateViews = completed.Sum(p => p.Views.Count(v => v.Disposition == "Candidate"));
+        int? pendingViews = renderer is null ? null : candidateViews - renderer.Results.Count;
+        bool finished = total is not null && completed.Count == total && stop == "finite search completed" && pendingViews is not > 0;
         var counts = completed.GroupBy(p => p.Status).ToDictionary(g => g.Key, g => g.Count());
         OcclAudit.WriteDocument(outputPath, new
         {
-            schema = Schema, binding, configuration, checkpoint = checkpointPath, stop, phase,
+            schema = renderer is null ? Schema : "occlprobe/directed-measured/1", binding, configuration, checkpoint = checkpointPath, stop, phase,
             coverage = new { recordInventoryKnown = snapshot is not null, potentialPairs = total, completedPairs = completed.Count,
                 pairInventoryComplete = snapshot is not null && unknownRecords.Count == 0 && snapshot.Missing.Count == 0,
                 notAttempted = total - completed.Count, counts, unknownRecords, missingDependencies = snapshot?.Missing.Select(k => k.ToString()).ToArray(),
-                geometrySearchFinished = finished, visibleWitnesses = 0,
-                statement = "finite viewpoint search; geometry candidates require rendering; no exhaustive clear-world conclusion" },
+                geometrySearchFinished = total is not null && completed.Count == total,
+                candidateViews, pendingViews, visibleWitnesses = renderer?.Results.Count(v => v.Score?.VisibleHiding == true) ?? 0,
+                statement = renderer is null ? "finite viewpoint search; geometry candidates require rendering; no exhaustive clear-world conclusion"
+                    : "finite exact-eye measurements in the declared static renderer population; unattempted and unassessed views retained; held admission, no exhaustive clear-world or general game-visibility conclusion" },
             costs = new { totalSeconds = elapsed.Elapsed.TotalSeconds, allowanceSeconds, firstGeometryCandidateSeconds = firstCandidateSeconds,
                 freshPairs, resumedPairs = completed.Count - freshPairs, contextsBuilt, fieldsBuilt, graphReads,
                 floorModels.Decodes, floorModels.Evictions, floorModels.RetainedBytes, modelSources.ByteReads,
                 metadataPluginReads = source?.MetadataPluginReads, records = snapshot?.Cost, prepared = source?.Read.Prepared, reused = source?.Read.Reused },
+            measurement = renderer is null ? null : new { renderer.Identity, renderer.FirstVisibleSeconds, renderer.ChildJobs,
+                children = renderer.Children, views = renderer.Results, assets = renderer.AssetInputs },
             scope = "planes filed in requested/persistent cells; lightweight content records from relevant worlds retain giant/remote candidates; load-time authored models and existing station/floor policies; record-chain removal retains winning bases/assets and is not a loadable-order counterfactual",
             models = modelSources.Identities, pairs = completed
         });

@@ -85,19 +85,32 @@ The default `--allowance-seconds 120` includes setup. Cancellation and the 6 GiB
 an in-flight decode or cold prepared read may finish before stopping. Mandatory final plugin/provider/byte verification
 also contributes to the reported total. Exit 3 means partial work; exit 130 means a handled user cancellation. A finite
 completed geometry search exits 0 even when individual pairs remain unassessed; the coverage block preserves those cases.
-None of these statuses establishes a rendered finding or an exhaustive negative.
+None of these statuses establishes general game visibility or an exhaustive negative.
+
+Add `--measure-directed` to measure proven candidates during the search, under the same allowance. This emits
+`occlprobe/directed-measured/1`: selected subjects receive isolated draws against the unchanged full renderer blocker
+population. Worklists use the camera's own unique winning cell and exact reconstructed yaw/pitch camera. Reports must
+match the configuration, rule, ordered plugins, renderer build, plane and subject geometry, selection and consumed
+model/alpha inputs. Incomplete scenes remain unassessed even when they contain positive samples. The static loaded-grid
+scope and game-admission hold are explicit; a measured view is not a general game-visibility certificate.
+
+The renderer is a contained child with the search deadline and cancellation token. A completed report survives a later
+interrupted shot; the unfinished views remain pending. Setup and mandatory final identity verification are included in
+the reported elapsed time and may extend the cooperative allowance. The child reports its stop/exit and log identity.
 
 Each result has a `.work.jsonl` checkpoint. `--resume previous.json.work.jsonl --out next.json` validates configuration,
 request/targets, state, rule, camera policy, executable/engine/asset-reader builds and all previously read asset providers
 and bytes. Only complete newline-terminated pair events are reusable; an interrupted last pair is attempted again.
 Each invocation writes new artifacts and preserves earlier evidence. A changed input refuses continuation. Model receipts
-survive geometry eviction, including missing assets that could become available later. These are geometry checkpoints;
-renderer identity and completed pixel measurements belong to the later render stage.
+survive geometry eviction, including missing assets that could become available later. Measured mode also binds the
+renderer package through runcontrol's existing package identity, and journals completed report paths plus content hashes.
+Continuation revalidates the report bytes and their consumed assets before scoring them again. Changed mode/code/package
+or inputs refuse reuse. Each invocation has a fresh render directory; prior reports are never overwritten.
 
 Before a proposal becomes a geometric render candidate, it needs a complete station proof for that exact eye.
 The route owner's per-point validator supplies reachability, clearance and child-worldspace checks without running
 the route sampler. A cut or otherwise incomplete dependency context remains unassessed. The live command has synthetic
-plugin checks; production measurements, held-out directed recall, rendered evidence and scan integration remain pending.
+plugin checks; real-render equivalence, production measurements, held-out directed recall and scan integration remain pending.
 
 The station input consumer reads prepared sections around a finite set of proposed squares, retaining persistent,
 moved and large-reference floor candidates through the existing floor-filing owners. Base bounds, model paths,

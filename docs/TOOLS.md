@@ -4860,12 +4860,14 @@ Modifiers (do not select a separate mode):
 - `--directed` — Read an occlprobe/directed-request/1 request naming plane cells, relevant worlds and explicit child footprints; search finite live viewpoints with lazy model reads and no route survey. Results are geometry candidates, not rendered findings.
 - `--game` — Game directory (else the harness config, only for its own instance).
 - `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config).
+- `--measure-directed` — Measure exact proven candidates during directed search under the same allowance; use the existing renderer, full blocker population and explicit subject selection, retain completed immutable reports for continuation, and keep game admission held.
 - `--occlusion-rule` — The occlusion rule file the renders use (A10); required.
 - `--official-files-as-mods` — An instrument flag: each of the game's own files is a mod of its own (Bethesda's files against each other).
 - `--only-planes` — An instrument flag: test only the planes a file names (plane FormKeys, one a line).
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
 - `--out` — Write the geometry result here (required).
 - `--profile` — MO2 profile name (else the harness config, only for its own instance).
+- `--render-driver-selftest` — Run synthetic directed checks plus the real controller package lookup and measured-mode continuation; needs built viewprobe/runcontrol siblings, starts no GPU renderer or game.
 - `--resume` — Continue a directed .work.jsonl checkpoint under identical configuration, scope, state, rule, camera policy and build; revalidate all consumed model providers and bytes first.
 - `--self-test` — Run the probe's known answers (plane recognition, mod labels, station files) and exit.
 - `--stations` — A viewprobe --stations file; its accepted stations are the standing places (repeatable; at least one).

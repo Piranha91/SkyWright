@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using SkyWright.Engine;
@@ -11,6 +12,20 @@ sealed record OcclRenderExpected(string Configuration, string Rule, string Selec
 sealed record OcclRenderEvidence(OcclusionPixelResult Score, string SceneDepthSha256, string InputSha256,
     IReadOnlyList<AssetInputSnapshot.Identity> Assets)
 {
+    internal static (JsonObject Document, string Sha256) ReadFile(string path, string? expectedSha256)
+    {
+        if (!path.EndsWith("-planes.json", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The render report is not a completed planes file; keep this view unassessed.");
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (file.Length > 32L * 1024 * 1024)
+            throw new InvalidDataException("The compact render report is too large; keep this view unassessed.");
+        var bytes = new byte[checked((int)file.Length)]; file.ReadExactly(bytes);
+        string hash = Convert.ToHexString(SHA256.HashData(bytes));
+        if (expectedSha256 is not null && !string.Equals(expectedSha256, hash, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("A completed render report changed; start a new search.");
+        return (JsonNode.Parse(bytes)?.AsObject() ?? throw new InvalidDataException("The render report is empty; keep this view unassessed."), hash);
+    }
+
     /// <summary>Validate an atomically published report against the request, then revalidate its consumed assets.
     /// The parent still owns current configuration/plugin/code validation and the final station/model receipts.
     /// An assessed result describes only the declared renderer population; admission is a later held gate.</summary>

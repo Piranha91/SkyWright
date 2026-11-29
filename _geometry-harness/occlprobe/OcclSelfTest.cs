@@ -6,7 +6,7 @@ using SkyWright.Engine;
 /// cases are the Engine's OcclusionAttributionTests). No game data.</summary>
 static class OcclSelfTest
 {
-    public static int Run()
+    public static int Run(bool renderDriver = false)
     {
         int ran = 0, failed = 0;
         void C(string name, bool ok, string detail = "")
@@ -154,7 +154,7 @@ static class OcclSelfTest
         OcclNavScopeSelfTest.Run(C);
         OcclDirectedContextSelfTest.Run(C);
         OcclAssetsSelfTest.Run(C);
-        OcclDirectedSearchSelfTest.Run(C);
+        OcclDirectedSearchSelfTest.Run(C, renderDriver);
         OcclRenderSelfTest.Run(C);
         Console.WriteLine($"occlprobe self-test: {ran - failed} of {ran} passed");
         return failed == 0 ? 0 : 1;

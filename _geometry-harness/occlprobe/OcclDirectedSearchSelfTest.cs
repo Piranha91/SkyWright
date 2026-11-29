@@ -10,7 +10,7 @@ using SkyWright.Engine;
 
 static class OcclDirectedSearchSelfTest
 {
-    internal static void Run(Action<string, bool, string> check)
+    internal static void Run(Action<string, bool, string> check, bool renderDriver = false)
     {
         var world = FormKey.Factory("000800:Search.esp"); var cell = FormKey.Factory("000801:Search.esp");
         byte[] Request(string state = "load-time") => JsonSerializer.SerializeToUtf8Bytes(new
@@ -61,9 +61,81 @@ static class OcclDirectedSearchSelfTest
             string duplicate = Path.Combine(dir, "duplicate.jsonl");
             using (var writer = new OcclDirectedCheckpoint(duplicate, binding)) { writer.Pair(pair); writer.Pair(pair); }
             check("DS10 repeated or non-prefix pair completions refuse", Refuses(() => OcclDirectedCheckpoint.Read(duplicate, binding)), "complete accounting");
+            var view = new OcclDirectedViewResult("view/0", "Candidate", "exact eye", cell.ToString(), world.ToString(), new[] { 1f, 2, 3 },
+                new[] { 4f, 5, 3 }, 65, "A", "B", false);
+            var candidate = pair with { Status = "render-candidate", Refusal = null, Views = new[] { view } };
+            string report = Path.Combine(dir, "view-planes.json"); File.WriteAllText(report, "{\"schema\":\"fixture\"}");
+            var readReport = OcclRenderEvidence.ReadFile(report, null);
+            var measurement = new OcclDirectedMeasurement(view.Id, report, readReport.Sha256);
+            string measuredPath = Path.Combine(dir, "measured.jsonl");
+            using (var writer = new OcclDirectedCheckpoint(measuredPath, binding)) { writer.Pair(candidate); writer.Measurement(measurement); }
+            check("DS17 complete measurement receipts survive a later interrupted write", OcclDirectedCheckpoint.Read(measuredPath, binding).Measurements[view.Id] == measurement,
+                "the report bytes are separate immutable evidence");
+            using (var stream = new FileStream(measuredPath, FileMode.Append)) stream.Write(Encoding.UTF8.GetBytes("{\"kind\":\"view\""));
+            check("DS18 a torn measurement tail cannot change completed views", OcclDirectedCheckpoint.Read(measuredPath, binding).Measurements.Count == 1, "newline commits");
+            string unknownView = Path.Combine(dir, "unknown-view.jsonl");
+            using (var writer = new OcclDirectedCheckpoint(unknownView, binding)) { writer.Pair(pair); writer.Measurement(measurement); }
+            check("DS19 a measurement needs a previously completed candidate", Refuses(() => OcclDirectedCheckpoint.Read(unknownView, binding)), "a refused/missing station cannot be promoted by a report");
+            string duplicateView = Path.Combine(dir, "duplicate-view.jsonl");
+            using (var writer = new OcclDirectedCheckpoint(duplicateView, binding)) { writer.Pair(candidate); writer.Measurement(measurement); writer.Measurement(measurement); }
+            check("DS20 repeated measured views refuse", Refuses(() => OcclDirectedCheckpoint.Read(duplicateView, binding)), "no repeated score or contradictory report");
+            check("DS21 unchanged completed report bytes validate against their receipt", OcclRenderEvidence.ReadFile(report, measurement.ReportSha256).Sha256 == measurement.ReportSha256,
+                "content identity, not timestamp");
+            File.WriteAllText(report, "{\"schema\":\"changed\"}");
+            check("DS22 changed report bytes refuse reuse", Refuses(() => OcclRenderEvidence.ReadFile(report, measurement.ReportSha256)), "no trusted stale score");
+            File.Copy(report, report + ".writing");
+            check("DS23 a temporary renderer file cannot be imported as complete", Refuses(() => OcclRenderEvidence.ReadFile(report + ".writing", null)), "ReportSink's completion boundary");
             Live(dir, check);
+            if (renderDriver) Driver(dir, check);
         }
         finally { WorldReadSwitch.CacheOption = priorCache; Directory.Delete(dir, recursive: true); }
+    }
+
+    static void Driver(string dir, Action<string, bool, string> check)
+    {
+        string instance = Path.Combine(dir, "instance"), game = Path.Combine(dir, "game"), data = Path.Combine(game, "Data");
+        string profile = Path.Combine(instance, "profiles", "fixture"), mods = Path.Combine(instance, "mods"), overwrite = Path.Combine(instance, "overwrite");
+        foreach (string path in new[] { profile, mods, overwrite, data }) Directory.CreateDirectory(path);
+        foreach (string name in new[] { "Skyrim.esm", "Search.esp" }) File.Copy(Path.Combine(dir, name), Path.Combine(data, name));
+        File.WriteAllText(Path.Combine(profile, "modlist.txt"), "# synthetic fixture\n");
+        File.WriteAllText(Path.Combine(profile, "plugins.txt"), "*Skyrim.esm\n*Search.esp\n");
+        File.WriteAllText(Path.Combine(profile, "loadorder.txt"), "Skyrim.esm\nSearch.esp\n");
+        var cfg = HarnessOrderCli.Resolve("fixture", profile, mods, data, overwrite, game, null, null, null);
+        if (cfg.Refused) throw new InvalidDataException(cfg.RefusedReason);
+        using var assets = AssetResolver.Build(overwrite, mods, data, cfg.EnabledMods, cfg.Archives.Archives);
+        var rule = Encoding.UTF8.GetBytes("""
+            {"identity":"driver-fixture","minimumEyeDistance":42,"maximumAbsNormalZ":0.001,
+             "frozen":false,"boxSilhouette":true,"evidence":["synthetic"]}
+            """);
+        string output = Path.Combine(dir, "measured.json");
+        var options = new OcclRenderOptions(instance, game, "fixture", null);
+        int result = OcclDirectedSearch.Write(cfg, mods, assets, Path.Combine(dir, "request.json"), rule, output,
+            Array.Empty<string>(), 120, null, Stopwatch.StartNew(), options);
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(output)); var root = doc.RootElement;
+        check("DR1 the actual measured driver binds the package and preserves unknown geometry", result == 0
+            && root.GetProperty("schema").GetString() == "occlprobe/directed-measured/1"
+            && root.GetProperty("coverage").GetProperty("counts").GetProperty("unassessed").GetInt32() == 2
+            && root.GetProperty("measurement").GetProperty("Identity").GetString()!.StartsWith("occlprobe/directed-measurement/1:", StringComparison.Ordinal),
+            "real ToolIdentity.Package JSON, synthetic configuration, no valid render candidates");
+        check("DR2 the driver starts no renderer without a proven candidate", root.GetProperty("measurement").GetProperty("ChildJobs").GetInt32() == 0
+            && !Directory.EnumerateFiles(output + ".renders", "*-planes.json", SearchOption.AllDirectories).Any(), "no GPU or game");
+        string resumed = Path.Combine(dir, "measured-resumed.json");
+        result = OcclDirectedSearch.Write(cfg, mods, assets, Path.Combine(dir, "request.json"), rule, resumed,
+            Array.Empty<string>(), 120, output + ".work.jsonl", Stopwatch.StartNew(), options);
+        using var next = JsonDocument.Parse(File.ReadAllBytes(resumed));
+        check("DR3 measured continuation reuses only the completed matching geometry", result == 0
+            && next.RootElement.GetProperty("costs").GetProperty("freshPairs").GetInt32() == 0
+            && next.RootElement.GetProperty("pairs").GetRawText() == root.GetProperty("pairs").GetRawText(), "same package/configuration, new output folder");
+        bool refuses = false;
+        try { new OcclDirectedRenderer(options, cfg, assets, rule, output, Stopwatch.StartNew()); }
+        catch (IOException) { refuses = true; }
+        check("DR4 an existing render directory refuses before writing evidence", refuses, "never overwrite an earlier run");
+        string changedOutput = Path.Combine(dir, "changed-rule.json");
+        var changed = new OcclDirectedRenderer(options, cfg, assets, rule, changedOutput, Stopwatch.StartNew());
+        File.WriteAllText(Path.Combine(changedOutput + ".renders", "rule.json"), "{}");
+        refuses = false;
+        try { changed.ConfirmUnchanged(); } catch (IOException) { refuses = true; }
+        check("DR5 changed rule bytes invalidate the driver before publication", refuses, "mandatory final revalidation");
     }
 
     static void Live(string dir, Action<string, bool, string> check)

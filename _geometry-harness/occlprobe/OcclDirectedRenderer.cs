@@ -1,0 +1,176 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using HarnessShared;
+using HousecarlCore;
+using Mutagen.Bethesda.Plugins;
+using SkyWright.Engine;
+
+sealed record OcclRenderOptions(string Instance, string Game, string Profile, string? Order);
+sealed record OcclMeasuredView(string ViewId, string PairId, string Cell, string? Report, string? ReportSha256,
+    OcclusionPixelResult? Score, string? SceneDepthSha256, string? Refusal, bool Reused);
+
+/// <summary>The directed search's child renderer, using the existing worklist, process runner, package identity,
+/// report join and pixel owners. It imports only complete immutable reports, even when a later shot is interrupted.</summary>
+sealed class OcclDirectedRenderer
+{
+    const string Policy = "occlprobe/directed-measurement/1";
+    readonly OcclRenderOptions options;
+    readonly ResolvedConfiguration configuration;
+    readonly string folder, logs, renderer, controller, configurationId, packageDigest;
+    readonly string rulePath, ruleHash;
+    readonly IReadOnlyList<OcclRenderFile> assemblies, plugins;
+    readonly AssetInputSnapshot assets;
+    readonly Stopwatch elapsed;
+    readonly Dictionary<string, OcclMeasuredView> results = new(StringComparer.Ordinal);
+    readonly List<ChildResult> children = new();
+    int serial;
+    internal IReadOnlyCollection<OcclMeasuredView> Results => results.Values;
+    internal string Identity { get; }
+    internal double? FirstVisibleSeconds { get; private set; }
+    internal int ChildJobs { get; private set; }
+    internal IReadOnlyList<ChildResult> Children => children;
+    internal IReadOnlyCollection<AssetInputSnapshot.Identity> AssetInputs => assets.Identities;
+
+    internal OcclDirectedRenderer(OcclRenderOptions options, ResolvedConfiguration configuration, AssetResolver resolver,
+        byte[] ruleBytes, string outputPath, Stopwatch elapsed)
+    {
+        this.options = options; this.configuration = configuration; this.elapsed = elapsed;
+        folder = Path.GetFullPath(outputPath + ".renders"); logs = Path.Combine(folder, "logs");
+        if (Directory.Exists(folder)) throw new IOException("The render folder already exists; choose a new output path.");
+        Directory.CreateDirectory(logs);
+        using var reservation = new FileStream(Path.Combine(folder, ".owner"), FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+        var harness = CheckoutLayout.Resolve(CheckoutLayout.Piece.Harness, "build folder");
+        renderer = CheckoutLayout.ProgramExe(harness, "viewprobe");
+        controller = CheckoutLayout.Resolve(CheckoutLayout.Piece.Runcontrol, "run controller");
+        if (!File.Exists(renderer) || !File.Exists(controller))
+            throw new IOException("The renderer or run controller is missing; build the complete SkyWright package and retry.");
+        var package = Package(); packageDigest = package.Digest;
+        assemblies = new[] { "viewprobe.dll", "SkyWright.Engine.dll", "SkyRender.dll" }.Select(name =>
+            new OcclRenderFile(name, package.Files.GetValueOrDefault(name)
+                ?? throw new InvalidDataException($"The renderer package lacks {name}; rebuild SkyWright and retry."))).ToArray();
+        if (!string.Equals(assemblies.Single(a => a.File == "SkyWright.Engine.dll").Sha256,
+            ConfigurationIdentity.Sha256File(typeof(OcclusionRule).Assembly.Location), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The renderer and probe use different engine builds; rebuild one complete package and retry.");
+        rulePath = Path.Combine(folder, "rule.json"); File.WriteAllBytes(rulePath, ruleBytes); ruleHash = Hash(ruleBytes);
+        configurationId = configuration.Identity("load-time", EnablePopulation.BaselineStateName).Fingerprint;
+        plugins = configuration.Plugins.Select(p => new OcclRenderFile(p.Name, p.Sha256)).ToArray();
+        assets = new(resolver);
+        Identity = Policy + ":" + Hash(JsonSerializer.SerializeToUtf8Bytes(new { packageDigest,
+            controller = ConfigurationIdentity.Sha256File(Path.ChangeExtension(controller, ".dll")),
+            camera = OcclDirectedViews.Policy, band = OcclusionPixelScore.Policy,
+            scene = "authored-static-loaded-grid/1", raster = 1200, aspect = 1, msaa = 0, visibilityBudget = 4096,
+            bos = "on", state = "load-time", measurement = "selected depth" }));
+    }
+
+    static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    (string Digest, Dictionary<string, string> Files) Package()
+    {
+        // ToolIdentity.Package is already the controller's rule. Capture its JSON through ChildRunner,
+        // not by scraping a log or duplicating its runtime-file selection and digest algorithm.
+        string id = "package-" + serial++;
+        var answer = new ChildRunner("occlprobe-render-package", logs, ChildRunner.Now() + 30)
+            .Run(new ChildJob(id, new[] { controller, "identity", Path.GetDirectoryName(renderer)! }) { CaptureOutput = true });
+        if (answer is not { ExitCode: 0, Stopped: null, StandardOutput: { } json })
+            throw new IOException("The renderer package could not be identified; inspect its child log and retry.");
+        var doc = JsonNode.Parse(json)?.AsObject() ?? throw new InvalidDataException("The package identity is empty; rebuild SkyWright and retry.");
+        string? digest = (string?)doc["digest"];
+        if ((string?)doc["kind"] != "package" || (string?)doc["state"] != "present"
+            || digest is not { Length: 71 } || !digest.StartsWith("folder:", StringComparison.Ordinal)
+            || !digest[7..].All(Uri.IsHexDigit) || doc["files"] is not JsonArray files)
+            throw new InvalidDataException("The renderer package identity is incomplete; rebuild SkyWright and retry.");
+        return (digest, files.ToDictionary(f => (string)f!["path"]!, f => (string)f!["sha256"]!, StringComparer.OrdinalIgnoreCase));
+    }
+
+    internal void Measure(OcclDirectedPairResult pair, OcclRenderCells cells, OcclusionSnapshot snapshot,
+        OcclModelSources models, OcclDirectedCheckpoint checkpoint, OcclDirectedCheckpoint.Saved? saved,
+        double deadline, CancellationToken cancellation)
+    {
+        var candidates = pair.Views.Where(v => v.Disposition == "Candidate" && !results.ContainsKey(v.Id)).ToArray();
+        if (candidates.Length == 0) return;
+        var primitive = snapshot.Chains.Version(FormKey.Factory(pair.Plane), null)?.Primitive
+            ?? throw new InvalidDataException("The completed candidate lost its plane geometry; start a new search.");
+        var content = snapshot.Chains.Version(FormKey.Factory(pair.Content), null);
+        if (content?.Base is not { } baseKey || snapshot.Bases.GetValueOrDefault(baseKey)?.Model is not { } mesh)
+            throw new InvalidDataException("The completed candidate lost its base model; start a new search.");
+        var model = models.Identities.Single(m => m.Mesh == OcclModelSources.PathOf(mesh));
+        if (model.Sha256 is null) throw new InvalidDataException("The completed candidate has no model identity; start a new search.");
+        var selectionBytes = JsonSerializer.SerializeToUtf8Bytes(new { schema = "occlusion-report-selection/1",
+            planes = new[] { pair.Plane }, subjects = new[] { pair.Content } });
+        var expected = new OcclRenderExpected(configurationId, ruleHash, Hash(selectionBytes), plugins, assemblies, primitive,
+            new(baseKey.ToString(), mesh, model.Sha256, content.Position, content.Rotation, content.Scale));
+        var plans = new Dictionary<string, OcclRenderPlan>(StringComparer.Ordinal);
+        foreach (var view in candidates)
+        {
+            try { plans.Add(view.Id, OcclRenderPlan.Create(pair, view, cells)); }
+            catch (InvalidDataException ex) { results.Add(view.Id, new(view.Id, pair.Id, "", null, null, null, null, ex.Message, false)); }
+        }
+        void Import(OcclRenderPlan plan, string path, string? wantedHash, bool reused)
+        {
+            var (doc, hash) = OcclRenderEvidence.ReadFile(path, wantedHash);
+            var evidence = OcclRenderEvidence.Read(doc, plan, expected, inputs => assets.Restore(inputs));
+            checkpoint.Measurement(new(plan.ViewId, Path.GetFullPath(path), hash));
+            results.Add(plan.ViewId, new(plan.ViewId, pair.Id, plan.Cell, Path.GetFullPath(path), hash, evidence.Score,
+                evidence.SceneDepthSha256, null, reused));
+            if (evidence.Score.VisibleHiding && FirstVisibleSeconds is null) FirstVisibleSeconds = elapsed.Elapsed.TotalSeconds;
+        }
+        foreach (var plan in plans.Values.ToArray())
+            if (saved?.Measurements.GetValueOrDefault(plan.ViewId) is { } prior)
+            { Import(plan, prior.ReportPath, prior.ReportSha256, reused: true); plans.Remove(plan.ViewId); }
+        if (plans.Count == 0 || cancellation.IsCancellationRequested || ChildRunner.Now() >= deadline) return;
+        string batch = Path.Combine(folder, "pair-" + pair.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(batch);
+        string selection = Path.Combine(batch, "selection.json"), shots = Path.Combine(batch, "views.json"), rendered = Path.Combine(batch, "reports");
+        File.WriteAllBytes(selection, selectionBytes);
+        WorklistIo.Write(shots, new("Directed occlusion candidates", plans.Values.GroupBy(p => p.Cell)
+            .Select(g => new WorklistCell(g.Key, g.Select(p => p.Shot).ToArray())).ToArray(), Probe: "occlprobe"));
+        var argv = new List<string> { renderer, "--worklist", shots, "--instance", options.Instance, "--game", options.Game,
+            "--profile", options.Profile, "--config-identity", "--out", rendered, "--planes-report", "--occlusion-rule", rulePath,
+            "--depth-measurement", "--occlusion-band-counts", "--planes-report-selection", selection, "--planes-measure-selection",
+            "--size", "1200", "--aspect", "1", "--msaa", "0", "--nav", "off", "--bos", "on", "--visibility-budget", "4096" };
+        if (options.Order is not null) argv.AddRange(new[] { "--order", options.Order });
+        if (WorldReadSwitch.CacheOption is { } cache) argv.AddRange(new[] { "--world-read-cache", cache });
+        var result = new ChildRunner("occlprobe-directed-render", logs, deadline, null, cancellation)
+            .Run(new ChildJob("render-" + pair.Ordinal, argv), echo: true);
+        children.Add(result);
+        ChildJobs += result.Attempt;
+        if (result.Attempt == 0) return;
+        if (result.Stopped is not null && result.TreeStopped != true)
+            throw new IOException("The renderer's process tree was not confirmed stopped; inspect the child log before continuing.");
+        // Each file acquires its final name only after ReportSink.Flush/Move. A later stopped shot cannot erase
+        // preceding completed measurements. Malformed/mismatched files are refusals, never successful zeroes.
+        if (!Directory.Exists(rendered)) return;
+        foreach (string path in Directory.EnumerateFiles(rendered, "*-planes.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            string? id = null;
+            try
+            {
+                if (new FileInfo(path).Length > 32L * 1024 * 1024) throw new InvalidDataException("A compact render report exceeds its size limit; keep its view unassessed.");
+                using (var doc = JsonDocument.Parse(File.ReadAllBytes(path))) id = doc.RootElement.GetProperty("viewLabel").GetString();
+                if (id is null || !plans.TryGetValue(id, out var plan) || results.ContainsKey(id))
+                    throw new InvalidDataException("The renderer returned an unexpected or repeated view; start a new search.");
+                Import(plan, path, null, reused: false);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidOperationException or KeyNotFoundException)
+            {
+                if (id is null || !plans.TryGetValue(id, out var plan) || results.ContainsKey(id)) throw;
+                results.Add(id, new(id, pair.Id, plan.Cell, path, null, null, null, ex.Message, false));
+            }
+        }
+    }
+
+    internal void ConfirmUnchanged()
+    {
+        string profileDir = Path.Combine(options.Instance, "profiles", options.Profile), mods = Path.Combine(options.Instance, "mods");
+        var current = HarnessOrderCli.Resolve(options.Profile, profileDir, mods, Path.Combine(options.Game, "Data"),
+            Path.Combine(options.Instance, "overwrite"), options.Game, options.Order, null, null);
+        if (current.Refused || current.Identity("load-time", EnablePopulation.BaselineStateName).Fingerprint != configurationId)
+            throw new IOException("The rendered configuration changed; start a new search with stable inputs.");
+        OcclAudit.ConfirmUnchanged(configuration);
+        assets.ConfirmUnchanged();
+        if (ConfigurationIdentity.Sha256File(rulePath) != ruleHash || Package().Digest != packageDigest)
+            throw new IOException("The renderer package or rule changed; rebuild one complete package and start a new search.");
+    }
+}
