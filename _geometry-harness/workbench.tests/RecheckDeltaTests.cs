@@ -41,8 +41,11 @@ public sealed class RecheckDeltaTests : IDisposable
         sub.Cells.Add(cell); block.SubBlocks.Add(sub); m.Cells.Records.Add(block);
     }
 
-    public RecheckDeltaTests()
+    readonly Xunit.Abstractions.ITestOutputHelper _out;
+
+    public RecheckDeltaTests(Xunit.Abstractions.ITestOutputHelper output)
     {
+        _out = output;
         Directory.CreateDirectory(_root);
         _master = new SkyrimMod(Master, Rel);
         _master.Statics.Add(new Static(Stat, Rel) { EditorID = "HcWbDeltaStatic" });
@@ -205,6 +208,83 @@ public sealed class RecheckDeltaTests : IDisposable
         var banner = Recheck.NudgeBanner(3, outside, k => k);
         Assert.Contains("not called resolved", banner);
         Assert.Contains($"{A} changes Scale", banner);
+    }
+
+    static PendingEdit Net(FormKey k, Vec3 home, Vec3 at) => new(k, new ViewProbe.RefPlacementEdit.Pose(home, new Vec3(0, 0, 0), 1f), new ViewProbe.RefPlacementEdit.Pose(at, new Vec3(0, 0, 0), 1f));
+
+    /// <summary>R4: after a write, the written patch is read back against the net edits the write was asked for.</summary>
+    [Fact]
+    public void A_written_patch_is_read_back_against_the_net_edits_it_was_written_from()
+    {
+        var file = Patch("PWritten", (A, MoveTo(40)), (C, Disable));
+        var net = new[] { Net(A, new Vec3(0, 0, 0), new Vec3(40, 0, 0)), new PendingEdit(C, default, default, Disable: true) };
+        var (ok, said) = Recheck.WrittenReadBack(file, Order, net);
+        Assert.Null(ok);
+        Assert.Contains("every one written as staged and nothing else changed", said);
+        var (off, _) = Recheck.WrittenReadBack(file, Order, new[] { Net(A, new Vec3(0, 0, 0), new Vec3(41, 0, 0)), net[1] });
+        Assert.Contains("written at 40", off);
+        Assert.EndsWith("remove the patch (Undo takes the write back) and write again.", off);
+        var (extra, _) = Recheck.WrittenReadBack(file, Order, new[] { net[0] });
+        Assert.Contains($"also changes {C} (disabled)", extra);
+    }
+
+    /// <summary>The real-data pilot (proposal 03): the 83-object patch the follow-ups lane committed on the lab, read back against
+    /// the load order its proof measured and the edits it was written from. Runs only when RP_PILOT_PATCH, RP_PILOT_EMIT and
+    /// RP_PILOT_STATE name them (read only); otherwise it checks nothing and says so.</summary>
+    [Fact]
+    public void Pilot_a_lab_batch_patch_reads_back_as_its_staged_edits()
+    {
+        string? patch = Environment.GetEnvironmentVariable("RP_PILOT_PATCH"), emit = Environment.GetEnvironmentVariable("RP_PILOT_EMIT"), state = Environment.GetEnvironmentVariable("RP_PILOT_STATE");
+        if (patch is null || emit is null || state is null) { _out.WriteLine("pilot not run: RP_PILOT_PATCH, RP_PILOT_EMIT and RP_PILOT_STATE are not set"); return; }
+        var order = RecheckSnapshot.OrderPaths(RecheckSnapshot.Emit(emit));
+        if (state == "worst")
+        {
+            // the worst case: a reference of the first plugin that no later plugin overrides, so the read enumerates every placed
+            // reference of every plugin that has it as a master; the patch is written into RP_PILOT_OUT, never into the lab
+            var outDir = Environment.GetEnvironmentVariable("RP_PILOT_OUT")!;
+            Directory.CreateDirectory(outDir);
+            var overridden = new HashSet<FormKey>();
+            foreach (var p in order.Skip(1))
+                using (var m = SkyrimMod.CreateFromBinaryOverlay(p, Rel)) foreach (var r in m.EnumerateMajorRecords<IPlacedObjectGetter>()) overridden.Add(r.FormKey);
+            using var first = SkyrimMod.CreateFromBinaryOverlay(order[0], Rel);
+            var (cellRec, refRec) = first.EnumerateMajorRecords<ICellGetter>().Where(c => c.Flags.HasFlag(SkCell.Flag.IsInteriorCell))
+                .SelectMany(c => c.Temporary.OfType<IPlacedObjectGetter>().Select(r => (c, r))).First(x => !overridden.Contains(x.r.FormKey) && x.r.Placement is not null);
+            var worst = new SkyrimMod(ModKey.FromNameAndExtension("WbWorst.esp"), Rel);
+            var wc = (SkCell)cellRec.DeepCopy(); wc.Temporary.Clear(); wc.Persistent.Clear(); wc.NavigationMeshes.Clear(); wc.Landscape = null;
+            var moved = (PlacedObject)refRec.DeepCopy(); moved.Placement!.Position = new P3Float(moved.Placement.Position.X + 10, moved.Placement.Position.Y, moved.Placement.Position.Z);
+            wc.Temporary.Add(moved);
+            File(worst, wc);
+            var wpath = Path.Combine(outDir, "WbWorst.esp");
+            worst.BeginWrite.ToPath(wpath).WithLoadOrder(new ISkyrimModGetter[] { first }).Write();
+            var c = System.Diagnostics.Stopwatch.StartNew();
+            var got = RecheckDelta.Read(wpath, order);
+            _out.WriteLine(FormattableString.Invariant($"PILOT worst case: {refRec.FormKey} of {Path.GetFileName(order[0])} moved 10 units, read back against {order.Count} plugins in {c.Elapsed.TotalSeconds:0.00} s: {got.Class}; {string.Join(", ", got.Refs.Select(r => $"{r.Key} {r.Kind} from {r.WinnerPlugin}"))}; other: {string.Join(", ", got.Other)}"));
+            Assert.Equal(PatchChange.Moved, Assert.Single(got.Refs).Kind);
+            return;
+        }
+        if (state == "none")
+        {
+            // the read alone, for its cost (a trial patch whose staged edits were not saved)
+            var c = System.Diagnostics.Stopwatch.StartNew();
+            var only = RecheckDelta.Read(patch, order);
+            _out.WriteLine(FormattableString.Invariant($"PILOT read {only.Plugin} against {order.Count} plugins in {c.Elapsed.TotalSeconds:0.00} s: {only.Class}; {only.Refs.Count} references ({string.Join(", ", only.Refs.GroupBy(r => r.Kind).Select(g => $"{g.Count()} {g.Key}"))}); winners from {string.Join(", ", only.Refs.GroupBy(r => r.WinnerPlugin).Select(g => $"{g.Key} {g.Count()}"))}"));
+            Assert.Equal(PatchClass.Moves, only.Class);
+            return;
+        }
+        static Vec3 V(System.Text.Json.JsonElement a) => new(a[0].GetSingle(), a[1].GetSingle(), a[2].GetSingle());
+        static Vec3 R(System.Text.Json.JsonElement a) => new(a[0].GetSingle() * MathF.PI / 180, a[1].GetSingle() * MathF.PI / 180, a[2].GetSingle() * MathF.PI / 180);
+        using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(state));
+        var net = doc.RootElement.GetProperty("pending").EnumerateArray().Select(e => new PendingEdit(FormKey.Factory(e.GetProperty("ref").GetString()!),
+            new ViewProbe.RefPlacementEdit.Pose(V(e.GetProperty("before").GetProperty("position")), R(e.GetProperty("before").GetProperty("rotationDegrees")), 1f),
+            new ViewProbe.RefPlacementEdit.Pose(V(e.GetProperty("after").GetProperty("position")), R(e.GetProperty("after").GetProperty("rotationDegrees")), 1f),
+            e.GetProperty("disable").GetBoolean())).ToList();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var d = RecheckDelta.Read(patch, order);
+        var readSeconds = clock.Elapsed.TotalSeconds;
+        var check = RecheckDelta.Against(d, net.Select(Recheck.Asked).ToList());
+        _out.WriteLine(FormattableString.Invariant($"PILOT read {d.Plugin} against {order.Count} plugins in {readSeconds:0.00} s: {d.Class}; {d.Refs.Count} references ({string.Join(", ", d.Refs.GroupBy(r => r.Kind).Select(g => $"{g.Count()} {g.Key}"))}), {d.Containers.Count} parent records, {d.Other.Count} other; winners from {string.Join(", ", d.Refs.GroupBy(r => r.WinnerPlugin).Select(g => $"{g.Key} {g.Count()}"))}; against {net.Count} staged edits: {check.Sentence ?? "exact"}"));
+        Assert.Equal(PatchClass.Moves, d.Class);
+        Assert.True(check.Exact, check.Sentence);
     }
 
     [Fact]

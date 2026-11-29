@@ -525,6 +525,18 @@ internal static class Recheck
     /// <summary>R3: what an arm could not judge under the patch, in the words a banner says; null when nothing was lost.</summary>
     internal static string? LostWords(RecheckResult r) => r.Coverage is { Lost.Count: > 0 } c ? $"part of what the patch changed was not measured ({string.Join("; ", c.Lost)})" : null;
 
+    /// <summary>R4: a written patch read back by Mutagen against the winners of <paramref name="order"/> and checked against the net
+    /// edits the write was asked for. Returns the refusal (null when the patch is exactly the staged change) and the log line.</summary>
+    internal static (string? Refusal, string Said) WrittenReadBack(string file, IReadOnlyList<string> order, IReadOnlyList<PendingEdit> net)
+    {
+        var clock = Stopwatch.StartNew();
+        var d = RecheckDelta.Read(file, order);
+        var check = RecheckDelta.Against(d, net.Select(Asked).ToList(), "remove the patch (Undo takes the write back) and write again");
+        var said = FormattableString.Invariant($"read back by Mutagen from {file} in {clock.Elapsed.TotalSeconds:0.00} s: {d.Class}, {d.Refs.Count(r => r.Kind != PatchChange.Unchanged)} changed reference(s) against {net.Count} staged edit(s)")
+                   + (check.Exact ? ", every one written as staged and nothing else changed." : ": " + check.Sentence);
+        return (check.Sentence, said);
+    }
+
     /// <summary>A staged edit as a proof's request (R0): the reference, the place it starts from and the place staged.</summary>
     internal static RequestedEdit Asked(PendingEdit e) => new(e.Ref.ToString(), e.Before.Position, e.After.Position, e.After.Rotation, e.Disable);
 

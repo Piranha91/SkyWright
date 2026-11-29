@@ -2358,7 +2358,8 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         var r = await Task.Run(() => Recheck.RunAll(b.Dir, b.Arm, row, plugin, mod, t.Instance, t.Profile, game, dir, engine, conflictdiff, buildDirs, harness,
             s => _window?.Dispatcher.BeginInvoke(() => Say("batch proof: " + s)), moved: keys, ct: ct,
             routeAt: edits.Select(e => (e.Ref.ToString(), e.Before.Position, e.After.Position)).ToList(),
-            armReported: arm => _window?.Dispatcher.BeginInvoke(() => { foreach (var e in edits) _session.ArmReported(e.Ref, arm); }), batch: true), ct);
+            armReported: arm => _window?.Dispatcher.BeginInvoke(() => { foreach (var e in edits) _session.ArmReported(e.Ref, arm); }), batch: true,
+            asked: edits.Select(Recheck.Asked).ToList()), ct);   // the trial patch is exactly these edits (proposal 03 R4)
         var route = edits.ToDictionary(e => e.Ref, e => r.RouteEach?.GetValueOrDefault(e.Ref.ToString()) ?? r.Route ?? new RouteArmResult("not run", "the route arm did not run", Array.Empty<string>()));
         return new NudgeBatchProofRun(r, Path.Combine(dir, "unpatched.json"), Path.Combine(dir, "patched.json"), route, "population of the trial patch");
     }
@@ -2843,6 +2844,13 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             {
                 _session.MarkWritten(PluginName(patchName));
                 if ((net.FirstOrDefault(e => e.Ref == _session.Selected) ?? net.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
+                // proposal 03 R4: the written patch read back against what was staged, after the session owns the write (so Undo
+                // can take back a patch that fails it); a patch that is not the staged change is not re-checked
+                var file = Path.Combine(Recheck.PatchFolder(w.Target.PatchRoot, PluginName(patchName)), PluginName(patchName));
+                var order = HousecarlCore.Mo2LoadOrder.Build(w.Target.ProfileDir, w.Target.ModsDir, w.Target.DataDir).OrderedPaths;
+                var (off, said) = await Task.Run(() => Recheck.WrittenReadBack(file, order, net));
+                Say(said);
+                if (off is not null) throw new InvalidOperationException(off);
             }
             // After a write, the detector re-runs on the patch's cell when a conflict row is open (stage 4).
             if (!dryRun && Shell.Bundle is not null && Shell.CurrentRow is not null)

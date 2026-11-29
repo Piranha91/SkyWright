@@ -123,7 +123,7 @@ internal static class RecheckDelta
 
     /// <summary>The patch against what was staged: every staged move written at its staged place, every staged disable written as
     /// a disable, and nothing else changed. An unchanged carried copy of a reference is not a change.</summary>
-    internal static DeltaCheck Against(PatchDelta d, IReadOnlyList<RequestedEdit> asked)
+    internal static DeltaCheck Against(PatchDelta d, IReadOnlyList<RequestedEdit> asked, string? tryThis = null)
     {
         var byKey = d.Refs.ToDictionary(r => r.Key, StringComparer.OrdinalIgnoreCase);
         var askedKeys = asked.Select(a => a.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -149,7 +149,7 @@ internal static class RecheckDelta
               + (extra.Count > 0 ? $": it also changes {Few(extra)}" : "")
               + (missing.Count > 0 ? $"{(extra.Count > 0 ? ";" : ":")} it does not write {Few(missing)}" : "")
               + (displaced.Count > 0 ? $"{(extra.Count + missing.Count > 0 ? ";" : ":")} it writes {Few(displaced)}" : "")
-              + ", so its proof is not called resolved; write the trial patch again from the staged edits.";
+              + (tryThis is null ? ", so its proof is not called resolved; write the trial patch again from the staged edits." : $"; {tryThis}.");
         return new DeltaCheck(extra, missing, displaced, sentence);
     }
 

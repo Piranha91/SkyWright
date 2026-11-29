@@ -205,6 +205,16 @@ public sealed class RecheckProofTests
         Assert.False(File.Exists(Path.Combine(b.Work, "patched.json")), "the patched run ran after the Abort");
     }
 
+    /// <summary>R4: a batch proof asked for exactly the edits its trial patch holds runs to its end, bound to the patch.</summary>
+    [Fact]
+    public async Task A_batch_proof_of_exactly_its_edits_runs_bound_to_the_patch()
+    {
+        using var b = await Make();
+        var r = Prove(b, _ => { }, asked: new[] { Staged }, batch: true);
+        Assert.Equal(PatchClass.Moves, r.Delta!.Class);
+        Assert.True(File.Exists(r.Receipt));
+    }
+
     /// <summary>A batch's trial patch is written from its edits alone, so a reference it changes beyond them is a refusal, not an enlargement.</summary>
     [Fact]
     public async Task A_batch_patch_changing_a_reference_beyond_its_edits_is_refused()
