@@ -174,4 +174,29 @@ public sealed class NifRenderGeometryCache
         Misses++;
         return _entries[key] = NifOverlapGeometry.Measure(bytes, includeTriangles);
     }
+
+    /// <summary>Measure many models ahead of their <see cref="Measure"/> calls, each distinct content once, on up to
+    /// <paramref name="threads"/> threads: a later <see cref="Measure"/> of the same bytes returns the very outcome measured
+    /// here (as two equal contents always share one), so a caller that prepares its models first gets exactly what it would
+    /// have got one by one. Returns how many contents were measured.</summary>
+    public int MeasureAll(IEnumerable<byte[]> models, bool includeTriangles, int threads)
+    {
+        var todo = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var b in models)
+        {
+            string key = NifOverlapGeometry.CacheIdentity(Convert.ToHexString(SHA256.HashData(b)).ToLowerInvariant(), includeTriangles);
+            if (!_entries.ContainsKey(key)) todo.TryAdd(key, b);
+        }
+        var list = todo.ToList();
+        var done = new NifRenderGeometryOutcome?[list.Count];
+        Parallel.For(0, list.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, threads) }, i =>
+        {
+            // a content that throws is left out: its own Measure call later throws (or not) exactly as it would have
+            try { done[i] = NifOverlapGeometry.Measure(list[i].Value, includeTriangles); } catch (Exception) { done[i] = null; }
+        });
+        int measured = 0;
+        for (int i = 0; i < list.Count; i++)
+            if (done[i] is { } o) { _entries[list[i].Key] = o; Misses++; measured++; }
+        return measured;
+    }
 }
