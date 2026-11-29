@@ -404,18 +404,60 @@ public sealed class LightScene
         return new FacingResult(rays, f, b, none) { BackByOwner = backBy };
     }
 
+    /// <summary>Whether the existing area sampler contributes any lit or leaked area. Blocking only partitions that
+    /// area, so ordinary finite inputs need no shadow rays and stop at the first nonzero sample.</summary>
+    public bool HasReceiver(Vector3 light, double radius, double spacing = 32, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_nodes.Count == 0) return false;
+        // The legacy sampler multiplies k*k as an int. Do not assume nonnegative weights when that can overflow,
+        // or when inputs are nonfinite: preserve the full query's result, including its unusual numeric cases.
+        var root = _nodes[0];
+        double maximumEdge = (root.Max - root.Min).Length;
+        if (!float.IsFinite(light.X) || !float.IsFinite(light.Y) || !float.IsFinite(light.Z)
+            || !double.IsFinite(radius) || !double.IsFinite(spacing) || spacing <= 0
+            || Math.Ceiling(maximumEdge / spacing) > 46340)
+        {
+            var full = Leak(light, radius, spacing, cancellationToken);
+            return full.Lit + full.Leak != 0;
+        }
+        foreach (var sample in ReceiverSamples(light, radius, spacing, cancellationToken))
+            if (sample.Weight != 0) return true;
+        return false;
+    }
+
     /// <summary>Lit and leaked attenuated area around a point light (see the file header). Each triangle inside the radius is
     /// sampled on a barycentric grid of about <paramref name="spacing"/> u; a sample's line to the light starts a small offset
     /// off its surface and is tested against every other triangle.</summary>
-    public LeakResult Leak(Vector3 light, double radius, double spacing = 32)
+    public LeakResult Leak(Vector3 light, double radius, double spacing = 32, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var L = Vector3D.From(light);
+        double lit = 0, leak = 0; int samples = 0, receivers = 0, lastTriangle = -1;
+        var leakBy = new Dictionary<int, double>(); var litBy = new Dictionary<int, double>();
+        foreach (var sample in ReceiverSamples(light, radius, spacing, cancellationToken))
+        {
+            int t = sample.Triangle; double w = sample.Weight;
+            samples++;
+            if (lastTriangle != t) { receivers++; lastTriangle = t; }
+            var start = sample.Point + sample.Normal * 0.5;
+            if (SegmentBlocked(start, L, t)) { leak += w; leakBy[_owner[t]] = leakBy.GetValueOrDefault(_owner[t]) + w; }
+            else { lit += w; litBy[_owner[t]] = litBy.GetValueOrDefault(_owner[t]) + w; }
+        }
+        return new(lit, leak, samples, receivers, leakBy, litBy);
+    }
+
+    readonly record struct ReceiverSample(int Triangle, Vector3D Point, Vector3D Normal, double Weight);
+
+    // Shared by presence and detailed area: retain the traversal, sample positions and arithmetic of Leak.
+    IEnumerable<ReceiverSample> ReceiverSamples(Vector3 light, double radius, double spacing, CancellationToken cancellationToken)
     {
         var L = Vector3D.From(light);
-        double lit = 0, leak = 0; int samples = 0, receivers = 0;
-        var leakBy = new Dictionary<int, double>(); var litBy = new Dictionary<int, double>();
-        if (_nodes.Count == 0) return new(0, 0, 0, 0, leakBy, litBy);
+        if (_nodes.Count == 0) yield break;
         var stack = new Stack<int>(); stack.Push(0);
         while (stack.Count > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var n = _nodes[stack.Pop()];
             double dx = Math.Max(0, Math.Max(n.Min.X - L.X, L.X - n.Max.X)), dy = Math.Max(0, Math.Max(n.Min.Y - L.Y, L.Y - n.Max.Y)), dz = Math.Max(0, Math.Max(n.Min.Z - L.Z, L.Z - n.Max.Z));
             if (dx * dx + dy * dy + dz * dz >= radius * radius) continue;
@@ -428,8 +470,9 @@ public sealed class LightScene
                 double edge = Math.Max((b - a).Length, Math.Max((c - b).Length, (a - c).Length));
                 int k = Math.Max(1, (int)Math.Ceiling(edge / spacing));
                 double subArea = area2 / 2 / (k * k);
-                bool any = false;
                 for (int p = 0; p < k; p++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
                     for (int q = 0; q < k - p; q++)
                         for (int up = 0; up < (q < k - p - 1 ? 2 : 1); up++)
                         {
@@ -443,14 +486,10 @@ public sealed class LightScene
                             double cos = nu.Dot(toL) / d;
                             if (cos <= 0) continue;
                             double w = LightReach.Attenuation(d, radius) * cos * subArea;
-                            samples++; any = true;
-                            var start = pt + nu * 0.5;
-                            if (SegmentBlocked(start, L, t)) { leak += w; leakBy[_owner[t]] = leakBy.GetValueOrDefault(_owner[t]) + w; }
-                            else { lit += w; litBy[_owner[t]] = litBy.GetValueOrDefault(_owner[t]) + w; }
+                            yield return new(t, pt, nu, w);
                         }
-                if (any) receivers++;
+                }
             }
         }
-        return new(lit, leak, samples, receivers, leakBy, litBy);
     }
 }

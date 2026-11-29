@@ -205,6 +205,15 @@ static class LightSelfTest
         Check("leak: the wall's shadowed part behind a crate leaks, its open part is lit; owner kept", "all-or-nothing per triangle; owner lost",
               () => mixed.Leak(new Vector3(-150, 0, 0), 800) is var l && l.LeakByOwner.GetValueOrDefault(3) > 0 && l.LitByOwner.GetValueOrDefault(3) > 0);
 
+        Check("receiver: exact area-zero equivalence on the existing room, solid and blocked-wall fixtures", "a blocked receiver lost or a back face added",
+              () => new[] {
+                  (scene, Vector3.Zero, 800d), (scene, new Vector3(-700, 0, 0), 1000d),
+                  (scene, new Vector3(-700, 0, 0), 150d),
+                  (new LightScene(new[] { (Box(Vector3.Zero, 100, inward: false), (string[]?)null, 1) }), Vector3.Zero, 500d),
+                  (mixed, new Vector3(-150, 0, 0), 800d)
+              }.All(x => x.Item1.Leak(x.Item2, x.Item3) is var full
+                  && x.Item1.HasReceiver(x.Item2, x.Item3) == (full.Lit + full.Leak != 0)));
+
         Check("opaque only: an alpha wall neither blocks nor is lit", "alpha surfaces as occluders",
               () => new LightScene(new[] { (room, Enumerable.Repeat(SurfaceMaterial.AlphaBlend, room.TriangleCount).ToArray(), 1) }) is var s
                     && s.Triangles == 0 && s.NonOpaqueSkipped == room.TriangleCount);
