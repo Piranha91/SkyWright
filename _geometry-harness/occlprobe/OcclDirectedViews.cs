@@ -20,6 +20,7 @@ sealed record OcclDirectedPair(string Policy, string? FactsRefusal, IReadOnlyLis
 static class OcclDirectedViews
 {
     internal const string Policy = "occlusion-directed-observing/1";
+    internal const int MaximumProposals = 24;
     static readonly float[] K = { 0.5f, 1f }, Laterals = { 0f }, Bearings = { 0f, 45f, 135f, 180f, 225f, 315f };
 
     internal static PrimitiveGeometry Geometry(FormKey key, OcclusionPrimitive primitive, string worldspace, string cell)

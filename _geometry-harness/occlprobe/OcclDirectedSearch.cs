@@ -69,6 +69,7 @@ static class OcclDirectedSearch
         OcclStationSource? source = null; OcclusionSnapshot? snapshot = null;
         var planes = new List<OcclDirectedPlane>(); var unknownRecords = new List<string>();
         var contexts = new Dictionary<FormKey, OcclDirectedStationContext>();
+        var stationFacts = new Dictionary<FormKey, OcclDirectedStationMemo>();
         long? total = null; string phase = "prepared inputs", stop = "finite search completed";
         int graphReads = 0, contextsBuilt = 0, fieldsBuilt = 0, freshPairs = 0;
         double? firstCandidateSeconds = null;
@@ -186,23 +187,28 @@ static class OcclDirectedSearch
                         else if (spheres is not { Count: > 0 }) result = Result("unassessed", OcclusionAttribution.ModelUnread);
                         else
                         {
-                            var context = Context(plan);
-                            OcclStationValidation Validate(StationPose pose)
+                            if (!stationFacts.TryGetValue(plan.Plane, out var memo))
                             {
-                                Tick(); var proof = context.Validate(pose, cancel.Token);
-                                // The same deterministic graph prefix is available after eviction/resume. Letting
-                                // every preceding pair extend it would make a later pair depend on cache history.
-                                if (!proof.Complete && proof.Reason == StationRejection.Unreachable
-                                    && context.Navmeshes.Closure.Pending > 0 && context.GraphExpansionReads < RemoteLinksPerPlane)
+                                OcclStationValidation Validate(StationPose pose)
                                 {
-                                    graphReads += context.ExpandGraph(RemoteLinksPerPlane - context.GraphExpansionReads, cancel.Token);
-                                    proof = context.Validate(pose, cancel.Token);
+                                    Tick(); var context = Context(plan); var proof = context.Validate(pose, cancel.Token);
+                                    // Same deterministic prefix after eviction/resume. A preceding content pair
+                                    // cannot extend another pair's proof allowance or alter a cached answer.
+                                    if (!proof.Complete && proof.Reason == StationRejection.Unreachable
+                                        && context.Navmeshes.Closure.Pending > 0 && context.GraphExpansionReads < RemoteLinksPerPlane)
+                                    {
+                                        graphReads += context.ExpandGraph(RemoteLinksPerPlane - context.GraphExpansionReads, cancel.Token);
+                                        proof = context.Validate(pose, cancel.Token);
+                                    }
+                                    return proof;
                                 }
-                                return proof;
+                                memo = new(plan.Plane.ToString(), plan.Worldspace.ToString(),
+                                    (x, y) => { Tick(); return Context(plan).Environment(x, y, cancel.Token); }, Validate);
+                                stationFacts.Add(plan.Plane, memo);
                             }
                             var answer = OcclDirectedViews.Compose(work.Plane.Key, work.Content, plan.Worldspace.ToString(), plan.Cell,
-                                rule, snapshot.Chains, Spheres, (x, y) => { Tick(); return context.Environment(x, y, cancel.Token); },
-                                Validate, BaseGame);
+                                rule, snapshot.Chains, Spheres, (x, y) => { Tick(); return memo.Environment(x, y); },
+                                pose => { Tick(); return memo.Validate(pose); }, BaseGame);
                             var views = answer.Views.Select(v => View(v, targetMods)).ToArray();
                             string status = views.Any(v => v.Disposition == "Candidate") ? "render-candidate"
                                 : answer.FactsRefusal is not null || views.Any(v => v.Disposition is "StationUnassessed" or "AttributionUnassessed")
@@ -249,6 +255,9 @@ static class OcclDirectedSearch
                     : "finite exact-eye measurements in the declared static renderer population; unattempted and unassessed views retained; held admission, no exhaustive clear-world or general game-visibility conclusion" },
             costs = new { totalSeconds = elapsed.Elapsed.TotalSeconds, allowanceSeconds, firstGeometryCandidateSeconds = firstCandidateSeconds,
                 freshPairs, resumedPairs = completed.Count - freshPairs, contextsBuilt, fieldsBuilt, graphReads,
+                stationEnvironmentReads = stationFacts.Values.Sum(m => m.EnvironmentReads),
+                stationEnvironmentHits = stationFacts.Values.Sum(m => m.EnvironmentHits),
+                stationProofReads = stationFacts.Values.Sum(m => m.ProofReads), stationProofHits = stationFacts.Values.Sum(m => m.ProofHits),
                 floorModels.Decodes, floorModels.Evictions, floorModels.RetainedBytes, modelSources.ByteReads,
                 metadataPluginReads = source?.MetadataPluginReads, records = snapshot?.Cost, prepared = source?.Read.Prepared, reused = source?.Read.Reused },
             measurement = renderer is null ? null : new { renderer.Identity, renderer.FirstVisibleSeconds, renderer.ChildJobs,

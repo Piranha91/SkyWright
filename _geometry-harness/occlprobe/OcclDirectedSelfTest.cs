@@ -30,6 +30,59 @@ static class OcclDirectedSelfTest
             => OcclDirectedViews.Compose(plane, content, "world", "cell", rule, input ?? chains, shapes ?? Spheres,
                 environment ?? ((_, _) => ground ?? env), validate ?? Good, "base game");
         var normal = Run();
+        int environmentCalls = 0, proofCalls = 0;
+        var memo = new OcclDirectedStationMemo(plane.ToString(), "world",
+            (_, _) => { environmentCalls++; return env; }, pose => { proofCalls++; return Good(pose); });
+        var firstMemo = Run(validate: memo.Validate, environment: memo.Environment);
+        int firstEnvironmentCalls = environmentCalls, firstProofCalls = proofCalls;
+        var secondMemo = Run(validate: memo.Validate, environment: memo.Environment);
+        string Json(object value) => System.Text.Json.JsonSerializer.Serialize(value);
+        check("SM1 repeated pairs reuse station answers with exact result equality", Json(normal) == Json(firstMemo)
+            && Json(normal) == Json(secondMemo) && firstEnvironmentCalls > 0 && firstProofCalls > 0
+            && environmentCalls == firstEnvironmentCalls && proofCalls == firstProofCalls
+            && memo.EnvironmentHits > 0 && memo.ProofHits > 0, "retained scalar answers, no retained scene requirement");
+        IReadOnlyList<SphereBound>? Shifted(OcclusionVersion _) => new[] { new SphereBound(new(-300, 2500, 30), 20) };
+        var shifted = Run(shapes: Shifted);
+        var shiftedMemo = Run(shapes: Shifted, validate: memo.Validate, environment: memo.Environment);
+        check("SM2 changing content gaze preserves exact cached composition and attribution", Json(shifted) == Json(shiftedMemo)
+            && environmentCalls == firstEnvironmentCalls, "content can change acceptance, not the finite XY inventory");
+        var poseForMemo = normal.Views.First(v => v.Pose.Accepted).Pose;
+        int separateProofs = 0;
+        var storeys = new OcclDirectedStationMemo(plane.ToString(), "world", (_, _) => env,
+            pose => { separateProofs++; return Good(pose); });
+        _ = storeys.Validate(poseForMemo);
+        var higher = poseForMemo with { Eye = poseForMemo.Eye + new Vector3(0, 0, 100) };
+        var changedStorey = poseForMemo with { NavZ = poseForMemo.NavZ + 100 };
+        var higherProof = storeys.Validate(higher); _ = storeys.Validate(changedStorey);
+        check("SM3 station keys preserve exact eye and navigation storey", separateProofs == 3 && higherProof.Eye == higher.Eye,
+            "same XY is insufficient for a route proof");
+        bool Foreign(StationPose pose)
+        {
+            try { _ = storeys.Validate(pose); return false; } catch (OcclStationUnreadable) { return true; }
+        }
+        check("SM4 foreign plane or world cannot reuse a station proof", Foreign(poseForMemo with { Primitive = "another" })
+            && Foreign(poseForMemo with { Worldspace = "another" }), "one memo per plane and snapshot");
+        int interruptedReads = 0;
+        var interruptedMemo = new OcclDirectedStationMemo(plane.ToString(), "world",
+            (_, _) => { interruptedReads++; throw new OperationCanceledException(); }, Good);
+        for (int n = 0; n < 2; n++) try { _ = interruptedMemo.Environment(1, 2); } catch (OperationCanceledException) { }
+        check("SM5 interrupted reads are never reusable facts", interruptedReads == 2 && interruptedMemo.EnvironmentReads == 0,
+            "cancellation propagates and does not publish a placeholder");
+        var finiteMemo = new OcclDirectedStationMemo(plane.ToString(), "world", (_, _) => env, Good);
+        for (int n = 0; n < 24; n++) _ = finiteMemo.Environment(n, 0);
+        bool bounded = false; try { _ = finiteMemo.Environment(24, 0); } catch (OcclStationUnreadable) { bounded = true; }
+        check("SM6 finite proposals bound retained answers", bounded && finiteMemo.EnvironmentReads == 24,
+            "a changed composer cannot silently grow a full-world cache");
+        var unknownMemo = new OcclDirectedStationMemo(plane.ToString(), "world", (_, _) => env,
+            pose => new(false, StationRejection.Unreachable, pose.Eye, "graph prefix incomplete"));
+        var unknownFirst = Run(validate: unknownMemo.Validate, environment: unknownMemo.Environment);
+        var unknownSecond = Run(validate: unknownMemo.Validate, environment: unknownMemo.Environment);
+        check("SM7 incomplete cached proof stays unassessed", unknownFirst.Candidates == 0 && Json(unknownFirst) == Json(unknownSecond)
+            && unknownSecond.Views.Any(v => v.Disposition == OcclDirectedDisposition.StationUnassessed), "no healthy negative");
+        var changedEnv = env with { Covered = false };
+        var nextSnapshot = new OcclDirectedStationMemo(plane.ToString(), "world", (_, _) => changedEnv, Good);
+        check("SM8 separate snapshots share no station state", nextSnapshot.Environment(1, 2) == changedEnv
+            && memo.Environment(1, 2) == env, "search lifetime is the snapshot boundary");
         foreach (var (kind, rotation, extent) in new[] {
             (OcclusionPrimitiveKind.PortalBox, new Vec3(0, 0, 0), new Vector3(2000, 2, 1000)),
             (OcclusionPrimitiveKind.Box, new Vec3(0, 0, 0.7f), new Vector3(20000, 15000, 10000)) })
