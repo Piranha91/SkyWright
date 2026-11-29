@@ -117,11 +117,12 @@ internal sealed class EditSession
 
     /// <summary>The proof's words replace a staged nudge's note, when the object's last staged edit is still that nudge at
     /// <paramref name="pose"/> (it may have been undone or moved while the proof ran: then nothing changes and false).</summary>
-    internal bool UpdateNudge(FormKey key, RefPlacementEdit.Pose pose, string note)
+    internal bool UpdateNudge(FormKey key, RefPlacementEdit.Pose pose, string note, PendingEdit? expected = null)
     {
         int i = _pending.FindLastIndex(e => e.Ref == key);
         _proving.Remove(key);
-        if (i < 0 || _pending[i].Nudge is null || _pending[i].After != pose) return false;
+        if (i < 0 || _pending[i].Nudge is null || _pending[i].After != pose
+            || (expected is not null && !ReferenceEquals(_pending[i], expected))) return false;
         _pending[i] = _pending[i] with { Nudge = note };
         Changed?.Invoke($"{key}'s nudge: {NudgeRule.WordsOf(note)}");
         return true;

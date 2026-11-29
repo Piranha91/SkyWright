@@ -627,18 +627,35 @@ internal sealed class NudgeLane
 /// changes what a patch holds (a commit, a revert of a written edit), then dropped and read again. A press whose object a held
 /// neighbourhood covers starts no probe; a press during a read waits for it and says so; an object no neighbourhood covers
 /// (one of a cell added later) has its own read. Other objects' staged places are not in it (Gate D's).</summary>
-internal sealed class NudgeScopes
+internal sealed class NudgeScopes : IDisposable
 {
     internal delegate Task<NudgeScope> Read(IReadOnlyList<string> seeds, CancellationToken ct);
 
     readonly Read _read;
     readonly object _lock = new();
     readonly List<NudgeScope> _held = new();
+    readonly SemaphoreSlim _worker = new(1, 1);
+    CancellationTokenSource _generationStop = new();
+    bool _closed;
+    EditSession? _attached;
     (Task<NudgeScope> Task, IReadOnlyList<string> Seeds, System.Diagnostics.Stopwatch Clock, int Generation)? _reading;
     Func<IReadOnlyList<string>>? _seeds;
     int _generation;
 
     internal NudgeScopes(Read read) { _read = read; }
+
+    internal int Generation { get { lock (_lock) return _generation; } }
+    /// <summary>Recheck at the UI's staging boundary, after any awaited work.</summary>
+    internal bool IsCurrent(NudgeScope scope) { lock (_lock) return !_closed && _held.Contains(scope); }
+    internal string StageIfCurrent(NudgeScope? scope, Func<string> stage)
+    {
+        lock (_lock)
+        {
+            if (_closed || scope is null || !_held.Contains(scope))
+                return "nothing is staged: the neighbourhood changed; nudge again.";
+            return stage();
+        }
+    }
 
     /// <summary>How many reads were started (a probe run each).</summary>
     internal int Reads { get; private set; }
@@ -667,9 +684,12 @@ internal sealed class NudgeScopes
         if (pending is { } p)
         {
             var w = System.Diagnostics.Stopwatch.StartNew();
-            var got = await p.Task.WaitAsync(ct).ConfigureAwait(false);
-            // a write since the read started (a commit, a revert of a written edit) made it stale: it is not handed to the press
-            if (Current(p.Generation) && keys.All(got.Covers)) return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read; the nudge waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+            try
+            {
+                var got = await p.Task.WaitAsync(ct).ConfigureAwait(false);
+                if (Current(p.Generation) && keys.All(got.Covers)) return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read; the nudge waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+            }
+            catch (Exception) when (!ct.IsCancellationRequested && !Current(p.Generation)) { }
         }
         var own = await CurrentRead(seeds, ct).ConfigureAwait(false);
         var missing = keys.Where(k => !own.Covers(k)).ToList();
@@ -681,7 +701,13 @@ internal sealed class NudgeScopes
     internal string? Dropped { get; private set; }
 
     /// <summary>Drop the held neighbourhoods when what a patch holds changes, and read again in the background.</summary>
-    internal void Attach(EditSession session) => session.WrittenChanged += () => Drop("a written edit changed what a patch holds");
+    internal void Attach(EditSession session)
+    {
+        if (_attached is not null) _attached.WrittenChanged -= WrittenChanged;
+        _attached = session;
+        session.WrittenChanged += WrittenChanged;
+    }
+    void WrittenChanged() => Drop("a written edit changed what a patch holds");
 
     /// <summary>Start a read in the background for the scene's seeds (and remember them, to read again after a drop).</summary>
     internal Task<NudgeScope> Start(Func<IReadOnlyList<string>> seeds)
@@ -692,7 +718,7 @@ internal sealed class NudgeScopes
 
     /// <summary>Codex review: no read started before the last drop is handed to a press. <paramref name="generation"/> is the
     /// read's; a drop since makes it stale.</summary>
-    bool Current(int generation) { lock (_lock) return generation == _generation; }
+    bool Current(int generation) { lock (_lock) return !_closed && generation == _generation; }
 
     /// <summary>A read of <paramref name="seeds"/> that no write has invalidated by the time it ends: a read that a drop made
     /// stale while the press waited is read again (each round needs another write, so this ends when the writes stop).</summary>
@@ -700,9 +726,14 @@ internal sealed class NudgeScopes
     {
         while (true)
         {
+            ct.ThrowIfCancellationRequested();
             var (task, gen) = BeginRead(seeds);
-            var got = await task.WaitAsync(ct).ConfigureAwait(false);
-            if (Current(gen)) return got;
+            try
+            {
+                var got = await task.WaitAsync(ct).ConfigureAwait(false);
+                if (Current(gen)) return got;
+            }
+            catch (Exception) when (!ct.IsCancellationRequested && !Current(gen)) { }
         }
     }
 
@@ -712,16 +743,32 @@ internal sealed class NudgeScopes
     {
         lock (_lock)
         {
+            if (_closed) throw new OperationCanceledException("The scene closed, so its neighbourhood read was stopped.");
             if (_reading is { Task.IsCompleted: false } r && seeds.All(r.Seeds.Contains)) return (r.Task, r.Generation);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Reads++;
             int gen = _generation;
+            var token = _generationStop.Token;
             var t = Task.Run(async () =>
             {
-                var scope = await _read(seeds, CancellationToken.None).ConfigureAwait(false);
-                // a read started before a drop is not held: it read what the patches held then
-                lock (_lock) { if (gen == _generation) _held.Add(scope); Last = (clock.Elapsed.TotalSeconds, scope.Entries.Count, scope.Models.Count, seeds.Count); }
-                return scope;
+                // One reader owns the slot, including while cancellation drains its
+                // child process. Incompatible or superseded requests cannot overlap it.
+                await _worker.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    var scope = await _read(seeds, token).ConfigureAwait(false);
+                    lock (_lock)
+                    {
+                        if (!_closed && gen == _generation)
+                        {
+                            _held.Add(scope);
+                            Last = (clock.Elapsed.TotalSeconds, scope.Entries.Count, scope.Models.Count, seeds.Count);
+                        }
+                    }
+                    return scope;
+                }
+                finally { _worker.Release(); }
             });
             _reading = (t, seeds, clock, gen);
             return (t, gen);
@@ -731,8 +778,29 @@ internal sealed class NudgeScopes
     /// <summary>Drop every held neighbourhood (and forget a read in flight), then read the scene's seeds again in the background.</summary>
     internal void Drop(string why)
     {
-        lock (_lock) { _held.Clear(); _reading = null; Dropped = why; _generation++; }
+        CancellationTokenSource old;
+        lock (_lock)
+        {
+            if (_closed) return;
+            old = _generationStop; _generationStop = new();
+            _held.Clear(); _reading = null; Dropped = why; _generation++;
+        }
+        old.Cancel(); old.Dispose();
         if (_seeds is { } s) Begin(s());
+    }
+
+    public void Dispose()
+    {
+        CancellationTokenSource stop;
+        lock (_lock)
+        {
+            if (_closed) return;
+            _closed = true; _generation++; _held.Clear(); _reading = null;
+            stop = _generationStop;
+        }
+        if (_attached is not null) _attached.WrittenChanged -= WrittenChanged;
+        stop.Cancel(); stop.Dispose();
+        // A draining read still owns _worker; its finally releases it.
     }
 
     /// <summary>The neighbourhood to judge <paramref name="key"/> on: a held one that covers it (no probe); the read in flight
@@ -752,10 +820,13 @@ internal sealed class NudgeScopes
         if (pending is { } p)
         {
             var w = System.Diagnostics.Stopwatch.StartNew();
-            var got = await p.Task.WaitAsync(ct).ConfigureAwait(false);
-            // a write since the read started made it stale: it is not handed to the press
-            if (Current(p.Generation) && got.Covers(key))
-                return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read ({since?.Elapsed.TotalSeconds - w.Elapsed.TotalSeconds:0} s in when pressed); the press waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+            try
+            {
+                var got = await p.Task.WaitAsync(ct).ConfigureAwait(false);
+                if (Current(p.Generation) && got.Covers(key))
+                    return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read ({since?.Elapsed.TotalSeconds - w.Elapsed.TotalSeconds:0} s in when pressed); the press waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+            }
+            catch (Exception) when (!ct.IsCancellationRequested && !Current(p.Generation)) { }
         }
         var own = await CurrentRead(seeds, ct).ConfigureAwait(false);
         return (own, "no neighbourhood held covered this object, so one was read for it");

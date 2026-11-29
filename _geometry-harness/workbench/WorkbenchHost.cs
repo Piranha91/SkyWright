@@ -413,6 +413,8 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         else _window.Dispatcher.BeginInvoke(Start, DispatcherPriority.Loaded);
         if (!Shell.Closed) Dispatcher.PushFrame(_frameLoop);
         _alive = false;
+        _nudgeStop?.Cancel();
+        _nudgeScopes?.Dispose();
         try { _preloadProcess?.Kill(); } catch (InvalidOperationException) { }   // a preload for a scene that is gone
         // the scene's asset owners are disposed when this loop returns: the prefetch stops reading through them first
         _prefetch?.Cancel();
@@ -1828,8 +1830,6 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             var dir = Path.Combine(workFolder, "nudge-scope-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..6]);
             Directory.CreateDirectory(dir);
             var sc = ReadScope(probeExe, seeds, dir, candidate, t, game, WorldReadFolder.Folder(workFolder), ct);
-            long bytes = sc.Models.Sum(m => (long)m.Vertices.Length * 12 + m.Indices.Length * 4L);
-            _window?.Dispatcher.BeginInvoke(() => Say(FormattableString.Invariant($"nudge: the scene's neighbourhood is read ({sc.Entries.Count:N0} objects, {sc.Models.Count:N0} models, {bytes / 1048576.0:0.0} MiB of model soups, {seeds.Count} seed(s)); the app's working set is now {System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 / 1048576:N0} MiB")));
             return sc;
         }, ct));
         scopes.Attach(_session);
@@ -1865,7 +1865,8 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Say($"nudge: reading the scene's neighbourhood in the background ({SceneNudgeSeeds().Count} objects of its overlap rows)");
             var sc = await scopes.Start(SceneNudgeSeeds);
-            Say(FormattableString.Invariant($"NUDGE NEIGHBOURHOOD READ in {clock.Elapsed.TotalSeconds:0.0} s after the scene opened its read ({sc.Entries.Count:N0} objects)"));
+            if (scopes.IsCurrent(sc))
+                Say(FormattableString.Invariant($"NUDGE NEIGHBOURHOOD READ in {clock.Elapsed.TotalSeconds:0.0} s after the scene opened its read ({sc.Entries.Count:N0} objects)"));
         }
         catch (Exception ex) { Say("nudge: the scene's neighbourhood could not be read in the background (" + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message + "); a press reads it then."); }
     }
@@ -1962,11 +1963,16 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         // a read of its own (when no held neighbourhood covers the object): the scene's seeds, this object and its other first
         var seeds = SceneNudgeSeeds().Prepend(otherKey).Prepend(key.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var settle = SettleSnapshot(key, home);
+        var scopes = NudgeScopesFor(probeExe, candidate, t, game, trials.WorkFolder!);
+        int proofGeneration = scopes.Generation;
+        PendingEdit? proofEdit = null;
         NudgeQuick? quick = null;
         NudgeScope? scope = null;
         var lane = new NudgeLane(settle,
             (req, ct) => Task.Run(() =>
             {
+                if (scope is null || !scopes.IsCurrent(scope))
+                    throw new OperationCanceledException("The neighbourhood changed; nudge again.");
                 if (quick is null)
                 {
                     var (q, no) = NudgeQuick.Prepare(scope!, req.Subject.ToString(), req.Other.ToString(), req.Home.Position, NudgeRule.Cap + 30f, ct);
@@ -1982,16 +1988,18 @@ internal sealed class WorkbenchHost : IWorkbenchScene
                                             quick.Home.Hits.Select(h => h.Key).ToList(), quick.Near.Count, quick.NoGeometry, 0);
             }, ct),
             (edit, n, ct) => trials.ProveAsync(edit, n, contact: true, ct),
-            (pose, staged) => _window!.Dispatcher.Invoke(() =>
+            (pose, staged) => _window!.Dispatcher.Invoke(() => scopes.StageIfCurrent(scope, () =>
             {
+                if (!_alive) return "nothing is staged: the scene closed.";
                 // the object may have been edited while the search ran: then nothing is staged
                 if (NudgeRule.OneFix(_session, key) is { } changed) return "nothing is staged: " + changed;
-                _session.Stage(key, pose, staged);
+                proofEdit = _session.Stage(key, pose, staged);
                 _session.ProofStarted(key);
+                proofGeneration = scopes.Generation;
                 AfterStage();
                 Say($"staged: nudge {name ?? key.ToString()} {staged}" + (note is null ? "" : " " + note));
                 return $"staged: nudge {name ?? key.ToString()} {staged}";
-            }),
+            })),
             s => _window?.Dispatcher.BeginInvoke(() => { Say(s); Shell.SetBanner(s); }),
             NameOf,
             s => _window?.Dispatcher.BeginInvoke(() => Say(s)));
@@ -2006,12 +2014,18 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             NudgeProved r;
             try { r = await proof; }
             catch (Exception ex) { r = new NudgeProved(key, _session.Current(key), false, "not checked", "", "the proof of the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message); }
+            if (!_alive) return "the scene closed, so the nudge's proof is not kept.";
             string said = _window!.Dispatcher.Invoke(() =>
             {
+                if (proofGeneration != scopes.Generation)
+                {
+                    _session.ProofEnded(key);
+                    return "the load order changed while the nudge's proof ran, so its word is not kept; prove the staged place again.";
+                }
                 if (!r.Confirmed && r.Word != "stopped" && r.Note.Length > 0)
                     (_nudgeRejected.TryGetValue(key, out var l) ? l : _nudgeRejected[key] = new List<Vec3>()).Add(r.Pose.Position);
                 if (r.Note.Length == 0) { _session.ProofEnded(key); return r.Banner; }
-                return _session.UpdateNudge(key, r.Pose, r.Note) ? r.Banner
+                return _session.UpdateNudge(key, r.Pose, r.Note, proofEdit) ? r.Banner
                     : $"the nudge of {name ?? key.ToString()} was undone or changed while its proof ran, so the proof's word ({r.Word}) is not kept.";
             });
             Say(FormattableString.Invariant($"NUDGE PROOF of {key} ended {pressed.Elapsed.TotalSeconds:0.0} s after the press: {r.Word}"));
@@ -2021,6 +2035,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         if (action == "prove")
         {
             var pose = _session.Current(key);
+            proofEdit = _session.Pending.LastOrDefault(e => e.Ref == key);
             _window?.Dispatcher.Invoke(() => _session.ProofStarted(key));
             NudgeProving = Proven(lane.ProveStaged(key, name, home, pose, ok, stop.Token));
             NudgeChanged?.Invoke();
@@ -2032,7 +2047,6 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             try
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                var scopes = NudgeScopesFor(probeExe, candidate, t, game, trials.WorkFolder!);
                 if (!scopes.Holds(key.ToString())) Show($"nudge {name ?? key.ToString()}: waiting for the neighbourhood the probe judges on ({(scopes.Reading ? "the scene's read is still running" : "no neighbourhood held covers this object, so one is read for it, about 20 s")})");
                 var (have, waited) = await scopes.ForAsync(key.ToString(), seeds, stop.Token);
                 _nudgeScopeSeconds = sw.Elapsed.TotalSeconds;
@@ -2153,15 +2167,19 @@ internal sealed class WorkbenchHost : IWorkbenchScene
 
         var rowOf = chosen.ToDictionary(r => r.Row.Identity, r => r.Row);
         var stop = new CancellationTokenSource();
+        NudgeScope? batchScope = null;
+        int proofGeneration = scopes.Generation;
         NudgeBatchLane MakeLane(IReadOnlyList<NudgeMover> mv, PatchWriter pw) => new NudgeBatchLane(BatchSettle(mv.Select(m => m.Key).Concat(mv.SelectMany(m => m.Others)).Distinct().ToList()),
-            (moves, id) => _window!.Dispatcher.Invoke(() =>
+            (moves, id) => _window!.Dispatcher.Invoke(() => scopes.StageIfCurrent(batchScope, () =>
             {
+                if (!_alive) return "nothing is staged: the scene closed.";
                 try { _session.StageBatch(moves, id); }
                 catch (InvalidOperationException ex) { return ex.Message.StartsWith("nothing is staged", StringComparison.Ordinal) ? ex.Message : "nothing is staged: " + ex.Message; }
                 foreach (var m in moves) _session.ProofStarted(m.Key);
+                proofGeneration = scopes.Generation;
                 AfterStage();
                 return $"staged {moves.Count} move(s) as one change";
-            }),
+            })),
             (edits, ct) => ProveBatchAsync(edits, mv, rowOf, work, ct),
             (edits, ct) => BatchMastersAsync(pw, edits, ct),
             s => _window?.Dispatcher.BeginInvoke(() => Shell.SetBanner(s)), NameOf, s => _window?.Dispatcher.BeginInvoke(() => Say(s)))
@@ -2176,8 +2194,14 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             NudgeBatchProved r;
             try { r = await proof; }
             catch (Exception ex) { return "the proof of the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
+            if (!_alive) return "the scene closed, so the nudge's proof is not kept.";
             string said = _window!.Dispatcher.Invoke(() =>
             {
+                if (proofGeneration != scopes.Generation)
+                {
+                    foreach (var k in r.Poses.Keys) _session.ProofEnded(k);
+                    return "the load order changed while the nudge's proof ran, so its word is not kept; prove the staged places again.";
+                }
                 if (!_session.UpdateBatch(r.Batch, r.Notes, r.Poses)) return $"the nudge of {label} was undone or changed while its proof ran, so the proof's word ({r.Word}) is not kept.";
                 _batchEvidence[r.Batch] = r.Evidence;
                 return r.Banner;
@@ -2237,6 +2261,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
                 var allKeys = movers.Select(m => m.Key.ToString()).Concat(movers.SelectMany(m => m.Others.Select(o => o.ToString()))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (!scopes.HoldsAll(allKeys)) Show($"nudge of {label}: waiting for the neighbourhood the probe judges on ({(scopes.Reading ? "the scene's read is still running" : "no neighbourhood held covers all of it, so one is read for it")})");
                 var (have, waited) = await scopes.ForAllAsync(allKeys, seeds, stop.Token);
+                batchScope = have;
                 double scopeSeconds = sw.Elapsed.TotalSeconds;
                 if (scope == "plugin")
                 {
