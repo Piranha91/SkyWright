@@ -37,7 +37,7 @@ internal static class ProbeNames
         "environment.occlusion" => "An experimental search for objects that occlusion planes may hide while they should be visible; game behavior is not confirmed.",
         "geometry.fixture-empty-space" => "Fixtures left hanging in empty air after another mod removed the room around them.",
         "geometry.stranded-object" => "Objects left out of reach after another mod moved the walkable ground away from them.",
-        "geometry.load-door" => "Doors whose far side another mod changed: characters cannot walk on from where they arrive, or the far door no longer leads back.",
+        "geometry.load-door" => "Load doors whose partner no longer leads back as it did before; arrival safety and characters walking on remain unconfirmed.",
         "geometry.declared-dependencies" => "Objects tied to another object (enable parent, linked reference, activate parent) that a later plugin moved apart.",
         "geometry.bos-overlay" => "Which objects the game really shows once Base Object Swapper's _SWAP.ini files apply.",
         "geometry.route-cut" => "Objects placed across a path NPCs walk.",

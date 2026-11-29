@@ -127,13 +127,13 @@ internal static class ProbeHelp
             """),
 
         ["geometry.load-door"] = new(
-            "Finds load doors whose far side another mod changed: characters who follow you through cannot walk on from where the door puts them, or the far door no longer leads back to this one.",
+            "Reports load doors whose partner no longer leads back as it did with the door's own mod; arrival safety and characters walking on remain unconfirmed.",
             """
-            A load door puts whoever goes through it at its arrival point, next to the far door. Characters walk on the navmesh, the invisible floor plan the game uses for walking; when a later mod changes the navmesh on the far side, the arrival point can end up away from it, and characters who follow you through have nowhere to walk on from.
+            A load door records an arrival point and a partner door. The normal comparison checks whether the partner still leads back, leads somewhere else, has no return link, or was removed. It compares your load order with the door's own mod and the files that mod needs. A changed return link is a record fact; it does not show whether a character can arrive or leave safely.
 
-            For each load door, the probe measures how far the arrival point lies from the walkable ground that wins in your load order, and how far it lay from the walkable ground the door's own mod was made with. It also checks that the far door still leads back to this door, as it did with the door's own mod. Indoors it searches the far door's room; outdoors the arrival's cell and the cells around it.
+            Experimental arrival measurements collect physical surfaces on every storey, nearby walking triangles, and their local connections. A chosen body shape can also be checked for nearby surfaces. Missing geometry and unfinished work remain unassessed.
 
-            It does not report a door when the mod that changed the far side was made with the door's mod loaded, or when both are the game's own files; a door already broken with its own mod is counted, not listed. Whether the player arrives safely (falls, gets stuck, or lands inside an object) is not checked yet. Its limits are not yet set by a look in the game, so a scan does not run it unless you tick it.
+            Distance from the navmesh alone does not establish whether characters can walk on, and these measurements do not establish a safe landing, a harmful fall or a usable route. The check stays held in the app while those behavioral questions remain unconfirmed.
             """),
 
         ["environment.occlusion"] = new(

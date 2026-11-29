@@ -35,6 +35,20 @@ public sealed class DoorWordsTests
     static string Say(string summary) => DoorWords.Sentence(DoorWords.CheckId, summary) ?? throw new Xunit.Sdk.XunitException("no sentence for: " + summary);
 
     [Fact]
+    public void Tile_and_help_do_not_turn_navigation_distance_into_a_gameplay_claim()
+    {
+        var help = ProbeHelp.Of(DoorWords.CheckId)!;
+        foreach (var text in new[] { ProbeNames.Says(DoorWords.CheckId), help.What, help.How })
+        {
+            Assert.Contains("unconfirmed", text);
+            Assert.DoesNotContain("characters cannot walk on", text);
+            Assert.DoesNotContain("have nowhere to walk on", text);
+        }
+        Assert.Contains("does not establish whether characters can walk on", help.How);
+        Assert.Contains("normal comparison", help.How);
+    }
+
+    [Fact]
     public void Every_row_the_probe_writes_reads_as_a_plain_sentence()
     {
         var rows = Rows();
