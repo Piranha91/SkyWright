@@ -30,6 +30,22 @@ static class OcclDirectedSelfTest
             => OcclDirectedViews.Compose(plane, content, "world", "cell", rule, input ?? chains, shapes ?? Spheres,
                 environment ?? ((_, _) => ground ?? env), validate ?? Good, "base game");
         var normal = Run();
+        foreach (var (kind, rotation, extent) in new[] {
+            (OcclusionPrimitiveKind.PortalBox, new Vec3(0, 0, 0), new Vector3(2000, 2, 1000)),
+            (OcclusionPrimitiveKind.Box, new Vec3(0, 0, 0.7f), new Vector3(20000, 15000, 10000)) })
+        {
+            var p = primitive with { Kind = kind, Rotation = rotation, Bounds = extent, Position = new(-4095, 4095, 0) };
+            var altered = new OcclusionChains(); altered.Add(plane, P(p)); altered.Add(content, c);
+            var actual = Run(input: altered).Views.Select(v => StationLookup.GridOf(v.Pose.Eye.X, v.Pose.Eye.Y)).ToHashSet();
+            var planned = OcclDirectedViews.RequiredSquares(OcclDirectedViews.Geometry(plane, p, "world", "cell"));
+            check("SP1 " + kind + " plans every exact composer square", actual.SetEquals(planned),
+                "includes rotated, giant and negative-grid positions; no model or floor callback");
+        }
+        bool badPlan = false;
+        try { OcclDirectedViews.RequiredSquares(OcclDirectedViews.Geometry(plane,
+            primitive with { Position = new(float.PositiveInfinity, 0, 0) }, "world", "cell")); }
+        catch (OcclStationUnreadable) { badPlan = true; }
+        check("SP2 invalid station grid refuses before reading cells", badPlan, "nonfinite input is not mapped to an arbitrary integer grid");
         check("DV1 PortalBox search has twelve accounted proposals and both sides", normal.Proposed == 12 && normal.FactsRefusal is null
             && normal.Views.Select(v => v.Pose.Side).Distinct().Count() == 2 && normal.Views.Select(v => v.Id).Distinct().Count() == 12,
             $"proposed {normal.Proposed}");

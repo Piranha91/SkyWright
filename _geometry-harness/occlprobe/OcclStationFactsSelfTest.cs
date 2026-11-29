@@ -19,6 +19,13 @@ static class OcclStationFactsSelfTest
             var snapshot = OcclusionSnapshot.Read(read, cells, Array.Empty<FormKey>(), names, masters);
             var squares = new HashSet<(int X, int Y)> { (5, 0) };
             var facts = new OcclStationFacts(source, snapshot, MovedRefFixture.W, squares);
+            var plannedCells = OcclStationFacts.RequiredCells(read, MovedRefFixture.W, squares);
+            var plannedSnapshot = OcclusionSnapshot.Read(read, plannedCells, Array.Empty<FormKey>(), names, masters);
+            var plannedFacts = new OcclStationFacts(source, plannedSnapshot, MovedRefFixture.W, squares);
+            check("SP3 planned dependency cells can construct the live floor input", plannedFacts.Complete
+                && plannedFacts.FloorReferencesAt((5, 0)).Select(r => r.FormKey).ToHashSet()
+                    .SetEquals(facts.FloorReferencesAt((5, 0)).Select(r => r.FormKey)),
+                "compare against the independently seeded all-cell fixture, including moved and persistent references");
             var held = facts.References.Values.SelectMany(r => r.Keys).ToHashSet();
             check("SF1 station floor follows moves restorations and header deletions", facts.Complete
                 && held.Contains(MovedRefFixture.M1) && held.Contains(MovedRefFixture.U1) && held.Contains(MovedRefFixture.D4)

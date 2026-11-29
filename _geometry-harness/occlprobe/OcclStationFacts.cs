@@ -69,6 +69,30 @@ sealed record StationRawFacts(string Snapshot, IReadOnlyDictionary<FormKey, Stat
 /// actually asks for it, and no route sampling runs here. The caller owns navmesh/child/primitive proof.</summary>
 sealed class OcclStationFacts
 {
+    /// <summary>The same cell selection used by the reader, exposed before record closure is built.
+    /// Persistent, displaced and large-reference anchor cells cannot disappear from the planned scope.</summary>
+    internal static IReadOnlySet<FormKey> RequiredCells(WorldRead read, FormKey world,
+        IReadOnlySet<(int X, int Y)> stationSquares)
+    {
+        var floorSquares = FloorSquares(stationSquares);
+        bool Anchor((int X, int Y) a) => stationSquares.Any(g => Math.Abs((long)a.X - g.X) <= RingReach.LargeRadius
+            && Math.Abs((long)a.Y - g.Y) <= RingReach.LargeRadius);
+        return Enumerable.Range(0, read.PluginNames.Count).SelectMany(read.PluginCells)
+            .Where(c => !c.Interior && c.Worldspace == world
+                && (c.IsPersistentCell || c.HoldsPersistent || c.Grid is not { } grid || Anchor(grid)
+                    || (c.PlacedSquares is { } b && floorSquares.Any(g => g.X >= b.MinX && g.X <= b.MaxX && g.Y >= b.MinY && g.Y <= b.MaxY))))
+            .Select(c => c.Cell).ToHashSet();
+    }
+
+    static HashSet<(int X, int Y)> FloorSquares(IReadOnlySet<(int X, int Y)> squares)
+    {
+        var result = new HashSet<(int X, int Y)>();
+        foreach (var (x, y) in squares)
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++) result.Add((checked(x + dx), checked(y + dy)));
+        return result;
+    }
+
     readonly FormKey _world;
     readonly OcclusionSnapshot _snapshot;
     readonly FloorFeed.FloorIndex _floor;
@@ -102,10 +126,7 @@ sealed class OcclStationFacts
         if (snapshot.WorldReadIdentity != read.Identity)
             throw new ArgumentException("Station records and prepared cells belong to different input snapshots.");
         _world = world; _snapshot = snapshot; _squares = stationSquares.ToHashSet();
-        var floorSquares = new HashSet<(int X, int Y)>();
-        foreach (var (x, y) in _squares)
-            for (int dx = -1; dx <= 1; dx++)
-                for (int dy = -1; dy <= 1; dy++) floorSquares.Add((checked(x + dx), checked(y + dy)));
+        var floorSquares = FloorSquares(_squares);
         bool Anchor((int X, int Y) a) => _squares.Any(g => Math.Abs((long)a.X - g.X) <= RingReach.LargeRadius
             && Math.Abs((long)a.Y - g.Y) <= RingReach.LargeRadius);
         _floor = new((ws, g) => ws == world && floorSquares.Contains(g), (ws, a) => ws == world && Anchor(a));
@@ -113,10 +134,7 @@ sealed class OcclStationFacts
             ? new EnableFacts(v.InitiallyDisabled, v.EnableParent, v.Opposite) : null, EnablePopulation.BaselineStateName);
         var navs = new HashSet<FormKey>(); NavmeshSeeds = navs;
         var tables = Enumerable.Range(0, paths.Count).Select(read.PluginCells).ToArray();
-        bool Wanted(WorldPluginCell c) => !c.Interior && c.Worldspace == world
-            && (c.IsPersistentCell || c.HoldsPersistent || c.Grid is not { } grid || Anchor(grid)
-                || (c.PlacedSquares is { } b && floorSquares.Any(g => g.X >= b.MinX && g.X <= b.MaxX && g.Y >= b.MinY && g.Y <= b.MaxY)));
-        var selectedCells = tables.SelectMany(t => t).Where(Wanted).Select(c => c.Cell).ToHashSet();
+        var selectedCells = RequiredCells(read, world, _squares);
         var covered = snapshot.Cells.ToHashSet();
         foreach (var missing in selectedCells.Except(covered).OrderBy(k => k.ToString(), StringComparer.Ordinal))
             _refusals.Add($"record dependency snapshot does not cover station cell {missing}");

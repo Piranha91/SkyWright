@@ -22,6 +22,28 @@ static class OcclDirectedViews
     internal const string Policy = "occlusion-directed-observing/1";
     static readonly float[] K = { 0.5f, 1f }, Laterals = { 0f }, Bearings = { 0f, 45f, 135f, 180f, 225f, 315f };
 
+    internal static PrimitiveGeometry Geometry(FormKey key, OcclusionPrimitive primitive, string worldspace, string cell)
+        => new(key.ToString(), primitive.Kind == OcclusionPrimitiveKind.Box ? PrimitiveKind.Box : PrimitiveKind.PortalBox,
+            primitive.Bounds * primitive.Scale, primitive.Position,
+            new(primitive.Rotation.X, primitive.Rotation.Y, primitive.Rotation.Z), worldspace, cell);
+
+    /// <summary>The composer's exact finite XY inventory, before any navmesh, floor or model read.
+    /// Content changes the gaze and rejection, not these positions. This pass makes no station claim.</summary>
+    internal static IReadOnlySet<(int X, int Y)> RequiredSquares(PrimitiveGeometry geometry)
+    {
+        var squares = new HashSet<(int X, int Y)>();
+        StationRule.ComposeObserving(geometry, Policy, (x, y) =>
+        {
+            if (!float.IsFinite(x) || !float.IsFinite(y) || Math.Abs((double)x / 4096) >= int.MaxValue - 8
+                || Math.Abs((double)y / 4096) >= int.MaxValue - 8)
+                throw new OcclStationUnreadable("the primitive proposes coordinates outside the supported station grid");
+            squares.Add(StationLookup.GridOf(x, y));
+            return new(false, false, false, 0, new(0, 0, FloorSource.None, NoFloorReason.NoSurface, false, 0),
+                geometry.Cell, geometry.Worldspace, WaterResolution.NotTested);
+        }, Array.Empty<ContentBound>(), kValues: K, laterals: Laterals, bearingsDeg: Bearings);
+        return squares;
+    }
+
     internal static OcclDirectedPair Compose(FormKey plane, FormKey content, string worldspace, string cell,
         OcclusionRule rule, OcclusionChains chains, Func<OcclusionVersion, IReadOnlyList<SphereBound>?> shapes,
         Func<float, float, StationEnvironment> environment, Func<StationPose, OcclStationValidation> validate,
@@ -37,8 +59,7 @@ static class OcclDirectedViews
         if (spheres is not { Count: > 0 } || spheres.Any(s => !float.IsFinite(s.Center.X) || !float.IsFinite(s.Center.Y)
             || !float.IsFinite(s.Center.Z) || !float.IsFinite(s.Radius) || s.Radius < 0))
             return new(Policy, OcclusionAttribution.ModelUnread, Array.Empty<OcclDirectedView>());
-        var geometry = new PrimitiveGeometry(plane.ToString(), primitive.Kind == OcclusionPrimitiveKind.Box ? PrimitiveKind.Box : PrimitiveKind.PortalBox,
-            primitive.Bounds * primitive.Scale, primitive.Position, new(primitive.Rotation.X, primitive.Rotation.Y, primitive.Rotation.Z), worldspace, cell);
+        var geometry = Geometry(plane, primitive, worldspace, cell);
         var bounds = spheres.Select(s => new ContentBound(content.ToString(), s)).ToArray();
         var aim = new Vector2(spheres[0].Center.X, spheres[0].Center.Y);
         var unread = new Dictionary<int, string>();
