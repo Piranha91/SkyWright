@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using HousecarlCore;
 using Xunit;
 
@@ -50,8 +51,40 @@ public sealed class LightCheckTests
         return a;
     }
 
-    static LightCheckSceneResult Eval(LightCheckReading d, LightCheckReading s, LightCheckReading r, LightCheckReading c, bool exterior = false) =>
-        LightCheck.Evaluate(Scene, exterior, d, s, r, c, Sides());
+    static LightCheckSceneResult Eval(LightCheckReading d, LightCheckReading s, LightCheckReading r, LightCheckReading c, bool exterior = false)
+    {
+        var full = LightCheck.Evaluate(Scene, exterior, d, s, r, c, Sides());
+        LightCheckReading Decisions(LightCheckReading input, LightCheckMeasurementRequest request)
+        {
+            var output = new LightCheckReading(input.Plugins) { LlfInstalled = input.LlfInstalled };
+            output.SurfaceGaps.AddRange(input.SurfaceGaps);
+            foreach (var reference in input.Refs.Values) output.Add(reference);
+            foreach (var shape in input.Shapes.Values) output.Add(shape);
+            foreach (var l in input.Lights.Values)
+            {
+                bool facing = request.NeedsFacing(l.Key);
+                bool areas = request.NeedsAreas(l.Key) || (facing && l.Facing is { Front: 0, Back: 0 } && l.Lit + l.Leak == 0);
+                output.Add(l with
+                {
+                    Facing = facing ? l.Facing : null,
+                    BackByRef = facing ? l.BackByRef : new Dictionary<string, int>(),
+                    ReceiverPresent = facing ? l.Lit + l.Leak != 0 : null,
+                    AreasMeasured = areas,
+                    Lit = areas ? l.Lit : 0, Leak = areas ? l.Leak : 0,
+                    LitByRef = areas ? l.LitByRef : new Dictionary<string, double>(),
+                });
+            }
+            return output;
+        }
+        var combined = Decisions(c, LightCheckMeasurementRequest.Decisions(facingKeys: c.Lights.Values.Where(l => l.Subject).Select(l => l.Key)));
+        var decisions = LightCheck.Evaluate(Scene, exterior,
+            Decisions(d, LightCheck.CounterfactualMeasurements(combined, Sides(), LightSide.Base)),
+            Decisions(s, LightCheck.CounterfactualMeasurements(combined, Sides(), LightSide.Selection)),
+            Decisions(r, LightCheck.CounterfactualMeasurements(combined, Sides(), LightSide.Rest)), combined, Sides());
+        var json = new JsonSerializerOptions { IncludeFields = true };
+        Assert.Equal(JsonSerializer.Serialize(full, json), JsonSerializer.Serialize(decisions, json));
+        return full;
+    }
 
     static List<LightCheckRow> Rows(LightCheckSceneResult res, string cls) => res.Rows.Where(x => x.Class == cls).ToList();
 
@@ -341,6 +374,48 @@ public sealed class LightCheckTests
         Assert.Equal(RestB, Assert.Single(row.OtherMods).Plugin);
         Assert.Contains("safe to disable", row.Summary);
         Assert.Empty(Rows(res, LightCheck.LightBehindWall));
+    }
+
+    [Fact]
+    public void LM6_lights_nothing_names_the_largest_changed_owner_and_requires_its_areas()
+    {
+        string light = K(0x803, Sel), small = K(0x801, Base), large = K(0x802, Base);
+        var s = Light(S().Add(Solid(small, At0)).Add(Solid(large, At0)), light, At0,
+            litBy: new Dictionary<string, double> { [small] = 1, [large] = 100 });
+        var c = Light(C().Add(Solid(small, At0, on: false, touchers: new[] { Base, RestC }))
+            .Add(Solid(large, At0, on: false, touchers: new[] { Base, RestB })), light, At0, facing: new(64, 0, 0, 64), lit: 0);
+        var row = Assert.Single(Rows(Eval(D(), s, R(), c), LightCheck.LightLightsNothing));
+        Assert.Equal(RestB, Assert.Single(row.OtherMods).Plugin);
+        s.Lights[light] = s.Lights[light] with { AreasMeasured = false };
+        Assert.Throws<InvalidOperationException>(() => LightCheck.Evaluate(Scene, false, D(), s, R(), c, Sides()));
+    }
+
+    [Fact]
+    public void LM7_other_arrangement_ground_gap_refuses_even_a_healthy_combination()
+    {
+        string light = K(0x804, Sel);
+        var c = Light(C(), light, At0);
+        var r = R();
+        r.SurfaceGaps.Add("unreadable neighbour terrain");
+        var result = Eval(D(), Light(S(), light, At0), r, c, exterior: true);
+        Assert.Equal(1, result.Counts[LightCheck.LightBehindWall].NotJudged);
+        Assert.Equal(1, result.Counts[LightCheck.LightLightsNothing].NotJudged);
+        Assert.Contains("unreadable neighbour terrain", Assert.Single(Rows(result, LightCheck.LightBehindWall)).Reason);
+    }
+
+    [Fact]
+    public void LM8_context_lights_still_light_a_subject_fixture()
+    {
+        string fx = K(0x850, Base), a = K(0x851, Sel), b = K(0x852, RestB);
+        var d = D().Add(Candle(fx, At0));
+        var s = Light(S().Add(Candle(fx, At0)), a, Above);
+        var r = Light(R().Add(Candle(fx, At0)), b, Above);
+        var c = Light(Light(C().Add(Candle(fx, At0)), a, Above), b, Above);
+        foreach (var reading in new[] { s, r, c })
+            foreach (var key in reading.Lights.Keys.ToArray()) reading.Lights[key] = reading.Lights[key] with { Subject = false };
+        var result = Eval(d, s, r, c);
+        Assert.Single(Rows(result, LightCheck.FixtureLitTwice));
+        Assert.Equal(0, result.Counts[LightCheck.LightBehindWall].Subjects);
     }
 
     [Fact]

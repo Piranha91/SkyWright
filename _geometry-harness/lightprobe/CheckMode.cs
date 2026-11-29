@@ -29,7 +29,7 @@ static class CheckMode
 
     /// <summary>Run the check; the arguments are parsed by Program.cs (one parser for every mode).</summary>
     public static int Run(IReadOnlyDictionary<string, string> orders, string? jsonPath, string? dumpDir, string? scenesFile, long maxMb,
-                          string instance, string gamePath, string profileName, Run run)
+                          string instance, string gamePath, string profileName, Run run, bool fullMeasurements = false)
     {
         long peakPrivate = 0;
         if (Roles.FirstOrDefault(r => !orders.ContainsKey(r)) is { } missing)
@@ -142,8 +142,12 @@ static class CheckMode
                     var subjects = mem.Where(m => m.Subject).Select(m => m.P.Key).ToHashSet(StringComparer.Ordinal);
                     FormKey cellKey = s.Exterior ? FormKey.Null : keyOf.GetValueOrDefault(s.Space, FormKey.Null);
                     FormKey wsKey = s.Exterior ? keyOf.GetValueOrDefault(s.Space, FormKey.Null) : FormKey.Null;
+                    var measurements = dumpDir is not null || fullMeasurements ? LightCheckMeasurementRequest.Full
+                        : role == "combined" ? LightCheckMeasurementRequest.Decisions(facingKeys: subjects)
+                        : LightCheck.CounterfactualMeasurements(readings["combined"][s.Id], sides,
+                            role == "selection" ? LightSide.Selection : role == "rest" ? LightSide.Rest : LightSide.Base);
                     var (cellJson, reading) = rd.ReadScene(display[s.Id], cellKey, mem.Select(m => keyOf[m.P.Key]).ToList(), k => subjects.Contains(k.ToString()), true,
-                                                           wsKey, LightCheckSceneIndex.TerrainGrids(s), llfOn, ref pis);
+                                                           wsKey, LightCheckSceneIndex.TerrainGrids(s), llfOn, ref pis, measurements);
                     readings[role][s.Id] = reading;
                     if (dumpDir is not null) dumpCells.Add(cellJson);
                 }
@@ -152,7 +156,7 @@ static class CheckMode
                     File.WriteAllText(Path.Combine(dumpDir, role + ".json"), JsonSerializer.Serialize(new { identity = LightProbeIdentity.Of(rd.Cfg, rd.PluginName, llfJson, pis), geometry = true, cells = dumpCells }, jsonOpts));
                 timing.Add(new { role, plugins = rd.PluginName.Length, indexSeconds = Math.Round(rd.IndexSeconds, 2), lightBasesSeconds = Math.Round(tLights, 2),
                                  basesSeconds = Math.Round(rd.BasesSeconds, 2), scenesSeconds = Math.Round(tScenes, 2), modelReads = cache.Reads - reads0, modelCacheHits = cache.Hits - hits0,
-                                 totalSeconds = Math.Round(sw.Elapsed.TotalSeconds - t0, 2) });
+                                 measurements = rd.LightingWork, totalSeconds = Math.Round(sw.Elapsed.TotalSeconds - t0, 2) });
             }
             return 0;
         }
@@ -167,6 +171,7 @@ static class CheckMode
         }
 
         // ---- the rules, per scene
+        long rulesStarted = Stopwatch.GetTimestamp();
         var rows = new List<object>();
         var counts = LightCheck.Classes.ToDictionary(k => k, _ => new LightCheckCount());
         var sceneRows = new List<object>();
@@ -224,10 +229,13 @@ static class CheckMode
                                scenesNotJudged = notJudged.Count, oneSideNotRead = oneSide, noLightNotRead = noLight },
             scenes = sceneRows,
             rows,
-            cost = new { seconds = Math.Round(sw.Elapsed.TotalSeconds, 2), arrangements = timing, modelReads = cache.Reads, modelCacheHits = cache.Hits, cacheBudgetMb = cache.Budget >> 20, cachePeakMb = cache.PeakBytes >> 20, cacheEmptied = cache.Evictions, lean, usableMemoryMb = usable >> 20,
+            cost = new { seconds = Math.Round(sw.Elapsed.TotalSeconds, 2), measurementMode = dumpDir is not null || fullMeasurements ? "full" : "demand",
+                         rulesSeconds = Stopwatch.GetElapsedTime(rulesStarted).TotalSeconds, arrangements = timing, modelReads = cache.Reads, modelCacheHits = cache.Hits, cacheBudgetMb = cache.Budget >> 20, cachePeakMb = cache.PeakBytes >> 20, cacheEmptied = cache.Evictions, lean, usableMemoryMb = usable >> 20,
                          peakWorkingSetMb = Process.GetCurrentProcess().PeakWorkingSet64 / 1048576, largestPrivateMb = peakPrivate },
         };
+        long serializationStarted = Stopwatch.GetTimestamp();
         File.WriteAllText(jsonPath, JsonSerializer.Serialize(outDoc, jsonOpts));
+        Console.WriteLine($"serialization: {Stopwatch.GetElapsedTime(serializationStarted).TotalSeconds:0.000}s; output {new FileInfo(jsonPath).Length} bytes");
         Cap("end");
         Console.WriteLine($"{rows.Count} rows over {scenes.Count} scenes ({notJudged.Count} not judged) -> {jsonPath}; {sw.Elapsed.TotalSeconds:0.0}s; "
                         + $"model reads {cache.Reads:N0}, cache hits {cache.Hits:N0}; peak working set {Process.GetCurrentProcess().PeakWorkingSet64 / 1048576.0:N0} MB");
