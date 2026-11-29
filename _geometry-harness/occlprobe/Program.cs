@@ -178,7 +178,7 @@ foreach (var key in snapshot.Inventory)
 Console.WriteLine($"occlprobe: {planes.Count:N0} planes, {content.Count:N0} objects a mod touched");
 
 // ---- shapes: each base's stored NIF spheres, read once --------------------------------------------------------------
-var shapeReader = new OcclShapes(assets, captureIdentity: true);
+var shapeReader = new OcclShapes(assets);
 var neededMeshes = content.SelectMany(c => chains.Of(c.Key)!.Select(v => v.Base)).OfType<FormKey>().Distinct()
                           .Select(b => baseModel.GetValueOrDefault(b)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 __run.Stage("meshes", "reading the objects' models", neededMeshes.Count, "meshes");

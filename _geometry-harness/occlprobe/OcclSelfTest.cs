@@ -153,6 +153,7 @@ static class OcclSelfTest
         OcclStationFactsSelfTest.Run(C);
         OcclNavScopeSelfTest.Run(C);
         OcclDirectedContextSelfTest.Run(C);
+        OcclAssetsSelfTest.Run(C);
         Console.WriteLine($"occlprobe self-test: {ran - failed} of {ran} passed");
         return failed == 0 ? 0 : 1;
     }

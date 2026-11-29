@@ -83,7 +83,7 @@ static class OcclViewAudit
             foreach (var record in WorldRead.TopLevelRecords(mod))
                 if (bases.Contains(record.FormKey)) models[record.FormKey] = record.IsDeleted ? null : OverlapIndex.ModelOf(record);
         }
-        var shapes = new OcclShapes(assets, captureIdentity: true);
+        var shapes = new OcclShapes(assets);
         IReadOnlyList<SphereBound>? Spheres(OcclusionVersion version)
         {
             if (version.Base is not { } b || models.GetValueOrDefault(b) is not { } mesh) return null;
