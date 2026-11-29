@@ -918,6 +918,7 @@
         "--list-interiors": "List every interior cell of the order with its placed-light counts instead of measuring.",
         "--max-mb": "Stop with exit 3 when private bytes pass this many MB at a checkpoint (0, the default, is no cap).",
         "--check": "Run the lighting check: read the four arrangements, each as itself, and write the clashes only the combination makes (skywright.light-check/1).",
+        "--measurement-mode": "With --check, demand (default) measures only facts the rule requests; full retains the original diagnostic measurements for comparison or rollback. Findings and coverage must agree.",
         "--dependencies": "--check: the dependencies' order file (what both sides stand on).",
         "--selection": "--check: the selection's order file (the dependencies plus the selected mods).",
         "--rest": "--check: the rest's order file (the dependencies plus the rest of the load order).",
