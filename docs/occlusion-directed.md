@@ -67,8 +67,16 @@ result whose configuration and targets match the plan. Both partial and
 finished results remain inconclusive while admission is held. Every portable
 artifact becomes a receipt output. Run integrity, reuse checks and bundle
 verification reject an artifact omitted from the receipt even if the remaining
-files and manifest were rehashed. App witness views and controller continuation
-scheduling are subsequent integration steps.
+files and manifest were rehashed.
+
+An explicit runcontrol `resume` schedules one further bounded segment of an
+unfinished accepted search. It checks the previous result and artifacts before
+launching, then the probe rechecks its checkpoint binding. Every segment has a
+fresh destination. Receipts and the recovery journal retain the last accepted
+result across interruption or rejection; finite completion clears that marker
+and is reused on later resumes. If scope never finished, resume retries scope
+without inventing a checkpoint. There is no automatic loop. App witness views
+and the app's Continue action are subsequent integration steps.
 
 Portable checkpoint export copies the exact completed measurement reports beside
 the new checkpoint and stores contained relative paths. Moving that package

@@ -7,6 +7,7 @@ namespace RunControl;
 internal static class OcclusionRun
 {
     internal const string Id = "environment.occlusion";
+    internal const string ContinuationKey = "occlusionContinuation";
     internal static bool Applies(PyDict check, PyDict adapter) => Ev.Eq(check.Get("checkId") ?? check.Get("id"), Id)
         && Ev.Eq(adapter.Get("kind"), "probe-json") && Ev.Eq(adapter.Get("exe"), "occlprobe");
 
@@ -39,6 +40,61 @@ internal static class OcclusionRun
         return targets.SetEquals(report.Targets) ? null : "The occlusion selection differs from the plan; rerun the planned check.";
     }
 
+    static string EvidencePath(string root, string relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative))
+            throw new InvalidDataException("An occlusion receipt path is absent or absolute; rebuild the result bundle.");
+        string path = PyPath.Resolve(PyPath.Join(root, relative));
+        if (PyPath.RelativeTo(path, PyPath.Resolve(root)) is null)
+            throw new InvalidDataException("An occlusion receipt path leaves its evidence folder; rebuild the result bundle.");
+        return path;
+    }
+
+    internal static PyDict Marker(string run, string primary) => new()
+    { ["report"] = PyPath.RelTo(run, primary), ["sha256"] = Hashing.Sha256File(primary) };
+
+    internal static OcclusionCheckReport ReadContinuation(string run, PyDict marker, out string primary)
+    {
+        primary = EvidencePath(run, Ev.Str(marker.Get("report")));
+        if (!PlanArms.IsSha256(marker.Get("sha256")) || !File.Exists(primary)
+            || !string.Equals(Hashing.Sha256File(primary), Ev.Str(marker.Get("sha256")), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The previous occlusion result changed or is missing; restore it or start a new scan.");
+        return OcclusionCheckReport.Read(primary);
+    }
+
+    internal static (string status, string why)? Arguments(Executor ex, PyDict plan, PyDict check, PyDict arm, List<string> argv)
+    {
+        if (!Applies(check, Ev.OrEmpty(check.Get("adapter")))) return null;
+        var positions = argv.Select((a, i) => (a, i)).Where(t => t.a == "--out").Select(t => t.i).ToArray();
+        if (positions.Length != 1 || positions[0] + 1 >= argv.Count || argv.Contains("--resume"))
+            return ("blocked(occlusion-options)", "The occlusion run needs one output and controller-owned continuation; use resume for the existing run.");
+        int at = positions[0] + 1;
+        var marker = ex.Ledger.Entry(check["checkId"], arm["armId"], null)?.Get(ContinuationKey) as PyDict;
+        if (ex.Resume && marker is not null)
+        {
+            try
+            {
+                var previous = ReadContinuation(ex.Run, marker, out string primary);
+                if (previous.SearchFinished) return ("blocked(occlusion-finished)", "The finite occlusion search already finished; start a new scan to change its inputs.");
+                if (TargetMismatch(plan, previous) is { } mismatch) return ("blocked(occlusion-selection)", mismatch);
+                if (previous.Checkpoint is not null) argv.AddRange(["--resume", OcclusionCheckReport.ResolveArtifact(primary, previous.Checkpoint)]);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or JsonException or ArgumentException)
+            { return ("blocked(occlusion-continuation)", error.Message); }
+        }
+        // A failed child may have left a checkpoint or render directory before publishing its primary result.
+        // Every invocation uses a fresh segment path, so neither an accepted nor interrupted segment is overwritten.
+        string original = Path.GetFullPath(argv[at]);
+        argv[at] = Path.Combine(Path.GetDirectoryName(original)!, Path.GetFileNameWithoutExtension(original) + ".segment-" + Guid.NewGuid().ToString("N") + ".json");
+        return null;
+    }
+
+    internal static List<string>? Outputs(PyDict plan, PyDict check, List<string> argv, string outDir)
+        => Applies(check, Ev.OrEmpty(check.Get("adapter"))) ? [argv[argv.IndexOf("--out") + 1]] : null;
+
+    internal static bool Pending(PyDict receipt) => Applies(receipt, Ev.OrEmpty(receipt.Get("adapter")))
+        && receipt.Get(ContinuationKey) is PyDict;
+
     /// <summary>Verify transitive artifact membership in the receipt. The calling integrity owner hashes
     /// every receipted file once; this walk never adopts freshly computed hashes for missing receipt entries.</summary>
     internal static string? ReceiptClosure(string evidenceRoot, PyDict receipt)
@@ -46,18 +102,15 @@ internal static class OcclusionRun
         if (!Applies(receipt, Ev.OrEmpty(receipt.Get("adapter")))) return null;
         try
         {
-            string At(string relative)
-            {
-                if (Path.IsPathRooted(relative)) throw new InvalidDataException("An occlusion receipt path is absolute; rebuild the result bundle.");
-                string path = PyPath.Resolve(PyPath.Join(evidenceRoot, relative));
-                if (PyPath.RelativeTo(path, PyPath.Resolve(evidenceRoot)) is null)
-                    throw new InvalidDataException("An occlusion receipt path leaves its evidence folder; rebuild the result bundle.");
-                return path;
-            }
+            string At(string relative) => EvidencePath(evidenceRoot, relative);
             var outputs = Ev.Items(receipt.Get("outputs")).Select(PyValue.Dict).ToArray();
             if (outputs.Length == 0) return "The occlusion receipt has no primary result; rerun the check.";
             string primary = At(Ev.Str(outputs[0].Get("path")));
             var report = OcclusionCheckReport.Read(primary, verifyArtifacts: false);
+            if (receipt.Get(ContinuationKey) is PyDict marker
+                && (report.SearchFinished || !string.Equals(At(Ev.Str(marker.Get("report"))), primary, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(Ev.Str(marker.Get("sha256")), Ev.Str(outputs[0].Get("sha256")), StringComparison.OrdinalIgnoreCase)))
+                return "The occlusion continuation does not identify its accepted result; rebuild the result bundle.";
             var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var row in outputs)
                 if (!files.TryAdd(At(Ev.Str(row.Get("path"))), Ev.Str(row.Get("sha256"))))

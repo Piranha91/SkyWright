@@ -462,7 +462,11 @@ public sealed class Validator
             ["accepted"] = accepted, ["rejections"] = rej, ["detector"] = detector, ["findings"] = findings,
             ["coverage"] = coverage, ["verdict"] = null, ["identity"] = identity, ["identityLimits"] = identityLimits,
         };
-        if (occlusionReport is not null) validation["artifactOutputs"] = OcclusionRun.ArtifactOutputs(primary!, occlusionReport);
+        if (occlusionReport is not null)
+        {
+            validation["artifactOutputs"] = OcclusionRun.ArtifactOutputs(primary!, occlusionReport);
+            validation["occlusionPending"] = !occlusionReport.SearchFinished;
+        }
         return validation;
     }
 

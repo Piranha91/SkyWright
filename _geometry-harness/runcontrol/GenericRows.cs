@@ -69,7 +69,7 @@ public static class GenericRows
 
     /// <summary>runcontrol's own rules over a built command line (each may add to it, or refuse the row with a status
     /// and a sentence), run after the common flags and before the outputs are named.</summary>
-    public static readonly IReadOnlyList<Placeholder> OwnArgvRules = [];
+    public static readonly IReadOnlyList<Placeholder> OwnArgvRules = [OcclusionRun.Arguments];
 
     /// <summary>A rule for where a row's result lands: the files the probe writes, given the built command line and
     /// the row's output folder, or null when the rule does not apply (the next one is asked; the default is
@@ -77,7 +77,7 @@ public static class GenericRows
     public delegate List<string>? OutputsRule(PyDict plan, PyDict check, List<string> argv, string outDir);
 
     /// <summary>runcontrol's own output rules, asked after a caller's.</summary>
-    public static readonly IReadOnlyList<OutputsRule> OwnOutputRules = [LightingArrangements.Outputs];
+    public static readonly IReadOnlyList<OutputsRule> OwnOutputRules = [LightingArrangements.Outputs, OcclusionRun.Outputs];
 
 
     public static void Build(Executor ex, PyDict check, PyDict arm, Action<List<string>, List<string>, object?> launch,

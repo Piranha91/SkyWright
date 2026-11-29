@@ -29,7 +29,8 @@ internal static class SelfTestOcclusion
                 "time allowance reached", "views", false, new(true, 10, 2, 1, 8, false, 1, 1, 0, 0, 0), 120,
                 Path.GetFileName(checkpoint), Array.Empty<OcclusionWitness>(), Array.Empty<OcclusionViewIssue>(),
                 new[] { OcclusionCheckReport.Capture(Primary, checkpoint, "checkpoint") });
-            Adapter = new() { ["kind"] = "probe-json", ["exe"] = "occlprobe", ["output"] = "json", ["args"] = Py.Objs(new[] { "--check" }),
+            Adapter = new() { ["kind"] = "probe-json", ["exe"] = "occlprobe", ["output"] = "json",
+                ["args"] = Py.Objs(new[] { "--check", "--target", "{target}", "--out", "{json}" }),
                 ["result"] = new PyDict { ["kind"] = "detector" } };
             Check = new() { ["checkId"] = OcclusionRun.Id, ["adapter"] = Adapter,
                 ["evidence"] = new PyDict { ["strength"] = "calibrated-inference" } };
@@ -47,6 +48,19 @@ internal static class SelfTestOcclusion
             if (write) Write();
         }
         internal void Write() => File.WriteAllText(Primary, JsonSerializer.Serialize(Report, OcclusionCheckReport.Json));
+        internal (Executor Ex, Ledger Ledger, PyDict Receipt) Start()
+        {
+            var programs = new PyDict(); var opts = Ev.OrEmpty(Plan.Get("options"));
+            foreach (string pid in new[] { PlanIdentity.Controller, PlanIdentity.ProgramId("occlprobe") })
+                programs[pid] = PlanIdentity.Measure(opts, Checkout.Harness, pid);
+            Plan["toolIdentity"] = new PyDict { ["programs"] = programs, ["contract"] = 1L };
+            var ledger = new Ledger(Root, Plan) { Doc = new PyDict { ["planId"] = Plan["planId"], ["entries"] = new PyDict() } };
+            var ex = new Executor(Root, Plan, ledger, false) { RunJob = job => { Write(); return new ChildResult(job.Id, 3, 0.0, null, 1); } };
+            var receipt = ex.RunChild(Check, Arm, null, new List<string> { Checkout.Program("occlprobe"), "--check" }, new List<string> { Primary });
+            if (receipt is null || !PyValue.Truthy(Ev.OrEmpty(receipt.Get("validation")).Get("accepted")))
+                throw new InvalidOperationException(receipt is null ? "no initial receipt" : PyJson.Dumps(receipt));
+            return (ex, ledger, receipt);
+        }
         internal PyDict Validate(int exit = 3) => new Validator(Root, Plan).Validate(Check, Arm, null, Adapter, exit, "",
             new[] { Primary }, new Dictionary<string, string?>(), null);
         internal PyDict Receipt(bool all = true) => new()
@@ -128,14 +142,7 @@ internal static class SelfTestOcclusion
         Case("occlusion: executor writes every portable artifact into its real receipt", () =>
         {
             using var f = new Fixture(write: false);
-            var programs = new PyDict(); var opts = Ev.OrEmpty(f.Plan.Get("options"));
-            foreach (string pid in new[] { PlanIdentity.Controller, PlanIdentity.ProgramId("occlprobe") })
-                programs[pid] = PlanIdentity.Measure(opts, Checkout.Harness, pid);
-            f.Plan["toolIdentity"] = new PyDict { ["programs"] = programs, ["contract"] = 1L };
-            var ledger = new Ledger(f.Root, f.Plan) { Doc = new PyDict { ["planId"] = f.Plan["planId"], ["entries"] = new PyDict() } };
-            var ex = new Executor(f.Root, f.Plan, ledger, false) { RunJob = job => { f.Write(); return new ChildResult(job.Id, 3, 0.0, null, 1); } };
-            var receipt = ex.RunChild(f.Check, f.Arm, null, new List<string> { Checkout.Program("occlprobe"), "--check" }, new List<string> { f.Primary });
-            if (receipt is null || !PyValue.Truthy(Ev.OrEmpty(receipt.Get("validation")).Get("accepted"))) return receipt is null ? "no receipt" : PyJson.Dumps(receipt);
+            var (_, ledger, receipt) = f.Start();
             if (Ev.Items(receipt.Get("outputs")).Count() != 2 || OcclusionRun.ReceiptClosure(f.Root, receipt) is not null
                 || !Ev.Eq(Ev.OrEmpty(receipt.Get("result")).Get("detector"), "inconclusive")) return "executor lost artifact or held status";
             string key = Ledger.Key(OcclusionRun.Id, "baseline", null); var receipts = new PyDict { [key] = receipt };
@@ -149,6 +156,95 @@ internal static class SelfTestOcclusion
             }
             finally { receipt["outputs"] = savedOutputs; }
             return BundleControl(f, ledger, receipt);
+        });
+        ContinuationCases(Case);
+    }
+
+    static void ContinuationCases(Action<string, Func<string?>> Case)
+    {
+        Case("occlusion continuation: receipt marker identifies the accepted primary bytes", () =>
+        {
+            using var f = new Fixture(false); var (_, _, receipt) = f.Start();
+            var marker = PyValue.Dict(receipt[OcclusionRun.ContinuationKey]);
+            marker["sha256"] = new string('0', 64);
+            return OcclusionRun.ReceiptClosure(f.Root, receipt) is not null ? null : "receipt accepted an unrelated continuation marker";
+        });
+        Case("occlusion continuation: explicit resume schedules one further bounded segment", () =>
+        {
+            using var f = new Fixture(false); var (first, ledger, receipt) = f.Start();
+            if (!OcclusionRun.Pending(receipt)) return "partial receipt has no continuation marker";
+            Revalidate.Run(f.Root, f.Plan, ledger);
+            var entry = ledger.Entry(OcclusionRun.Id, "baseline", null)!;
+            if (!Ev.Eq(entry.Get("status"), "planned") || first.Children != 1) return "resume did not plan exactly one further segment";
+            var ex = new Executor(f.Root, f.Plan, ledger, true);
+            List<string>? args = null, outputs = null;
+            GenericRows.Build(ex, f.Check, f.Arm, (a, o, _) => { args = a; outputs = o; }, null);
+            if (args is null || outputs is null) return "normal argument builder refused continuation";
+            string output = args[args.IndexOf("--out") + 1], checkpoint = args[args.IndexOf("--resume") + 1];
+            return output != f.Primary && outputs.SequenceEqual(new[] { output }) && !File.Exists(output)
+                && checkpoint == OcclusionCheckReport.ResolveArtifact(f.Primary, f.Report.Checkpoint!)
+                && File.Exists(f.Primary) ? null : "continuation lost checkpoint or overwrote an earlier segment";
+        });
+        Case("occlusion continuation: interruption and ledger rebuild retain the last accepted marker", () =>
+        {
+            using var f = new Fixture(false); var (ex, ledger, receipt) = f.Start();
+            var marker = receipt.Get(OcclusionRun.ContinuationKey);
+            ledger.Transition(OcclusionRun.Id, "baseline", null, "running");
+            ex.Account(f.Check, f.Arm, "stopped(deadline)", "budget-exhausted", "fixture interruption");
+            ledger.Rebuild();
+            var restored = ledger.Entry(OcclusionRun.Id, "baseline", null)!;
+            return Ev.Eq(restored.Get("status"), "stopped(deadline)") && Ev.Eq(restored.Get(OcclusionRun.ContinuationKey), marker)
+                ? null : "interruption or journal rebuild lost the accepted marker";
+        });
+        Case("occlusion continuation: a rejected later segment retains earlier recovery metadata", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, receipt) = f.Start();
+            var ex = new Executor(f.Root, f.Plan, ledger, true) { RunJob = job => new ChildResult(job.Id, 1, 0.0, null, 1) };
+            var failed = ex.RunChild(f.Check, f.Arm, null, new List<string> { Checkout.Program("occlprobe"), "--check" },
+                new List<string> { Path.Combine(Path.GetDirectoryName(f.Primary)!, "failed-segment.json") });
+            ledger.Rebuild();
+            return failed is not null && !PyValue.Truthy(Ev.OrEmpty(failed.Get("validation")).Get("accepted"))
+                && Ev.Eq(ledger.Entry(OcclusionRun.Id, "baseline", null)!.Get(OcclusionRun.ContinuationKey), receipt.Get(OcclusionRun.ContinuationKey))
+                ? null : "failed segment discarded the accepted checkpoint";
+        });
+        Case("occlusion continuation: changed prior evidence blocks before launch", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, _) = f.Start();
+            File.AppendAllText(f.Primary, " ");
+            var ex = new Executor(f.Root, f.Plan, ledger, true); var args = new List<string> { "--out", f.Primary };
+            return OcclusionRun.Arguments(ex, f.Plan, f.Check, f.Arm, args) is { status: "blocked(occlusion-continuation)" }
+                && !args.Contains("--resume") ? null : "changed report reached a continuation launch";
+        });
+        Case("occlusion continuation: setup expiry retries scope without inventing a checkpoint", () =>
+        {
+            using var f = new Fixture(false);
+            f.Report = f.Report with { Checkpoint = null, Artifacts = Array.Empty<OcclusionArtifact>(),
+                Coverage = new(false, null, 0, 0, null, false, 0, 0, 0, 0, 0) };
+            var (_, ledger, _) = f.Start(); var ex = new Executor(f.Root, f.Plan, ledger, true);
+            var args = new List<string> { "--out", f.Primary };
+            return OcclusionRun.Arguments(ex, f.Plan, f.Check, f.Arm, args) is null && !args.Contains("--resume") && args[1] != f.Primary
+                ? null : "retry treated unknown scope as completed work";
+        });
+        Case("occlusion continuation: completion clears recovery metadata and subsequent resume reuses it", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, _) = f.Start();
+            string originalHash = Hashing.Sha256File(f.Primary), finishedPath = Path.Combine(Path.GetDirectoryName(f.Primary)!, "finished.json");
+            var done = f.Report with { SearchFinished = true, Stop = "finite search completed", Coverage = new(true, 2, 2, 1, 0, true, 0, 0, 0, 0, 0) };
+            var ex = new Executor(f.Root, f.Plan, ledger, true) { RunJob = job =>
+            { File.WriteAllText(finishedPath, JsonSerializer.Serialize(done, OcclusionCheckReport.Json)); return new ChildResult(job.Id, 0, 0.0, null, 1); } };
+            var receipt = ex.RunChild(f.Check, f.Arm, null, new List<string> { Checkout.Program("occlprobe"), "--check" }, new List<string> { finishedPath });
+            if (receipt is null || !PyValue.Truthy(Ev.OrEmpty(receipt.Get("validation")).Get("accepted"))) return "finished segment rejected";
+            Revalidate.Run(f.Root, f.Plan, ledger); ledger.Rebuild();
+            var entry = ledger.Entry(OcclusionRun.Id, "baseline", null)!;
+            return Ev.Eq(entry.Get("status"), "reused") && entry.Get(OcclusionRun.ContinuationKey) is null && Hashing.Sha256File(f.Primary) == originalHash
+                ? null : "finished search rescheduled or changed earlier evidence";
+        });
+        Case("occlusion continuation: output and resume overrides cannot redirect receipts", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, _) = f.Start(); var ex = new Executor(f.Root, f.Plan, ledger, true);
+            return OcclusionRun.Arguments(ex, f.Plan, f.Check, f.Arm, new() { "--out", f.Primary, "--out", "elsewhere" }) is not null
+                && OcclusionRun.Arguments(ex, f.Plan, f.Check, f.Arm, new() { "--out", f.Primary, "--resume", "elsewhere" }) is not null
+                ? null : "an extra destination or checkpoint bypassed the controller";
         });
     }
 

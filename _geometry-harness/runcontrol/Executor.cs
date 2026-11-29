@@ -285,6 +285,11 @@ public sealed class Executor
             ["execution"] = status, ["detector"] = null, ["findings"] = null, ["coverage"] = new List<object?>(),
             ["strength"] = Ev.OrEmpty(check.Get("evidence")).Get("strength"), ["verdict"] = null, ["note"] = detail,
         };
+        if (OcclusionRun.Applies(check, adapter))
+        {
+            extra = extra is null ? new PyDict() : new PyDict(extra);
+            extra[OcclusionRun.ContinuationKey] = Ledger.Entry(check["checkId"], arm["armId"], part)?.Get(OcclusionRun.ContinuationKey);
+        }
         Receipts.WriteReceipt(Run, Plan, check, arm, part, adapter, null, runId, ParentRunId, null, EvalStore.UtcNow(), exitCode,
             [], log, ConsumedFor(arm, adapter), validation, result, extra, keepSame: true);
         bool stopped = status == "stopped(deadline)", uncontained = status == "blocked(uncontained)";
@@ -378,17 +383,27 @@ public sealed class Executor
             result["detectorUndetermined"] = "this adapter's output contract does not say where a finding count lives "
                 + "(no adapter.findings path), so the detector result is undetermined rather than null-as-clean";
         bool launches = PyValue.Truthy(adapter.Get("exe")) && adapter.Get("kind") is string kind && Receipts.Launches(kind, MoreLaunchKinds);
+        bool occlusion = OcclusionRun.Applies(check, adapter);
+        if (occlusion)
+        {
+            extra = extra is null ? new PyDict() : new PyDict(extra);
+            extra[OcclusionRun.ContinuationKey] = PyValue.Truthy(v["accepted"])
+                ? PyValue.Truthy(v.Get("occlusionPending")) ? OcclusionRun.Marker(Run, outputs.First()) : null
+                : Ledger.Entry(check["checkId"], arm["armId"], part)?.Get(OcclusionRun.ContinuationKey);
+        }
         var receipt = Receipts.WriteReceipt(Run, Plan, check, arm, part, adapter, argv, res?.RunId, ParentRunId, startedIso, endedIso,
             res?.ExitCodeUnsigned, outputs, log,
             ConsumedFor(arm, adapter, baseEmit: baseEmit, identity: v.Get("identity") as PyDict, inputs: inputs, programs: Bind(roles),
                 tool: launches ? PlanIdentity.ToolRecord(ProbeHarness, Ev.Str(adapter["exe"])) : null),
             v, result, extra);
         var first = rej.Count > 0 ? PyValue.Dict(rej[0]) : null;
+        var carried = new PyDict { ["derivedFrom"] = extra?.Get("derivedFrom") };
+        if (occlusion) carried[OcclusionRun.ContinuationKey] = extra?.Get(OcclusionRun.ContinuationKey);
         Ledger.Transition(Ev.Str(check["checkId"]), Ev.Str(arm["armId"]), part, status,
             cause: first == null ? null : Ev.Str(first["cause"]), receiptId: Ev.Str(receipt["receiptId"]), detector: v["detector"] as string,
             rejections: rej, detail: first == null ? null : Ev.Str(first["detail"]),
             nextAction: first == null ? null : "re-run this check once the cause above is fixed",
-            extra: new PyDict { ["derivedFrom"] = extra?.Get("derivedFrom") });
+            extra: carried);
         return receipt;
     }
 
