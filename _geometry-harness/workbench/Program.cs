@@ -29,7 +29,8 @@ internal static class Program
         }
         if (dir is null) return args;
         Shell.BundleOrder = LoadOrderSpec.FromArgs(rest, "the bundle's profile");
-        if (Shell.BundleOrder is { } bo) WorldReadPrepare.Start(bo, Shell.Launcher.WorkFolder);   // its plugins' world-read files, in the background
+        // its plugins' world-read files, in the background, on the scene's own --world-read and --world-read-cache
+        if (Shell.BundleOrder is { } bo) WorldReadPrepare.Start(bo, WorldReadPrepare.SettingsFor(rest, Shell.Launcher.WorkFolder));
         arm ??= BundleConflicts.DefaultArm(dir);               // the plan's review arm in manual mode, else baseline
         var work = Environment.GetEnvironmentVariable("WB_OUT") is { Length: > 0 } o ? o : outDir ?? Path.Combine(Path.GetTempPath(), "workbench");
         Directory.CreateDirectory(work);

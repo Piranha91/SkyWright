@@ -120,6 +120,136 @@ internal static class NudgeBatchProof
     }
 }
 
+/// <summary>Owner's decision 5 (yes, 2026-11-28): what a batch proof left on disk that says whether an object's return can reach a
+/// remaining object: every pair any of its four emits names (the row probe's and placement contact's, before and after the
+/// move, any row at all), and the route arm's windows (per judged reference, the moved references whose window admitted it).
+/// <c>Unread</c> says why the emits could not be read; then nothing stays proven on this evidence.</summary>
+internal sealed record NudgeDropEvidence(IReadOnlySet<string> Pairs, IReadOnlyDictionary<string, IReadOnlyList<string>>? NearOf, string? Unread)
+{
+    internal static string Pair(string a, string b)
+    {
+        var k = new[] { a.ToLowerInvariant(), b.ToLowerInvariant() }.OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        return k[0] + "|" + k[1];
+    }
+
+    /// <summary>The evidence in a batch proof's folder (its row emits <c>unpatched.json</c> and <c>patched.json</c>, placement
+    /// contact's <c>contact-*.json</c>, the route arm's <c>route-batch-*.route-cut-rows.json</c> when the scan has the route arm).</summary>
+    internal static NudgeDropEvidence Read(string proofDir)
+    {
+        var pairs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var f in new[] { "unpatched.json", "patched.json", "contact-unpatched.json", "contact-patched.json" })
+        {
+            var path = Path.Combine(proofDir, f);
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+                static string? S(System.Text.Json.JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+                if (!doc.RootElement.TryGetProperty("Conflicts", out var cs) || cs.ValueKind != System.Text.Json.JsonValueKind.Array)
+                    return new(pairs, null, $"{f} holds no list of rows");
+                foreach (var c in cs.EnumerateArray())
+                {
+                    var keys = new[] { "Necessary", "Alternative" }.SelectMany(side => c.TryGetProperty(side, out var a) && a.ValueKind == System.Text.Json.JsonValueKind.Array
+                        ? a.EnumerateArray().Select(x => S(x, "FormKey")).OfType<string>() : Enumerable.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    for (int i = 0; i < keys.Count; i++) for (int j = i + 1; j < keys.Count; j++) pairs.Add(Pair(keys[i], keys[j]));
+                    if (S(c, "Summary") is { } sum && NudgeProofRule.PairOf(sum) is { } sp) pairs.Add(sp);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            { return new(pairs, null, $"{f} could not be read ({ex.Message.TrimEnd('.')})"); }
+        }
+        Dictionary<string, IReadOnlyList<string>>? near = null;
+        foreach (var f in new[] { "route-batch-unpatched.route-cut-rows.json", "route-batch-patched.route-cut-rows.json" })
+        {
+            var path = Path.Combine(proofDir, f);
+            if (!File.Exists(path)) continue;
+            var run = RouteCutProof.Read(path);
+            if (run.Refused is not null || run.NearOf is null) return new(pairs, null, $"{f} names no route window ({run.Refused ?? "no near list"})");
+            near ??= new(StringComparer.Ordinal);
+            foreach (var (k, v) in run.NearOf)
+                near[k] = (near.GetValueOrDefault(k) ?? Array.Empty<string>()).Concat(v.Select(x => x.ToLowerInvariant())).Distinct(StringComparer.Ordinal).ToList();
+        }
+        return new(pairs, near, null);
+    }
+}
+
+/// <summary>What dropping a batch's rejected objects does: they go back where the load order places them; each remaining
+/// object stays proven, or must be proved again and why.</summary>
+internal sealed record NudgeDropPlan(IReadOnlyList<FormKey> Dropped, IReadOnlyList<FormKey> StayProven, IReadOnlyList<(FormKey Key, string Why)> ProveAgain);
+
+/// <summary>Owner's decision 5: a batch may drop its rejected objects and commit the proven rest. A remaining object R stays
+/// proven only when nothing the proof measured, and no place it did not measure, puts a dropped object X near it:
+/// (1) no row of the proof's four emits names R and X together (they touched or crossed before or after the move);
+/// (2) no route window reached both (a judged reference admitted by R's window and by X's: X's return changes what that
+///     reference's verdict was read with); a proof with the route arm whose windows cannot be read keeps nothing;
+/// (3) X's home and X's batch place are farther from R's proven place than placement contact's reach, by the meshes' world
+///     bounds as the probes' neighbourhood read places them: the proof measured R with X at its batch place, never with X back
+///     at its home, so only a separation of the two meshes' bounds says X's home cannot reach R. Not the quick judge.
+/// Any other case, and any object whose mesh the neighbourhood does not hold, must be proved again.</summary>
+internal static class NudgeBatchDrop
+{
+    /// <summary>Placement contact's reach: it reads "touches nothing within 4u", so a mesh within it may be what holds R up.</summary>
+    internal const float ContactReach = 4f;
+
+    internal static NudgeDropPlan Plan(IReadOnlyList<PendingEdit> batch, NudgeDropEvidence? ev, NudgeScope? scope, Func<string, string>? nameOf = null)
+    {
+        nameOf ??= k => k;
+        var dropped = batch.Where(e => e.Nudge is { } n && NudgeRule.Rejected(n)).Select(e => e.Ref).Distinct().ToList();
+        var stay = new List<FormKey>(); var again = new List<(FormKey, string)>();
+        var at = batch.GroupBy(e => e.Ref).ToDictionary(g => g.Key, g => g.Last());
+        foreach (var r in at.Values.Where(e => !dropped.Contains(e.Ref)))
+        {
+            string? why = null;
+            string rk = r.Ref.ToString(), rn = nameOf(rk);
+            if (r.Nudge is not { } note || NudgeRule.Unproven(note)) why = "its place was not proven";
+            else if (ev is null || ev.Unread is not null) why = $"the proof's evidence could not be read ({ev?.Unread ?? "no proof ran"})";
+            else
+                foreach (var x in dropped)
+                {
+                    string xk = x.ToString(), xn = nameOf(xk);
+                    if (ev.Pairs.Contains(NudgeDropEvidence.Pair(rk, xk))) { why = $"the proof found {rn} and {xn} touching"; break; }
+                    if (ev.NearOf is { } near && near.Where(kv => kv.Value.Contains(rk.ToLowerInvariant()) && kv.Value.Contains(xk.ToLowerInvariant())).Select(kv => kv.Key).FirstOrDefault() is { } j)
+                    { why = $"the walking-route windows of {rn} and {xn} both reach {nameOf(j)}"; break; }
+                    if (scope?.Find(rk) is not { } er || scope.Find(xk) is not { } ex) { why = $"the neighbourhood the probes read does not hold the mesh of {(scope?.Find(rk) is null ? rn : xn)}"; break; }
+                    var rb = scope.ShapeOf(er, r.After.Position).Bounds;
+                    foreach (var (where, pos) in new[] { ("home", at[x].Before.Position), ("batch place", at[x].After.Position) })
+                    {
+                        var d = SpatialOverlap.BoxDistance(rb, scope.ShapeOf(ex, pos).Bounds);
+                        if (d <= ContactReach) { why = FormattableString.Invariant($"{xn}'s {where} lies {Math.Max(0, d):0} units from {rn}'s proven place, within placement contact's reach, and the proof did not measure the two that way"); break; }
+                    }
+                    if (why is not null) break;
+                }
+            if (why is null) stay.Add(r.Ref); else again.Add((r.Ref, why));
+        }
+        return new NudgeDropPlan(dropped, stay, again);
+    }
+
+    /// <summary>The banner after a drop: how many went back, how many stay proven, and which must be proved again and why.</summary>
+    internal static string Words(string label, NudgeDropPlan p, Func<string, string>? nameOf = null)
+    {
+        nameOf ??= k => k;
+        var head = $"Took back the {p.Dropped.Count} rejected object(s) of the nudge of {label}: they stand where the load order places them again";
+        if (p.ProveAgain.Count == 0)
+            return head + $"; the other {p.StayProven.Count} stay proven, because the proof shows none of the returned objects can reach them; commit writes only those {p.StayProven.Count}.";
+        return head + $"; {p.StayProven.Count} stay proven, and {p.ProveAgain.Count} must be proved again ({string.Join("; ", p.ProveAgain.Take(5).Select(a => $"{nameOf(a.Key.ToString())}: {a.Why}"))}{(p.ProveAgain.Count > 5 ? "; ..." : "")}); press the same Nudge button to prove them, then commit.";
+    }
+}
+
+/// <summary>Owner's decision 9 (yes, with a confirmation, 2026-11-28): the one sentence that asks before a plugin's nudge moves
+/// other mods' objects, and the reason each such row is left alone on No.</summary>
+internal static class NudgeOthers
+{
+    /// <summary>Every object a staged plugin nudge would move that is not the plugin's own, with the mod that owns it.</summary>
+    internal static string Question(string label, string plugin, IReadOnlyList<string> owners)
+    {
+        var by = owners.GroupBy(o => o, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                       .Select(g => $"{g.Count()} of {g.Key}").ToList();
+        return $"The nudge of {label} would also move {owners.Count} object(s) of other mods ({string.Join(", ", by)}) where {plugin}'s own object cannot move or has no clear place: answer Yes to move them too, or No to leave those overlaps alone, each with the reason, and stage only {plugin}'s own objects?";
+    }
+
+    internal static string LeftWhy(string owner, string plugin) =>
+        $"it belongs to {owner}, not {plugin}, and you chose not to move other mods' objects, so its overlap is left alone";
+}
+
 /// <summary>The patch's master count against the game's limit (GATE-1.md section 9). The limit's owner is Mutagen
 /// (<c>Mutagen.Bethesda.Plugins.Internals.Constants.PluginMasterLimit</c>, enforced in <c>MasterReferenceCollection.SetTo</c>); the
 /// count is houseCARL's dry run's master list.</summary>
@@ -158,7 +288,7 @@ internal sealed record NudgeBatchProofRun(RecheckResult Whole, string UnpatchedE
 /// <summary>The batch's proof as the session takes it: each object's note, the places proved, whether every line was confirmed,
 /// its word and the banner.</summary>
 internal sealed record NudgeBatchProved(string Batch, IReadOnlyDictionary<FormKey, string> Notes, IReadOnlyDictionary<FormKey, RefPlacementEdit.Pose> Poses,
-                                        bool Confirmed, string Word, string Banner);
+                                        bool Confirmed, string Word, string Banner, NudgeDropEvidence? Evidence = null);
 
 /// <summary>A cell's or a plugin's nudge as one batch (Gate D): the movers judged one after another, most crowded first, by the
 /// quick judge with the places already chosen applied (and what is staged outside the batch); the re-judge at the staged places;
@@ -294,6 +424,29 @@ internal sealed class NudgeBatchLane
             moved.Remove(hk); stays.RemoveAll(s => s.Key == hk);
             left.Add(new NudgeLeftAlone(hk, $"held back: {h.Why}"));
         }
+        // owner's decision 9: a plugin's nudge asks before it stages other mods' objects; on No they stay and their rows are left alone
+        if (NotOwn is { } notOwn && Confirm is { } confirm && moved.Keys.Where(k => notOwn(k) is not null).ToList() is { Count: > 0 } theirs)
+        {
+            Phase = "asking";
+            var question = NudgeOthers.Question(label, Plugin ?? label, theirs.Select(k => notOwn(k)!).ToList());
+            bool yes = await confirm(question, ct).ConfigureAwait(false);
+            _log?.Invoke($"nudge of {label}: asked whether to move {theirs.Count} object(s) of other mods: {(yes ? "yes" : "no")}");
+            if (!yes)
+            {
+                foreach (var k in theirs) { moved.Remove(k); left.Add(new NudgeLeftAlone(k, NudgeOthers.LeftWhy(notOwn(k)!, Plugin ?? label))); }
+                // the rest judged again with those back where the load order places them
+                var check2 = moved.Select(x => new NudgeBatchMove(x.Key.ToString(), x.Value.Others, x.Value.Pose.Position))
+                                  .Concat(stays.Select(s => new NudgeBatchMove(s.Key.ToString(), s.Others, homes[s.Key].Position, Stays: true))).ToList();
+                var (_, held2) = NudgeBatchRule.Recheck(scope, check2, outside, removed, reach, ct);
+                foreach (var h in held2)
+                {
+                    var hk = FormKey.Factory(h.Key);
+                    moved.Remove(hk); stays.RemoveAll(s => s.Key == hk);
+                    left.Add(new NudgeLeftAlone(hk, $"held back: {h.Why}"));
+                }
+            }
+            Phase = "searching";
+        }
         LeftAlone = left;
         foreach (var s in stays) _log?.Invoke($"nudge of {label}: {_nameOf(s.Key.ToString())} stays where it stands: {s.Why}");
         ct.ThrowIfCancellationRequested();
@@ -338,6 +491,7 @@ internal sealed class NudgeBatchLane
             : why.StartsWith("no clear place", StringComparison.Ordinal) ? "have no clear place within the cap"
             : why.Contains("one fix", StringComparison.Ordinal) ? "already have a fix"
             : why.Contains("a nudge does not move it", StringComparison.Ordinal) ? "are something the game uses where it stands"
+            : why.Contains("chose not to move other mods' objects", StringComparison.Ordinal) ? "belong to other mods you chose not to move"
             : "cannot be judged";
         return string.Join(", ", left.GroupBy(l => Kind(l.Why)).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
     }
@@ -349,9 +503,11 @@ internal sealed class NudgeBatchLane
         var poses = edits.ToDictionary(e => e.Ref, e => e.After);
         string? failure = null;
         IReadOnlyDictionary<FormKey, (TrialVerdict V, TrialRecheck Rc)>? proved = null;
+        NudgeDropEvidence? evidence = null;
         try
         {
             var run = await _prove(edits, ct).ConfigureAwait(false);
+            evidence = NudgeDropEvidence.Read(Path.GetDirectoryName(Path.GetFullPath(run.UnpatchedEmit))!);
             var refused = run.Whole.Lines.FirstOrDefault(l => l.Contains("! REFUSED", StringComparison.Ordinal))
                           ?? (run.Whole.Verdict.Contains("UNJUDGED", StringComparison.Ordinal) || run.Whole.Verdict.Contains("REFUSED", StringComparison.Ordinal) ? run.Whole.Verdict : null);
             if (refused is not null) failure = $"conflictdiff refused a gate ({refused.Trim().Replace("! REFUSED: ", "")}), so the probes could not measure part of what the nudge changed";
@@ -377,10 +533,10 @@ internal sealed class NudgeBatchLane
         string banner = failure is not null
             ? $"The proof of the nudge of {label} could not finish ({failure}), so all {edits.Count} places stay staged and not yet proven; press the same Nudge button to prove them again, or Undo."
             : rejected > 0
-                ? $"The probes rejected {rejected} of the {edits.Count} places of the nudge of {label}: {string.Join(", ", proved!.Where(p => p.Value.V.Word is not ("clear" or "resolved here, but")).Select(p => _nameOf(p.Key.ToString())).Take(5))}. Revert those and press the same Nudge button to prove the rest again, or undo the whole nudge; nothing is written until you commit."
+                ? $"The probes rejected {rejected} of the {edits.Count} places of the nudge of {label}: {string.Join(", ", proved!.Where(p => p.Value.V.Word is not ("clear" or "resolved here, but")).Select(p => _nameOf(p.Key.ToString())).Take(5))}. Drop the rejected objects to put them back where the load order places them and keep the rest proven where the proof shows they cannot reach it, or undo the whole nudge; nothing is written until you commit."
                 : $"The probes proved all {edits.Count} places of the nudge of {label}; each line says what was checked. Nothing is written until you commit.";
         Phase = "done";
-        return new NudgeBatchProved(batch, notes, poses, confirmed, word, banner);
+        return new NudgeBatchProved(batch, notes, poses, confirmed, word, banner, evidence);
     }
 
     /// <summary>Prove a staged batch again (a restored session's, one whose proof was stopped, or one whose object was reverted).</summary>
@@ -389,6 +545,13 @@ internal sealed class NudgeBatchLane
         BatchId = batch; Phase = "proving";
         return Proof = Task.Run(() => ProveAsync(label, batch, edits, ct), CancellationToken.None);
     }
+
+    /// <summary>Owner's decision 9: for a plugin's nudge, the mod that owns an object that is not the plugin's own (null for its own).</summary>
+    internal Func<FormKey, string?>? NotOwn { get; set; }
+    /// <summary>The plugin a plugin nudge is for (the question names it).</summary>
+    internal string? Plugin { get; set; }
+    /// <summary>Asks the question (one sentence) and answers yes or no; asked only when <see cref="NotOwn"/> names a staged mover.</summary>
+    internal Func<string, CancellationToken, Task<bool>>? Confirm { get; set; }
 
     /// <summary>The batch rows each moved object moves for, by key (set by the caller; the proof reads each object's own rows).</summary>
     internal Func<FormKey, IReadOnlyList<string>>? RowIdsOf { get; set; }

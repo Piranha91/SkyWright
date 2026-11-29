@@ -1880,14 +1880,14 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         neighbourhood = _nudgeScopes is { } ns ? new { reading = ns.Reading, held = ns.Held, reads = ns.Reads, lastSeconds = ns.Last?.Seconds, objects = ns.Last?.Objects, models = ns.Last?.Models, seeds = ns.Last?.Seeds, dropped = ns.Dropped } : null,
         armsReported = _nudgeKey is { } nk ? _session.ArmsReported(nk).ToArray() : Array.Empty<string>(),
         proofs = _nudge?.Proofs.Select(p => new { n = p.N, word = p.Word, sentence = p.Sentence, seconds = p.Seconds }).ToList(),
-        said = _nudgeSaid, cap = NudgeRule.Cap,
+        said = _nudgeSaid, cap = NudgeRule.Cap, question = _question?.Sentence,
         notChecked = (Shell.Bundle is { } nb && Recheck.RouteArmMissing(nb.Dir, nb.Arm) is { } rm ? new[] { $"walking routes (route cut): {rm}, so a nudge says walking routes were not checked" } : Array.Empty<string>())
                      .Concat(new[] { "rotation: not searched", "scripts that find the object at run time, packages that pick furniture by type, and LOD built from it: not read" }).ToArray(),
         routeArm = "blockprobe --near on the moved object and every object whose walking route its move can reach, before and after the move; a move that cuts one is rejected",
         batch = _batch is { } nb2 ? new
         {
             label = _batchLabel, id = nb2.BatchId, phase = nb2.Phase, stagedSeconds = nb2.StagedSeconds, order = nb2.Order,
-            moved = nb2.Moved.Select(m => new { @ref = m.Key.ToString(), name = NameOf(m.Key.ToString()), move = m.Move, line = _session.Pending.LastOrDefault(e => e.Ref == m.Key) is { } pe ? _session.Line(pe, null) : m.Note }).ToList(),
+            moved = nb2.Moved.Select(m => new { @ref = m.Key.ToString(), name = NameOf(m.Key.ToString()), move = m.Move, staged = _session.Pending.Any(e => e.Ref == m.Key), line = _session.Pending.LastOrDefault(e => e.Ref == m.Key) is { } pe ? _session.Line(pe, null) : m.Note }).ToList(),
             leftAlone = nb2.LeftAlone.Select(l => new { @ref = l.Key.ToString(), name = NameOf(l.Key.ToString()), why = l.Why }).ToList(),
             dryRunMasters = _batchDryMasters, mastersCompared = _batchMastersCompared,
         } : null,
@@ -2057,15 +2057,51 @@ internal sealed class WorkbenchHost : IWorkbenchScene
     IReadOnlyList<string>? _batchDryMasters;
     string? _batchMastersCompared;
     int _batchAsk;
+    /// <summary>Owner's decision 5: each proved batch's evidence, by batch id, for a drop of its rejected objects.</summary>
+    readonly Dictionary<string, NudgeDropEvidence?> _batchEvidence = new(StringComparer.Ordinal);
+    /// <summary>Owner's decision 9: the plugin nudge's question while it waits for Yes or No.</summary>
+    (string Sentence, TaskCompletionSource<bool> Answer)? _question;
 
     Task<string> IWorkbenchScene.NudgeBatchAsync(string scope, string? plugin) => NudgeBatchAsync(scope, plugin);
+    string IWorkbenchScene.AnswerNudge(bool yes) => AnswerNudge(yes);
+    string IWorkbenchScene.DropRejected() => DropRejected();
+
+    internal string AnswerNudge(bool yes)
+    {
+        if (_question is not { } q) return "no nudge is asking a question.";
+        _question = null;
+        q.Answer.TrySetResult(yes);
+        NudgeChanged?.Invoke();
+        return yes ? "moving the other mods' objects too; the nudge goes on." : "leaving the other mods' objects where they stand; their overlaps are left alone, each with the reason.";
+    }
+
+    /// <summary>Owner's decision 5: the latest proved batch with rejected objects drops them; each other line stays proven or is
+    /// marked to be proved again, by <see cref="NudgeBatchDrop.Plan"/> on that proof's evidence.</summary>
+    internal string DropRejected()
+    {
+        if (NudgeRunning is { IsCompleted: false } || NudgeProving is { IsCompleted: false }) throw new InvalidOperationException("a nudge or its proof is running; wait for it before dropping its rejected objects.");
+        var g = _session.Pending.Where(e => e.Batch is not null).GroupBy(e => e.Batch!).LastOrDefault(x => x.Any(e => e.Nudge is { } n && NudgeRule.Rejected(n)))
+                ?? throw new InvalidOperationException("no staged nudge has a rejected object to drop.");
+        var batch = g.ToList();
+        var label = NudgeRule.BatchLabel(g.Key);
+        var keys = batch.Select(e => e.Ref.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var plan = NudgeBatchDrop.Plan(batch, _batchEvidence.GetValueOrDefault(g.Key), _nudgeScopes?.HeldFor(keys), NameOf);
+        if (!_session.DropFromBatch(g.Key, plan)) throw new InvalidOperationException($"the nudge of {label} changed since its proof, so nothing was dropped; press the same Nudge button to prove it again.");
+        foreach (var a in plan.ProveAgain) Say($"nudge of {label}: {NameOf(a.Key.ToString())} must be proved again: {a.Why}");
+        var said = NudgeBatchDrop.Words(label, plan, NameOf);
+        Say(FormattableString.Invariant($"NUDGE DROP of {label}: {plan.Dropped.Count} taken back, {plan.StayProven.Count} stay proven, {plan.ProveAgain.Count} to prove again"));
+        _nudgeSaid = said;
+        Shell.SetBanner(said);                                // the verb's drop shows its words as the button's does
+        AfterStage(); UpdateStatus(); NudgeChanged?.Invoke();
+        return said;
+    }
 
     /// <summary>The Nudge cell and Nudge plugin buttons' and the <c>nudge</c> verb's (<c>op</c> cell or plugin) one path (Gate D):
     /// every refusal first in one sentence, then in the background the neighbourhood, the batch's search with the places before
     /// each object applied, the re-judge, the master count, one staging as one undo (every line not yet proven), then one proof.
     /// A cell batch is the overlap rows of the scene's own cell; a plugin batch every overlap row an object of the plugin is in
     /// among the scene's drawn objects (its cell and its ring), and it says how many of the plugin's rows lie elsewhere.</summary>
-    internal async Task<string> NudgeBatchAsync(string scope, string? plugin)
+    internal async Task<string> NudgeBatchAsync(string scope, string? plugin, bool? others = null)
     {
         var pressed = System.Diagnostics.Stopwatch.StartNew();
         if (ReadOnly) throw new InvalidOperationException(ReadOnlyWhy);
@@ -2137,8 +2173,12 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             NudgeBatchProved r;
             try { r = await proof; }
             catch (Exception ex) { return "the proof of the nudge could not finish: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
-            string said = _window!.Dispatcher.Invoke(() => _session.UpdateBatch(r.Batch, r.Notes, r.Poses) ? r.Banner
-                : $"the nudge of {label} was undone or changed while its proof ran, so the proof's word ({r.Word}) is not kept.");
+            string said = _window!.Dispatcher.Invoke(() =>
+            {
+                if (!_session.UpdateBatch(r.Batch, r.Notes, r.Poses)) return $"the nudge of {label} was undone or changed while its proof ran, so the proof's word ({r.Word}) is not kept.";
+                _batchEvidence[r.Batch] = r.Evidence;
+                return r.Banner;
+            });
             Say(FormattableString.Invariant($"NUDGE BATCH PROOF of {label} ended {pressed.Elapsed.TotalSeconds:0.0} s after the press: {r.Word}"));
             Show(said);
             return said;
@@ -2195,6 +2235,25 @@ internal sealed class WorkbenchHost : IWorkbenchScene
                 if (!scopes.HoldsAll(allKeys)) Show($"nudge of {label}: waiting for the neighbourhood the probe judges on ({(scopes.Reading ? "the scene's read is still running" : "no neighbourhood held covers all of it, so one is read for it")})");
                 var (have, waited) = await scopes.ForAllAsync(allKeys, seeds, stop.Token);
                 double scopeSeconds = sw.Elapsed.TotalSeconds;
+                if (scope == "plugin")
+                {
+                    // owner's decision 9: other mods' objects move only on the user's Yes
+                    string? Winner(FormKey k) => have.Find(k.ToString()) is { } e ? have.Plugins[e.Plugin] : null;
+                    lane.Plugin = plugin;
+                    lane.NotOwn = k => string.Equals(k.ModKey.FileName.String, plugin, StringComparison.OrdinalIgnoreCase) || string.Equals(Winner(k), plugin, StringComparison.OrdinalIgnoreCase)
+                        ? null : Winner(k) ?? k.ModKey.FileName.String;
+                    lane.Confirm = async (q, ct) =>
+                    {
+                        if (others is { } given) { Say($"nudge of {label}: {q} Answered beforehand: {(given ? "yes" : "no")}"); return given; }
+                        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        _question = (q, tcs);
+                        Show(q);
+                        _window?.Dispatcher.BeginInvoke(() => NudgeChanged?.Invoke());
+                        using var reg = ct.Register(() => tcs.TrySetCanceled(ct));
+                        try { return await tcs.Task.ConfigureAwait(false); }
+                        finally { _question = null; _window?.Dispatcher.BeginInvoke(() => NudgeChanged?.Invoke()); }
+                    };
+                }
                 if (waited is not null) Say("nudge: " + waited);
                 said = await lane.RunAsync(label, have, movers, left, homes, k => refused.TryGetValue(k, out var r) ? r : NudgeRule.OneFix(_session, k), net, outside, removed, stop.Token) + elsewhere;
                 Say(FormattableString.Invariant($"NUDGE BATCH {(lane.StagedSeconds is null ? "nothing staged" : "STAGED")} {label}: {pressed.Elapsed.TotalSeconds:0.00} s after the press (neighbourhood {scopeSeconds:0.00} s, search, re-judge, master count and staging {lane.StagedSeconds?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"} s; {lane.Moved.Count} moved, {lane.LeftAlone.Count} left alone; {scopes.Reads} neighbourhood read(s) so far)"));
@@ -2475,6 +2534,20 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             };
             row.Children.Add(bt);
         }
+        // owner's decision 5: a proved batch's rejected objects go back, the rest stays proven where the proof shows it
+        row.Children.Add(B("Drop rejected", "take the rejected objects of the staged nudge back to where the load order places them; each other object stays proven only where the probes' own results show a returned object cannot reach it, and the rest are named to prove again", () =>
+        {
+            try { var s = DropRejected(); Say(s); Shell.SetBanner(s); }
+            catch (InvalidOperationException ex) { Say("drop refused: " + ex.Message); Shell.SetBanner(ex.Message); }
+            UpdateStatus(); Invalidate();
+        }));
+        // owner's decision 9: the plugin nudge's question about other mods' objects, answered here while it waits
+        var yesOthers = new Button { Content = "Yes, move them", Margin = new Thickness(4), Visibility = Visibility.Collapsed, ToolTip = "move the other mods' objects too" };
+        var noOthers = new Button { Content = "No, leave them", Margin = new Thickness(4), Visibility = Visibility.Collapsed, ToolTip = "leave the other mods' objects where they stand; their overlaps are left alone, each with the reason" };
+        yesOthers.Click += (_, _) => { var s = AnswerNudge(true); Say(s); };
+        noOthers.Click += (_, _) => { var s = AnswerNudge(false); Say(s); };
+        NudgeChanged += () => yesOthers.Visibility = noOthers.Visibility = _question is null ? Visibility.Collapsed : Visibility.Visible;
+        row.Children.Add(yesOthers); row.Children.Add(noOthers);
         var snap = new ComboBox { Margin = new Thickness(4), ToolTip = "snap moves to a grid and turns to a step", ItemsSource = new[] { "no snap", "grid 1", "grid 8", "grid 32", "grid 128", "turn 5°", "turn 15°", "turn 45°" }, SelectedIndex = 0 };
         snap.SelectionChanged += (_, _) =>
         {

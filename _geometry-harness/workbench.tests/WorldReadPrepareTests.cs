@@ -42,6 +42,34 @@ public sealed class WorldReadPrepareTests : IDisposable
     }
 
     [Fact]
+    public void BP0_bundle_start_up_prepares_on_the_scene_s_own_world_read_settings()
+    {
+        // Codex review: OpenBundle scheduled the preparation before viewprobe read --world-read and --world-read-cache, so it
+        // prepared with the world read off and into another folder than the scene reads
+        var keepOption = HarnessShared.WorldReadSwitch.Option; var keepCache = HarnessShared.WorldReadSwitch.CacheOption;
+        var keepEnv = Environment.GetEnvironmentVariable(HarnessShared.WorldReadSwitch.SwitchVariable);
+        try
+        {
+            HarnessShared.WorldReadSwitch.Option = null; HarnessShared.WorldReadSwitch.CacheOption = null;
+            Environment.SetEnvironmentVariable(HarnessShared.WorldReadSwitch.SwitchVariable, null);
+            string cache = Path.Combine(_dir, "scene-cache");
+            var off = WorldReadPrepare.SettingsFor(new[] { "--instance", "I", "--world-read", "off" }, _dir);
+            var given = WorldReadPrepare.SettingsFor(new[] { "--world-read-cache", cache, "--profile", "P" }, _dir);
+            Environment.SetEnvironmentVariable(HarnessShared.WorldReadSwitch.SwitchVariable, "off");
+            var onOverEnv = WorldReadPrepare.SettingsFor(new[] { "--world-read", "on" }, _dir);
+            Assert.True(off is null, $"[BP-0] --world-read off on the bundle's command line must prepare nothing; it prepared into {off?.Folder}");
+            Assert.True(given is { On: true } && given.Folder == Path.GetFullPath(cache),
+                $"[BP-0] --world-read-cache must be the folder the start-up prepares into: {given?.Folder ?? "nothing prepared"} (expected {Path.GetFullPath(cache)})");
+            Assert.True(onOverEnv is { On: true }, "[BP-0] --world-read on must win over SKYWRIGHT_WORLD_READ=off, as viewprobe reads it");
+        }
+        finally
+        {
+            HarnessShared.WorldReadSwitch.Option = keepOption; HarnessShared.WorldReadSwitch.CacheOption = keepCache;
+            Environment.SetEnvironmentVariable(HarnessShared.WorldReadSwitch.SwitchVariable, keepEnv);
+        }
+    }
+
+    [Fact]
     public void BP1_background_preparation_leaves_files_a_later_view_reuses()
     {
         string plugins = Path.Combine(_dir, "plugins"), cache = Path.Combine(_dir, "cache");

@@ -620,7 +620,7 @@ internal sealed class NudgeScopes
     readonly Read _read;
     readonly object _lock = new();
     readonly List<NudgeScope> _held = new();
-    (Task<NudgeScope> Task, IReadOnlyList<string> Seeds, System.Diagnostics.Stopwatch Clock)? _reading;
+    (Task<NudgeScope> Task, IReadOnlyList<string> Seeds, System.Diagnostics.Stopwatch Clock, int Generation)? _reading;
     Func<IReadOnlyList<string>>? _seeds;
     int _generation;
 
@@ -643,20 +643,21 @@ internal sealed class NudgeScopes
     /// all (awaited); else one read seeded with <paramref name="seeds"/> (the batch's objects and the scene's).</summary>
     internal async Task<(NudgeScope Scope, string? Waited)> ForAllAsync(IReadOnlyList<string> keys, IReadOnlyList<string> seeds, CancellationToken ct)
     {
-        Task<NudgeScope>? pending;
+        (Task<NudgeScope> Task, int Generation)? pending;
         lock (_lock)
         {
             var held = _held.LastOrDefault(h => keys.All(h.Covers));
             if (held is not null) return (held, null);
-            pending = _reading is { Task.IsCompleted: false } r ? r.Task : null;
+            pending = _reading is { Task.IsCompleted: false } r ? (r.Task, r.Generation) : null;
         }
-        if (pending is not null)
+        if (pending is { } p)
         {
             var w = System.Diagnostics.Stopwatch.StartNew();
-            var got = await pending.WaitAsync(ct).ConfigureAwait(false);
-            if (keys.All(got.Covers)) return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read; the nudge waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+            var got = await p.Task.WaitAsync(ct).ConfigureAwait(false);
+            // a write since the read started (a commit, a revert of a written edit) made it stale: it is not handed to the press
+            if (Current(p.Generation) && keys.All(got.Covers)) return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read; the nudge waited {w.Elapsed.TotalSeconds:0.0} s for it"));
         }
-        var own = await Begin(seeds).WaitAsync(ct).ConfigureAwait(false);
+        var own = await CurrentRead(seeds, ct).ConfigureAwait(false);
         var missing = keys.Where(k => !own.Covers(k)).ToList();
         if (missing.Count > 0)
             throw new InvalidOperationException($"the neighbourhood read for the nudge does not hold {missing.Count} of its objects in full (for example {missing[0]}); reopen the scene and nudge again.");
@@ -675,11 +676,29 @@ internal sealed class NudgeScopes
         return Begin(seeds());
     }
 
-    Task<NudgeScope> Begin(IReadOnlyList<string> seeds)
+    /// <summary>Codex review: no read started before the last drop is handed to a press. <paramref name="generation"/> is the
+    /// read's; a drop since makes it stale.</summary>
+    bool Current(int generation) { lock (_lock) return generation == _generation; }
+
+    /// <summary>A read of <paramref name="seeds"/> that no write has invalidated by the time it ends: a read that a drop made
+    /// stale while the press waited is read again (each round needs another write, so this ends when the writes stop).</summary>
+    async Task<NudgeScope> CurrentRead(IReadOnlyList<string> seeds, CancellationToken ct)
+    {
+        while (true)
+        {
+            var (task, gen) = BeginRead(seeds);
+            var got = await task.WaitAsync(ct).ConfigureAwait(false);
+            if (Current(gen)) return got;
+        }
+    }
+
+    Task<NudgeScope> Begin(IReadOnlyList<string> seeds) => BeginRead(seeds).Task;
+
+    (Task<NudgeScope> Task, int Generation) BeginRead(IReadOnlyList<string> seeds)
     {
         lock (_lock)
         {
-            if (_reading is { Task.IsCompleted: false } r && seeds.All(r.Seeds.Contains)) return r.Task;
+            if (_reading is { Task.IsCompleted: false } r && seeds.All(r.Seeds.Contains)) return (r.Task, r.Generation);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Reads++;
             int gen = _generation;
@@ -690,8 +709,8 @@ internal sealed class NudgeScopes
                 lock (_lock) { if (gen == _generation) _held.Add(scope); Last = (clock.Elapsed.TotalSeconds, scope.Entries.Count, scope.Models.Count, seeds.Count); }
                 return scope;
             });
-            _reading = (t, seeds, clock);
-            return t;
+            _reading = (t, seeds, clock, gen);
+            return (t, gen);
         }
     }
 
@@ -707,23 +726,24 @@ internal sealed class NudgeScopes
     /// <paramref name="seeds"/>.</summary>
     internal async Task<(NudgeScope Scope, string? Waited)> ForAsync(string key, IReadOnlyList<string> seeds, CancellationToken ct)
     {
-        Task<NudgeScope>? pending;
+        (Task<NudgeScope> Task, int Generation)? pending;
         System.Diagnostics.Stopwatch? since = null;
         lock (_lock)
         {
             var held = _held.LastOrDefault(h => h.Covers(key));
             if (held is not null) return (held, null);
-            pending = _reading is { Task.IsCompleted: false } r ? r.Task : null;
+            pending = _reading is { Task.IsCompleted: false } r ? (r.Task, r.Generation) : null;
             since = _reading?.Clock;
         }
-        if (pending is not null)
+        if (pending is { } p)
         {
             var w = System.Diagnostics.Stopwatch.StartNew();
-            var got = await pending.WaitAsync(ct).ConfigureAwait(false);
-            if (got.Covers(key))
+            var got = await p.Task.WaitAsync(ct).ConfigureAwait(false);
+            // a write since the read started made it stale: it is not handed to the press
+            if (Current(p.Generation) && got.Covers(key))
                 return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read ({since?.Elapsed.TotalSeconds - w.Elapsed.TotalSeconds:0} s in when pressed); the press waited {w.Elapsed.TotalSeconds:0.0} s for it"));
         }
-        var own = await Begin(seeds).WaitAsync(ct).ConfigureAwait(false);
+        var own = await CurrentRead(seeds, ct).ConfigureAwait(false);
         return (own, "no neighbourhood held covered this object, so one was read for it");
     }
 }

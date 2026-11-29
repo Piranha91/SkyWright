@@ -26,12 +26,37 @@ internal static class WorldReadPrepare
     internal static string FolderFor(string? workFolder) =>
         string.IsNullOrWhiteSpace(WorldReadSwitch.CacheOption) && WorldReadFolder.Folder(workFolder) is { } f ? Path.GetFullPath(f) : WorldReadSwitch.CacheFolder;
 
-    /// <summary>The app's start: read the order's plugin paths and prepare their files in the background; its outcome or
-    /// its failure is one line of the app's log. Returns at once.</summary>
-    internal static void Start(LoadOrderSpec order, string? workFolder)
+    /// <summary>Whether to prepare, and where: what the scene's own command line will say (viewprobe reads
+    /// <c>--world-read on|off</c> and <c>--world-read-cache DIR</c> only when the scene runs, after this preparation is
+    /// scheduled, so they are read here first; Codex review), else the switch's rule and the app's folder. Null when nothing is
+    /// to be prepared: the world read is off, or the setting is neither on nor off (the scene says that one sentence).</summary>
+    internal sealed record Settings(bool On, string Folder);
+
+    internal static Settings? SettingsFor(IReadOnlyList<string> args, string? workFolder)
     {
-        if (!WorldReadSwitch.On(out _)) return;          // off: the views walk every plugin; a bad setting is said by the view
-        string folder = FolderFor(workFolder);
+        bool? on = null; string? cache = null;
+        for (int i = 0; i + 1 < args.Count; i++)
+        {
+            if (args[i] == "--world-read")
+            {
+                var v = args[++i].Trim().ToLowerInvariant();
+                if (v is not ("on" or "off")) return null;
+                on = v == "on";
+            }
+            else if (args[i] == "--world-read-cache") cache = args[++i];
+        }
+        string? refusal = null;
+        if (!(on ?? WorldReadSwitch.On(out refusal)) || refusal is not null) return null;
+        return new Settings(true, !string.IsNullOrWhiteSpace(cache) ? Path.GetFullPath(cache) : FolderFor(workFolder));
+    }
+
+    /// <summary>The app's start: read the order's plugin paths and prepare their files in the background in
+    /// <paramref name="settings"/>' folder (<see cref="SettingsFor"/>; null prepares nothing); its outcome or its failure is
+    /// one line of the app's log. Returns at once.</summary>
+    internal static void Start(LoadOrderSpec order, Settings? settings)
+    {
+        if (settings is not { On: true }) return;        // off: the views walk every plugin; a bad setting is said by the view
+        string folder = settings.Folder;
         Task.Run(() => Start(LoadOrderIndexes.PathsOf(order), folder, order.Label)).ContinueWith(t =>
         {
             if (t.IsCompletedSuccessfully)
