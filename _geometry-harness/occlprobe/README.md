@@ -38,3 +38,17 @@ retains the dependent-plugin disclosure. Earlier evidence without input hashes c
 
 `--audit-records keys.txt` exports only the bounded record/parent chains and needs no rule or models. Both audit modes
 share the same record reader. `--self-test` checks parsing and refusals without game data; engine tests own the rule.
+
+The directed-view provider uses policy `occlusion-directed-observing/1`: k = [0.5, 1], lateral = [0], and bearings =
+[0, 45, 135, 180, 225, 315] degrees. That gives twelve PortalBox or twenty-four Box proposals per pair. The existing
+observing composer supplies physical floor, water, eye height and level gaze; the optional target XY changes where
+the camera looks while preserving its height. Each proposal keeps a stable id and its composition, station or
+attribution outcome. A finite search without a witness is not evidence that every possible view is clear.
+
+Before a proposal becomes a geometric render candidate, it needs a complete station proof for that exact eye.
+The route owner's per-point validator supplies reachability, clearance and child-worldspace checks without running
+the route sampler. A cut or otherwise incomplete dependency context remains unassessed. The provider is currently
+checked on synthetic inputs; live snapshot construction and scan integration are separate pending units.
+
+`proofprobe --only stations` runs the existing station proof, including its frozen default-camera hashes, independently
+of the other proof suites. It checks that omitting the new target gaze preserves the earlier observing behavior.

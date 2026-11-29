@@ -51,6 +51,13 @@ void Check(string name, bool ok, string detail)
     else if (ok) { fail++; failures.Add(name); Console.WriteLine($"   FAIL  canary PASSED: {name,-56} {detail}   [a canary must fail]"); }
     else { fail++; failures.Add(name); Console.WriteLine($"   FAIL  {name,-56} {detail}"); }
 }
+// --only stations: the existing station proof alone, including its frozen default-camera hashes.
+if (args.Length == 2 && args[0] == "--only" && args[1] == "stations")
+{
+    StationRuleProof.Run(Check);
+    Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
+    return fail == 0 ? 0 : 1;
+}
 // --only terrain|shallow (2026-10-20): the terrain-support section, or the shallow-coverage section with the contact timer cases
 // (CT-1), alone, for red runs and sabotage arms; the full suite runs at each gate.
 if (args.Length >= 2 && args[0] == "--only" && args[1] is "terrain" or "shallow")

@@ -1374,7 +1374,7 @@
       "answers": [
         "Do the load-order and geometry rules pass their constructed known-answer cases?"
       ],
-      "useWhen": "Qualify detector and precedence-rule changes against synthetic controls with predetermined outcomes.",
+      "useWhen": "Qualify detector and precedence-rule changes against synthetic controls with predetermined outcomes; --only stations runs the existing station proof and frozen default-camera hashes alone.",
       "evidence": [
         {
           "path": "_geometry-harness/proofprobe/Program.cs",

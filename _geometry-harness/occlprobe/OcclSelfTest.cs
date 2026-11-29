@@ -144,6 +144,7 @@ static class OcclSelfTest
             views = Enumerable.Range(0, 129).Select(i => new { id = i.ToString(), plane = planeKey.ToString(), content = contentKey.ToString(), eye = new[] { 1, 2, 3 } })
         }));
 
+        OcclDirectedSelfTest.Run(C);
         Console.WriteLine($"occlprobe self-test: {ran - failed} of {ran} passed");
         return failed == 0 ? 0 : 1;
     }

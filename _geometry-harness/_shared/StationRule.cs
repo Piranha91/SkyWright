@@ -309,8 +309,12 @@ public static class StationRule
     public static StationYield ComposeObserving(
         PrimitiveGeometry p, string setup, Func<float, float, StationEnvironment> environment,
         IReadOnlyList<ContentBound> content, float[]? kValues = null, float[]? laterals = null,
-        float[]? bearingsDeg = null, float fovDeg = DefaultFovDeg)
+        float[]? bearingsDeg = null, float fovDeg = DefaultFovDeg, Vector2? gazeAt = null)
     {
+        // Directed search may look toward the target's XY, still level at the physical-floor eye height.
+        // The absent option preserves the original primitive-centred observing camera exactly.
+        if (gazeAt is { } aim && (!float.IsFinite(aim.X) || !float.IsFinite(aim.Y)))
+            throw new ArgumentException("The observing gaze is not finite; supply a finite target XY.", nameof(gazeAt));
         var y = new StationYield { Primitive = p.Key, Setup = setup };
         kValues ??= DefaultK;
         laterals ??= DefaultLaterals;
@@ -353,7 +357,7 @@ public static class StationRule
                         var env = environment(x, yy);
                         var (floorKnown, floorZ, eyeZ) = CheckGround(env, reasons);
                         var eye = new Vector3(x, yy, eyeZ);
-                        var lookAt = new Vector3(c.X, c.Y, eyeZ);
+                        var lookAt = new Vector3(gazeAt?.X ?? c.X, gazeAt?.Y ?? c.Y, eyeZ);
 
                         // EyeOutsidePlaneExtent is NOT tested in this mode (see the summary).
                         if (floorKnown && EyeInside(p, eye)) reasons.Add(StationRejection.EyeInsidePrimitive);
