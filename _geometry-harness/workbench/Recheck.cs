@@ -13,7 +13,15 @@ internal sealed record RecheckResult(RowVerdict Row, IReadOnlyList<RowVerdict> N
                                      string BuildSentence, double WallSeconds, IReadOnlyList<RowVerdict>? Others = null, string? Disabled = null,
                                      string? ContactNote = null, string? Nudged = null, IReadOnlyList<RowVerdict>? ContactNew = null,
                                      RouteArmResult? Route = null, IReadOnlyList<string>? StillTouches = null, string? TouchesWhy = null,
-                                     IReadOnlyDictionary<string, RouteArmResult>? RouteEach = null);
+                                     IReadOnlyDictionary<string, RouteArmResult>? RouteEach = null)
+{
+    /// <summary>What the patch actually changes, read back from the bytes the probes measured (proposal 03 R0, R1).</summary>
+    public PatchDelta? Delta { get; init; }
+    /// <summary>The proof's receipt beside its emits (R1).</summary>
+    public string? Receipt { get; init; }
+    /// <summary>The proof's coverage counts (R3).</summary>
+    public ProofCoverage? Coverage { get; init; }
+}
 
 /// <summary>The detector re-run on the touched cell (DESIGN.md section 5, as built in stage 4). The probe that produced the
 /// row runs twice on the population of the patch alone (the run engine's <c>population</c>), with the same build: on the arm's order,
@@ -183,7 +191,7 @@ internal static class Recheck
         IEnumerable<string> buildDirs, string? localProbesRoot, Action<string> say, IReadOnlyList<string>? disabled = null,
         IReadOnlyList<string>? moved = null, CancellationToken ct = default,
         IReadOnlyList<(string Key, SkyWright.Engine.Vec3 Home, SkyWright.Engine.Vec3 At)>? routeAt = null, Action<string>? armReported = null,
-        bool batch = false)
+        bool batch = false, IReadOnlyList<RequestedEdit>? asked = null)
     {
         var clock = Stopwatch.StartNew();
         Directory.CreateDirectory(workDir);
@@ -228,9 +236,37 @@ internal static class Recheck
             return (u, Go("patched", paOrder, u.Emit), buildSentence);
         }
         var (un, pa, buildSentence) = Arms(probe, adapter, "");
+        // R0, R1: the patch read back from its bytes against the winners of the load order the probe measured, and both runs bound
+        // to those bytes; the request is checked against it, never taken as the delta
+        var unFile = RecheckSnapshot.Emit(un.Emit); var paFile = RecheckSnapshot.Emit(pa.Emit);
+        var delta = RecheckDelta.Read(pluginPath, RecheckSnapshot.OrderPaths(unFile));
+        if (RecheckSnapshot.Unbound(unFile, paFile, delta, population) is { } unbound) throw new InvalidOperationException(unbound);
+        var receipts = new List<ArmReceipt> { RecheckSnapshot.Arm(un, unFile, probe), RecheckSnapshot.Arm(pa, paFile, probe) };
+        say($"the patch read back: {delta.Class}; {delta.Refs.Count(r => r.Kind != PatchChange.Unchanged)} changed reference(s), {delta.Containers.Count} parent record(s) carried"
+            + (delta.Other.Count > 0 ? $", {delta.Other.Count} other record(s)" : "") + $" ({delta.Plugin} {delta.Sha256[..12]})");
+        if (asked is not null && RecheckDelta.Against(delta, asked) is { Exact: false } off && (off.Missing.Count + off.Displaced.Count > 0 || batch))
+            throw new InvalidOperationException(off.Sentence);
         var (rv, news, verdict, lines) = Compare(un, pa, row.Identity, conflictdiffExe, ct);
         File.WriteAllLines(Path.Combine(workDir, "conflictdiff.txt"), lines);
         armReported?.Invoke("probe");
+        // contactprobe's two runs: bound to the same patch bytes, and to the load order the row probe measured
+        void Bind(ProbeRun cu, ProbeRun cp)
+        {
+            var cuFile = RecheckSnapshot.Emit(cu.Emit); var cpFile = RecheckSnapshot.Emit(cp.Emit);
+            if ((RecheckSnapshot.Unbound(cuFile, cpFile, delta, population) ?? RecheckSnapshot.SameSnapshot(unFile, cuFile)) is { } why) throw new InvalidOperationException(why);
+            receipts.Add(RecheckSnapshot.Arm(cu, cuFile, "contactprobe")); receipts.Add(RecheckSnapshot.Arm(cp, cpFile, "contactprobe"));
+        }
+        // R1: the patch is the bytes every arm measured until the proof's end, and the receipt says what was measured
+        RecheckResult Finish(RecheckResult r, string? routeNote)
+        {
+            var now = RecheckDelta.Sha256Of(pluginPath);
+            if (!string.Equals(now, delta.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"{patchPlugin} changed while it was proved (content {delta.Sha256[..12]} read back, {now[..12]} now), so the proof is not of the patch on disk; prove again.");
+            var coverage = new ProofCoverage(receipts.Count, 0, receipts.Sum(a => a.Unjudged),
+                "no baseline was reused: a probe's population identity names the patch's own bytes, so a baseline measured for another patch is another population");
+            var path = RecheckSnapshot.WriteReceipt(workDir, delta, unFile, receipts, routeNote, coverage);
+            return r with { Delta = delta, Receipt = path, Coverage = coverage };
+        }
         if (disabled is null && moved is { Count: > 0 } && probe != "contactprobe")
         {
             // A nudge (Gate C) also re-runs contactprobe: whatever the move leaves in the air is a created placement-contact
@@ -241,6 +277,7 @@ internal static class Recheck
             else
             {
                 var (cu, cp, cbuild) = Arms("contactprobe", madapter!.Value, "contact-");
+                Bind(cu, cp);
                 var (_, _, cverdict, clines) = Compare(cu, cp, row.Identity, conflictdiffExe, ct);
                 File.WriteAllLines(Path.Combine(workDir, "contact-conflictdiff.txt"), clines);
                 cnew = RecheckRule.NewRows(DifferentialRows.Credit(ConflictIo.Read(cu.Emit), ConflictIo.Read(cp.Emit)));
@@ -268,13 +305,14 @@ internal static class Recheck
             string? touchesWhy = touches.Count == 0 ? null
                 : NudgeProofRule.NotThereBefore(new TrialRecheck(new RecheckResult(rv, news, verdict, lines, buildSentence, 0), others, stillHolding, "", cnew, held));
             clock.Stop();
-            return new RecheckResult(rv, news, verdict, lines, buildSentence, clock.Elapsed.TotalSeconds, null, null, mwhy, string.Join(", ", moved), cnew ?? Array.Empty<RowVerdict>(),
-                                     route, touches, touchesWhy, routeEach);
+            return Finish(new RecheckResult(rv, news, verdict, lines, buildSentence, clock.Elapsed.TotalSeconds, null, null, mwhy, string.Join(", ", moved), cnew ?? Array.Empty<RowVerdict>(),
+                                     route, touches, touchesWhy, routeEach),
+                          route.Word == "not run" ? null : "blockprobe's rows record no configuration; the route arm is bound by its two order files and one build only");
         }
         if (disabled is null)
         {
             clock.Stop();
-            return new RecheckResult(rv, news, verdict, lines, buildSentence, clock.Elapsed.TotalSeconds);
+            return Finish(new RecheckResult(rv, news, verdict, lines, buildSentence, clock.Elapsed.TotalSeconds), null);
         }
         // A disable also re-runs contactprobe (Gate B step 1): what rested on the disabled object is judged there, and
         // whatever it strands is a created row, shown as new. Every word is the frozen rule's (DisableRecheck).
@@ -285,6 +323,7 @@ internal static class Recheck
         else if (cadapterOrNull is { } cadapter)
         {
             var (cu, cp, cbuild) = Arms("contactprobe", cadapter, "contact-");
+            Bind(cu, cp);
             var (_, _, cverdict, clines) = Compare(cu, cp, row.Identity, conflictdiffExe, ct);
             File.WriteAllLines(Path.Combine(workDir, "contact-conflictdiff.txt"), clines);
             contact = DifferentialRows.Credit(ConflictIo.Read(cu.Emit), ConflictIo.Read(cp.Emit));
@@ -293,7 +332,7 @@ internal static class Recheck
         }
         var d = DisableRecheck.Of(DifferentialRows.Credit(ConflictIo.Read(un.Emit), ConflictIo.Read(pa.Emit)), contact, disabled, row.Identity);
         clock.Stop();
-        return new RecheckResult(d.Row, d.New, verdict, lines, buildSentence, clock.Elapsed.TotalSeconds, d.Others, string.Join(", ", disabled), contactNote);
+        return Finish(new RecheckResult(d.Row, d.New, verdict, lines, buildSentence, clock.Elapsed.TotalSeconds, d.Others, string.Join(", ", disabled), contactNote), null);
     }
 
     /// <summary>For each nudged object, where the load order places it and where the session shows it now (the staged or written
