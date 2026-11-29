@@ -683,6 +683,36 @@ TESTS += [
 ]
 
 
+def prepared_overlap_controls():
+    """Full ingestion is the independent oracle; acquisition may change censuses but no row, predicate or query coverage."""
+    L = lab()
+    for arm in ("with", "without"):
+        docs = {}
+        other = "without" if arm == "with" else "with"
+        for reader in ("off", "on"):
+            for threads in (1, 2):
+                dest = L.tmp / f"read-{arm}-{reader}-{threads}.json"
+                result = L.probe("overlapprobe", arm, ["--population", L.population, "--world-read", reader,
+                    "--world-read-cache", L.tmp / "world-read", "--threads", str(threads), "--emit", dest,
+                    "--base", L.out[("overlapprobe", other)][0]])
+                assert result.returncode == 0, result.stdout[-1500:] + result.stderr[-1500:]
+                if reader == "on":
+                    assert "world read: population spaces and complete holders:" in result.stdout, result.stdout[:1500]
+                doc = L.load(dest)
+                assert doc is not None
+                assert doc["MeasurementPolicy"].endswith("+population-spaces-v1") == (reader == "on")
+                docs[(reader, threads)] = doc
+        oracle = docs[("off", 1)]
+        for key, doc in docs.items():
+            assert rows_of(doc) == rows_of(oracle), (arm, key, "changed rows")
+            assert doc.get("Predicates") == oracle.get("Predicates"), (arm, key, "changed base predicates")
+            for line in ("cross-responsible actual-shape queries", "actual-surface intersection counterfactuals"):
+                assert coverage(doc, line) == coverage(oracle, line), (arm, key, line)
+
+
+TESTS.append(("C428 prepared/full overlap inputs and workers1/2 preserve rows, out-of-scope predicates and query coverage", prepared_overlap_controls))
+
+
 def main():
     for name, fn in TESTS:
         check(name, fn)

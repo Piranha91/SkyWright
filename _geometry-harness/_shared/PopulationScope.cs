@@ -13,7 +13,8 @@ namespace HarnessShared;
 // delta, plus the plan's targets). A row can differ between two arms only if something the delta changes reaches it, so a
 // probe that measures only the rows the delta can reach gives the same differential as a whole-order run at a fraction
 // of the cost. This file reads the population file evalrun freezes into a plan and decides, per reference, whether it is
-// IN SCOPE. The probe keeps its whole-order index: only the expensive per-pair / per-host work is skipped.
+// IN SCOPE. Most callers retain the whole-order index. Overlap's ordinary pass may acquire complete affected
+// spaces and dependency holders first; Bind below still owns the exact pair population.
 //
 // The seeds come from the DELTA'S OWN FILES, never from the arm, so every arm scopes the same references: an arm that
 // lacks a plugin cannot see the references that plugin overrides, and a per-arm derivation would credit a scope change.
@@ -42,6 +43,7 @@ public sealed class PopulationScope
     public string Sha256 { get; }
     public string Short => Sha256[..12];
     public IReadOnlyList<string> Plugins { get; }
+    public IReadOnlyList<string> PluginPaths { get; }
     public IReadOnlyList<string> Mods { get; }
 
     // From the files (arm-independent).
@@ -71,8 +73,8 @@ public sealed class PopulationScope
     readonly Dictionary<FormKey, List<Aabb>> _largeBoxes = new();
     bool _bound;
 
-    PopulationScope(string path, string sha, IReadOnlyList<string> plugins, IReadOnlyList<string> mods)
-    { FilePath = path; Sha256 = sha; Plugins = plugins; Mods = mods; }
+    PopulationScope(string path, string sha, IReadOnlyList<string> plugins, IReadOnlyList<string> pluginPaths, IReadOnlyList<string> mods)
+    { FilePath = path; Sha256 = sha; Plugins = plugins; PluginPaths = pluginPaths; Mods = mods; }
 
     public static string IdentityOf(string basePopulation, string sha256) => PopulationRules.Identity(basePopulation, sha256);
     public string Identity(string basePopulation) => IdentityOf(basePopulation, Sha256);
@@ -108,7 +110,8 @@ public sealed class PopulationScope
             if (plugins.Count == 0 && mods.Count == 0)
                 throw new PopulationRefused($"--population {path} names no plugin and no mod folder; an empty population would judge nothing, so it is refused.");
 
-            var scope = new PopulationScope(Path.GetFullPath(path), sha, plugins.Select(p => p.Name).ToList(), mods.Select(m => m.Name).ToList());
+            var scope = new PopulationScope(Path.GetFullPath(path), sha, plugins.Select(p => p.Name).ToList(),
+                plugins.Select(p => Path.GetFullPath(p.Path)).ToList(), mods.Select(m => m.Name).ToList());
             foreach (var (name, ppath, psha) in plugins)
             {
                 if (!File.Exists(ppath)) throw new PopulationRefused($"the population names {name} at {ppath}, which does not exist; re-plan the evaluation.");
@@ -132,7 +135,7 @@ public sealed class PopulationScope
         {
             if (rec is ICollisionLayerGetter)
                 throw new PopulationRefused($"{name} carries a collision-layer record ({rec.FormKey}), which changes how every reference collides; run this probe on the whole order (no --population).");
-            if (rec is IPlacedGetter) continue;
+            if (rec is IPlacedGetter) { FileRefs.Add(rec.FormKey); continue; }
             if (rec is IRaceGetter && !RaceCarriers.Contains(name)) RaceCarriers.Add(name);
             if (rec is IWorldspaceGetter ws) FileListedLarge.UnionWith(LargeReferenceLists.ListedIn(ws));
             FileRecords.Add(rec.FormKey);
@@ -197,6 +200,31 @@ public sealed class PopulationScope
         && ((idx.BaseMesh.TryGetValue(b, out var m) && ModFiles.Contains(NormalMesh(m)))
          || (idx.BaseMeshFemale.TryGetValue(b, out var mf) && ModFiles.Contains(NormalMesh(mf))));
 
+    // The same S3 closure for binding and conservative acquisition. The acquisition directory includes old bases
+    // and parents as well as current ones; extra seeds may read extra spaces but cannot change Bind's population.
+    static void EnableChildren(HashSet<FormKey> seeds, Func<FormKey, IEnumerable<FormKey>> children, Action<FormKey>? added = null)
+    {
+        var queue = new Queue<FormKey>(seeds);
+        while (queue.TryDequeue(out var parent))
+            foreach (var child in children(parent))
+                if (seeds.Add(child)) { added?.Invoke(child); queue.Enqueue(child); }
+    }
+
+    public HashSet<FormKey> AcquisitionSeeds(WorldRead read, OverlapIndex bases,
+        Func<int, int, IReadOnlyList<WorldPlacedRecord>> placed)
+    {
+        var seeds = new HashSet<FormKey>(FileRefs);
+        var changedBases = new HashSet<FormKey>(FileRecords);
+        foreach (var b in bases.BaseMesh.Keys.Concat(bases.BaseMeshFemale.Keys))
+            if (ModelFromDeltaFolder(bases, b)) changedBases.Add(b);
+        foreach (var b in changedBases)
+            foreach (var (p, row) in read.PlacementCellsUsingBase(b))
+                foreach (var e in placed(p, row)) if (e.Ref?.Base == b) seeds.Add(e.Reference);
+        EnableChildren(seeds, parent => read.PlacementCellsNamingParent(parent)
+            .SelectMany(c => placed(c.Plugin, c.Row)).Where(e => e.Ref?.EnableParent == parent).Select(e => e.Reference));
+        return seeds;
+    }
+
     static (int X, int Y) GridOf(Vec3 p) => ((int)MathF.Floor(p.X / CellSize), (int)MathF.Floor(p.Y / CellSize));
 
     void AddRing(FormKey ws, (int X, int Y) g)
@@ -221,17 +249,10 @@ public sealed class PopulationScope
         }
         // S3: a reference any of whose XESP parents is a seed, to a fixpoint (the chain's own untouched links are the same
         // records in every arm; a touched link is itself a seed).
-        bool grew = true;
-        while (grew)
-        {
-            grew = false;
-            foreach (var (key, changes) in idx.EnableChanges)
-            {
-                if (Seeds.Contains(key)) continue;
-                foreach (var c in changes)
-                    if (c.Parent is { } p && Seeds.Contains(p)) { Seed(key, "S3 enable child of a seed"); grew = true; break; }
-            }
-        }
+        var children = idx.EnableChanges.SelectMany(kv => kv.Value.Where(c => c.Parent is not null)
+            .Select(c => (Parent: c.Parent!.Value, Child: kv.Key))).ToLookup(c => c.Parent, c => c.Child);
+        EnableChildren(Seeds, parent => children[parent], _ =>
+            SeedCounts["S3 enable child of a seed"] = SeedCounts.GetValueOrDefault("S3 enable child of a seed") + 1);
         foreach (var c in FileCells)
         {
             if (idx.CellName.TryGetValue(c, out var ci) && ci.Interior) _regionInterior.Add(c);

@@ -15,6 +15,7 @@ static class PopulationSelfTest
     {
         var w = F.Write(t.Root);
         var pop = F.WritePopulation(w, Path.Combine(t.Root, "pp", "population.json"));
+        PopulationReadFeedSelfTest.Check(t, w, pop);
         var idx = new OverlapIndex();
         int p = 0;
         foreach (var path in w.Order.Where(x => Path.GetFileName(x) is not ("PpDelta.esp" or "PpSkyMod.esp")))

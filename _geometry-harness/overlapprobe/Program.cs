@@ -275,7 +275,7 @@ var disablePlugins = new List<string>();
 string? orderFile = null;
 string? nudgeRequestPath = null, nudgeOutPath = null;   // --nudge REQUEST --nudge-out ANSWER (Gate C, NudgeJudge.cs)
 string? nudgeScopePath = null, nudgeScopeOutPath = null;   // --nudge-scope REQUEST --nudge-scope-out FILE (Gate F, NudgeJudge.cs)
-// --world-read on|off, --world-read-cache DIR (--nudge-scope only): read the neighbourhood from the shared world read's prepared
+// --world-read on|off, --world-read-cache DIR (--nudge-scope or --population): read selected input from the shared world read's prepared
 // files (NudgeScopeFeed.cs); the switch and folder rule is _shared/WorldReadSwitch.cs, viewprobe's too.
 bool worldReadGiven = false;
 List<FormKey>? scopeSeeds = null;
@@ -398,9 +398,9 @@ if (nudgeScopePath is not null && (nudgeRequestPath is not null || sceneCapture 
     Console.Error.WriteLine("--nudge-scope writes the neighbourhood of the objects it names; it does not combine with --nudge, --emit, --population, scene capture, --scene-preflight, --geometry-manifest or --responsible-pair");
     return 2;
 }
-if (worldReadGiven && nudgeScopePath is null)
+if (worldReadGiven && nudgeScopePath is null && populationPath is null)
 {
-    Console.Error.WriteLine("--world-read and --world-read-cache apply to --nudge-scope only; drop them, or ask for a nudge neighbourhood.");
+    Console.Error.WriteLine("--world-read and --world-read-cache need --nudge-scope or --population; drop them, or name the input scope.");
     return 2;
 }
 if (nudgeScopePath is not null)
@@ -623,6 +623,21 @@ if (nudgeScopePath is not null)
     }
 }
 bool scopeBos = scopeFeed is not null && bosOn && BosDiscovery.Discover(assets.LooseRoots).Count > 0;
+PopulationReadFeed? populationFeed = null;
+if (population is not null)
+{
+    string? whole = !WorldReadSwitch.On(out var why) ? why ?? "off"
+        : stateSpec is not null || forceEnable.Count > 0 ? "explicit enable states read the whole order"
+        : reachOn || reachRules is not null ? "reach rules need the whole-order physical context"
+        : sceneCapture || scenePreflight || geometryManifestPath is not null || meshReachPath is not null
+            || nudgeRequestPath is not null || responsiblePairNames.Count > 0 ? "this output needs the whole-order discovery context"
+        : bosOn && BosDiscovery.Discover(assets.LooseRoots).Count > 0 ? "active BOS rules need the whole-order form index"
+        : null;
+    if (whole is not null) Console.WriteLine("   world read: population reads every plugin instead, because " + whole);
+    else
+        try { populationFeed = PopulationReadFeed.Open(paths, population, WorldReadSwitch.CacheFolder); }
+        catch (WorldReadException ex) { Console.WriteLine("   world read: population reads every plugin instead, because " + ex.Message); }
+}
 OverlapIndex idx = null!;
 var pluginKey = new ModKey[paths.Count];
 var masterIdx = new HashSet<int>[paths.Count + (bosOn ? 1 : 0)];
@@ -653,7 +668,8 @@ void Pass1()
             catch { }
             masterIdx[p] = mset;
             if (reachRules?.Contains("physics") == true) idx.TrackLand = true;
-            if (scopeFeed is null) idx.Ingest(p, mod);
+            if (populationFeed is not null) idx.IngestRecords(p, WorldRead.TopLevelRecords(mod));
+            else if (scopeFeed is null) idx.Ingest(p, mod);
             else if (scopeBos) scopeFeed.FillBos(idx.Bos!, p, mod);
         }
         if ((p + 1) % 150 == 0) Console.WriteLine($"   ... {p + 1}/{paths.Count} plugins, {sw.Elapsed.TotalSeconds:0}s");
@@ -674,6 +690,22 @@ void LoadBos()
     activeBosLayer = BosHook.Load(assets.LooseRoots, idx.Bos);
 }
 Pass1();
+if (populationFeed is not null)
+{
+    try
+    {
+        var predicateKeys = basePath is null ? Enumerable.Empty<FormKey>() : ConflictIo.Read(basePath).Conflicts
+            .SelectMany(c => c.Necessary.Concat(c.Alternative ?? new List<ConflictRecord>())).Select(r => FormKey.Factory(r.FormKey));
+        populationFeed.Populate(idx, population!, predicateKeys);
+        Console.WriteLine("\n" + populationFeed.Describe());
+    }
+    catch (WorldReadException ex)
+    {
+        Console.WriteLine("   world read: population reads every plugin instead, because " + ex.Message);
+        populationFeed = null;
+        Pass1();
+    }
+}
 int bosPlugin = bosOn ? paths.Count : -1;
 if (bosOn) masterIdx[bosPlugin] = BosHook.PseudoMasters(paths.Count);
 var closure = DetectorModel.MasterClosure(masterIdx);
@@ -1705,13 +1737,14 @@ Console.WriteLine($"                                  {skips.InvalidTransform:N0
 // the emit below and by --reverse-of.
 long reconciliationPredicates = 0;
 CoverageLine PluginsLine() => new("plugins", paths.Count - unreadablePlugins.Count, new Dictionary<string, long> { ["UnreadablePlugin"] = unreadablePlugins.Count });
+string MeasurementPolicy() => NifOverlapGeometry.SurfaceMeasurementIdentity(surfaceTolerance) + (populationFeed is null ? "" : PopulationReadFeed.Policy);
 CoverageLine BaseRecordsLine()
 {
     long measuredBases = geometryCounts.GetValueOrDefault("measured") + geometryCounts.GetValueOrDefault("degenerate_geometry");
     var geometryUnknown = geometryCounts.Where(k => k.Key is not ("measured" or "degenerate_geometry") && k.Value > 0)
         .ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal);
     return new("base records (strict render geometry)", measuredBases, geometryUnknown, null,
-        $"policy {NifOverlapGeometry.SurfaceMeasurementIdentity(surfaceTolerance)}; record ObjectBounds unused");
+        $"policy {MeasurementPolicy()}; record ObjectBounds unused");
 }
 // The unresolved enable chains join NoGeometry as unjudgeable: a candidate whose chain could not be read to the
 // end is in the population on EnableState's stated fallback, not on a measurement, and conflictdiff's coverage
@@ -1721,7 +1754,7 @@ CoverageLine CandidateRefsLine() => new("candidate refs", candidates.Count,
         ["InvalidTransform"] = skips.InvalidTransform, ["DegenerateTransform"] = skips.DegenerateGeometry },
     new Dictionary<string, long> { ["Deleted"] = skips.Deleted, ["NotPresentAtLoad"] = skips.Disabled, ["NonObstructingType"] = skips.NonObstructingType,
                                    ["BaseGameResponsible"] = skips.ExcludedResponsible - meshRule.Readmitted.Count, ["EditorMarker"] = skips.MarkerMesh },
-    $"population {pop.Identity} / state {pop.StateName}");
+    $"population {pop.Identity} / state {pop.StateName}" + (populationFeed is null ? "" : "; census of complete population spaces and dependency holders, not the whole order"));
 CoverageLine? PopulationScopeLine()
 {
     if (population is null) return null;
@@ -1756,7 +1789,7 @@ if (reverseOfPath is not null)
 {
     var baseline = ConflictIo.Read(reverseOfPath);
     var identity = cfg.Identity(populationIdentity, pop.StateName);
-    string policy = NifOverlapGeometry.SurfaceMeasurementIdentity(surfaceTolerance);
+    string policy = MeasurementPolicy();
     var own = new List<CoverageLine> { PluginsLine(), CandidateRefsLine() };
     if (PopulationScopeLine() is { } scopeLine) own.Add(scopeLine);
     var baseRecords = BaseRecordsLine();
@@ -2036,7 +2069,7 @@ if (emitPath is not null)
     __run.Stage("emit-artifact", "writing overlap conflict artifact", 1, "artifacts");
     ConflictIo.Write(emitPath, new ConflictFile("overlapprobe", Instance,
         DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), conflicts, coverage, predicates, basePath,
-        populationIdentity, pop.StateName, identity, MeasurementPolicy: NifOverlapGeometry.SurfaceMeasurementIdentity(surfaceTolerance),
+        populationIdentity, pop.StateName, identity, MeasurementPolicy: MeasurementPolicy(),
         PairLimits: new PairLimits(maxTrianglePairs, pairSeconds)));
     __run.Advance().Artifact(emitPath);
     Console.WriteLine($"configuration: {identity.Short}");

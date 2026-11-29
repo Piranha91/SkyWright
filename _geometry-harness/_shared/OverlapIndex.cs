@@ -282,7 +282,23 @@ public sealed class OverlapIndex
     /// <summary>Read one plugin, in load order: placements into the history and winning base-record names/meshes.</summary>
     public void Ingest(int plugin, ISkyrimModGetter mod)
     {
-        foreach (var rec in mod.EnumerateMajorRecords())
+        IngestRecords(plugin, mod.EnumerateMajorRecords());
+        if (TrackLand)
+            foreach (var lc in PlacementExtract.FromMod(mod, includeEmpty: true))
+            {
+                if (lc.Interior || lc.Worldspace.IsNull || lc.Grid is not { } g) continue;
+                var gk = (lc.Worldspace, g.X, g.Y);
+                if (lc.LandUnreadableReason is { } why) { Land.Remove(gk); LandUnreadable[gk] = why; }
+                else if (lc.LandDeclaresNoHeights) { Land.Remove(gk); LandUnreadable.Remove(gk); }
+                else if (lc.Land is { } h) { Land[gk] = h; LandUnreadable.Remove(gk); }
+            }
+        foreach (var cp in PlacementExtract.FromMod(mod)) IngestCell(plugin, cp);
+    }
+
+    /// <summary>The single owner of base/texture/record facts, also used by a prepared placement feed.</summary>
+    public void IngestRecords(int plugin, IEnumerable<Mutagen.Bethesda.Plugins.Records.IMajorRecordGetter> records)
+    {
+        foreach (var rec in records)
         {
             Bos?.Note(rec);
             if (rec is ITextureSetGetter txst) { TextureSetDiffuse[txst.FormKey] = txst.Diffuse?.GivenPath is { Length: > 0 } dp ? dp : null; continue; }
@@ -353,21 +369,22 @@ public sealed class OverlapIndex
                                                     MathF.Abs(bnd.Second.Z - bnd.First.Z));
             }
         }
-        if (TrackLand)
-            foreach (var lc in PlacementExtract.FromMod(mod, includeEmpty: true))
-            {
-                if (lc.Interior || lc.Worldspace.IsNull || lc.Grid is not { } g) continue;
-                var gk = (lc.Worldspace, g.X, g.Y);
-                if (lc.LandUnreadableReason is { } why) { Land.Remove(gk); LandUnreadable[gk] = why; }
-                else if (lc.LandDeclaresNoHeights) { Land.Remove(gk); LandUnreadable.Remove(gk); }
-                else if (lc.Land is { } h) { Land[gk] = h; LandUnreadable.Remove(gk); }
-            }
-        foreach (var cp in PlacementExtract.FromMod(mod))
+    }
+
+    public void IngestCell(int plugin, CellPlacements cp)
+    {
+        NoteCell(cp);
+        foreach (var r in cp.Refs) Record(plugin, cp.Cell, cp.Worldspace, r);
+    }
+
+    public void NoteCell(CellPlacements cp)
+    {
+        // Match FromMod's default admission, including NAV-only cells but excluding deletion-only/empty cells.
+        if (cp.Refs.Count > 0 || cp.Navmeshes.Count > 0)
         {
             CellName[cp.Cell] = (cp.CellEditorId, cp.Interior);
             if (!cp.Interior && cp.Grid is null && !cp.Worldspace.IsNull) PersistentCells.Add(cp.Cell);
             Bos?.NoteCell(cp.Cell, cp.Worldspace);
-            foreach (var r in cp.Refs) Record(plugin, cp.Cell, cp.Worldspace, r);
         }
     }
 
