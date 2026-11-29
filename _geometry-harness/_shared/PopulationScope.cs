@@ -60,7 +60,7 @@ public sealed class PopulationScope
     public HashSet<FormKey> FileListedLarge { get; } = new();
     /// <summary>The delta plugins that carry RACE records (actor heights and the tallest playable race: every actor band).</summary>
     public List<string> RaceCarriers { get; } = new();
-    readonly Dictionary<FormKey, List<(FormKey Cell, FormKey Ws, bool Interior, Vec3 Pos, float Scale, FormKey? Base)>> _filePlacements = new();
+    readonly Dictionary<FormKey, List<(FormKey Cell, FormKey Ws, bool Interior, Vec3 Pos, float Scale, FormKey? Base, Vec3 Rot)>> _filePlacements = new();
     readonly Dictionary<FormKey, Vec3> _fileObnd = new();
 
     // Bound to one arm's index.
@@ -154,7 +154,7 @@ public sealed class PopulationScope
             {
                 FileRefs.Add(r.FormKey);
                 if (!_filePlacements.TryGetValue(r.FormKey, out var l)) _filePlacements[r.FormKey] = l = new();
-                l.Add((cp.Cell, cp.Worldspace, cp.Interior, r.Position, r.Scale, r.Base));
+                l.Add((cp.Cell, cp.Worldspace, cp.Interior, r.Position, r.Scale, r.Base, r.Rotation));
             }
             foreach (var d in cp.DeletedRefs ?? Array.Empty<DeletedRef>()) FileRefs.Add(d.FormKey);
         }
@@ -241,9 +241,9 @@ public sealed class PopulationScope
         // placement whose base bound reaches beyond a cell's half width (OBND from the delta file, else the index).
         foreach (var k in Seeds)
         {
-            var poses = new List<(FormKey Cell, FormKey Ws, bool Interior, Vec3 Pos, float Scale, FormKey? Base)>();
+            var poses = new List<(FormKey Cell, FormKey Ws, bool Interior, Vec3 Pos, float Scale, FormKey? Base, Vec3 Rot)>();
             if (idx.History.Of(k) is { } snaps)
-                foreach (var s in snaps) poses.Add((s.Cell, s.Worldspace, s.Interior, s.Pos, s.Scale, idx.RefBase.TryGetValue(k, out var rb) ? rb : null));
+                foreach (var s in snaps) poses.Add((s.Cell, s.Worldspace, s.Interior, s.Pos, s.Scale, idx.RefBase.TryGetValue(k, out var rb) ? rb : null, s.Rot));
             if (_filePlacements.TryGetValue(k, out var fp)) poses.AddRange(fp);
             foreach (var p in poses)
             {
@@ -269,6 +269,26 @@ public sealed class PopulationScope
     }
 
     void RequireBound() { if (!_bound) throw new InvalidOperationException("PopulationScope.Bind was not called"); }
+
+    /// <summary>Conservative changed-body poses for contact dependency discovery. The patch's own poses are needed
+    /// in the unpatched arm too. Every historical base is kept: a base-only change need not add a placement step.</summary>
+    public IEnumerable<(FormKey Base, Snap Pose)> ContactSeedPlacements(OverlapIndex idx)
+    {
+        RequireBound();
+        foreach (var key in Seeds)
+        {
+            if (idx.History.Of(key) is { } snaps)
+            {
+                var bases = idx.BaseChanges.TryGetValue(key, out var changes) ? changes.Select(c => c.Base).Distinct().ToArray()
+                    : new[] { idx.RefBase.GetValueOrDefault(key) };
+                foreach (var pose in snaps) foreach (var body in bases) yield return (body, pose);
+            }
+            if (_filePlacements.TryGetValue(key, out var requested))
+                foreach (var p in requested)
+                    yield return (p.Base ?? FormKey.Null, new Snap(-1, p.Pos, p.Cell, false, false,
+                        p.Interior ? FormKey.Null : p.Ws, p.Rot, p.Scale));
+        }
+    }
 
     /// <summary>The overlap rule: a seed, or filed (in this placement) in a population cell.</summary>
     public bool KeyInScope(FormKey key, FormKey cell)

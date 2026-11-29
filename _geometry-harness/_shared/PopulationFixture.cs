@@ -45,7 +45,8 @@ namespace HarnessShared;
 //  K1    cup dc1 (Delta) on slab hs1 (PpBase, IOther), moved      Stranded, with only            in: dependent is S1
 //  K2    cup c2 (PpBase) on slab hs2 (PpBase, E50), moved; Delta  Stranded, WITHOUT only         in: E50's ring (ds2)
 //        places slab ds2 where hs2 stood, so c2 is re-supported
-//  K3    cup c3 on slab hs3 (both PpBase, E600), moved             Stranded, both arms            out
+//  K3    cup c3 on slab hs3 (both PpBase, E600), moved             Stranded, both arms            outside legacy region;
+//        contact's geometry dependency closure retains it when selected folders' counterfactual mesh bounds are unknown
 //
 // Mesh responsibility (mesh-responsibility/GATE-A.md and GATE-B.md): Skyrim.esm (a stand-in for the base game, first in the
 // order, its own interior SkRoom) so the core-master exclusion is exercised by name; folder PpStrongMod, ABOVE PpMeshMod and
@@ -161,7 +162,9 @@ public static class PopulationFixture
     public static byte[] Mesh(float half, bool collision) => Mesh(half, collision, false);
 
     /// <summary>The same box; <paramref name="openPlusX"/> leaves out its +x face (an open shell).</summary>
-    public static byte[] Mesh(float half, bool collision, bool openPlusX)
+    public static byte[] Mesh(float half, bool collision, bool openPlusX) => Mesh(new Vector3(half), collision, openPlusX);
+
+    public static byte[] Mesh(Vector3 half, bool collision, bool openPlusX = false)
     {
         var f = new NifFile();
         var version = new NiVersion { FileVersion = NiVersion.ToFile("20.2.0.7"), UserVersion = 12, StreamVersion = 100 };
@@ -170,7 +173,7 @@ public static class PopulationFixture
         var node = new NiNode { Scale = 1f };
         root.Children.AddBlockRef(f.AddBlock(node));
         var v = new List<Vector3>();
-        for (int i = 0; i < 8; i++) v.Add(new Vector3((i & 1) != 0 ? half : -half, (i & 2) != 0 ? half : -half, (i & 4) != 0 ? half : -half));
+        for (int i = 0; i < 8; i++) v.Add(new Vector3((i & 1) != 0 ? half.X : -half.X, (i & 2) != 0 ? half.Y : -half.Y, (i & 4) != 0 ? half.Z : -half.Z));
         var t = new List<Triangle>
         {
             new(0, 2, 1), new(1, 2, 3), new(4, 5, 6), new(5, 7, 6), new(0, 1, 4), new(1, 5, 4),
@@ -181,7 +184,7 @@ public static class PopulationFixture
         shape.Create(version, v, t, new(), new());
         shape.IsSkinned = false;
         node.Children.AddBlockRef(f.AddBlock(shape));
-        if (collision) NifBoxFixture.Attach(f, new bhkBoxShape { Dimensions = new Vector3(half / 69.99f) });
+        if (collision) NifBoxFixture.Attach(f, new bhkBoxShape { Dimensions = half / 69.99f });
         return NifBoxFixture.Save(f);
     }
 

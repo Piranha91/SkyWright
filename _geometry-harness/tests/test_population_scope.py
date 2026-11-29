@@ -105,9 +105,12 @@ WANT = {
     ("overlapprobe", "without", "whole"): {"O1", "O2", "O4b", "O5b", "O6", "O9", "M3"},
     ("overlapprobe", "without", "scoped"): {"O1", "O6", "M3"},
     ("contactprobe", "with", "whole"): {"K1", "K3", "K4", "K5"},
-    ("contactprobe", "with", "scoped"): {"K1", "K4", "K5"},
+    # The selected folders change exterior bodies (m8, hs4, c5, ...). Their removed/new
+    # mesh extents are not certified by the winning-body index, so contact closure
+    # retains PpWorld, including K3, in both arms. Full row facts remain the oracle.
+    ("contactprobe", "with", "scoped"): {"K1", "K3", "K4", "K5"},
     ("contactprobe", "without", "whole"): {"K2", "K3"},
-    ("contactprobe", "without", "scoped"): {"K2"},
+    ("contactprobe", "without", "scoped"): {"K2", "K3"},
 }
 
 
@@ -454,9 +457,9 @@ TESTS = [
     ("C409 overlap, arm without: scoped = whole restricted to the probe's audit, every field", scoped_is_whole_in_scope("overlapprobe", "without")),
     ("C410 contact, arm with, whole-order rows", expect_rows("contactprobe", "with", "whole")),
     ("C410 contact, arm without, whole-order rows", expect_rows("contactprobe", "without", "whole")),
-    ("C408 contact, arm with, scoped: the delta's stranded cup on a non-delta host is kept; the far one is not",
+    ("C408 contact, arm with, scoped: delta cup and the whole affected world for uncertain replacement-mesh bounds",
      expect_rows("contactprobe", "with", "scoped")),
-    ("C407 contact, arm without, scoped: the cup the delta's slab re-supports is kept where the slab does not exist",
+    ("C407 contact, arm without, scoped: re-supported cup and whole-world fallback for uncertain new mesh bounds",
      expect_rows("contactprobe", "without", "scoped")),
     ("C410 contact, arm with: scoped = whole restricted to the probe's audit", scoped_is_whole_in_scope("contactprobe", "with")),
     ("C410 contact, arm without: scoped = whole restricted to the probe's audit", scoped_is_whole_in_scope("contactprobe", "without")),

@@ -766,11 +766,11 @@ if (terrain)
     }
     catch (Exception ex) { Console.Error.WriteLine($"contactprobe --terrain refused: {ex.GetType().Name}: {ex.Message}"); return 2; }
 }
-// The contact population rule: a host or a dependent that is a seed, or any placement either ever takes inside the region
-// (an interior cell of the population, the 3x3 ring of a seed's exterior cell, a large delta placement's box). The ring is
-// what keeps a row whose support another mod placed (or removed) beside the dependent: supports touch within a few units.
+// Keep the original seed/region rule and close replacement-support dependencies through actual old/new bodies below.
+ContactDependencyDomain? contactDomain = null;
 bool RefInPopulation(FormKey key) => population is null || population.Seeds.Contains(key)
-    || (idx.History.Of(key) is { } hs && hs.Any(population.PlaceInScope));
+    || contactDomain?.WholeOrder == true || contactDomain?.Dependents.Contains(key) == true
+    || (idx.History.Of(key) is { } hs && hs.Any(s => population.PlaceInScope(s) || contactDomain?.WholeSpaces.Contains(s.Space) == true));
 string PluginName(int p) => p < 0 ? "(none)" : p == bosPlugin ? BosApplyReport.PseudoPluginName : pluginKey[p].FileName.String;
 bool IsVanilla(int p) => p >= 0 && Vanilla.Contains(PluginName(p));
 bool IsUssep(int p) => p >= 0 && BaseGamePlugins.IsUssep(PluginName(p));
@@ -1090,6 +1090,15 @@ if (reverseOfPath is null && FitCheck() is { } fitStop) { Console.Error.WriteLin
 Func<Snap, bool>? winScope = null;
 var winHash = cidx.PhysicalWinners(winScope, skips);
 MemStages.Print("winner arm hashed", cidx, 0, 0);
+if (population is not null && Environment.GetEnvironmentVariable("WB_CONTACT_DOMAIN") != "0")
+{
+    // The winning mesh alone cannot bound a folder's removed/replaced mesh. Keep the whole affected space
+    // for that counterfactual until its existing asset owner supplies both bodies; ordinary placement patches stay local.
+    contactDomain = cidx.AffectedDependents(population.ContactSeedPlacements(idx), depHash,
+        body => population.ModelFromDeltaFolder(idx, body));
+    Console.WriteLine($"   contact dependencies: {contactDomain.Queries:N0} actual-body queries, {contactDomain.Dependents.Count:N0} affected dependents; "
+        + $"{contactDomain.WholeSpaces.Count:N0} whole spaces retained for uncertain or oversized bounds/assets (whole order: {contactDomain.WholeOrder})");
+}
 Console.WriteLine($"   dependents hashed: {depHash.Count:N0} undeleted snaps of clutter- and furniture-scale physical refs — the arm decides which exist at runtime ({skips.DepNoGeometry:N0} winning refs without geometry, {skips.DepVolume:N0} over {cidx.MaxDependentDim:0}u set aside)");
 // The refs left out as no body (ContactIndex.IsBodiless), by type: no coverage key, so they are counted here (station AD).
 Console.WriteLine($"   no body, not judged: dependents {skips.DepBodilessLight:N0} lights, {skips.DepBodilessActivator:N0} activators, {skips.DepBodilessDoor:N0} doors with no model; moved hosts {skips.HostBodilessLight:N0} lights, {skips.HostBodilessActivator:N0} activators, {skips.HostBodilessDoor:N0} doors with no model");
@@ -1140,6 +1149,7 @@ string meshIdentity = population is not null || !meshActive ? "" : PopulationRul
 string sweepPopulation = (population?.Identity("load-time") ?? "load-time") + meshIdentity;
 string sweepState = cidx.State?.Name ?? EnablePopulation.BaselineStateName;
 string sweepPolicy = ContactCredit.SweepPolicy(eps, reach, radiusOn, bosOn, allRows, forceEnable);
+if (contactDomain is not null) sweepPolicy += "; " + ContactDependencyDomain.Policy;
 // --reverse-of: the baseline order's rows and coverage are the baseline emit's, once it is shown to be this run's own; only the
 // --base rows are measured, with the code a full reverse uses.
 if (reverseOfPath is not null)
@@ -1163,6 +1173,9 @@ var rows = new List<ContactRow>();
 int done = 0, hostsOutsidePopulation = 0, rowsOutsidePopulation = 0;
 long hostLoop0 = Stopwatch.GetTimestamp();
 var orderedHosts = hosts.OrderBy(h => h.Previous.Space.ToString()).ThenBy(h => h.Previous.Cell.ToString()).ToList();
+// A skipped historical host can have increased the full pass's radius window (including tie visitation order).
+// Preserve that prefix for scoped passes too, without measuring its contacts.
+var fullReachFloors = contactDomain is not null ? cidx.HostReachFloors(orderedHosts, depHash, closure) : null;
 // A host is judged only when one of the dependents Judge would consider (the same search) is in the population.
 bool HostOutsidePopulation(MovedHost h)
 {
@@ -1187,10 +1200,11 @@ void TakeHostRows(List<ContactRow> judged)
 }
 if (threads <= 1)
 {
-    foreach (var h in orderedHosts)
+    for (int i = 0; i < orderedHosts.Count; i++)
     {
+        var h = orderedHosts[i];
         if (HostOutsidePopulation(h)) { hostsOutsidePopulation++; done++; continue; }
-        TakeHostRows(cidx.Judge(h, depHash, winHash, closure, skips, keepNoRelation: allRows));
+        TakeHostRows(cidx.Judge(h, depHash, winHash, closure, skips, keepNoRelation: allRows, hostReachFloor: fullReachFloors?[i]));
     }
 }
 else
@@ -1199,7 +1213,8 @@ else
     Console.WriteLine($"   host loop on {threads} threads");
     var outside = orderedHosts.Select(HostOutsidePopulation).ToArray();
     var judgedAt = Enumerable.Range(0, orderedHosts.Count).Where(i => !outside[i]).ToList();
-    var reachFloors = cidx.HostReachFloors(judgedAt.Select(i => orderedHosts[i]).ToList(), depHash, closure);
+    var reachFloors = fullReachFloors is not null ? judgedAt.Select(i => fullReachFloors[i]).ToArray()
+        : cidx.HostReachFloors(judgedAt.Select(i => orderedHosts[i]).ToList(), depHash, closure);
     var finished = new (List<ContactRow> Rows, ContactSkips Skips, List<TraceEvent>? Trace, Dictionary<(string Role, string Outcome, string Rule), long>? TraceCounts)?[orderedHosts.Count];
     int nextToTake = 0;
     var takeGate = new object();
@@ -1238,6 +1253,7 @@ else
     TakeFinished();
     cidx.MergeThreadTimers();
 }
+if (fullReachFloors is { Length: > 0 }) cidx.RetainHostReach(fullReachFloors[^1]);
 double hostLoopSeconds = Stopwatch.GetElapsedTime(hostLoop0).TotalSeconds;
 Console.WriteLine($"   pairs within the box band: {rows.Count + skips.BoxesApart:N0} tested; set aside: {skips.BoxesApart:N0} boxes further apart than {cidx.BoxBand:0}u, "
                 + $"{skips.DepIntroducedByMover:N0} dependents the mover introduced, {skips.DepOtherSpace:N0} in another space, "

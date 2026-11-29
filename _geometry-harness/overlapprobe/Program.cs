@@ -195,6 +195,8 @@ See overlapprobe/Program.cs usage documentation. Help performs no load-order sca
 using var __run = RunLog.BeginProcess("overlapprobe", args);
 // Known answers for the by-name population split over a synthetic order (_shared/BaseGameFixture.cs).
 if (args.Length >= 1 && args[0] == "--self-test") return OverlapSelfTest.Run();
+if (args.Length is >= 2 and <= 4 && args[0] == "--write-contact-scope-fixture")
+    return ContactScopeFixture.Write(args[1], args.Contains("--restore-support"), args.Contains("--base-only"));
 
 string Instance = HarnessTarget.Instance;
 string GamePath = HarnessTarget.Game;
