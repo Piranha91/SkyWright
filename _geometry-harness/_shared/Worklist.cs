@@ -365,5 +365,14 @@ public static class WorklistIo
                 float.RadiansToDegrees(-MathF.Atan2(dz, flat)));
     }
 
+    /// <summary>The exact look point viewprobe reconstructs from game yaw/pitch, after Aim for a worklist.
+    /// Kept here so a measurement request can bind the consumed camera without a floating-point tolerance.</summary>
+    public static System.Numerics.Vector3 LookFromAngles(System.Numerics.Vector3 eye, float yaw, float pitch)
+    {
+        float yr = float.DegreesToRadians(yaw), pr = float.DegreesToRadians(pitch);
+        var dir = new System.Numerics.Vector3(MathF.Sin(yr) * MathF.Cos(pr), MathF.Cos(yr) * MathF.Cos(pr), -MathF.Sin(pr));
+        return eye + dir * 512f;
+    }
+
     static float Norm(float deg) => (deg % 360f + 360f) % 360f;
 }

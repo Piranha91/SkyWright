@@ -2712,10 +2712,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         System.Numerics.Vector3? lookPos = look ?? (lookRef is not null ? RefPos(lookRef, 96f) : null);
         if (lookPos is null)
         {
-            float yawDeg = yaw ?? 0f;                       // game convention: 0 = north (+Y), clockwise
-            float yr = float.DegreesToRadians(yawDeg), pr = float.DegreesToRadians(pitch);
-            var dir = new System.Numerics.Vector3(MathF.Sin(yr) * MathF.Cos(pr), MathF.Cos(yr) * MathF.Cos(pr), -MathF.Sin(pr));
-            lookPos = eyePos.Value + dir * 512f;
+            lookPos = HarnessShared.WorklistIo.LookFromAngles(eyePos.Value, yaw ?? 0f, pitch);
         }
 
         // Measurement only (G5 RED, Gate B8): the camera this shot resolved.
@@ -2783,7 +2780,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         ViewProbe.CellLighting.TargetCell = interior ? cellKey : null;
         ViewProbe.SceneWeather.Resolve(interior, cellKey);
         int fxSkipped = 0, markerSkipped = 0;
-        int deletedSkipped = 0, disabledFlagSkipped = 0, disabledParentSkipped = 0, enabledByParentDrawn = 0, noModel = 0;
+        int deletedSkipped = 0, disabledFlagSkipped = 0, disabledParentSkipped = 0, enabledByParentDrawn = 0, noModel = 0, unreadBase = 0;
         int bosSwapped = 0, bosRandomCount = 0, bosTransformed = 0, bosReflagged = 0;
         var bosByIni = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         // The hover's one-line account of what BOS did to a ref: record base -> effective base, the ini line, the
@@ -2832,7 +2829,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             // ENABLED at runtime — the standard way a mod swaps a whole set in. These used to be
             // silently dropped (a third of the Temple's content).
             if (r.InitiallyDisabled) enabledByParentDrawn++;
-            if (r.Base is not { } bk0) { noModel++; refOutcome[r.FormKey] = ("no-base", null); continue; }
+            if (r.Base is not { } bk0) { noModel++; unreadBase++; refOutcome[r.FormKey] = ("no-base", null); continue; }
             // The Base Object Swapper layer: the base the game LOADS for this ref, at the transform its overrides
             // give it. A ref the layer flags initially-disabled at init is not drawn, and counted.
             var bk = bk0; var rPos = r.Position; var rRot = r.Rotation; var rScale = r.Scale;
@@ -2862,7 +2859,12 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             }
             // --cell-lighting: every drawn LIGH reference is a point light (CellLighting.cs), model or not.
             if (ViewProbe.CellLighting.Requested && ViewProbe.CellLighting.Bases.ContainsKey(bk)) ViewProbe.CellLighting.Placed.Add((rPos, bk, r.FormKey));
-            if (!baseMesh.TryGetValue(bk, out var rel)) { noModel++; refOutcome[r.FormKey] = ("no-model", BaseEd(r)); refUndrawnAt[r.FormKey] = (rPos, rRot); continue; }
+            if (!baseMesh.TryGetValue(bk, out var rel))
+            {
+                noModel++;
+                if (!baseType.ContainsKey(bk)) unreadBase++;
+                refOutcome[r.FormKey] = ("no-model", BaseEd(r)); refUndrawnAt[r.FormKey] = (rPos, rRot); continue;
+            }
             // Effect meshes (beams, mists, glows) are translucent volumes that drown a first-person
             // shot; the game draws them subtly, this flat-lit pass cannot. Skipped by default,
             // counted, and --fx puts them back. This is the WHOLE-FILE rule only — a solid mesh that
@@ -5301,6 +5303,15 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                         position = new[] {p.Position.X,p.Position.Y,p.Position.Z}, bounds = new[] {p.Bounds.X,p.Bounds.Y,p.Bounds.Z} }).ToArray(),
                     assets = os.Refs.Select(r => new { mesh = r.Ref.MeshRelPath, sha256 = r.AssetHash,
                         issue = r.Issue }).Distinct().ToArray() });
+                // Measurement failures are distinct from the population policy's inference below. A consumer may
+                // qualify this finite renderer population; this never asserts a complete live-game population.
+                var depthScene = visibleBandCounts ? new
+                {
+                    schema = "occlusion-depth-scene/1", issues = os.SceneIssues.ToArray(), unreadBase,
+                    complete = os.SceneIssues.Count == 0 && unreadBase == 0,
+                    policy = "authored-static-loaded-grid/1",
+                    scope = "same-camera unculled renderer population; ±2 edge and ±5 listed large references entering the 3x3; excludes runtime populations and does not certify general game visibility"
+                } : null;
                 // The scene's scope, said where a reader of the verdicts looks (V1, lane V 2026-10-10): the ±2 game grid
                 // the ring edge is drawn to is the engine default by inference, not a reading.
                 if (!interior && ringRefs)
@@ -5327,7 +5338,11 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     rule = ViewProbe.ShapeCullPolicy.Identity, scope = ViewProbe.ShapeCullPolicy.Scope,
                     ruleSha256 = ViewProbe.ShapeCullPolicy.Sha256, ruleConfiguration = ViewProbe.ShapeCullPolicy.Configuration,
                     inputSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(inputJson))),
-                    inputIdentityScope = "record files, source mesh bytes, effective scene placements, planes, camera, state, visibility budget and texture policy; texture/material assets not yet fingerprinted",
+                    inputIdentityScope = visibleBandCounts
+                        ? "record files, source mesh bytes, effective scene placements, planes, camera, state, visibility budget, renderer and static alpha-tested diffuse bytes/providers; inspect depthInputs and depthScene completeness"
+                        : "record files, source mesh bytes, effective scene placements, planes, camera, state, visibility budget and texture policy; texture/material assets not yet fingerprinted",
+                    configurationFingerprint = reportedConfiguration?.Identity("load-time", stateSpec ?? "baseline").Fingerprint,
+                    depthScene,
                     appearance = shotDepthMeasurement?.Appearance() ?? (object)new { status = "unassessed", reasonCode = "appearance_inputs_not_fingerprinted",
                         reason = "Texture/material inputs and renderer fallbacks are not qualified; geometry visibility is not a claim of matching game appearance." },
                     plugins, assemblies = new[] { typeof(ViewProbe.ShapeOcclusion).Assembly.Location, typeof(SphereBound).Assembly.Location,
