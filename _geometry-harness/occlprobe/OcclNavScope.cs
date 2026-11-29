@@ -85,4 +85,7 @@ sealed class OcclNavScope
                 Location.NavmeshBoundsComplete: true })
             .OrderBy(f => f.Key.ToString(), StringComparer.Ordinal)
             .Select(f => new RouteNavmesh(f.Mesh!, f.Chain, f.Location!.Grid)).ToArray();
+
+    internal IReadOnlySet<FormKey> KnownLocalKeys()
+        => KnownMeshes().Select(n => n.Mesh.FormKey).Where(_seeds.Contains).ToHashSet();
 }
