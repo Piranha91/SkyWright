@@ -20,15 +20,21 @@ namespace SkyWright.Engine;
 /// <summary>One child process to run. <paramref name="Env"/> entries are added to the inherited
 /// environment; an empty value reaches the child as an empty variable.</summary>
 public sealed record ChildJob(string Id, IReadOnlyList<string> Argv, string? Cwd = null,
-                              IReadOnlyDictionary<string, string>? Env = null, string? LogicalId = null);
+                              IReadOnlyDictionary<string, string>? Env = null, string? LogicalId = null)
+{
+    /// <summary>Keep a completed child's stdout for a structured CLI answer; false avoids retaining large probe output.</summary>
+    public bool CaptureOutput { get; init; }
+}
 
 /// <summary>What one job did. <paramref name="Stopped"/> is null for a job that ran to its own end,
-/// else "deadline", "before-launch" or "uncontained". <paramref name="Refused"/> is the reason a
+/// else "deadline", "cancellation", "before-launch" or "uncontained". <paramref name="Refused"/> is the reason a
 /// process could not be contained, else null.</summary>
 public sealed record ChildResult(string Id, int? ExitCode, double Seconds, string? RunId, int Attempt,
                                  string? Stopped = null, bool? TreeStopped = null,
                                  int? LaunchedExitCode = null, string? Refused = null)
 {
+    /// <summary>Opt-in completed stdout, separate from stderr and the log envelope; null for a stopped child.</summary>
+    public string? StandardOutput { get; init; }
     /// <summary>The exit code as Python reports it: unsigned, so a killed process reads 4294967295, not -1.</summary>
     public long? ExitCodeUnsigned => ExitCode is { } c ? unchecked((uint)c) : null;
     /// <summary>The launched process's own exit code as Python reports it (unsigned).</summary>
@@ -45,9 +51,9 @@ public sealed class CommandLineTooLongException(string sentence) : Exception(sen
 /// parent run (mode <c>runner</c>) and one child run per job (mode <c>child</c>), and writes
 /// <c>&lt;outDir&gt;/&lt;job id&gt;.txt</c> in the Runner's format.
 ///
-/// With a deadline the launched process tree is the unit of work: the process is created suspended,
+/// With a deadline or cancellation token the launched process tree is the unit of work: the process is created suspended,
 /// put in a kill-on-close Job Object, then resumed; a tree not empty at the deadline is terminated
-/// whole and must be confirmed gone inside the cleanup allowance. Without a deadline the child is
+/// whole and must be confirmed gone inside the cleanup allowance. Without either control the child is
 /// run plainly, its output read through pipes. Windows only.
 /// </summary>
 public sealed class ChildRunner
@@ -59,17 +65,23 @@ public sealed class ChildRunner
     readonly string? _outDir;
     readonly double? _deadline;
     readonly double _cleanupSeconds;
+    readonly CancellationToken _cancellation;
 
     /// <summary>Test seam: name a containment step ("create", "limit", "assign", "resume") to make it fail.</summary>
     internal static string? FailContainmentForGuard;
 
     /// <param name="deadline">An absolute reading of <see cref="Now"/>, or null for no deadline.</param>
     public ChildRunner(string op, string? outDir = null, double? deadline = null, double? cleanupSeconds = null)
+        : this(op, outDir, deadline, cleanupSeconds, default) { }
+
+    /// <summary>Cancellable contained execution; the original constructor keeps its binary signature.</summary>
+    public ChildRunner(string op, string? outDir, double? deadline, double? cleanupSeconds, CancellationToken cancellation)
     {
         _op = op;
         _outDir = string.IsNullOrEmpty(outDir) ? null : outDir;
         _deadline = deadline;
         _cleanupSeconds = cleanupSeconds ?? DeadlineCleanupSeconds;
+        _cancellation = cancellation;
     }
 
     /// <summary>The monotonic clock deadlines are read on, in seconds.</summary>
@@ -116,6 +128,12 @@ public sealed class ChildRunner
 
     ChildResult One(Run parent, ChildJob job, bool echo)
     {
+        if (_cancellation.IsCancellationRequested)
+        {
+            parent.Note($"cancellation: job {job.Id} was not started — cancellation was already requested");
+            if (echo) Console.WriteLine($"   {job.Id,-44} not started: cancelled");
+            return new ChildResult(job.Id, null, 0.0, null, 0, "before-launch");
+        }
         if (_deadline is { } d && Now() >= d)
         {
             parent.Note($"deadline: job {job.Id} was not started — the deadline had already passed");
@@ -129,7 +147,8 @@ public sealed class ChildRunner
         });
         try
         {
-            return _deadline is null ? Plain(child, job, echo) : Bounded(parent, child, job, echo, _deadline.Value);
+            return _deadline is null && !_cancellation.CanBeCanceled ? Plain(child, job, echo)
+                : Bounded(parent, child, job, echo, _deadline ?? double.PositiveInfinity);
         }
         catch (Exception ex)
         {
@@ -164,7 +183,8 @@ public sealed class ChildRunner
         WriteLog(child, job, $"(exit {code}, {Fixed1(secs)}s)\n\n" + Joined(stdout, stderr));
         if (echo) Console.WriteLine($"   {job.Id,-44} exit {code}  {Fixed1(secs),7}s");
         Finish(child, code);
-        return new ChildResult(job.Id, unchecked((int)code), secs, child.RunId, 1);
+        return new ChildResult(job.Id, unchecked((int)code), secs, child.RunId, 1)
+            { StandardOutput = job.CaptureOutput ? stdout : null };
     }
 
     // One job under the deadline: output to temporary files, the whole launched tree stopped at the deadline.
@@ -179,21 +199,34 @@ public sealed class ChildRunner
         bool stopped = false;
         bool? treeStopped = null;
         string? stopNote = null;
+        string stoppedBy = "deadline";
         uint? code = null;
         try
         {
-            code = proc.WaitForExit(Math.Max(0.0, deadline - Now()));
+            if (!_cancellation.CanBeCanceled) code = proc.WaitForExit(Math.Max(0.0, deadline - Now()));
+            else
+            {
+                // Poll the contained process handle, not a parallel killer: one thread owns the job and cleanup.
+                while (!_cancellation.IsCancellationRequested)
+                {
+                    double left = deadline - Now();
+                    code = proc.WaitForExit(Math.Max(0, Math.Min(0.05, left)));
+                    if (code is not null || left <= 0) break;
+                }
+            }
             if (code is null)
             {
                 stopped = true;
+                stoppedBy = _cancellation.IsCancellationRequested ? "cancellation" : "deadline";
                 (treeStopped, stopNote) = proc.Stop(_cleanupSeconds);
             }
-            else if (!proc.WaitEmpty(deadline))
+            else if (!proc.WaitEmpty(deadline, _cancellation))
             {
                 stopped = true;
+                stoppedBy = _cancellation.IsCancellationRequested ? "cancellation" : "deadline";
                 (treeStopped, stopNote) = proc.Stop(_cleanupSeconds);
                 stopNote = $"the launched process had exited {code}, but its descendants were "
-                         + $"still running at the deadline; {stopNote}";
+                         + $"still running {(stoppedBy == "deadline" ? "at the deadline" : "on cancellation")}; {stopNote}";
             }
         }
         catch (Exception ex)
@@ -214,26 +247,36 @@ public sealed class ChildRunner
         // Read as bytes and decoded as they are: Python does no newline translation on this path.
         var stdout = Decode(ReadAll(outFile));
         var stderr = Decode(ReadAll(errFile));
+        string stopAt = stoppedBy == "deadline" ? "at the deadline" : "on cancellation";
         var trailer = stopped
-            ? $"(stopped at the deadline after {Fixed1(secs)}s: launched process tree "
+            ? $"(stopped {stopAt} after {Fixed1(secs)}s: launched process tree "
               + $"{(treeStopped == true ? "terminated and confirmed gone" : "NOT confirmed gone")} ({stopNote}); no completion)"
             : $"(exit {code}, {Fixed1(secs)}s)";
         WriteLog(child, job, trailer + "\n\n" + Joined(stdout, stderr));
         if (echo)
-            Console.WriteLine($"   {job.Id,-44} " + (stopped ? $"STOPPED at deadline {Fixed1(secs),7}s"
+            Console.WriteLine($"   {job.Id,-44} " + (stopped ? $"STOPPED {stoppedBy} {Fixed1(secs),7}s"
                                                                : $"exit {code}  {Fixed1(secs),7}s"));
         if (stopped)
         {
             int? launched = code is { } c1 ? unchecked((int)c1) : null;
-            child.StopAtDeadline($"the caller's deadline passed while {job.Id} was running; process tree "
-                               + $"{(treeStopped == true ? "stopped" : "NOT confirmed stopped")} ({stopNote})",
-                                 launched, treeStopped);
-            parent.Note($"deadline: job {job.Id} stopped after {Fixed1(secs)}s "
+            if (stoppedBy == "deadline")
+                child.StopAtDeadline($"the caller's deadline passed while {job.Id} was running; process tree "
+                                   + $"{(treeStopped == true ? "stopped" : "NOT confirmed stopped")} ({stopNote})", launched, treeStopped);
+            else
+            {
+                child.Record.StoppedBy = "cancellation";
+                child.Record.TreeStopped = treeStopped;
+                child.Record.LaunchedExitCode = launched;
+                child.Cancel($"the caller cancelled {job.Id}; process tree "
+                    + $"{(treeStopped == true ? "stopped" : "NOT confirmed stopped")} ({stopNote})");
+            }
+            parent.Note($"{stoppedBy}: job {job.Id} stopped after {Fixed1(secs)}s "
                       + $"(tree {(treeStopped == true ? "confirmed gone" : "NOT confirmed gone")})");
-            return new ChildResult(job.Id, null, secs, child.RunId, 1, "deadline", treeStopped == true, launched);
+            return new ChildResult(job.Id, null, secs, child.RunId, 1, stoppedBy, treeStopped == true, launched);
         }
         Finish(child, code!.Value);
-        return new ChildResult(job.Id, unchecked((int)code.Value), secs, child.RunId, 1);
+        return new ChildResult(job.Id, unchecked((int)code.Value), secs, child.RunId, 1)
+            { StandardOutput = job.CaptureOutput ? stdout : null };
     }
 
     // The process could not be put under the deadline's control, so it was ended before it ran.
@@ -529,11 +572,12 @@ public sealed class ChildRunner
         }
 
         // After the launched process exited: true once no process of its tree is left, false at the deadline.
-        public bool WaitEmpty(double deadline)
+        public bool WaitEmpty(double deadline, CancellationToken cancellation = default)
         {
             while (true)
             {
                 if (_job != IntPtr.Zero && ActiveProcesses() == 0) return true;
+                if (cancellation.IsCancellationRequested) return false;
                 var left = deadline - Now();
                 if (left <= 0) return false;
                 Thread.Sleep(TimeSpan.FromSeconds(Math.Min(0.05, left)));

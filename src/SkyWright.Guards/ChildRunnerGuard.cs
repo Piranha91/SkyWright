@@ -19,7 +19,7 @@ internal static class ChildRunnerGuard
 
     public static bool IsNestedCall(string[] args) => args.Length > 0 && args[0] == NestedFlag;
 
-    /// <summary><c>child-runner</c>: the 31 known answers, exit 0 when every one passes; <c>--nested</c> is the child half of the nested-job case.</summary>
+    /// <summary><c>child-runner</c>: real-process known answers, exit 0 when every one passes; <c>--nested</c> is the child half of the nested-job case.</summary>
     public static int RunGuard(string[] args)
     {
         if (IsNestedCall(args)) return NestedChild();
@@ -77,7 +77,7 @@ internal static class ChildRunnerGuard
             // ---- plain success
             var plain = new ChildRunner("crg-plain", logs);
             var ok = plain.Run(new ChildJob("crg-ok", new[] { "cmd.exe", "/c", "echo", "hello" }));
-            Check(ok is { ExitCode: 0, Stopped: null, Attempt: 1, TreeStopped: null, Refused: null } && ok.RunId is not null,
+            Check(ok is { ExitCode: 0, Stopped: null, Attempt: 1, TreeStopped: null, Refused: null, StandardOutput: null } && ok.RunId is not null,
                   "a plain child returns its exit code 0 and no stop");
             Check(Regex.IsMatch(Log("crg-ok"), @"\A\$ cmd\.exe /c echo hello\r\n\(exit 0, \d+\.\ds\)\r\n\r\nhello\r\n\z"),
                   "its log is the command, the exit trailer, a blank line and stdout, with no stderr section");
@@ -220,6 +220,56 @@ internal static class ChildRunnerGuard
                   "a descendant that outlives the launched process is still stopped at the deadline, and the launched code is kept apart");
             Thread.Sleep(200);
             Check(!PingsStartedSince(started).Any(), "no process of either stopped tree is left running");
+
+            // ---- cancellation uses the same contained tree and cleanup, including orphan descendants
+            using (var cancelled = new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                var unstarted = new ChildRunner("crg-cancel-before", logs, null, null, cancelled.Token)
+                    .Run(new ChildJob("crg-cancel-before-job", new[] { "cmd.exe", "/c", "echo", "no" }));
+                Check(unstarted is { Stopped: "before-launch", Attempt: 0, RunId: null }
+                    && !History().Any(r => r.Op == "crg-cancel-before-job") && !File.Exists(Path.Combine(logs, "crg-cancel-before-job.txt")),
+                    "C1 cancellation before launch creates no child or output");
+            }
+            foreach (bool orphaned in new[] { false, true })
+            {
+                using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                string id = orphaned ? "crg-cancel-orphan" : "crg-cancel-tree";
+                var cancelled = new ChildRunner(id + "-runner", logs, ChildRunner.Now() + 8, null, cancellation.Token)
+                    .Run(new ChildJob(id, new[] { "cmd.exe", "/c", orphaned
+                        ? "start /b ping -n 40 127.0.0.1 >nul & exit /b 7" : "ping -n 40 127.0.0.1" }) { CaptureOutput = true });
+                Check(cancelled is { Stopped: "cancellation", ExitCode: null, TreeStopped: true, StandardOutput: null } && cancelled.Seconds < 5
+                    && (orphaned ? cancelled.LaunchedExitCode == 7 : cancelled.LaunchedExitCode is null)
+                    && Row(id) is { Status: RunStatus.Cancelled, StoppedBy: "cancellation", TreeStopped: true, ExitCode: null }
+                    && Log(id).Contains("stopped on cancellation") && !Log(id).Contains("stopped at the deadline"),
+                    orphaned ? "C3 cancellation stops surviving descendants and retains the launched exit code"
+                        : "C2 cancellation stops the whole running tree before its deadline");
+            }
+            using (var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(1)))
+            {
+                var cancelled = new ChildRunner("crg-cancel-only", logs, null, null, cancellation.Token)
+                    .Run(new ChildJob("crg-cancel-only-job", new[] { "cmd.exe", "/c", "ping -n 5 127.0.0.1" }));
+                Check(cancelled is { Stopped: "cancellation", ExitCode: null, TreeStopped: true } && cancelled.Seconds < 3,
+                    "C4 cancellation without a deadline still contains and stops the child");
+            }
+            Check(!PingsStartedSince(started).Any(), "C5 no cancelled descendant is left running");
+            using (var cancellation = new CancellationTokenSource())
+            {
+                var quickCancellable = new ChildRunner("crg-cancel-quick", logs, null, null, cancellation.Token)
+                    .Run(new ChildJob("crg-cancel-quick-job", new[] { "cmd.exe", "/c", "echo", "ok" }));
+                Check(quickCancellable is { ExitCode: 0, Stopped: null, TreeStopped: null }
+                    && Row("crg-cancel-quick-job") is { Status: RunStatus.Completed, Outcome: RunOutcome.Ok },
+                    "C6 a contained cancellable child can complete normally");
+            }
+            foreach (bool bounded in new[] { false, true })
+            {
+                string id = bounded ? "crg-capture-bounded" : "crg-capture-plain";
+                var captured = new ChildRunner(id + "-runner", logs, bounded ? ChildRunner.Now() + 8 : null)
+                    .Run(new ChildJob(id, new[] { "cmd.exe", "/c", "echo answer & echo diagnostic 1>&2" }) { CaptureOutput = true });
+                Check(captured is { ExitCode: 0, Stopped: null } && captured.StandardOutput == (bounded ? "answer \r\n" : "answer \n")
+                    && Log(id).Contains("diagnostic"), bounded ? "C8 bounded stdout capture excludes stderr and log metadata"
+                        : "C7 plain stdout capture excludes stderr and log metadata");
+            }
 
             // ---- a stop that cannot be confirmed in the allowance
             var unsure = new ChildRunner("crg-unsure", logs, ChildRunner.Now() + 0.5, cleanupSeconds: 0)
