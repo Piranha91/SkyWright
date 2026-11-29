@@ -59,6 +59,11 @@ public enum AttributionKind { NotHidden, Candidate, Counted, CannotTell }
 /// <paramref name="ViaDependent"/>: an earlier version the answer rests on came from a plugin that masters a removed mod.</summary>
 public sealed record Attribution(AttributionKind Kind, string? PlaneMod, string? ContentMod, string Reason, bool ViaDependent = false);
 
+/// <summary>A diagnostic observation from the rule itself, in evaluation order. It is not a second verdict or a
+/// loadable-order simulation. Removed mods and the version retained by that approximation are explicit.</summary>
+public sealed record OcclusionAttributionStep(string Stage, IReadOnlyList<string> RemovedMods,
+    OcclusionVersion? Version, string Outcome, bool ViaDependent);
+
 public static class OcclusionAttribution
 {
     public const string NotHiddenText = "not hidden in the full order";
@@ -76,16 +81,30 @@ public static class OcclusionAttribution
     /// stored NIF spheres placed by the version), or null when the model cannot be read. <paramref name="baseGame"/> is the
     /// mod label the caller gives the base game's files.</summary>
     public static Attribution Attribute(FormKey plane, FormKey content, Vector3 eye, OcclusionRule rule, OcclusionChains chains,
-                                        Func<OcclusionVersion, IReadOnlyList<SphereBound>?> shapes, string baseGame)
+                                        Func<OcclusionVersion, IReadOnlyList<SphereBound>?> shapes, string baseGame,
+                                        Action<OcclusionAttributionStep>? observe = null)
     {
+        void Note(string stage, OcclusionVersion? version, IReadOnlySet<string>? removed, string outcome)
+        {
+            if (observe is null) return;
+            observe(new(stage, Array.AsReadOnly(removed?.OrderBy(m => m, StringComparer.Ordinal).ToArray() ?? Array.Empty<string>()),
+                version, outcome, version is not null && removed is not null && chains.FromDependent(version, removed)));
+        }
         var p = chains.Version(plane, null);
         var r = chains.Version(content, null);
-        if (p?.Primitive is null || r is null) return new(AttributionKind.NotHidden, null, null, NotHiddenText);
+        if (p?.Primitive is null || r is null)
+        {
+            Note("full", r, null, "plane or content absent");
+            return new(AttributionKind.NotHidden, null, null, NotHiddenText);
+        }
         var pe = Enabled(plane, p, chains, null);
         var re = Enabled(content, r, chains, null);
+        Note("plane enable", p, null, pe is null ? "unresolved" : pe.Value ? "enabled" : "disabled");
+        Note("content enable", r, null, re is null ? "unresolved" : re.Value ? "enabled" : "disabled");
         if (pe is null || re is null) return new(AttributionKind.CannotTell, p.Mod, r.Mod, EnableUnresolved);
         if (pe == false || re == false) return new(AttributionKind.NotHidden, p.Mod, r.Mod, NotHiddenText);
         var full = Inside(p, r, eye, rule, shapes);
+        Note("full", r, null, full.Outcome);
         if (full.Refused) return new(AttributionKind.CannotTell, p.Mod, r.Mod, RuleRefuses);
         if (full.Unread) return new(AttributionKind.CannotTell, p.Mod, r.Mod, ModelUnread);
         if (!full.Hit) return new(AttributionKind.NotHidden, p.Mod, r.Mod, NotHiddenText);
@@ -98,11 +117,13 @@ public static class OcclusionAttribution
         {
             gone.Add(planeMod);
             var earlier = chains.Version(plane, gone);
-            if (earlier?.Primitive is null) break;
+            if (earlier?.Primitive is null) { Note("without plane mod", earlier, gone, "plane absent"); break; }
             var ee = Enabled(plane, earlier, chains, gone);
+            if (ee != true) Note("without plane mod", earlier, gone, ee is null ? "enable unresolved" : "disabled");
             if (ee is null) return new(AttributionKind.CannotTell, planeMod, r.Mod, EnableUnresolved);
             if (ee == false) break;
             var still = Inside(earlier, r, eye, rule, shapes);
+            Note("without plane mod", earlier, gone, still.Outcome);
             if (still.Unread) return new(AttributionKind.CannotTell, planeMod, r.Mod, ModelUnread);
             // Necessity needs a supported negative counterfactual, not an earlier shape the rule cannot judge.
             if (still.Refused) return new(AttributionKind.CannotTell, planeMod, r.Mod, RuleRefuses);
@@ -117,11 +138,13 @@ public static class OcclusionAttribution
         {
             gone.Add(contentMod);
             var earlier = chains.Version(content, gone);
-            if (earlier is null) break;
+            if (earlier is null) { Note("without content mod", null, gone, "content absent"); break; }
             var ee = Enabled(content, earlier, chains, gone);
+            if (ee != true) Note("without content mod", earlier, gone, ee is null ? "enable unresolved" : "disabled");
             if (ee is null) return new(AttributionKind.CannotTell, planeMod, contentMod, EnableUnresolved);
             if (ee == false) break;
             var still = Inside(p, earlier, eye, rule, shapes);
+            Note("without content mod", earlier, gone, still.Outcome);
             if (still.Unread) return new(AttributionKind.CannotTell, planeMod, contentMod, ModelUnread);
             if (!still.Hit) break;
             viaDependent |= chains.FromDependent(earlier, gone);
@@ -134,6 +157,8 @@ public static class OcclusionAttribution
             {
                 if (enabler == contentMod) continue;
                 var off = Enabled(content, r, chains, new HashSet<string>(StringComparer.Ordinal) { enabler });
+                Note("without enabler mod", r, new HashSet<string>(StringComparer.Ordinal) { enabler },
+                    off is null ? "enable unresolved" : off.Value ? "enabled" : "disabled");
                 if (off is null) return new(AttributionKind.CannotTell, planeMod, contentMod, EnableUnresolved);
                 if (off == false) { contentMod = enabler; break; }
             }
@@ -145,7 +170,10 @@ public static class OcclusionAttribution
         return new(AttributionKind.Candidate, planeMod, contentMod, CandidateText, viaDependent);
     }
 
-    readonly record struct InsideResult(bool Hit, bool Refused, bool Unread);
+    readonly record struct InsideResult(bool Hit, bool Refused, bool Unread)
+    {
+        public string Outcome => Refused ? "rule refuses" : Unread ? "model unread" : Hit ? "hidden" : "outside";
+    }
 
     static InsideResult Inside(OcclusionVersion plane, OcclusionVersion content, Vector3 eye, OcclusionRule rule,
                       Func<OcclusionVersion, IReadOnlyList<SphereBound>?> shapes)

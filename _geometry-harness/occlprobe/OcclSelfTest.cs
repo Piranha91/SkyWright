@@ -120,6 +120,30 @@ static class OcclSelfTest
             File.Delete(auditRequest); File.Delete(auditOutput); Directory.Delete(auditDir);
         }
 
+        const string viewRequest = """
+            {"schema":"occlprobe/view-audit-request/1","views":[
+              {"id":"sample","plane":"000800:Plane.esp","content":"000801:Content.esp","eye":[1,2,3]}]}
+            """;
+        var request = OcclViewAudit.ReadRequest(System.Text.Encoding.UTF8.GetBytes(viewRequest));
+        C("VA1 exact requested pair and eye survive parsing", request.Count == 1 && request[0].Id == "sample"
+            && request[0].Plane == planeKey && request[0].Content == contentKey && request[0].Eye == new Vector3(1, 2, 3));
+        void ViewRefuses(string name, string input)
+        {
+            try { OcclViewAudit.ReadRequest(System.Text.Encoding.UTF8.GetBytes(input)); C(name, false); }
+            catch (InvalidDataException) { C(name, true); }
+        }
+        ViewRefuses("VA2 empty view inventory refuses", """{"schema":"occlprobe/view-audit-request/1","views":[]}""");
+        ViewRefuses("VA3 unknown request fields refuse", viewRequest.Replace("\"id\":", "\"unexpected\":0,\"id\":"));
+        ViewRefuses("VA4 duplicate request fields refuse", viewRequest.Replace("\"id\":", "\"id\":\"duplicate\",\"id\":"));
+        ViewRefuses("VA5 nonfinite eye refuses", viewRequest.Replace("[1,2,3]", "[1e99,2,3]"));
+        ViewRefuses("VA6 malformed pair key refuses", viewRequest.Replace("000800:Plane.esp", "invalid"));
+        ViewRefuses("VA7 incomplete eye refuses", viewRequest.Replace("[1,2,3]", "[1,2]"));
+        ViewRefuses("VA8 over-limit request refuses without truncation", System.Text.Json.JsonSerializer.Serialize(new
+        {
+            schema = "occlprobe/view-audit-request/1",
+            views = Enumerable.Range(0, 129).Select(i => new { id = i.ToString(), plane = planeKey.ToString(), content = contentKey.ToString(), eye = new[] { 1, 2, 3 } })
+        }));
+
         Console.WriteLine($"occlprobe self-test: {ran - failed} of {ran} passed");
         return failed == 0 ? 0 : 1;
     }

@@ -735,10 +735,10 @@
         }
       ],
       "inputs": [
-        "A load order (profile or --order candidate), the occlusion rule file (--occlusion-rule) and one or more viewprobe --stations files (--stations)."
+        "A load order (profile or --order candidate), the occlusion rule file (--occlusion-rule) and one or more viewprobe --stations files (--stations); alternatively, a bounded --audit-records key list or --audit-views exact-pair request."
       ],
       "outputs": [
-        "A geometry result (schema occlprobe/geometry/1): the candidates (plane, its mod, object, its mod, standing place, eye), the counts by reason, and per plane the objects it hides and how many standing places give a candidate."
+        "A geometry result (schema occlprobe/geometry/1): the candidates, reason counts and per-plane totals; or a record-audit/1 document; or a view-audit/1 document with exact requests, model hashes, stored spheres and attribution traces."
       ],
       "flagCoverage": {
         "parser": "csharp-args",
@@ -755,6 +755,7 @@
         "--official-files-as-mods": "An instrument flag: each of the game's own files is a mod of its own (Bethesda's files against each other).",
         "--only-planes": "An instrument flag: test only the planes a file names (plane FormKeys, one a line).",
         "--audit-records": "Export the requested record version chains and enable-parent closure, bounded to 256 keys, using a file of FormKeys; no stations, rule, models or render required, and no hiding verdict inferred.",
+        "--audit-views": "Replay one to 128 explicit plane/content/eye requests through the attribution owner, with bounded record closure, model hashes and diagnostic counterfactual steps; no station survey or render, and no legal-station or visible-loss claim.",
         "--out": "Write the geometry result here (required).",
         "--self-test": "Run the probe's known answers (plane recognition, mod labels, station files) and exit."
       }

@@ -22,6 +22,7 @@ using SkyWright.Engine;
 //
 // usage: occlprobe --self-test
 //        occlprobe --audit-records KEYS.txt --out AUDIT.json --instance DIR --profile NAME --game DIR
+//        occlprobe --audit-views REQUEST.json --occlusion-rule RULE.json --out AUDIT.json --instance DIR --profile NAME --game DIR
 //        occlprobe [--order CANDIDATE.json] --occlusion-rule RULE.json --stations STATIONS.json [--stations ...]
 //                  [--target PLUGIN ...] [--official-files-as-mods] [--only-planes FILE] --out OUT.json --instance DIR --profile NAME --game DIR
 //   --stations   a viewprobe --stations file (stations-<worldspace>.json); its accepted stations are the standing places
@@ -33,6 +34,8 @@ using SkyWright.Engine;
 //   --out        the geometry result (schema occlprobe/geometry/1): candidates, counts by reason, per-plane totals
 //   --audit-records  export requested record versions and enable-parent closure, at most 256 records;
 //                no stations/rule required, no geometry read, no hiding claim (schema occlprobe/record-audit/1)
+//   --audit-views  replay at most 128 explicit plane/content/eye requests through the attribution owner;
+//                bounded record closure and required models only, no station survey or rendering
 
 const string Schema = "occlprobe/geometry/1";
 const string BaseGame = "base game";
@@ -42,7 +45,7 @@ using var __run = RunLog.BeginProcess("occlprobe", args);
 if (args.Length == 1 && args[0] == "--self-test") return OcclSelfTest.Run();
 
 string Instance = HarnessTarget.Instance, GamePath = HarnessTarget.Game, profileName = HarnessTarget.Profile;
-string? orderFile = null, rulePath = null, outPath = null, onlyPlanesPath = null, auditRecordsPath = null;
+string? orderFile = null, rulePath = null, outPath = null, onlyPlanesPath = null, auditRecordsPath = null, auditViewsPath = null;
 var stationFiles = new List<string>();
 var targets = new List<string>();
 bool officialAsMods = false;
@@ -64,6 +67,7 @@ for (int i = 0; i < args.Length; i++)
             case "--official-files-as-mods": officialAsMods = true; break;
             case "--only-planes": onlyPlanesPath = Next(); break;
             case "--audit-records": auditRecordsPath = Next(); break;
+            case "--audit-views": auditViewsPath = Next(); break;
             case "--out": outPath = Next(); break;
             default: Console.Error.WriteLine($"occlprobe: unknown argument {a}; see the usage at the top of Program.cs."); return 2;
         }
@@ -71,8 +75,11 @@ for (int i = 0; i < args.Length; i++)
     catch (ArgumentException ex) { Console.Error.WriteLine($"occlprobe: {ex.Message}."); return 2; }
 }
 if (outPath is null) { Console.Error.WriteLine("occlprobe: no --out OUT.json was given, so the result would go nowhere; name the file to write."); return 2; }
+if (auditRecordsPath is not null && auditViewsPath is not null) { Console.Error.WriteLine("occlprobe: two audit modes were given; choose --audit-records or --audit-views."); return 2; }
+if ((auditRecordsPath is not null || auditViewsPath is not null) && (stationFiles.Count > 0 || onlyPlanesPath is not null || targets.Count > 0 || officialAsMods))
+{ Console.Error.WriteLine("occlprobe: audit and survey options were mixed; give the audit request without station, plane, target or official-file filters."); return 2; }
 if (auditRecordsPath is null && rulePath is null) { Console.Error.WriteLine("occlprobe: no --occlusion-rule RULE.json was given; name the occlusion rule file the renders use."); return 2; }
-if (auditRecordsPath is null && stationFiles.Count == 0) { Console.Error.WriteLine("occlprobe: no --stations file was given, so there is no standing place to look from; run viewprobe --stations and name its stations file."); return 2; }
+if (auditRecordsPath is null && auditViewsPath is null && stationFiles.Count == 0) { Console.Error.WriteLine("occlprobe: no --stations file was given, so there is no standing place to look from; run viewprobe --stations and name its stations file."); return 2; }
 OcclusionRule rule = null!;
 try { if (auditRecordsPath is null) rule = OcclusionRule.Load(File.ReadAllBytes(rulePath!)).Rule; }
 catch (Exception ex) when (ex is IOException or ArgumentException or JsonException)
@@ -106,6 +113,12 @@ if (auditRecordsPath is not null)
     { Console.Error.WriteLine("occlprobe: the record audit failed; correct the inputs and retry: " + ex.Message); return 2; }
 }
 using var assets = AssetResolver.Build(overwriteDir, modsDir, dataDir, cfg.EnabledMods, cfg.Archives.Archives);
+if (auditViewsPath is not null)
+{
+    try { return OcclViewAudit.Write(cfg, modsDir, assets, auditViewsPath, File.ReadAllBytes(rulePath!), outPath); }
+    catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or InvalidOperationException)
+    { Console.Error.WriteLine("occlprobe: the view audit failed; correct the inputs and retry: " + ex.Message); return 2; }
+}
 HarnessOrderCli.Print(cfg);
 var paths = cfg.OrderedPaths.ToList();
 var names = paths.Select(p => Path.GetFileName(p)!).ToList();
@@ -184,29 +197,15 @@ bool ParentTouched(FormKey key)
 Console.WriteLine($"occlprobe: {planes.Count:N0} planes, {content.Count:N0} objects a mod touched");
 
 // ---- shapes: each base's stored NIF spheres, read once --------------------------------------------------------------
-var meshShapes = new Dictionary<string, NifShapeBound[]?>(StringComparer.OrdinalIgnoreCase);
-NifShapeBound[]? ShapesOfMesh(string mesh)
-{
-    if (meshShapes.TryGetValue(mesh, out var hit)) return hit;
-    var full = mesh.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? mesh : Path.Combine("meshes", mesh);
-    var res = assets.ResolveForPlacement(full);
-    NifShapeBound[]? got = null;
-    if (res.Sources.Count > 0 && AssetResolver.ReadPlacementSource(res.Sources[0]).Bytes is { } bytes
-        && NifGeometry.MeasureVisibleRender(bytes) is { Model: { } model })
-    {
-        var b = model.Shapes.Where(s => s.StoredBound is not null).Select(s => s.StoredBound!).ToArray();
-        got = b.Length > 0 && b.Length == model.Shapes.Count ? b : null;
-    }
-    return meshShapes[mesh] = got;
-}
+var shapeReader = new OcclShapes(assets);
 var neededMeshes = content.SelectMany(c => chains.Of(c.Key)!.Select(v => v.Base)).OfType<FormKey>().Distinct()
                           .Select(b => baseModel.GetValueOrDefault(b)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 __run.Stage("meshes", "reading the objects' models", neededMeshes.Count, "meshes");
-foreach (var mesh in neededMeshes) { ShapesOfMesh(mesh); __run.Advance(); }
-Console.WriteLine($"occlprobe: {neededMeshes.Count:N0} models read ({meshShapes.Values.Count(v => v is null):N0} unreadable), {sw.Elapsed.TotalSeconds:0.0} s");
+foreach (var mesh in neededMeshes) { shapeReader.Stored(mesh); __run.Advance(); }
+Console.WriteLine($"occlprobe: {neededMeshes.Count:N0} models read ({shapeReader.Models.Count(v => v.Bounds is null):N0} unreadable), {sw.Elapsed.TotalSeconds:0.0} s");
 IReadOnlyList<SphereBound>? Spheres(OcclusionVersion v)
 {
-    if (v.Base is not { } b || baseModel.GetValueOrDefault(b) is not { } mesh || meshShapes.GetValueOrDefault(mesh) is not { } stored) return null;
+    if (v.Base is not { } b || baseModel.GetValueOrDefault(b) is not { } mesh || shapeReader.Stored(mesh) is not { } stored) return null;
     return OcclCandidates.PlaceAll(stored, v);
 }
 

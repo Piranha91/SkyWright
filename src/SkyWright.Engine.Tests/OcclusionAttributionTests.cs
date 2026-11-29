@@ -36,7 +36,49 @@ public sealed class OcclusionAttributionTests
     static IReadOnlyList<SphereBound>? Shapes(OcclusionVersion v) =>
         v.Base == Unread ? null : new[] { new SphereBound(new Vector3(v.Position.X, v.Position.Y, v.Position.Z), 20f) };
 
-    static Attribution Run(OcclusionChains c) => OcclusionAttribution.Attribute(P, R, Eye, Rule, c, Shapes, Base);
+    static Attribution Run(OcclusionChains c)
+    {
+        var plain = OcclusionAttribution.Attribute(P, R, Eye, Rule, c, Shapes, Base);
+        var trace = new List<OcclusionAttributionStep>();
+        Assert.Equal(plain, OcclusionAttribution.Attribute(P, R, Eye, Rule, c, Shapes, Base, trace.Add));
+        Assert.NotEmpty(trace);
+        return plain;
+    }
+
+    [Fact]
+    public void Trace_names_the_actual_earlier_version_and_supported_negative()
+    {
+        var c = new OcclusionChains();
+        c.Add(P, Plane(2, S)); c.Add(R, Content(0, Base, Outside)); c.Add(R, Content(1, U, Inside));
+        var trace = new List<OcclusionAttributionStep>();
+        var answer = OcclusionAttribution.Attribute(P, R, Eye, Rule, c, Shapes, Base, trace.Add);
+        Assert.Equal(AttributionKind.Candidate, answer.Kind);
+        var previous = Assert.Single(trace.Where(t => t.Stage == "without content mod"));
+        Assert.Equal(new[] { U }, previous.RemovedMods);
+        Assert.Equal(Content(0, Base, Outside), previous.Version);
+        Assert.Equal("outside", previous.Outcome);
+        Assert.False(previous.ViaDependent);
+        Assert.Equal("hidden", Assert.Single(trace.Where(t => t.Stage == "full")).Outcome);
+        Assert.Equal("plane absent", Assert.Single(trace.Where(t => t.Stage == "without plane mod")).Outcome);
+    }
+
+    [Fact]
+    public void Trace_preserves_removal_sets_and_dependent_reattribution()
+    {
+        var c = new OcclusionChains();
+        c.Add(P, Plane(2, S)); c.Add(R, Content(0, Base, Inside)); c.Add(R, Content(1, U, Inside));
+        c.SetMasterMods(0, new[] { U }); // deliberately inconsistent order: the trace must disclose the approximation
+        var trace = new List<OcclusionAttributionStep>();
+        var answer = OcclusionAttribution.Attribute(P, R, Eye, Rule, c, Shapes, Base, trace.Add);
+        Assert.True(answer.ViaDependent);
+        var steps = trace.Where(t => t.Stage == "without content mod").ToArray();
+        Assert.Equal(2, steps.Length);
+        Assert.Equal(new[] { U }, steps[0].RemovedMods);
+        Assert.Equal("hidden", steps[0].Outcome);
+        Assert.True(steps[0].ViaDependent);
+        Assert.Equal(new[] { U, Base }.OrderBy(x => x, StringComparer.Ordinal), steps[1].RemovedMods);
+        Assert.Equal("content absent", steps[1].Outcome);
+    }
 
     static void Expect(Attribution a, AttributionKind kind, string reason, string? planeMod, string? contentMod, string message)
         => Assert.True(a.Kind == kind && a.Reason == reason && a.PlaneMod == planeMod && a.ContentMod == contentMod,
