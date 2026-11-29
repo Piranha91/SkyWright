@@ -342,7 +342,7 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
     }
 
     [Fact]
-    public void Rule11_a_prepared_file_from_another_schema_or_engine_build_is_rebuilt()
+    public void Rule11_a_prepared_file_from_another_schema_or_reader_version_is_rebuilt()
     {
         string cache = Path.Combine(_dir, "cache");
         var oldPath = WrPlugins.Save(Path.Combine(_dir, "old"), OnePlugin(One, 100));
@@ -351,9 +351,9 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
         Directory.CreateDirectory(cache);
         foreach (var (label, schema, engine) in new[] { ("schema 5 header", 5, WorldRead.EngineVersion),
                                                        ("another schema", WorldRead.Schema + 1, WorldRead.EngineVersion),
-                                                       ("another Engine build", WorldRead.Schema, Guid.NewGuid()) })
+                                                       ("another reader version", WorldRead.Schema, Guid.NewGuid()) })
         {
-            // A file holding the OLD content but stating this plugin's hash: only its schema or Engine build gives it away.
+            // A file holding the OLD content but stating this plugin's hash: only its schema or reader version gives it away.
             WorldReadFile.WriteFor(oldPath, sha, WorldReadFile.PathFor(cache, sha, name), schema, engine);
             var r = WorldRead.Open(new[] { path }, cache);
             var x = r.Lookup(One)?.Ref?.Position.X;
@@ -793,7 +793,7 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
         Assert.True(r.Prepared == 1 && x == 900f, $"[rule 20] a prepared file stating schema 2 must be rebuilt, not read: prepared {r.Prepared}, x {x?.ToString() ?? "nothing"} (900 expected)");
     }
 
-    // ---- rules 21 to 23 (unit 1c): the bytes parsed are the bytes hashed; each Engine build keeps its own files ----
+    // ---- rules 21 to 23 (unit 1c): the bytes parsed are the bytes hashed; reader versions keep their own files ----
 
     /// <summary>Every prepared file in the cache whose name or header states <paramref name="sha"/>.</summary>
     static List<string> FilesClaiming(string cache, string sha) =>
@@ -851,7 +851,7 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
     }
 
     [Fact]
-    public void Rule23_two_engine_builds_keep_their_own_files_in_one_cache_folder()
+    public void Rule23_two_reader_versions_keep_their_own_files_in_one_cache_folder()
     {
         string cache = Path.Combine(_dir, "cache");
         var path = WrPlugins.Save(Path.Combine(_dir, "plugins"), OnePlugin(One, 100));
@@ -861,11 +861,11 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
         var a2 = WorldRead.Open(new[] { path }, cache);
         var b2 = WorldRead.Open(new[] { path }, cache, other);
         Assert.True(a1.Prepared == 1 && b1.Prepared == 1 && a2.Prepared == 0 && b2.Prepared == 0,
-            $"[rule 23] each build must reuse its own prepared file: prepared {a1.Prepared}, {b1.Prepared}, then {a2.Prepared}, {b2.Prepared} (1, 1, 0, 0 expected)");
+            $"[rule 23] each reader version must reuse its own prepared file: prepared {a1.Prepared}, {b1.Prepared}, then {a2.Prepared}, {b2.Prepared} (1, 1, 0, 0 expected)");
         var files = Directory.GetFiles(cache, "*.swr", SearchOption.AllDirectories);
         Assert.True(files.Length == 2 && files.Select(Path.GetDirectoryName).Distinct().Count() == 2,
-            $"[rule 23] the two builds' files must stand side by side in folders of their own; found {string.Join(", ", files.Select(f => Path.GetRelativePath(cache, f)))}");
-        Assert.True(a2.Lookup(One)?.Ref?.Position.X == 100f && b2.Lookup(One)?.Ref?.Position.X == 100f, "[rule 23] both builds must answer");
+            $"[rule 23] the two reader versions' files must stand side by side in folders of their own; found {string.Join(", ", files.Select(f => Path.GetRelativePath(cache, f)))}");
+        Assert.True(a2.Lookup(One)?.Ref?.Position.X == 100f && b2.Lookup(One)?.Ref?.Position.X == 100f, "[rule 23] both reader versions must answer");
     }
 
     // ---- rule 29 (background preparation): an open that meets another reader preparing a plugin waits for that file ----

@@ -13,7 +13,7 @@ namespace SkyWright.Engine;
 //  WorldReadFile — ONE PLUGIN'S PREPARED FILE for the shared world read.
 //
 //  Layout (little-endian):
-//    header   magic "SWWORLD1", schema (int32), Engine module version id (16 bytes), the plugin's content sha256 (32 bytes),
+//    header   magic "SWWORLD1", schema (int32), reader source/parser identity (16 bytes), the plugin's content sha256 (32 bytes),
 //             total file length (int64), section count (int32), then per section: kind (int32), offset (int64),
 //             length (int64), sha256 of its bytes (32 bytes)
 //    sections Placements (every cell's placed records, one blob per cell), Meta (plugin name, key table), Cells,

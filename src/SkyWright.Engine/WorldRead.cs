@@ -7,7 +7,7 @@ namespace SkyWright.Engine;
 //  WorldRead — the SHARED, CACHED WORLD READ for given cells (shared world read, unit 1).
 //
 //  One prepared file per plugin (WorldReadFile), keyed by the plugin file's content hash, the file's schema and the
-//  Engine's module version id, holds a directory of every placed record the plugin holds, those records filed by
+//  reader source/parser identity, holds a directory of every placed record the plugin holds, those records filed by
 //  cell, the cells it holds and the facts of its modeled base records. A read of some cells replays the wanted cell
 //  sections in load order and asks the directories which plugin's record of each reference wins: the last plugin in
 //  the order that holds a record of it at all, with or without placement data. Record headers carry no position, so
@@ -105,9 +105,11 @@ public sealed class WorldRead
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
     public const int Schema = 6;
 
-    /// <summary>The Engine build the prepared files are made by: any change to the Engine's code prepares every plugin
-    /// once more, so a reader never reads a file an older reader wrote.</summary>
-    public static Guid EngineVersion => typeof(WorldRead).Module.ModuleVersionId;
+    /// <summary>The reader/writer source and parser dependencies that determine prepared facts. Unrelated Engine
+    /// edits and Debug/Release builds share this identity; changes to a preparation source or parser invalidate it.</summary>
+    public static Guid ReaderVersion => WorldReadSourceIdentity.Version;
+    /// <summary>Compatibility alias for existing callers and the prepared header's 16-byte reader identity.</summary>
+    public static Guid EngineVersion => ReaderVersion;
 
     /// <summary>Plugins whose prepared file was made by this <see cref="Open"/>.</summary>
     public int Prepared { get; private set; }
@@ -130,12 +132,12 @@ public sealed class WorldRead
     internal static TimeSpan PrepareWaitLimit = TimeSpan.FromSeconds(120);
     /// <summary>Prepared files rebuilt during a read because a cell's data failed its hash on disk after the open.</summary>
     public int Rebuilt { get; private set; }
-    /// <summary>Schema, Engine version and the ordered plugin names with their content hashes, for receipts.</summary>
+    /// <summary>Schema, reader version and the ordered plugin names with their content hashes, for receipts.</summary>
     public string Identity { get; private set; } = "";
     public WorldReadTimings Timings { get; private set; } = new(0, 0, 0);
-    /// <summary>The folder this read's prepared files are in: one per schema and Engine build under the cache folder.</summary>
+    /// <summary>The folder this read's prepared files are in: one per schema and reader version under the cache folder.</summary>
     public string Folder => WorldReadFile.BuildFolder(_cache, Schema, _engine);
-    /// <summary>The folder this Engine build's prepared files go in under <paramref name="cacheFolder"/>.</summary>
+    /// <summary>The folder this reader version's prepared files go in under <paramref name="cacheFolder"/>.</summary>
     public static string FolderFor(string cacheFolder) => WorldReadFile.BuildFolder(cacheFolder, Schema, EngineVersion);
     /// <summary>The plugins' file names, in load order.</summary>
     public IReadOnlyList<string> PluginNames { get; private set; } = Array.Empty<string>();
@@ -155,7 +157,7 @@ public sealed class WorldRead
     {
         _paths = paths; _shas = shas; _cache = cache; _engine = engine; _files = files;
         PluginNames = paths.Select(Path.GetFileName).ToArray()!;
-        Identity = $"world read schema {Schema}; engine {engine:D}; plugins: " + string.Join("; ", PluginNames.Select((n, i) => $"{n} {shas[i]}"));
+        Identity = $"world read schema {Schema}; reader {engine:D}; plugins: " + string.Join("; ", PluginNames.Select((n, i) => $"{n} {shas[i]}"));
         for (int p = 0; p < files.Length; p++)
             for (int r = 0; r < files[p].Cells.Length; r++)
             {

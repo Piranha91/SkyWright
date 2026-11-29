@@ -13,6 +13,17 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Prepared facts depend on this reader/writer source closure, not unrelated Engine edits. Source is embedded
+         to normalize checkout line endings before hashing; no generated git/build ids or absolute paths enter it.
+         Keep this list complete when preparation starts calling another source helper. Parser DLLs and their
+         non-framework dependency closure are separately fingerprinted by WorldReadSourceIdentity. -->
+    <EmbeddedResource Include="WorldRead*.cs;WorldGrid.cs;PlacementExtract.cs;LandHeight.cs;BaseModel.cs;EnableState.cs">
+      <LogicalName>SkyWright.WorldRead.Source.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="$(HousecarlSrc)housecarl-core\PluginTextEncoding.cs" LogicalName="SkyWright.WorldRead.Source.PluginTextEncoding.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Pinned to match housecarl-core; they move together on a bump. -->
     <PackageReference Include="Mutagen.Bethesda.Skyrim" Version="0.54.4" />
     <PackageReference Include="Nifly" Version="1.1.0-housecarl.4" />
