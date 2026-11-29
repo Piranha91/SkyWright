@@ -4543,6 +4543,7 @@ Modifiers (do not select a separate mode):
 - `--json` — Write the per-cell references, lights and readings to this path (required).
 - `--list-interiors` — List every interior cell of the order with its placed-light counts instead of measuring.
 - `--max-mb` — Stop with exit 3 when private bytes pass this many MB at a checkpoint (0, the default, is no cap).
+- `--measurement-mode` — With --check, demand (default) measures only facts the rule requests; full retains the original diagnostic measurements for comparison or rollback. Findings and coverage must agree.
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order; under --check it names the combined arrangement (runcontrol hands it so).
 - `--profile` — MO2 profile name (else the harness config).
 - `--rest` — --check: the rest's order file (the dependencies plus the rest of the load order).
