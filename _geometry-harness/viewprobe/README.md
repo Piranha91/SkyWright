@@ -2527,8 +2527,23 @@ meshes. Other shapes on that reference remain drawn. Interactive `O` reevaluates
 at the current eye, but does not supply a captured visibility measurement. The preview-only
 `VP_OCCL_TINT_ALL` canary never participates in report judgments.
 
+`--planes-report-selection FILE` limits the **candidate rows in the completed report** to the
+requested planes and subjects. Its JSON is `{"schema":"occlusion-report-selection/1",
+"planes":["000A01:Skyrim.esm"],"subjects":["000B01:Example.esp"]}`. Omit either array (or use
+null) to select all of that kind; an empty array selects none. Keys are deduplicated and rows
+retain scene order. A requested plane or subject absent from the measured scene refuses the
+report; missing measurements are not empty successful answers. This flag requires a
+non-interactive `--planes-report` run.
+
+Selection does not change scene population, blockers, depth/pixel measurement, masks, input
+identity, or a selected shape's complete `allCullingPlanes` list. Full-scene counts, population,
+coverage and per-plane summaries remain full-scene facts; `reportSelection` records the selected
+scope, counts and SHA-256 of the exact selection-file bytes. Omitted rows are not negative results.
+Without this option the full report is unchanged. This reduces report construction and output;
+it does not claim to reduce the renderer's visibility work.
+
 `--planes-report` writes one `<render-stem>-planes.json` per rendered view and refuses to replace
-existing reports or their evidence directory. Every candidate shape is retained in JSON; console
+existing reports or their evidence directory. Every selected candidate shape is retained in JSON; console
 shortlists are not the candidate population.
 
 **Schema `occlusion-view-research-v2`: each candidate written once.** A shape's description does not

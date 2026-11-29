@@ -323,6 +323,8 @@ bool configIdentity = false;
 string stateView = "on";
 string occlusionMode = "off";
 bool planesReport = false;
+string? planesSelectionPath = null;
+ViewProbe.PlanesReportSelection? planesSelection = null;
 // --depth-measurement: a --planes-report run without the appearance work (DepthMeasurement.cs); --keep-all-masks
 // keeps every evidence mask under it.
 bool depthMeasurement = false, keepAllMasks = false;
@@ -886,6 +888,12 @@ for (int i = argStart; i < args.Length; i++)
     else if (args[i] == "--planes") { showPlanes = true; textured = true; }
     else if (args[i] == "--occlusion" && i + 1 < args.Length) { occlusionMode = args[++i].ToLowerInvariant(); textured = true; }
     else if (args[i] == "--planes-report") { planesReport = true; textured = true; }
+    else if (args[i] == ViewProbe.PlanesReportSelection.Flag)
+    {
+        if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) || planesSelectionPath is not null)
+        { Console.Error.WriteLine("--planes-report-selection needs one file; supply a single selection file after the flag."); return 2; }
+        planesSelectionPath = args[++i];
+    }
     else if (args[i] == ViewProbe.DepthMeasurement.Flag) depthMeasurement = true;
     else if (args[i] == ViewProbe.DepthMeasurement.KeepAllMasksFlag) keepAllMasks = true;
     else if (args[i] == ViewProbe.OcclusionQueryPass.Flag) occlusionQuery = true;
@@ -1061,6 +1069,14 @@ if (!textured && worklistPaths.Count == 0 && navAt.Count + clearAt.Count + insid
 }
 if (!planesReport && Array.IndexOf(args, "--planes-reach") >= 0)
 { Console.Error.WriteLine("--planes-reach only means anything with --planes-report: it is how far behind each plane the report looks for solid collision."); return 1; }
+if (planesSelectionPath is not null)
+{
+    if (!planesReport || interactiveMode)
+    { Console.Error.WriteLine("--planes-report-selection requires a non-interactive planes report; add --planes-report and remove --interactive."); return 2; }
+    try { planesSelection = ViewProbe.PlanesReportSelection.Read(planesSelectionPath); }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+    { Console.Error.WriteLine("The report selection could not be read; correct the path and selection JSON: " + ex.Message); return 2; }
+}
 if (Array.IndexOf(args, "--visibility-budget") >= 0 && (!planesReport || interactiveMode))
 { Console.Error.WriteLine("--visibility-budget requires --planes-report in a non-interactive view."); return 1; }
 if (planesReach <= 0f)
@@ -5151,12 +5167,16 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             {
                 var eyeS = eyePos.Value;
                 var rows = new List<object>();
+                // Project only the finished report; rendering, blockers, coverage and input identity remain full-scene.
+                var projection = planesSelection?.Apply(os.Refs, planes);
+                IReadOnlyList<ViewProbe.PlaneRender> reportPlanes = projection?.Planes ?? planes;
+                IReadOnlyList<ViewProbe.RefOcclusion> reportRefs = projection?.Refs ?? os.Refs;
                 // Each candidate body once; every plane below carries only its overlays (schema v2).
-                var candidateBodies = ViewProbe.PlanesReportCandidates.Bodies(os.Refs, planes.Count);
-                Console.WriteLine($"   ---- occlusion planes report: {planes.Count} plane(s) in {cellLabel}{(interior || !ringRefs ? "" : " + ring")}, "
+                var candidateBodies = ViewProbe.PlanesReportCandidates.Bodies(reportRefs, reportPlanes.Count);
+                Console.WriteLine($"   ---- occlusion planes report: {reportPlanes.Count} of {planes.Count} plane(s) in {cellLabel}{(interior || !ringRefs ? "" : " + ring")}, "
                                 + $"from eye {eyeS.X:0},{eyeS.Y:0},{eyeS.Z:0}; collision reach {planesReach:0} u behind each ----");
                 int noCollisionCandidates = 0, noneWithinReach = 0, touching = 0, cullNothing = 0, cullsVisible = 0;
-                foreach (var p in planes)
+                foreach (var p in reportPlanes)
                 {
                     string rot = $"{float.RadiansToDegrees(p.Rotation.X):0.#},{float.RadiansToDegrees(p.Rotation.Y):0.#},{float.RadiansToDegrees(p.Rotation.Z):0.#}°";
                     Console.WriteLine($"   PLANE {p.Key} = FormID {p.RuntimeId}  {p.KindLabel} {p.ExtentLabel}"
@@ -5236,7 +5256,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                         rotationDeg = new[] { float.RadiansToDegrees(p.Rotation.X), float.RadiansToDegrees(p.Rotation.Y), float.RadiansToDegrees(p.Rotation.Z) },
                         scale = p.Scale, provenance = p.ProvenanceLabel, definedBy = p.DefinedBy, changedBy = p.ChangedBy, chain = p.Chain,
                         cullCount = culled.Count, straddling, visibleCulled = visible,
-                        candidates = ViewProbe.PlanesReportCandidates.Overlays(os.Refs, p, candidateBodies.Count),
+                        candidates = ViewProbe.PlanesReportCandidates.Overlays(reportRefs, p, candidateBodies.Count),
                         largestCulled = largest.Select(r => new { formKey = r.Ref.RefKey.ToString(), editorId = r.Ref.BaseEditorId, size = new[] { r.Size.X, r.Size.Y, r.Size.Z }, visible = r.Visible }).ToList(),
                         visibleLargest = visibleLargest.Select(r => new { formKey = r.Ref.RefKey.ToString(), editorId = r.Ref.BaseEditorId, size = new[] { r.Size.X, r.Size.Y, r.Size.Z } }).ToList(),
                         behind = bestRef is { } br2
@@ -5245,7 +5265,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                         reach = planesReach, collisionMethod = "supporting 5x5 ray sample; legacy record-OBND broad phase; not an exhaustive architecture or visibility test",
                     });
                 }
-                Console.WriteLine($"   ---- research report: {cullNothing} of {planes.Count} plane(s) have no predicted culling; "
+                Console.WriteLine($"   ---- research report: {cullNothing} of {reportPlanes.Count} reported plane(s) have no predicted culling; "
                                 + $"{cullsVisible} predict culling of shapes with visible rendered samples ({os.VisibleCulledCount} unique ref(s)); inspect coverage; "
                                 + $"{touching} touching solid collision behind, {noneWithinReach} with none within {planesReach:0} u, "
                                 + $"{noCollisionCandidates} with no collision-bearing candidate behind at all ----");
@@ -5352,7 +5372,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 // Straight to the file rather than to a string first: this document is ~600 MB of
                 // indented JSON and the string was a gigabyte of UTF-16 on top of it. The bytes are
                 // the same bytes, and the file only takes its own name once it is complete.
-                ViewProbe.ReportSink.Write(jsonPath, doc);
+                ViewProbe.ReportSink.Write(jsonPath, projection?.Attach(doc) ?? doc);
                 if (collectArtifacts)
                 {
                     completedArtifacts.AddClosed(jsonPath, "report");

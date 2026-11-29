@@ -3714,6 +3714,7 @@
         "--switch-map": "Set switch map for this invocation; consult the linked parser for accepted values.",
         "--tex": "Set tex for this invocation; consult the linked parser for accepted values.",
         "--visibility-budget": "Set visibility budget for this invocation; consult the linked parser for accepted values.",
+        "--planes-report-selection": "Limit completed report rows to the planes and subjects in an occlusion-report-selection/1 file; preserve the full measured scene, refuse missing requested keys, and disclose selected scope and file identity.",
         "--depth-measurement": "With --planes-report: the same depth measurement without appearance work (only alpha-tested diffuses load; masks only for shapes with visible pixels).",
         "--keep-all-masks": "With --depth-measurement: write every assessed shape's evidence mask, as the default path does.",
         "--depth-measurement-selftest": "Known answers for the depth-measurement mode's texture keep rule and mask rule; needs no instance or GL context.",

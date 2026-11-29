@@ -8102,6 +8102,7 @@ Modifiers (do not select a separate mode):
 - `--out` — Set out for this invocation; consult the linked parser for accepted values.
 - `--pitch` — Set pitch for this invocation; consult the linked parser for accepted values.
 - `--planes-reach` — Set planes reach for this invocation; consult the linked parser for accepted values.
+- `--planes-report-selection` — Limit completed report rows to the planes and subjects in an occlusion-report-selection/1 file; preserve the full measured scene, refuse missing requested keys, and disclose selected scope and file identity.
 - `--prepare-out` — write the prepared --ring square as a live-scene area (LiveArea.cs) and stop, for a host to load later
 - `--profile` — Set profile for this invocation; consult the linked parser for accepted values.
 - `--progress-dir` — Set progress dir for this invocation; consult the linked parser for accepted values.

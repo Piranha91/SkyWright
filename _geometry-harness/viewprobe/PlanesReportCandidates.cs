@@ -285,6 +285,47 @@ static class PlanesReportCandidatesSelfTest
         int t1 = m1.Sum(Tally), t2 = m2.Sum(Tally);
         Check(t1 == 2 && t2 == t1, $"Box refusal tally ('unassessed: ' relations) equal: v1 {t1}, v2 {t2}");
 
+        // Projection uses the completed, full-scene measurement. The other plane is a deliberate
+        // owner of the selected visible shape; dropping it from allCullingPlanes would corrupt blame.
+        PlanesReportSelection Selection(string fields) => PlanesReportSelection.Parse(System.Text.Encoding.UTF8.GetBytes(
+            "{\"schema\":\"occlusion-report-selection/1\"" + fields + "}"));
+        JsonObject Project(PlanesReportSelection.Projection projection)
+        {
+            var bodies = PlanesReportCandidates.Bodies(projection.Refs, projection.Planes.Count);
+            return Doc(PlanesReportCandidates.Schema, bodies, projection.Planes.Select(p => (object)new
+            { formKey = p.Key.ToString(), candidates = PlanesReportCandidates.Overlays(projection.Refs, p, bodies.Count) }));
+        }
+        var selection = Selection(",\"planes\":[\"000A02:Skyrim.esm\"],\"subjects\":[\"000B04:Mod.esp\",\"000B01:Mod.esp\",\"000B04:mod.esp\"]");
+        var projection = selection.Apply(refs, planes);
+        var compact = Project(projection);
+        var compactRows = PlanesReportCandidates.Materialise(compact).Single();
+        var expectedRows = m2[1].Where(r => r["subject"]!.GetValue<string>() is "000B01:Mod.esp" or "000B04:Mod.esp").ToList();
+        Check(compactRows.Count == 3 && compactRows.Select(PlanesReportCandidates.Canonical).SequenceEqual(expectedRows.Select(PlanesReportCandidates.Canonical)),
+            "PR1 compact selected rows equal full measured rows including nulls, masks, depth and unreadable reasons");
+        Check(projection.Refs.Count == 2 && ReferenceEquals(projection.Refs[0], refs[0]) && ReferenceEquals(projection.Refs[1], refs[3])
+              && refs.Count == 4 && planes.Count == 2 && refs[0].Parts[0].CulledBy.Count == 2
+              && compactRows[0]["allCullingPlanes"]!.AsArray().Count == 2,
+            "PR2 scene and unselected culling owners survive projection; duplicates coalesce in source order");
+        var all = PlanesReportCandidates.Materialise(Project(Selection("").Apply(refs, planes)));
+        Check(all.SelectMany(x => x).Select(PlanesReportCandidates.Canonical).SequenceEqual(m2.SelectMany(x => x).Select(PlanesReportCandidates.Canonical)),
+            "PR3 omitted selectors retain every full-report row");
+        Check(PlanesReportCandidates.Materialise(Project(Selection(",\"planes\":[]").Apply(refs, planes))).Count == 0
+              && PlanesReportCandidates.Materialise(Project(Selection(",\"subjects\":[]").Apply(refs, planes))).All(p => p.Count == 0),
+            "PR4 explicit empty selection writes no selected rows");
+        var attached = JsonNode.Parse(JsonSerializer.Serialize(projection.Attach(new { inputSha256 = "full-scene", counts = new { planes = 2 } })))!;
+        Check(attached["inputSha256"]!.GetValue<string>() == "full-scene" && attached["counts"]!["planes"]!.GetValue<int>() == 2
+              && attached["reportSelection"]!["reportedBodies"]!.GetValue<int>() == 3
+              && attached["reportSelection"]!["sceneRefs"]!.GetValue<int>() == 4
+              && attached["reportSelection"]!["sha256"]!.GetValue<string>() == selection.Sha256
+              && selection.Sha256 != Selection(", \"planes\":[\"000A02:Skyrim.esm\"],\"subjects\":[\"000B04:Mod.esp\",\"000B01:Mod.esp\",\"000B04:mod.esp\"]").Sha256,
+            "PR5 selection identity hashes the exact supplied bytes and metadata distinguishes reported scope from the full scene");
+        Refuses("PR6 missing plane is not an empty successful report", () => Selection(",\"planes\":[\"000FFF:Skyrim.esm\"]").Apply(refs, planes));
+        Refuses("PR7 missing subject is not an empty successful report", () => Selection(",\"subjects\":[\"000FFF:Mod.esp\"]").Apply(refs, planes));
+        Refuses("PR8 misspelled selector refuses rather than broadens", () => Selection(",\"subject\":[]"));
+        Refuses("PR9 invalid FormKey refuses", () => Selection(",\"subjects\":[\"not-a-form\"]"));
+        Refuses("PR10 non-array selector refuses", () => Selection(",\"planes\":false"));
+        Refuses("PR11 duplicate selector refuses", () => Selection(",\"planes\":[],\"planes\":null"));
+
         // A view with no planes: v1 wrote no candidate rows, so v2 writes no bodies either.
         var none = new List<PlaneRender>();
         var v2None = Doc(PlanesReportCandidates.Schema, PlanesReportCandidates.Bodies(refs, none.Count), Array.Empty<object>());
