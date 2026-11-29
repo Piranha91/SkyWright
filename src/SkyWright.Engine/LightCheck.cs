@@ -277,6 +277,16 @@ public static class LightCheck
     public static IReadOnlySet<string> CounterfactualAreaKeys(LightCheckReading combined) => combined.Lights.Values
         .Where(l => l.Subject && l.Enabled && LightsNothing(l)).Select(l => l.Key).ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>Attribute consumes counterfactual geometry only for combined-positive predicates. Metadata and scene
+    /// validity must still be read in every arrangement; null combined predicates retain their existing refusal.</summary>
+    public static LightCheckMeasurementRequest CounterfactualMeasurements(LightCheckReading combined, LightCheckSides sides, LightSide arrangement)
+    {
+        var candidates = combined.Lights.Values.Where(l => l.Subject && l.Enabled).ToList();
+        var facing = candidates.Where(l => BehindWall(l) == true || LightsNothing(l)).Select(l => l.Key);
+        var areas = CounterfactualAreaKeys(combined).Where(k => sides.Of(PluginOf(k)) == arrangement);
+        return LightCheckMeasurementRequest.Decisions(areas, facing);
+    }
+
     /// <summary>Over the light limit, raw: the vanilla renderer's (more than 7 lights, or more than 4 shadow lights, on one shape), or Light
     /// Limit Fix's when it is installed (more than 7 portal-strict lights).</summary>
     public static bool OverLimit(LightCheckShape s, bool llf) =>

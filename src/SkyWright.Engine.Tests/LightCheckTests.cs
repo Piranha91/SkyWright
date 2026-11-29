@@ -54,24 +54,33 @@ public sealed class LightCheckTests
     static LightCheckSceneResult Eval(LightCheckReading d, LightCheckReading s, LightCheckReading r, LightCheckReading c, bool exterior = false)
     {
         var full = LightCheck.Evaluate(Scene, exterior, d, s, r, c, Sides());
-        var areas = LightCheck.CounterfactualAreaKeys(c);
-        LightCheckReading Decisions(LightCheckReading input)
+        LightCheckReading Decisions(LightCheckReading input, LightCheckMeasurementRequest request)
         {
             var output = new LightCheckReading(input.Plugins) { LlfInstalled = input.LlfInstalled };
             output.SurfaceGaps.AddRange(input.SurfaceGaps);
             foreach (var reference in input.Refs.Values) output.Add(reference);
             foreach (var shape in input.Shapes.Values) output.Add(shape);
             foreach (var l in input.Lights.Values)
+            {
+                bool facing = request.NeedsFacing(l.Key);
+                bool areas = request.NeedsAreas(l.Key) || (facing && l.Facing is { Front: 0, Back: 0 } && l.Lit + l.Leak == 0);
                 output.Add(l with
                 {
-                    ReceiverPresent = l.Lit + l.Leak != 0,
-                    AreasMeasured = areas.Contains(l.Key),
-                    Lit = areas.Contains(l.Key) ? l.Lit : 0, Leak = areas.Contains(l.Key) ? l.Leak : 0,
-                    LitByRef = areas.Contains(l.Key) ? l.LitByRef : new Dictionary<string, double>(),
+                    Facing = facing ? l.Facing : null,
+                    BackByRef = facing ? l.BackByRef : new Dictionary<string, int>(),
+                    ReceiverPresent = facing ? l.Lit + l.Leak != 0 : null,
+                    AreasMeasured = areas,
+                    Lit = areas ? l.Lit : 0, Leak = areas ? l.Leak : 0,
+                    LitByRef = areas ? l.LitByRef : new Dictionary<string, double>(),
                 });
+            }
             return output;
         }
-        var decisions = LightCheck.Evaluate(Scene, exterior, Decisions(d), Decisions(s), Decisions(r), Decisions(c), Sides());
+        var combined = Decisions(c, LightCheckMeasurementRequest.Decisions(facingKeys: c.Lights.Values.Where(l => l.Subject).Select(l => l.Key)));
+        var decisions = LightCheck.Evaluate(Scene, exterior,
+            Decisions(d, LightCheck.CounterfactualMeasurements(combined, Sides(), LightSide.Base)),
+            Decisions(s, LightCheck.CounterfactualMeasurements(combined, Sides(), LightSide.Selection)),
+            Decisions(r, LightCheck.CounterfactualMeasurements(combined, Sides(), LightSide.Rest)), combined, Sides());
         var json = new JsonSerializerOptions { IncludeFields = true };
         Assert.Equal(JsonSerializer.Serialize(full, json), JsonSerializer.Serialize(decisions, json));
         return full;

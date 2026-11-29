@@ -295,6 +295,8 @@ sealed class OrderReading : IDisposable
         var shapeRows = new List<object>();
         if (geometry)
         {
+            bool needsScene = measurements.Diagnostics || lights.Any(l => l.On && measurements.NeedsFacing(l.Key.ToString()));
+            LightingWork.RecordScenePreparation(needsScene);
             var parts = new List<(TriangleSoup, string[]?, int)>();
             var refused = new List<(FormKey Key, string Why, Vector3 At, float Reach)>();
             var bounds = new List<(int Owner, Aabb Box, TriangleSoup World, string[]? Tags, Snap Pose, TriangleSoup ModelSoup)>();
@@ -312,9 +314,12 @@ sealed class OrderReading : IDisposable
                     refused.Add((x.Key, why ?? m?.Reason ?? "no triangles", new Vector3(x.Pose.Pos.X, x.Pose.Pos.Y, x.Pose.Pos.Z), ext));
                     continue;
                 }
-                var world = SpatialOverlap.TransformSoup(m.Soup, x.Pose.Pos, x.Pose.Rot, x.Pose.Scale);
-                parts.Add((world, m.Tags, o));
-                if (measurements.Diagnostics) bounds.Add((o, SpatialOverlap.SoupBounds(world), world, m.Tags, x.Pose, m.Soup));
+                if (needsScene)
+                {
+                    var world = SpatialOverlap.TransformSoup(m.Soup, x.Pose.Pos, x.Pose.Rot, x.Pose.Scale);
+                    parts.Add((world, m.Tags, o));
+                    if (measurements.Diagnostics) bounds.Add((o, SpatialOverlap.SoupBounds(world), world, m.Tags, x.Pose, m.Soup));
+                }
                 foreach (var s in m.Shapes.Where(s => s.Lit && s.ModelRadius > 0))
                 {
                     var c = SpatialOverlap.TransformSoup(new TriangleSoup(new[] { s.ModelCenter }, Array.Empty<int>()), x.Pose.Pos, x.Pose.Rot, x.Pose.Scale).Vertices[0];
@@ -335,15 +340,15 @@ sealed class OrderReading : IDisposable
             {
                 if (Idx.Land.TryGetValue((terrainWs, gx, gy), out var h))
                 {
-                    parts.Add((LightCheckSceneIndex.TerrainSoup(gx, gy, h), null, on.Count + groundKeys.Count));
+                    if (needsScene) parts.Add((LightCheckSceneIndex.TerrainSoup(gx, gy, h), null, on.Count + groundKeys.Count));
                     groundKeys.Add($"LAND:{terrainWs}@{gx},{gy}");
                 }
                 else if (Idx.LandUnreadable.TryGetValue((terrainWs, gx, gy), out var why))
                     reading.SurfaceGaps.Add($"the landscape of cell {gx}, {gy} could not be read: {why}");
             }
             string OwnerKey(int o) => o < on.Count ? on[o].Key.ToString() : groundKeys[o - on.Count];
-            var scene = new LightScene(parts);
-            if (measurements.Diagnostics) geom = new { triangles = scene.Triangles, degenerateSkipped = scene.DegenerateSkipped, nonOpaqueSkipped = scene.NonOpaqueSkipped,
+            var scene = needsScene ? new LightScene(parts) : null;
+            if (measurements.Diagnostics) geom = new { triangles = scene!.Triangles, degenerateSkipped = scene.DegenerateSkipped, nonOpaqueSkipped = scene.NonOpaqueSkipped,
                          unreadable = refused.Select(r => new { key = r.Key.ToString(), reason = r.Why }).ToList() };
             var litLights = lights.Where(l => l.On).ToList();
             foreach (var l in litLights)
@@ -354,7 +359,7 @@ sealed class OrderReading : IDisposable
                 var measured = measurements.Measure(scene, l.Key.ToString(), at, r, LightingWork);
                 if (measurements.Diagnostics)
                 {
-                    var facing = measured.Facing;
+                    var facing = measured.Facing!;
                     var leak = measured.Areas!;
                     row["facing"] = new { facing.Rays, facing.Front, facing.Back, facing.None };
                     row["leak"] = new { leak.Lit, leak.Leak, leak.Samples, leak.ReceiverTriangles,

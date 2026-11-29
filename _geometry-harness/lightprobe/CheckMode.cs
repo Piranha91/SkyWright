@@ -143,8 +143,9 @@ static class CheckMode
                     FormKey cellKey = s.Exterior ? FormKey.Null : keyOf.GetValueOrDefault(s.Space, FormKey.Null);
                     FormKey wsKey = s.Exterior ? keyOf.GetValueOrDefault(s.Space, FormKey.Null) : FormKey.Null;
                     var measurements = dumpDir is not null ? LightCheckMeasurementRequest.Full
-                        : LightCheckMeasurementRequest.Decisions(role == "combined" ? null
-                            : LightCheck.CounterfactualAreaKeys(readings["combined"][s.Id]));
+                        : role == "combined" ? LightCheckMeasurementRequest.Decisions(facingKeys: subjects)
+                        : LightCheck.CounterfactualMeasurements(readings["combined"][s.Id], sides,
+                            role == "selection" ? LightSide.Selection : role == "rest" ? LightSide.Rest : LightSide.Base);
                     var (cellJson, reading) = rd.ReadScene(display[s.Id], cellKey, mem.Select(m => keyOf[m.P.Key]).ToList(), k => subjects.Contains(k.ToString()), true,
                                                            wsKey, LightCheckSceneIndex.TerrainGrids(s), llfOn, ref pis, measurements);
                     readings[role][s.Id] = reading;
