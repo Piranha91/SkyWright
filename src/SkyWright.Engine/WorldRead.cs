@@ -381,6 +381,27 @@ public sealed class WorldRead
         }
     }
 
+    /// <summary>For a reader that takes some records from the prepared files and others from the plugins themselves: hash
+    /// every plugin again, and refuse in one sentence, naming the first plugin whose content is no longer the content this
+    /// read was opened on.</summary>
+    public void ConfirmUnchanged()
+    {
+        var now = new string?[_paths.Length];
+        var unreadable = new Exception?[_paths.Length];
+        Parallel.For(0, _paths.Length, i =>
+        {
+            try { now[i] = WorldReadFile.ContentSha(_paths[i]); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { unreadable[i] = ex; }
+        });
+        for (int i = 0; i < _paths.Length; i++)
+        {
+            if (unreadable[i] is { } ex)
+                throw new WorldReadException($"The plugin {PluginNames[i]} could not be read again to check it had not changed while this view was reading it ({ex.Message}); run the view again.", ex, _paths[i]);
+            if (now[i] != _shas[i])
+                throw new WorldReadException($"The plugin {PluginNames[i]} changed while this view was reading it, so the view could mix its old and new records; run the view again.", null, _paths[i]);
+        }
+    }
+
     /// <summary>Every cell some plugin holds, as the last plugin holding it states it.</summary>
     public IReadOnlyList<WorldCell> AllCells => _cells.Values.ToList();
 

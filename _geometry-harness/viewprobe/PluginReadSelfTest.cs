@@ -202,7 +202,7 @@ internal static class PluginReadSelfTest
     sealed record Child(int Exit, string Out, string Err, List<JsonElement> Dump);
 
     static Child RunViewprobe(string armDir, string master, string? plugin, bool listPlugin, string[] extraArgs, string? dumpTo,
-                               string[]? modlist = null)
+                               string[]? modlist = null, Dictionary<string, string>? env = null)
     {
         string inst = Path.Combine(armDir, "inst"), game = Path.Combine(armDir, "game"), prof = Path.Combine(inst, "profiles", "P");
         Directory.CreateDirectory(Path.Combine(game, "Data"));
@@ -224,6 +224,7 @@ internal static class PluginReadSelfTest
         foreach (var v in new[] { "HOUSECARL_HARNESS_CONFIG", "HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH" })
             psi.Environment.Remove(v);
         psi.Environment["HOUSECARL_RUNLOG_DIR"] = Path.Combine(armDir, "runlog");
+        if (env is not null) foreach (var (k, v) in env) psi.Environment[k] = v;
         using var p = Process.Start(psi)!;
         var so = p.StandardOutput.ReadToEndAsync();
         var se = p.StandardError.ReadToEndAsync();
@@ -291,6 +292,23 @@ internal static class PluginReadSelfTest
         Check("CTRL-MA master + undamaged override: R1 moved out (absent); terrain (0,0) is the override's",
               cA.Exit == 0 && cA.Dump.Count == 1 && RefIn(cA, R1) is null && aDigest is not null && aDigest != mDigest && aLayers == mLayers + 1,
               Brief(cA) + $"; terrain {aDigest?[..12]} layers {aLayers}");
+
+        // ---- MX1: the override changes after the world read opened it (open risk 2 of the shared world read) ------------------
+        // The fed walk takes cells from the prepared files, keyed by each plugin's hash at the open, and every other record
+        // from the plugins themselves; the seam changes PrA.esp just after the open. With the world read on, the view must be
+        // refused, naming the plugin; with it off there is nothing to mix (every record is read live) and it draws.
+        {
+            bool on = WorldReadChoice.On();
+            var c = RunViewprobe(Path.Combine(root, "arm-changed"), mPath, aPath, true, terrainArgs, Path.Combine(root, "changed.jsonl"),
+                                 env: new() { ["VP_WORLD_READ_CHANGE_AFTER_OPEN"] = "PrA.esp" });
+            if (on)
+                Check("MX1     the override changed after the world read opened it: refused, the plugin named (not two versions mixed)",
+                      c.Exit != 0 && c.Dump.Count == 0 && !Unhandled(c) && Named(c, "PrA.esp", "changed while this view was reading it"),
+                      Brief(c));
+            else
+                Check("MX1     (world read off) the same seam: every record read live, so the view draws",
+                      c.Exit == 0 && c.Dump.Count == 1 && RefIn(c, R1) is null, Brief(c));
+        }
 
         // ---- P2-open: the plugin's header reads, its body does not open -----------------------------------------------------
         {

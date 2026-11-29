@@ -901,6 +901,25 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
             $"[rule 29] one whole prepared file and no temporary file must be left; temporary {partial.Length}, prepared {FilesClaiming(cache, Sha(path)).Count}");
     }
 
+    // ---- rule 31 (open risk 2): a reader that also reads the plugins live can tell a plugin changed under it ----
+
+    [Fact]
+    public void Rule31_a_plugin_changed_after_the_open_is_refused_by_the_end_check_and_an_unchanged_one_is_not()
+    {
+        string cache = Path.Combine(_dir, "cache"), dir = Path.Combine(_dir, "plugins");
+        var path = WrPlugins.Save(dir, OnePlugin(One, 100));
+        var read = WorldRead.Open(new[] { path }, cache);
+        Exception? quiet = null;
+        try { read.ConfirmUnchanged(); } catch (Exception e) { quiet = e; }
+        Assert.True(quiet is null, $"[rule 31] an unchanged plugin must pass the end check; it threw {quiet?.GetType().Name}: {quiet?.Message}");
+        WrPlugins.Save(dir, OnePlugin(One, 900));   // the modder's tool rewrites the plugin while the view reads it
+        Exception? err = null;
+        try { read.ConfirmUnchanged(); } catch (Exception e) { err = e; }
+        Assert.True(err is WorldReadException w && w.PluginPath == path && err.Message.Contains(Path.GetFileName(path))
+                    && err.Message.Contains("changed while") && err.Message.TrimEnd().EndsWith('.') && err.Message.Count(c => c == '.') <= 3,
+            $"[rule 31] a plugin changed after the open must be refused by the end check in one sentence naming it; got {(err is null ? "no refusal" : $"{err.GetType().Name}: {err.Message}")}");
+    }
+
     // ---- rule 30 (open risk 3): a reader that holds the turn to prepare a file past the bound blocks nobody ----
 
     [Fact]
