@@ -21,8 +21,8 @@ namespace ViewProbe;
 /// </summary>
 static class PlanesReportCandidates
 {
-    public const string SchemaV1 = "occlusion-view-research-v1";
-    public const string Schema = "occlusion-view-research-v2";
+    public const string SchemaV1 = SkyWright.Engine.OcclusionReport.SchemaV1;
+    public const string Schema = SkyWright.Engine.OcclusionReport.Schema;
 
     /// <summary>The values that can differ by plane. Nothing else may sit in an overlay.</summary>
     public static readonly string[] PlaneKeys = { "relation", "predictedCulled", "visibility", "visibilityMask", "isolatedDepthSha256" };
@@ -128,45 +128,7 @@ static class PlanesReportCandidates
     /// both a body and its overlay. The reference materialiser the Python readers mirror.
     /// </summary>
     public static List<List<JsonObject>> Materialise(JsonObject doc)
-    {
-        string? schema = doc["schema"]?.GetValue<string>();
-        var planes = doc["planes"] as JsonArray ?? throw new InvalidDataException("report has no planes array");
-        var result = new List<List<JsonObject>>();
-        if (schema == SchemaV1)
-        {
-            foreach (var p in planes)
-                result.Add(((JsonArray)p!["candidates"]!).Select(c => (JsonObject)c!.DeepClone()).ToList());
-            return result;
-        }
-        if (schema != Schema) throw new InvalidDataException($"unknown planes-report schema '{schema}'; this reader knows {SchemaV1} and {Schema}");
-        var bodies = doc["candidateBodies"] as JsonArray ?? throw new InvalidDataException("v2 report has no candidateBodies array");
-        for (int i = 0; i < bodies.Count; i++)
-        {
-            int id = bodies[i]?["id"]?.GetValue<int>() ?? throw new InvalidDataException($"candidate body {i} has no id");
-            if (id != i) throw new InvalidDataException($"candidate body at index {i} has id {id}; ids must be unique, contiguous and equal to their index");
-        }
-        foreach (var p in planes)
-        {
-            var rows = new List<JsonObject>();
-            foreach (var o in (JsonArray)p!["candidates"]!)
-            {
-                var overlay = (JsonObject)o!;
-                int id = overlay["candidate"]?.GetValue<int>() ?? throw new InvalidDataException("overlay has no candidate id");
-                if (id < 0 || id >= bodies.Count) throw new InvalidDataException($"overlay references candidate {id}; there are {bodies.Count} bodies");
-                var row = (JsonObject)bodies[id]!.DeepClone();
-                row.Remove("id");
-                foreach (var kv in overlay)
-                {
-                    if (kv.Key == "candidate") continue;
-                    if (row.ContainsKey(kv.Key)) throw new InvalidDataException($"key '{kv.Key}' is in both candidate body {id} and its overlay");
-                    row[kv.Key] = kv.Value?.DeepClone();
-                }
-                rows.Add(row);
-            }
-            result.Add(rows);
-        }
-        return result;
-    }
+        => SkyWright.Engine.OcclusionReport.Materialise(doc);
 
     /// <summary>Object keys sorted at every depth, so two rows compare as JSON values, not as key order.</summary>
     public static string Canonical(JsonNode? n) => n switch
