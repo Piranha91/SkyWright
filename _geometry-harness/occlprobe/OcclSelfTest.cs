@@ -90,6 +90,13 @@ static class OcclSelfTest
                 _ => new[] { new SphereBound(new Vector3(0, 2000, 0), 20) }, "base game")
                 is { Kind: AttributionKind.CannotTell, Reason: OcclusionAttribution.RuleRefuses });
 
+        var storedBound = new NifShapeBound(default, 20, default, 20, Array.Empty<int>(), -1);
+        var contentVersion = chains.Version(contentKey, null)!;
+        C("PF5 complete source spheres remain available", OcclCandidates.PlaceAll(new[] { storedBound, storedBound }, contentVersion)?.Count == 2);
+        C("PF6 one invalid source sphere makes the bounds incomplete", OcclCandidates.PlaceAll(
+            new[] { storedBound, storedBound with { ModelRadius = float.NaN } }, contentVersion) is null);
+        C("PF7 absent source bounds remain unknown", OcclCandidates.PlaceAll(Array.Empty<NifShapeBound>(), contentVersion) is null);
+
         string auditDir = Path.Combine(Path.GetTempPath(), "occl-audit-selftest-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(auditDir);
         string auditRequest = Path.Combine(auditDir, "keys.txt"), auditOutput = Path.Combine(auditDir, "audit.json");

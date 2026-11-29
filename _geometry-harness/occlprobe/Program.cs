@@ -195,7 +195,7 @@ NifShapeBound[]? ShapesOfMesh(string mesh)
         && NifGeometry.MeasureVisibleRender(bytes) is { Model: { } model })
     {
         var b = model.Shapes.Where(s => s.StoredBound is not null).Select(s => s.StoredBound!).ToArray();
-        got = b.Length > 0 ? b : null;
+        got = b.Length > 0 && b.Length == model.Shapes.Count ? b : null;
     }
     return meshShapes[mesh] = got;
 }
@@ -207,9 +207,7 @@ Console.WriteLine($"occlprobe: {neededMeshes.Count:N0} models read ({meshShapes.
 IReadOnlyList<SphereBound>? Spheres(OcclusionVersion v)
 {
     if (v.Base is not { } b || baseModel.GetValueOrDefault(b) is not { } mesh || meshShapes.GetValueOrDefault(mesh) is not { } stored) return null;
-    var list = new List<SphereBound>(stored.Length);
-    foreach (var s in stored) if (SphereBound.Place(s, v.Rotation, v.Scale, v.Position) is { } w) list.Add(w);
-    return list.Count > 0 ? list : null;
+    return OcclCandidates.PlaceAll(stored, v);
 }
 
 // ---- each plane: every standing place within reach of it, against every touched object near those places ---------
@@ -218,7 +216,11 @@ static (int, int) Sq(Vector3 v) => ((int)MathF.Floor(v.X / Cell), (int)MathF.Flo
 var eyesByWs = stations.GroupBy(s => s.Worldspace).ToDictionary(g => g.Key, g => g.SelectMany(s => s.Eyes)
     .GroupBy(e => e.Id, StringComparer.Ordinal).Select(x => x.First()).ToList());       // one place once, whichever file named it
 var eyeGrid = eyesByWs.ToDictionary(kv => kv.Key, kv => kv.Value.GroupBy(e => Sq(e.Pos)).ToDictionary(g => g.Key, g => g.ToList()));
-var contentGrid = content.GroupBy(c => c.Ws).ToDictionary(g => g.Key, g => g.GroupBy(c => Sq(c.Pos)).ToDictionary(x => x.Key, x => x.ToList()));
+// The same station-independent shortlist is usable by a recorded eye or a directed search region.
+// Bounds include the origin to retain the earlier recorded-station domain, and actual source spheres
+// so an off-origin or giant model is not lost. Unknown bounds remain explicit candidates.
+var contentIndex = new OcclusionPairIndex(content.Select(c => new OcclusionContentBounds(c.Key, c.Ws, c.Pos,
+    Spheres(chains.Version(c.Key, null)!))));
 static IEnumerable<T> Around<T>(Dictionary<(int, int), List<T>> grid, Vector3 at, int ring)
 {
     var (x, y) = Sq(at);
@@ -233,21 +235,22 @@ var eyesUsed = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
 var wantPlanes = onlyPlanes is null ? planes : planes.Where(p => onlyPlanes.Contains(p.Key.ToString())).ToList();
 __run.Stage("views", "testing each plane from the standing places near it", wantPlanes.Count, "planes");
 long done = 0;
+long shortlistQueries = 0, shortlistNodes = 0, shortlistBounds = 0, shortlistUnknowns = 0;
 Parallel.ForEach(wantPlanes, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) }, pl =>
 {
     if (!eyeGrid.TryGetValue(pl.Ws, out var eg)) return;
-    var cg = contentGrid.GetValueOrDefault(pl.Ws);
+    var shortlistCost = new OcclusionPairQueryCost();
+    long queries = 0;
     var win = chains.Version(pl.Key, null)!;
     int ring = 1 + (int)MathF.Ceiling(pl.Radius / Cell);
     foreach (var eye in Around(eg, pl.Pos, ring))
     {
         if (Vector2.Distance(new(pl.Pos.X, pl.Pos.Y), new(eye.Pos.X, eye.Pos.Y)) > Reach + pl.Radius) continue;
         eyesUsed.TryAdd(eye.Id, 0);
-        if (cg is null) continue;
         var (shadow, _) = rule.Shadow(win.Primitive!.Value, eye.Pos);
-        foreach (var c in Around(cg, eye.Pos, 2))
+        queries++;
+        foreach (var c in contentIndex.Query(pl.Ws, eye.Pos, Reach * 1.5f, shortlistCost))
         {
-            if (Vector3.Distance(c.Pos, eye.Pos) > Reach * 1.5f) continue;
             var at = OcclCandidates.Evaluate(pl.Key, c.Key, eye.Pos, shadow, rule, chains, Spheres, BaseGame);
             if (at is null) continue;
             if (at.Kind == AttributionKind.NotHidden) continue;
@@ -265,6 +268,10 @@ Parallel.ForEach(wantPlanes, new ParallelOptions { MaxDegreeOfParallelism = Math
                                                   new[] { eye.Pos.X, eye.Pos.Y, eye.Pos.Z }, at.ViaDependent));
         }
     }
+    Interlocked.Add(ref shortlistQueries, queries);
+    Interlocked.Add(ref shortlistNodes, shortlistCost.Nodes);
+    Interlocked.Add(ref shortlistBounds, shortlistCost.Bounds);
+    Interlocked.Add(ref shortlistUnknowns, shortlistCost.Unknowns);
     Interlocked.Increment(ref done);
 });
 __run.Advance(wantPlanes.Count);
@@ -278,6 +285,8 @@ var doc = new
     stations = stations.Select(s => new { s.Path, worldspace = s.Worldspace.ToString(), standingPlaces = s.Eyes.Count }).ToList(),
     standingPlaces = eyes, standingPlacesGiven = eyesByWs.Values.Sum(l => l.Count), planes = planes.Count,
     planesTested = wantPlanes.Count, onlyPlanes = onlyPlanesPath, objectsTouched = content.Count,
+    candidateScope = "same-worldspace origin or complete source-sphere bounds intersect the +/-6144 unit eye cube; incomplete bounds remain unassessed candidates; shortlist membership is not hiding or global coverage",
+    candidateCost = new { queries = shortlistQueries, treeNodes = shortlistNodes, referenceBounds = shortlistBounds, unknownCandidates = shortlistUnknowns },
     counts = counts.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value),
     planesWithCandidates = planeTotals.Count(kv => kv.Value.CandidatePairs.Count > 0),
     perPlane = planeTotals.OrderBy(kv => kv.Key.ToString(), StringComparer.Ordinal).Select(kv => new

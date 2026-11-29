@@ -7,6 +7,19 @@ using SkyWright.Engine;
 /// <summary>Broad-phase eligibility must never turn unread geometry into a negative answer.</summary>
 static class OcclCandidates
 {
+    /// <summary>A partial set cannot prove exclusion: preserve an unreadable result if any source bound fails.</summary>
+    public static IReadOnlyList<SphereBound>? PlaceAll(IReadOnlyList<NifShapeBound>? stored, OcclusionVersion version)
+    {
+        if (stored is not { Count: > 0 }) return null;
+        var result = new List<SphereBound>(stored.Count);
+        foreach (var source in stored)
+        {
+            if (SphereBound.Place(source, version.Rotation, version.Scale, version.Position) is not { } sphere) return null;
+            result.Add(sphere);
+        }
+        return result;
+    }
+
     public static Attribution? Evaluate(FormKey plane, FormKey content, Vector3 eye, ConvexShadow? shadow,
         OcclusionRule rule, OcclusionChains chains, Func<OcclusionVersion, IReadOnlyList<SphereBound>?> shapes, string baseGame)
     {
