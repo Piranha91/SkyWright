@@ -62,5 +62,13 @@ The route owner's per-point validator supplies reachability, clearance and child
 the route sampler. A cut or otherwise incomplete dependency context remains unassessed. The provider is currently
 checked on synthetic inputs; live snapshot construction and scan integration are separate pending units.
 
+Directed station proofs opt into `RouteStations.Classify(..., requireDoorConnection: true)`. That mode requires a
+connection through supplied navmesh nodes to a door triangle, using the existing graph and link policy. A dangling
+edge or an unread target outside the local area cannot establish access. Failure to find a door connection stays
+unassessed: it does not prove every possible access route absent. This is a sufficient proof under the existing
+door-triangle convention, not new evidence about door behavior. The default route survey retains its own exit rule;
+its classifications cannot be substituted for directed proofs. A directed proof cannot invoke the route sampler.
+
 `proofprobe --only stations` runs the existing station proof, including its frozen default-camera hashes, independently
 of the other proof suites. It checks that omitting the new target gaze preserves the earlier observing behavior.
+`proofprobe --only route-stations` runs the existing route survey proof independently.

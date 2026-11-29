@@ -107,6 +107,9 @@ public sealed record RouteTriangle(
 /// every loaded triangle's verdict.</summary>
 public sealed class RouteArea
 {
+    /// <summary>Reachability requires a connection through supplied graph nodes to a door triangle, without counting an
+    /// unvalidated edge leaving the loaded area as an exit. Failure to find that proof is not global inaccessibility.</summary>
+    public bool DoorConnectionRequired { get; init; }
     public required RouteWorld World { get; init; }
     public required IReadOnlyList<RouteXPoint> XPoints { get; init; }
     public required IReadOnlySet<(int X, int Y)> AreaSquares { get; init; }
@@ -251,12 +254,21 @@ public static class RouteStations
     // ============================================================ §2-§3 classify ==================
 
     /// <summary>§2-§3: X_W, the squares, the loaded set, walkable and A_W.</summary>
-    public static RouteArea Classify(RouteWorld w)
+    /// <param name="requireDoorConnection">For directed evidence, build the graph from every supplied winning mesh
+    /// and require a connected door triangle. Do not count missing/outside link targets as exits. A caller with partial
+    /// graph inputs must keep an unsuccessful search unassessed; the default preserves the sealed survey contract.</param>
+    public static RouteArea Classify(RouteWorld w, bool requireDoorConnection = false)
     {
         var winning = new Dictionary<FormKey, NavmeshGeometry>();
         var squareOf = new Dictionary<FormKey, (int X, int Y)?>();
+        var graphKeys = new HashSet<FormKey>();
         foreach (var n in w.Navmeshes)
+        {
+            if (requireDoorConnection && !graphKeys.Add(n.Mesh.FormKey))
+                throw new InvalidDataException("The directed station graph contains duplicate winning navmeshes; resolve their records before testing a station.");
+            if (requireDoorConnection && n.Mesh.Deleted) continue;
             if (winning.TryAdd(n.Mesh.FormKey, n.Mesh)) squareOf[n.Mesh.FormKey] = n.Square;
+        }
         var cityNav = new HashSet<FormKey>(w.CityNavmeshes);
 
         // ---- §2 X_W ------------------------------------------------------------------------------
@@ -287,7 +299,8 @@ public static class RouteStations
         }
 
         // ---- §3.2 the graph: nodes and edges from the record (NavGraph) ------------------------------
-        var (nodes, report) = NavGraph.Build(loaded);
+        var graphMeshes = requireDoorConnection ? winning : loaded;
+        var (nodes, report) = NavGraph.Build(graphMeshes);
         var keys = new List<NavGraph.TriRef>(nodes.Keys);
         keys.Sort(CompareTri);
         var index = new Dictionary<NavGraph.TriRef, int>(keys.Count);
@@ -319,13 +332,14 @@ public static class RouteStations
         // doors and exits (AMENDMENT-01 r1, r3)
         var doorTris = new HashSet<NavGraph.TriRef>();
         var exitTris = new HashSet<NavGraph.TriRef>();
-        foreach (var (k, nv) in loaded)
+        foreach (var (k, nv) in graphMeshes)
         {
             foreach (var d in nv.DoorTriangles ?? Array.Empty<NavDoorTriangle>())
             {
                 var t = new NavGraph.TriRef(k, d.TriangleBeforeDoor);
                 if (nodes.ContainsKey(t)) doorTris.Add(t);
             }
+            if (requireDoorConnection) continue;
             var table = nv.EdgeLinks;
             for (int ti = 0; ti < nv.Triangles.Count; ti++)
             {
@@ -375,6 +389,7 @@ public static class RouteStations
 
         return new RouteArea
         {
+            DoorConnectionRequired = requireDoorConnection,
             World = w, XPoints = xs, AreaSquares = areaSq, LoadedSquares = loadedSq,
             Loaded = loaded, Winning = winning, Nodes = nodes, Report = report, Triangles = tris,
             NavmeshesWithoutSquare = noSquare, Components = compId.Count, ReachableComponents = reachableComp.Count,
@@ -530,6 +545,8 @@ public static class RouteStations
     /// <summary>§4 and §6: route and fill candidates, each tested, with the gaze set per accepted station.</summary>
     public static RouteResult Sample(RouteArea area, Func<float, float, float?, RouteEnv> environment)
     {
+        if (area.DoorConnectionRequired)
+            throw new InvalidOperationException("A directed station proof cannot run the route survey; compose its bounded viewpoints instead.");
         var r = new RouteResult();
         foreach (var f in new[] { RouteFamily.Route, RouteFamily.Fill, RouteFamily.FillRetry })
             r.Yields[f] = new RouteYield { Family = f };

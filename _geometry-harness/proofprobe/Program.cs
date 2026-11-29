@@ -51,10 +51,10 @@ void Check(string name, bool ok, string detail)
     else if (ok) { fail++; failures.Add(name); Console.WriteLine($"   FAIL  canary PASSED: {name,-56} {detail}   [a canary must fail]"); }
     else { fail++; failures.Add(name); Console.WriteLine($"   FAIL  {name,-56} {detail}"); }
 }
-// --only stations: the existing station proof alone, including its frozen default-camera hashes.
-if (args.Length == 2 && args[0] == "--only" && args[1] == "stations")
+// --only stations|route-stations: the existing focused station proof, including its frozen defaults.
+if (args.Length == 2 && args[0] == "--only" && args[1] is "stations" or "route-stations")
 {
-    StationRuleProof.Run(Check);
+    if (args[1] == "stations") StationRuleProof.Run(Check); else RouteStationProof.Run(Check);
     Console.WriteLine($"==== {pass} passed, {fail} failed, {canariesRed} canaries red as designed ====");
     return fail == 0 ? 0 : 1;
 }

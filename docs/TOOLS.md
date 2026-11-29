@@ -5596,7 +5596,7 @@ Modifiers (do not select a separate mode):
 
 **Do the load-order and geometry rules pass their constructed known-answer cases?**
 
-Qualify detector and precedence-rule changes against synthetic controls with predetermined outcomes; --only stations runs the existing station proof and frozen default-camera hashes alone.
+Qualify detector and precedence-rule changes against synthetic controls with predetermined outcomes; --only stations runs the existing station proof and frozen default-camera hashes alone, and --only route-stations runs the existing route survey proof.
 
 Inputs: Built-in constructed load-order and geometry fixtures.
 

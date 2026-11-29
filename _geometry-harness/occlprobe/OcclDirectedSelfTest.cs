@@ -75,5 +75,64 @@ static class OcclDirectedSelfTest
         var boxChains = new OcclusionChains();
         boxChains.Add(plane, P(primitive with { Kind = OcclusionPrimitiveKind.Box, Bounds = new(2000, 2000, 1000) })); boxChains.Add(content, c);
         check("DV12 Box search is bounded at twenty-four proposals", Run(input: boxChains).Proposed == 24, "two axes, not a world fill");
+
+        var worldKey = FormKey.Factory("000900:Graph.esm");
+        var nearKey = FormKey.Factory("000901:Graph.esm");
+        var farKey = FormKey.Factory("000902:Graph.esm");
+        var doorKey = FormKey.Factory("000903:Graph.esm");
+        var near = new NavmeshGeometry(nearKey, new[] { new Vec3(0, 0, 0), new Vec3(4000, 0, 0), new Vec3(0, 4000, 0) },
+            new[] { new NavTri(0, 1, 2, 1, 0) }, new(0, 0, 0), new(4000, 4000, 0), new[] { new NavEdgeLink(farKey, 0) });
+        var far = new NavmeshGeometry(farKey, new[] { new Vec3(80000, 0, 0), new Vec3(84000, 0, 0), new Vec3(80000, 4000, 0) },
+            new[] { new NavTri(0, 1, 2, 0) }, new(80000, 0, 0), new(84000, 4000, 0),
+            Array.Empty<NavEdgeLink>(), new[] { new NavDoorTriangle(doorKey, 0) });
+        var world = new RouteWorld
+        {
+            Worldspace = worldKey, WorldspaceEditorId = "graph", ArmPlugins = new[] { "Graph.esm" }, CityPlugin = "Graph.esm",
+            Navmeshes = new[] { new RouteNavmesh(near, new[] { "Graph.esm" }, (0, 0)) },
+            CityPlaced = Array.Empty<RoutePlaced>(), CityNavmeshes = new[] { nearKey }
+        };
+        var triangle = new NavGraph.TriRef(nearKey, 0);
+        var legacy = RouteStations.Classify(world);
+        var missingGraph = RouteStations.Classify(world, requireDoorConnection: true);
+        check("DG1 missing edge target cannot establish a door connection", legacy.Triangles[triangle].Reachable
+            && !missingGraph.Triangles[triangle].Reachable && missingGraph.DoorConnectionRequired, "survey default retained; directed proof absent");
+        var extended = world with { Navmeshes = world.Navmeshes.Append(new RouteNavmesh(far, new[] { "Graph.esm" }, (20, 0))).ToArray() };
+        var connected = RouteStations.Classify(extended, requireDoorConnection: true);
+        check("DG2 a proved graph connection may leave the local loaded area", connected.Triangles[triangle].Reachable
+            && !connected.Loaded.ContainsKey(farKey) && connected.Nodes.ContainsKey(new(farKey, 0)), "the far node and door are actually supplied");
+        var noDoor = extended with { Navmeshes = new[] { extended.Navmeshes[0], extended.Navmeshes[1] with { Mesh = far with { DoorTriangles = Array.Empty<NavDoorTriangle>() } } } };
+        check("DG3 a supplied far node alone is not a door proof", !RouteStations.Classify(noDoor, true).Triangles[triangle].Reachable, "no synthetic exit");
+        var badTarget = extended with { Navmeshes = new[] { extended.Navmeshes[0] with { Mesh = near with { EdgeLinks = new[] { new NavEdgeLink(farKey, 99) } } }, extended.Navmeshes[1] } };
+        check("DG4 invalid far triangle cannot connect to its mesh's door", !RouteStations.Classify(badTarget, true).Triangles[triangle].Reachable, "graph owner rejects the dangling triangle");
+        var held = extended with { Navmeshes = new[] { extended.Navmeshes[0] with { Mesh = near with { EdgeLinks = new[] { new NavEdgeLink(farKey, 0, 1) } } }, extended.Navmeshes[1] } };
+        check("DG5 held ledge type cannot establish a connection", !RouteStations.Classify(held, true).Triangles[triangle].Reachable, "NavGraph link policy retained");
+        var deleted = extended with { Navmeshes = new[] { extended.Navmeshes[0], extended.Navmeshes[1] with { Mesh = far with { Deleted = true } } } };
+        check("DG6 deleted far mesh cannot supply a door", !RouteStations.Classify(deleted, true).Triangles[triangle].Reachable, "deleted geometry is not walked");
+        bool duplicateRefused = false;
+        try { RouteStations.Classify(extended with { Navmeshes = extended.Navmeshes.Append(extended.Navmeshes[0]).ToArray() }, true); }
+        catch (InvalidDataException) { duplicateRefused = true; }
+        bool deletedDuplicateRefused = false;
+        try { RouteStations.Classify(extended with { Navmeshes = extended.Navmeshes.Append(extended.Navmeshes[0] with { Mesh = near with { Deleted = true } }).ToArray() }, true); }
+        catch (InvalidDataException) { deletedDuplicateRefused = true; }
+        check("DG7 duplicate winning graph facts refuse", duplicateRefused && deletedDuplicateRefused, "no arbitrary first copy, including a deleted duplicate");
+
+        StationEnvironmentReader Reader(RouteArea area) => new(
+            xy => area.MeshesNear(xy.X, xy.Y, 1), new() { [(0, 0)] = new() }, new() { [(0, 0)] = new float[33, 33] },
+            _ => null, _ => true, _ => new GridCellFacts("cell", worldKey.ToString(), new(false, false, null, null, null, null, null, null)),
+            _ => new WorldFacts(null, null), worldKey.ToString(), maxFields: 1);
+        var atGround = normal.Views[0].Pose with { Eye = new(1000, 1000, StationRule.EyeHeight), NavZ = 0, Worldspace = worldKey.ToString() };
+        check("DG8 caller cannot use survey-exit classification as directed proof",
+            !OcclDirectedViews.ValidateStation(atGround, legacy, Reader(legacy), true).Complete, "the mode travels with the proof");
+        var noConnection = OcclDirectedViews.ValidateStation(atGround, missingGraph, Reader(missingGraph), true);
+        check("DG9 missing door connection stays unassessed", !noConnection.Complete && noConnection.Reason == StationRejection.Unreachable,
+            "no claim that all possible access is absent");
+        var hasConnection = OcclDirectedViews.ValidateStation(atGround, connected, Reader(connected), true);
+        check("DG10 supplied door path and physical ground validate the exact eye", hasConnection.Complete
+            && hasConnection.Reason == StationRejection.None && hasConnection.Eye == atGround.Eye, hasConnection.Detail);
+        bool surveyRefused = false;
+        try { RouteStations.Sample(connected, (_, _, _) => throw new InvalidDataException("the survey started")); }
+        catch (InvalidOperationException) { surveyRefused = true; }
+        catch (InvalidDataException) { }
+        check("DG11 directed proof cannot accidentally start a route survey", surveyRefused, "bounded composer required");
     }
 }

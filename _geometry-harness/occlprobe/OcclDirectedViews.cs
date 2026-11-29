@@ -87,12 +87,16 @@ static class OcclDirectedViews
     {
         if (!dependenciesComplete || area is null || reader is null)
             return new(false, StationRejection.None, pose.Eye, "station reachability, clearance or worldspace dependencies are incomplete");
+        if (!area.DoorConnectionRequired)
+            return new(false, StationRejection.None, pose.Eye, "a survey exit is not a demonstrated connection to a door triangle");
         RouteEnv Read(float x, float y, float? z)
         {
             var (env, tri) = reader.Read(x, y, z);
             return new(env, tri);
         }
         var verdict = RouteStations.Test(area, Read, pose.Eye.X, pose.Eye.Y, pose.NavZ);
+        if (verdict.Reason == StationRejection.Unreachable)
+            return new(false, verdict.Reason, pose.Eye, "the supplied graph does not demonstrate a connection to a door triangle");
         bool sameWorldspace = verdict.Env.Worldspace == pose.Worldspace;
         return new(sameWorldspace, verdict.Reason, new(pose.Eye.X, pose.Eye.Y, verdict.EyeZ),
             sameWorldspace ? verdict.Detail : "the station proof belongs to a different worldspace");
