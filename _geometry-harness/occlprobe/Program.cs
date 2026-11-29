@@ -235,15 +235,11 @@ Parallel.ForEach(wantPlanes, new ParallelOptions { MaxDegreeOfParallelism = Math
         eyesUsed.TryAdd(eye.Id, 0);
         if (cg is null) continue;
         var (shadow, _) = rule.Shadow(win.Primitive!.Value, eye.Pos);
-        var geom = shadow ?? GeometricShadow(win.Primitive!.Value, eye.Pos);   // refused: which objects it would hide
-        if (geom is null) continue;
         foreach (var c in Around(cg, eye.Pos, 2))
         {
             if (Vector3.Distance(c.Pos, eye.Pos) > Reach * 1.5f) continue;
-            // the full-order test first (the rule repeats it); an unreadable model is tested by its position
-            var sp = Spheres(chains.Version(c.Key, null)!) ?? new[] { new SphereBound(c.Pos, 0f) };
-            if (!sp.Any(s => geom.Classify(s) == ShadowRelation.Inside)) continue;
-            var at = OcclusionAttribution.Attribute(pl.Key, c.Key, eye.Pos, rule, chains, Spheres, BaseGame);
+            var at = OcclCandidates.Evaluate(pl.Key, c.Key, eye.Pos, shadow, rule, chains, Spheres, BaseGame);
+            if (at is null) continue;
             if (at.Kind == AttributionKind.NotHidden) continue;
             bool kept = at.Kind == AttributionKind.Candidate && (targetMods.Count == 0 || targetMods.Contains(at.PlaneMod!) || targetMods.Contains(at.ContentMod!));
             string key = at.Kind == AttributionKind.Candidate ? (kept ? "candidate" : "candidate of two mods neither selected") : at.Reason;
@@ -263,9 +259,6 @@ Parallel.ForEach(wantPlanes, new ParallelOptions { MaxDegreeOfParallelism = Math
 });
 __run.Advance(wantPlanes.Count);
 long eyes = eyesUsed.Count;
-static ConvexShadow? GeometricShadow(OcclusionPrimitive p, Vector3 eye) => p.Kind == OcclusionPrimitiveKind.Box
-    ? ConvexShadow.FromBox(OcclusionPrimitiveGeometry.BoxCorners(p), eye) : ConvexShadow.FromRectangle(OcclusionPrimitiveGeometry.MidQuad(p), eye);
-
 var list = candidates.OrderBy(c => c.Plane, StringComparer.Ordinal).ThenBy(c => c.Content, StringComparer.Ordinal).ThenBy(c => c.Station, StringComparer.Ordinal).ToList();
 var doc = new
 {

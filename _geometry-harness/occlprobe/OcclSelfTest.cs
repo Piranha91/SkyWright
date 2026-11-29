@@ -60,6 +60,36 @@ static class OcclSelfTest
             C("ST2 a stations file that names no worldspace is refused", why == "it names no worldspace", why ?? "read");
         }
         finally { Directory.Delete(dir, true); }
+        var rule = OcclusionRule.Load(System.Text.Encoding.UTF8.GetBytes("""
+            {"identity":"candidate-prefilter-test","minimumEyeDistance":42,"maximumAbsNormalZ":0.001,
+             "frozen":false,"boxSilhouette":true,"evidence":["synthetic fixture"]}
+            """)).Rule;
+        var planeKey = FormKey.Factory("000800:Plane.esp");
+        var contentKey = FormKey.Factory("000801:Content.esp");
+        var primitive = new OcclusionPrimitive(OcclusionPrimitiveKind.PortalBox, new Vector3(2000, 2, 1000),
+            new Vector3(0, 1000, 0), default, 1f);
+        var chains = new OcclusionChains();
+        chains.Add(planeKey, new(0, "Plane", false, false, null, false, new Vec3(0, 1000, 0), default, 1f, null, primitive));
+        chains.Add(contentKey, new(1, "Content", false, false, null, false, new Vec3(5000, 2000, 0), default, 1f,
+            FormKey.Factory("000900:Content.esp"), null));
+        var shadow = rule.Shadow(primitive, Vector3.Zero).Shadow;
+        C("PF1 unreadable off-origin geometry remains unassessed instead of being pruned as a point",
+            OcclCandidates.Evaluate(planeKey, contentKey, Vector3.Zero, shadow, rule, chains, _ => null, "base game")
+                is { Kind: AttributionKind.CannotTell, Reason: OcclusionAttribution.ModelUnread });
+        C("PF2 known shape bounds outside the shadow are excluded",
+            OcclCandidates.Evaluate(planeKey, contentKey, Vector3.Zero, shadow, rule, chains,
+                _ => new[] { new SphereBound(new Vector3(5000, 2000, 0), 20) }, "base game") is null);
+        C("PF3 an off-origin shape inside the shadow reaches the attribution owner",
+            OcclCandidates.Evaluate(planeKey, contentKey, Vector3.Zero, shadow, rule, chains,
+                _ => new[] { new SphereBound(new Vector3(0, 2000, 0), 20) }, "base game")
+                is { Kind: AttributionKind.Candidate, PlaneMod: "Plane", ContentMod: "Content" });
+        var tilted = primitive with { Rotation = new Vec3(MathF.PI / 6, 0, 0) };
+        chains.Add(planeKey, new(2, "Plane", false, false, null, false, new Vec3(0, 1000, 0), tilted.Rotation, 1f, null, tilted));
+        C("PF4 a refused shadow stays unassessed even when no geometric shortlist is available",
+            OcclCandidates.Evaluate(planeKey, contentKey, Vector3.Zero, rule.Shadow(tilted, Vector3.Zero).Shadow, rule, chains,
+                _ => new[] { new SphereBound(new Vector3(0, 2000, 0), 20) }, "base game")
+                is { Kind: AttributionKind.CannotTell, Reason: OcclusionAttribution.RuleRefuses });
+
         Console.WriteLine($"occlprobe self-test: {ran - failed} of {ran} passed");
         return failed == 0 ? 0 : 1;
     }

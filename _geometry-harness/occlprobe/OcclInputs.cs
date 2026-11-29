@@ -4,6 +4,21 @@ using HarnessShared;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
 
+/// <summary>Broad-phase eligibility must never turn unread geometry into a negative answer.</summary>
+static class OcclCandidates
+{
+    public static Attribution? Evaluate(FormKey plane, FormKey content, Vector3 eye, ConvexShadow? shadow,
+        OcclusionRule rule, OcclusionChains chains, Func<OcclusionVersion, IReadOnlyList<SphereBound>?> shapes, string baseGame)
+    {
+        // Only known shape bounds against an admitted shadow can prove this pair ineligible.
+        // An unread mesh or unsupported shadow must reach the rule's explicit refusal path.
+        var version = chains.Version(content, null);
+        if (shadow is not null && version is not null && shapes(version) is { } bounds
+            && !bounds.Any(s => shadow.Classify(s) == ShadowRelation.Inside)) return null;
+        return OcclusionAttribution.Attribute(plane, content, eye, rule, chains, shapes, baseGame);
+    }
+}
+
 /// <summary>Which mod a plugin belongs to, and one placed reference as the attribution rule reads it.</summary>
 static class OcclMods
 {
