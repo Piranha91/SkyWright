@@ -265,7 +265,7 @@ internal sealed class WorldReadFeed
     /// <summary>The one line a fed walk prints.</summary>
     internal string Describe() =>
         $"   world read: {FedCells:N0} of {AllCells:N0} plugin cells fed to the walk, {_recordRows.Sum(s => s.Count):N0} with their cell records ({_keysFollowed:N0} references followed to every plugin "
-      + $"holding them, {_parentsFollowed:N0} of them enable parents); open {_openSeconds:0.00}s ({Read.Prepared} plugin file(s) prepared, "
+      + $"holding them, {_parentsFollowed:N0} of them enable parents); open {_openSeconds:0.00}s ({Read.Prepared} plugin file(s) prepared{Read.PastWaitNote}, "
       + $"{Read.Reused} reused{(Read.Waited > 0 ? $", {Read.Waited} waited for while another reader prepared them" : "")}, in {Read.Folder}), plan {_planSeconds:0.00}s";
 
     /// <summary>The fed cells of one plugin, in the plugin's own order, as LastSighting.Cells gives them.</summary>

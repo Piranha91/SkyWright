@@ -111,6 +111,18 @@ public sealed class WorldRead
     /// <summary>Plugins whose prepared file another reader was making when this one needed it: this one waited for that
     /// file and read it whole, and did not prepare it again.</summary>
     public int Waited { get; private set; }
+    /// <summary>Of <see cref="Prepared"/>, the files this open made itself after another reader held the turn to make them
+    /// longer than <see cref="PrepareWaitLimit"/>.</summary>
+    public int PreparedPastWait { get; private set; }
+    /// <summary>For a program's world-read line: ", N of them after ..." when some file was prepared past the wait, else "".</summary>
+    public string PastWaitNote => PreparedPastWait > 0
+        ? $", {PreparedPastWait} of them after another reader had been preparing them for {PrepareWaitLimit.TotalSeconds:0} s without finishing"
+        : "";
+
+    /// <summary>How long an open waits for another reader preparing the same file before it prepares that file itself: 120 s,
+    /// about 17 times the longest preparation measured (Skyrim.esm, about 7 s on the lab), so a loaded machine still waits
+    /// for a working preparer, and a hung one holds up every later reader by two minutes at most, not for ever.</summary>
+    internal static TimeSpan PrepareWaitLimit = TimeSpan.FromSeconds(120);
     /// <summary>Prepared files rebuilt during a read because a cell's data failed its hash on disk after the open.</summary>
     public int Rebuilt { get; private set; }
     /// <summary>Schema, Engine version and the ordered plugin names with their content hashes, for receipts.</summary>
@@ -200,15 +212,16 @@ public sealed class WorldRead
         double load = sw.Elapsed.TotalSeconds;
 
         sw.Restart();
-        int ready = 0, waited = 0;
+        int ready = 0, waited = 0, pastWait = 0;
         if (missing.Count > 0) onPrepared?.Invoke(0, missing.Count);
         try
         {
             Parallel.ForEach(missing, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) }, i =>
             {
-                bool w;
-                (files[i], shas[i], w) = Prepare(cacheFolder, paths[i], shas[i], engine, refuseIfChanged: false);
+                bool w, late;
+                (files[i], shas[i], w, late) = Prepare(cacheFolder, paths[i], shas[i], engine, refuseIfChanged: false);
                 if (w) Interlocked.Increment(ref waited);
+                if (late) Interlocked.Increment(ref pastWait);
                 onPrepared?.Invoke(Interlocked.Increment(ref ready), missing.Count);
             });
         }
@@ -216,7 +229,7 @@ public sealed class WorldRead
         double prepare = sw.Elapsed.TotalSeconds;
 
         sw.Restart();
-        var read = new WorldRead(paths, shas, cacheFolder, engine, files) { Prepared = missing.Count - waited, Reused = paths.Length - missing.Count, Waited = waited };
+        var read = new WorldRead(paths, shas, cacheFolder, engine, files) { Prepared = missing.Count - waited, Reused = paths.Length - missing.Count, Waited = waited, PreparedPastWait = pastWait };
         read.Timings = new WorldReadTimings(hash, prepare, load + sw.Elapsed.TotalSeconds);
         return read;
     }
@@ -240,11 +253,12 @@ public sealed class WorldRead
     /// another preparing it waits its turn, and the open (not a query's rebuild, whose file on disk is the damaged one) then
     /// reads the file the other made, whole, and returns Waited. Files are only ever renamed into place complete, so no
     /// reader can see one half-written either way.</para></summary>
-    static (WorldFile File, string Sha, bool Waited) Prepare(string cache, string path, string sha, Guid engine, bool refuseIfChanged)
+    static (WorldFile File, string Sha, bool Waited, bool PastWait) Prepare(string cache, string path, string sha, Guid engine, bool refuseIfChanged)
     {
         string name = Path.GetFileName(path);
         using var turn = PrepareTurn.Take(WorldReadFile.PathFor(cache, sha, name, Schema, engine));
-        if (!refuseIfChanged && TryLoad(cache, path, sha, engine) is { } made) return (made, sha, true);
+        bool late = !turn.Owned;
+        if (!refuseIfChanged && TryLoad(cache, path, sha, engine) is { } made) return (made, sha, !late, false);
         BeforePrepare?.Invoke(path);
         FileStream hold;
         try { hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan); }
@@ -269,17 +283,17 @@ public sealed class WorldRead
                 if (refuseIfChanged)
                     throw new WorldReadException($"The plugin {name} changed while the load order was being read; read the load order again.", null, path);
                 sha = now;
-                if (TryLoad(cache, path, sha, engine) is { } ready) return (ready, sha, false);
+                if (TryLoad(cache, path, sha, engine) is { } ready) return (ready, sha, false, false);
             }
             if (content is null)
             {
                 // A larger plugin (a base-game master) stays held for its whole parse, readable by others but not writable.
                 WhilePreparing?.Invoke(path);
-                return (Write(cache, path, sha, engine, name, null), sha, false);
+                return (Write(cache, path, sha, engine, name, null), sha, false, late);
             }
         }
         WhilePreparing?.Invoke(path);
-        return (Write(cache, path, sha, engine, name, content), sha, false);
+        return (Write(cache, path, sha, engine, name, content), sha, false, late);
     }
 
     /// <summary>The largest plugin read into memory for its preparation, 64 MiB: on the lab every plugin but Skyrim.esm (250
@@ -302,20 +316,25 @@ public sealed class WorldRead
     }
 
     /// <summary>The turn to prepare one prepared file: a machine-wide named mutex per file path, so two programs (the app's
-    /// background preparation and a probe it starts) and two threads of one program never make the same file at once.</summary>
+    /// background preparation and a probe it starts) and two threads of one program never make the same file at once. A
+    /// reader that holds it longer than <see cref="PrepareWaitLimit"/> blocks nobody: the waiter goes on without the turn
+    /// (<see cref="Owned"/> false) and prepares the file itself, into a temporary file of its own renamed into place whole,
+    /// exactly as with the turn; the two files are made from the same content, so whichever rename lands last is right.</summary>
     sealed class PrepareTurn : IDisposable
     {
         readonly Mutex _m;
-        PrepareTurn(Mutex m) => _m = m;
+        internal bool Owned { get; }
+        PrepareTurn(Mutex m, bool owned) { _m = m; Owned = owned; }
         internal static PrepareTurn Take(string preparedPath)
         {
             var id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(preparedPath).ToLowerInvariant())), 0, 16);
             var m = new Mutex(false, @"Local\SkyWright.WorldRead." + id);
-            try { m.WaitOne(); }
-            catch (AbandonedMutexException) { }   // its holder ended mid-preparation: the turn is ours, and its file was never renamed into place
-            return new PrepareTurn(m);
+            bool owned;
+            try { owned = m.WaitOne(PrepareWaitLimit); }
+            catch (AbandonedMutexException) { owned = true; }   // its holder ended mid-preparation: the turn is ours, and its file was never renamed into place
+            return new PrepareTurn(m, owned);
         }
-        public void Dispose() { _m.ReleaseMutex(); _m.Dispose(); }
+        public void Dispose() { if (Owned) _m.ReleaseMutex(); _m.Dispose(); }
     }
 
     /// <summary>Prepare and load: from <paramref name="content"/>, the plugin's bytes, or else from the file the caller holds unchanged.</summary>

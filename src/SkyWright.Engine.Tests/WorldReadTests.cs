@@ -900,4 +900,42 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
         Assert.True(partial.Length == 0 && FilesClaiming(cache, Sha(path)).Count == 1,
             $"[rule 29] one whole prepared file and no temporary file must be left; temporary {partial.Length}, prepared {FilesClaiming(cache, Sha(path)).Count}");
     }
+
+    // ---- rule 30 (open risk 3): a reader that holds the turn to prepare a file past the bound blocks nobody ----
+
+    [Fact]
+    public void Rule30_an_open_whose_turn_another_reader_holds_past_the_bound_prepares_the_file_itself()
+    {
+        string cache = Path.Combine(_dir, "cache");
+        var path = WrPlugins.Save(Path.Combine(_dir, "plugins"), OnePlugin(One, 100));
+        using var inside = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        // the first reader to prepare this plugin hangs inside its turn until the test ends
+        WorldRead.BeforePrepare = p => { if (p == path && !inside.IsSet) { inside.Set(); release.Wait(TimeSpan.FromSeconds(120)); } };
+        var limit = WorldRead.PrepareWaitLimit;
+        WorldRead.PrepareWaitLimit = TimeSpan.FromSeconds(1);
+        WorldRead? second = null; WorldRead first;
+        bool answered;
+        try
+        {
+            var hung = Task.Run(() => WorldRead.Open(new[] { path }, cache));
+            Assert.True(inside.Wait(TimeSpan.FromSeconds(30)), "[rule 30] precondition: the first open must be inside its turn to prepare the plugin");
+            var view = Task.Run(() => WorldRead.Open(new[] { path }, cache));
+            answered = view.Wait(TimeSpan.FromSeconds(21));   // the bound (1 s) and a generous margin for the preparation itself
+            if (answered) second = view.Result;
+            release.Set();
+            first = hung.Result;
+            second ??= view.Result;
+        }
+        finally { release.Set(); WorldRead.BeforePrepare = null; WorldRead.PrepareWaitLimit = limit; }
+        Assert.True(answered && second!.Prepared == 1 && second.PreparedPastWait == 1 && second.Waited == 0,
+            $"[rule 30] an open whose turn another reader holds past the bound must prepare the file itself: answered within 21 s: {answered}; "
+            + $"prepared {second.Prepared}, of them past the wait {second.PreparedPastWait}, waited {second.Waited} (true, 1, 1, 0 expected)");
+        var x = second!.Lookup(One)?.Ref?.Position.X;
+        Assert.True(x == 100f, $"[rule 30] the open that prepared past the wait must answer from the plugin: x 100 expected, got {x?.ToString() ?? "nothing"}");
+        Assert.True(first.Lookup(One)?.Ref?.Position.X == 100f, "[rule 30] the reader that held the turn must still answer once it goes on");
+        var partial = Directory.GetFiles(cache, "*.partial-*", SearchOption.AllDirectories);
+        Assert.True(partial.Length == 0 && FilesClaiming(cache, Sha(path)).Count == 1,
+            $"[rule 30] one whole prepared file and no temporary file must be left; temporary {partial.Length}, prepared {FilesClaiming(cache, Sha(path)).Count}");
+    }
 }
