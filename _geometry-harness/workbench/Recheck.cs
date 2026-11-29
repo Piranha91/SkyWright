@@ -263,7 +263,11 @@ internal static class Recheck
             if (!string.Equals(now, delta.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"{patchPlugin} changed while it was proved (content {delta.Sha256[..12]} read back, {now[..12]} now), so the proof is not of the patch on disk; prove again.");
             var coverage = new ProofCoverage(receipts.Count, 0, receipts.Sum(a => a.Unjudged),
-                "no baseline was reused: a probe's population identity names the patch's own bytes, so a baseline measured for another patch is another population");
+                "no baseline was reused: a probe's population identity names the patch's own bytes, so a baseline measured for another patch is another population")
+                { Lost = RecheckSnapshot.Lost(receipts) };
+            // R3: an arm that judged less under the patch measured only part of what the patch changed. A proof a nudge words
+            // (asked) is refused; a re-check after a commit keeps its rows and its words withhold "resolved" (LostWords)
+            if (LostRefusal(asked is not null, coverage, workDir) is { } no) throw new InvalidOperationException(no);
             var path = RecheckSnapshot.WriteReceipt(workDir, delta, unFile, receipts, routeNote, coverage);
             return r with { Delta = delta, Receipt = path, Coverage = coverage };
         }
@@ -494,6 +498,7 @@ internal static class Recheck
         var created = r.New.Concat(r.ContactNew ?? Array.Empty<RowVerdict>()).ToList();
         string news = created.Count == 0 ? $"no new conflict involving {what}" : $"{created.Count} new conflict(s) involving {what}: " + string.Join("; ", created.Select(n => n.Id));
         string word = r.ContactNote is { } note ? $"{r.Row.Word} as an overlap, but {note}" : r.Row.Word;
+        if (r.Row.Word == "resolved" && LostWords(r) is { } lost) word += $", but {lost}, so it is not called resolved";
         if (r.Others is { Count: > 0 } others)
             news += $". The {others.Count} other row(s) naming them: " + string.Join(", ", others.GroupBy(o => o.Word).Select(g => $"{g.Count()} {g.Key}"));
         return FormattableString.Invariant($"re-check of conflict {rank}: {word}. {news}. ({r.Verdict}; {r.WallSeconds:0.0} s)");
@@ -510,6 +515,15 @@ internal static class Recheck
         if (missing.Count == 0) return "not called resolved: it touches something not shown to have been there before the move";
         return "not called resolved: " + string.Join(", and ", missing.Select(x => System.Text.RegularExpressions.Regex.Replace(x, @" \(.*\)$", "")));
     }
+
+    /// <summary>R3: the sentence a proof a nudge words (one with a staged request) is refused with when an arm lost judgeability.</summary>
+    internal static string? LostRefusal(bool asked, ProofCoverage coverage, string workDir)
+        => asked && coverage.Lost.Count > 0
+            ? $"not confirmed: {string.Join("; ", coverage.Lost)}, so the proof measured only part of what the patch changed; see the probes' logs in {workDir}."
+            : null;
+
+    /// <summary>R3: what an arm could not judge under the patch, in the words a banner says; null when nothing was lost.</summary>
+    internal static string? LostWords(RecheckResult r) => r.Coverage is { Lost.Count: > 0 } c ? $"part of what the patch changed was not measured ({string.Join("; ", c.Lost)})" : null;
 
     /// <summary>A staged edit as a proof's request (R0): the reference, the place it starts from and the place staged.</summary>
     internal static RequestedEdit Asked(PendingEdit e) => new(e.Ref.ToString(), e.Before.Position, e.After.Position, e.After.Rotation, e.Disable);
@@ -533,6 +547,7 @@ internal static class Recheck
         // R0, R2: a patch that changes more than places is outside the class a nudge's proof covers
         if (r.Delta is { Class: PatchClass.Outside } d)
             missing.Add($"the patch changes more than places, which this proof does not cover ({OutsideWhat(d)})");
+        if (LostWords(r) is { } lost) missing.Add(lost);
         return missing;
     }
 
@@ -560,7 +575,7 @@ internal static class Recheck
         bool contactOk = r.ContactNote is null && r.ContactNew is not null;
         bool routeOk = r.Route?.Word == "held";
         var oldCut = r.Route is { Remains.Count: > 0 } rr ? $"; {string.Join(" and ", rr.Remains.Select(nameOf))} already blocked a walking route before the move and still {(rr.Remains.Count == 1 ? "does" : "do")}" : "";
-        if (contactOk && routeOk && r.TouchesWhy is null && r.Delta is not { Class: PatchClass.Outside })
+        if (contactOk && routeOk && r.TouchesWhy is null && r.Delta is not { Class: PatchClass.Outside } && LostWords(r) is null)
             return $"{head}: resolved. {me} is clear of {them}, nothing is left in the air and no walking route is cut{touches}{oldCut}.";
         var missing = NudgeMissing(r);
         string tail = missing.Count == 0 ? "So it is not called resolved." : $"{char.ToUpperInvariant(missing[0][0])}{missing[0][1..]}{string.Concat(missing.Skip(1).Select(m => ", and " + m))}, so it is not called resolved.";

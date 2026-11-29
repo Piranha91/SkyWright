@@ -94,6 +94,41 @@ public sealed class RecheckSnapshotTests : IDisposable
         Assert.Contains("the population written for the proof names WbP.esp with content cccc00000000", RecheckSnapshot.Unbound(u, p, Delta, pf));
     }
 
+    static ArmReceipt Arm(string probe, string label, params (string Key, long N)[] unjudged)
+        => new(probe, label, "e", "s", "d", "f", "p", null, true, unjudged.Sum(u => u.N), null) { UnjudgedBy = unjudged.ToDictionary(u => u.Key, u => u.N) };
+
+    /// <summary>R3: an arm that judges less under the patch than before lost judgeability; the same or fewer is not a loss.</summary>
+    [Fact]
+    public void An_arm_that_judges_less_under_the_patch_lost_judgeability()
+    {
+        var lost = RecheckSnapshot.Lost(new[]
+        {
+            Arm("overlapprobe", "unpatched", ("candidate refs: NoGeometry", 3)), Arm("overlapprobe", "patched", ("candidate refs: NoGeometry", 4)),
+            Arm("contactprobe", "unpatched", ("hosts: partial", 2)), Arm("contactprobe", "patched", ("hosts: partial", 1)),
+        });
+        Assert.Equal(new[] { "overlapprobe could not judge under the patch 1 more candidate refs: NoGeometry" }, lost);
+        Assert.Empty(RecheckSnapshot.Lost(new[] { Arm("overlapprobe", "unpatched", ("a", 2)), Arm("overlapprobe", "patched", ("a", 2)) }));
+        Assert.Single(RecheckSnapshot.Lost(new[] { Arm("overlapprobe", "unpatched"), Arm("overlapprobe", "patched", ("new kind", 1)) }));
+    }
+
+    /// <summary>R3: a lost arm refuses a proof a nudge words, and withholds "resolved" from the re-check after a commit.</summary>
+    [Fact]
+    public void Lost_judgeability_refuses_a_nudge_proof_and_withholds_resolved_after_a_commit()
+    {
+        var lost = new ProofCoverage(4, 0, 5, null) { Lost = new[] { "overlapprobe could not judge under the patch 1 more x" } };
+        var clean = new ProofCoverage(4, 0, 4, null);
+        Assert.Contains("not confirmed: overlapprobe could not judge", Recheck.LostRefusal(true, lost, "w"));
+        Assert.Null(Recheck.LostRefusal(false, lost, "w"));
+        Assert.Null(Recheck.LostRefusal(true, clean, "w"));
+        var plain = new RecheckResult(new RowVerdict("open", "resolved", "repaired", "resolved."), Array.Empty<RowVerdict>(), "verdict", Array.Empty<string>(), "b", 1);
+        Assert.DoesNotContain("not called resolved", Recheck.Banner(1, plain with { Coverage = clean }));
+        Assert.Contains("resolved, but part of what the patch changed was not measured", Recheck.Banner(1, plain with { Coverage = lost }));
+        var nudge = plain with { Nudged = "000810:HcWbWorld.esm", ContactNew = Array.Empty<RowVerdict>(), Route = new RouteArmResult("held", "no route cut", Array.Empty<string>()) };
+        Assert.Equal("resolved", Recheck.NudgeOutcome(nudge with { Coverage = clean }));
+        Assert.StartsWith("not called resolved: part of what the patch changed was not measured", Recheck.NudgeOutcome(nudge with { Coverage = lost }));
+        Assert.Contains("not called resolved", Recheck.NudgeBanner(1, nudge with { Coverage = lost }, k => k));
+    }
+
     [Fact]
     public void Two_probes_that_measured_different_load_orders_are_not_one_proof()
     {

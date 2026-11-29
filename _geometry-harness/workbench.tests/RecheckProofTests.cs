@@ -181,6 +181,30 @@ public sealed class RecheckProofTests
         Assert.Contains(said, s => s.StartsWith($"the patch also moves {TiltedRefWorld.Ref}"));
     }
 
+    /// <summary>R3: an Abort stops the running probe and the proof leaves no receipt: an unfinished proof is never read as one.</summary>
+    [Fact]
+    public async Task A_cancelled_proof_leaves_no_receipt()
+    {
+        using var b = await Make();
+        using var stop = new CancellationTokenSource();
+        var m = typeof(Recheck).GetMethod("RunAll", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+        var args = m.GetParameters().Select(p => p.Name switch
+        {
+            "bundleDir" => (object?)b.Bundle, "arm" => "candidate-01", "row" => Row, "patchPlugin" => "WbRe.esp", "patchFolder" => b.Folder,
+            "instance" => b.W.Instance, "profile" => "Default", "game" => b.Game, "workDir" => b.Work,
+            "engine" => RunEngine.OfBuiltIn(TestBuild.Runcontrol), "conflictdiffExe" => TestBuild.Program("conflictdiff"),
+            "buildDirs" => Array.Empty<string>(), "localProbesRoot" => TestBuild.Layout.Root,
+            "say" => (Action<string>)(s => { if (s.StartsWith("overlapprobe unpatched:")) stop.Cancel(); }),
+            "disabled" => null, "moved" => null, "ct" => stop.Token, "routeAt" => null, "armReported" => null, "batch" => false, "asked" => new[] { Staged },
+            _ => throw new Xunit.Sdk.XunitException($"Recheck.RunAll has a parameter {p.Name} this test does not know"),
+        }).ToArray();
+        var ex = Assert.Throws<TargetInvocationException>(() => m.Invoke(null, args));
+        Assert.IsAssignableFrom<OperationCanceledException>(ex.InnerException);
+        Assert.True(stop.IsCancellationRequested);
+        Assert.False(File.Exists(Path.Combine(b.Work, "proof-receipt.json")), "a cancelled proof wrote a receipt");
+        Assert.False(File.Exists(Path.Combine(b.Work, "patched.json")), "the patched run ran after the Abort");
+    }
+
     /// <summary>A batch's trial patch is written from its edits alone, so a reference it changes beyond them is a refusal, not an enlargement.</summary>
     [Fact]
     public async Task A_batch_patch_changing_a_reference_beyond_its_edits_is_refused()

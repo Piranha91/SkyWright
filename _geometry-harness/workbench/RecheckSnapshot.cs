@@ -6,7 +6,11 @@ namespace Workbench;
 /// <summary>One probe run of a proof as its receipt records it (proposal 03 R1): which emit, its hash, the build, the
 /// configuration it measured (its fingerprint and population), whether it is complete and how much it could not judge.</summary>
 internal sealed record ArmReceipt(string Probe, string Label, string Emit, string EmitSha256, string BuildDigest, string Fingerprint,
-                                  string Population, string? MeasurementPolicy, bool Complete, long Unjudged, string? Domain);
+                                  string Population, string? MeasurementPolicy, bool Complete, long Unjudged, string? Domain)
+{
+    /// <summary>The unjudgeable counts by coverage line and category ("candidate refs: NoGeometry").</summary>
+    public IReadOnlyDictionary<string, long> UnjudgedBy { get; init; } = new Dictionary<string, long>();
+}
 
 /// <summary>R1: the snapshot a proof measured, read from the probes' own emits (their <see cref="ConfigurationIdentity"/>, the
 /// owner of plugin identity), and bound to the patch actually evaluated: the patched run's load order is the unpatched run's with
@@ -79,12 +83,37 @@ internal static class RecheckSnapshot
     /// <summary>What an emit could not judge: the sum of every coverage line's unjudgeable counts.</summary>
     internal static long Unjudged(ConflictFile e) => (e.Coverage ?? Array.Empty<CoverageLine>()).Sum(c => (c.Unjudgeable ?? new Dictionary<string, long>()).Values.Sum());
 
+    /// <summary>What an emit could not judge, by coverage line and category.</summary>
+    internal static IReadOnlyDictionary<string, long> UnjudgedBy(ConflictFile e)
+    {
+        var d = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var c in e.Coverage ?? Array.Empty<CoverageLine>())
+            foreach (var (k, n) in c.Unjudgeable ?? new Dictionary<string, long>())
+                d[$"{c.Population}: {k}"] = d.GetValueOrDefault($"{c.Population}: {k}") + n;
+        return d;
+    }
+
+    /// <summary>R3: what a patched run could not judge that its unpatched run judged, per probe, in a few words; empty when no arm
+    /// lost judgeability. A count that grows under the patch means part of what the patch changed was not measured.</summary>
+    internal static IReadOnlyList<string> Lost(IReadOnlyList<ArmReceipt> arms)
+    {
+        var lost = new List<string>();
+        foreach (var g in arms.GroupBy(a => a.Probe))
+        {
+            if (g.FirstOrDefault(a => a.Label.EndsWith("unpatched", StringComparison.Ordinal)) is not { } u
+                || g.FirstOrDefault(a => a.Label.EndsWith("patched", StringComparison.Ordinal) && !a.Label.EndsWith("unpatched", StringComparison.Ordinal)) is not { } p) continue;
+            var grew = p.UnjudgedBy.Where(kv => kv.Value > u.UnjudgedBy.GetValueOrDefault(kv.Key)).Select(kv => $"{kv.Value - u.UnjudgedBy.GetValueOrDefault(kv.Key)} more {kv.Key}").ToList();
+            if (grew.Count > 0) lost.Add($"{g.Key} could not judge under the patch {string.Join(", ", grew)}");
+        }
+        return lost;
+    }
+
     /// <summary>The domain the probe says it measured: its population-scope coverage note.</summary>
     internal static string? Domain(ConflictFile e) => (e.Coverage ?? Array.Empty<CoverageLine>()).FirstOrDefault(c => c.Population == "population scope")?.Note;
 
     internal static ArmReceipt Arm(ProbeRun run, ConflictFile e, string probe)
         => new(probe, run.Label, run.Emit, RecheckDelta.Sha256Of(run.Emit), run.BuildDigest, e.Configuration?.Fingerprint ?? "", e.Population ?? "unknown",
-               e.MeasurementPolicy, run.Exit == 0, Unjudged(e), Domain(e));
+               e.MeasurementPolicy, run.Exit == 0, Unjudged(e), Domain(e)) { UnjudgedBy = UnjudgedBy(e) };
 
     /// <summary>Write the proof's receipt beside its emits: the delta read back, the snapshot and every arm. Versioned, so an older
     /// reader cannot take it for a complete emit.</summary>
@@ -120,4 +149,8 @@ internal static class RecheckSnapshot
 
 /// <summary>A proof's coverage counts (R3): arms measured, arms whose baseline was reused from a receipt, and what the arms could
 /// not judge. <see cref="ReusedWhy"/> says why no baseline was reused when none was.</summary>
-internal sealed record ProofCoverage(int Measured, int Reused, long Unjudged, string? ReusedWhy);
+internal sealed record ProofCoverage(int Measured, int Reused, long Unjudged, string? ReusedWhy)
+{
+    /// <summary>R3: what an arm could not judge under the patch that it judged before (<see cref="RecheckSnapshot.Lost"/>).</summary>
+    public IReadOnlyList<string> Lost { get; init; } = Array.Empty<string>();
+}
