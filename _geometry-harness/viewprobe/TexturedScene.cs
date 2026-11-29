@@ -2566,6 +2566,7 @@ static class TexturedScene
                 // remembers to clear it. `plainDepth` is per view, so a key from another view would
                 // not mean the same mask.
                 var maskCache = new ViewProbe.MaskEvidenceCache(ViewProbe.MaskEvidence.VerifyRequested);
+                var measurementSelection = depthMeasurement?.SelectMeasurements(occl);
                 occl.MarkVisible(part =>
                 {
                     if (occl.VisibilityDraws >= occl.VisibilityBudget)
@@ -2621,7 +2622,7 @@ static class TexturedScene
                         return measured;
                     }
                     finally { foreach (var (m, visible) in savedVisibility) m.IsRendering = visible; }
-                });
+                }, measurementSelection);
                 // Only when verification was asked for: a healthy run's console says exactly what
                 // it said before. A mismatch has already been reported on stderr, per mask.
                 if (maskCache.Verifying)

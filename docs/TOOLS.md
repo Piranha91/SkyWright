@@ -8109,6 +8109,7 @@ Modifiers (do not select a separate mode):
 - `--order` — Set order for this invocation; consult the linked parser for accepted values.
 - `--out` — Set out for this invocation; consult the linked parser for accepted values.
 - `--pitch` — Set pitch for this invocation; consult the linked parser for accepted values.
+- `--planes-measure-selection` — With --depth-measurement and --planes-report-selection: isolate only requested subjects culled by requested planes; preserve the full blocker scene, mark omitted measurements unassessed, and report partial measurement counts and identity.
 - `--planes-reach` — Set planes reach for this invocation; consult the linked parser for accepted values.
 - `--planes-report-selection` — Limit completed report rows to the planes and subjects in an occlusion-report-selection/1 file; preserve the full measured scene, refuse missing requested keys, and disclose selected scope and file identity.
 - `--prepare-out` — write the prepared --ring square as a live-scene area (LiveArea.cs) and stop, for a host to load later

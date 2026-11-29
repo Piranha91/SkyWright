@@ -327,7 +327,7 @@ string? planesSelectionPath = null;
 ViewProbe.PlanesReportSelection? planesSelection = null;
 // --depth-measurement: a --planes-report run without the appearance work (DepthMeasurement.cs); --keep-all-masks
 // keeps every evidence mask under it.
-bool depthMeasurement = false, keepAllMasks = false, visibleBandCounts = false;
+bool depthMeasurement = false, keepAllMasks = false, visibleBandCounts = false, measureSelection = false;
 // --occlusion-query: with --depth-measurement, count each shape's pixels on the GPU (OcclusionQuery.cs).
 bool occlusionQuery = false;
 int visibilityBudget = ViewProbe.OcclusionState.DefaultVisibilityBudget;
@@ -897,6 +897,7 @@ for (int i = argStart; i < args.Length; i++)
     else if (args[i] == ViewProbe.DepthMeasurement.Flag) depthMeasurement = true;
     else if (args[i] == ViewProbe.DepthMeasurement.KeepAllMasksFlag) keepAllMasks = true;
     else if (args[i] == ViewProbe.DepthMeasurement.VisibleBandFlag) visibleBandCounts = true;
+    else if (args[i] == ViewProbe.DepthMeasurement.MeasureSelectionFlag) measureSelection = true;
     else if (args[i] == ViewProbe.OcclusionQueryPass.Flag) occlusionQuery = true;
     // The deliberate opt-out from failing on an asset that was found and could not be read. It is
     // also honoured as an environment variable so an existing caller can pass it through without
@@ -1259,6 +1260,8 @@ if (keepAllMasks && !depthMeasurement)
 { Console.Error.WriteLine("--keep-all-masks only means anything with --depth-measurement, since without it every mask is already written; add --depth-measurement or drop it."); return 1; }
 if (visibleBandCounts && (!depthMeasurement || size != OcclusionPixelScore.Width || MathF.Abs(canvasAspect - 1f) > 1e-6f))
 { Console.Error.WriteLine("--occlusion-band-counts requires --depth-measurement --size 1200 --aspect 1:1; use the frozen scorer's raster or drop the flag."); return 2; }
+if (measureSelection && (!depthMeasurement || planesSelection is null))
+{ Console.Error.WriteLine("--planes-measure-selection requires --depth-measurement and --planes-report-selection; name the subjects and planes to measure."); return 2; }
 if (occlusionQuery && !depthMeasurement)
 { Console.Error.WriteLine("--occlusion-query only applies with --depth-measurement, whose isolated draws it counts; add --depth-measurement or drop the flag."); return 1; }
 if (depthMeasurement && !planesReport)
@@ -5158,8 +5161,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             {
                 var eyeS = eyePos.Value;
                 var rows = new List<object>();
-                // Project only the finished report; rendering, blockers, coverage and input identity remain full-scene.
-                var projection = planesSelection?.Apply(os.Refs, planes);
+                // Output projection does not narrow blockers; an explicit measurement mode separately limits isolation.
+                var projection = planesSelection?.Apply(os.Refs, planes, measurementLimited: measureSelection);
                 IReadOnlyList<ViewProbe.PlaneRender> reportPlanes = projection?.Planes ?? planes;
                 IReadOnlyList<ViewProbe.RefOcclusion> reportRefs = projection?.Refs ?? os.Refs;
                 // Each candidate body once; every plane below carries only its overlays (schema v2).
@@ -5284,6 +5287,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                             .OrderBy(r => r.subject, StringComparer.Ordinal).ToList(),
                     });
                 var inputJson = System.Text.Json.JsonSerializer.Serialize(new { plugins, stateSpec, bosMode, keepFx, cullAbove, size,
+                    occlusionBandPolicy = visibleBandCounts ? OcclusionPixelScore.Policy : null,
+                    measurementSelectionSha256 = measureSelection ? planesSelection?.Sha256 : null,
                     texturePolicy = ViewProbe.TexturePolicy.Current.Token,
                     worldRead = ViewProbe.WorldReadChoice.ShotToken,   // which read the walk came from (WorldReadFeed.cs)
                     visibilityBudget = os.VisibilityBudget,
@@ -5382,7 +5387,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                    IReadOnlyList<System.Numerics.Vector3>? diffs = null)
         {
             reportRenderPath = outFile;
-            shotDepthMeasurement = depthMeasurement ? new ViewProbe.DepthMeasurement { KeepAllMasks = keepAllMasks, OcclusionQuery = occlusionQuery, VisibleBand = visibleBandCounts } : null;
+            shotDepthMeasurement = depthMeasurement ? new ViewProbe.DepthMeasurement { KeepAllMasks = keepAllMasks,
+                OcclusionQuery = occlusionQuery, VisibleBand = visibleBandCounts,
+                MeasurementSelection = measureSelection ? planesSelection : null } : null;
             int rendered = ViewProbe.TexturedScene.RenderToPng(
                    scene, assets, dataDir, modFolders, overwriteDir,
                    (eyePos.Value, lookPos.Value, fov), g, r, terrainPatches, terrainLayers, navMode, navColor,

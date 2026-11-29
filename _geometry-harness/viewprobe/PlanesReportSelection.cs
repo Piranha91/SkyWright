@@ -46,7 +46,7 @@ sealed class PlanesReportSelection
         return new(Keys("planes"), Keys("subjects"), Convert.ToHexString(SHA256.HashData(bytes)));
     }
 
-    public Projection Apply(IReadOnlyList<RefOcclusion> sceneRefs, IReadOnlyList<PlaneRender> scenePlanes)
+    public Projection Apply(IReadOnlyList<RefOcclusion> sceneRefs, IReadOnlyList<PlaneRender> scenePlanes, bool measurementLimited = false)
     {
         static void RequirePresent(HashSet<FormKey>? wanted, IEnumerable<FormKey> available, string kind)
         {
@@ -68,7 +68,9 @@ sealed class PlanesReportSelection
             scenePlanes = scenePlanes.Count, sceneRefs = sceneRefs.Count,
             reportedPlanes = selectedPlanes.Length, selectedRefs = selectedRefs.Length,
             reportedBodies = selectedPlanes.Length == 0 ? 0 : selectedRefs.Sum(r => Math.Max(1, r.Parts.Count)),
-            scope = "candidate rows only; counts, population, plane summaries and coverage describe the full measured scene; omitted rows are not negative results"
+            scope = measurementLimited
+                ? "selected candidate rows; population and geometry describe the full renderer scene, visible counters cover explicitly selected measurements only; omitted rows and measurements are not negative results"
+                : "candidate rows only; counts, population, plane summaries and coverage describe the full measured scene; omitted rows are not negative results"
         });
     }
 

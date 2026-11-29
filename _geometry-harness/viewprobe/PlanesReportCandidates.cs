@@ -340,6 +340,36 @@ static class PlanesReportCandidatesSelfTest
         Refuses("dangling reference", () => { var d = (JsonObject)v2.DeepClone(); d["planes"]![0]!["candidates"]![0]!["candidate"] = 99; PlanesReportCandidates.Materialise(d); });
         Refuses("body/overlay duplicate key", () => { var d = (JsonObject)v2.DeepClone(); d["candidateBodies"]![0]!["relation"] = "Inside"; PlanesReportCandidates.Materialise(d); });
 
+        // The explicit isolated-measurement mode keeps every blocker and every geometric owner.
+        var (measureRefs, measurePlanes) = Scene();
+        var state = new OcclusionState(measurePlanes); state.Refs.AddRange(measureRefs);
+        var depth = new DepthMeasurement { MeasurementSelection = selection };
+        var isolated = depth.SelectMeasurements(state)!;
+        int calls = 0;
+        var expectedVisibility = new SkyWright.Engine.ShapeVisibility(100, 12, 88, null);
+        state.MarkVisible(s => { calls++; return expectedVisibility; }, isolated);
+        Check(calls == 1 && isolated.Count == 1 && state.Refs.Count == 4 && state.Planes.Count == 2
+              && ReferenceEquals(state.Refs[0], measureRefs[0]) && measureRefs[0].Parts[0].CulledBy.Count == 2,
+            "PM1 selected isolation leaves complete scene and all culling owners intact");
+        Check(measureRefs[0].Parts[0].Visibility == expectedVisibility
+              && measureRefs[0].Parts[1].Visibility is { Assessed: false, Issue: "shape omitted by explicit measurement selection" },
+            "PM2 selected visibility is unchanged and omitted measurement stays unassessed");
+        Check(measureRefs.SelectMany(r => r.Parts).All(s => s.VisibilityMask is null && s.IsolatedDepthHash is null),
+            "PM3 stale evidence from a previous shot is cleared before new measurements");
+        var scope = JsonNode.Parse(JsonSerializer.Serialize(depth.ReportEntry()))!["measurementSelection"]!;
+        Check(scope["sceneEligibleShapes"]!.GetValue<int>() == 2 && scope["selectedShapes"]!.GetValue<int>() == 1
+              && scope["omittedShapes"]!.GetValue<int>() == 1 && scope["selectionSha256"]!.GetValue<string>() == selection.Sha256,
+            "PM4 selection metadata accounts for every eligible shape and identifies the request");
+        calls = 0; state.MarkVisible(s => { calls++; return expectedVisibility; });
+        Check(calls == 2 && measureRefs[0].Parts.All(s => s.Visibility == expectedVisibility),
+            "PM5 legacy measurement without a selector still measures every eligible shape");
+        Check(new DepthMeasurement().SelectMeasurements(state) is null,
+            "PM6 report projection alone never selects measurements");
+        var emptyDepth = new DepthMeasurement { MeasurementSelection = Selection(",\"subjects\":[]") };
+        calls = 0; state.MarkVisible(s => { calls++; return expectedVisibility; }, emptyDepth.SelectMeasurements(state));
+        Check(calls == 0 && measureRefs[0].Parts.All(s => s.Visibility is { Assessed: false }),
+            "PM7 explicit empty selection has no measurements rather than zero-valued clear results");
+
         Console.WriteLine(fails == 0 ? "planes-report selftest: all checks passed" : $"planes-report selftest: {fails} check(s) FAILED");
         return fails == 0 ? 0 : 1;
     }

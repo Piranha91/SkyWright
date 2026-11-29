@@ -16,10 +16,34 @@ public sealed class DepthMeasurement
     public const string Flag = "--depth-measurement";
     public const string KeepAllMasksFlag = "--keep-all-masks";
     public const string VisibleBandFlag = "--occlusion-band-counts";
+    public const string MeasureSelectionFlag = "--planes-measure-selection";
     public const string Name = "depth-measurement";
 
     public bool KeepAllMasks { get; init; }
     public bool VisibleBand { get; init; }
+    internal PlanesReportSelection? MeasurementSelection { get; init; }
+    object? measurementScope;
+
+    /// <summary>Select isolated measurements only. The state's references, planes, meshes and full-scene depth
+    /// are not narrowed. Missing requested identities fail through the report-selection owner.</summary>
+    internal IReadOnlySet<ShapeOcclusion>? SelectMeasurements(OcclusionState scene)
+    {
+        if (MeasurementSelection is null) return null;
+        var projection = MeasurementSelection.Apply(scene.Refs, scene.Planes);
+        var planes = projection.Planes.ToHashSet();
+        var selected = projection.Refs.SelectMany(r => r.Parts)
+            .Where(s => s.Issue is null && s.CulledBy.Any(planes.Contains)).ToHashSet();
+        int eligible = scene.Refs.Sum(r => r.Parts.Count(s => s.Culled && s.Issue is null));
+        measurementScope = new
+        {
+            schema = "occlusion-measurement-selection/1", selectionSha256 = MeasurementSelection.Sha256,
+            planes = projection.Planes.Select(p => p.Key.ToString()).ToArray(),
+            subjects = projection.Refs.Select(r => r.Ref.RefKey.ToString()).ToArray(),
+            sceneEligibleShapes = eligible, selectedShapes = selected.Count, omittedShapes = eligible - selected.Count,
+            scope = "only named subjects culled by named planes receive isolated draws; the complete renderer scene remains the blocker population; omitted measurements are unassessed and visible counters cover measured shapes only"
+        };
+        return selected;
+    }
 
     /// <summary>--occlusion-query: shapes are counted on the GPU (OcclusionQuery.cs); only shapes with visible pixels,
     /// or every shape under --keep-all-masks, are read back, hashed and compared on the CPU as well.</summary>
@@ -78,13 +102,14 @@ public sealed class DepthMeasurement
             keptDiffuse = "alpha-tested shapes only",
             alphaTestedDiffuse = new { textures = KeptDiffuse.Count, fileBytes = KeptDiffuse.Values.Sum() },
         };
-        if (!VisibleBand) return entry;
+        if (!VisibleBand && measurementScope is null) return entry;
         var fields = entry.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(entry), StringComparer.Ordinal);
-        fields["visibleBand"] = new { policy = SkyWright.Engine.OcclusionPixelScore.Policy,
+        if (VisibleBand) fields["visibleBand"] = new { policy = SkyWright.Engine.OcclusionPixelScore.Policy,
             width = SkyWright.Engine.OcclusionPixelScore.Width, height = SkyWright.Engine.OcclusionPixelScore.Height,
             firstRow = SkyWright.Engine.OcclusionPixelScore.FirstRow, endRow = SkyWright.Engine.OcclusionPixelScore.EndRow,
             nativePerRaster = SkyWright.Engine.OcclusionPixelScore.NativePerRaster,
             coordinates = "top-origin rows, first inclusive and end exclusive; identical to the frozen green-mask scorer" };
+        if (measurementScope is not null) fields["measurementSelection"] = measurementScope;
         return fields;
     }
 

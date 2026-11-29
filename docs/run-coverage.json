@@ -3722,6 +3722,7 @@
         "--tex": "Set tex for this invocation; consult the linked parser for accepted values.",
         "--visibility-budget": "Set visibility budget for this invocation; consult the linked parser for accepted values.",
         "--planes-report-selection": "Limit completed report rows to the planes and subjects in an occlusion-report-selection/1 file; preserve the full measured scene, refuse missing requested keys, and disclose selected scope and file identity.",
+        "--planes-measure-selection": "With --depth-measurement and --planes-report-selection: isolate only requested subjects culled by requested planes; preserve the full blocker scene, mark omitted measurements unassessed, and report partial measurement counts and identity.",
         "--depth-measurement": "With --planes-report: the same depth measurement without appearance work (only alpha-tested diffuses load; masks only for shapes with visible pixels).",
         "--occlusion-band-counts": "With --depth-measurement and a 1200-square frame: include per-shape visible counts in the frozen central rows [262,938), using the same depth comparison as the full visibility count; every worklist shot must remain square.",
         "--keep-all-masks": "With --depth-measurement: write every assessed shape's evidence mask, as the default path does.",

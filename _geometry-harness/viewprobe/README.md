@@ -2676,6 +2676,16 @@ What a reader of the output sees differently, and must allow for:
 
 #### `--occlusion-band-counts`: scalar counts for the established scorer
 
+`--planes-measure-selection` separately opts into selected isolated draws. It requires
+`--depth-measurement` and `--planes-report-selection FILE`. Only shapes of the requested subjects
+culled by requested planes are measured; every renderer reference and mesh remains available as
+a blocker in the unculled scene. The report records request identity and selected/omitted shape
+counts in `measurementMode.measurementSelection`. Omitted measurements are explicitly unassessed,
+old masks/depth hashes are cleared, and visibility counters cover measured shapes only. Geometry
+and population counters still describe the full renderer scene. Without this additional flag,
+report selection continues to project a fully measured report. No render or game claim is admitted
+merely by requesting a compact measurement.
+
 `--occlusion-band-counts` (with `--depth-measurement`, `--size 1200`, square canvas for every shot)
 adds `visibility.Band` and the `measurementMode.visibleBand` identity. The C# owner
 `OcclusionPixelScore` counts the same green samples as the frozen development scorer's PNG rows
