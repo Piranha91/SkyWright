@@ -12,12 +12,22 @@ endings do not affect it. The existing header stores the first 128 bits of the
 SHA-256 identity. A missing source manifest or dependency file refuses the read.
 
 The source inputs are `WorldRead*.cs`, `WorldGrid`, `PlacementExtract`, `LoadDoors`, `LandHeight`,
-`BaseModel`, `EnableState`, and houseCARL's pinned `PluginTextEncoding`. When
+`BaseModel`, `EnableState`, `BaseObjectSwaps`, and houseCARL's pinned
+`PluginTextEncoding` and `RecordNaming`. The BOS cell projection and placed-record
+type naming both shape stored facts, so their sources participate even though
+they live outside the reader files. The actual writer/extractor call closure was
+reviewed: other non-framework helpers are in these sources or the hashed parser
+dependencies (including Noggog); `Vec3` is defined in `PlacementExtract`. When
 preparation starts calling another source helper, add it to the project's resource
 list. Changes to those files invalidate old prepared values automatically.
 Conditional compilation in this source set is refused: variants must acquire
 separate identities before sharing prepared data. Bump `Schema` when changing
 the stored layout; a source identity change does not replace format versioning.
+
+Missing, unloadable, unreadable or invalid parser files are reported as a
+`WorldReadException` with a rebuild instruction before cache access, preserving
+the underlying exception for diagnostics. Missing required embedded sources also
+refuse; they cannot silently produce a smaller compatibility key.
 
 The change does not delete old caches or replace plugin/asset byte verification,
 atomic publication, corrupt-section rebuilding, or bounded preparation waits.

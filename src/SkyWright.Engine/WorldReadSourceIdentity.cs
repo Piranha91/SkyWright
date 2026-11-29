@@ -18,7 +18,20 @@ internal static class WorldReadSourceIdentity
     internal static string Fingerprint => fingerprint.Value;
     internal static Guid Version => new(Convert.FromHexString(Fingerprint).AsSpan(0, 16));
 
-    static string Create()
+    static string Create() => ReadInput(CreateCore);
+
+    // Identity is read before a prepared file is opened, so the file reader's exception filters cannot catch this.
+    internal static T ReadInput<T>(Func<T> read)
+    {
+        try { return read(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException)
+        {
+            throw new WorldReadException("The world reader could not verify its parser files; rebuild the complete SkyWright package and retry.", ex);
+        }
+        catch (InvalidOperationException ex) { throw new WorldReadException(ex.Message, ex); }
+    }
+
+    static string CreateCore()
     {
         var assembly = typeof(WorldRead).Assembly;
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -29,8 +42,9 @@ internal static class WorldReadSourceIdentity
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             sources.Add(name[ResourcePrefix.Length..], reader.ReadToEnd());
         }
-        if (!sources.ContainsKey("WorldReadFile.cs") || !sources.ContainsKey("PlacementExtract.cs")
-            || !sources.ContainsKey("WorldReadSourceIdentity.cs"))
+        if (new[] { "WorldRead.cs", "WorldReadFile.cs", "WorldReadSourceIdentity.cs", "WorldGrid.cs",
+                    "PlacementExtract.cs", "LoadDoors.cs", "LandHeight.cs", "BaseModel.cs", "EnableState.cs",
+                    "BaseObjectSwaps.cs", "PluginTextEncoding.cs", "RecordNaming.cs" }.Any(name => !sources.ContainsKey(name)))
             throw new InvalidOperationException("The world reader's source identity is incomplete; rebuild the complete Engine package.");
 
         var libraries = new Dictionary<string, string>(StringComparer.Ordinal);

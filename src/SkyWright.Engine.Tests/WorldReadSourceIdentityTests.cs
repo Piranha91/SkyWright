@@ -11,7 +11,8 @@ public sealed class WorldReadSourceIdentityTests(ITestOutputHelper output)
     {
         var resources = typeof(WorldRead).Assembly.GetManifestResourceNames();
         foreach (string file in new[] { "WorldRead.cs", "WorldReadFile.cs", "WorldReadSourceIdentity.cs", "WorldGrid.cs",
-            "PlacementExtract.cs", "LandHeight.cs", "BaseModel.cs", "EnableState.cs", "PluginTextEncoding.cs" })
+            "PlacementExtract.cs", "LoadDoors.cs", "LandHeight.cs", "BaseModel.cs", "EnableState.cs",
+            "BaseObjectSwaps.cs", "PluginTextEncoding.cs", "RecordNaming.cs" })
             Assert.Contains(WorldReadSourceIdentity.ResourcePrefix + file, resources);
         Assert.Equal(WorldRead.ReaderVersion, WorldRead.EngineVersion);
         Assert.NotEqual(typeof(WorldRead).Module.ModuleVersionId, WorldRead.ReaderVersion);
@@ -40,5 +41,44 @@ public sealed class WorldReadSourceIdentityTests(ITestOutputHelper output)
             KeyValuePair.Create("reader", "one"), KeyValuePair.Create("reader", "two") }, Array.Empty<KeyValuePair<string, string>>()));
         Assert.Throws<InvalidOperationException>(() => WorldReadSourceIdentity.Compute(new[] {
             KeyValuePair.Create("reader", "#if DEBUG\ndifferent parse\n#endif") }, Array.Empty<KeyValuePair<string, string>>()));
+    }
+
+    [Theory]
+    [InlineData("BaseObjectSwaps.cs")]
+    [InlineData("RecordNaming.cs")]
+    [InlineData("LoadDoors.cs")]
+    public void Stored_fact_helpers_participate_in_the_packaged_source_identity(string changed)
+    {
+        var assembly = typeof(WorldRead).Assembly;
+        var sources = assembly.GetManifestResourceNames().Where(n => n.StartsWith(WorldReadSourceIdentity.ResourcePrefix))
+            .ToDictionary(n => n[WorldReadSourceIdentity.ResourcePrefix.Length..], n =>
+            {
+                using var stream = assembly.GetManifestResourceStream(n)!;
+                using var reader = new StreamReader(stream);
+                return reader.ReadToEnd();
+            });
+        Assert.Contains(changed, sources.Keys);
+        var libraries = Array.Empty<KeyValuePair<string, string>>();
+        string old = WorldReadSourceIdentity.Compute(sources, libraries);
+        sources[changed] += "\n// changed stored facts\n";
+        Assert.NotEqual(old, WorldReadSourceIdentity.Compute(sources, libraries));
+    }
+
+    [Fact]
+    public void Missing_or_unreadable_parser_inputs_give_the_world_reader_refusal()
+    {
+        // Includes the actual Assembly.Load failure caught at the same identity boundary as production Create.
+        var missing = Assert.Throws<WorldReadException>(() => WorldReadSourceIdentity.ReadInput(() =>
+            System.Reflection.Assembly.Load("SkyWright.Missing.Parser." + Guid.NewGuid().ToString("N"))));
+        Assert.IsType<FileNotFoundException>(missing.InnerException);
+        foreach (var failure in new Exception[] { new FileLoadException(), new UnauthorizedAccessException(), new BadImageFormatException() })
+        {
+            var error = Assert.Throws<WorldReadException>(() => WorldReadSourceIdentity.ReadInput<string>(() => throw failure));
+            Assert.Same(failure, error.InnerException);
+            Assert.Equal(missing.Message, error.Message);
+        }
+        Assert.Contains("rebuild the complete SkyWright package and retry", missing.Message);
+        Assert.DoesNotContain('\n', missing.Message);
+        Assert.Throws<OperationCanceledException>(() => WorldReadSourceIdentity.ReadInput<string>(() => throw new OperationCanceledException()));
     }
 }
