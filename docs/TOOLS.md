@@ -8102,6 +8102,7 @@ Modifiers (do not select a separate mode):
 - `--no-weather` — Exteriors keep the fixed studio lights instead of their region's weather (sky, sun, ambient, fog, image space, sun shadows).
 - `--npc-no-outfit` — Set npc no outfit for this invocation; consult the linked parser for accepted values.
 - `--npc-puck` — Actor marker mode on, off or auto: controls the yellow disc and rim; auto enables it for steep overhead views.
+- `--occlusion-band-counts` — With --depth-measurement and a 1200-square frame: include per-shape visible counts in the frozen central rows [262,938), using the same depth comparison as the full visibility count; every worklist shot must remain square.
 - `--occlusion-query` — With --depth-measurement: count each isolated draw's covered and visible pixels with a GPU occlusion query; only shapes with visible pixels are read back, hashed and checked on the CPU.
 - `--occlusion-query-selftest` — Known answers for --occlusion-query on this GPU: depth conversion over a full-range fill, counts against the CPU compare, restored bindings; needs a GL context, no instance.
 - `--occlusion-rule` — Set occlusion rule for this invocation; consult the linked parser for accepted values.

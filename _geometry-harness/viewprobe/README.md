@@ -2674,6 +2674,18 @@ What a reader of the output sees differently, and must allow for:
 - `tools/planes_report_rows.py`'s `masked_rows_text` skips rows whose mask is null, so it skips invisible shapes in
   this mode; `rows_by_plane` does not.
 
+#### `--occlusion-band-counts`: scalar counts for the established scorer
+
+`--occlusion-band-counts` (with `--depth-measurement`, `--size 1200`, square canvas for every shot)
+adds `visibility.Band` and the `measurementMode.visibleBand` identity. The C# owner
+`OcclusionPixelScore` counts the same green samples as the frozen development scorer's PNG rows
+`[262,938)`, including equal-depth samples and excluding samples behind the unculled scene.
+It retains the existing per-shape sum and native multiplier 10.24; every positive in-band count
+qualifies, with no new minimum threshold. A validated GPU zero proves a zero band without a readback.
+Missing counts, incompatible dimensions or incomplete blocker inputs remain unassessed. This option
+does not remove blockers, change shape isolation, skip masks or alter report selection. Its synthetic
+PNG parity control runs with `--depth-measurement-selftest`; real-render parity is a separate check.
+
 #### `--occlusion-query`: count the isolated draws on the GPU
 
 `--occlusion-query` (only with `--depth-measurement`) keeps every isolated draw as it is and replaces the read-back,

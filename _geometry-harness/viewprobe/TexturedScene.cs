@@ -2587,6 +2587,7 @@ static class TexturedScene
                                 // No visible pixel: no read-back, no hash, no mask (the report says so in measurementMode).
                                 part.IsolatedDepthHash = null;
                                 var queried = new ShapeVisibility(counted.Value.Raster, 0, counted.Value.Raster, null);
+                                if (depthMeasurement.VisibleBand) queried = queried with { Band = OcclusionPixelScore.Zero(queried, sizeW, sizeH) };
                                 graphicsShot?.IsolationDraw(occl.VisibilityDraws, isolated, renderer, null,
                                     queried.RasterPixels, queried.VisiblePixels, queried.HiddenPixels);   // G3 RED, measurement only
                                 return queried;
@@ -2596,6 +2597,8 @@ static class TexturedScene
                         }
                         part.IsolatedDepthHash = DepthHash(ownDepth);
                         var measured = ShapeVisibility.Compare(ownDepth, plainDepth);
+                        if (depthMeasurement?.VisibleBand == true)
+                            measured = measured with { Band = OcclusionPixelScore.FromDepth(ownDepth, plainDepth, sizeW, sizeH, measured) };
                         if (counted is { } c)
                         {
                             depthMeasurement!.CpuCheckedShapes++;
