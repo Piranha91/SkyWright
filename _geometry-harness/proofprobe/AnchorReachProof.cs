@@ -75,9 +75,13 @@ static class AnchorReachProof
         return ms.ToArray();
     }
 
-    public static void Run(Action<string, bool, string> check)
+    public static void Run(Action<string, bool, string> check, bool prepared = false)
     {
         var body = Humanoid;
+        AnchorResult Anchor(TriangleSoup soup, string[]? tags, Vec3 position, Vec3 rotation, float scale,
+            Vector3 anchor, BodyExtent extent, HalfSpace? exclude = null) => prepared
+                ? MeshAnchor.PreparePlaced(soup, tags, position, rotation, scale).Test(anchor, extent, exclude)
+                : MeshAnchor.TestPlaced(soup, tags, position, rotation, scale, anchor, extent, exclude);
 
         // ================= fixture controls (hold on the base) =================
         Case(check, "stageA7 fixture control: the humanoid body is PhysicalStep 58.4 .. PhysicalControllerTop(128) 119.2, radius 22", () =>
@@ -96,33 +100,33 @@ static class AnchorReachProof
         // (0,-100,50) is inside. Rejects a dropped rotation (box along +X) and the wrong sign (box along +Y): outside.
         Case(check, "stageA7 A1: yaw 90 off-centre box — anchor (0,-100,50) inside", () =>
         {
-            var r = MeshAnchor.TestPlaced(Box(0, -20, 0, 200, 20, 100), null, O, new Vec3(0, 0, 90 * Deg), 1f, new Vector3(0, -100, 50), body);
+            var r = Anchor(Box(0, -20, 0, 200, 20, 100), null, O, new Vec3(0, 0, 90 * Deg), 1f, new Vector3(0, -100, 50), body);
             return (r.Point == "inside", Say(r));
         });
         // A2: the same at scale 2 -> [-40,40]x[-400,0]x[0,200]; anchor (0,-300,150) inside. Rejects a missing scale.
         Case(check, "stageA7 A2: scale 2 — anchor (0,-300,150) inside (outside the unscaled box)", () =>
         {
-            var r = MeshAnchor.TestPlaced(Box(0, -20, 0, 200, 20, 100), null, O, new Vec3(0, 0, 90 * Deg), 2f, new Vector3(0, -300, 150), body);
+            var r = Anchor(Box(0, -20, 0, 200, 20, 100), null, O, new Vec3(0, 0, 90 * Deg), 2f, new Vector3(0, -300, 150), body);
             return (r.Point == "inside", Say(r));
         });
         // A3: crossprobe case D (three axes, scale 2): the box's centre is the centre of its hand-computed world AABB,
         // (501.32435, -435.16865, 218.12265). Rejects a transposed composition / wrong axis order (the centre falls outside).
         Case(check, "stageA7 A3: three axes + scale 2 (crossprobe D) — the box centre is inside", () =>
         {
-            var r = MeshAnchor.TestPlaced(Box(0, -20, 0, 200, 20, 100), null, new Vec3(500, -300, 40), new Vec3(20 * Deg, -35 * Deg, 110 * Deg), 2f,
+            var r = Anchor(Box(0, -20, 0, 200, 20, 100), null, new Vec3(500, -300, 40), new Vec3(20 * Deg, -35 * Deg, 110 * Deg), 2f,
                                           new Vector3(501.32435f, -435.16865f, 218.12265f), body);
             return (r.Point == "inside", Say(r));
         });
         // A4: an anchor exactly on a face of the cube [0,20]^3 reads on_surface. Rejects on-surface read as inside or outside.
         Case(check, "stageA7 A4: anchor (20,10,10) on the face of cube [0,20]^3 — on_surface", () =>
         {
-            var r = MeshAnchor.TestPlaced(Box(0, 0, 0, 20, 20, 20), null, O, O, 1f, new Vector3(20, 10, 10), body);
+            var r = Anchor(Box(0, 0, 0, 20, 20, 20), null, O, O, 1f, new Vector3(20, 10, 10), body);
             return (r.Point == "on_surface", Say(r));
         });
         // A5: inside a box whose top is open: point undecided, naming the open mesh. Rejects parity on an open mesh.
         Case(check, "stageA7 A5: anchor inside an open-topped box — point undecided (open), not inside", () =>
         {
-            var r = MeshAnchor.TestPlaced(OpenTopBox(0, 0, 0, 20, 20, 20), null, O, O, 1f, new Vector3(10, 10, 10), body);
+            var r = Anchor(OpenTopBox(0, 0, 0, 20, 20, 20), null, O, O, 1f, new Vector3(10, 10, 10), body);
             return (r.Point == "undecided" && (r.PointReason ?? "").Contains("open"), Say(r));
         });
         // A7 (corrected at the fit, PLAN-7 §13): a solid with an inward-wound cavity component [40,60]^3. An anchor IN the
@@ -131,35 +135,35 @@ static class AnchorReachProof
         // "undecided" at (10,10,10), which is in solid material: that expectation was wrong.)
         Case(check, "stageA7 A7: cavity component — anchor in the cavity undecided (validator's reason), anchor in the shell inside", () =>
         {
-            var c = MeshAnchor.TestPlaced(Cavity(), null, O, O, 1f, new Vector3(50, 50, 50), body);
-            var m = MeshAnchor.TestPlaced(Cavity(), null, O, O, 1f, new Vector3(10, 10, 10), body);
+            var c = Anchor(Cavity(), null, O, O, 1f, new Vector3(50, 50, 50), body);
+            var m = Anchor(Cavity(), null, O, O, 1f, new Vector3(10, 10, 10), body);
             return (c.Point == "undecided" && (c.PointReason ?? "").Contains("negatively_oriented") && m.Point == "inside", $"cavity: {Say(c)} | shell: {Say(m)}");
         });
         // A8: an open horizontal plate at z 80 over the anchor (origin): the line [58.4, 119.2] crosses at 80, exactly; the
         // body meets. Rejects a crossing missed because the mesh is open.
         Case(check, "stageA7 A8: open plate at z 80 — line crosses at 80, body meets", () =>
         {
-            var r = MeshAnchor.TestPlaced(PlateZ(50, 80), null, O, O, 1f, Vector3.Zero, body);
+            var r = Anchor(PlateZ(50, 80), null, O, O, 1f, Vector3.Zero, body);
             return (r.Line == "crosses" && r.LineCrossingHeights.Count == 1 && Near(r.LineCrossingHeights[0], 80) && r.Body == "meets" && r.Decision == "meets", Say(r));
         });
         // A9: a closed slab [-50,50]^2 x [-10,1] with the anchor 1 u under its top: point inside, line and body clear
         // (the body starts 58.4 above the feet), decision clear. Rejects a floor graze reported as the body in a solid.
         Case(check, "stageA7 A9: anchor 1 u under a slab top — point inside, line clear, body clear, decided clear", () =>
         {
-            var r = MeshAnchor.TestPlaced(Box(-50, -50, -10, 50, 50, 1), null, O, O, 1f, Vector3.Zero, body);
+            var r = Anchor(Box(-50, -50, -10, 50, 50, 1), null, O, O, 1f, Vector3.Zero, body);
             return (r.Point == "inside" && r.Line == "clear" && r.Body == "clear" && r.Decision == "clear", Say(r));
         });
         // A11 (review F1): a closed wall x [10,40] beside the anchor: the line is clear, the body (radius 22) is inside the
         // wall, decided "meets" by the body. Rejects "line clear, body inside" decided as clear.
         Case(check, "stageA7 A11: wall 10 u beside the anchor — line clear, body meets, decided meets (by the body)", () =>
         {
-            var r = MeshAnchor.TestPlaced(Box(10, -100, 0, 40, 100, 200), null, O, O, 1f, Vector3.Zero, body);
+            var r = Anchor(Box(10, -100, 0, 40, 100, 200), null, O, O, 1f, Vector3.Zero, body);
             return (r.Line == "clear" && r.Body == "meets" && r.Decision == "meets", Say(r));
         });
         // A12: the wall at x [30,60]: clear, clearance 30 - 22 = 8 exactly. Rejects a clearance measured from the line (30).
         Case(check, "stageA7 A12: wall 30 u away — body clear, clearance 8", () =>
         {
-            var r = MeshAnchor.TestPlaced(Box(30, -100, 0, 60, 100, 200), null, O, O, 1f, Vector3.Zero, body);
+            var r = Anchor(Box(30, -100, 0, 60, 100, 200), null, O, O, 1f, Vector3.Zero, body);
             return (r.Body == "clear" && Near(r.BodyClearance, 8, 1e-4) && r.Decision == "clear", Say(r));
         });
         // A13 (pending the reviewer's ruling on the support half-space): a lean furniture's wall x [-30,-10] behind the
@@ -167,8 +171,8 @@ static class AnchorReachProof
         Case(check, "stageA7 A13: lean support wall behind the entry — clear with the support half-space excluded, meets without", () =>
         {
             var wall = Box(-30, -100, 0, -10, 100, 200);
-            var w = MeshAnchor.TestPlaced(wall, null, O, O, 1f, Vector3.Zero, body, new HalfSpace(new Vector3(1, 0, 0), -6f));
-            var n = MeshAnchor.TestPlaced(wall, null, O, O, 1f, Vector3.Zero, body);
+            var w = Anchor(wall, null, O, O, 1f, Vector3.Zero, body, new HalfSpace(new Vector3(1, 0, 0), -6f));
+            var n = Anchor(wall, null, O, O, 1f, Vector3.Zero, body);
             return (w.Decision == "clear" && n.Decision == "meets", $"with exclusion: {Say(w)} | without: {Say(n)}");
         });
         // A13b (red-gate review): with the support exclusion active (x < -6), a solid entering the body IN FRONT of the face
@@ -176,7 +180,7 @@ static class AnchorReachProof
         Case(check, "stageA7 A13b: exclusion active, a post in front of the support face — still meets, exclusion named", () =>
         {
             var post = Box(5, -5, 0, 15, 5, 200);
-            var r = MeshAnchor.TestPlaced(post, null, O, O, 1f, Vector3.Zero, body, new HalfSpace(new Vector3(1, 0, 0), -6f));
+            var r = Anchor(post, null, O, O, 1f, Vector3.Zero, body, new HalfSpace(new Vector3(1, 0, 0), -6f));
             return (r.Decision == "meets" && r.Body == "meets" && (r.Reason ?? "").Contains("support"), Say(r));
         });
         // A14: the A11 wall tagged alpha_test: its contact does not decide (session 6's material rule): undecided, naming
@@ -185,7 +189,7 @@ static class AnchorReachProof
         {
             var wall = Box(10, -100, 0, 40, 100, 200);
             var tags = Enumerable.Repeat(SurfaceMaterial.AlphaTest, wall.TriangleCount).ToArray();
-            var r = MeshAnchor.TestPlaced(wall, tags, O, O, 1f, Vector3.Zero, body);
+            var r = Anchor(wall, tags, O, O, 1f, Vector3.Zero, body);
             return (r.Decision == "undecided" && (r.Reason ?? "").Contains(SurfaceMaterial.AlphaTest), Say(r));
         });
 
@@ -195,7 +199,7 @@ static class AnchorReachProof
         Case(check, "stageA7 A15: a degenerate triangle (coincident vertices) 10 u from the axis — body meets, no NaN", () =>
         {
             var deg = new TriangleSoup(new[] { new Vector3(10, 0, 80), new Vector3(10, 0, 80), new Vector3(10, 0, 120) }, new[] { 0, 1, 2 });
-            var r = MeshAnchor.TestPlaced(deg, null, O, O, 1f, Vector3.Zero, body);
+            var r = Anchor(deg, null, O, O, 1f, Vector3.Zero, body);
             return (r.Body == "meets" && r.Decision == "meets" && (r.BodyClearance is null || double.IsFinite(r.BodyClearance.Value)), Say(r));
         });
         // N6: a point 30 u from a degenerate navmesh triangle (two coincident vertices) — distance 30, not NaN or a refusal.
