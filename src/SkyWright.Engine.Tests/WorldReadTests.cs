@@ -349,7 +349,8 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
         var path = WrPlugins.Save(Path.Combine(_dir, "plugins"), OnePlugin(One, 900));
         string sha = Sha(path), name = Path.GetFileName(path);
         Directory.CreateDirectory(cache);
-        foreach (var (label, schema, engine) in new[] { ("another schema", WorldRead.Schema + 1, WorldRead.EngineVersion),
+        foreach (var (label, schema, engine) in new[] { ("schema 5 header", 5, WorldRead.EngineVersion),
+                                                       ("another schema", WorldRead.Schema + 1, WorldRead.EngineVersion),
                                                        ("another Engine build", WorldRead.Schema, Guid.NewGuid()) })
         {
             // A file holding the OLD content but stating this plugin's hash: only its schema or Engine build gives it away.
