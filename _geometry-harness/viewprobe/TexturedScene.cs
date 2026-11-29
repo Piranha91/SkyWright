@@ -671,7 +671,13 @@ static class TexturedScene
             Console.WriteLine($"   texture policy: {TexturePolicy.Current.Label} ({TexturePolicy.Current.Source})");
             return new CellAssets(made, madeCache);
         }
-        var (resolver, cache) = live is not null ? live.Assets : cellScene is null ? MakeAssets() : cellScene.Assets(MakeAssets);
+        var scopedAssets = live is not null ? live.Assets : cellScene is null ? MakeAssets() : cellScene.Assets(MakeAssets);
+        var (resolver, cache) = scopedAssets;
+        if (depthMeasurement?.VisibleBand == true)
+        {
+            depthMeasurement.Inputs = scopedAssets.MeasuredInputs ??= new DepthInputs(assets);
+            depthMeasurement.Inputs.BeginShot();
+        }
 
         MeshState MakeMeshState()
         {
@@ -859,7 +865,9 @@ static class TexturedScene
         {
             if (depthMeasurement is null) return LoadObservedTexture(category, gamePath);
             if (!DepthMeasurement.KeepsDiffuse(hasAlphaTest)) return staticWhite;
+            depthMeasurement.Inputs?.Texture(gamePath, cache.ResolveAssetPath(gamePath));
             int handle = LoadObservedTexture(category, gamePath);
+            if (handle == staticWhite) depthMeasurement.Inputs?.Unmodelled("an alpha-tested diffuse did not decode");
             depthMeasurement.NoteKept(gamePath, cache.ResolveAssetPath(gamePath));
             return handle;
         }
@@ -1025,6 +1033,7 @@ static class TexturedScene
             }
             ro.Issue = source.Issue;
             ro.AssetHash = source.Hash;
+            depthMeasurement?.Inputs?.Model(rel, source.Hash);
             string rendererInputHash = "";
             if (!builtCache.TryGetValue(rel, out var built))
             {
@@ -2639,6 +2648,13 @@ static class TexturedScene
             // unreadable-asset block. Classifying only at the census - which prints after this -
             // left every report's block empty, which is how this ordering was found.
             ClassifyUnreadable();
+            if (depthMeasurement?.Inputs is { } measuredInputs)
+            {
+                if (npcActors.Count > 0) measuredInputs.Unmodelled("posed NPC asset inputs are not fingerprinted by this measurement");
+                if (DistantLodLayer.Requested) measuredInputs.Unmodelled("distant LOD inputs are not fingerprinted by this measurement");
+                measuredInputs.ConfirmUnchanged();
+                if (!measuredInputs.Complete) occl.SceneIssues.Add("depth-affecting asset inputs are incomplete");
+            }
             planeReport(occl);
             ViewProbe.RenderStages.Progress(occl.VisibilityDraws);
         }

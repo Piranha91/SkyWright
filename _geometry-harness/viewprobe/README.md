@@ -2696,6 +2696,14 @@ Missing counts, incompatible dimensions or incomplete blocker inputs remain unas
 does not remove blockers, change shape isolation, skip masks or alter report selection. Its synthetic
 PNG parity control runs with `--depth-measurement-selftest`; real-render parity is a separate check.
 
+This mode also writes `measurementMode.depthInputs`: consumed source model hashes and winning
+providers, plus the static alpha-tested diffuse hashes/providers. Their receipts follow the
+cell's decoded texture cache; a later shot cannot re-label stale cached pixels with changed bytes.
+The renderer revalidates provider precedence and bytes before publishing each report. Missing
+or unrecorded inputs, failed alpha decoding, posed NPCs and requested distant LOD keep this input
+qualification incomplete. The plugin/camera/renderer identities and scene coverage must still be
+validated by the consumer; this asset receipt alone does not certify a complete game scene.
+
 #### `--occlusion-query`: count the isolated draws on the GPU
 
 `--occlusion-query` (only with `--depth-measurement`) keeps every isolated draw as it is and replaces the read-back,

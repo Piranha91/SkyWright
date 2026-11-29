@@ -152,7 +152,10 @@ internal sealed record MeshOutcome(List<NifMeshBuilder.BuiltMesh>? Built, string
 /// </summary>
 /// <param name="Resolver">The asset resolver this cell's shots resolve through.</param>
 /// <param name="Cache">The decoded-pixel cache built ON that resolver.</param>
-public sealed record CellAssets(GameAssetResolver Resolver, AssetCache Cache);
+public sealed record CellAssets(GameAssetResolver Resolver, AssetCache Cache)
+{
+    internal DepthInputs? MeasuredInputs { get; set; }
+}
 
 /// <summary>
 /// The lease's three promises — one set of shared objects per cell, a NEW set for the next cell,

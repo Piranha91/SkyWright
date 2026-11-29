@@ -22,6 +22,7 @@ public sealed class DepthMeasurement
     public bool KeepAllMasks { get; init; }
     public bool VisibleBand { get; init; }
     internal PlanesReportSelection? MeasurementSelection { get; init; }
+    internal DepthInputs? Inputs { get; set; }
     object? measurementScope;
 
     /// <summary>Select isolated measurements only. The state's references, planes, meshes and full-scene depth
@@ -110,6 +111,7 @@ public sealed class DepthMeasurement
             nativePerRaster = SkyWright.Engine.OcclusionPixelScore.NativePerRaster,
             coordinates = "top-origin rows, first inclusive and end exclusive; identical to the frozen green-mask scorer" };
         if (measurementScope is not null) fields["measurementSelection"] = measurementScope;
+        if (VisibleBand) fields["depthInputs"] = Inputs?.Report();
         return fields;
     }
 
@@ -170,6 +172,7 @@ public sealed class DepthMeasurement
         Check("foreground blocker remains red", decoded[8, 1199 - 500].G == 0 && decoded[8, 1199 - 500].R > 0, true);
         Check("legacy mode report has no band declaration", !System.Text.Json.JsonSerializer.Serialize(mode.ReportEntry()).Contains("visibleBand"), true);
         Check("requested band identifies its frozen policy", System.Text.Json.JsonSerializer.Serialize(new DepthMeasurement { VisibleBand = true }.ReportEntry()).Contains(SkyWright.Engine.OcclusionPixelScore.Policy), true);
+        DepthInputsSelfTest.Run(Check);
         Console.WriteLine($"depth-measurement selftest: {n} cases, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
