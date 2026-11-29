@@ -33,7 +33,8 @@ sealed record ViewFacts(RefSight? Far, bool ArrivalInterior, FormKey? World, IRe
 /// <summary>One door's two claims and their evidence.</summary>
 sealed record DoorRow(FormKey Door, string? DoorEdid, FormKey Cell, string? CellEdid, int Winner, FormKey FarDoor, string? ArrivalName, Vec3 Arrival,
                       ViewFacts Win, ViewFacts Own, DoorVerdict Characters, DoorVerdict Pair, int? CharB, int? PairB, string PairWinState,
-                      double? FarAcross, double? FarUp, string? CharBWhy = null, PlacedTeleport? Teleport = null, EnableResolution? SourceEnabled = null);
+                      double? FarAcross, double? FarUp, string? CharBWhy = null, PlacedTeleport? Teleport = null, EnableResolution? SourceEnabled = null,
+                      IReadOnlyList<int>? OwnPlugins = null);
 
 sealed class DoorResult
 {
@@ -49,6 +50,7 @@ sealed class DoorResult
     public Dictionary<string, string> Unassessed = new(StringComparer.OrdinalIgnoreCase);
     public DoorReadCost? ReadCost;
     public string? ReadIdentity;
+    public DoorArrivalReport? ArrivalFacts;
 }
 
 static class DoorScan
@@ -258,7 +260,7 @@ static class DoorScan
                 farUp = tele.Arrival.Z - fp.Z;
             }
             res.Rows.Add(new DoorRow(k, d.Edid, d.Cell, cellEdid.GetValueOrDefault(d.Cell), wd, tele.Door, arrivalName, tele.Arrival, win, mine, cv, pv,
-                                     charB, pairB, state, farAcross, farUp, charBWhy, tele, prepared?.Enabled(k, _ => true)));
+                                     charB, pairB, state, farAcross, farUp, charBWhy, tele, prepared?.Enabled(k, _ => true), own.Order().ToArray()));
         }
         res.WorldUnread = worldUnread;
         prepared?.ConfirmUnchanged();

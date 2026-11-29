@@ -120,6 +120,7 @@ static class DoorEmit
                          LoadDoorRule.PlayerClauseBuilt, LoadDoorRule.ExteriorRing },
             plugins = names, population = res.Population, worldUnread = res.WorldUnread, characters = res.CharCoverage, pairing = res.PairCoverage, setAside = res.SetAside,
             readIdentity = res.ReadIdentity, readCost = res.ReadCost, scoped = res.Scoped,
+            arrivalFacts = res.ArrivalFacts,
             doors = res.Rows.Select(r => new
             {
                 door = r.Door.ToString(), edid = r.DoorEdid, cell = r.CellEdid ?? r.Cell.ToString(), winner = names[r.Winner], farDoor = r.FarDoor.ToString(),

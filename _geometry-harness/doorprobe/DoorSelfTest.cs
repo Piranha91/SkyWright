@@ -343,6 +343,7 @@ static partial class DoorSelfTest
              rows.ContainsKey(kNd) ? "the door was judged" : res.SetAside.GetValueOrDefault(LoadDoorRule.NamesNoDoor) >= 1 ? null : "not counted under its reason");
         var fullFile = DoorEmit.File(res, null, null, "self-test", null);
         ScopedReads(dir, full, res, fullFile, Line);
+        ArrivalReads(Path.Combine(dir, "arrival-facts"), Line);
         var characterCoverage = fullFile.Coverage!.Single(c => c.Population.Contains("characters walking", StringComparison.Ordinal));
         Line("D0-coverage", "unsupported character behavior is never a healthy negative", characterCoverage.Judged == 0
             && characterCoverage.UnjudgeableTotal == res.Population ? null : "held population counted as judged");
