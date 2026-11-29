@@ -2237,34 +2237,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                                              mato.Model?.File.GivenPath, mato.NoiseUvScale);
                     // NOT continue: MATO is modeled, and the block below wants its model path too.
                 }
-                bool collectedModel = false;
-                if (rec is IModeledGetter mo && mo.Model?.File is { } f && !string.IsNullOrWhiteSpace(f.GivenPath))
-                {
-                    var smr = (ISkyrimMajorRecordGetter)rec;
-                    baseMesh[smr.FormKey] = f.GivenPath;
-                    collectedModel = true;
-                    // Editor-marker classification: the Is-Marker header flag (0x00800000) ONLY —
-                    // that is the engine's own rule for not rendering a base. The old name
-                    // heuristics (*marker* EditorID or model path) over-matched real drawn
-                    // geometry: Markers\BlackPlane01.nif is the VANILLA gap-sealing black plane
-                    // (record flags 0, nine lit BSTriShapes, the same job as Lux's shadow planes)
-                    // and dropping it as a marker opened sky-blue holes in every Grand Solitude
-                    // floor seam (2026-08-28). The cases the heuristics were added for need no
-                    // rule at all: furniture-marker and dummy NIFs contain zero drawable shapes,
-                    // and MarkerX/Teleport-style meshes are single effect-shader shapes the
-                    // per-shape unshadeable filter already drops.
-                    bool marker = (smr.MajorRecordFlagsRaw & 0x00800000) != 0;
-                    if (marker) baseIsMarker.Add(smr.FormKey);
-                    if (!string.IsNullOrWhiteSpace(smr.EditorID)) baseEditorId[smr.FormKey] = smr.EditorID!;
-                    baseType[smr.FormKey] = rec.GetType().Name.Replace("BinaryOverlay", "");
-                    // OBND as the record states it — its own offset kept, not centred on the
-                    // origin — so the world box lands where the engine's bounds do.
-                    if (rec is IObjectBoundedGetter ob && ob.ObjectBounds is { } bnd)
-                        baseObnd[smr.FormKey] = (
-                            new Vec3(Math.Min(bnd.First.X, bnd.Second.X), Math.Min(bnd.First.Y, bnd.Second.Y), Math.Min(bnd.First.Z, bnd.Second.Z)),
-                            new Vec3(Math.Max(bnd.First.X, bnd.Second.X), Math.Max(bnd.First.Y, bnd.Second.Y), Math.Max(bnd.First.Z, bnd.Second.Z)));
-                    else baseObnd.Remove(smr.FormKey);
-                }
+                // Preserve known model-less bases and winning removals; BaseModel owns the
+                // world-model choice and the header flag alone identifies editor markers.
+                ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd);
                 // STAT.Material -> MATO, with STAT.MaxAngle beside it. This is the ONLY path a
                 // covering reaches the world by (Static is the only modeled record type carrying
                 // a FormLink<IMaterialObjectGetter>), so this one line is the whole wiring.
@@ -2276,7 +2251,6 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                         baseMato[stat.FormKey] = (mk, stat.MaxAngle);
                     else baseMato.Remove(stat.FormKey);
                 }
-                _ = collectedModel;
             }
 
             walkRecordsSw.Stop();

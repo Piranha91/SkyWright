@@ -1,0 +1,53 @@
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Plugins.Aspects;
+using Mutagen.Bethesda.Plugins.Records;
+using Mutagen.Bethesda.Skyrim;
+using SkyWright.Engine;
+
+namespace ViewProbe;
+
+/// <summary>The renderer's scalar base tables, updated by each actual record version. A known
+/// base with no model is different from a missing base; clearing a model or marker flag wins too.</summary>
+static class RenderBaseFacts
+{
+    internal static void Note(IMajorRecordGetter record, Dictionary<FormKey, string> meshes,
+        HashSet<FormKey> markers, Dictionary<FormKey, string> editorIds, Dictionary<FormKey, string> types,
+        Dictionary<FormKey, (Vec3 Min, Vec3 Max)> bounds)
+    {
+        if (record is not IModeledGetter && record is not IArmorGetter) return;
+        var rec = (ISkyrimMajorRecordGetter)record;
+        if (BaseModel.Of(record) is { } mesh) meshes[rec.FormKey] = mesh;
+        else meshes.Remove(rec.FormKey);
+        if ((rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0) markers.Add(rec.FormKey);
+        else markers.Remove(rec.FormKey);
+        if (!string.IsNullOrWhiteSpace(rec.EditorID)) editorIds[rec.FormKey] = rec.EditorID;
+        else editorIds.Remove(rec.FormKey);
+        types[rec.FormKey] = rec.GetType().Name.Replace("BinaryOverlay", "");
+        if (record is IObjectBoundedGetter ob && ob.ObjectBounds is { } b)
+            bounds[rec.FormKey] = (new(Math.Min(b.First.X, b.Second.X), Math.Min(b.First.Y, b.Second.Y), Math.Min(b.First.Z, b.Second.Z)),
+                                  new(Math.Max(b.First.X, b.Second.X), Math.Max(b.First.Y, b.Second.Y), Math.Max(b.First.Z, b.Second.Z)));
+        else bounds.Remove(rec.FormKey);
+    }
+
+    internal static void SelfTest(Action<string, bool, bool> check)
+    {
+        var mod = new ModKey("RenderBaseFacts", ModType.Master); var key = new FormKey(mod, 0x800);
+        var meshes = new Dictionary<FormKey, string>(); var markers = new HashSet<FormKey>();
+        var edids = new Dictionary<FormKey, string>(); var types = new Dictionary<FormKey, string>();
+        var bounds = new Dictionary<FormKey, (Vec3 Min, Vec3 Max)>();
+        void Observe(IMajorRecordGetter r) => Note(r, meshes, markers, edids, types, bounds);
+        var first = new Static(key, SkyrimRelease.SkyrimSE) { Model = new Model { File = "old.nif" },
+            EditorID = "old", MajorRecordFlagsRaw = (int)EnableState.IsMarkerFlag };
+        Observe(first);
+        check("RB1 modeled base and marker are recorded", meshes[key] == "old.nif" && markers.Contains(key), true);
+        var cleared = new Static(key, SkyrimRelease.SkyrimSE); Observe(cleared);
+        check("RB2 cleared winning model cannot inherit an older mesh", meshes.ContainsKey(key), false);
+        check("RB3 a cleared marker flag and editor id replace old values", markers.Contains(key) || edids.ContainsKey(key), false);
+        check("RB4 known model-less base is not an unread base", types.GetValueOrDefault(key) == "Static", true);
+        var light = new FormKey(mod, 0x801); Observe(new Light(light, SkyrimRelease.SkyrimSE));
+        check("RB5 model-less lights retain known identity", types.GetValueOrDefault(light) == "Light" && !meshes.ContainsKey(light), true);
+        check("RB6 a genuinely absent base remains unknown", types.ContainsKey(new FormKey(mod, 0x999)), false);
+        Observe(new Static(key, SkyrimRelease.SkyrimSE) { Model = new Model { File = "new.nif" }, EditorID = "new" });
+        check("RB7 later model and name are used", meshes[key] == "new.nif" && edids[key] == "new", true);
+    }
+}

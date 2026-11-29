@@ -173,6 +173,7 @@ public sealed class DepthMeasurement
         Check("legacy mode report has no band declaration", !System.Text.Json.JsonSerializer.Serialize(mode.ReportEntry()).Contains("visibleBand"), true);
         Check("requested band identifies its frozen policy", System.Text.Json.JsonSerializer.Serialize(new DepthMeasurement { VisibleBand = true }.ReportEntry()).Contains(SkyWright.Engine.OcclusionPixelScore.Policy), true);
         DepthInputsSelfTest.Run(Check);
+        RenderBaseFacts.SelfTest(Check);
         Console.WriteLine($"depth-measurement selftest: {n} cases, {failed} failed");
         return failed == 0 ? 0 : 1;
     }

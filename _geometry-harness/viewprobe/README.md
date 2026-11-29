@@ -11,6 +11,13 @@ This file is the **generalizable** reference — CLI, conventions, feature state
 Instance-specific material (a particular load order's reference scenes, lab profiles, and the
 findings they demonstrate) lives with that instance, not here.
 
+The base-record tables distinguish a known base with no world model from an
+unread base. A winning record that clears its model, marker flag or editor ID
+replaces the earlier value. World-model selection uses `BaseModel`, including
+armor ground models. These facts also travel in the cached cell walk; the depth
+report counts genuinely unknown bases without treating model-less lights as
+missing geometry. Shape/culling and depth-input limitations are still reported.
+
 ---
 
 ## Code and build
