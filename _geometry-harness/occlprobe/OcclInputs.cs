@@ -36,7 +36,7 @@ static class OcclCandidates
 static class OcclMods
 {
     /// <summary>The placed base every occlusion primitive is placed from (PlaneMarker).</summary>
-    public static readonly FormKey PlaneMarker = FormKey.Factory("000017:Skyrim.esm");
+    public static readonly FormKey PlaneMarker = OcclusionVersion.PlaneMarker;
 
     /// <summary>The mod of <paramref name="plugin"/> at <paramref name="path"/>: the base game's files share
     /// <paramref name="baseGame"/> (each its own name with <paramref name="officialAsMods"/>); a plugin in an MO2 mod
@@ -53,15 +53,7 @@ static class OcclMods
     /// <summary>One plugin's version of a placed reference; an occlusion plane (a PlaneMarker with a Box or PortalBox
     /// primitive) carries its primitive placed by this version.</summary>
     public static OcclusionVersion Version(int plugin, string mod, PlacedRef r)
-    {
-        OcclusionPrimitive? prim = null;
-        if (r.Base == PlaneMarker && r.Primitive is { } x && (x.Type == "Box" || x.Type == "PortalBox"))
-            prim = new OcclusionPrimitive(x.Type == "Box" ? OcclusionPrimitiveKind.Box : OcclusionPrimitiveKind.PortalBox,
-                                          new Vector3(x.Bounds.X, x.Bounds.Y, x.Bounds.Z),
-                                          new Vector3(r.Position.X, r.Position.Y, r.Position.Z), r.Rotation, r.Scale);
-        return new OcclusionVersion(plugin, mod, r.Deleted, r.InitiallyDisabled, r.EnableParent, r.EnableParentOpposite,
-                                    r.Position, r.Rotation, r.Scale, r.Base, prim);
-    }
+        => OcclusionVersion.FromPlacement(plugin, mod, r);
 }
 
 /// <summary>One standing place: a station's id and its eye.</summary>

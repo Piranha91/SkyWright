@@ -4544,6 +4544,7 @@ Modifiers (do not select a separate mode):
 - `--json` — Write the per-cell references, lights and readings to this path (required).
 - `--list-interiors` — List every interior cell of the order with its placed-light counts instead of measuring.
 - `--max-mb` — Stop with exit 3 when private bytes pass this many MB at a checkpoint (0, the default, is no cap).
+- `--measurement-mode` — With --check, demand (default) measures only facts the rule requests; full retains the original diagnostic measurements for comparison or rollback. Findings and coverage must agree.
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order; under --check it names the combined arrangement (runcontrol hands it so).
 - `--profile` — MO2 profile name (else the harness config).
 - `--rest` — --check: the rest's order file (the dependencies plus the rest of the load order).
@@ -4866,6 +4867,7 @@ Modifiers (do not select a separate mode):
 - `--self-test` — Run the probe's known answers (plane recognition, mod labels, station files) and exit.
 - `--stations` — A viewprobe --stations file; its accepted stations are the standing places (repeatable; at least one).
 - `--target` — A selected plugin: a candidate is kept only when one of its two mods is a target's mod (repeatable; none lists every candidate).
+- `--world-read-cache` — Prepared world-read folder for recorded-station mode, else SKYWRIGHT_WORLD_READ_CACHE or the shared default; cold preparation cost is included.
 
 <a id="tool-orderleads"></a>
 

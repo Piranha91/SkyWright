@@ -756,6 +756,7 @@
         "--only-planes": "An instrument flag: test only the planes a file names (plane FormKeys, one a line).",
         "--audit-records": "Export the requested record version chains and enable-parent closure, bounded to 256 keys, using a file of FormKeys; no stations, rule, models or render required, and no hiding verdict inferred.",
         "--audit-views": "Replay one to 128 explicit plane/content/eye requests through the attribution owner, with bounded record closure, model hashes and diagnostic counterfactual steps; no station survey or render, and no legal-station or visible-loss claim.",
+        "--world-read-cache": "Prepared world-read folder for recorded-station mode, else SKYWRIGHT_WORLD_READ_CACHE or the shared default; cold preparation cost is included.",
         "--out": "Write the geometry result here (required).",
         "--self-test": "Run the probe's known answers (plane recognition, mod labels, station files) and exit."
       }
@@ -960,6 +961,7 @@
         "--list-interiors": "List every interior cell of the order with its placed-light counts instead of measuring.",
         "--max-mb": "Stop with exit 3 when private bytes pass this many MB at a checkpoint (0, the default, is no cap).",
         "--check": "Run the lighting check: read the four arrangements, each as itself, and write the clashes only the combination makes (skywright.light-check/1).",
+        "--measurement-mode": "With --check, demand (default) measures only facts the rule requests; full retains the original diagnostic measurements for comparison or rollback. Findings and coverage must agree.",
         "--dependencies": "--check: the dependencies' order file (what both sides stand on).",
         "--selection": "--check: the selection's order file (the dependencies plus the selected mods).",
         "--rest": "--check: the rest's order file (the dependencies plus the rest of the load order).",

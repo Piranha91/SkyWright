@@ -32,6 +32,7 @@ using SkyWright.Engine;
 //                against each other, the no-clash population); never for a check run
 //   --only-planes  an instrument flag: test only the planes a file names (FormKeys, one a line)
 //   --out        the geometry result (schema occlprobe/geometry/1): candidates, counts by reason, per-plane totals
+//   --world-read-cache  prepared world-read folder for the recorded-station path; cold preparation is included in cost
 //   --audit-records  export requested record versions and enable-parent closure, at most 256 records;
 //                no stations/rule required, no geometry read, no hiding claim (schema occlprobe/record-audit/1)
 //   --audit-views  replay at most 128 explicit plane/content/eye requests through the attribution owner;
@@ -68,6 +69,7 @@ for (int i = 0; i < args.Length; i++)
             case "--only-planes": onlyPlanesPath = Next(); break;
             case "--audit-records": auditRecordsPath = Next(); break;
             case "--audit-views": auditViewsPath = Next(); break;
+            case "--world-read-cache": WorldReadSwitch.CacheOption = Next(); break;
             case "--out": outPath = Next(); break;
             default: Console.Error.WriteLine($"occlprobe: unknown argument {a}; see the usage at the top of Program.cs."); return 2;
         }
@@ -81,7 +83,8 @@ if ((auditRecordsPath is not null || auditViewsPath is not null) && (stationFile
 if (auditRecordsPath is null && rulePath is null) { Console.Error.WriteLine("occlprobe: no --occlusion-rule RULE.json was given; name the occlusion rule file the renders use."); return 2; }
 if (auditRecordsPath is null && auditViewsPath is null && stationFiles.Count == 0) { Console.Error.WriteLine("occlprobe: no --stations file was given, so there is no standing place to look from; run viewprobe --stations and name its stations file."); return 2; }
 OcclusionRule rule = null!;
-try { if (auditRecordsPath is null) rule = OcclusionRule.Load(File.ReadAllBytes(rulePath!)).Rule; }
+byte[] ruleBytes = Array.Empty<byte>();
+try { if (auditRecordsPath is null) { ruleBytes = File.ReadAllBytes(rulePath!); rule = OcclusionRule.Load(ruleBytes).Rule; } }
 catch (Exception ex) when (ex is IOException or ArgumentException or JsonException)
 { Console.Error.WriteLine($"occlprobe: the occlusion rule {rulePath} could not be used ({ex.Message}); name a rule file such as A10."); return 2; }
 HashSet<string>? onlyPlanes = null;
@@ -115,7 +118,7 @@ if (auditRecordsPath is not null)
 using var assets = AssetResolver.Build(overwriteDir, modsDir, dataDir, cfg.EnabledMods, cfg.Archives.Archives);
 if (auditViewsPath is not null)
 {
-    try { return OcclViewAudit.Write(cfg, modsDir, assets, auditViewsPath, File.ReadAllBytes(rulePath!), outPath); }
+    try { return OcclViewAudit.Write(cfg, modsDir, assets, auditViewsPath, ruleBytes, outPath); }
     catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or JsonException or InvalidOperationException)
     { Console.Error.WriteLine("occlprobe: the view audit failed; correct the inputs and retry: " + ex.Message); return 2; }
 }
@@ -128,77 +131,54 @@ if (unknownTargets.Count > 0) { Console.Error.WriteLine($"occlprobe: the target 
 var targetMods = targets.Select(t => modOf[t]).ToHashSet(StringComparer.Ordinal);
 var worldspaces = stations.Select(s => s.Worldspace).ToHashSet();
 
-// ---- the version chains: every plugin's version of every placed reference in the stations' worldspaces ----------
-var chains = new OcclusionChains();
-var wsOf = new Dictionary<FormKey, FormKey>();
-var baseModel = new Dictionary<FormKey, string?>();
-var baseMarker = new HashSet<FormKey>();
-__run.Stage("read", "reading the plugins", paths.Count, "plugins");
-for (int p = 0; p < paths.Count; p++)
+// ---- prepared sections for the requested worlds, followed by global version/enable-parent closure --------------
+WorldRead read;
+OcclusionSnapshot snapshot;
+__run.Stage("read", "reading the requested worldspaces and their record dependencies", paths.Count, "plugins");
+try
 {
-    ISkyrimModDisposableGetter mod;
-    try { mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], SkyrimRelease.SkyrimSE); }
-    catch (Exception ex) { Console.Error.WriteLine($"occlprobe: the plugin {names[p]} could not be read ({ex.Message}); check the file or leave it out of the order."); return 2; }
-    using (mod)
-    {
-        chains.SetMasterMods(p, mod.ModHeader.MasterReferences.Select(m => m.Master.FileName.String)
-                                  .Where(modOf.ContainsKey).Select(m => modOf[m]).Where(m => m != modOf[names[p]]));
-        foreach (var rec in mod.EnumerateMajorRecords())
-        {
-            if (rec is IPlacedGetter) continue;
-            if (OverlapIndex.ModelOf(rec) is { } model) baseModel[rec.FormKey] = model;
-            else if (rec is IModeledGetter) baseModel[rec.FormKey] = null;
-            if ((rec.MajorRecordFlagsRaw & EnableState.IsMarkerFlag) != 0) baseMarker.Add(rec.FormKey); else baseMarker.Remove(rec.FormKey);
-        }
-        foreach (var cell in PlacementExtract.FromMod(mod, includeDeletions: true))
-        {
-            if (cell.Interior || !worldspaces.Contains(cell.Worldspace)) continue;
-            foreach (var r in cell.Refs)
-            {
-                chains.Add(r.FormKey, OcclMods.Version(p, modOf[names[p]], r));
-                wsOf[r.FormKey] = cell.Worldspace;
-            }
-            foreach (var d in cell.DeletedRefs ?? Array.Empty<DeletedRef>())
-                chains.Add(d.FormKey, new OcclusionVersion(p, modOf[names[p]], true, false, null, false, default, default, 1f, null, null));
-        }
-    }
-    __run.Advance();
+    read = WorldRead.Open(paths, WorldReadSwitch.CacheFolder);
+    var scopeCells = Enumerable.Range(0, paths.Count).SelectMany(read.PluginCells)
+        .Where(c => !c.Interior && worldspaces.Contains(c.Worldspace)).Select(c => c.Cell).Distinct();
+    var masters = paths.Select((path, p) => (IReadOnlyCollection<string>)(PluginHeader.TryRead(path)
+        ?? throw new InvalidDataException($"The header of {names[p]} could not be read; check that plugin and retry."))
+        .Masters.Select(m => modOf.TryGetValue(m, out var owner) ? owner
+            : throw new InvalidDataException($"The master {m} is absent from the order; restore it and retry."))
+        .Where(m => m != modOf[names[p]]).ToArray()).ToArray();
+    snapshot = OcclusionSnapshot.Read(read, scopeCells, Array.Empty<FormKey>(), names.Select(n => modOf[n]).ToArray(), masters);
 }
-Console.WriteLine($"occlprobe: {paths.Count} plugins read, {chains.Keys.Count():N0} exterior references in {worldspaces.Count} worldspace(s), {sw.Elapsed.TotalSeconds:0.0} s");
-chains.Freeze();
+catch (Exception ex) when (ex is WorldReadException or IOException or InvalidDataException or ArgumentException)
+{ Console.Error.WriteLine("occlprobe: " + ex.Message); return 2; }
+__run.Advance(paths.Count);
+var chains = snapshot.Chains;
+var baseModel = snapshot.Bases.ToDictionary(kv => kv.Key, kv => kv.Value?.Model);
+Console.WriteLine($"occlprobe: {snapshot.Cost.SeedRecords:N0} scene records, {snapshot.Cost.DependencyRecords:N0} dependencies, {snapshot.Cost.CellSections:N0} cell sections; prepared {read.Prepared}, reused {read.Reused} plugins, {sw.Elapsed.TotalSeconds:0.0} s");
 
 // ---- planes and the objects a mod touched, by worldspace -----------------------------------------------------------
 var planes = new List<(FormKey Key, FormKey Ws, Vector3 Pos, float Radius)>();
 var content = new List<(FormKey Key, FormKey Ws, Vector3 Pos)>();
-foreach (var key in chains.Keys)
+var unassessedRecords = new List<string>();
+int deletedRecords = 0, movedOutRecords = 0, markerRecords = 0, baseOnlyRecords = 0;
+foreach (var key in snapshot.Inventory)
 {
-    var chain = chains.Of(key)!;
-    var win = chain[^1];
-    if (win.Deleted) continue;
-    var ws = wsOf[key];
+    var win = chains.Version(key, null);
+    if (win is null || !win.FactsComplete) { unassessedRecords.Add(key.ToString()); continue; }
+    if (win.Deleted) { deletedRecords++; continue; }
+    var location = snapshot.Locations[key][^1];
+    if (location.Interior || !worldspaces.Contains(location.Worldspace)) { movedOutRecords++; continue; }
+    var ws = location.Worldspace;
     if (win.Primitive is { } prim) { planes.Add((key, ws, prim.Position, (prim.Bounds * 0.5f * prim.Scale).Length())); continue; }
-    if (chain.Any(v => v.Primitive is not null)) continue;                       // a plane in another version
-    if (win.Base is not { } b || baseMarker.Contains(b) || !baseModel.TryGetValue(b, out var m) || m is null) continue;
+    if (win.Base is { } b && snapshot.Bases.GetValueOrDefault(b) is { IsMarker: true }) { markerRecords++; continue; }
     // every object counts when each official file is a mod; otherwise only an object a mod touched (itself or its
-    // enable parent) can need a mod on the content's side
-    bool touched = officialAsMods || chain.Any(v => v.Mod != BaseGame) || ParentTouched(key);
+    // enable parents in ANY version) can need a mod on the content's side. Unknown bases/models remain candidates.
+    bool touched = officialAsMods || snapshot.MayInvolveMod(key, BaseGame);
     if (touched) content.Add((key, ws, new Vector3(win.Position.X, win.Position.Y, win.Position.Z)));
-}
-bool ParentTouched(FormKey key)
-{
-    var seen = new HashSet<FormKey>();
-    var at = chains.Version(key, null)?.EnableParent;
-    while (at is { } k && seen.Add(k) && chains.Of(k) is { } ch)
-    {
-        if (ch.Any(v => v.Mod != BaseGame)) return true;
-        at = ch[^1].EnableParent;
-    }
-    return false;
+    else baseOnlyRecords++;
 }
 Console.WriteLine($"occlprobe: {planes.Count:N0} planes, {content.Count:N0} objects a mod touched");
 
 // ---- shapes: each base's stored NIF spheres, read once --------------------------------------------------------------
-var shapeReader = new OcclShapes(assets);
+var shapeReader = new OcclShapes(assets, captureIdentity: true);
 var neededMeshes = content.SelectMany(c => chains.Of(c.Key)!.Select(v => v.Base)).OfType<FormKey>().Distinct()
                           .Select(b => baseModel.GetValueOrDefault(b)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 __run.Stage("meshes", "reading the objects' models", neededMeshes.Count, "meshes");
@@ -206,7 +186,8 @@ foreach (var mesh in neededMeshes) { shapeReader.Stored(mesh); __run.Advance(); 
 Console.WriteLine($"occlprobe: {neededMeshes.Count:N0} models read ({shapeReader.Models.Count(v => v.Bounds is null):N0} unreadable), {sw.Elapsed.TotalSeconds:0.0} s");
 IReadOnlyList<SphereBound>? Spheres(OcclusionVersion v)
 {
-    if (v.Base is not { } b || baseModel.GetValueOrDefault(b) is not { } mesh || shapeReader.Stored(mesh) is not { } stored) return null;
+    if (!v.FactsComplete || v.Base is not { } b || baseModel.GetValueOrDefault(b) is not { } mesh
+        || shapeReader.Stored(mesh) is not { } stored || shapeReader.ReadIncomplete(mesh)) return null;
     return OcclCandidates.PlaceAll(stored, v);
 }
 
@@ -280,11 +261,16 @@ var list = candidates.OrderBy(c => c.Plane, StringComparer.Ordinal).ThenBy(c => 
 var doc = new
 {
     schema = Schema, probe = "occlprobe", generatedUtc = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"),
-    rule = new { rule.Identity, sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(rulePath!))) },
+    rule = new { rule.Identity, sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(ruleBytes)) },
     order = names, targets, targetMods = targetMods.OrderBy(m => m).ToList(), officialFilesAsMods = officialAsMods,
     stations = stations.Select(s => new { s.Path, worldspace = s.Worldspace.ToString(), standingPlaces = s.Eyes.Count }).ToList(),
     standingPlaces = eyes, standingPlacesGiven = eyesByWs.Values.Sum(l => l.Count), planes = planes.Count,
     planesTested = wantPlanes.Count, onlyPlanes = onlyPlanesPath, objectsTouched = content.Count,
+    recordRead = new { snapshot.Identity, snapshot.Cost, read.Prepared, read.Reused, read.Timings },
+    models = shapeReader.Models.Select(m => new { m.Mesh, m.Source, m.Sha256, m.ReadIncomplete, completeBounds = m.Bounds is not null }).ToArray(),
+    inventory = new { scope = "all records ever filed in requested worldspaces, plus global version and enable-parent dependencies; dependency-only records are not scene population",
+        total = snapshot.Inventory.Count, deletedRecords, movedOutRecords, markerRecords, baseOnlyRecords,
+        unassessedRecords, missingDependencies = snapshot.Missing.Select(k => k.ToString()).ToArray() },
     candidateScope = "same-worldspace origin or complete source-sphere bounds intersect the +/-6144 unit eye cube; incomplete bounds remain unassessed candidates; shortlist membership is not hiding or global coverage",
     candidateCost = new { queries = shortlistQueries, treeNodes = shortlistNodes, referenceBounds = shortlistBounds, unknownCandidates = shortlistUnknowns },
     counts = counts.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value),
@@ -297,7 +283,15 @@ var doc = new
     candidates = list,
     seconds = Math.Round(sw.Elapsed.TotalSeconds, 1),
 };
-File.WriteAllText(outPath, JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
+try
+{
+    read.ConfirmUnchanged();
+    OcclAudit.ConfirmUnchanged(cfg);
+    shapeReader.ConfirmReadBytesUnchanged();
+    OcclAudit.WriteDocument(outPath, doc);
+}
+catch (Exception ex) when (ex is WorldReadException or IOException)
+{ Console.Error.WriteLine("occlprobe: " + ex.Message); return 2; }
 Console.WriteLine($"occlprobe: {eyes:N0} standing places within reach of a tested plane; {doc.planesWithCandidates:N0} plane(s) with a candidate, {list.Count:N0} candidate (plane, object, place) entries; {sw.Elapsed.TotalSeconds:0.0} s");
 foreach (var (why, n) in doc.counts) Console.WriteLine($"   {n,10:N0}  {why}");
 Console.WriteLine($"occlprobe: wrote {outPath}");

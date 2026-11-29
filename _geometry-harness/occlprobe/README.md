@@ -3,6 +3,14 @@
 `occlprobe` calls `OcclusionAttribution` and `OcclusionRule`. Its geometry candidates are not visible-loss findings.
 The recorded-station mode and its options are described at the top of `Program.cs`.
 
+Recorded mode reads prepared cell sections through `WorldRead`, then follows every required version and enable
+parent globally, including interiors and other worldspaces. Persistent-cell records remain in the inventory even
+when their origins are distant. A remote dependency does not become a scene object merely because its cell was
+read. Missing bases/models are unassessed geometry; nondeleted records without placement or with duplicate
+versions remain explicit unassessed inventory. Deleted, moved-out, marker and base-only populations have separate
+counts. Preparation and section-read costs are reported, and plugin changes refuse publication.
+`--world-read-cache DIR` selects the shared prepared-file folder; a cold preparation still reads the plugins once.
+
 To explain particular candidates without a station survey, use:
 
 ```text

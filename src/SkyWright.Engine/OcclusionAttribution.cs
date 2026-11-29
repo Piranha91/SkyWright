@@ -17,7 +17,21 @@ namespace SkyWright.Engine;
 /// header but cannot supply placement/enable facts; an explicit deletion still establishes absence.</summary>
 public sealed record OcclusionVersion(int Plugin, string Mod, bool Deleted, bool InitiallyDisabled, FormKey? EnableParent,
                                       bool Opposite, Vec3 Position, Vec3 Rotation, float Scale, FormKey? Base,
-                                      OcclusionPrimitive? Primitive, bool FactsComplete = true);
+                                      OcclusionPrimitive? Primitive, bool FactsComplete = true)
+{
+    public static readonly FormKey PlaneMarker = FormKey.Factory("000017:Skyrim.esm");
+
+    /// <summary>Project the shared placement facts into the attribution rule's input.</summary>
+    public static OcclusionVersion FromPlacement(int plugin, string mod, PlacedRef r)
+    {
+        OcclusionPrimitive? primitive = null;
+        if (r.Base == PlaneMarker && r.Primitive is { } x && x.Type is "Box" or "PortalBox")
+            primitive = new(x.Type == "Box" ? OcclusionPrimitiveKind.Box : OcclusionPrimitiveKind.PortalBox,
+                new(x.Bounds.X, x.Bounds.Y, x.Bounds.Z), new(r.Position.X, r.Position.Y, r.Position.Z), r.Rotation, r.Scale);
+        return new(plugin, mod, r.Deleted, r.InitiallyDisabled, r.EnableParent, r.EnableParentOpposite,
+            r.Position, r.Rotation, r.Scale, r.Base, primitive);
+    }
+}
 
 /// <summary>Every plugin's version of every record the rule reads, in load order, and which plugins master which.</summary>
 public sealed class OcclusionChains
