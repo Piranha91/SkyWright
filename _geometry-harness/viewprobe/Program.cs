@@ -2313,6 +2313,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         catch (Exception ex) when (ViewProbe.PluginRead.Wraps(ex))
         { throw ViewProbe.PluginRead.Failed(path, walkIndex, order.OrderedPaths.Count, "the winning-state walk", ex); }
     }
+    worldFeed?.ConfirmUnchanged();   // the cells came from the prepared files, the other records live: one version of each plugin (WorldReadFeed.cs)
     worldFeed?.Release();
     if (fedWalk) Console.WriteLine($"   world read: the fed walk took {walkRecordsSw.Elapsed.TotalSeconds:0.00}s over the plugins' records and {walkCellsSw.Elapsed.TotalSeconds:0.00}s over the fed cells");
     ViewProbe.StationFloorFiling.Finish(stationFloor, targetWorldspace, stationRefsByGrid, stationLandByGrid, stationUnreadableLand);

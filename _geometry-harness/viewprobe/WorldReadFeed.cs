@@ -121,7 +121,24 @@ internal sealed class WorldReadFeed
         WorldRead read;
         try { read = WorldRead.Open(orderedPaths, WorldReadChoice.CacheFolder); }
         catch (WorldReadException ex) { throw Refusal(ex, orderedPaths, "the world read (preparing its plugin files)"); }
+        // Test seam (--plugin-read-selftest arm MX1): change the named plugin just after the open, as a modder's tool would.
+        if (Environment.GetEnvironmentVariable("VP_WORLD_READ_CHANGE_AFTER_OPEN") is { Length: > 0 } changeName)
+            foreach (var p in orderedPaths.Where(p => string.Equals(Path.GetFileName(p), changeName, StringComparison.OrdinalIgnoreCase)))
+            {
+                var b = File.ReadAllBytes(p);
+                b[16] ^= 0x01;   // the header record's version-control field: still a valid plugin, other bytes
+                File.WriteAllBytes(p, b);
+            }
         return new WorldReadFeed(read, orderedPaths, sw.Elapsed.TotalSeconds);
+    }
+
+    /// <summary>At the end of the walk: the walk took cells from the prepared files (keyed by each plugin's hash at the open)
+    /// and every other record from the plugins themselves, so a plugin changed meanwhile could have given it two versions.
+    /// Every plugin is hashed again and a changed one refused (WorldRead.ConfirmUnchanged).</summary>
+    internal void ConfirmUnchanged()
+    {
+        try { Read.ConfirmUnchanged(); }
+        catch (WorldReadException ex) { throw Refusal(ex, _paths, "the world read's check at the end of the walk"); }
     }
 
     // The refusal every walk gives (PluginRead.cs): a plugin that will not open is PluginUnreadable; one that opens but whose
@@ -265,7 +282,7 @@ internal sealed class WorldReadFeed
     /// <summary>The one line a fed walk prints.</summary>
     internal string Describe() =>
         $"   world read: {FedCells:N0} of {AllCells:N0} plugin cells fed to the walk, {_recordRows.Sum(s => s.Count):N0} with their cell records ({_keysFollowed:N0} references followed to every plugin "
-      + $"holding them, {_parentsFollowed:N0} of them enable parents); open {_openSeconds:0.00}s ({Read.Prepared} plugin file(s) prepared, "
+      + $"holding them, {_parentsFollowed:N0} of them enable parents); open {_openSeconds:0.00}s ({Read.Prepared} plugin file(s) prepared{Read.PastWaitNote}, "
       + $"{Read.Reused} reused{(Read.Waited > 0 ? $", {Read.Waited} waited for while another reader prepared them" : "")}, in {Read.Folder}), plan {_planSeconds:0.00}s";
 
     /// <summary>The fed cells of one plugin, in the plugin's own order, as LastSighting.Cells gives them.</summary>

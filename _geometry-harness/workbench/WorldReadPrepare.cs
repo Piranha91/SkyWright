@@ -12,7 +12,7 @@ namespace Workbench;
 /// is prepared when the world read is off.</summary>
 internal static class WorldReadPrepare
 {
-    internal sealed record Outcome(int Plugins, int Prepared, int Reused, int Waited, double Seconds, string Folder);
+    internal sealed record Outcome(int Plugins, int Prepared, int Reused, int Waited, double Seconds, string Folder, string PastWait = "");
 
     static readonly object Gate = new();
     static readonly Dictionary<string, Task<Outcome>> Running = new(StringComparer.OrdinalIgnoreCase);
@@ -39,7 +39,7 @@ internal static class WorldReadPrepare
                 var o = t.Result;
                 if (o.Prepared + o.Waited > 0)
                     WorkbenchHost.Say(FormattableString.Invariant(
-                        $"WORLD READ PREPARED in the background for {order.Label} in {o.Seconds:0.00} s: {o.Plugins} plugin(s), {o.Prepared} prepared, {o.Waited} prepared meanwhile by a view or probe, {o.Reused} already prepared, in {o.Folder}"));
+                        $"WORLD READ PREPARED in the background for {order.Label} in {o.Seconds:0.00} s: {o.Plugins} plugin(s), {o.Prepared} prepared{o.PastWait}, {o.Waited} prepared meanwhile by a view or probe, {o.Reused} already prepared, in {o.Folder}"));
                 else WorkbenchHost.Say($"world read: the {o.Plugins} plugin(s) of {order.Label} were already prepared, in {o.Folder}");
             }
             else WorkbenchHost.Say($"the plugins of {order.Label} could not be prepared in the background ({t.Exception!.GetBaseException().Message.TrimEnd('.')}); a cell opened on it prepares them itself and says what to try if that fails too.");
@@ -61,7 +61,7 @@ internal static class WorldReadPrepare
                 try
                 {
                     var read = WorldRead.Open(paths, folder, (ready, total) => Loading.Set(strip, Words(label, ready, total), total > 0 ? (double)ready / total : null));
-                    return new Outcome(paths.Count, read.Prepared, read.Reused, read.Waited, sw.Elapsed.TotalSeconds, read.Folder);
+                    return new Outcome(paths.Count, read.Prepared, read.Reused, read.Waited, sw.Elapsed.TotalSeconds, read.Folder, read.PastWaitNote);
                 }
                 finally { Loading.Clear(strip); }
             });

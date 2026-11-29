@@ -194,5 +194,5 @@ public sealed class NudgeScopeFeed
     /// <summary>The one line a fed scope prints.</summary>
     public string Describe() =>
         $"world read: on (prepared-file schema {WorldRead.Schema}): {_rows:N0} plugin cells read for the neighbourhood, {_keys:N0} references followed to every plugin holding them ({_parents:N0} enable parents); "
-      + $"open {_openSeconds:0.00} s ({Read.Prepared} plugin file(s) prepared, {Read.Reused} reused{(Read.Waited > 0 ? $", {Read.Waited} waited for while another program prepared them" : "")}, in {Read.Folder}), plan {_planSeconds:0.00} s";
+      + $"open {_openSeconds:0.00} s ({Read.Prepared} plugin file(s) prepared{Read.PastWaitNote}, {Read.Reused} reused{(Read.Waited > 0 ? $", {Read.Waited} waited for while another program prepared them" : "")}, in {Read.Folder}), plan {_planSeconds:0.00} s";
 }

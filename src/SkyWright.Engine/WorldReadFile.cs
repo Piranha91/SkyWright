@@ -204,7 +204,7 @@ static class WorldReadFile
     /// <summary>Prepare <paramref name="pluginPath"/> into <paramref name="outPath"/>, stating the given content hash,
     /// schema and Engine version in its header: written to a temporary file in the same folder, flushed, then renamed.
     /// Returns the path the file was left at.</summary>
-    internal static string WriteFor(string pluginPath, string contentSha, string outPath, int schema, Guid engine)
+    internal static string WriteFor(string pluginPath, string contentSha, string outPath, int schema, Guid engine, byte[]? content = null)
     {
         var tmp = outPath + ".partial-" + Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!);
@@ -212,7 +212,7 @@ static class WorldReadFile
         {
             using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 20))
             {
-                Write(fs, pluginPath, contentSha, schema, engine);
+                Write(fs, pluginPath, content, contentSha, schema, engine);
                 fs.Flush(flushToDisk: true);
             }
             try { File.Move(tmp, outPath, overwrite: true); return outPath; }
@@ -249,7 +249,19 @@ static class WorldReadFile
         public required CellPlacements Cp;   // FromCell's own answer: its facts, navmeshes and land are written as given
     }
 
-    static void Write(FileStream fs, string pluginPath, string contentSha, int schema, Guid engine)
+    /// <summary>Open the plugin as a lazy overlay: from the file, or, given its <paramref name="content"/>, from those bytes,
+    /// with the strings and archives looked for where an open from the file looks for them (the plugin's own folder).</summary>
+    static ISkyrimModDisposableGetter OpenMod(string pluginPath, byte[]? content, bool textEncoding)
+    {
+        var param = textEncoding ? PluginTextEncoding.ReadFor(pluginPath) : null;
+        if (content is null) return SkyrimMod.CreateFromBinaryOverlay(pluginPath, SkyrimRelease.SkyrimSE, param);
+        string dir = Path.GetDirectoryName(Path.GetFullPath(pluginPath))!;
+        var p = param ?? Mutagen.Bethesda.Plugins.Binary.Parameters.BinaryReadParameters.Default;
+        p = p with { StringsParam = (p.StringsParam ?? new Mutagen.Bethesda.Strings.StringsReadParameters()) with { StringsFolderOverride = Path.Combine(dir, "Strings"), BsaFolderOverride = dir } };
+        return SkyrimMod.CreateFromBinaryOverlay(new MemoryStream(content, writable: false), SkyrimRelease.SkyrimSE, ModKey.FromFileName(Path.GetFileName(pluginPath)), p);
+    }
+
+    static void Write(FileStream fs, string pluginPath, byte[]? content, string contentSha, int schema, Guid engine)
     {
         var keys = new KeyTable();
         var cells = new List<CellBuild>();
@@ -259,11 +271,11 @@ static class WorldReadFile
         ModKey self;
 
         // The cell walk and the base walk each open the plugin on their own, so they run side by side.
-        using (var mod = SkyrimMod.CreateFromBinaryOverlay(pluginPath, SkyrimRelease.SkyrimSE, PluginTextEncoding.ReadFor(pluginPath)))
+        using (var mod = OpenMod(pluginPath, content, textEncoding: true))
         {
             self = mod.ModKey;
-            var baseWalk = Task.Run(() => WalkBases(pluginPath, bases));
-            var bosWalk = Task.Run(() => WalkBos(pluginPath, bos));
+            var baseWalk = Task.Run(() => WalkBases(pluginPath, content, bases));
+            var bosWalk = Task.Run(() => WalkBos(pluginPath, content, bos));
             WalkCells(mod, cells);
             baseWalk.GetAwaiter().GetResult();
             bosWalk.GetAwaiter().GetResult();
@@ -494,9 +506,9 @@ static class WorldReadFile
     /// parameters the render's own walk opens a plugin with (viewprobe's PluginRead.Open: no encoding override), so an
     /// editor id is the string that walk sees. A record of a top-level group (<see cref="WorldRead.TopLevelRecords"/>) is
     /// kept by its key; any other with its deleted flag, editor id and, for a cell, its swapper facts.</summary>
-    static void WalkBos(string pluginPath, List<BosEntry> seq)
+    static void WalkBos(string pluginPath, byte[]? content, List<BosEntry> seq)
     {
-        using var mod = SkyrimMod.CreateFromBinaryOverlay(pluginPath, SkyrimRelease.SkyrimSE);
+        using var mod = OpenMod(pluginPath, content, textEncoding: false);
         var top = new Dictionary<FormKey, int>();
         foreach (var r in WorldRead.TopLevelRecords(mod)) top[r.FormKey] = top.GetValueOrDefault(r.FormKey) + 1;
         foreach (var rec in mod.EnumerateMajorRecords())
@@ -538,9 +550,9 @@ static class WorldReadFile
 
     /// <summary>The facts of every modeled base record the plugin holds, as the whole-order pass reads them
     /// (OverlapIndex.Ingest): armour by its world models, any other modeled record by its Model.</summary>
-    static void WalkBases(string pluginPath, Dictionary<FormKey, WorldFileBase> bases)
+    static void WalkBases(string pluginPath, byte[]? content, Dictionary<FormKey, WorldFileBase> bases)
     {
-        using var mod = SkyrimMod.CreateFromBinaryOverlay(pluginPath, SkyrimRelease.SkyrimSE, PluginTextEncoding.ReadFor(pluginPath));
+        using var mod = OpenMod(pluginPath, content, textEncoding: true);
         static Vec3 Extents(Noggog.P3Int16 first, Noggog.P3Int16 second)
             => new(MathF.Abs(second.X - first.X), MathF.Abs(second.Y - first.Y), MathF.Abs(second.Z - first.Z));
         foreach (var rec in mod.EnumerateMajorRecords())
