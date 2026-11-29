@@ -96,4 +96,25 @@ public sealed class RecheckPairReuseTests : IDisposable
         Assert.False(reuse.Complete(large, 0, large.Package));
         Assert.Equal(new[] { prior.Output }, Begin().Inputs);
     }
+
+    [Fact]
+    public void Verified_scan_answers_are_available_to_the_first_arm_only_for_the_same_package()
+    {
+        var p = Path.Combine(dir, "scan.pair-results.jsonl.gz"); File.WriteAllText(p, "scan answers");
+        var receipt = new RecheckPairReuse.Receipt("folder:scan", p, RecheckDelta.Sha256Of(p), new FileInfo(p).Length);
+        Assert.True(reuse.Offer(receipt)); Assert.True(reuse.Offer(receipt));
+        Assert.Equal(new[] { p }, Begin("folder:scan").Inputs);
+        Assert.Empty(Begin("folder:different").Inputs);
+        File.WriteAllText(p, "SCAN answers");
+        Assert.False(reuse.Offer(receipt)); Assert.Empty(Begin("folder:scan").Inputs);
+    }
+
+    [Fact]
+    public void Offering_the_original_scan_again_does_not_evict_later_proof_receipts()
+    {
+        var scan = Finish();
+        var receipt = new RecheckPairReuse.Receipt(scan.Package, scan.Output, RecheckDelta.Sha256Of(scan.Output), new FileInfo(scan.Output).Length);
+        var later = Finish(); Assert.True(reuse.Offer(receipt));
+        Assert.Equal(new[] { scan.Output, later.Output }, Begin().Inputs);
+    }
 }

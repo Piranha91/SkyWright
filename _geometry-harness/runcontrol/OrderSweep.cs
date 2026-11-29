@@ -20,7 +20,7 @@ public static class OrderSweep
     static readonly Dictionary<string, string> ReconcileReverse = new() { ["overlapprobe"] = "--reverse-of", ["contactprobe"] = "--reverse-of" };
     // Probes that keep placed-pair results across the jobs of one build.
     static readonly HashSet<string> PairResults = ["overlapprobe"];
-    const string PairResultsSuffix = ".pair-results.jsonl.gz";
+    const string PairResultsSuffix = SkyWright.Engine.PairResultCache.FileSuffix;
 
     // ---- what a probe left beside its emit
 
@@ -328,7 +328,8 @@ public static class OrderSweep
         SweepFiles.WriteText(jobsLog, "");
 
         void RecordJob(string job, string kind, string outcome, long? exitCode, string? emit, bool written, string? reusedFrom = null,
-                       string? stopped = null, string? log = null, PyDict? inputs = null, ChildResult? runner = null, string? program = null)
+                       string? stopped = null, string? log = null, PyDict? inputs = null, ChildResult? runner = null, string? program = null,
+                       PyDict? pairResults = null)
         {
             var rec = new PyDict
             {
@@ -351,6 +352,7 @@ public static class OrderSweep
                 ["inputs"] = new PyDict((inputs ?? new PyDict()).Select(kv =>
                     new KeyValuePair<string, object?>(kv.Key, kv.Value is string { Length: > 0 } v ? PyPath.Resolve(v) : null))),
             };
+            if (pairResults != null) rec["pairResults"] = pairResults;
             SweepFiles.AppendText(jobsLog, PyJson.Dumps(rec) + "\n");
         }
 
@@ -411,6 +413,7 @@ public static class OrderSweep
             argv.AddRange(["--emit", emit]);
             argv.AddRange(shared);
             if (reverseOf != null) argv.AddRange([ReconcileReverse[probe], reverseOf]);
+            string? pairOutput = null;
             if (PairResults.Contains(probe) && !a.NoPairResults)
             {
                 string mine = PyPath.Join(outDir, probe, jobId + PairResultsSuffix);
@@ -426,11 +429,13 @@ public static class OrderSweep
                         if (!SweepFiles.SamePath(PyPath.Resolve(f), mineResolved)) argv.AddRange(["--pair-cache-read", f]);
                 }
                 argv.AddRange(["--pair-cache-write", mine]);
+                pairOutput = mine;
             }
             if (popProbes.Contains(probe)) argv.AddRange(["--population", popFile!]);
             if (meshProbes.Contains(probe)) foreach (string f in meshFolders) argv.AddRange(["--mesh-folder", f]);
             // Only an emit this launch wrote is recorded or measured: an earlier run's file may already be at this path.
             var before = SweepFiles.Signature(emit);
+            var pairsBefore = pairOutput is null ? null : SweepFiles.Signature(pairOutput);
             var res = runner.Run(new ChildJob(jobId, argv), echo: true);
             string log = PyPath.Join(logs, jobId + ".txt");
             string text = SweepFiles.Exists(log) ? SweepFiles.ReadTextReplace(log) : "";
@@ -452,7 +457,9 @@ public static class OrderSweep
                     cache.Note($"NOT-RECORDED {jobId}: exited 0 but did not write {PyPath.Name(emit)}; the file at that path "
                                + "is an earlier run's and is neither cached nor measured as this request's result");
             }
-            RecordJob(jobId, "probe", "ran", res.ExitCodeUnsigned, emit, wrote, log: log, inputs: inputs, program: exeSha[probe]);
+            var pairArtifact = res.ExitCodeUnsigned == 0 && wrote
+                ? SweepPairResults.Capture(pairOutput, pairsBefore) : null;
+            RecordJob(jobId, "probe", "ran", res.ExitCodeUnsigned, emit, wrote, log: log, inputs: inputs, program: exeSha[probe], pairResults: pairArtifact);
             return (res.ExitCodeUnsigned!.Value, refused, illegal, emit, res.ExitCodeUnsigned == 0 && wrote);
         }
 

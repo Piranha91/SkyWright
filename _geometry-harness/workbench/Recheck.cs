@@ -191,11 +191,13 @@ internal static class Recheck
         IEnumerable<string> buildDirs, string? localProbesRoot, Action<string> say, IReadOnlyList<string>? disabled = null,
         IReadOnlyList<string>? moved = null, CancellationToken ct = default,
         IReadOnlyList<(string Key, SkyWright.Engine.Vec3 Home, SkyWright.Engine.Vec3 At)>? routeAt = null, Action<string>? armReported = null,
-        bool batch = false, IReadOnlyList<RequestedEdit>? asked = null, RecheckPairReuse? pairReuse = null)
+        bool batch = false, IReadOnlyList<RequestedEdit>? asked = null, RecheckPairReuse? pairReuse = null,
+        IReadOnlyList<RecheckPairReuse.Receipt>? scanPairs = null)
     {
         var clock = Stopwatch.StartNew();
         pairReuse ??= new RecheckPairReuse();
         bool reusePairs = Environment.GetEnvironmentVariable("WB_RECHECK_PAIR_REUSE") != "0";
+        if (reusePairs && scanPairs is not null) foreach (var receipt in scanPairs) pairReuse.Offer(receipt);
         var pairJobs = new List<RecheckPairReuse.Job>();
         Directory.CreateDirectory(workDir);
         if (!ProbeOfCheck.TryGetValue(row.CheckId, out var probe)) throw new InvalidOperationException($"a {row.CheckId} row has no probe re-run here.");

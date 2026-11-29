@@ -10,9 +10,31 @@ internal sealed class RecheckPairReuse
     internal const int MaxFiles = 6;
     internal const long MaxBytes = 128L * 1024 * 1024;
     internal sealed record Job(string Package, string Output, IReadOnlyList<string> Inputs, IReadOnlyDictionary<string, string> InputHashes);
-    sealed record Receipt(string Package, string Path, string Sha256, long Bytes);
+    internal sealed record Receipt(string Package, string Path, string Sha256, long Bytes);
     readonly List<Receipt> receipts = new();
     readonly object sync = new();
+
+    /// <summary>A verified bundle's optional answers use the same bounded session owner as completed proof arms.
+    /// The frozen receipt hash, not the file's current bytes alone, is the authority.</summary>
+    internal bool Offer(Receipt receipt)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(receipt.Package) || receipt.Bytes <= 0 || receipt.Bytes > MaxBytes
+                || new FileInfo(receipt.Path).Length != receipt.Bytes || !string.Equals(Sha(receipt.Path), receipt.Sha256, StringComparison.OrdinalIgnoreCase)) return false;
+            lock (sync)
+            {
+                if (receipts.Any(r => r.Package == receipt.Package && string.Equals(r.Path, receipt.Path, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(r.Sha256, receipt.Sha256, StringComparison.OrdinalIgnoreCase))) return true;
+                receipts.RemoveAll(r => string.Equals(r.Path, receipt.Path, StringComparison.OrdinalIgnoreCase));
+                receipts.Add(receipt with { Sha256 = receipt.Sha256.ToUpperInvariant() });
+                while (receipts.Count > MaxFiles || receipts.Sum(r => r.Bytes) > MaxBytes) receipts.RemoveAt(0);
+            }
+            return true;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
 
     internal Job? Prepare(string probe, string folder, string? local, string package, string workDir, List<string> args)
     {
@@ -65,14 +87,7 @@ internal sealed class RecheckPairReuse
         {
             var size = new FileInfo(job.Output).Length;
             if (size <= 0 || size > MaxBytes) return false;
-            var receipt = new Receipt(job.Package, job.Output, Sha(job.Output), size);
-            lock (sync)
-            {
-                receipts.RemoveAll(r => r.Path == job.Output);
-                receipts.Add(receipt);
-                while (receipts.Count > MaxFiles || receipts.Sum(r => r.Bytes) > MaxBytes) receipts.RemoveAt(0);
-            }
-            return true;
+            return Offer(new Receipt(job.Package, job.Output, Sha(job.Output), size));
         }
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }

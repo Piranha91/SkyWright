@@ -1801,7 +1801,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             moved: contact ? new[] { key } : null, ct: ct,
             routeAt: contact && _trials?.Proving is { } pe ? new[] { (key, pe.Before.Position, pe.After.Position) } : null,
             armReported: contact && FormKey.TryFactory(key, out var pk) ? arm => _window?.Dispatcher.BeginInvoke(() => _session.ArmReported(pk, arm)) : null,
-            asked: _trials?.Proving is { } pv ? new[] { Recheck.Asked(pv) } : null, pairReuse: _proofPairs), ct);   // the trial patch is this one edit (proposal 03 R0)
+            asked: _trials?.Proving is { } pv ? new[] { Recheck.Asked(pv) } : null, pairReuse: _proofPairs, scanPairs: b.PairResults), ct);   // the trial patch is this one edit (proposal 03 R0)
         var un = Path.Combine(work, "unpatched.json"); var pa = Path.Combine(work, "patched.json");
         return new TrialRecheck(r, ClearRule.OthersOfRef(un, pa, r.Row.Id, key), ClearRule.StillHolding(pa, key), population, r.ContactNew,
                                 contact ? NudgeProofRule.HeldPairs(un, key) : null, r.Route);
@@ -2361,7 +2361,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             s => _window?.Dispatcher.BeginInvoke(() => Say("batch proof: " + s)), moved: keys, ct: ct,
             routeAt: edits.Select(e => (e.Ref.ToString(), e.Before.Position, e.After.Position)).ToList(),
             armReported: arm => _window?.Dispatcher.BeginInvoke(() => { foreach (var e in edits) _session.ArmReported(e.Ref, arm); }), batch: true,
-            asked: edits.Select(Recheck.Asked).ToList(), pairReuse: _proofPairs), ct);   // the trial patch is exactly these edits (proposal 03 R4)
+            asked: edits.Select(Recheck.Asked).ToList(), pairReuse: _proofPairs, scanPairs: b.PairResults), ct);   // the trial patch is exactly these edits (proposal 03 R4)
         var route = edits.ToDictionary(e => e.Ref, e => r.RouteEach?.GetValueOrDefault(e.Ref.ToString()) ?? r.Route ?? new RouteArmResult("not run", "the route arm did not run", Array.Empty<string>()));
         return new NudgeBatchProofRun(r, Path.Combine(dir, "unpatched.json"), Path.Combine(dir, "patched.json"), route, "population of the trial patch");
     }
@@ -2939,7 +2939,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             var row = open.Row; var arm = b.Arm; var dir = b.Dir;
             var routeAt = nudged is null ? null : Recheck.RouteTargets(_session, nudged);
             var r = await Task.Run(() => Recheck.RunAll(dir, arm, row, plugin, mod, t.Instance, t.Profile, game, work, engine, conflictdiff,
-                buildDirs, harness, s => _window?.Dispatcher.BeginInvoke(() => Say("re-check: " + s)), disabled, nudged, routeAt: routeAt, pairReuse: _proofPairs));
+                buildDirs, harness, s => _window?.Dispatcher.BeginInvoke(() => Say("re-check: " + s)), disabled, nudged, routeAt: routeAt, pairReuse: _proofPairs, scanPairs: b.PairResults));
             LastRecheck = r;
             Shell.SetBanner(Recheck.Banner(open.Rank, r, NameOf));
             // the Edits line of each nudged object says this re-check's short words (review E2)

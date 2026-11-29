@@ -3425,6 +3425,21 @@ def case_416(tmp):
     check(len(ojobs) >= 3 and ok_reads and not any("--pair-cache" in c for c in others),
           f"{case}: each of overlapprobe's {len(ojobs)} jobs writes its pair results and reads every earlier job's; no other "
           f"probe's command line names a pair cache")
+    check(all(j.get("pairResults", {}).get("sha256") == sha(j["pairResults"]["path"]) for j in ojobs if j.get("pairResults"))
+          and all(j.get("pairResults") for j in ojobs), f"{case}: every completed overlap job records its actual pair artifact hash")
+    receipts = [load(p) for p in (run / "receipts").glob("geometry.object-overlap__*.json")]
+    credited = [o for r in receipts if r.get("validation", {}).get("accepted") for o in r.get("outputs", [])
+                if o["path"].endswith(".pair-results.jsonl.gz")]
+    check(len(credited) == len(ojobs) and all(o["sha256"] == sha(run / o["path"]) for o in credited),
+          f"{case}: accepted sweep receipts carry every pair artifact after the primary emit")
+    expect(evalrun(["finalize", "--run", run]).returncode, 0, f"{case}: finalize pair evidence", "pair receipts")
+    bundle = tmp / (case + "-bundle")
+    expect(evalrun(["bundle", "--run", run, "--out", bundle, "--no-names"]).returncode, 0, f"{case}: bundle pair evidence", "pair receipts")
+    verified = tmp / (case + "-verified.json")
+    expect(evalrun(["verify-bundle", bundle, "--out", verified]).returncode, 0, f"{case}: verify pair evidence", "pair receipts")
+    pair_outputs = [o for o in (load(verified) or {}).get("receiptOutputs", []) if o["path"].endswith(".pair-results.jsonl.gz")]
+    check(len(pair_outputs) == len(credited) and all(o["present"] and o["matches"] and sha(bundle / o["path"]) == o["sha256"] for o in pair_outputs),
+          f"{case}: verify-bundle resolves every pair artifact to its hash-checked evidence copy")
 
 
 CASES["case-412"] = case_412

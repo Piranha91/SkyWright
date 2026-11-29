@@ -250,6 +250,7 @@ public sealed class PreparedMeshCache(long maxBytes)
 /// Put are thread-safe; Read and Write run with no query in flight.</summary>
 public sealed class PairResultCache
 {
+    public const string FileSuffix = ".pair-results.jsonl.gz";
     /// <summary>QueryPlaced's parameters the key covers.</summary>
     public static readonly string[] KeyedParameters = { "worldA", "a", "worldB", "b", "tolerance", "maxTrianglePairs" };
     /// <summary>Constant per run: recorded in the file header; a file whose header differs is not read.</summary>

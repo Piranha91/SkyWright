@@ -12,6 +12,16 @@ public static partial class SelfTest
 {
     static int _green, _red, _skipped;
 
+    public static int RunPairs()
+    {
+        _green = _red = _skipped = 0;
+        SelfTestPairs.Run(Case);
+        SelfTestSweep.Run(Case);
+        SelfTestFinalize.RunRows(Case);
+        Console.WriteLine($"pair and sweep integration: {_green} passed, {_red} failed");
+        return _red == 0 ? 0 : 1;
+    }
+
     public static int RunOcclusion()
     {
         _green = _red = _skipped = 0;
@@ -170,6 +180,7 @@ public static partial class SelfTest
         IdentityCases();
         SelfTestSweep.Run(Case);
         SelfTestFinalize.Run(Case);
+        SelfTestPairs.Run(Case);
         SelfTestFinalize.RunEvaluate(Case);
         EvaluateStageCases();
         SelfTestFinalize.RunBundle(Case);
