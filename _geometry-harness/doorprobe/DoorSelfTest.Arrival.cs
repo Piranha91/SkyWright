@@ -108,6 +108,17 @@ static partial class DoorSelfTest
         line("DA10", "physical facts do not admit the held character or player clauses", doors.Rows.All(r => r.Characters.State == DoorState.NotJudged)
             && DoorEmit.File(doors, null, null, "fixture", null).Coverage!.Where(c => c.Population.Contains("the player", StringComparison.Ordinal)
                 || c.Population.Contains("characters walking", StringComparison.Ordinal)).All(c => c.Judged == 0) ? null : "static facts changed behavioral admission");
+        var mainCoverage = DoorEmit.File(doors, null, null, "fixture", null).Coverage!;
+        line("DA14", "the primary bundle output retains separate static measurement coverage",
+            mainCoverage.Any(c => c.Population == "load doors: physical supporting surfaces" && c.Judged == 4
+                && c.Note!.Contains("no actual landing or behavior verdict", StringComparison.Ordinal))
+            && mainCoverage.Any(c => c.Population == "load doors: local navigation facts" && c.Judged == 4) ? null : "primary output lost the static coverage");
+        doors.ArrivalFacts = stopped;
+        var partialCoverage = DoorEmit.File(doors, null, null, "fixture", null).Coverage!;
+        line("DA15", "an interrupted arrival phase cannot become a complete negative in bundle coverage",
+            partialCoverage.Where(c => c.Population is "load doors: physical supporting surfaces" or "load doors: local navigation facts")
+                .All(c => c.Judged == 0 && c.Unjudgeable!.Values.Sum() == 4) ? null : "unvisited arrivals became judged");
+        doors.ArrivalFacts = report;
         bool changed = false;
         try
         {

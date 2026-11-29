@@ -58,8 +58,9 @@ internal static partial class DoorWords
         if (Arrival().Match(rest) is { Success: true } x)
         {
             string side = x.Groups["side"].Value, b = x.Groups["b"].Value;
-            return $"Characters who follow you through {door} in {cell} from {a} cannot walk on from where it puts them in {arr}: with {b}'s navmesh "
-                   + $"the floor they walk on is {Where(x.Groups["w"].Value, side)}, and with the navmesh {a} was made for it is {Where(x.Groups["o"].Value, "across")}. "
+            return $"An older check measured the arrival from {door} in {cell} from {a}: in {arr}, {b}'s navigation surface is "
+                   + $"{Where(x.Groups["w"].Value, side)}, and with the navmesh {a} was made for it is {Where(x.Groups["o"].Value, "across")}. "
+                   + "That distance does not establish whether characters can walk on after using the door. "
                    + PlayerNotChecked;
         }
         if (Pair().Match(rest) is { Success: true } p)

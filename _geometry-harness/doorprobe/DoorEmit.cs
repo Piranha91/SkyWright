@@ -99,6 +99,19 @@ static class DoorEmit
                 new Dictionary<string, long> { [LoadDoorRule.FallHeld] = res.Population },
                 res.SetAside.ToDictionary(kv => kv.Key, kv => kv.Value), $"population {res.Population}; held"),
         };
+        if (res.ArrivalFacts is { } arrival)
+        {
+            // The verified primary output carries measurement coverage even when the
+            // detailed diagnostic sidecar is not included by an older bundle reader.
+            CoverageLine Static(string name, Func<DoorArrivalFact, bool> complete) => new(name,
+                arrival.Facts.Count(complete), new Dictionary<string, long>
+                {
+                    ["inputs were incomplete or the arrival was not visited"] = arrival.Facts.Count(f => !complete(f))
+                }, Note: $"{arrival.Facts.Count} requested door views; {arrival.Cost.ScenesBuilt} shared scenes; "
+                    + $"{arrival.StopReason}; authored static measurements only, no actual landing or behavior verdict");
+            coverage.Add(Static("load doors: physical supporting surfaces", f => f.GeometryComplete));
+            coverage.Add(Static("load doors: local navigation facts", f => f.LocalNavComplete));
+        }
         return new ConflictFile("doorprobe", instance, DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), conflicts, coverage,
                                 baseFile is null ? null : Predicates(baseFile, res), basePath, "load-time", "baseline", identity);
     }

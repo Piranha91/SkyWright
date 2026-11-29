@@ -83,6 +83,17 @@ public sealed class DoorWordsTests
     }
 
     [Fact]
+    public void Historical_distance_rows_preserve_measurements_without_repeating_the_rejected_behavior_claim()
+    {
+        var said = Say("door 000123:SdA.esp from SdA.esp in Hall; to 000124:SdA.esp in Outside; characters: 259.7 u across and 0 u up from SdB.esp's navmesh; own: 0 u across and 0 u up; across");
+        Assert.Contains("An older check measured", said);
+        Assert.Contains("260 units", said);
+        Assert.Contains("does not establish whether characters can walk on", said);
+        Assert.DoesNotContain("cannot walk on from where it puts them", said);
+        Plain(said);
+    }
+
+    [Fact]
     public void The_check_is_held_with_its_own_sentence_from_the_registry()
     {
         var held = Launcher.Registry().Single(c => c.Id == DoorWords.CheckId);
