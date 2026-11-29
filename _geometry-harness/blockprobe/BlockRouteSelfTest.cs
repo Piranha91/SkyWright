@@ -12,6 +12,7 @@ static class BlockRouteSelfTest
 {
     public static int Run() => ProbeSelfTest.Run("blockprobe", "BlockFixture through the per-reference decisions", t =>
     {
+        BlockReadFeedSelfTest.Check(t);
         var w = F.Write(t.Root);
         t.Check("PD3-K-F0 the fixture writes BkMaster.esm, BkMover.esp and meshes\\pd3\\box.nif",
                 w.Order.Count == 2 && w.Order.All(File.Exists) && File.Exists(Path.Combine(w.ModsDir, F.MasterKey.Name, "meshes", F.MeshRel)),

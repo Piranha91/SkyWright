@@ -74,6 +74,7 @@ using HousecarlCore.Progress;
 using var __run = RunLog.BeginProcess("blockprobe", args);
 // Known answers for which version of a moved or deleted reference this probe's walk keeps (_shared/MovedRefFixture.cs).
 if (args.Length >= 1 && args[0] == "--moved-ref-selftest") return BlockSelfTest.Run();
+if (args.Length >= 1 && args[0] == "--space-read-selftest") return BlockSelfTest.Run(prepared: true);
 // Known answers for the per-reference decisions over a synthetic two-room order (_shared/BlockFixture.cs).
 if (args.Length >= 1 && args[0] == "--self-test") return BlockRouteSelfTest.Run();
 // The route-cut fixture: written for tests/test_route_cut_rows.py, which runs the real probe on it.
@@ -269,6 +270,20 @@ Console.WriteLine($"target touches {targetCells.Count:N0} cells: "
 // about the neighbours is loaded; the diff-based charter stands.
 // The walk's accumulation lives in BlockWalk.cs (so --moved-ref-selftest runs the same code); these are its maps.
 var walk = new BlockWalk(targetCells, nearGrids);
+BlockReadFeed? preparedWalk = null;
+if (nears.Count > 0)
+{
+    string? whole = !WorldReadSwitch.On(out var refusal) ? (refusal ?? "the world read is off")
+        : stateSpec is not null ? "the named state needs the whole switch index"
+        : bosOn && BosDiscovery.Discover(assets.LooseRoots).Count > 0 ? "the active swapper layer needs the whole form index"
+        : null;
+    if (whole is null)
+    {
+        try { preparedWalk = BlockReadFeed.Open(paths, WorldReadSwitch.CacheFolder, targetCells.Values); }
+        catch (WorldReadException ex) { whole = ex.Message; }
+    }
+    Console.WriteLine(preparedWalk?.Describe() ?? "world read: full route walk because " + whole);
+}
 var floorRefsByWorld = walk.FloorRefsByWorld;
 var floorLandByWorld = walk.FloorLandByWorld;
 var floorTally = new FloorFeed.Tally();
@@ -300,8 +315,9 @@ var definedBy = walk.DefinedBy;     // ref -> the first plugin that placed it, f
 __run.Feature("plugins", paths.Count, "plugins").Stage("scan", "reading plugins", paths.Count, "plugins");
 
 
-foreach (var p in paths)
+for (int plugin = 0; plugin < paths.Count; plugin++)
 {
+    var p = paths[plugin];
     __run.Advance();
     ISkyrimModGetter m;
     try { m = BlockWalk.Open(p)!; }
@@ -312,7 +328,7 @@ foreach (var p in paths)
         {
             bos.Plugin(m);
             string name = Path.GetFileName(p);
-            foreach (var rec in m.EnumerateMajorRecords())
+            foreach (var rec in preparedWalk is null ? m.EnumerateMajorRecords() : WorldRead.TopLevelRecords(m))
             {
                 bos.Record(rec);
                 if (rec is IPlacedGetter pg) { if (pg.IsDeleted) enableFacts.NoteDeleted(pg.FormKey); continue; }
@@ -323,11 +339,15 @@ foreach (var p in paths)
                 ActorBand.CollectRecord(rec, npcFacts, raceFacts);
             }
 
-            walk.Plugin(m, name, cp =>
+            void PerCell(CellPlacements cp)
             {
                 bos.Cell(cp);
+                if (preparedWalk is not null)
+                    foreach (var d in cp.DeletedRefs ?? []) enableFacts.NoteDeleted(d.FormKey);
                 foreach (var r in cp.Refs) enableFacts.Note(r);
-            });
+            }
+            if (preparedWalk is null) walk.Plugin(m, name, PerCell);
+            else walk.Prepared(m, name, preparedWalk.Cells(plugin), PerCell);
         }
     }
     // A plugin opens lazily: one whose groups fail while this walk reads them is refused, named (_shared/PluginOpen.cs).

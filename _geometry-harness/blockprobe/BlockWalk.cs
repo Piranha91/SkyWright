@@ -69,7 +69,20 @@ sealed class BlockWalk
     void Walk(ISkyrimModGetter m, string name, Action<CellPlacements> perCell)
     {
         Floor.ObserveMod(m);   // the floor reach's lists and base boxes, before the plugin's cells (FloorFeed)
-        foreach (var cp in LastSighting.Cells(m))
+        Cells(LastSighting.Cells(m), name, perCell);
+    }
+
+    /// <summary>Same admission/last-sighting owners over the prepared reader's complete holder closure.</summary>
+    public void Prepared(ISkyrimModGetter m, string name, IEnumerable<CellPlacements> cells, Action<CellPlacements> perCell)
+    {
+        Floor.ObserveLists(m);
+        foreach (var rec in WorldRead.TopLevelRecords(m)) Floor.NoteBase(rec);
+        Cells(cells, name, perCell);
+    }
+
+    void Cells(IEnumerable<CellPlacements> cells, string name, Action<CellPlacements> perCell)
+    {
+        foreach (var cp in cells)
         {
             perCell(cp);
             Floor.Observe(cp, name);

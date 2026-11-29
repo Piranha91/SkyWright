@@ -44,6 +44,7 @@ static class BlockNearSelfTest
 
         var nearOf = new Dictionary<string, Dictionary<string, List<string>>>(StringComparer.Ordinal);   // label -> judged key -> NearOf
         var floorFrom = new Dictionary<string, Dictionary<string, List<string>?>>(StringComparer.Ordinal);   // label -> judged key -> FloorFrom
+        string readMode = "on";
         (int Exit, string Out, Dictionary<string, string>? Judged, JsonElement? Near) Probe(string profile, string label, params string[] args)
         {
             var rows = Path.Combine(t.Root, label + ".route-cut-rows.json");
@@ -51,6 +52,8 @@ static class BlockNearSelfTest
             foreach (var a in args.Concat(new[] { "--rows", rows })) psi.ArgumentList.Add(a);
             psi.Environment["HOUSECARL_MO2_INSTANCE"] = inst; psi.Environment["HOUSECARL_MO2_PROFILE"] = profile; psi.Environment["HOUSECARL_GAME_PATH"] = game;
             psi.Environment["HOUSECARL_RUNLOG_DIR"] = Path.Combine(t.Root, "runlog");
+            psi.Environment[WorldReadSwitch.SwitchVariable] = readMode;
+            psi.Environment[WorldReadSwitch.CacheVariable] = Path.Combine(t.Root, "near-world-read");
             using var p = Process.Start(psi)!;
             var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
             p.WaitForExit();
@@ -174,6 +177,18 @@ static class BlockNearSelfTest
         t.Check("NR-10 skeleton reads include the missing input once", tracked.Identities.SingleOrDefault() is
             { Source: null, Sha256: null } missing && missing.RelativePath == SkyWright.Engine.AssetInputSnapshot.PathOf("meshes/missing-skeleton.nif"),
             "controller input cannot disappear from the receipt");
+        readMode = "off";
+        var fullBound = Probe("P", "nr-full-bound", "--order", candidate, "RnMaster.esm", "--near", Fk(F.K), "--also-at", "-400,0,0");
+        var fullFloor = Probe("P", "nr-full-floor", "RnMaster.esm", "--near-file", slab);
+        bool Same(string a, string b) => System.Text.Json.Nodes.JsonNode.DeepEquals(
+            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(t.Root, a + ".route-cut-rows.json"))),
+            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(t.Root, b + ".route-cut-rows.json"))));
+        t.Check("NR-11 prepared single reads preserve the entire ordered proof including asset receipts", fullBound.Exit == 0
+            && bound.Out.Contains("world read: route spaces and complete holders:", StringComparison.Ordinal)
+            && Same("nr-bound", "nr-full-bound"), Last(fullBound.Out));
+        t.Check("NR-12 prepared batch reads preserve every row and floor dependency", fullFloor.Exit == 0
+            && floorRun.Out.Contains("world read: route spaces and complete holders:", StringComparison.Ordinal)
+            && Same("nr-floor", "nr-full-floor"), Last(fullFloor.Out));
     }
 
     static void CopyDir(string from, string to)
