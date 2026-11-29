@@ -168,6 +168,10 @@ public sealed class WorldRead
     /// parse), so a test can change the plugin there.</summary>
     internal static Action<string>? BeforePrepare;
 
+    /// <summary>Test seam: called with a plugin's path just before its records are parsed into the prepared file, so a test
+    /// can write to the plugin while it is being prepared.</summary>
+    internal static Action<string>? WhilePreparing;
+
     /// <summary><see cref="Open"/> as the Engine build <paramref name="engine"/> would (tests simulate a second build).</summary>
     internal static WorldRead Open(IReadOnlyList<string> orderedPluginPaths, string cacheFolder, Guid engine, Action<int, int>? onPrepared = null)
     {
@@ -226,8 +230,9 @@ public sealed class WorldRead
     }
 
     /// <summary>Make the plugin's prepared file and load it, from the content <paramref name="sha"/> was taken of. The plugin
-    /// is held open for the whole preparation, readable by others but not writable, movable or deletable, and hashed once
-    /// more through that handle: the bytes parsed are then the bytes hashed. When they are not the bytes hashed earlier, the
+    /// is opened readable by others but not writable, movable or deletable, and hashed once more through that handle: the
+    /// bytes parsed are then the bytes hashed. A plugin up to <see cref="InMemoryLimit"/> is read whole through it and the
+    /// file let go before the parse, which reads those bytes; a larger one is held for its whole parse. When they are not the bytes hashed earlier, the
     /// plugin changed since: <paramref name="refuseIfChanged"/> (a query's rebuild, which answers beside the old content)
     /// refuses and writes nothing; otherwise (the open, which has answered nothing yet) the plugin is read under its new
     /// hash, which the result returns. An unreadable plugin is an error naming it.
@@ -245,9 +250,20 @@ public sealed class WorldRead
         try { hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { throw new WorldReadException($"The plugin {name} could not be read ({ex.Message}); check that the file is not locked.", ex, path); }
+        byte[]? content = null;
         using (hold)
         {
-            string now = WorldReadFile.ContentSha(hold);
+            string now;
+            if (hold.Length <= InMemoryLimit)
+            {
+                // A plugin up to the limit is read whole through the hold and parsed from those bytes, so the file is let
+                // go before the parse: a patch the app writes meanwhile lands (risk 1 of the shared world read).
+                try { content = ReadWhole(hold); }
+                catch (IOException ex)
+                { throw new WorldReadException($"The plugin {name} could not be read ({ex.Message}); check that the file is not locked.", ex, path); }
+                now = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
+            }
+            else now = WorldReadFile.ContentSha(hold);
             if (now != sha)
             {
                 if (refuseIfChanged)
@@ -255,8 +271,34 @@ public sealed class WorldRead
                 sha = now;
                 if (TryLoad(cache, path, sha, engine) is { } ready) return (ready, sha, false);
             }
-            return (Write(cache, path, sha, engine, name), sha, false);
+            if (content is null)
+            {
+                // A larger plugin (a base-game master) stays held for its whole parse, readable by others but not writable.
+                WhilePreparing?.Invoke(path);
+                return (Write(cache, path, sha, engine, name, null), sha, false);
+            }
         }
+        WhilePreparing?.Invoke(path);
+        return (Write(cache, path, sha, engine, name, content), sha, false);
+    }
+
+    /// <summary>The largest plugin read into memory for its preparation, 64 MiB: on the lab every plugin but Skyrim.esm (250
+    /// MB; Dragonborn.esm is 64.7 MB, the mods' largest 22 MB), and at most 8 preparations at once hold 512 MiB. Larger ones
+    /// are held open while parsed, so a write to one of them fails until that parse ends (about 7 s for Skyrim.esm).</summary>
+    internal static long InMemoryLimit = 64L << 20;
+
+    static byte[] ReadWhole(FileStream fs)
+    {
+        fs.Position = 0;
+        var bytes = new byte[fs.Length];
+        int at = 0;
+        while (at < bytes.Length)
+        {
+            int n = fs.Read(bytes, at, bytes.Length - at);
+            if (n == 0) throw new IOException($"the file ended after {at:N0} of {bytes.Length:N0} bytes");
+            at += n;
+        }
+        return bytes;
     }
 
     /// <summary>The turn to prepare one prepared file: a machine-wide named mutex per file path, so two programs (the app's
@@ -276,11 +318,11 @@ public sealed class WorldRead
         public void Dispose() { _m.ReleaseMutex(); _m.Dispose(); }
     }
 
-    /// <summary>Prepare and load, the plugin held unchanged by the caller.</summary>
-    static WorldFile Write(string cache, string path, string sha, Guid engine, string name)
+    /// <summary>Prepare and load: from <paramref name="content"/>, the plugin's bytes, or else from the file the caller holds unchanged.</summary>
+    static WorldFile Write(string cache, string path, string sha, Guid engine, string name, byte[]? content)
     {
         string at, final = WorldReadFile.PathFor(cache, sha, name, Schema, engine);
-        try { at = WorldReadFile.WriteFor(path, sha, final, Schema, engine); }
+        try { at = WorldReadFile.WriteFor(path, sha, final, Schema, engine, content); }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             throw new WorldReadException($"The plugin {name} could not be read for the world read ({ex.GetType().Name}: {ex.Message}); check that it is a complete Skyrim Special Edition plugin, or take it out of the load order.", ex, path);
