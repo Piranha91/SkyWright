@@ -197,6 +197,7 @@ else
     orderedPaths = cfg.OrderedPaths;
 }
 using var assets = assetsBuilt;
+var consumedAssets = cfg is null ? null : new AssetInputSnapshot(assets);
 
 var paths = orderedPaths.Where(p => !exclude.Contains(Path.GetFileName(p))).ToList();
 var targetPaths = new List<string>();
@@ -448,9 +449,14 @@ Geo Geometry(string rel)
 {
     if (geoCache.TryGetValue(rel, out var hit)) return hit;
     var full = rel.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? rel : Path.Combine("meshes", rel);
-    var res = assets.ResolveForPlacement(full);
-    if (res.Sources.Count == 0) return geoCache[rel] = new Geo(Aabb.Empty, false, false, null, "unresolved");
-    var (bytes, _) = AssetResolver.ReadPlacementSource(res.Sources[0]);
+    byte[]? bytes;
+    if (consumedAssets is not null) bytes = consumedAssets.Read(full).Bytes;
+    else
+    {
+        var res = assets.ResolveForPlacement(full);
+        if (res.Sources.Count == 0) return geoCache[rel] = new Geo(Aabb.Empty, false, false, null, "unresolved");
+        (bytes, _) = AssetResolver.ReadPlacementSource(res.Sources[0]);
+    }
     if (bytes is null) return geoCache[rel] = new Geo(Aabb.Empty, false, false, null, "unresolved");
     var o = NifGeometry.Measure(bytes, includeTriangles: true);
     if (o.Model is null) return geoCache[rel] = new Geo(Aabb.Empty, false, false, null, "unreadable");
@@ -480,7 +486,7 @@ Geo Geometry(string rel)
 float ActorHeight = ActorBand.ScaleOneHeight;
 const float Clearance = ActorBand.StepHeight;
 const float TriInset = 12f;       // navprobe's edge-graze forgiveness
-ActorBand.ResolveControllers(raceFacts, assets);
+ActorBand.ResolveControllers(raceFacts, assets, consumedAssets is null ? null : (path, hash) => consumedAssets.MatchDecoded(path, hash));
 var (fallbackTop, fallbackSrc) = ActorBand.TallestPlayable(raceFacts);
 Console.WriteLine(FloorFeed.BandLine(controllerBand) + $"; top fallback {fallbackSrc}; the surface rules keep the navmesh-relative band {Clearance:0}..top");
 Console.WriteLine($"   population: {(pop.Mode == PopulationMode.Flags ? "FLAGS (the record's own initially-disabled flag; the pre-Q27 default)" : $"LOAD-TIME state '{pop.StateName}' (the XESP enable chain) — obstacles, floors, the band and the navcuts all judged on it")}");
@@ -999,7 +1005,20 @@ if (rowsPath is not null)
                                                      targetCells.Values.Select(c => c.CellEditorId ?? c.Cell.ToString()).ToList(), RouteMargin) { References = nears.Select(n => n.Key.ToString()).ToList() }
         : near is { } nk3 ? new RouteCutRows.Near(nk3.ToString(), alsoAt.Select(a => new[] { a.X, a.Y, a.Z }).ToList(),
                                                           targetCells.Values.Select(c => c.CellEditorId ?? c.Cell.ToString()).ToList(), RouteMargin) : null;
-    RouteCutRows.Write(rowsPath, targets, pop.StateName, cutTally, cutRows, judgedRows, nearInfo);
+    RouteCutInputs? inputs = null;
+    if (cfg is not null)
+    {
+        // Re-resolve provider priority and overlays, then hash plugin/overlay bytes without the resolver's mtime cache.
+        var identity = cfg.Identity(pop.Identity, pop.StateName);
+        var current = HarnessOrderCli.Resolve(profileName, profileDir, modsDir, dataDir, overwriteDir, GamePath, orderFile, null, null);
+        if (current.Refused || current.Identity(pop.Identity, pop.StateName).Fingerprint != identity.Fingerprint)
+            throw new IOException("The route configuration changed during measurement; retry with a stable load order.");
+        RouteCutInputs.ConfirmFiles(identity); consumedAssets!.ConfirmUnchanged();
+        inputs = new(RouteCutInputs.CurrentPolicy, identity,
+            new(targets, nears.Select(n => new RouteCutNear(n.Key.ToString(), n.AlsoAt.Select(p => new[] { p.X, p.Y, p.Z }).ToArray())).ToArray(),
+                multiNear, geometrySource, controllerBand, bosOn, exclude.ToArray()), consumedAssets.Identities.ToArray());
+    }
+    RouteCutRows.Write(rowsPath, targets, pop.StateName, cutTally, cutRows, judgedRows, nearInfo, inputs);
     Console.WriteLine($"\n   wrote {cutRows.Count:N0} route-cut rows and {judgedRows.Count:N0} judged reference(s) -> {rowsPath}");
 }
 

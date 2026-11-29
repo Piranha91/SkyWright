@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HarnessShared;
 
 namespace Workbench;
 
@@ -16,12 +17,16 @@ internal sealed record RouteRun(IReadOnlyDictionary<string, RouteJudged> Judged,
     /// within the reading's reach at a point it read). Null when
     /// any judged row lacks the list (a blockprobe from before it): then nothing shows whose floor a verdict read.</summary>
     internal IReadOnlyDictionary<string, IReadOnlyList<string>>? FloorFrom { get; init; }
+    internal RouteCutInputs? Inputs { get; init; }
 }
 
 /// <summary>The route arm's word on a nudge (Gate E): "held" (no walking route cut), "cut" (the move makes one), "not confirmed"
 /// (the two runs cannot show it), or "not run" (the scan did not include the route-cut check); its sentence, the cuts that were
 /// already there before the move and remain, and its seconds.</summary>
-internal sealed record RouteArmResult(string Word, string Sentence, IReadOnlyList<string> Remains, double Seconds = 0);
+internal sealed record RouteArmResult(string Word, string Sentence, IReadOnlyList<string> Remains, double Seconds = 0)
+{
+    internal IReadOnlyList<ArmReceipt> Receipts { get; init; } = Array.Empty<ArmReceipt>();
+}
 
 /// <summary>Gate E's route arm: blockprobe (the owner of the route-cut rule) judges, with <c>--near</c>, the moved object and every
 /// object whose verdict its move can change, on the unpatched order and on the patched one, and lists every reference it
@@ -70,12 +75,30 @@ internal static class RouteCutProof
                     floorFrom[fk.ToLowerInvariant()] = ff.EnumerateArray().Select(x => (x.GetString() ?? "").ToLowerInvariant()).Where(x => x.Length > 0).ToList();
                 else everyFloor = false;
             }
-            return new(map, near, rowsPath, null, nearOf) { FloorFrom = everyFloor && map.Count > 0 ? floorFrom : null };
+            return new(map, near, rowsPath, null, nearOf) { FloorFrom = everyFloor && map.Count > 0 ? floorFrom : null,
+                Inputs = r.TryGetProperty("Inputs", out var inputs) && inputs.ValueKind == JsonValueKind.Object ? inputs.Deserialize<RouteCutInputs>() : null };
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
             return new(new Dictionary<string, RouteJudged>(), null, rowsPath, $"its rows file could not be read ({ex.Message})");
         }
+    }
+
+    internal static RouteRun Bind(RouteRun run, ConfigurationIdentity expected, RouteCutQuestion question)
+    {
+        if (run.Refused is not null) return run;
+        try { return run with { Refused = run.Inputs?.Unbound(expected, question)
+            ?? (run.Inputs is null ? "the route rows record no configuration or question; rebuild blockprobe and prove again" : null) }; }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException)
+        { return run with { Refused = ex.Message }; }
+    }
+
+    internal static ArmReceipt Receipt(RouteRun run, string label, string build)
+    {
+        var input = run.Inputs ?? throw new InvalidDataException("The route input receipt is absent; prove again.");
+        return new("blockprobe", label, run.Path, RecheckDelta.Sha256Of(run.Path), build, input.Configuration.Fingerprint,
+            input.Configuration.Population, input.Policy, run.Refused is null, run.Judged.Values.LongCount(v => Unjudged.Contains(v.Verdict)),
+            input.Question.Fingerprint());
     }
 
     static string Plain(string verdict) => verdict switch

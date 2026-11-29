@@ -148,6 +148,32 @@ static class BlockNearSelfTest
                 && batch.Judged?.GetValueOrDefault(Fk(F.G)) == "NotMeasured" && ffG.GetValueOrDefault(Fk(F.G)) is { Count: 0 }
                 && floorRun.Judged?.GetValueOrDefault(Fk(F.S)) == "NotMeasured" && ffS.GetValueOrDefault(Fk(F.S)) is { Count: 0 },
                 $"with G: FloorFrom {ShowFf(ffG)}; verdicts {Show(batch.Judged)} / with S: FloorFrom {ShowFf(ffS)}; verdicts {(floorRun.Exit == 0 ? Show(floorRun.Judged) : $"exit {floorRun.Exit}: {Last(floorRun.Out)}")}");
+        string candidate = Path.Combine(t.Root, "nr-order.json");
+        File.WriteAllText(candidate, JsonSerializer.Serialize(new CandidateFile(1, "route receipt", "P", new[] { "RnMaster.esm" },
+            null, Array.Empty<string>(), null), CandidateFile.Json));
+        var bound = Probe("P", "nr-bound", "--order", candidate, "RnMaster.esm", "--near", Fk(F.K), "--also-at", "-400,0,0");
+        var cfg = HarnessOrderCli.Resolve("P", Path.Combine(inst, "profiles", "P"), Path.Combine(inst, "mods"), Path.Combine(game, "Data"),
+            Path.Combine(inst, "overwrite"), game, candidate, null, null);
+        RouteCutInputs? receipt = null;
+        if (bound.Exit == 0)
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(t.Root, "nr-bound.route-cut-rows.json")));
+            receipt = document.RootElement.GetProperty("Inputs").Deserialize<RouteCutInputs>();
+        }
+        var question = RouteCutQuestion.ForProof(new[] { "RnMaster.esm" }, new[] { new RouteCutNear(Fk(F.K), new[] { new[] { -400f, 0, 0 } }) }, false);
+        t.Check("NR-9 actual ordered route rows bind configuration, question and model bytes", receipt is not null
+            && receipt.Unbound(cfg.Identity("load-time", "baseline"), question) is null && receipt.Assets.Count > 0
+            && receipt.Assets.All(a => a.Complete) && bound.Judged is { } boundJudged && also.Judged is { } alsoJudged
+            && boundJudged.Count == alsoJudged.Count && boundJudged.All(p => alsoJudged.GetValueOrDefault(p.Key) == p.Value),
+            "same route verdicts as the profile run; " + Last(bound.Out));
+        using var assets = HousecarlCore.AssetResolver.Build(Path.Combine(inst, "overwrite"), Path.Combine(inst, "mods"), Path.Combine(game, "Data"), cfg.EnabledMods, cfg.Archives.Archives);
+        var tracked = new SkyWright.Engine.AssetInputSnapshot(assets);
+        var races = new Dictionary<Mutagen.Bethesda.Plugins.FormKey, ActorBand.RaceFacts>
+        { [F.K] = new(1, 1, true, "receipt", "missing-skeleton.nif", "missing-skeleton.nif") };
+        ActorBand.ResolveControllers(races, assets, (path, hash) => tracked.MatchDecoded(path, hash));
+        t.Check("NR-10 skeleton reads include the missing input once", tracked.Identities.SingleOrDefault() is
+            { Source: null, Sha256: null } missing && missing.RelativePath == SkyWright.Engine.AssetInputSnapshot.PathOf("meshes/missing-skeleton.nif"),
+            "controller input cannot disappear from the receipt");
     }
 
     static void CopyDir(string from, string to)
