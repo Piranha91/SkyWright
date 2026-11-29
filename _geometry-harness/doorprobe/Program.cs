@@ -23,6 +23,8 @@ using SkyWright.Engine;
 //              the coverage counts; beside it OUT.json.doors.json, every door's readings in both views and its verdicts
 //   --base     an earlier emit: each of its rows re-asked under this order (Predicates: Holds, Unmeasured, or Gone)
 //   --cells    only the doors in these cells (editor ids or FormKeys): an instrument run
+//   --world-read on|off  prepared scoped reads (default) or the whole-order comparison path with legacy nav diagnostics
+//   --world-read-cache DIR  folder for the shared prepared files
 
 using var __run = RunLog.BeginProcess("doorprobe", args);
 if (args.Length == 1 && args[0] == "--self-test") return DoorSelfTest.Run();
@@ -44,6 +46,11 @@ for (int i = 0; i < args.Length; i++)
             case "--order": orderFile = Next(); break;
             case "--emit": emitPath = Next(); break;
             case "--base": basePath = Next(); break;
+            case "--world-read-cache": WorldReadSwitch.CacheOption = Next(); break;
+            case "--world-read":
+                string choice = Next();
+                WorldReadSwitch.Option = choice switch { "on" => true, "off" => false, _ => throw new ArgumentException("--world-read needs on or off") };
+                break;
             case "--cells": cells = Next().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase); break;
             default: Console.Error.WriteLine($"doorprobe: unknown argument {a}; see the usage at the top of Program.cs."); return 2;
         }
@@ -73,8 +80,12 @@ var paths = cfg.OrderedPaths.ToList();
 if (orderFile is null && OrderMasters.RefusalForProfile(profileDir, modsDir, dataDir, overwriteDir, paths) is { } missingMaster) { Console.Error.WriteLine(missingMaster); return 2; }
 
 DoorResult result;
-try { result = DoorScan.Run(new DoorInput(paths, cells)); }
+bool prepared = WorldReadSwitch.On(out var readRefusal);
+if (readRefusal is not null) { Console.Error.WriteLine(readRefusal); return 2; }
+try { result = DoorScan.Run(new DoorInput(paths, cells, Prepared: prepared)); }
 catch (PluginUnreadableException ex) { Console.Error.WriteLine(ex.Message); return 2; }
+catch (Exception ex) when (ex is WorldReadException or InvalidDataException)
+{ Console.Error.WriteLine($"doorprobe: {ex.Message}"); return 2; }
 Console.WriteLine($"doorprobe: {result.Population:N0} load doors judged; {sw.Elapsed.TotalSeconds:0.0} s");
 Console.WriteLine("   characters walking on from the arrival:");
 foreach (var (why, n) in result.CharCoverage) Console.WriteLine($"   {n,8:N0}  {why}");

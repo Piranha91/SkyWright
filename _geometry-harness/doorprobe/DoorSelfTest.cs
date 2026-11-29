@@ -19,7 +19,7 @@ using SkDoor = Mutagen.Bethesda.Skyrim.Door;
 // SdC.esp [SdMaster, SdA] is a patch. Unless a case says otherwise SdA places DA1 in SdHall{n} at (0, -400, 0) leading to
 // DA2 with its arrival at (0, 0, 0) in SdRoom{n}, and DA2 in SdRoom{n} at (0, -400, 0) leading back to DA1, its arrival at
 // (0, 0, 0) in SdHall{n}. The order is SdMaster, SdA, SdB, SdC.
-static class DoorSelfTest
+static partial class DoorSelfTest
 {
     const SkyrimRelease Rel = SkyrimRelease.SkyrimSE;
     static readonly ModKey M = new("SdMaster", ModType.Master), A = new("SdA", ModType.Plugin), B = new("SdB", ModType.Plugin), C = new("SdC", ModType.Plugin), Dm = new("SdD", ModType.Plugin);
@@ -305,7 +305,7 @@ static class DoorSelfTest
         }
         Save(m); Save(a, M); Save(b, M); Save(c, M, A); Save(dd, M);
         var full = new[] { M, A, B, C, Dm }.Select(k => written[k]).ToList();
-        DoorResult Scan(IReadOnlyList<string> paths) => DoorScan.Run(new DoorInput(paths, null));
+        DoorResult Scan(IReadOnlyList<string> paths) => DoorScan.Run(new DoorInput(paths, null, Prepared: false));
 
         int pass = 0, fail = 0;
         void Line(string id, string what, string? problem)
@@ -342,6 +342,7 @@ static class DoorSelfTest
         Line("KD16b", "a teleport naming no far door: set aside, counted",
              rows.ContainsKey(kNd) ? "the door was judged" : res.SetAside.GetValueOrDefault(LoadDoorRule.NamesNoDoor) >= 1 ? null : "not counted under its reason");
         var fullFile = DoorEmit.File(res, null, null, "self-test", null);
+        ScopedReads(dir, full, res, fullFile, Line);
         var characterCoverage = fullFile.Coverage!.Single(c => c.Population.Contains("characters walking", StringComparison.Ordinal));
         Line("D0-coverage", "unsupported character behavior is never a healthy negative", characterCoverage.Judged == 0
             && characterCoverage.UnjudgeableTotal == res.Population ? null : "held population counted as judged");

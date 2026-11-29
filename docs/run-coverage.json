@@ -801,6 +801,8 @@
         "--emit": "Write the conflict file here (required); OUT.json.doors.json beside it.",
         "--base": "An earlier doorprobe emit: each of its rows re-asked under this order (Predicates).",
         "--cells": "Only the doors in these cells (editor ids or FormKeys, comma-separated): an instrument run.",
+        "--world-read": "on (default) reads compact prepared source/far/enable histories with no geometry; off retains the whole-order comparison and descriptive navmesh diagnostics.",
+        "--world-read-cache": "Folder for the shared prepared world files (else SKYWRIGHT_WORLD_READ_CACHE).",
         "--self-test": "Run the known answers on a synthetic order and exit.",
         "--write-kd-emits": "Write the self-test's KD22 emits (baseline, arm, reverse) and the wording fixture kd-full.json into a folder, and exit."
       }

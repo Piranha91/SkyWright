@@ -56,6 +56,10 @@ static class DoorEmit
             {
                 var (state, detail) = c.Kind == ArrivalKind && !LoadDoorRule.CharacterClauseSet
                     ? (PhysicalState.Unmeasured, LoadDoorRule.CharacterHeld)
+                    : here.Unassessed.TryGetValue(n.FormKey, out var why)
+                    ? (PhysicalState.Unmeasured, why)
+                    : here.Scoped && !here.SelectedDoors.Contains(n.FormKey)
+                    ? (PhysicalState.Unmeasured, "this door is outside the requested source cells")
                     : mine.TryGetValue((c.Kind, n.FormKey.ToLowerInvariant()), out var x)
                     ? (Physical(x.V.State), x.V.State == DoorState.Reported ? "broken under this order too" : "not judged under this order: " + x.V.Reason)
                     : (PhysicalState.Gone, "no row for this door under this order");
@@ -103,6 +107,7 @@ static class DoorEmit
     {
         farBy = v.Far is null ? null : names[v.Far.Plugin], farDeleted = v.Far?.Deleted, farTeleportDoor = v.Far?.Tele?.Door.ToString(),
         arrivalInterior = v.ArrivalInterior, areaCells = v.AreaCells.Select(c => c.ToString()), reading = v.Reading, navmesh = v.NearNavmesh, near = v.Near,
+        enabled = v.Enabled, worldspace = v.World?.ToString(), containingCell = v.Far?.Cell.ToString(),
     };
 
     public static void Write(string path, DoorResult res, ConflictFile? baseFile, string? basePath, string instance, ConfigurationIdentity? identity)
@@ -114,10 +119,13 @@ static class DoorEmit
             rule = new { LoadDoorRule.Identity, LoadDoorRule.Clauses, LoadDoorRule.CharacterClauseSet,
                          LoadDoorRule.PlayerClauseBuilt, LoadDoorRule.ExteriorRing },
             plugins = names, population = res.Population, worldUnread = res.WorldUnread, characters = res.CharCoverage, pairing = res.PairCoverage, setAside = res.SetAside,
+            readIdentity = res.ReadIdentity, readCost = res.ReadCost, scoped = res.Scoped,
             doors = res.Rows.Select(r => new
             {
                 door = r.Door.ToString(), edid = r.DoorEdid, cell = r.CellEdid ?? r.Cell.ToString(), winner = names[r.Winner], farDoor = r.FarDoor.ToString(),
                 arrival = new[] { r.Arrival.X, r.Arrival.Y, r.Arrival.Z }, arrivalIn = r.ArrivalName,
+                arrivalRotation = r.Teleport is { } t ? new[] { t.Rotation.X, t.Rotation.Y, t.Rotation.Z } : null,
+                noAlarm = r.Teleport?.NoAlarm, sourceEnabled = r.SourceEnabled,
                 characters = new { state = r.Characters.State.ToString(), reason = r.Characters.Reason, failed = r.Characters.Failed, other = r.CharB is { } b ? names[b] : null, otherChosen = r.CharBWhy },
                 pair = new { state = r.Pair.State.ToString(), reason = r.Pair.Reason, farDoorNow = r.PairWinState, other = r.PairB is { } pb ? names[pb] : null },
                 farDoorAcross = r.FarAcross, farDoorUp = r.FarUp, win = View(names, r.Win), own = View(names, r.Own),

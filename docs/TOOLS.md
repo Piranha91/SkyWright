@@ -2488,6 +2488,8 @@ Modifiers (do not select a separate mode):
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
 - `--profile` — MO2 profile name (else the harness config, only for its own instance).
 - `--self-test` — Run the known answers on a synthetic order and exit.
+- `--world-read` — on (default) reads compact prepared source/far/enable histories with no geometry; off retains the whole-order comparison and descriptive navmesh diagnostics.
+- `--world-read-cache` — Folder for the shared prepared world files (else SKYWRIGHT_WORLD_READ_CACHE).
 - `--write-kd-emits` — Write the self-test's KD22 emits (baseline, arm, reverse) and the wording fixture kd-full.json into a folder, and exit.
 
 <a id="tool-driftprobe"></a>
