@@ -51,7 +51,7 @@ public static class EvaluateRun
                 // `run` and `resume` give the same guarantee: a run over a ledger that already holds completed
                 // entries is a reuse decision, so it re-checks them too
                 if (resuming || ledger.Entries.Any(kv => EvalStore.IsTerminalOk(Ev.G(kv.Value, "status"))))
-                    Revalidate.Run(run, plan, ledger);
+                    Revalidate.Run(run, plan, ledger, continueOcclusion: resuming);
 
                 var planned = PyValue.Iter(plan["checks"]).Select(PyValue.Dict).ToList();
                 parent.Feature("checks", planned.Count, "checks");

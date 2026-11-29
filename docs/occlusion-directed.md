@@ -75,8 +75,22 @@ launching, then the probe rechecks its checkpoint binding. Every segment has a
 fresh destination. Receipts and the recovery journal retain the last accepted
 result across interruption or rejection; finite completion clears that marker
 and is reused on later resumes. If scope never finished, resume retries scope
-without inventing a checkpoint. There is no automatic loop. App witness views
-and the app's Continue action are subsequent integration steps.
+without inventing a checkpoint. There is no automatic loop. Repeating ordinary
+`run` retains the partial result; only an explicit resume requests more search.
+
+The app exposes an experimental Try search action and explicit selection; Run
+all leaves this held check out. Results retain possible witnesses, partial or
+unknown coverage and scope limits. Opening a witness uses its saved observer
+cell, eye, aim and field of view in a read-only scene preview, which is not a
+new measurement or an in-game confirmation.
+
+Continue scan applies to the launcher's own latest unfinished result. It resumes
+the original plan after the controller checks its inputs, finalizes, writes a
+new bundle and verifies that bundle before displaying it. Earlier bundles stay
+available if a later step fails or is aborted. Other unfinished checks in that
+same plan may also run; this action does not adopt new selections. A relocated
+checkpoint remains usable through the probe's explicit CLI; the app does not
+silently adopt a foreign bundle as a runnable local plan.
 
 Portable checkpoint export copies the exact completed measurement reports beside
 the new checkpoint and stores contained relative paths. Moving that package

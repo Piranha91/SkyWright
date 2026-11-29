@@ -27,6 +27,7 @@ internal sealed record ConflictRow(
 {
     /// <summary>A lighting row's own facts (class, verdict, scene, where the view opens); null on every other check's row.</summary>
     internal LightDetail? Light { get; init; }
+    internal OcclusionWitness? Occlusion { get; init; }
     /// <summary>For a row a mod folder's mesh alone creates (<see cref="Mesh"/> set): what happens, in a modder's words.</summary>
     internal string? MeshSentence => Mesh is not { } m ? null
         : Kind == "CONTACT"
@@ -85,7 +86,7 @@ internal sealed class BundleConflicts
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return false; }
     }
 
-    internal static readonly string[] PlacedChecks = { "geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.stranded-object", "geometry.load-door", LightRows.CheckId };
+    internal static readonly string[] PlacedChecks = { "geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.stranded-object", "geometry.load-door", LightRows.CheckId, OcclusionRows.CheckId };
 
     internal required string Dir { get; init; }
     internal required string PlanId { get; init; }
@@ -98,6 +99,7 @@ internal sealed class BundleConflicts
     internal IReadOnlyList<FindingRow> Findings { get; init; } = Array.Empty<FindingRow>();
     /// <summary>Each ticked check on the arm: ran with its row count, or why it did not (rejected, blocked, not applicable).</summary>
     internal IReadOnlyList<CheckStatus> Checks { get; init; } = Array.Empty<CheckStatus>();
+    internal bool OcclusionPending { get; init; }
     /// <summary>A manual run's bundle opened on its review arm: rows the setup without the selected mods has too are
     /// conflicts of the rest of the load order, not of the selection, so they are counted and not reported.</summary>
     internal bool Manual { get; init; }
@@ -235,6 +237,7 @@ internal sealed class BundleConflicts
         var checkLines = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var lightCounted = new List<FindingRow>();
         var read = new List<(string, string)>();
+        bool occlusionPending = false;
 
         foreach (var check in PlacedChecks)
         {
@@ -247,6 +250,15 @@ internal sealed class BundleConflicts
             var rec = rdoc.RootElement;
             if (!(rec.TryGetProperty("validation", out var val) && val.TryGetProperty("accepted", out var acc) && acc.GetBoolean()))
             { notes.Add($"{key} was not accepted, so its rows are not shown"); continue; }
+            if (check == OcclusionRows.CheckId)
+            {
+                var (relative, full) = Outputs(key).FirstOrDefault();
+                if (full is null) throw new InvalidOperationException("The occlusion receipt has no result; restore the complete bundle.");
+                var (possible, lines, pending) = OcclusionRows.Read(full, strength.GetValueOrDefault(check, "unknown"));
+                foreach (var row in possible) if (seen.Add(row.Identity)) rows.Add(row);
+                checkLines[check] = lines; occlusionPending = pending; read.Add((key, relative));
+                continue;
+            }
             if (check == LightRows.CheckId)
             {
                 // the lighting check's rows are its probe's json (the first output; the rest are the order files it read), and which
@@ -397,7 +409,7 @@ internal sealed class BundleConflicts
         {
             Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
             Dir = dir, PlanId = planId, Arm = arm, Targets = targets, VerifyPath = verifyPath, VerifySummary = verifySummary,
-            Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Checks = checks,
+            Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Checks = checks, OcclusionPending = occlusionPending,
         };
     }
 

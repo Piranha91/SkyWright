@@ -23,6 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\_shared\DifferentialRows.cs" Link="DifferentialRows.cs" />
+    <Compile Include="..\_shared\OcclusionCheck.cs" Link="OcclusionCheck.cs" />
     <!-- a scoped emit's population identity, by its owner's rule (proposal 03 R1 binds a proof to it) -->
     <Compile Include="..\_shared\PopulationRules.cs" Link="PopulationRules.cs" />
     <Compile Include="..\_shared\CheckoutLayout.cs" Link="CheckoutLayout.cs" />

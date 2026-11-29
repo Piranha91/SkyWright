@@ -601,6 +601,18 @@ internal static class Shell
     internal static void OpenRow(RankedRow r)
     {
         WorkbenchHost.Say($"open conflict {r.Rank}: {r.Row.Identity}"); CurrentRow = r;
+        if (r.Row.Occlusion is { } witness)
+        {
+            if (BundleOrder is not { } order)
+            { SetBanner("The bundle's load order is unavailable; reopen the bundle with its instance and game folders."); return; }
+            try
+            {
+                SceneDirector.Request(OcclusionRows.Request(witness, order,
+                    () => { CurrentRow = r; SetBanner("Saved observer camera: a scene preview of a possible witness; game behavior is not confirmed."); }));
+            }
+            catch (InvalidOperationException ex) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
+            return;
+        }
         if (r.Row.Light is not null)
         {
             // a lighting row: land on the light (or fixture) in its cell, and mark where a gone fixture stood (LightRows.Target)

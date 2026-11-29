@@ -136,6 +136,16 @@ internal static class ProbeHelp
             It does not report a door when the mod that changed the far side was made with the door's mod loaded, or when both are the game's own files; a door already broken with its own mod is counted, not listed. Whether the player arrives safely (falls, gets stuck, or lands inside an object) is not checked yet. Its limits are not yet set by a look in the game, so a scan does not run it unless you tick it.
             """),
 
+        ["environment.occlusion"] = new(
+            "An experimental search for objects that occlusion planes may hide while they should be visible; every result remains a possible witness until confirmed in the game.",
+            """
+            The search starts with the selected mods' exterior cells and follows where their objects were moved. It considers relevant planes and objects before rendering a finite set of observer views. It keeps every positive pixel measurement under its stated visibility rule, including a one-pixel result.
+
+            One search has a two-minute allowance, including preparation and rendering. It reports what it visited, what it could not judge, and what remains. Continue adds one further allowance using the same saved inputs. An unfinished inventory is unknown, and finishing the sampled views does not establish that the world is clear.
+
+            Opening a possible witness shows its saved observer camera in a read-only scene preview. That preview is not an in-game confirmation. Interiors, changing objects and saved-game state are outside this search; its static scene and culling assumptions remain experimental. Run all leaves this check out; select it explicitly to try it.
+            """),
+
         ["environment.lighting"] = new(
             "Finds lights and light fixtures that the selected mods and the rest of your load order leave broken together: a light left glowing where its candle or fire is gone, a light shut behind another mod's wall, a light that no longer reaches any surface.",
             """

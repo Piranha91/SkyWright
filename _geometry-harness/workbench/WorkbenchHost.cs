@@ -396,7 +396,8 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             ShowFps(_showFps);
             if (!Frames.Logging && !_launchLogStarted && Environment.GetEnvironmentVariable("WB_FPS_LOG") is { Length: > 0 } fl)
             { _launchLogStarted = true; Say(Frames.StartLog(fl, Now)); }
-            if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; }
+            if (SceneDirector.Showing?.Camera is { } observer) { Shell.PendingLand = null; SetPose(observer); }
+            else if (Shell.PendingLand is { } land) { Shell.PendingLand = null; _landOnFirstFrame = land; }
             else if (ViewLayers.TakePose(SceneDirector.Showing?.Cell) is { } kept) SetPose(kept.Eye, kept.Yaw, kept.Pitch);   // the same cell again, for a layer
             else if (SceneDirector.Showing is not null) FrameScene();   // a cell asked for with no reference to land on
             ScheduleCell();   // the rest of the loaded square, once the window draws
@@ -2426,6 +2427,12 @@ internal sealed class WorkbenchHost : IWorkbenchScene
     internal Window MainWindow => _window;
     internal string OutDir => _outDir;
     internal void SetPose(Vector3 eye, float yaw, float pitch) { _eye = eye; _yaw = yaw; _pitch = pitch; SyncCamera(); }
+    internal void SetPose(HarnessShared.WorklistShot shot)
+    {
+        var (yaw, pitch) = HarnessShared.WorklistIo.Aim(shot);
+        _fov = shot.Fov; _camera.FieldOfView = _fov;
+        SetPose(new Vector3(shot.Eye[0], shot.Eye[1], shot.Eye[2]), yaw, pitch);
+    }
     internal void SelectKey(FormKey? key) => Select(key);
     internal IEnumerable<RefOcclusion> DrawnRefs() => (_opt.Occlusion?.Refs ?? new List<RefOcclusion>()).Where(r => r.Meshes.Count > 0 && _session.IsDrawn(r.Ref.RefKey));
     internal float EyeDistance(Vec3 p) => Vector3.Distance(_eye, ToV(p));

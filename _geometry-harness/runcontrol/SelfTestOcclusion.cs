@@ -162,6 +162,13 @@ internal static class SelfTestOcclusion
 
     static void ContinuationCases(Action<string, Func<string?>> Case)
     {
+        Case("occlusion continuation: ordinary run revalidation does not request another segment", () =>
+        {
+            using var f = new Fixture(false); var (_, ledger, _) = f.Start();
+            Revalidate.Run(f.Root, f.Plan, ledger, continueOcclusion: false);
+            return Ev.Eq(ledger.Entry(OcclusionRun.Id, "baseline", null)!.Get("status"), "reused")
+                ? null : "ordinary run scheduled an unrequested segment";
+        });
         Case("occlusion continuation: receipt marker identifies the accepted primary bytes", () =>
         {
             using var f = new Fixture(false); var (_, _, receipt) = f.Start();

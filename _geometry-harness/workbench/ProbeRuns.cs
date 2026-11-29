@@ -34,6 +34,7 @@ internal static class ProbeNames
         "geometry.object-overlap" => "Objects one mod placed or moved into another mod's objects.",
         "geometry.placement-contact" => "Objects left floating, or sunk, after a later plugin moved what they sat on.",
         "environment.lighting" => "Lights left glowing where their fixture is gone, shut behind another mod's wall, or lighting nothing.",
+        "environment.occlusion" => "An experimental search for objects that occlusion planes may hide while they should be visible; game behavior is not confirmed.",
         "geometry.fixture-empty-space" => "Fixtures left hanging in empty air after another mod removed the room around them.",
         "geometry.stranded-object" => "Objects left out of reach after another mod moved the walkable ground away from them.",
         "geometry.load-door" => "Doors whose far side another mod changed: characters cannot walk on from where they arrive, or the far door no longer leads back.",

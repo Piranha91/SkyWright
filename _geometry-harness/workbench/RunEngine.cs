@@ -65,6 +65,21 @@ internal sealed class RunEngine
         return Start(seam ?? ControllerExe(), args, runlogDir);
     }
 
+    /// <summary>One explicit continuation of the original plan, publishing to a new bundle destination.</summary>
+    internal IReadOnlyList<(ProcessStartInfo Start, int[] Accepted)> Continuation(string evaluation, string bundle, string runlogDir)
+    {
+        if (Directory.Exists(bundle) || File.Exists(bundle))
+            throw new InvalidOperationException("The continuation destination already exists; choose a new results folder.");
+        string exe = ControllerExe();
+        return new (ProcessStartInfo, int[])[]
+        {
+            (Start(exe, ["resume", "--run", evaluation], runlogDir), [0]),
+            (Start(exe, ["finalize", "--run", evaluation], runlogDir), [0, 3]),
+            (Start(exe, ["bundle", "--run", evaluation, "--out", bundle], runlogDir), [0]),
+            (Start(exe, ["verify-bundle", bundle], runlogDir), [0]),
+        };
+    }
+
     /// <summary>The bundle check: <c>verify-bundle DIR --out FILE</c>, which prints a <c>verify:</c> line and writes FILE.</summary>
     internal ProcessStartInfo Verify(string dir, string verifyOut) =>
         Start(ControllerExe(), new[] { "verify-bundle", dir, "--out", verifyOut }, RunlogBeside(verifyOut));

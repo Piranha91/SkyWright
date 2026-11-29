@@ -6,7 +6,7 @@ public static class Revalidate
 {
     /// <summary>Per entry, first match: the receipt gone, another plan's receipt, an input that cannot be re-checked
     /// (reuse refused), a changed input (invalidated), a dependency invalidated; a survivor is reused.</summary>
-    public static void Run(string run, PyDict plan, Ledger ledger)
+    public static void Run(string run, PyDict plan, Ledger ledger, bool continueOcclusion = true)
     {
         var receipts = Receipts.ReadReceipts(run);
         var memo = new HashMemo();
@@ -74,7 +74,7 @@ public static class Revalidate
         foreach (string k in kept)
         {
             var e = PyValue.Dict(ledger.Entries[k]);
-            if (OcclusionRun.Pending(PyValue.Dict(receipts[k])))
+            if (continueOcclusion && OcclusionRun.Pending(PyValue.Dict(receipts[k])))
             {
                 continued++;
                 ledger.Transition((string)e["checkId"]!, (string)e["armId"]!, e.Get("part") as string, "planned",
