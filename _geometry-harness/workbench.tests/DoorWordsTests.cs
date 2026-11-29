@@ -42,26 +42,18 @@ public sealed class DoorWordsTests
         foreach (var (_, summary) in rows) Plain(Say(summary));
     }
 
-    [Fact]
-    public void An_arrival_across_from_the_floor_names_the_door_both_mods_and_both_distances_and_says_the_player_is_not_checked()
+    [Theory]
+    [InlineData("SdHall01")]
+    [InlineData("SdHall07")]
+    [InlineData("SdHall08")]
+    [InlineData("SdHall24")]
+    public void Navigation_readings_cannot_be_presented_as_unusable_arrivals(string cell)
     {
-        var s = Say(Row("DOOR-ARRIVAL", "SdHall01"));
-        Assert.StartsWith("Characters who follow you through the door ", s);
-        Assert.Contains(" in SdHall01 from SdA.esp cannot walk on from where it puts them in SdRoom01: with SdB.esp's navmesh the floor they walk on is 60 units to the side, and with the navmesh SdA.esp was made for it is 0 units to the side.", s);
-        Assert.EndsWith(DoorWords.PlayerNotChecked, s);
-    }
-
-    [Fact]
-    public void Above_and_below_the_floor_say_which_way()
-    {
-        Assert.Contains("the floor they walk on is 70 units below where they arrive", Say(Row("DOOR-ARRIVAL", "SdHall07")));
-        Assert.Contains("the floor they walk on is 70 units above where they arrive", Say(Row("DOOR-ARRIVAL", "SdHall08")));
-    }
-
-    [Fact]
-    public void Nothing_found_outdoors_says_more_than_the_distance_searched()
-    {
-        Assert.Contains("the floor they walk on is more than 6144 units away", Say(Row("DOOR-ARRIVAL", "SdHall24")));
+        var s = Say(Row("DOOR-ARRIVAL", cell));
+        Assert.Contains("not judged.", s);
+        Assert.Contains("Distance from the navmesh does not establish whether characters can walk on", s);
+        Assert.DoesNotContain("cannot walk on from where it puts them", s);
+        Plain(s);
     }
 
     [Theory]
@@ -79,7 +71,7 @@ public sealed class DoorWordsTests
     public void A_door_not_judged_says_so_and_why()
     {
         var s = Say(Row("DOOR-ARRIVAL", "SdHall02"));
-        Assert.Contains(" in SdHall02 from SdA.esp: not judged. Within 8 u of where characters stop walking on", s);
+        Assert.Contains(" in SdHall02 from SdA.esp: not judged. Distance from the navmesh", s);
     }
 
     [Fact]
@@ -95,7 +87,7 @@ public sealed class DoorWordsTests
     {
         var held = Launcher.Registry().Single(c => c.Id == DoorWords.CheckId);
         Assert.True(held.Held);
-        Assert.Equal("it is held back until a look in the game sets where a door's arrival stops being usable", held.HeldReason);
+        Assert.Equal("the arrival rules still need confirmation in the game", held.HeldReason);
         Assert.Equal(held.HeldReason, new Launcher().WhyNotHere(held));
         Plain(held.HeldReason!);
     }

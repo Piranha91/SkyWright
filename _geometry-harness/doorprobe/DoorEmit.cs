@@ -38,7 +38,9 @@ static class DoorEmit
     {
         foreach (var r in res.Rows)
         {
-            if (r.Characters.State != DoorState.NoRow) yield return (r, ArrivalKind, r.Characters, r.CharB);
+            // The deleted far door already has its pairing row. Its arrival remains unassessed in coverage.
+            if (r.Characters.State != DoorState.NoRow && !(r.Win.Far?.Deleted == true && r.Pair.State == DoorState.Reported))
+                yield return (r, ArrivalKind, r.Characters, r.CharB);
             if (r.Pair.State != DoorState.NoRow) yield return (r, PairKind, r.Pair, r.PairB);
         }
     }
@@ -52,7 +54,9 @@ static class DoorEmit
         foreach (var c in baseFile.Conflicts.Where(c => c.Kind is ArrivalKind or PairKind))
             foreach (var n in c.Necessary)
             {
-                var (state, detail) = mine.TryGetValue((c.Kind, n.FormKey.ToLowerInvariant()), out var x)
+                var (state, detail) = c.Kind == ArrivalKind && !LoadDoorRule.CharacterClauseSet
+                    ? (PhysicalState.Unmeasured, LoadDoorRule.CharacterHeld)
+                    : mine.TryGetValue((c.Kind, n.FormKey.ToLowerInvariant()), out var x)
                     ? (Physical(x.V.State), x.V.State == DoorState.Reported ? "broken under this order too" : "not judged under this order: " + x.V.Reason)
                     : (PhysicalState.Gone, "no row for this door under this order");
                 // keyed as the row is (ConflictIo.RowIdentity over the door and its far door, the row's Alternative), so the
@@ -79,7 +83,7 @@ static class DoorEmit
         var coverage = new List<CoverageLine>
         {
             Line("load doors: characters walking on from where the door puts them", res.CharCoverage,
-                 $"; limits not yet set in game: {LoadDoorRule.ProvisionalAcross:0} u across, {LoadDoorRule.ProvisionalAbove:0} u above, {LoadDoorRule.ProvisionalBelow:0} u below, band {LoadDoorRule.ProvisionalBand:0} u"),
+                 $"; rule {LoadDoorRule.Identity}; character clause held; navmesh distances are descriptive facts only"),
             Line("load doors: the far door leads back", res.PairCoverage, ""),
             // clause (i), the player, is not built: every door is counted not judged, never a silent pass (ruling 5)
             LoadDoorRule.PlayerClauseBuilt
@@ -87,6 +91,9 @@ static class DoorEmit
                 : new CoverageLine("load doors: the player where the door puts them (falls, stuck, inside an object)", 0,
                                    new Dictionary<string, long> { [LoadDoorRule.PlayerNotBuilt] = res.Population },
                                    res.SetAside.ToDictionary(kv => kv.Key, kv => kv.Value), $"population {res.Population}; not built"),
+            new CoverageLine("load doors: harmful fall after arrival", 0,
+                new Dictionary<string, long> { [LoadDoorRule.FallHeld] = res.Population },
+                res.SetAside.ToDictionary(kv => kv.Key, kv => kv.Value), $"population {res.Population}; held"),
         };
         return new ConflictFile("doorprobe", instance, DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), conflicts, coverage,
                                 baseFile is null ? null : Predicates(baseFile, res), basePath, "load-time", "baseline", identity);
@@ -104,8 +111,8 @@ static class DoorEmit
         var names = res.Names;
         System.IO.File.WriteAllText(path + ".doors.json", JsonSerializer.Serialize(new
         {
-            rule = new { LoadDoorRule.ProvisionalAcross, LoadDoorRule.ProvisionalAbove, LoadDoorRule.ProvisionalBelow, LoadDoorRule.ProvisionalBand,
-                         LoadDoorRule.CharacterClauseSet, LoadDoorRule.PlayerClauseBuilt, LoadDoorRule.ExteriorRing },
+            rule = new { LoadDoorRule.Identity, LoadDoorRule.Clauses, LoadDoorRule.CharacterClauseSet,
+                         LoadDoorRule.PlayerClauseBuilt, LoadDoorRule.ExteriorRing },
             plugins = names, population = res.Population, worldUnread = res.WorldUnread, characters = res.CharCoverage, pairing = res.PairCoverage, setAside = res.SetAside,
             doors = res.Rows.Select(r => new
             {

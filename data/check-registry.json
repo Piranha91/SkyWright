@@ -533,10 +533,10 @@
     {
       "id": "geometry.load-door",
       "family": "geometry",
-      "title": "Load doors whose far side another mod changed: characters cannot walk on from where the door puts them, or the far door no longer leads back",
+      "title": "Load door return links and arrival evidence",
       "required": false,
       "optIn": true,
-      "heldWhy": "it is held back until a look in the game sets where a door's arrival stops being usable",
+      "heldWhy": "the arrival rules still need confirmation in the game",
       "applicability": {
         "trigger": {
           "anyOf": [

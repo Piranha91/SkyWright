@@ -6190,6 +6190,7 @@ Modifiers (do not select a separate mode):
 - `--candidates` — plan: the folder of candidate-*.json files, exactly one of them the baseline
 - `--depth` — plan: standard (the load-time state only) or deep (every switched state each arm's census yields); default deep
 - `--diff-tolerance` — plan: the tolerance conflictdiff gets; frozen into the plan
+- `--doors-self-test` — Run only the held-door registry and real differential integration controls; missing required probe builds fail instead of passing by omission.
 - `--entry` — the mod's selection entry (JSON), for run and arms
 - `--exclude` — plan: CHECK=reason (repeatable); the reason is not optional
 - `--game` — plan: the game folder, whose Data is a layer the probes always walk

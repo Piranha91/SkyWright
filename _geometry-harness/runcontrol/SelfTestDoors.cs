@@ -58,7 +58,7 @@ static class SelfTestDoors
                 if (dcode != 0 || created < 1) return $"conflictdiff exit {dcode}, created {created}: {dtext[^Math.Min(400, dtext.Length)..]}";
                 var split = OrderSweep.CreatedBreakdown(b, a, r);
                 var rev = PyValue.Dict(PyJson.Loads(File.ReadAllText(r)));
-                var pred = Py.L(rev["Predicates"]).Select(Py.D).FirstOrDefault(p => Py.S(p["FormKey"]) == subject && Py.S(p["Kind"]) == "DOOR-ARRIVAL");
+                var pred = Py.L(rev["Predicates"]).Select(Py.D).FirstOrDefault(p => Py.S(p["FormKey"]) == subject && Py.S(p["Kind"]) == "DOOR-PAIR");
                 string? phys = pred is null ? null : pred["Physical"] is string s ? s : PyText.Str(pred["Physical"]);
                 return (long)PyValue.Int(split["newDefect"]) >= 1 && phys is "Gone" or "1"
                     ? null : $"new defects {PyText.Str(split["newDefect"])}, the subject's reverse predicate {phys ?? "missing"}";

@@ -10,9 +10,8 @@ using SkDoor = Mutagen.Bethesda.Skyrim.Door;
 
 // doorprobe --self-test: the known answers KD01-KD27 of Gate A §6 that need no floor and no objects (the body and ground
 // cases KD06, KD06b, KD24 and KD26 belong to the body and ground unit), with the review's additions (KD10b, KD11b, KDP), on a
-// synthetic order written with Mutagen (no game data). Every expectation is written by hand below, before the rule; the
-// thresholds are read from LoadDoorRule (named placeholders until the game sets them, Gate A review ruling 13), so the cases
-// stay exact when the numbers change.
+// synthetic order written with Mutagen (no game data). The historical offsets remain fixture inputs only; the old
+// distance verdicts are superseded by held outcomes. Raw navmesh readings and record pairing are still checked.
 //
 // Plugins: SdMaster.esm (a door base, a marker; per case n an interior hall SdHall{n} and room SdRoom{n}, each with a flat
 // 1024 x 1024 u navmesh at z 0 centred on the origin; a worldspace SdWorld whose exterior cells (gx, gy) carry a flat
@@ -33,10 +32,10 @@ static class DoorSelfTest
     static FormKey ExtKey(int gx, int gy) => K(M, 0xE00u + (uint)(gx * 16 + gy));
 
     const double Size = 4096;
-    static double H => LoadDoorRule.ProvisionalAcross;
-    static double Up => LoadDoorRule.ProvisionalAbove;
-    static double Dn => LoadDoorRule.ProvisionalBelow;
-    static double T => LoadDoorRule.ProvisionalBand;
+    const double H = 32; // Historical synthetic offsets, not admitted behavior thresholds.
+    const double Up = 32;
+    const double Dn = 32;
+    const double T = 8;
 
     sealed class Build
     {
@@ -168,45 +167,45 @@ static class DoorSelfTest
 
         // KD01-KD05: the far side's floor moved by SdB
         var k01 = Pair(1); RoomFloor(b, 1, Across(H + T + 20), 0, 0);
-        ex.Add(new("KD01", "SdB moves the floor H + T + 20 u across from the arrival: reported, characters, across, SdB named", k01.D1, "char", DoorState.Reported,
-                   Extra: All(Says("across", r => r.Characters.Failed ?? ""), Says("2", r => r.CharB?.ToString() ?? "none"),
+        ex.Add(new("KD01", "arrival fixture KD01 stays held; raw facts remain inspectable", k01.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld,
+                   Extra: All(Says("2", r => r.CharB?.ToString() ?? "none"),
                               r => r.Win.Reading.Across is { } h && Math.Abs(h - (H + T + 20)) < 1e-3 && r.Own.Reading.Across == 0 ? null : $"across {r.Win.Reading.Across} / own {r.Own.Reading.Across}")));
         var k02 = Pair(2); RoomFloor(b, 2, Across(H + T / 2), 0, 0);
-        ex.Add(new("KD02", "H + T/2 across: within the band, not judged", k02.D1, "char", DoorState.NotJudged, "within"));
+        ex.Add(new("KD02", "arrival fixture KD02 stays held; raw facts remain inspectable", k02.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k03a = Pair(3); RoomFloor(b, 3, Across(H + T), 0, 0);
-        ex.Add(new("KD03a", "exactly H + T across: not judged", k03a.D1, "char", DoorState.NotJudged, "within"));
+        ex.Add(new("KD03a", "arrival fixture KD03a stays held; raw facts remain inspectable", k03a.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k03b = Pair(4); RoomFloor(b, 4, Across(H + T + 0.1), 0, 0);
-        ex.Add(new("KD03b", "H + T + 0.1 across: reported", k03b.D1, "char", DoorState.Reported));
+        ex.Add(new("KD03b", "arrival fixture KD03b stays held; raw facts remain inspectable", k03b.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k03c = Pair(5, ax: 512 + (H - T)); RoomFloor(b, 5, -1488, 0, 0);
-        ex.Add(new("KD03c", "own view exactly H - T across: not judged", k03c.D1, "char", DoorState.NotJudged, "within"));
+        ex.Add(new("KD03c", "arrival fixture KD03c stays held; raw facts remain inspectable", k03c.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k03d = Pair(6, ax: 512 + (H - T - 0.1)); RoomFloor(b, 6, -1488, 0, 0);
-        ex.Add(new("KD03d", "own view H - T - 0.1 across: reported", k03d.D1, "char", DoorState.Reported));
+        ex.Add(new("KD03d", "arrival fixture KD03d stays held; raw facts remain inspectable", k03d.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k04 = Pair(7); RoomFloor(b, 7, 0, 0, -(Up + T + 30));
-        ex.Add(new("KD04", "SdB lowers the floor by Zup + T + 30: reported, above", k04.D1, "char", DoorState.Reported, Extra: Says("above", r => r.Characters.Failed ?? "")));
+        ex.Add(new("KD04", "arrival fixture KD04 stays held; raw facts remain inspectable", k04.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld, Extra: r => Math.Abs((r.Win.Reading.Up ?? double.NaN) - 70) < 1e-3 ? null : "vertical navmesh fact changed"));
         var k05 = Pair(8); RoomFloor(b, 8, 0, 0, Dn + T + 30);
-        ex.Add(new("KD05", "SdB raises the floor by Zdown + T + 30: reported, below", k05.D1, "char", DoorState.Reported, Extra: Says("below", r => r.Characters.Failed ?? "")));
+        ex.Add(new("KD05", "arrival fixture KD05 stays held; raw facts remain inspectable", k05.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld, Extra: r => Math.Abs((r.Win.Reading.Up ?? double.NaN) + 70) < 1e-3 ? null : "vertical navmesh fact changed"));
         var k07 = Pair(9);
-        ex.Add(new("KD07", "no plugin changes the far side: no row, the same records", k07.D1, "char", DoorState.NoRow, LoadDoorRule.SameRecords));
+        ex.Add(new("KD07", "arrival fixture KD07 stays held; raw facts remain inspectable", k07.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k08 = Pair(10); RoomFloor(c, 10, Across(H + T + 20), 0, 0);
-        ex.Add(new("KD08", "KD01's change made by SdC, which masters SdA: no row, the author had it", k08.D1, "char", DoorState.NoRow, LoadDoorRule.AuthorHadIt));
+        ex.Add(new("KD08", "arrival fixture KD08 stays held; raw facts remain inspectable", k08.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k10 = Pair(11, ax: 512 + H + T + 50); RoomFloor(b, 11, -1488, 0, 0);
-        ex.Add(new("KD10", "already off the floor with SdA's own records: no row, counted", k10.D1, "char", DoorState.NoRow, LoadDoorRule.UnusableAlone));
+        ex.Add(new("KD10", "arrival fixture KD10 stays held; raw facts remain inspectable", k10.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k11 = Pair(12); Room(b, 12).NavigationMeshes.Add(new NavigationMesh(NavKey(RoomKey(M, 12)), Rel) { IsDeleted = true });
-        ex.Add(new("KD11", "SdB deletes the far side's navmesh: not judged, could not be measured", k11.D1, "char", DoorState.NotJudged, "could not be measured"));
+        ex.Add(new("KD11", "arrival fixture KD11 stays held; raw facts remain inspectable", k11.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k15 = Pair(13); RoomFloor(b, 13, Across(H + T + 20), 0, 0);
         var mk = a.New(); var mrk = new PlacedObject(mk, Rel) { Placement = new Placement { Position = new P3Float(0, 0, 500), Rotation = new P3Float(0, 0, 0) } };
         mrk.Base.SetTo(MarkerBase); mrk.SkyrimMajorRecordFlags |= SkyrimMajorRecord.SkyrimMajorRecordFlag.InitiallyDisabled; Hall(a, 13).Temporary.Add(mrk);
         foreach (var r in Hall(a, 13).Temporary.OfType<PlacedObject>().Where(r => r.FormKey == k15.D1)) { r.EnableParent = new EnableParent(); r.EnableParent.Reference.SetTo(mk); }
-        ex.Add(new("KD15", "KD01 with the door switched off at load behind an enable parent: still judged, reported", k15.D1, "char", DoorState.Reported));
+        ex.Add(new("KD15", "arrival fixture KD15 stays held; raw facts remain inspectable", k15.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k25 = Pair(14); RoomFloor(b, 14, 0, 0, 0, (x, y) => x < 128);
-        ex.Add(new("KD25", "SdB flags Deleted the triangles short of x 128: reported, 128 u across", k25.D1, "char", DoorState.Reported,
+        ex.Add(new("KD25", "arrival fixture KD25 stays held; raw facts remain inspectable", k25.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld,
                    Extra: r => r.Win.Reading.Across is { } h && Math.Abs(h - 128) < 1e-3 ? null : $"across {r.Win.Reading.Across}"));
         var k25g = Pair(15); RoomFloor(b, 15, 0, 0, 0);
-        ex.Add(new("KD25g", "guard: the same floor not flagged: no row, characters walk on", k25g.D1, "char", DoorState.NoRow, LoadDoorRule.Usable));
+        ex.Add(new("KD25g", "arrival fixture KD25g stays held; raw facts remain inspectable", k25g.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k27 = Pair(16); RoomFloor(b, 16, Across(H + T + 20), 0, 0);
         Room(b, 16).NavigationMeshes.Add(Floor(K(B, 0xC16), RoomKey(M, 16), 0, 0, 1024, 400));
-        ex.Add(new("KD27", "a gallery 400 u overhead, the floor H + T + 20 u across: reported, across (the closest pair, not the gallery)", k27.D1, "char", DoorState.Reported,
-                   Extra: All(Says("across", r => r.Characters.Failed ?? ""), r => r.Win.Reading.Across is { } h && Math.Abs(h - (H + T + 20)) < 1e-3 ? null : $"across {r.Win.Reading.Across}")));
+        ex.Add(new("KD27", "arrival fixture KD27 stays held; raw facts remain inspectable", k27.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld,
+                   Extra: All(r => r.Win.Reading.Across is { } h && Math.Abs(h - (H + T + 20)) < 1e-3 ? null : $"across {r.Win.Reading.Across}")));
 
         // KD28 (review R1): two navmeshes in the far cell: SdC (a patch of SdA) moves the one at the arrival H + T + 20 u away, SdB
         // changes another 3000 u off. The failing reading is SdC's, which had the door in the editor: no row, not a row against SdC
@@ -214,7 +213,7 @@ static class DoorSelfTest
         Room(m, 28).NavigationMeshes.Add(Floor(K(M, 0x5028), RoomKey(M, 28), 3000, 0, 1024, 0));
         RoomFloor(c, 28, Across(H + T + 20), 0, 0);
         Room(b, 28).NavigationMeshes.Add(Floor(K(M, 0x5028), RoomKey(M, 28), 3000, 0, 1024, 50));
-        ex.Add(new("KD28", "a patch of the door's plugin moves the arrival's navmesh, another mod one far off: no row, the author had it", k28.D1, "char", DoorState.NoRow, LoadDoorRule.AuthorHadIt));
+        ex.Add(new("KD28", "arrival fixture KD28 stays held; raw facts remain inspectable", k28.D1, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
 
         // KD29 (review R2): the far door stands in a cell filed with the interior cells but not flagged interior, so no worldspace
         // is known for it: refused by name, never a silent "more than N units"
@@ -224,13 +223,13 @@ static class DoorSelfTest
         odd.Temporary.Add(Door(k29b, 0, -400, 0, k29a, (0, 0, 0)));
         Hall(a, 29).Temporary.Add(Door(k29a, 0, -400, 0, k29b, (0, 0, 0)));
         var oddB = b.Interior(oddKey, "SdOddCell"); oddB.Flags = 0; oddB.Temporary.Add(Door(k29b, 0, -400, 0, k29a, (0, 0, 0)));
-        ex.Add(new("KD29", "a far door whose worldspace cannot be read (SdB overrides it, so the far side differs): not judged, says so", k29a, "char", DoorState.NotJudged, LoadDoorRule.WorldUnread));
+        ex.Add(new("KD29", "arrival fixture KD29 stays held; raw facts remain inspectable", k29a, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         // KD30 (review R2): outdoors nothing within the search with the load order: SdB deleted the navmesh the arrival stood on,
         // SdD (later) changed another in a neighbouring cell; the row names SdB, whose deletion took the own view's floor away
         var k30 = OutDoor(30, 1, 9, Size + 2048, 9 * Size + 2048);
         b.Exterior(1, 9).NavigationMeshes.Add(new NavigationMesh(NavKey(ExtKey(1, 9)), Rel) { IsDeleted = true });
         m.Exterior(2, 9); dd.Exterior(2, 9).NavigationMeshes.Add(Floor(K(Dm, 0xC29), ExtKey(2, 9), 3 * Size + 3000, 9 * Size + 2048, 512, 0));
-        ex.Add(new("KD30", "outdoors, the arrival's navmesh deleted by SdB and another changed by SdD: reported, SdB named, chosen by the own view's navmesh", k30, "char", DoorState.Reported,
+        ex.Add(new("KD30", "arrival fixture KD30 stays held; raw facts remain inspectable", k30, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld,
                    Extra: All(Says("2", r => r.CharB?.ToString() ?? "none"), Says("removed or replaced the navmesh its own view stands on", r => r.CharBWhy ?? "none"))));
 
         // KD16 and a teleport naming no door: set aside, counted
@@ -259,7 +258,7 @@ static class DoorSelfTest
         ex.Add(new("KD18", "SdB overrides the far door without a teleport: reported, leads nowhere", k18.Da, "pair", DoorState.Reported, Extra: Says("leads nowhere", r => r.PairWinState)));
         var k19 = Relink(21); var del = Door(k19.Vd1, 0, -400, 0, k19.Vd2, (0, 0, 0)); del.IsDeleted = true; Hall(b, 21).Temporary.Add(del);
         ex.Add(new("KD19", "SdB deletes the far door: reported, was removed", k19.Da, "pair", DoorState.Reported, Extra: Says("was removed", r => r.PairWinState)));
-        ex.Add(new("KD19c", "the same door's characters claim: no row, the pairing row says the far door is gone (one row for one door)", k19.Da, "char", DoorState.NoRow, LoadDoorRule.FarRemoved));
+        ex.Add(new("KD19c", "arrival fixture KD19c stays held; raw facts remain inspectable", k19.Da, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k20 = Relink(22); Hall(c, 22).Temporary.Add(Door(k20.Vd1, 0, -400, 0, k20.Vd2, (0, 0, 0)));
         ex.Add(new("KD20", "KD17 made by SdC, which masters SdA: no row, the author had it", k20.Da, "pair", DoorState.NoRow, LoadDoorRule.AuthorHadIt));
         Rooms(23); var k21a = a.New(); var k21b = a.New(); var k21x = a.New();
@@ -282,16 +281,16 @@ static class DoorSelfTest
         var k12 = OutDoor(24, 1, 1, Size + 2048, Size + 2048);
         b.Exterior(1, 1).NavigationMeshes.Add(new NavigationMesh(NavKey(ExtKey(1, 1)), Rel) { IsDeleted = true });
         ex.Add(new("KD12", "outdoors, SdB deletes the only navmesh within the search: reported 'more than 6144 u' when the characters clause is set, else no row",
-                   k12, "char", LoadDoorRule.CharacterClauseSet ? DoorState.Reported : DoorState.NoRow,
-                   Extra: LoadDoorRule.CharacterClauseSet ? r => r.Win.Reading is { Status: "beyond", AtLeast: 6144 } ? null : $"reading {r.Win.Reading}" : null));
+                   k12, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld,
+                   Extra: r => r.Win.Reading is { Status: "beyond", AtLeast: 6144 } ? null : $"reading {r.Win.Reading}"));
         var k13 = OutDoor(25, 1, 5, Size + 2048, 5 * Size + 2048); ExtFloor(b, 1, 5, -(Up + T + 30));
-        ex.Add(new("KD13", "outdoors, SdB lowers the navmesh by Zup + T + 30: reported, above", k13, "char", DoorState.Reported, Extra: Says("above", r => r.Characters.Failed ?? "")));
+        ex.Add(new("KD13", "arrival fixture KD13 stays held; raw facts remain inspectable", k13, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld, Extra: r => Math.Abs((r.Win.Reading.Up ?? double.NaN) - 70) < 1e-3 ? null : "vertical navmesh fact changed"));
         var k10b = OutDoor(26, 5, 1, 6 * Size - 10, Size + 2048);
         b.Exterior(5, 1).NavigationMeshes.Add(new NavigationMesh(NavKey(ExtKey(5, 1)), Rel) { IsDeleted = true });
         m.Exterior(6, 1); ExtFloor(b, 6, 1, 0, K(B, 0xC61));
-        ex.Add(new("KD10b", "outdoors, SdB moves the navmesh into the next cell, 10 u across: no row (the neighbours are searched)", k10b, "char", DoorState.NoRow, LoadDoorRule.Usable));
+        ex.Add(new("KD10b", "arrival fixture KD10b stays held; raw facts remain inspectable", k10b, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
         var k11b = OutDoor(27, 5, 5, 5 * Size + 2048, 5 * Size + 2048); ExtFloor(m, 7, 7, 0); ExtFloor(b, 7, 7, 300);
-        ex.Add(new("KD11b", "outdoors, SdB changes a navmesh two cells away only: no row, the same records (the area is bounded)", k11b, "char", DoorState.NoRow, LoadDoorRule.SameRecords));
+        ex.Add(new("KD11b", "arrival fixture KD11b stays held; raw facts remain inspectable", k11b, "char", DoorState.NotJudged, LoadDoorRule.CharacterHeld));
 
         // write the order
         var written = new Dictionary<ModKey, string>();
@@ -314,6 +313,15 @@ static class DoorSelfTest
             if (problem is null) pass++; else fail++;
             Console.WriteLine($"   {(problem is null ? "PASS" : "FAIL")}  {id,-6} {what}{(problem is null ? "" : "  -- " + problem)}");
         }
+        foreach (double distance in new[] { 0.0, 67.6, 130.9, 259.7, 1000000.0 })
+        {
+            var verdict = LoadDoorRule.DecideCharacters(new(ArrivalReading.Measured(distance, 0), ArrivalReading.Measured(0, 0), false, false, false));
+            Line("D0-distance", $"distance {distance} cannot admit a character verdict", verdict.State == DoorState.NotJudged
+                && verdict.Reason == LoadDoorRule.CharacterHeld && verdict.Failed is null ? null : verdict.ToString());
+        }
+        Line("D0-clauses", "each behavioral claim remains independently held", LoadDoorRule.Clauses.Count == 5
+            && LoadDoorRule.Clauses.Where(c => c.Id != "pair").All(c => c.Status == "held")
+            && LoadDoorRule.Clauses.Single(c => c.Id == "pair").Status == "record-only" ? null : "admission changed");
         var res = Scan(full);
         var rows = res.Rows.ToDictionary(r => r.Door);
         foreach (var e in ex)
@@ -334,14 +342,19 @@ static class DoorSelfTest
         Line("KD16b", "a teleport naming no far door: set aside, counted",
              rows.ContainsKey(kNd) ? "the door was judged" : res.SetAside.GetValueOrDefault(LoadDoorRule.NamesNoDoor) >= 1 ? null : "not counted under its reason");
         var fullFile = DoorEmit.File(res, null, null, "self-test", null);
+        var characterCoverage = fullFile.Coverage!.Single(c => c.Population.Contains("characters walking", StringComparison.Ordinal));
+        Line("D0-coverage", "unsupported character behavior is never a healthy negative", characterCoverage.Judged == 0
+            && characterCoverage.UnjudgeableTotal == res.Population ? null : "held population counted as judged");
+        var fallCoverage = fullFile.Coverage!.Single(c => c.Population.Contains("harmful fall", StringComparison.Ordinal));
+        Line("D0-fall", "protected falls cannot establish safety", fallCoverage.Judged == 0
+            && fallCoverage.Unjudgeable?.GetValueOrDefault(LoadDoorRule.FallHeld) == res.Population ? null : "fall admission changed");
         var player = fullFile.Coverage!.FirstOrDefault(cl => cl.Population.Contains("the player", StringComparison.Ordinal));
         Line("KDP", "the player's clause is not built: every judged door is counted not judged under its own line, never a pass",
              LoadDoorRule.PlayerClauseBuilt ? "the clause is marked built"
              : player is null ? "no coverage line for the player"
              : player.Judged != 0 || player.Unjudgeable?.GetValueOrDefault(LoadDoorRule.PlayerNotBuilt) != res.Population ? $"judged {player.Judged}, not judged {player.UnjudgeableTotal} of {res.Population}" : null);
 
-        // KD22: the scan's two setups. Without SdA the door is absent; re-asked there with the full order's emit as --base, its row
-        // reads Gone, so the differential credits it new with the ticked mod.
+        // Held arrival rows cannot supply a repair/new-defect claim. The end-to-end fixture uses a pairing row instead.
         var withoutPaths = new[] { M, B, Dm }.Select(k => written[k]).ToList();
         var without = Scan(withoutPaths);
         if (emitsOut is not null)
@@ -353,22 +366,22 @@ static class DoorSelfTest
             ConflictIo.Write(Path.Combine(emitsOut, "arm.json"), armFile);
             ConflictIo.Write(Path.Combine(emitsOut, "reverse.json"), DoorEmit.File(without, armFile, "arm.json", "self-test", Identity(withoutPaths)));
             ConflictIo.Write(Path.Combine(emitsOut, "kd-full.json"), fullFile);
-            Console.WriteLine($"   wrote KD22's emits (baseline, arm, reverse) and the wording fixture kd-full.json -> {emitsOut}; the subject is {k01.D1}");
+            Console.WriteLine($"   wrote KD22's emits (baseline, arm, reverse) and the wording fixture kd-full.json -> {emitsOut}; the subject is {k17.Da}");
         }
         var pred22 = DoorEmit.Predicates(fullFile, without).FirstOrDefault(x => x.FormKey == k01.D1.ToString() && x.Kind == DoorEmit.ArrivalKind);
-        Line("KD22", "absent from the setup without SdA: reported with it, its row Gone without it",
-             !rows.TryGetValue(k01.D1, out var r22) || r22.Characters.State != DoorState.Reported ? "not reported in the full order"
-             : pred22 is null ? "no predicate for its row" : pred22.Physical != PhysicalState.Gone ? $"predicate {pred22.Physical}" : null);
-        // KD23: --base re-asks the full order's rows: under the order without SdB KD01's row is Gone, under the full order it Holds
+        Line("KD22", "a held arrival cannot become a new defect or a resolved row when the source is absent",
+             !rows.TryGetValue(k01.D1, out var r22) || r22.Characters.State != DoorState.NotJudged ? "not held in the full order"
+             : pred22 is null ? "no predicate for its row" : pred22.Physical != PhysicalState.Unmeasured ? $"predicate {pred22.Physical}" : null);
+        // Re-asking a held or legacy arrival row must preserve Unmeasured in both views.
         var noB = Scan(new[] { M, A, C, Dm }.Select(k => written[k]).ToList());
         var p23g = DoorEmit.Predicates(fullFile, noB).FirstOrDefault(x => x.FormKey == k01.D1.ToString() && x.Kind == DoorEmit.ArrivalKind);
         var p23h = DoorEmit.Predicates(fullFile, res).FirstOrDefault(x => x.FormKey == k01.D1.ToString() && x.Kind == DoorEmit.ArrivalKind);
-        Line("KD23", "--base: KD01's row Gone without SdB, Holds with it",
-             p23g?.Physical == PhysicalState.Gone && p23h?.Physical == PhysicalState.Holds ? null : $"without SdB {p23g?.Physical}, with it {p23h?.Physical}");
+        Line("KD23", "arrival predicates stay unmeasured with and without the other mod",
+             p23g?.Physical == PhysicalState.Unmeasured && p23h?.Physical == PhysicalState.Unmeasured ? null : $"without SdB {p23g?.Physical}, with it {p23h?.Physical}");
         // the summary shapes the app reads (DoorWords): KD01's arrival row and KD17's pairing row as the emit words them
         var s01 = fullFile.Conflicts.FirstOrDefault(cf => cf.Kind == DoorEmit.ArrivalKind && cf.Necessary[0].FormKey == k01.D1.ToString())?.Summary ?? "";
-        Line("KDW", "KD01's summary names the door, both plugins, the reading in both views and the side",
-             s01.Contains("from SdA.esp in SdHall01; to ", StringComparison.Ordinal) && s01.Contains($"; characters: {H + T + 20:0.0} u across and 0.0 u up from SdB.esp's navmesh; own: 0.0 u across and 0.0 u up; across", StringComparison.Ordinal)
+        Line("KDW", "arrival wording explains the held claim without declaring an unusable landing",
+             s01.Contains("from SdA.esp in SdHall01; to ", StringComparison.Ordinal) && s01.Contains("; not judged: " + LoadDoorRule.CharacterHeld, StringComparison.Ordinal)
                  ? null : $"summary '{s01}'");
 
         // KD09 and KD14: the game's own files (by name), in an order of their own
@@ -394,10 +407,10 @@ static class DoorSelfTest
         var game = Scan(new[] { GS, GD, GB, G3 }.Select(k => written[k]).ToList());
         var grows = game.Rows.ToDictionary(r => r.Door);
         string GotC(FormKey k) => grows.TryGetValue(k, out var gr) ? $"{gr.Characters.State}: {gr.Characters.Reason}" : "not judged";
-        Line("KD09", "a Dawnguard.esm door whose far side Dragonborn.esm moves (neither masters the other): no row, shipped together",
-             grows.TryGetValue(g09, out var r09) && r09.Characters.State == DoorState.NoRow && r09.Characters.Reason == LoadDoorRule.ShippedTogether ? null : $"got {GotC(g09)}");
-        Line("KD09g", "guard: the same door whose far side SdB3.esp moves: reported",
-             grows.TryGetValue(g09g, out var r09g) && r09g.Characters.State == DoorState.Reported ? null : $"got {GotC(g09g)}");
+        Line("KD09", "a game door with a changed navmesh remains behaviorally unassessed",
+             grows.TryGetValue(g09, out var r09) && r09.Characters.State == DoorState.NotJudged && r09.Characters.Reason == LoadDoorRule.CharacterHeld ? null : $"got {GotC(g09)}");
+        Line("KD09g", "guard: a mod-changed navmesh cannot admit the held character clause",
+             grows.TryGetValue(g09g, out var r09g) && r09g.Characters.State == DoorState.NotJudged ? null : $"got {GotC(g09g)}");
         Line("KD14", "a door switched off for good (enable parent the player, opposite): set aside, counted",
              grows.ContainsKey(g14) ? "the door was judged" : game.SetAside.GetValueOrDefault(LoadDoorRule.SwitchedOff) >= 1 ? null : "not counted under its reason");
 

@@ -9,12 +9,12 @@ using SkyWright.Engine;
 
 // doorprobe — load doors another mod broke on the far side (the geometry.load-door check).
 //
-// A load door puts whoever goes through it at its arrival point, beside the far door. Two claims, each judged in the door's
-// own plugin's view (that plugin and its declared masters) against the load order: characters who use the door cannot walk
-// on from where it puts them (the arrival is off the navmesh that wins and on the one its own plugin was made with), and the
-// far door no longer leads back. The player's own arrival (falls, stuck, inside an object) is not built yet: every door is
-// counted not judged under that line. The rule, its thresholds (named placeholders until the game sets them) and its
-// reasons are SkyWright.Engine.LoadDoorRule; the walk and the measurements are DoorScan.cs.
+// The source door states the destination arrival pose; the far door states its containing cell.
+// Return-link comparisons preserve intentional one-way and declared-master exemptions. The former
+// nearest-navmesh-distance character rule is refuted: those readings are descriptive facts only.
+// Player support, collision, harmful falls and character continuation have separate held admission.
+// LoadDoorRule owns these decisions; DoorScan reads facts and DoorEmit preserves unassessed coverage.
+//
 //
 // usage: doorprobe --self-test
 //        doorprobe --write-kd-emits DIR        (the self-test, writing KD22's emits and the wording fixture; a test fixture)

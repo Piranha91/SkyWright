@@ -1,24 +1,8 @@
 namespace SkyWright.Engine;
 
-// A LOAD DOOR BROKEN BY THE OTHER MOD (the geometry.load-door check; Gate A 2026-11-27 and its review's rulings). This class
-// owns every threshold, the population's reasons, the cuts and every reason sentence; doorprobe walks the order, measures and
-// asks. A door D leads to a far door P and puts whoever goes through it at its arrival point A, beside P.
-//   the views     the WINNING view (the whole order) and D's OWN view (the plugin whose version of D wins and its master
-//                 closure): the far door, its teleport and the arrival area's navmesh as each resolves them;
-//   the area      indoors the far door's cell; outdoors the arrival's exterior cell and its eight neighbours (ruling 10), so a
-//                 search that finds nothing says "more than N units", N the distance the search guarantees;
-//   the same      "the same records" (ruling 11): the area's navmeshes (each from the same plugin in both views) and the far
-//                 door's version; the references whose bounds reach the standing column join when the body clause is built;
-//   two claims    (ruling 5) (i) THE PLAYER falls, is stuck or is inside an object at A: read from the floor and the objects
-//                 at A, NOT BUILT YET (the body and ground unit); every door is counted not judged under PlayerNotBuilt.
-//                 (ii) CHARACTERS who use the door cannot walk on from A: A is off the winning navmesh (across, above or
-//                 below by more than the limits) and on its own view's;
-//   pairing       the far door led back to D with D's own plugin's records and does not with the load order;
-//   the cuts      no row when the records are the same, when the door's plugin and every plugin that makes the views differ
-//                 are the game's own files (shipped together), or when every such plugin has the door's plugin among its
-//                 masters (that author had the door in the editor); broken with its own plugin's records too: no row, counted;
-//   thresholds    NAMED PLACEHOLDERS until the game sets them (ruling 13): the in-game readings replace the Provisional
-//                 numbers in one commit that names the readings file.
+// Directed record pairing and separate arrival admission. The former provisional nearest-navmesh
+// distance rule is refuted by recorded nonmonotonic outcomes. Support, collision, fall damage and
+// character continuation remain separate held claims; a static reading cannot establish game behavior.
 
 public enum DoorState { Reported, NotJudged, NoRow }
 
@@ -44,22 +28,26 @@ public sealed record ArrivalFacts(ArrivalReading Winning, ArrivalReading Own, bo
 /// ("leads to X", "leads nowhere", "was removed"), and the cuts.</summary>
 public sealed record PairFacts(bool OwnLeadsBack, bool WinLeadsBack, string WinState, bool ShippedTogether, bool AuthorHad);
 
+/// <summary>Admission is separate for each claim. Static facts do not silently admit a behavioral clause.</summary>
+public sealed record DoorClause(string Id, string Status, string Quantity, string Domain, string Reason);
+
 public static class LoadDoorRule
 {
-    // ---- thresholds: named placeholders until the game sets them (Gate A review ruling 13) ----
-    /// <summary>How far across from the navmesh (u) an arrival may stand and characters still walk on. Not yet set in game.</summary>
-    public const double ProvisionalAcross = 32;
-    /// <summary>How far above the navmesh (u) an arrival may stand. Not yet set in game.</summary>
-    public const double ProvisionalAbove = 32;
-    /// <summary>How far below the navmesh (u) an arrival may stand. Not yet set in game.</summary>
-    public const double ProvisionalBelow = 32;
-    /// <summary>The band (u) on either side of a limit in which a door is not judged. Not yet set in game.</summary>
-    public const double ProvisionalBand = 8;
-    /// <summary>Clause (ii), characters walking on, is part of the rule. False if the game shows characters cope off the
-    /// navmesh: the clause is then dropped and recorded as refuted (ruling 5), never stretched.</summary>
-    public const bool CharacterClauseSet = true;
+    /// <summary>False: navigation distance does not predict continuation after a transition.</summary>
+    public const bool CharacterClauseSet = false;
     /// <summary>Clause (i), the player falls, is stuck or is inside an object, is built (the body and ground unit).</summary>
     public const bool PlayerClauseBuilt = false;
+    public const string Identity = "load-door/2-held-arrival";
+    public const string CharacterHeld = "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested";
+    public const string FallHeld = "fall damage after using this door has not been established; protected test falls do not show that a landing is safe";
+    public static IReadOnlyList<DoorClause> Clauses { get; } = Array.AsReadOnly(new[]
+    {
+        new DoorClause("pair", "record-only", "directed return link", "own and combined records", "intentional one-way and master relationships remain exempt; this does not judge arrival safety"),
+        new DoorClause("player-support", "held", "physical supporting surfaces", "interior candidates only", "recorded vertical offsets were measured against navmesh; their relationship to physical floors is unverified"),
+        new DoorClause("player-collision", "held", "depth inside an actual collision surface", "interior candidates only", "wall-face depth is not nearest-triangle distance or a clearance test; exterior snapping refutes transfer"),
+        new DoorClause("fall", "held", "damage after transition", "no admitted domain", FallHeld),
+        new DoorClause("characters", "held", "actual landing and continuation to an identified route", "no admitted domain", CharacterHeld),
+    });
     /// <summary>Outdoors the search covers the arrival's exterior cell and this many cells round it on each side.</summary>
     public const int ExteriorRing = 1;
     /// <summary>The exterior cell size (u).</summary>
@@ -90,49 +78,9 @@ public static class LoadDoorRule
     public static bool OffForGood(string? enableParent, bool opposite) =>
         opposite && string.Equals(enableParent, "000014:Skyrim.esm", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A reading's distance past the nearest limit (positive: beyond it), its side; null when refused. A reading
-    /// with nothing found within its guaranteed distance is at least that far across.</summary>
-    public static (double? Margin, string? Side) Margin(ArrivalReading r)
-    {
-        if (r.Status == "measured")
-        {
-            var m = new[] { (r.Across!.Value - ProvisionalAcross, "across"), (r.Up!.Value - ProvisionalAbove, "above"), (-ProvisionalBelow - r.Up!.Value, "below") }.MaxBy(x => x.Item1);
-            return (m.Item1, m.Item2);
-        }
-        if (r.Status == "beyond") return (r.AtLeast!.Value - ProvisionalAcross, "across");
-        return (null, null);
-    }
-
-    static string Words(ArrivalReading r) => r.Status switch
-    {
-        "measured" => $"{r.Across:0.0} u across and {r.Up:+0.0;-0.0;0.0} u up",
-        "beyond" => $"more than {r.AtLeast:0} u across",
-        _ => r.Reason ?? "not measured",
-    };
-
-    /// <summary>Clause (ii): characters who use the door cannot walk on from where it puts them.</summary>
-    public static DoorVerdict DecideCharacters(ArrivalFacts f)
-    {
-        if (!CharacterClauseSet) return new(DoorState.NoRow, ClauseDropped);
-        // the far door is gone with the load order: one row for one door, the pairing claim's (review R3)
-        if (f.FarGone) return new(DoorState.NoRow, FarRemoved);
-        if (f.SameRecords) return new(DoorState.NoRow, SameRecords);
-        if (f.ShippedTogether) return new(DoorState.NoRow, ShippedTogether);
-        if (f.AuthorHad) return new(DoorState.NoRow, AuthorHadIt);
-        var (ew, side) = Margin(f.Winning); var (eo, _) = Margin(f.Own);
-        double T = ProvisionalBand;
-        if (ew is null || eo is null)
-        {
-            string why = ew is null ? $"with the load order's navmesh, {f.Winning.Reason}" : $"with its own plugin's navmesh, {f.Own.Reason}";
-            bool form = (ew is null || ew > 0) && (eo is null || eo <= 0);
-            return form ? new(DoorState.NotJudged, $"where characters arrive could not be measured: {why}") : new(DoorState.NoRow, RefusedNoForm);
-        }
-        if (!(ew > 0)) return new(DoorState.NoRow, Usable);
-        if (!(eo <= 0)) return new(DoorState.NoRow, UnusableAlone);
-        if (ew <= T || -eo <= T)
-            return new(DoorState.NotJudged, $"within {T:0} u of where characters stop walking on ({Words(f.Winning)} with the load order, {Words(f.Own)} with its own plugin's records): closer than the limit can be told");
-        return new(DoorState.Reported, $"{Words(f.Winning)} from the navmesh with the load order, {Words(f.Own)} with its own plugin's", side);
-    }
+    /// <summary>Navigation distance is descriptive. Recorded nonmonotonic outcomes refute a distance cutoff;
+    /// landing, collision and continuation evidence is not yet admitted, even for an unchanged view.</summary>
+    public static DoorVerdict DecideCharacters(ArrivalFacts f) => new(DoorState.NotJudged, CharacterHeld);
 
     /// <summary>Pairing: the far door no longer leads back.</summary>
     public static DoorVerdict DecidePair(PairFacts f)
