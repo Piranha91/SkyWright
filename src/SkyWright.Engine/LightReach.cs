@@ -250,6 +250,7 @@ public static class LightReach
 /// reference index), in a bounding-volume hierarchy for segment and ray queries.</summary>
 public sealed class LightScene
 {
+    readonly LightSceneWork? _work;
     const int LeafSize = 8;
     readonly double[] _v;      // 9 per triangle: a, b, c
     readonly int[] _owner;
@@ -273,8 +274,9 @@ public sealed class LightScene
 
     /// <summary>Build from placed soups. Only triangles tagged opaque (or untagged) are kept: alpha and effect surfaces neither
     /// block a light's line nor are counted as lit (opaque-only policy).</summary>
-    public LightScene(IEnumerable<(TriangleSoup World, string[]? Tags, int Owner)> parts)
+    public LightScene(IEnumerable<(TriangleSoup World, string[]? Tags, int Owner)> parts, LightSceneWork? work = null)
     {
+        _work = work;
         var v = new List<double>(); var own = new List<int>();
         int degenerate = 0, nonOpaque = 0;
         foreach (var (w, tags, owner) in parts)
@@ -381,6 +383,7 @@ public sealed class LightScene
     /// <summary>Is the open segment a→b crossed by any triangle other than <paramref name="ignore"/>?</summary>
     public bool SegmentBlocked(Vector3D a, Vector3D b, int ignore = -1)
     {
+        if (_work is not null) _work.BlockingRays++;
         var d = b - a; double len = d.Length; if (len < 1e-9) return false;
         var u = d * (1 / len);
         return FirstHit(a, u, len - 1e-6, ignore) is not null;
@@ -394,6 +397,7 @@ public sealed class LightScene
         double golden = Math.PI * (3 - Math.Sqrt(5));
         for (int i = 0; i < rays; i++)
         {
+            if (_work is not null) _work.FacingRays++;
             double z = 1 - 2 * (i + 0.5) / rays, rr = Math.Sqrt(Math.Max(0, 1 - z * z)), th = golden * i;
             var d = new Vector3D(rr * Math.Cos(th), rr * Math.Sin(th), z);
             var h = FirstHit(o, d, radius);
@@ -407,9 +411,13 @@ public sealed class LightScene
     /// <summary>Whether the existing area sampler contributes any lit or leaked area. Blocking only partitions that
     /// area, so ordinary finite inputs need no shadow rays and stop at the first nonzero sample.</summary>
     public bool HasReceiver(Vector3 light, double radius, double spacing = 32, CancellationToken cancellationToken = default)
+        => ReceiverPresence(light, radius, spacing, cancellationToken).Present;
+
+    /// <summary>The exact presence answer, retaining detailed totals if unusual numeric inputs required the legacy calculation.</summary>
+    public LightReceiverResult ReceiverPresence(Vector3 light, double radius, double spacing = 32, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_nodes.Count == 0) return false;
+        if (_nodes.Count == 0) return new(false, null);
         // The legacy sampler multiplies k*k as an int. Do not assume nonnegative weights when that can overflow,
         // or when inputs are nonfinite: preserve the full query's result, including its unusual numeric cases.
         var root = _nodes[0];
@@ -418,12 +426,13 @@ public sealed class LightScene
             || !double.IsFinite(radius) || !double.IsFinite(spacing) || spacing <= 0
             || Math.Ceiling(maximumEdge / spacing) > 46340)
         {
+            if (_work is not null) _work.LegacyFallbacks++;
             var full = Leak(light, radius, spacing, cancellationToken);
-            return full.Lit + full.Leak != 0;
+            return new(full.Lit + full.Leak != 0, full);
         }
         foreach (var sample in ReceiverSamples(light, radius, spacing, cancellationToken))
-            if (sample.Weight != 0) return true;
-        return false;
+            if (sample.Weight != 0) return new(true, null);
+        return new(false, null);
     }
 
     /// <summary>Lit and leaked attenuated area around a point light (see the file header). Each triangle inside the radius is
@@ -476,6 +485,8 @@ public sealed class LightScene
                     for (int q = 0; q < k - p; q++)
                         for (int up = 0; up < (q < k - p - 1 ? 2 : 1); up++)
                         {
+                            if ((q & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
+                            if (_work is not null) _work.SamplePoints++;
                             // centroid of the small triangle (upright, then the inverted one beside it)
                             double s1, s2;
                             if (up == 0) { s1 = (p + 1.0 / 3) / k; s2 = (q + 1.0 / 3) / k; }
@@ -486,10 +497,24 @@ public sealed class LightScene
                             double cos = nu.Dot(toL) / d;
                             if (cos <= 0) continue;
                             double w = LightReach.Attenuation(d, radius) * cos * subArea;
+                            if (_work is not null) _work.ReceiverSamples++;
                             yield return new(t, pt, nu, w);
                         }
                 }
             }
         }
     }
+}
+
+/// <summary>A completed presence query; legacy totals are supplied only when the nonnegative-weight shortcut was unsafe.</summary>
+public sealed record LightReceiverResult(bool Present, LeakResult? LegacyAreas);
+
+/// <summary>Actual scene operations, including work performed by numeric compatibility fallbacks.</summary>
+public sealed class LightSceneWork
+{
+    public long FacingRays { get; internal set; }
+    public long BlockingRays { get; internal set; }
+    public long SamplePoints { get; internal set; }
+    public long ReceiverSamples { get; internal set; }
+    public long LegacyFallbacks { get; internal set; }
 }

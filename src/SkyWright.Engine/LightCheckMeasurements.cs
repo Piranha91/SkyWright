@@ -1,13 +1,14 @@
 using System.Numerics;
+using System.Diagnostics;
 
 namespace SkyWright.Engine;
 
 /// <summary>Completed measurements; an absent Areas value is never an area of zero.</summary>
-public sealed record LightCheckMeasurement(FacingResult? Facing, bool? ReceiverPresent, LeakResult? Areas)
+public sealed record LightCheckMeasurement(FacingResult? Facing, bool? ReceiverPresent, LeakResult? Areas, bool ZeroAreasProven = false)
 {
     public LightCheckLight Apply(LightCheckLight light, Func<int, string> ownerKey) => light with
     {
-        Facing = Facing, ReceiverPresent = ReceiverPresent, AreasMeasured = Areas is not null,
+        Facing = Facing, ReceiverPresent = ReceiverPresent, AreasMeasured = Areas is not null || ZeroAreasProven,
         Lit = Areas?.Lit ?? 0, Leak = Areas?.Leak ?? 0,
         BackByRef = Facing?.BackByOwner.ToDictionary(kv => ownerKey(kv.Key), kv => kv.Value) ?? new(),
         LitByRef = Areas?.LitByOwner.ToDictionary(kv => ownerKey(kv.Key), kv => kv.Value) ?? new(),
@@ -22,6 +23,16 @@ public sealed class LightCheckWork
     public long FacingQueries { get; internal set; }
     public long ReceiverQueries { get; internal set; }
     public long AreaQueries { get; internal set; }
+    public double FacingSeconds { get; internal set; }
+    public double ReceiverSeconds { get; internal set; }
+    public double AreaSeconds { get; internal set; }
+    public double PreparationSeconds { get; private set; }
+    public double GeometrySeconds { get; private set; }
+    public double DiagnosticSeconds { get; private set; }
+    public LightSceneWork Sampling { get; } = new();
+    public double QuerySeconds => FacingSeconds + ReceiverSeconds + AreaSeconds;
+    public void RecordSceneTimes(double preparation, double geometry, double diagnostics)
+    { PreparationSeconds += preparation; GeometrySeconds += geometry; DiagnosticSeconds += diagnostics; }
     public void RecordScenePreparation(bool geometryBuilt)
     {
         if (geometryBuilt) ScenesBuilt++;
@@ -54,27 +65,32 @@ public sealed class LightCheckMeasurementRequest
         if (!NeedsFacing(key)) return new(null, null, null);
         if (scene is null) throw new InvalidOperationException("The requested light has no scene geometry; prepare its scene before measuring it.");
         work.FacingQueries++;
+        long started = Stopwatch.GetTimestamp();
         var facing = scene.Facing(at, radius);
+        work.FacingSeconds += Stopwatch.GetElapsedTime(started).TotalSeconds;
         bool? receiver = null;
         LeakResult? areas = null;
+        bool zeroAreasProven = false;
         if (NeedsAreas(key))
         {
             work.AreaQueries++;
+            started = Stopwatch.GetTimestamp();
             areas = scene.Leak(at, radius, cancellationToken: cancellationToken);
+            work.AreaSeconds += Stopwatch.GetElapsedTime(started).TotalSeconds;
             receiver = areas.Lit + areas.Leak != 0;
         }
         else if (facing.Front + facing.Back == 0)
         {
             work.ReceiverQueries++;
-            receiver = scene.HasReceiver(at, radius, cancellationToken: cancellationToken);
-            // A listed row prints both totals. Preserve even the legacy sampler's unusual numeric cases;
-            // ordinary absence has no contributing samples, so this completion sends no shadow rays.
-            if (receiver == false)
-            {
-                work.AreaQueries++;
-                areas = scene.Leak(at, radius, cancellationToken: cancellationToken);
-            }
+            started = Stopwatch.GetTimestamp();
+            var presence = scene.ReceiverPresence(at, radius, cancellationToken: cancellationToken);
+            work.ReceiverSeconds += Stopwatch.GetElapsedTime(started).TotalSeconds;
+            receiver = presence.Present;
+            areas = presence.LegacyAreas;
+            // Nonnegative sample weights prove both totals are zero. Keep exceptional legacy totals instead
+            // of assuming this proof holds for them, and never fabricate diagnostic sample counts.
+            zeroAreasProven = !presence.Present && areas is null;
         }
-        return new(facing, receiver, areas);
+        return new(facing, receiver, areas, zeroAreasProven);
     }
 }

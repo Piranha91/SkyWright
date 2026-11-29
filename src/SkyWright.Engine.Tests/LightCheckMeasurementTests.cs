@@ -42,11 +42,14 @@ public class LightCheckMeasurementTests
         var empty = new LightScene(Array.Empty<(TriangleSoup, string[]?, int)>());
         var m = LightCheckMeasurementRequest.Decisions().Measure(empty, Light().Key, Vector3.UnitZ, 80, work);
         Assert.False(m.ReceiverPresent);
-        Assert.NotNull(m.Areas);
-        Assert.Equal(0, m.Areas.Lit);
-        Assert.Equal(0, m.Areas.Leak);
+        Assert.Null(m.Areas);
+        Assert.True(m.ZeroAreasProven);
+        var light = m.Apply(Light(), _ => "surface");
+        Assert.True(light.AreasMeasured);
+        Assert.Equal(0, light.Lit);
+        Assert.Equal(0, light.Leak);
         Assert.Equal(1, work.ReceiverQueries);
-        Assert.Equal(1, work.AreaQueries);
+        Assert.Equal(0, work.AreaQueries);
     }
 
     [Theory]

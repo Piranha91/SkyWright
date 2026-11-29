@@ -91,4 +91,66 @@ public class LightReceiverTests
         cancel.Cancel();
         Assert.Throws<OperationCanceledException>(() => Scene(Plane()).HasReceiver(Vector3.UnitZ, 10, cancellationToken: cancel.Token));
     }
+
+    [Fact]
+    public void LR8_presence_traces_no_blocking_rays_and_exits_before_full_sampling()
+    {
+        var work = new LightSceneWork();
+        var scene = new LightScene(new[] { (Plane(), (string[]?)null, 1) }, work);
+        Assert.True(scene.HasReceiver(new(0, 0, 10), 80, 1));
+        Assert.Equal(0, work.BlockingRays);
+        long points = work.SamplePoints;
+        Assert.Equal(1, work.ReceiverSamples);
+        scene.Leak(new(0, 0, 10), 80, 1);
+        Assert.True(work.BlockingRays > 1);
+        Assert.True(work.SamplePoints > points * 2);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void LR9_legacy_spacing_inputs_keep_the_full_result(double spacing)
+    {
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        var scene = Scene(Plane());
+        var full = scene.Leak(new(0, 0, 10), 80, spacing, cancel.Token);
+        var presence = scene.ReceiverPresence(new(0, 0, 10), 80, spacing, cancel.Token);
+        Assert.Equal(full.Lit + full.Leak != 0, presence.Present);
+        Assert.NotNull(presence.LegacyAreas);
+        Assert.Equal(full.Lit, presence.LegacyAreas.Lit);
+        Assert.Equal(full.Leak, presence.LegacyAreas.Leak);
+    }
+
+    [Fact]
+    public async Task LR10_cancellation_interrupts_an_exhaustive_back_face_search()
+    {
+        var triangle = new TriangleSoup(new[] { Vector3.Zero, new Vector3(1_000_000, 0, 0), new Vector3(0, 1_000_000, 0) }, new[] { 0, 1, 2 });
+        using var cancel = new CancellationTokenSource();
+        var query = Task.Run(() => Scene(triangle).HasReceiver(new(1, 1, -1), 2_000_000, cancellationToken: cancel.Token));
+        cancel.CancelAfter(TimeSpan.FromMilliseconds(20));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => { await query; });
+    }
+
+    [Fact]
+    public void LR11_zero_spacing_fallback_preserves_a_pruned_query_without_enumerating_an_unbounded_grid()
+    {
+        var work = new LightSceneWork();
+        var scene = new LightScene(new[] { (Plane(), (string[]?)null, 1) }, work);
+        var presence = scene.ReceiverPresence(Vector3.UnitZ, 0, spacing: 0);
+        Assert.False(presence.Present);
+        Assert.NotNull(presence.LegacyAreas);
+        Assert.Equal(0, presence.LegacyAreas.Lit + presence.LegacyAreas.Leak);
+        Assert.Equal(1, work.LegacyFallbacks);
+        Assert.Equal(0, work.SamplePoints);
+    }
+
+    [Fact]
+    public void LR12_nan_radius_keeps_legacy_nan_totals_and_never_proves_absence()
+    {
+        var presence = Scene(Plane()).ReceiverPresence(new(0, 0, 10), double.NaN);
+        Assert.True(presence.Present);
+        Assert.NotNull(presence.LegacyAreas);
+        Assert.True(double.IsNaN(presence.LegacyAreas.Lit + presence.LegacyAreas.Leak));
+    }
 }

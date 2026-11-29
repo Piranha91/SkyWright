@@ -229,6 +229,8 @@ sealed class OrderReading : IDisposable
                                                               LightCheckMeasurementRequest? measurements = null)
     {
         measurements ??= LightCheckMeasurementRequest.Full;
+        long sceneStarted = Stopwatch.GetTimestamp();
+        double querySecondsBefore = LightingWork.QuerySeconds, geometrySeconds = 0, diagnosticSeconds = 0;
         var reading = new LightCheckReading(PluginName) { LlfInstalled = llf };
         var refRows = new List<object>();
         var placed = new List<(FormKey Key, Snap Pose, FormKey Base, bool On)>();
@@ -316,9 +318,11 @@ sealed class OrderReading : IDisposable
                 }
                 if (needsScene)
                 {
+                    long geometryStarted = Stopwatch.GetTimestamp();
                     var world = SpatialOverlap.TransformSoup(m.Soup, x.Pose.Pos, x.Pose.Rot, x.Pose.Scale);
                     parts.Add((world, m.Tags, o));
                     if (measurements.Diagnostics) bounds.Add((o, SpatialOverlap.SoupBounds(world), world, m.Tags, x.Pose, m.Soup));
+                    geometrySeconds += Stopwatch.GetElapsedTime(geometryStarted).TotalSeconds;
                 }
                 foreach (var s in m.Shapes.Where(s => s.Lit && s.ModelRadius > 0))
                 {
@@ -340,14 +344,21 @@ sealed class OrderReading : IDisposable
             {
                 if (Idx.Land.TryGetValue((terrainWs, gx, gy), out var h))
                 {
-                    if (needsScene) parts.Add((LightCheckSceneIndex.TerrainSoup(gx, gy, h), null, on.Count + groundKeys.Count));
+                    if (needsScene)
+                    {
+                        long geometryStarted = Stopwatch.GetTimestamp();
+                        parts.Add((LightCheckSceneIndex.TerrainSoup(gx, gy, h), null, on.Count + groundKeys.Count));
+                        geometrySeconds += Stopwatch.GetElapsedTime(geometryStarted).TotalSeconds;
+                    }
                     groundKeys.Add($"LAND:{terrainWs}@{gx},{gy}");
                 }
                 else if (Idx.LandUnreadable.TryGetValue((terrainWs, gx, gy), out var why))
                     reading.SurfaceGaps.Add($"the landscape of cell {gx}, {gy} could not be read: {why}");
             }
             string OwnerKey(int o) => o < on.Count ? on[o].Key.ToString() : groundKeys[o - on.Count];
-            var scene = needsScene ? new LightScene(parts) : null;
+            long buildStarted = Stopwatch.GetTimestamp();
+            var scene = needsScene ? new LightScene(parts, LightingWork.Sampling) : null;
+            geometrySeconds += Stopwatch.GetElapsedTime(buildStarted).TotalSeconds;
             if (measurements.Diagnostics) geom = new { triangles = scene!.Triangles, degenerateSkipped = scene.DegenerateSkipped, nonOpaqueSkipped = scene.NonOpaqueSkipped,
                          unreadable = refused.Select(r => new { key = r.Key.ToString(), reason = r.Why }).ToList() };
             var litLights = lights.Where(l => l.On).ToList();
@@ -359,6 +370,7 @@ sealed class OrderReading : IDisposable
                 var measured = measurements.Measure(scene, l.Key.ToString(), at, r, LightingWork);
                 if (measurements.Diagnostics)
                 {
+                    long diagnosticStarted = Stopwatch.GetTimestamp();
                     var facing = measured.Facing!;
                     var leak = measured.Areas!;
                     row["facing"] = new { facing.Rays, facing.Front, facing.Back, facing.None };
@@ -378,6 +390,7 @@ sealed class OrderReading : IDisposable
                     }
                     row["pointInSolid"] = pis;
                     pointInSolidRows += pis.Count;
+                    diagnosticSeconds += Stopwatch.GetElapsedTime(diagnosticStarted).TotalSeconds;
                 }
                 var inc = refused.Where(u => Vector3.Distance(u.At, at) <= r + u.Reach).Select(u => u.Key.ToString()).ToList();
                 if (inc.Count > 0) row["incomplete"] = inc;
@@ -403,6 +416,8 @@ sealed class OrderReading : IDisposable
         }
         foreach (var cl in checkLight.Values) reading.Add(cl);
         _cap("cell " + cedid);
+        double elapsed = Stopwatch.GetElapsedTime(sceneStarted).TotalSeconds;
+        LightingWork.RecordSceneTimes(elapsed - geometrySeconds - diagnosticSeconds - (LightingWork.QuerySeconds - querySecondsBefore), geometrySeconds, diagnosticSeconds);
         return (new { edid = cedid, cell = ck.ToString(), refs = refRows, lights = lightRow.Values.ToList(), geometry = geom, shapes = shapeRows }, reading);
     }
 }
