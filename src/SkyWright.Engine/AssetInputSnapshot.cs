@@ -9,7 +9,9 @@ public sealed class AssetInputSnapshot(AssetResolver assets)
 {
     public sealed record Identity(string RelativePath, PlacementSource? Source, string? Sha256, bool ReadIncomplete, bool Ambiguous)
     {
-        public bool Complete => Source is not null && Sha256 is not null && !ReadIncomplete && !Ambiguous;
+        // The resolver returns providers in winning order. Ambiguous means multiple providers,
+        // not unknown precedence; ordinary overrides still have one exact consumed winner.
+        public bool Complete => Source is not null && Sha256 is not null && !ReadIncomplete;
     }
     readonly Dictionary<string, Identity> identities = new(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyCollection<Identity> Identities => identities.Values;

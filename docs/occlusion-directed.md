@@ -85,6 +85,12 @@ fields. Its input hash can differ from reports from older builds even where
 pixels agree. Compare shared input facts, camera and measurements explicitly;
 do not treat whole-report byte equality across these versions as the contract.
 
+Asset receipts keep the resolver's ordered winning provider and the exact bytes
+consumed. Multiple providers are ordinary overrides, not unknown precedence:
+the receipt retains the resolver's `Ambiguous` contention flag without treating
+it as incomplete. Missing bytes, an incomplete resolver read, a changed winner,
+or decoding a losing provider still prevents a complete measured result.
+
 An explicit runcontrol `resume` schedules one further bounded segment of an
 unfinished accepted search. It checks the previous result and artifacts before
 launching, then the probe rechecks its checkpoint binding. Every segment has a

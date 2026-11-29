@@ -35,6 +35,30 @@ public sealed class AssetInputSnapshotTests : IDisposable
     }
 
     [Fact]
+    public void Ordered_asset_overrides_have_a_complete_winner_receipt()
+    {
+        Put(Data, "textures/cutout.dds", 1); string winner = Put(Overwrite, "textures/cutout.dds", 2);
+        using var resolver = Resolver(); var inputs = new AssetInputSnapshot(resolver);
+        var read = inputs.Read("textures/cutout.dds");
+        Assert.True(read.Identity.Ambiguous); Assert.True(read.Identity.Complete);
+        Assert.Equal(winner, read.Identity.Source!.LooseFilePath); Assert.Equal(new byte[] { 2 }, read.Bytes);
+        inputs.MatchDecoded("textures/cutout.dds", Convert.ToHexString(SHA256.HashData(new byte[] { 2 })));
+        Assert.Throws<IOException>(() => inputs.MatchDecoded("textures/cutout.dds", Convert.ToHexString(SHA256.HashData(new byte[] { 1 }))));
+        inputs.ConfirmUnchanged(); File.Delete(winner);
+        Assert.Throws<IOException>(() => inputs.ConfirmUnchanged());
+    }
+
+    [Fact]
+    public void Incomplete_asset_resolution_cannot_be_a_complete_receipt()
+    {
+        Put(Data, "textures/cutout.dds", 1);
+        using var resolver = Resolver(); var identity = new AssetInputSnapshot(resolver).Read("textures/cutout.dds").Identity;
+        Assert.False((identity with { ReadIncomplete = true }).Complete);
+        Assert.False((identity with { Source = null }).Complete);
+        Assert.False((identity with { Sha256 = null }).Complete);
+    }
+
+    [Fact]
     public void Newly_winning_identical_texture_invalidates_the_provider_receipt()
     {
         Put(Data, "textures/cutout.dds", 1);

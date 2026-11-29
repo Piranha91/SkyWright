@@ -51,6 +51,23 @@ static class DepthInputsSelfTest
                 changed.ConfirmUnchanged(); Put(model, 9); changed.BeginShot();
                 check("DI9 a retained model is verified again on the next shot", Refused(changed.ConfirmUnchanged), true);
             }
+            Directory.CreateDirectory(Path.Combine(overwrite, "textures")); Directory.CreateDirectory(Path.Combine(overwrite, "meshes"));
+            string winningTexture = Path.Combine(overwrite, "textures", "cutout.dds"), winningModel = Path.Combine(overwrite, "meshes", "wall.nif");
+            Put(winningTexture, 5); Put(winningModel, 6);
+            using (var resolver = Resolver())
+            {
+                var inputs = new DepthInputs(resolver);
+                inputs.Model("meshes/wall.nif", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(winningModel))));
+                inputs.Texture("textures/cutout.dds", winningTexture); inputs.ConfirmUnchanged();
+                var report = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(inputs.Report()))!;
+                check("DI10 ordinary ordered model and alpha overrides remain complete with their winner receipts",
+                    inputs.Complete && report["assets"]!.AsArray().All(a => a!["Ambiguous"]!.GetValue<bool>()), true);
+                check("DI11 decoding a losing alpha provider refuses even though the path exists",
+                    Refused(() => new DepthInputs(resolver).Texture("textures/cutout.dds", texture)), true);
+                var wrongModel = new DepthInputs(resolver);
+                wrongModel.Model("meshes/wall.nif", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(model))));
+                check("DI12 decoding a losing model provider refuses the measured report", Refused(wrongModel.ConfirmUnchanged), true);
+            }
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
