@@ -103,7 +103,7 @@ public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interi
 public sealed class WorldRead
 {
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
-    public const int Schema = 6;
+    public const int Schema = 7;
 
     /// <summary>The reader/writer source and parser dependencies that determine prepared facts. Unrelated Engine
     /// edits and Debug/Release builds share this identity; changes to a preparation source or parser invalidate it.</summary>

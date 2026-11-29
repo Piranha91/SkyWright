@@ -350,6 +350,7 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
         string sha = Sha(path), name = Path.GetFileName(path);
         Directory.CreateDirectory(cache);
         foreach (var (label, schema, engine) in new[] { ("schema 5 header", 5, WorldRead.EngineVersion),
+                                                     ("schema 6 header", 6, WorldRead.EngineVersion),
                                                        ("another schema", WorldRead.Schema + 1, WorldRead.EngineVersion),
                                                        ("another reader version", WorldRead.Schema, Guid.NewGuid()) })
         {

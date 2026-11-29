@@ -644,6 +644,12 @@ static class WorldReadFile
             w.Write(r.Scripts?.Count ?? -1);
             foreach (var s in r.Scripts ?? Array.Empty<string>()) w.Write(s);
             WriteKey(w, r.ArmBase, t); WriteStr(w, r.ArmBaseLink);
+            w.Write(r.Teleport is not null);
+            if (r.Teleport is { } teleport)
+            {
+                WriteKey(w, teleport.Door.IsNull ? (FormKey?)null : teleport.Door, t);
+                WriteVec(w, teleport.Arrival); WriteVec(w, teleport.Rotation); w.Write(teleport.NoAlarm);
+            }
         }
     }
 
@@ -673,8 +679,10 @@ static class WorldReadFile
             int ns = rd.ReadInt32(); List<string>? scripts = ns < 0 ? null : new List<string>(ns);
             for (int k = 0; k < ns; k++) scripts!.Add(rd.ReadString());
             var armBase = ReadNKey(rd, keys); var armLink = ReadStr(rd);
+            PlacedTeleport? teleport = rd.ReadBoolean()
+                ? new PlacedTeleport(ReadNKey(rd, keys) ?? FormKey.Null, ReadVec(rd), ReadVec(rd), rd.ReadBoolean()) : null;
             var r = new PlacedRef(key, type, edid, pos, rot, scale, baseKey, (b & 1) != 0, (b & 2) != 0, (b & 4) != 0, ep, (b & 8) != 0,
-                                  links, aps, prim, ez, cl, (b & 16) != 0, rf, scripts, armBase, armLink);
+                                  links, aps, prim, ez, cl, (b & 16) != 0, rf, scripts, armBase, armLink, teleport);
             list.Add(new WorldEntry(key, r, (f & 1) != 0, (f & 2) != 0));
         }
         return list;
