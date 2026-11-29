@@ -162,7 +162,6 @@ sealed class OcclDirectedRenderer
         var argv = new List<string> { renderer, "--worklist", shots, "--instance", options.Instance, "--game", options.Game,
             "--profile", options.Profile, "--config-identity", "--out", rendered, "--planes-report", "--occlusion-rule", rulePath,
             "--depth-measurement", "--occlusion-band-counts", "--planes-report-selection", selection, "--planes-measure-selection",
-            selection,
             "--size", "1200", "--aspect", "1", "--msaa", "0", "--nav", "off", "--bos", "on", "--visibility-budget", "4096" };
         if (options.Order is not null) argv.AddRange(new[] { "--order", options.Order });
         if (cache is not null) argv.AddRange(new[] { "--world-read-cache", cache });

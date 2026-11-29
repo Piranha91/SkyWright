@@ -14,6 +14,45 @@ public sealed class OcclusionSnapshotTests : IClassFixture<WorldReadWorld>
     public OcclusionSnapshotTests(WorldReadWorld world) => this.world = world;
     OcclusionSnapshot Read(params FormKey[] cells) => OcclusionSnapshot.Read(world.Read, cells, Array.Empty<FormKey>(), Mods, Masters);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Intrinsic_enable_parent_is_not_a_missing_dependency_or_unknown_mod_owner(bool opposite)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "occ-intrinsic-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var mod = new SkyrimMod(new ModKey("OccIntrinsic", ModType.Master), WrPlugins.Rel);
+            var child = new FormKey(mod.ModKey, 0x900); var cell = new FormKey(mod.ModKey, 0x901);
+            var player = new FormKey(new ModKey("Skyrim", ModType.Master), EnableState.PlayerRefId);
+            var placed = WrPlugins.Ref(child, null, 0, 0);
+            placed.EnableParent = new EnableParent { Flags = opposite ? EnableParent.Flag.SetEnableStateToOppositeOfParent : 0 };
+            placed.EnableParent.Reference.SetTo(player);
+            var room = WrPlugins.Int(cell); room.Temporary.Add(placed); WrPlugins.FileInterior(mod, room);
+            var master = new SkyrimMod(player.ModKey, WrPlugins.Rel);
+            var masterPath = WrPlugins.Save(dir, master);
+            var path = WrPlugins.Save(dir, mod, master);
+            var read = WorldRead.Open(new[] { masterPath, path }, Path.Combine(dir, "cache"));
+            var owners = new[] { "base game", "base game" };
+            var masters = new IReadOnlyCollection<string>[] { Array.Empty<string>(), new[] { "base game" } };
+            var snapshot = OcclusionSnapshot.Read(read, new[] { cell }, Array.Empty<FormKey>(), owners, masters);
+            Assert.Empty(snapshot.Missing);
+            Assert.Equal(0, snapshot.Cost.DependencyRecords);
+            Assert.False(snapshot.MayInvolveMod(child, "base game"));
+            Assert.False(snapshot.MayInvolveAnyMod(child, new HashSet<string> { "absent mod" }));
+            var enabled = EnableState.Resolve(child, key => snapshot.Chains.Version(key, null) is { } v
+                ? new EnableFacts(v.InitiallyDisabled, v.EnableParent, v.Opposite) : null);
+            Assert.True(enabled.Resolved); Assert.Equal(!opposite, enabled.Enabled);
+
+            // Explicit record requests still require a record: the intrinsic rule answers enable
+            // state, not arbitrary player geometry or ownership data.
+            var explicitPlayer = OcclusionSnapshot.Read(read, Array.Empty<FormKey>(), new[] { player }, owners, masters);
+            Assert.Equal(new[] { player }, explicitPlayer.Missing);
+            Assert.True(explicitPlayer.MayInvolveAnyMod(player, new HashSet<string> { "absent mod" }));
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
     [Fact]
     public void Follows_moved_versions_and_remote_interior_parents_without_expanding_population()
     {

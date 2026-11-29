@@ -57,7 +57,7 @@ public sealed class OcclusionSnapshot
             var chain = Chains.Of(key);
             if (chain is null || chain.Any(v => !v.FactsComplete || includes(v.Mod))) return true;
             foreach (var version in chain)
-                if (version.EnableParent is { } parent) pending.Push(parent);
+                if (version.EnableParent is { } parent && !EnableState.Resolve(parent, _ => null).Resolved) pending.Push(parent);
         }
         return false;
     }
@@ -132,7 +132,9 @@ public sealed class OcclusionSnapshot
                 chains.Add(key, version); versions++;
                 at.Add(new(holder.Plugin, holder.Cell, cell.Worldspace, cell.Interior, record.Persistent, duplicate));
                 foreach (var parent in candidates.Select(c => c.record.Ref?.EnableParent).OfType<FormKey>())
-                    if (queued.Add(parent)) pending.Enqueue(parent);
+                    // EnableState can establish an intrinsic parent (the player) without a placed
+                    // record. A missing holder for that dependency is not an unread scene input.
+                    if (!EnableState.Resolve(parent, _ => null).Resolved && queued.Add(parent)) pending.Enqueue(parent);
             }
             locations[key] = Array.AsReadOnly(at.ToArray());
         }
@@ -142,7 +144,7 @@ public sealed class OcclusionSnapshot
         read.ConfirmUnchanged();
         string identity = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
-            schema = "occlusion-record-snapshot/1", read.Identity, mods,
+            schema = "occlusion-record-snapshot/2", read.Identity, mods,
             masters = masterMods.Select(m => m.OrderBy(x => x, StringComparer.Ordinal).ToArray()).ToArray(),
             cells = requestedCells.Select(k => k.ToString()).ToArray(), references = requestedRefs.Select(k => k.ToString()).ToArray()
         }))));

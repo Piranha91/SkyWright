@@ -12,13 +12,6 @@ static class OcclDirectedSearchSelfTest
 {
     internal static void Run(Action<string, bool, string> check, bool renderDriver = false)
     {
-        var launch = OcclDirectedRenderer.Arguments("viewprobe.exe", "work list.json", "render folder", "selection file.json",
-            "rule.json", new("lab", "game", "profile", "order file.json"), "prepared cache").ToList();
-        string? Value(string flag) => launch.IndexOf(flag) is var i && i >= 0 && i + 1 < launch.Count ? launch[i + 1] : null;
-        check("DS24 actual renderer launch supplies both selection values", Value("--planes-measure-selection") == "selection file.json"
-            && Value("--planes-report-selection") == "selection file.json" && Value("--size") == "1200"
-            && Value("--order") == "order file.json" && Value("--world-read-cache") == "prepared cache",
-            "paths with spaces remain single arguments; no flag is consumed as a filename");
         var world = FormKey.Factory("000800:Search.esp"); var cell = FormKey.Factory("000801:Search.esp");
         byte[] Request(string state = "load-time") => JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -116,6 +109,28 @@ static class OcclDirectedSearchSelfTest
             """);
         string output = Path.Combine(dir, "measured.json");
         var options = new OcclRenderOptions(instance, game, "fixture", null);
+        // Exercise the actual parser. The deliberate stations/depth incompatibility is checked after
+        // worklist and selection parsing, before the load walk or graphics initialization. Checking
+        // just our own argv shape previously repeated the false assumption this control detects.
+        string shots = Path.Combine(dir, "parser work list.json"), selection = Path.Combine(dir, "parser selection.json");
+        File.WriteAllText(shots, """
+            {"Cells":[{"Cell":"000801:Search.esp","Shots":[{"Label":"parser control","Eye":[0,0,0],"Look":[0,1,0]}]}]}
+            """);
+        File.WriteAllText(selection, """
+            {"schema":"occlusion-report-selection/1","planes":[],"subjects":[]}
+            """);
+        string renderer = CheckoutLayout.ProgramExe(CheckoutLayout.Resolve(CheckoutLayout.Piece.Harness, "build folder"), "viewprobe");
+        string parserRule = Path.Combine(dir, "parser rule.json");
+        File.WriteAllBytes(parserRule, rule);
+        var launch = OcclDirectedRenderer.Arguments(renderer, shots, Path.Combine(dir, "not rendered"), selection,
+            parserRule, options, null).Concat(new[] { "--stations", "not read stations.json" }).ToArray();
+        string parserLogs = Path.Combine(dir, "parser logs");
+        var parsed = new ChildRunner("occlprobe-render-parser-control", parserLogs, ChildRunner.Now() + 20)
+            .Run(new ChildJob("parser", launch));
+        string parserLog = File.ReadAllText(Path.Combine(parserLogs, "parser.txt"));
+        check("DR6 actual renderer parser consumes the selection and boolean switch", parsed.ExitCode == 1 && parsed.Stopped is null
+            && parserLog.Contains("--depth-measurement does nothing in --stations mode", StringComparison.Ordinal)
+            && !Directory.Exists(Path.Combine(dir, "not rendered")), "expected post-parse refusal, no data walk or GPU; " + parserLog);
         int result = OcclDirectedSearch.Write(cfg, mods, assets, Path.Combine(dir, "request.json"), rule, output,
             Array.Empty<string>(), 120, null, Stopwatch.StartNew(), options);
         using var doc = JsonDocument.Parse(File.ReadAllBytes(output)); var root = doc.RootElement;
