@@ -19,7 +19,8 @@ internal sealed class BuiltScene : IDisposable
         internal bool BaselineRendering { get; set; } = true;
         internal MeshMaterialState? BaselineMaterial { get; set; }   // F-G5-2
     }
-    // ResidentKey: the key the resident cache holds this texture under (ResidentKey.cs), which is not always the disk path
+    // ResidentKey: the key the resident cache holds this texture under (SkyRender's ResidentTextureCache.KeyFor), which is
+    // not always the disk path
     sealed record TextureEntry(string Category, string GamePath, string? DiskPath, string? ResidentKey, int Handle, bool Resident,
         string[] MissingPaths);
 

@@ -7801,7 +7801,7 @@ Source: [_geometry-harness/viewprobe/Program.cs](../_geometry-harness/viewprobe/
 
 **Does the retained scene look a resident texture up under the key this SkyRender package stores it by, under each texture policy?**
 
-Check ResidentKey.cs after a SkyRender package change, or when a --reuse-cell render refuses a texture as evicted: a real texture is uploaded through GlTextureManager under the decoded and the compressed policy and must be found through the helper.
+Check the retained scene's resident-texture lookup after a SkyRender package change, or when a --reuse-cell render refuses a texture as evicted: a real texture is uploaded through GlTextureManager under the decoded and the compressed policy and must be found under SkyRender's ResidentTextureCache.KeyFor.
 
 Selector: `--resident-key-selftest`
 
