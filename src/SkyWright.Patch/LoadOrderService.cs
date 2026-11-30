@@ -263,13 +263,6 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     public PlaceOutcome PlaceAssets(IReadOnlyList<PlaceRequest> requests, string? patchName, string? into) => _assetLayers.PlaceAssets(requests, patchName, into);
 
     // The output area's tool-facing surface; the bodies are in OutputLocations.cs.
-    internal OutputLocations.RiderFolder ResolvePatchModFolder(string? patchName, string? into, string defaultStem, OutputLocations.RiderNaming? naming)
-        => _outputLocations.ResolvePatchModFolder(patchName, into, defaultStem, naming);
-    internal string? RemoveOrNameRiderResidue(OutputLocations.RiderFolder folder) => OutputLocations.RemoveOrNameRiderResidue(folder);
-    internal OutputLocations.RiderFolder ResolveCompiledScriptFolder(string? patchName, string? into) => _outputLocations.ResolveCompiledScriptFolder(patchName, into);
-    internal OutputLocations.RiderFolder ResolveExplicitScriptFolder(string outputDir, out string? deployWarning)
-        => _outputLocations.ResolveExplicitScriptFolder(outputDir, out deployWarning);
-    internal OutputLocations.RiderFolder ResolveDecompiledSourceFolder(string? patchName, string? into) => _outputLocations.ResolveDecompiledSourceFolder(patchName, into);
     public SeqOutcome WriteSeq(string plugin, string? patchName, string? into, string? outputDir = null) => _outputLocations.WriteSeq(plugin, patchName, into, outputDir);
 
     /// <summary>The auto-spill results directory: <c>results</c> beside houseCARL.user.json.</summary>
