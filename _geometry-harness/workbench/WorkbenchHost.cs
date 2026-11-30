@@ -3032,17 +3032,12 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             var w = await WriterAsync();
             // The re-check finds the patch by its plugin name, so a real write goes to a name no mod folder holds yet
             // (the server would otherwise write a second, renamed patch).
-            var plugin = PluginName(patchName);
-            if (!dryRun && Directory.Exists(w.Target.PatchRoot)
-                && Directory.EnumerateDirectories(w.Target.PatchRoot).FirstOrDefault(d => File.Exists(Path.Combine(d, plugin))) is { } holder)
-                throw new InvalidOperationException($"the mod folder '{Path.GetFileName(holder)}' already holds {plugin}; write to a new patch name.");
             var net = _session.Net();
-            // Gate F: a nudge the probes have not proven, or rejected, is not written
-            if (!dryRun && NudgeRule.CommitRefusal(net, _session.Proving) is { } unproven) throw new InvalidOperationException(unproven);
             var cells = _opt.RefCells ?? new Dictionary<FormKey, FormKey>();
             var parents = PatchWriter.ParentRecordsSentence(net.Select(e => (e.Ref, cells.TryGetValue(e.Ref, out var c) ? c : (FormKey?)null)),
                                                             _opt.Interior ? null : _opt.Worldspace);
-            var text = parents + "\n" + await w.CommitAsync(net, patchName, dryRun);
+            // the commit's refusals (a taken plugin name, Gate F) and the write, in the one place the tests drive too
+            var text = parents + "\n" + await w.CommitStagedAsync(net, patchName, dryRun, _session.Proving);
             Say((dryRun ? "dry run" : "write") + " answer:\n" + text);
             // A written edit stays drawn where the patch puts it, labelled (stage-4 review M-1), and the camera follows it.
             if (!dryRun && text.Contains("wrote ", StringComparison.Ordinal))

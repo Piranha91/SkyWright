@@ -44,6 +44,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do the report and reel say a single case in the singular, one reason per unchecked check, offline renders as renders, the location list's share of the load order, places by name or grid, forward-versus-carry-both, worse patch placements, a patch's lines on its own pair only, and relative PDF links?](#tool-integration-housecarl-tests-test_report_reel_batch.py) — `integration/housecarl/tests/test_report_reel_batch.py`
 - [Do the report lane and orderleads read the shared record-flag table, do the report and reel name a mod the same way, does the patch search keep its unread listings, hub paths and build, does the author-advice count include stated clashes, and does the reel read media from every joined sibling?](#tool-integration-housecarl-tests-test_report_reel_batch_2.py) — `integration/housecarl/tests/test_report_reel_batch_2.py`
 - [Do the winning mesh bounds disagree with the plugin's stored bounds?](#tool-geoprobe) — `geoprobe`
+- [Do two tier-2 recordings differ, and is each difference one a stage was expected to make?](#tool-tier2-compare) — `tier2-compare`
 - [Do viewprobe's point queries (--nav-at, --clear-at, --inside-at, --refs-at) answer or refuse in one sentence, never print nothing, on a run without an eye or with a malformed value?](#tool-_geometry-harness-tests-test_point_queries_answer_or_refuse.py) — `_geometry-harness/tests/test_point_queries_answer_or_refuse.py`
 - [Do winning cell records lose water data or disagree at a water boundary?](#tool-waterprobe) — `waterprobe`
 - [Does a Deep evaluation judge every census state and name every one it cannot?](#tool-integration-housecarl-tests-test_stategen.py) — `integration/housecarl/tests/test_stategen.py`
@@ -132,6 +133,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the capture ring stand on the navmesh storey rather than a floor high up a tall focus, does a flat partner box still find the floor, does the reel say how many camera spots a buried clash rests on, is a see-through partner never said to bury the other object, and does the reel picture a group's strongest crossing?](#tool-integration-housecarl-tests-test_capture_follow_ups.py) — `integration/housecarl/tests/test_capture_follow_ups.py`
 - [Does the cell scene resource lifetime diagnostic satisfy its expected contract?](#tool-viewprobe.cell-scene-selftest) — `viewprobe.cell-scene-selftest`
 - [Does the census report a count only from a completed read, and rank candidates by uncovered features?](#tool-integration-housecarl-tests-test_modcensus.py) — `integration/housecarl/tests/test_modcensus.py`
+- [Does the code moved out of houseCARL still write, read, undo and identify exactly as the pinned build did on the frozen lab control?](#tool-tier2-record) — `tier2-record`
 - [Does the configuration fingerprint have one owner, runcontrol, that the Python tools ask?](#tool-_geometry-harness-tests-test_fingerprint_owner.py) — `_geometry-harness/tests/test_fingerprint_owner.py`
 - [Does the driver of the stages after the bundle reuse a stage only when nothing changed, continue a run folder the built-in controller carried through the bundle, and refuse one it did not?](#tool-integration-housecarl-tests-test_evalpipeline.py) — `integration/housecarl/tests/test_evalpipeline.py`
 - [Does the edit-kind classifier give one edit per record per kind, absorb the disable idiom and drop bookkeeping?](#tool-_geometry-harness-tests-test_editkinds.py) — `_geometry-harness/tests/test_editkinds.py`
@@ -7088,6 +7090,50 @@ Modifiers (do not select a separate mode):
 - `--profile` — Set profile for this invocation; consult the linked parser for accepted values.
 - `--self-test` — Run the known-answer self-test over the probe's synthetic fixture; exit 0 when every case passes.
 - `--targets-json` — With --targets: write the full reading (verdicts, load-time enable state, bindings, residual routes) to this file.
+
+<a id="tool-tier2-compare"></a>
+
+### tier2-compare
+
+**Do two tier-2 recordings differ, and is each difference one a stage was expected to make?**
+
+Compare a stage's recording with the baseline, or two recordings of one build; --self-test shows the comparer trips on a patch byte, marker, line endings, verdict, missing file and assembly hash.
+
+Inputs: Two recording folders written by tier2/record.py, and the allow-list.
+
+Outputs: One line per difference (allowed ones marked), exit 0 equal, 1 different, 2 refused.
+
+Source: [_geometry-harness/tier2/compare.py](../_geometry-harness/tier2/compare.py) — `tier2/compare.py: compare two tier-2 recordings of the decoupling recorder (stage 0c), or test the comparer.`
+
+
+Modifiers (do not select a separate mode):
+
+- `--allow` — the allow-list file (default tier2/allow.json)
+- `--baseline-head` — the head baseline A was recorded at, for a recording that does not name it (allow entries apply only to their baseline head)
+- `--self-test` — the comparer's own checks, synthetic and on RECORDING when given
+
+<a id="tool-tier2-record"></a>
+
+### tier2-record
+
+**Does the code moved out of houseCARL still write, read, undo and identify exactly as the pinned build did on the frozen lab control?**
+
+Record a tier-2 recording at a decoupling stage boundary (twice for a baseline), then compare it with tier2/compare.py; --self-test RECORDING shows the identity checks detect a tampered assembly, rulebook or package digest.
+
+Inputs: tier2/lab-control.json, the lab instance it names (read only), a Release (or --config) build.
+
+Outputs: A recording folder: raw/replay (replies, states before, trial, commit and revert, replay.json), raw/runlog, raw/identity-runcontrol.json and recording.json.
+
+Source: [_geometry-harness/tier2/record.py](../_geometry-harness/tier2/record.py) — `tier2/record.py: record one tier-2 recording of the decoupling recorder (stage 0c) on one frozen lab control.`
+
+
+Modifiers (do not select a separate mode):
+
+- `--config` — the build configuration to run (default SKYWRIGHT_CONFIG, else Release)
+- `--control` — the control file (default tier2/lab-control.json)
+- `--out` — a new folder for the recording (or, with --pin, for the pinning read)
+- `--pin` — read the lab once and write the control's pinned hashes
+- `--self-test` — show the identity checks detect tampering, on a recording of this build
 
 <a id="tool-toolidentity"></a>
 

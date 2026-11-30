@@ -7246,7 +7246,7 @@
       "path": "_geometry-harness/runcontrol/runcontrol.csproj",
       "adapter": "csharp",
       "stageSource": "counted",
-      "note": "The evaluation run controller, the one owner of census to bundle: the pipeline driver (run, arms, status) with the stages census, prepare, scope, plan, evaluate, scenes and bundle, and the commands plan, run, resume, status, finalize, bundle, verify-bundle, population and ordersweep, over the foundations (the JSON bytes, hashes, orderings and text forms its files are read in, the program identity rule, the stage ledger). run and status are the pipeline's with --entry or --out and evalrun's with --run. run and resume measure every check: a probe launched on its own (scopeprobe, probe-emit, probe-json, probe-target, adviceprobe, patchprobe), the swept checks through one ordersweep child whose job records are split into arm, reverse and diff receipts, and the derived checks (order evaluation, candidate qualification) from other receipts; every row that is not measured is accounted. The bundle stage starts finalize, bundle and verify-bundle one after the other. --through report-plan or later is refused: those stages are evalpipeline.py's, which continues a run folder this program took through bundle. For a lab entry the records stage starts the record capture, which stays the Python tool evalrecords.py (python from the machine file's key python, else python.exe on PATH; without one the stage refuses in one sentence), then this program's own import-results for each import document the capture wrote; an in-place entry's records stage starts nothing. import-results binds a record reader's evidence to one arm the plan left open: its origin (fresh, by the capture token in every MCP initialize request, or a declared reuse), its identity against the arm's frozen request and the prerequisite gate are checked before anything is copied; a live game driver's export is refused in one sentence: it is not available until evallive.py is ported. A plan is bound to the controller build that froze it (tool-changed, naming the controller). A run file of a shape the rules cannot read is refused in one sentence, exit 2. The profile, each plugin's copy in every layer, each header, what unfits a delta for a population and the configuration fingerprint are the probes' own (Mo2LoadOrder, HarnessOrderCli, PluginHeader, PopulationRules, ConfigurationIdentity). The pipeline's run records under the run-log op evalpipeline, which the workbench reads; plan under evalrun-plan, run and resume under evalrun-checks with one evalrun-check child per probe and one for the sweep, import-results under evalrun-import-results, finalize under evalrun-finalize, bundle under evalrun-bundle. Its known answers are recorded in known-answers/*.json (first from the Python controller, now retired) and in its own cases; a behaviour change gets a new known answer from what the game does. import-results and switchflip-outcome are refused in one sentence each: an import binds evidence to an AI-side evaluation's row, and the switch-flip reading rule is the live switch check's, both the houseCARL integration module's. The lighting check (environment.lighting) gets its dependencies and selection arrangements from runcontrol (LightingArrangements.cs), written beside its row and carried in the bundle as its outputs.",
+      "note": "The evaluation run controller, the one owner of census to bundle: the pipeline driver (run, arms, status) with the stages census, prepare, scope, plan, evaluate, scenes and bundle, and the commands plan, run, resume, status, finalize, bundle, verify-bundle, population and ordersweep, and tool-replay (the decoupling recorder's instrument, ToolReplay.cs: fixed houseCARL tool calls and configuration identities replayed into --out, every path a tool writes confined there), over the foundations (the JSON bytes, hashes, orderings and text forms its files are read in, the program identity rule, the stage ledger). run and status are the pipeline's with --entry or --out and evalrun's with --run. run and resume measure every check: a probe launched on its own (scopeprobe, probe-emit, probe-json, probe-target, adviceprobe, patchprobe), the swept checks through one ordersweep child whose job records are split into arm, reverse and diff receipts, and the derived checks (order evaluation, candidate qualification) from other receipts; every row that is not measured is accounted. The bundle stage starts finalize, bundle and verify-bundle one after the other. --through report-plan or later is refused: those stages are evalpipeline.py's, which continues a run folder this program took through bundle. For a lab entry the records stage starts the record capture, which stays the Python tool evalrecords.py (python from the machine file's key python, else python.exe on PATH; without one the stage refuses in one sentence), then this program's own import-results for each import document the capture wrote; an in-place entry's records stage starts nothing. import-results binds a record reader's evidence to one arm the plan left open: its origin (fresh, by the capture token in every MCP initialize request, or a declared reuse), its identity against the arm's frozen request and the prerequisite gate are checked before anything is copied; a live game driver's export is refused in one sentence: it is not available until evallive.py is ported. A plan is bound to the controller build that froze it (tool-changed, naming the controller). A run file of a shape the rules cannot read is refused in one sentence, exit 2. The profile, each plugin's copy in every layer, each header, what unfits a delta for a population and the configuration fingerprint are the probes' own (Mo2LoadOrder, HarnessOrderCli, PluginHeader, PopulationRules, ConfigurationIdentity). The pipeline's run records under the run-log op evalpipeline, which the workbench reads; plan under evalrun-plan, run and resume under evalrun-checks with one evalrun-check child per probe and one for the sweep, import-results under evalrun-import-results, finalize under evalrun-finalize, bundle under evalrun-bundle. Its known answers are recorded in known-answers/*.json (first from the Python controller, now retired) and in its own cases; a behaviour change gets a new known answer from what the game does. import-results and switchflip-outcome are refused in one sentence each: an import binds evidence to an AI-side evaluation's row, and the switch-flip reading rule is the live switch check's, both the houseCARL integration module's. The lighting check (environment.lighting) gets its dependencies and selection arrangements from runcontrol (LightingArrangements.cs), written beside its row and carried in the bundle as its outputs.",
       "answers": [
         "Does the run controller still write the JSON bytes, hashes, orderings and stage ledger its known answers record?",
         "What is the package identity digest of a probe's or the controller's build folder, without starting Python?",
@@ -7674,6 +7674,78 @@
       "outputs": [
         "bin/Debug and bin/Release with the app, probes, tools, data and the layout marker."
       ]
+    },
+    {
+      "id": "tier2-record",
+      "kind": "script",
+      "lang": "python",
+      "path": "_geometry-harness/tier2/record.py",
+      "adapter": "none",
+      "stageSource": "external-opaque",
+      "exempt": "A development instrument run at decoupling stage boundaries: its work is runcontrol tool-replay and runcontrol identity, which open their own run-log records (runcontrol, single stage) in the recording's own run-log folder; the script only hashes pins and copies files around them.",
+      "note": "The decoupling recorder's tier 2 (stage 0c): checks every pin of tier2/lab-control.json (profile and instance files, the plugins, the model's archive, the rulebook), runs runcontrol tool-replay and runcontrol identity, found through buildlayout.py, with a run-log folder of its own, recomputes each identity from the files the run loaded and checks the inputs and the lab's writable folders again. The lab is only read; every write goes under --out. Its run-log records are runcontrol's.",
+      "answers": [
+        "Does the code moved out of houseCARL still write, read, undo and identify exactly as the pinned build did on the frozen lab control?"
+      ],
+      "useWhen": "Record a tier-2 recording at a decoupling stage boundary (twice for a baseline), then compare it with tier2/compare.py; --self-test RECORDING shows the identity checks detect a tampered assembly, rulebook or package digest.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/tier2/record.py",
+          "anchor": "tier2/record.py: record one tier-2 recording of the decoupling recorder (stage 0c) on one frozen lab control."
+        }
+      ],
+      "inputs": [
+        "tier2/lab-control.json, the lab instance it names (read only), a Release (or --config) build."
+      ],
+      "outputs": [
+        "A recording folder: raw/replay (replies, states before, trial, commit and revert, replay.json), raw/runlog, raw/identity-runcontrol.json and recording.json."
+      ],
+      "flagCoverage": {
+        "parser": "argparse",
+        "path": "_geometry-harness/tier2/record.py"
+      },
+      "modifiers": {
+        "--out": "a new folder for the recording (or, with --pin, for the pinning read)",
+        "--control": "the control file (default tier2/lab-control.json)",
+        "--config": "the build configuration to run (default SKYWRIGHT_CONFIG, else Release)",
+        "--pin": "read the lab once and write the control's pinned hashes",
+        "--self-test": "show the identity checks detect tampering, on a recording of this build"
+      }
+    },
+    {
+      "id": "tier2-compare",
+      "kind": "script",
+      "lang": "python",
+      "path": "_geometry-harness/tier2/compare.py",
+      "adapter": "none",
+      "stageSource": "single-stage",
+      "exempt": "A development instrument that compares two recording folders already on disk, in seconds, with no load order, probe or game: no work the run-log contract times.",
+      "note": "Compares two tier-2 recordings item by item from their raw files after six named rewrites (created digits, out-folder, timing, artifact, build-path, run-clock), with the allow-list tier2/allow.json (each entry scoped to one baseline head; reply and run-log items allowed by field only); refuses a recording whose own checks failed. --self-test runs on a synthetic recording (no build needed) and on a real one when given.",
+      "answers": [
+        "Do two tier-2 recordings differ, and is each difference one a stage was expected to make?"
+      ],
+      "useWhen": "Compare a stage's recording with the baseline, or two recordings of one build; --self-test shows the comparer trips on a patch byte, marker, line endings, verdict, missing file and assembly hash.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/tier2/compare.py",
+          "anchor": "tier2/compare.py: compare two tier-2 recordings of the decoupling recorder (stage 0c), or test the comparer."
+        }
+      ],
+      "inputs": [
+        "Two recording folders written by tier2/record.py, and the allow-list."
+      ],
+      "outputs": [
+        "One line per difference (allowed ones marked), exit 0 equal, 1 different, 2 refused."
+      ],
+      "flagCoverage": {
+        "parser": "argparse",
+        "path": "_geometry-harness/tier2/compare.py"
+      },
+      "modifiers": {
+        "--allow": "the allow-list file (default tier2/allow.json)",
+        "--baseline-head": "the head baseline A was recorded at, for a recording that does not name it (allow entries apply only to their baseline head)",
+        "--self-test": "the comparer's own checks, synthetic and on RECORDING when given"
+      }
     }
   ],
   "supportingEntries": [

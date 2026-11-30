@@ -1,0 +1,217 @@
+{
+  "about": "Items of a tier-2 recording a decoupling stage is expected to change, each {item, baseline, field?, why}. An entry applies only when the comparison's baseline (recording A) was made at `baseline`, so it never carries over to a later baseline. Single-value items (hashes, identity sentences) may be allowed whole; a reply (call.*) or run-log item only by `field`. See compare.py.",
+  "allowed": [
+    {
+      "item": "binder.assembly.housecarl-core.dll",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "binder.assembly.housecarl-mcp.dll",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): housecarl-mcp.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "binder.identity",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): the binder identity sentence names the rebuilt houseCARL assemblies' hashes; new binaries, same pin 0ddd0592"
+    },
+    {
+      "item": "call.00.initialize",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "field": "result.serverInfo.version",
+      "why": "stage 1 (.NET 10): the wire's initialize names the binder identity, whose assembly hashes are new"
+    },
+    {
+      "item": "controller.package",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): runcontrol's package digest covers its rebuilt net10.0 binaries"
+    },
+    {
+      "item": "coreDllSha256.blockprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): blockprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.bosprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): bosprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.collprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): collprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.contactprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): contactprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.corridorprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): corridorprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.crossprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): crossprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.depprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): depprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.doorprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): doorprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.driftprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): driftprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.eulerprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): eulerprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.floorgapprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): floorgapprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.floorprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): floorprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.geoprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): geoprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.leftbehindprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): leftbehindprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.lightprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): lightprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.motionprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): motionprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.navedit",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): navedit's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.navownprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): navownprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.navprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): navprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.occlprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): occlprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.ordermap",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): ordermap's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.orderprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): orderprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.overlapprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): overlapprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.patchprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): patchprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.placeprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): placeprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.proofprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): proofprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.recordprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): recordprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.runcontrol",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): runcontrol's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.scopeprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): scopeprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.seamprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): seamprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.selectprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): selectprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.stateprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): stateprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.strandprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): strandprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.switchprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): switchprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.viewprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): viewprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "coreDllSha256.waterprobe",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "why": "stage 1 (.NET 10): waterprobe's housecarl-core.dll rebuilt from the same pin in the net10.0 layout; new bytes"
+    },
+    {
+      "item": "runlog.history",
+      "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
+      "field": "host.runtime",
+      "why": "stage 1 (.NET 10): the controller runs on runtime 10.0.9 instead of 9.0.8"
+    }
+  ]
+}

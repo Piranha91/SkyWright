@@ -16,7 +16,7 @@ namespace WorkbenchTests;
 /// from the writer's own words. Each check is a function returning what is wrong, and each test also shows it reject a
 /// wrong answer, so no check here passes by being unable to fail.</summary>
 [Trait("tier", "integration")]
-public sealed class InProcessStrictTests
+public sealed partial class InProcessStrictTests
 {
     static readonly RefPlacementEdit.Pose Drawn = new(TiltedRefWorld.Pos, TiltedRefWorld.Rot, 1f);
 
