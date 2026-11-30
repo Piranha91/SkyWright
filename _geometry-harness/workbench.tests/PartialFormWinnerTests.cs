@@ -37,6 +37,7 @@ public sealed class PartialFormWinnerTests : IDisposable
     readonly FormKey _persistCell; // a master exterior cell the esp overrides as a persistent partial carrying a grid
     readonly FormKey _world;       // the master's worldspace; the esp overrides it as a partial form
     readonly FormKey _topic;       // a master topic; the esp overrides it as a partial form
+    readonly FormKey _info;
     readonly FormKey _mixed;       // a master static the esp overrides as a partial DIAL, so the key's class is mixed
     readonly FormKey _ghost;       // a cell whose definer is absent: partial, then full (the esp), then partial
     readonly FormKey _ghost2;      // a cell whose definer is absent and every copy is partial
@@ -64,7 +65,7 @@ public sealed class PartialFormWinnerTests : IDisposable
         var deepCell = Interior(master.GetNextFormKey(), "HcPfDeepCell");
         deepCell.Location.SetTo(loc);
         FileInterior(master, cell, masterCell, plainCell, strayCell, dupCell, deepCell);
-        var ws = new Worldspace(master.GetNextFormKey(), SkyrimRelease.SkyrimSE) { EditorID = "HcPfWorld" };
+        var ws = new Worldspace(master.GetNextFormKey(), SkyrimRelease.SkyrimSE) { EditorID = "HcPfWorld", Name = "Full world name" };
         var grid = new Cell(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
             { EditorID = "HcPfGridCell", Flags = Cell.Flag.HasWater, Grid = new CellGrid { Point = new P2Int(0, 0) } };
         var persist = new Cell(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
@@ -72,6 +73,9 @@ public sealed class PartialFormWinnerTests : IDisposable
         FileExterior(ws, grid, persist);
         master.Worldspaces.Add(ws);
         var topic = master.DialogTopics.AddNew(); topic.EditorID = "HcPfTopic";
+        topic.Name = "Full topic name"; topic.Priority = 73;
+        var info = new DialogResponses(master.GetNextFormKey(), SkyrimRelease.SkyrimSE) { Prompt = "Original prompt" };
+        topic.Responses.Add(info); _info = info.FormKey;
         var mixed = master.Statics.AddNew(); mixed.EditorID = "HcPfMixed";
         var winBack = master.Statics.AddNew(); winBack.EditorID = "HcPfWinBack";
         _winBack = winBack.FormKey;
@@ -278,6 +282,54 @@ public sealed class PartialFormWinnerTests : IDisposable
         var view = _resolver.Capture();
         Assert.Equal(MasterName, view.ResolveWinner(_world)!.Value.WinnerPlugin);
         Assert.Equal(MasterName, view.ResolveWinner(_topic)!.Value.WinnerPlugin);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NestedWritesReadBackTheFullWorldOrTopicAndTheEditedChild(bool dialogue)
+    {
+        var child = dialogue ? _info : _gridCell;
+        string result = ApplyTools.Apply(_svc, patch: "ParentReadback", ops: JsonSerializer.SerializeToElement(new[] {
+            new { formid = Fid(child), field_path = dialogue ? "Prompt" : "EditorID", value = "Edited child" }
+        }));
+        Assert.DoesNotContain("error:", result);
+        string path = Directory.GetFiles(_mods, "ParentReadback.esp", SearchOption.AllDirectories).Single();
+        using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
+        if (dialogue)
+        {
+            var parent = written.DialogTopics.Single(t => t.FormKey == _topic);
+            Assert.Equal("Full topic name", parent.Name?.String);
+            Assert.Equal(73, parent.Priority);
+            Assert.Equal(0, parent.MajorRecordFlagsRaw & Partial);
+            Assert.Equal("Edited child", parent.Responses.Single(r => r.FormKey == _info).Prompt?.String);
+        }
+        else
+        {
+            var parent = written.Worldspaces.Single(w => w.FormKey == _world);
+            Assert.Equal("Full world name", parent.Name?.String);
+            Assert.Equal(0, parent.MajorRecordFlagsRaw & Partial);
+            Assert.Equal("Edited child", written.EnumerateMajorRecords<ICellGetter>().Single(c => c.FormKey == _gridCell).EditorID);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectWorldAndTopicWritesStartFromTheFullCopy(bool dialogue)
+    {
+        var key = dialogue ? _topic : _world;
+        string result = ApplyTools.Apply(_svc, patch: "DirectParent", ops: JsonSerializer.SerializeToElement(new[] {
+            new { formid = Fid(key), field_path = "EditorID", value = "EditedParent" }
+        }));
+        Assert.DoesNotContain("error:", result);
+        string path = Directory.GetFiles(_mods, "DirectParent.esp", SearchOption.AllDirectories).Single();
+        using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
+        var record = written.EnumerateMajorRecords().Single(r => r.FormKey == key);
+        Assert.Equal("EditedParent", record.EditorID);
+        Assert.Equal(0, record.MajorRecordFlagsRaw & Partial);
+        if (dialogue) Assert.Equal("Full topic name", Assert.IsAssignableFrom<IDialogTopicGetter>(record).Name?.String);
+        else Assert.Equal("Full world name", Assert.IsAssignableFrom<IWorldspaceGetter>(record).Name?.String);
     }
 
     [Fact]
