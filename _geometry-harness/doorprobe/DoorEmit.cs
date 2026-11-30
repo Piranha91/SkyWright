@@ -39,7 +39,8 @@ static class DoorEmit
         foreach (var r in res.Rows)
         {
             // The deleted far door already has its pairing row. Its arrival remains unassessed in coverage.
-            if (r.Characters.State != DoorState.NoRow && !(r.Win.Far?.Deleted == true && r.Pair.State == DoorState.Reported))
+            if (r.ArrivalConflictCandidate && r.CharB is { } other && other != r.Winner
+                && r.Characters.State != DoorState.NoRow && !(r.Win.Far?.Deleted == true && r.Pair.State == DoorState.Reported))
                 yield return (r, ArrivalKind, r.Characters, r.CharB);
             if (r.Pair.State != DoorState.NoRow) yield return (r, PairKind, r.Pair, r.PairB);
         }

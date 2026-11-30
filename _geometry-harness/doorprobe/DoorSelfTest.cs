@@ -8,7 +8,7 @@ using SkyWright.Engine;
 using SkCell = Mutagen.Bethesda.Skyrim.Cell;
 using SkDoor = Mutagen.Bethesda.Skyrim.Door;
 
-// doorprobe --self-test: the known answers KD01-KD27 of Gate A §6 that need no floor and no objects (the body and ground
+// doorprobe --self-test: the known answers KD01-KD27 of Gate A Â§6 that need no floor and no objects (the body and ground
 // cases KD06, KD06b, KD24 and KD26 belong to the body and ground unit), with the review's additions (KD10b, KD11b, KDP), on a
 // synthetic order written with Mutagen (no game data). The historical offsets remain fixture inputs only; the old
 // distance verdicts are superseded by held outcomes. Raw navmesh readings and record pairing are still checked.
@@ -342,6 +342,12 @@ static partial class DoorSelfTest
         Line("KD16b", "a teleport naming no far door: set aside, counted",
              rows.ContainsKey(kNd) ? "the door was judged" : res.SetAside.GetValueOrDefault(LoadDoorRule.NamesNoDoor) >= 1 ? null : "not counted under its reason");
         var fullFile = DoorEmit.File(res, null, null, "self-test", null);
+        var arrivalRows = fullFile.Conflicts.Where(c => c.Kind == DoorEmit.ArrivalKind).ToArray();
+        Line("D0-intermod", "held arrivals name a distinct second plugin", arrivalRows.Length > 0
+            && arrivalRows.All(c => !string.IsNullOrWhiteSpace(c.B) && c.A != c.B) ? null : "a held row has no other plugin");
+        Line("D0-cuts", "unchanged destinations and patches remain outside the clash list",
+            arrivalRows.All(c => c.Necessary.All(n => n.FormKey != k07.D1.ToString()
+                && n.FormKey != k08.D1.ToString() && n.FormKey != k28.D1.ToString())) ? null : "an exempt arrival was emitted");
         ScopedReads(dir, full, res, fullFile, Line);
         ArrivalReads(Path.Combine(dir, "arrival-facts"), Line);
         var characterCoverage = fullFile.Coverage!.Single(c => c.Population.Contains("characters walking", StringComparison.Ordinal));

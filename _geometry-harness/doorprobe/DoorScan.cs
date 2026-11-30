@@ -34,7 +34,7 @@ sealed record ViewFacts(RefSight? Far, bool ArrivalInterior, FormKey? World, IRe
 sealed record DoorRow(FormKey Door, string? DoorEdid, FormKey Cell, string? CellEdid, int Winner, FormKey FarDoor, string? ArrivalName, Vec3 Arrival,
                       ViewFacts Win, ViewFacts Own, DoorVerdict Characters, DoorVerdict Pair, int? CharB, int? PairB, string PairWinState,
                       double? FarAcross, double? FarUp, string? CharBWhy = null, PlacedTeleport? Teleport = null, EnableResolution? SourceEnabled = null,
-                      IReadOnlyList<int>? OwnPlugins = null);
+                      IReadOnlyList<int>? OwnPlugins = null, bool ArrivalConflictCandidate = false);
 
 sealed class DoorResult
 {
@@ -231,7 +231,8 @@ static class DoorScan
             bool shipped = !sameRecords && BaseGamePlugins.IsBaseGame(names[wd])
                 && (charDiffer.All(p => BaseGamePlugins.IsBaseGame(names[p])) || (charB is { } gb && BaseGamePlugins.IsBaseGame(names[gb])));
             bool authorHad = !sameRecords && (charDiffer.All(p => closure[p].Contains(wd)) || (charB is { } hb && closure[hb].Contains(wd)));
-            var cv = LoadDoorRule.DecideCharacters(new ArrivalFacts(win.Reading, mine.Reading, sameRecords, shipped, authorHad, FarGone: win.Far.Deleted));
+            var arrival = new ArrivalFacts(win.Reading, mine.Reading, sameRecords, shipped, authorHad, FarGone: win.Far.Deleted);
+            var cv = LoadDoorRule.DecideCharacters(arrival);
             Count(res.CharCoverage, cv.State switch { DoorState.Reported => "reported", DoorState.NotJudged => "not judged: " + LoadDoorRule.ReasonKey(cv.Reason), _ => cv.Reason });
 
             // pairing: the far door's teleport in each view
@@ -260,7 +261,8 @@ static class DoorScan
                 farUp = tele.Arrival.Z - fp.Z;
             }
             res.Rows.Add(new DoorRow(k, d.Edid, d.Cell, cellEdid.GetValueOrDefault(d.Cell), wd, tele.Door, arrivalName, tele.Arrival, win, mine, cv, pv,
-                                     charB, pairB, state, farAcross, farUp, charBWhy, tele, prepared?.Enabled(k, _ => true), own.Order().ToArray()));
+                                     charB, pairB, state, farAcross, farUp, charBWhy, tele, prepared?.Enabled(k, _ => true), own.Order().ToArray(),
+                                     LoadDoorRule.ArrivalConflictCandidate(arrival)));
         }
         res.WorldUnread = worldUnread;
         prepared?.ConfirmUnchanged();

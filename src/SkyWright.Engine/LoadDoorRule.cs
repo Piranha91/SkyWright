@@ -82,6 +82,10 @@ public static class LoadDoorRule
     /// landing, collision and continuation evidence is not yet admitted, even for an unchanged view.</summary>
     public static DoorVerdict DecideCharacters(ArrivalFacts f) => new(DoorState.NotJudged, CharacterHeld);
 
+    /// <summary>Record exclusions control which held arrivals belong in an inter-mod clash list.
+    /// They do not establish whether the unchanged or excluded arrival is safe.</summary>
+    public static bool ArrivalConflictCandidate(ArrivalFacts f) => !f.SameRecords && !f.ShippedTogether && !f.AuthorHad;
+
     /// <summary>Pairing: the far door no longer leads back.</summary>
     public static DoorVerdict DecidePair(PairFacts f)
     {
