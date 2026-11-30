@@ -37,10 +37,23 @@ public static class ToolReplay
         if (!File.Exists(script)) throw new Refusal($"tool-replay: the script {script} does not exist; give the path of a replay script.");
         JsonNode doc;
         try { doc = JsonNode.Parse(File.ReadAllText(script))!; }
-        catch (JsonException ex) { throw new Refusal($"tool-replay: the script {script} is not JSON ({ex.Message.Split('\n')[0]}); fix the file."); }
+        catch (JsonException) { throw new Refusal($"tool-replay: the script {script} is not JSON; fix the file."); }
         if ((int?)doc["schema"] != 1) throw new Refusal($"tool-replay: the script {script} is not schema 1; write it for this build.");
         if (Directory.Exists(outDir) && Directory.EnumerateFileSystemEntries(outDir).Any())
             throw new Refusal($"tool-replay: the output folder {outDir} is not empty; give a new folder, so no earlier answer is mistaken for this one.");
+        if (TableGap() is { } gap) throw new Refusal(gap);
+        // every call is checked before anything opens or runs, so a refused script writes nothing anywhere
+        var planned = new List<(string Name, string? Tool, string Via, JsonObject Args, JsonArray? Snapshot)>();
+        foreach (var c in doc["calls"]?.AsArray() ?? new JsonArray())
+        {
+            string name = (string?)c!["name"] ?? throw new Refusal("tool-replay: a call has no name; name each call.");
+            if (c["snapshot"] is JsonArray folders) { planned.Add((name, null, "", new JsonObject(), folders)); continue; }
+            string tool = (string?)c["tool"] ?? throw new Refusal($"tool-replay: call {name} names no tool.");
+            string via = (string?)c["via"] ?? "binder";
+            var argsNode = JsonNode.Parse((c["args"] ?? new JsonObject()).ToJsonString().Replace("{out}", outDir.Replace("\\", "\\\\")))!.AsObject();
+            if (CallRefusal(name, tool, via, argsNode, outDir) is { } why) throw new Refusal(why);
+            planned.Add((name, tool, via, argsNode, null));
+        }
         Directory.CreateDirectory(Path.Combine(outDir, "calls"));
 
         var corpus = Checkout.Corpus;
@@ -72,22 +85,17 @@ public static class ToolReplay
             var init = Exchange(wire, $"{{\"jsonrpc\":\"2.0\",\"id\":{id++},\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"2025-06-18\"}}}}");
             calls.Add(Keep(outDir, 0, "initialize", "wire", "initialize", init));
             int n = 1;
-            foreach (var c in doc["calls"]?.AsArray() ?? new JsonArray())
+            foreach (var (name, toolOrNull, via, argsNode, folders) in planned)
             {
-                string name = (string?)c!["name"] ?? throw new Refusal("tool-replay: a call has no name; name each call.");
-                if (c["snapshot"] is JsonArray folders)
+                if (folders is not null)
                 {
                     calls.Add(Snapshot(outDir, name, folders.Select(f => (string)f!).ToList()));
                     continue;
                 }
-                string tool = (string?)c["tool"] ?? throw new Refusal($"tool-replay: call {name} names no tool.");
-                string via = (string?)c["via"] ?? "binder";
-                var argsNode = JsonNode.Parse((c["args"] ?? new JsonObject()).ToJsonString().Replace("{out}", outDir.Replace("\\", "\\\\")))!.AsObject();
-                if (Writes.Contains(tool)) Confined(name, argsNode, outDir);
+                string tool = toolOrNull!;
                 string text;
                 if (via == "wire")
                 {
-                    if (Writes.Contains(tool)) throw new Refusal($"tool-replay: call {name} sends {tool} through the reader's wire, which carries reads only here; send it via binder.");
                     var line = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id++, ["method"] = "tools/call", ["params"] = new JsonObject { ["name"] = tool, ["arguments"] = argsNode.DeepClone() } };
                     text = Exchange(wire, line.ToJsonString());
                 }
@@ -98,7 +106,7 @@ public static class ToolReplay
                     try { text = "reply:\n" + HousecarlCalls.Invoke(service, tool, a); }
                     catch (InvalidOperationException ex) { text = "refused: " + ex.Message; }
                 }
-                else throw new Refusal($"tool-replay: call {name} has via '{via}'; use wire or binder.");
+                else throw new InvalidOperationException("unreachable: via was checked before the run");
                 calls.Add(Keep(outDir, n++, name, via, tool, text));
             }
         }
@@ -133,16 +141,63 @@ public static class ToolReplay
         return Exit.Ok;
     }
 
-    /// <summary>A writing call's destination must be under the output folder; one with none would write into the load
-    /// order's own mods folder, which the replay only reads.</summary>
-    static void Confined(string name, JsonObject args, string outDir)
+    /// <summary>What each path-or-text argument of the bound tools does with a path, by its name. Every string,
+    /// string-list and JSON argument of every bound tool must be here (<see cref="TableGap"/> checks the binder's own
+    /// signatures), so an argument a later build adds is refused until someone says whether it writes. The tools' option
+    /// objects (records' project, walk and plugins) carry no path.</summary>
+    internal static readonly IReadOnlyDictionary<string, string> Roles = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        var dest = new[] { "out_path", "into" }.Select(k => (string?)args[k]).FirstOrDefault(v => !string.IsNullOrEmpty(v));
-        if (dest is null)
-            throw new Refusal($"tool-replay: call {name} writes with no out_path or into, so it would write into the load order's mods folder; give one under the output folder.");
-        var full = Path.GetFullPath(dest);
-        if (!full.StartsWith(outDir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
-            throw new Refusal($"tool-replay: call {name} writes to {full}, outside the output folder {outDir}; write under the output folder.");
+        ["out_path"] = "destination", ["into"] = "destination", ["to_file"] = "file", ["in_place"] = "refused",
+        // read, or not a path at all
+        ["formids"] = "read", ["references"] = "read", ["source"] = "read", ["versus"] = "read", ["bundle"] = "read",
+        ["asset_paths"] = "read", ["seeds"] = "read", ["types"] = "text", ["where"] = "text", ["where_source"] = "text",
+        ["fields_source"] = "text", ["format"] = "text", ["patch"] = "name", ["under"] = "text", ["plugins"] = "text",
+        ["exclude"] = "text", ["findings"] = "text", ["editorid_contains"] = "text", ["property_contains"] = "text",
+        ["ops"] = "text", ["assignments"] = "text",
+    };
+
+    /// <summary>A bound tool argument the role table does not classify, as one sentence; null when every one is.</summary>
+    internal static string? TableGap()
+    {
+        foreach (var (tool, m) in HousecarlCalls.BoundMethods)
+            foreach (var p in m.GetParameters())
+            {
+                var t = Nullable.GetUnderlyingType(p.ParameterType) ?? p.ParameterType;
+                if ((t == typeof(string) || t == typeof(string[]) || t == typeof(JsonElement)) && !Roles.ContainsKey(p.Name!))
+                    return $"tool-replay does not know whether {tool}'s argument {p.Name} names a file it writes; classify it in ToolReplay.Roles before replaying.";
+            }
+        return null;
+    }
+
+    /// <summary>Why a call may not run, or null. Every argument naming a place the tool writes (out_path, into,
+    /// to_file) must be an absolute path under the output folder, on any tool and either route; in_place is refused; a
+    /// writing tool goes through the binder with exactly one of out_path and into (houseCARL drops out_path beside into,
+    /// and resolves a bare into under the load order's mods folder).</summary>
+    internal static string? CallRefusal(string name, string tool, string via, JsonObject args, string outDir)
+    {
+        if (!HousecarlCalls.BoundMethods.ContainsKey(tool)) return $"tool-replay: call {name} names {tool}, which the binder does not call; name one of {string.Join(", ", HousecarlCalls.BoundMethods.Keys)}.";
+        if (via is not ("wire" or "binder")) return $"tool-replay: call {name} has via '{via}'; use wire or binder.";
+        bool writes = Writes.Contains(tool);
+        if (writes && via == "wire") return $"tool-replay: call {name} sends {tool} through the reader's wire, which carries reads only here; send it via binder.";
+        foreach (var (key, value) in args)
+        {
+            if (!Roles.TryGetValue(key, out var role)) continue;          // the binder refuses an argument the tool does not take
+            if (role == "refused") return $"tool-replay: call {name} gives {key}, an edit of a plugin in place, which the replay never makes; write a new patch under the output folder.";
+            if (role is not ("destination" or "file") || value is null) continue;
+            string? path = value.GetValueKind() == JsonValueKind.String ? (string?)value : null;
+            if (path is null || !Path.IsPathFullyQualified(path))
+                return $"tool-replay: call {name} gives {key} as {value.ToJsonString()}, not an absolute path, so the tool would place it itself; give an absolute path under the output folder.";
+            var full = Path.GetFullPath(path);
+            if (!full.StartsWith(outDir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+                return $"tool-replay: call {name} gives {key} {full}, outside the output folder {outDir}; give a path under the output folder.";
+        }
+        if (writes)
+        {
+            bool hasOut = args["out_path"] is not null, hasInto = args["into"] is not null;
+            if (hasOut && hasInto) return $"tool-replay: call {name} gives both out_path and into, and the tool would follow into alone; give one of them.";
+            if (!hasOut && !hasInto) return $"tool-replay: call {name} writes with no out_path or into, so it would write into the load order's mods folder; give one under the output folder.";
+        }
+        return null;
     }
 
     /// <summary>A state between calls: every file under the named folders (relative to DIR) by hash and size, each copied
@@ -172,7 +227,7 @@ public static class ToolReplay
     static string Exchange(IReaderWire wire, string line)
     {
         wire.Send(line);
-        return wire.ReadLine() ?? throw new Refusal("tool-replay: the in-process reader gave no answer to a request; this is a fault in SkyWright.");
+        return wire.ReadLine() ?? throw new Refusal("tool-replay: the in-process reader gave no answer to a request; record again, and report it as a SkyWright fault if it repeats.");
     }
 
     static JsonObject Keep(string outDir, int n, string name, string via, string tool, string text)
