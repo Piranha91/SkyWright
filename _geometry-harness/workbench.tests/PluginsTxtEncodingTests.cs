@@ -124,6 +124,39 @@ public sealed class PluginsTxtEncodingTests : IDisposable
         AssertTicks("Café.esp", "Épée.esp");
     }
 
+    // The other BOMs that name the encoding: UTF-16 big-endian and UTF-32 little-endian (whose BOM starts with UTF-16 LE's).
+    [Fact]
+    public void Utf16BigEndianPluginsTxtKeepsItsNames()
+    {
+        Stage("Café.esp", "Épée.esp", PluginsTxt(Encoding.BigEndianUnicode, "Café.esp", "Épée.esp", bom: true));
+        AssertTicks("Café.esp", "Épée.esp");
+    }
+
+    [Fact]
+    public void Utf32PluginsTxtKeepsItsNames()
+    {
+        Stage("Café.esp", "Épée.esp", PluginsTxt(Encoding.UTF32, "Café.esp", "Épée.esp", bom: true));
+        Assert.Equal(new byte[] { 0xFF, 0xFE, 0x00, 0x00 }, File.ReadAllBytes(Path.Combine(Profile, "plugins.txt"))[..4]);
+        AssertTicks("Café.esp", "Épée.esp");
+    }
+
+    // A BOM names the encoding, so a body malformed in it is refused in a sentence naming that encoding: a lone UTF-16
+    // high surrogate, and a UTF-32 value past U+10FFFF.
+    [Theory]
+    [InlineData(1200, "UTF-16 little-endian")]
+    [InlineData(12000, "UTF-32 little-endian")]
+    public void AMalformedBodyAfterAUnicodeBomNamesThatEncoding(int codePage, string named)
+    {
+        var encoding = Encoding.GetEncoding(codePage);
+        byte[] bad = codePage == 1200 ? [0x00, 0xD8, 0x41, 0x00] : [0x00, 0x00, 0x11, 0x00];
+        Stage("Plain.esp", "Other.esp",
+            [.. encoding.GetPreamble(), .. encoding.GetBytes("# header\r\n*Plain.esp\r\n*Caf"), .. bad, .. encoding.GetBytes(".esp\r\nOther.esp\r\n")]);
+
+        var message = Refused().Message;
+        Assert.Contains($"byte-order mark of {named}", message);
+        Assert.Contains($"not valid {named}", message);
+    }
+
     // A UTF-8 BOM ahead of ANSI bytes is skipped, not taken as the file's encoding.
     [Fact]
     public void Utf8BomBeforeAnsiBytesKeepsTheAnsiNames()

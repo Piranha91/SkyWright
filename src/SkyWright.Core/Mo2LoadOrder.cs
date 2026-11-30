@@ -238,8 +238,9 @@ public static class Mo2LoadOrder
         try { text = encoding.GetString(body); }
         catch (DecoderFallbackException ex)
         {
+            if (bom is not null) throw MalformedAfterBom(path, bom);
             int at = Math.Clamp(ex.Index, 0, body.Length);
-            throw Undecodable(path, bom is null ? body[..at].Count((byte)'\n') + 1 : 0);
+            throw Undecodable(path, body[..at].Count((byte)'\n') + 1);
         }
         var lines = new List<string>();
         using (var reader = new StringReader(text))
@@ -265,9 +266,21 @@ public static class Mo2LoadOrder
         $"the file was probably written in another encoding than this system's ANSI code page ({SystemAnsi?.CodePage}); " +
         "let Mod Organizer 2 rewrite the file (tick and untick any plugin) and run this again.");
 
-    /// <summary>The one sentence for a plugins.txt whose bytes decode in neither UTF-8 nor the system ANSI code page (nor in the encoding its UTF-16/32 BOM names: <paramref name="line"/> 0).</summary>
+    /// <summary>The one sentence for a plugins.txt whose UTF-16 or UTF-32 BOM names an encoding its body is not valid in.</summary>
+    static InvalidDataException MalformedAfterBom(string path, Encoding bom)
+    {
+        var name = bom.CodePage switch
+        {
+            1200 => "UTF-16 little-endian", 1201 => "UTF-16 big-endian",
+            12000 => "UTF-32 little-endian", _ => "UTF-32 big-endian",
+        };
+        return new($"'{path}' starts with the byte-order mark of {name} but is not valid {name}, so its plugin names " +
+                   "cannot be read; let Mod Organizer 2 rewrite the file (tick and untick any plugin) and run this again.");
+    }
+
+    /// <summary>The one sentence for a plugins.txt whose bytes decode in neither UTF-8 nor the system ANSI code page, at <paramref name="line"/>.</summary>
     static InvalidDataException Undecodable(string path, int line) => new(
-        $"'{path}'{(line > 0 ? $" line {line}" : "")} is neither UTF-8 nor in this system's ANSI code page " +
+        $"'{path}' line {line} is neither UTF-8 nor in this system's ANSI code page " +
         $"({SystemAnsi?.CodePage ?? 65001}), so a plugin name in it cannot be read; let Mod Organizer 2 rewrite the file " +
         "(tick and untick any plugin) and run this again.");
 
