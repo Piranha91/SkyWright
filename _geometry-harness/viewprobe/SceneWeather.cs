@@ -85,13 +85,20 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
     /// <summary>The studio background the last <see cref="TexturedScene.ApplyLighting"/> was given (the --sky colour).</summary>
     internal static V3 StudioSky = new(0.70f, 0.82f, 0.92f);
 
+    /// <summary>--clouds on|off: the sky draws the weather's cloud layers (default off, Piranha 2026-11-29: the clouds
+    /// distract; the dome, sun, moons and stars stay). Off passes SkyRender no cloud layers.</summary>
+    internal static bool CloudsOn;
+
     /// <summary>The weather this frame is lit by, as it joins every identity a picture is reused or compared by: the
-    /// record's FormKey and slot (and the image space and sky when they are switched off), or <c>none</c> for the studio
-    /// lights. Two weathers never share one; the request alone is not enough (the default and <c>area</c> name no record).</summary>
-    internal static string Token => TokenOf(Current, ImageSpaceOff, Environment.GetEnvironmentVariable("VP_SKY_OFF") == "1");
-    internal static string TokenOf(SceneWeather? w, bool imageSpaceOff, bool skyOff)
+    /// record's FormKey and slot, whether its clouds are drawn (<c>+clouds-on</c> / <c>+clouds-off</c>; with the sky off,
+    /// <c>+sky-off</c>), and <c>+no-imagespace</c> when the grade is off; or <c>none</c> for the studio lights. Two weathers,
+    /// or one with and without its clouds, never share one; the request alone is not enough (the default and <c>area</c>
+    /// name no record).</summary>
+    internal static string Token => TokenOf(Current, ImageSpaceOff, Environment.GetEnvironmentVariable("VP_SKY_OFF") == "1", CloudsOn);
+    internal static string TokenOf(SceneWeather? w, bool imageSpaceOff, bool skyOff, bool clouds)
         => w is null ? "none"
-         : $"{(w.Key is { } k ? k.ToString() : w.Name)}@{w.Slot}" + (imageSpaceOff ? "+no-imagespace" : "") + (skyOff ? "+sky-off" : "");
+         : $"{(w.Key is { } k ? k.ToString() : w.Name)}@{w.Slot}" + (imageSpaceOff ? "+no-imagespace" : "")
+           + (skyOff ? "+sky-off" : clouds ? "+clouds-on" : "+clouds-off");
     /// <summary>The plain words: <c>SkyrimClear_A (10E1F2:Skyrim.esm), day</c>, or <c>none (studio lights)</c>.</summary>
     internal static string Label => Current is { } w ? $"{w.Name}{(w.Key is { } k ? $" ({k})" : "")}, {w.Slot}" : "none (studio lights)";
     /// <summary>The weather used when the climate gives none (EditorID).</summary>

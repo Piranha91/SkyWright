@@ -97,8 +97,8 @@ def case_17_the_capture_identity_is_the_renderer_side_only():
     ident = CA.capture_tool_identity()
     # texturePolicy is renderer-side: viewprobe inherits it from this process and it changes a frame's texture
     # pixels, so a picture drawn under another policy is a different render (toolidentity.texture_policy_setting)
-    # weather is renderer-side too: the frame is lit by it (capture_acquire.CAPTURE_WEATHER)
-    assert set(ident) == {"capture_acquire.py", "capture_points.py", "viewprobe", "texturePolicy", "weather"}, (
+    # weather and clouds are renderer-side too: the frame is lit and drawn by them (capture_acquire.CAPTURE_WEATHER, CAPTURE_CLOUDS)
+    assert set(ident) == {"capture_acquire.py", "capture_points.py", "viewprobe", "texturePolicy", "weather", "clouds"}, (
         f"shotplan chooses cameras, which a finished result records; it is not part of what renders them: {sorted(ident)}")
 
 

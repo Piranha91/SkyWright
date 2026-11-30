@@ -1563,6 +1563,19 @@ internal sealed class WorkbenchHost : IWorkbenchScene
 
     // ---- the Weather choice (WeatherChoice.cs): which weather lights an exterior, changed without rebuilding a cell ----------
     ComboBox? _weatherBox;
+    System.Windows.Controls.Primitives.ToggleButton? _cloudsButton;
+
+    /// <summary>Show or hide the weather's clouds (the Clouds toggle; a script step): the sky is set again on the renderer,
+    /// no cell is built. Remembered. One sentence back.</summary>
+    internal string SetClouds(bool on)
+    {
+        if (_opt.Interior) throw new InvalidOperationException("an interior has no sky, so there are no clouds to show.");
+        WeatherChoice.SetClouds(on);
+        string said = Relight(() => $"clouds {(on ? "shown" : "hidden")}; the scene is lit by " + WeatherChoice.Describe());
+        Shell.Launcher.RememberWeather();
+        if (_cloudsButton is not null) _cloudsButton.IsChecked = on;
+        return said;
+    }
     bool _fillingWeather;
 
     /// <summary>The Weather list beside the Loaded cells choice: Clear (the default), this area's own weather, or one of the
@@ -1587,6 +1600,13 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             Shell.SetBanner(Relight(() => $"the remembered weather {gone} is not in this load order, so the scene is lit by Clear"));
         }
         FillWeather();
+        _cloudsButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "Clouds", IsChecked = WeatherChoice.Clouds, Margin = new Thickness(4, 2, 2, 2),
+            Padding = new Thickness(6, 1, 6, 1), Focusable = false, IsEnabled = !_opt.Interior,
+            ToolTip = _opt.Interior ? "An interior has no sky."
+                : "Draw the weather's clouds in the sky. Off (the default) keeps the sky, sun, moons and stars and leaves the clouds out, "
+                  + "so they do not draw the eye. A change re-draws the sky without loading any cell again, and is remembered for the next session." };
+        ToolTipService.SetShowOnDisabled(_cloudsButton, true);
+        _cloudsButton.Click += (_, _) => Shell.SetBanner(SetClouds(_cloudsButton.IsChecked == true));
         _weatherBox.SelectionChanged += (_, _) =>
         {
             if (_fillingWeather || _weatherBox.SelectedItem is not ComboBoxItem item) return;
@@ -1596,6 +1616,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); FillWeather(); }
         };
         row.Children.Add(_weatherBox);
+        row.Children.Add(_cloudsButton);
         return row;
     }
 

@@ -403,6 +403,28 @@ def case_121_a_capture_recorded_without_a_weather_is_captured_again():
     assert other is None, "a capture recorded under one weather was reused under another"
 
 
+def case_122_a_capture_recorded_without_the_clouds_choice_is_captured_again():
+    """Clouds on and off are two pictures: a result whose identity does not name the clouds choice (recorded when the sky
+    drew them) is never reused, one under the same choice still is, and on and off are two identities."""
+    with tempfile.TemporaryDirectory() as t:
+        fb = fake_build(Path(t))
+        now = CA.capture_tool_identity(str(fb["viewprobe"]))
+        qdir = Path(t) / "capture-c"
+        (qdir / "sequence").mkdir(parents=True)
+        old = {k: v for k, v in now.items() if k != "clouds"}
+        (qdir / "sequence" / "capture-result.json").write_text(json.dumps(
+            {"request": "capture-c", "status": "captured", "toolIdentity": old}), encoding="utf-8")
+        reused = EP.reusable_capture({"id": "capture-c"}, qdir, now)
+        (qdir / "sequence" / "capture-result.json").write_text(json.dumps(
+            {"request": "capture-c", "status": "captured", "toolIdentity": now}), encoding="utf-8")
+        same = EP.reusable_capture({"id": "capture-c"}, qdir, now)
+        other = EP.reusable_capture({"id": "capture-c"}, qdir, {**now, "clouds": "on"})
+    assert "clouds" in now, "the capture identity does not name the clouds choice"
+    assert reused is None, "a capture recorded without the clouds choice was reused"
+    assert same is not None, "a capture recorded under the same clouds choice was not reused"
+    assert other is None, "a capture recorded with the clouds was reused without them"
+
+
 def _provenance_files():
     """Every program folder this build writes, by the layouts' own markers."""
     app = buildlayout.root()

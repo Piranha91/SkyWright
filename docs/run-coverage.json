@@ -3623,6 +3623,7 @@
         "--shadow-distance": "How far from the eye the sun's shadow map reaches (default 10000).",
         "--shadows": "Force the sun shadow map on, even without a weather.",
         "--weather": "Light from this WTHR (EditorID or FormKey), or area for the exterior's own (its region's most likely weather); without it an exterior takes the clear SkyrimClear_A.",
+        "--clouds": "Draw the weather's cloud layers in the sky: on or off (default off; the dome, sun, moons and stars stay).",
         "--weather-slot": "The weather's time of day: day (default), sunrise, sunset or night.",
         "--fx-static": "Set fx static for this invocation; consult the linked parser for accepted values.",
         "--game": "Set game for this invocation; consult the linked parser for accepted values.",

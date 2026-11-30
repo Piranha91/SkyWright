@@ -173,12 +173,18 @@ def capture_tool_identity(vp=None) -> dict:
     # the weather lights the frame (sky, sun, ambient, fog): a result recorded before the identity named it (when
     # viewprobe's default was the area's own weather) is captured again, never reused under the clear default
     out_["weather"] = CAPTURE_WEATHER
+    # ...and whether its clouds are drawn (viewprobe --clouds, off by default): a result recorded before this was named
+    # (with the clouds drawn) is captured again
+    out_["clouds"] = CAPTURE_CLOUDS
     return out_
 
 
 #: The weather capture_argv asks viewprobe for: none, so an exterior takes viewprobe's default (SceneWeather.cs). The frame
 #: itself states which weather lit it (its viewprobe-weather metadata, copied onto the media item).
 CAPTURE_WEATHER = "viewprobe-default"
+#: The clouds capture_argv asks viewprobe for: no --clouds, so viewprobe's default (off). The frame's viewprobe-weather
+#: metadata states which (its +clouds-on / +clouds-off part).
+CAPTURE_CLOUDS = "viewprobe-default"
 
 
 def sha256_file(p: Path) -> str:

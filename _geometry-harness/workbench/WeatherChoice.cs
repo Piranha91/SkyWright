@@ -23,6 +23,10 @@ internal static class WeatherChoice
         SceneWeather.ExteriorOnly = true;                 // an interior keeps its own cell lighting
     }
 
+    /// <summary>The Clouds toggle: whether the sky draws the weather's cloud layers (viewprobe's --clouds; off by default).</summary>
+    internal static bool Clouds => SceneWeather.CloudsOn;
+    internal static void SetClouds(bool on) => SceneWeather.CloudsOn = on;
+
     /// <summary>What the list offers, in its order: Clear, the area's own weather, then every weather of the load order by
     /// name (each record once; the winning copy's name).</summary>
     internal static IReadOnlyList<(string Label, string? Choice)> Items()
@@ -41,5 +45,6 @@ internal static class WeatherChoice
     /// <summary>The plain words for the weather now lighting the scene.</summary>
     internal static string Describe() => SceneWeather.Current is { } w
         ? $"{w.Name}" + (Current is null ? " (clear, the default)" : SceneWeather.IsArea(Current) ? " (this area's own weather)" : "")
+          + (SceneWeather.CloudsOn ? ", with its clouds" : ", without clouds")
         : "none (studio lights)";
 }

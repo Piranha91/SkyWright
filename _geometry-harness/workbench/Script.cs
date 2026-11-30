@@ -326,6 +326,12 @@ internal sealed class Script
                 WorkbenchHost.Say(_h.ChooseWeather(a[1].Equals("clear", StringComparison.OrdinalIgnoreCase) ? null : a[1]));
                 _wait = 3; break;
             }
+            case "clouds":
+            {
+                if (a.Length != 2 || ViewLayers.OnOff(a[1]) is not { } on) { WorkbenchHost.Say("step refused: the clouds step is 'clouds on|off'."); _wait = 2; break; }
+                try { WorkbenchHost.Say(_h.SetClouds(on)); } catch (InvalidOperationException ex) { WorkbenchHost.Say(ex.Message); }
+                _wait = 3; break;
+            }
             case "lodkind":
             {
                 if (a.Length != 3 || ViewLayers.LodKindNamed(a[1]) is not { } k || ViewLayers.OnOff(a[2]) is not { } on)

@@ -317,6 +317,7 @@ A successful save or size check alone does not establish clean pixels.
   | Feature | Default | Opt out / in |
   |---|---|---|
   | Exterior weather (sky, clouds, sun on the climate's path, ambient, fog) | on: the clear `SkyrimClear_A` (`10E1F2:Skyrim.esm`) | `--weather area` for the area's own (the cell's region's most likely weather, else the worldspace climate's, else SkyrimClear); `--weather NAME` picks one; `--no-weather` for the studio lights |
+  | Clouds in the sky (the weather's cloud layers) | off: the dome, sun, moons and stars only | `--clouds on` |
   | Weather / cell image space | on | `--no-imagespace` |
   | Sun shadows | on whenever a weather lights the frame | `--no-shadows` (`--shadows` forces them) |
   | Interior cell lighting (XCLL, image space, placed lights) | on | `--no-cell-lighting` |
@@ -331,9 +332,10 @@ A successful save or size check alone does not establish clean pixels.
   is being looked at). Before 2026-11-29 the default followed the region, as the game picks it (Riverwood's region
   WeatherPineForest gives SkyrimCloudy, 35 of 100); that is now `--weather area`, so exterior pictures made before then
   are not comparable with the default ones. Match an in-game capture taken with `fw 81A` by passing
-  `--weather SkyrimClear`. The weather a frame was lit by is part of its identity: the PNG's `viewprobe-weather`
-  entry and the capture configuration's `View.weather` (`SceneWeather.Token`: the record's FormKey and slot, or
-  `none`).
+  `--weather SkyrimClear`. The clouds are off by default too (`--clouds on` draws the weather's cloud layers; the sky
+  pass draws even SkyrimClear_A's 12 layers as heavy cloud, a SkyRender fidelity question on its docket). The weather a
+  frame was lit by is part of its identity: the PNG's `viewprobe-weather` entry and the capture configuration's
+  `View.weather` (`SceneWeather.Token`: the record's FormKey and slot and `+clouds-on` / `+clouds-off`, or `none`).
 - **Cell lighting (interiors):** on by default (`--no-cell-lighting` keeps the fixed studio lights);
   lights an interior from its own records (`CellLighting.cs`): the cell's XCLL ambient, directional colour (times
   its fade, at its rotation) and fog, each value the cell marks as inherited taken from its

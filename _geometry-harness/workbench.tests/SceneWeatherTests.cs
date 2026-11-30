@@ -42,7 +42,7 @@ public class SceneWeatherTests : IDisposable
         SceneWeather.Weathers.Clear(); SceneWeather.WeatherIds.Clear(); SceneWeather.RegionWeathers.Clear();
         SceneWeather.CellRegions.Clear(); SceneWeather.ClimateWeathers.Clear();
         SceneWeather.Requested = null; SceneWeather.Auto = true; SceneWeather.WorldClimate = null;
-        SceneWeather.Current = null; SceneWeather.ImageSpaceOff = false; SceneWeather.ExteriorOnly = false;
+        SceneWeather.Current = null; SceneWeather.ImageSpaceOff = false; SceneWeather.ExteriorOnly = false; SceneWeather.CloudsOn = false;
     }
 
     public void Dispose() => Reset();
@@ -111,11 +111,29 @@ public class SceneWeatherTests : IDisposable
             $"the clear default, the area's weather and the studio lights share an identity: {clear} / {area} / {none}");
         Assert.Equal("none", none);
         // the record, not its name, and its time of day
-        Assert.NotEqual(SceneWeather.TokenOf(W("Same", Clear), false, false), SceneWeather.TokenOf(W("Same", Cloudy), false, false));
-        Assert.NotEqual(SceneWeather.TokenOf(W("X", Clear, "day"), false, false), SceneWeather.TokenOf(W("X", Clear, "night"), false, false));
-        Assert.NotEqual(SceneWeather.TokenOf(W("X", Clear), false, false), SceneWeather.TokenOf(W("X", Clear), true, false));
-        Assert.NotEqual(SceneWeather.TokenOf(W("X", Clear), false, false), SceneWeather.TokenOf(W("X", Clear), false, true));
-        Assert.Equal(SceneWeather.TokenOf(W("X", Clear), false, false), SceneWeather.TokenOf(W("Y", Clear), false, false));
+        Assert.NotEqual(SceneWeather.TokenOf(W("Same", Clear), false, false, false), SceneWeather.TokenOf(W("Same", Cloudy), false, false, false));
+        Assert.NotEqual(SceneWeather.TokenOf(W("X", Clear, "day"), false, false, false), SceneWeather.TokenOf(W("X", Clear, "night"), false, false, false));
+        Assert.NotEqual(SceneWeather.TokenOf(W("X", Clear), false, false, false), SceneWeather.TokenOf(W("X", Clear), true, false, false));
+        Assert.NotEqual(SceneWeather.TokenOf(W("X", Clear), false, false, false), SceneWeather.TokenOf(W("X", Clear), false, true, false));
+        Assert.Equal(SceneWeather.TokenOf(W("X", Clear), false, false, false), SceneWeather.TokenOf(W("Y", Clear), false, false, false));
+    }
+
+    [Fact]
+    public void Clouds_on_and_off_never_share_an_identity()
+    {
+        Order();
+        SceneWeather.Resolve(interior: false, Cell);
+        string off = SceneWeather.Token;                      // the default: no clouds
+        SceneWeather.CloudsOn = true;
+        string on = SceneWeather.Token;
+        Assert.True(off != on, $"the sky with and without its clouds share an identity: {off}");
+        Assert.EndsWith("+clouds-off", off);
+        Assert.EndsWith("+clouds-on", on);
+        // with the sky pass off no cloud is drawn either way: one picture, one identity
+        Assert.Equal(SceneWeather.TokenOf(W("X", Clear), false, true, true), SceneWeather.TokenOf(W("X", Clear), false, true, false));
+        // and the studio lights draw no sky at all
+        SceneWeather.Auto = false; SceneWeather.Resolve(interior: false, Cell);
+        Assert.Equal("none", SceneWeather.Token);
     }
 
     [Fact]
@@ -178,6 +196,10 @@ public class SceneWeatherTests : IDisposable
             Assert.Equal("area", Workbench.LauncherSettings.Load(path).Settings!.Weather);
             Assert.Null(Workbench.LauncherSettings.Save(path, s with { Weather = null }));
             Assert.DoesNotContain("weather", File.ReadAllText(path));        // Clear, the default, writes nothing
+            Assert.Null(Workbench.LauncherSettings.Save(path, s with { Weather = null, Clouds = true }));
+            Assert.True(Workbench.LauncherSettings.Load(path).Settings!.Clouds);
+            Assert.Null(Workbench.LauncherSettings.Save(path, s with { Weather = null, Clouds = null }));
+            Assert.DoesNotContain("clouds", File.ReadAllText(path));         // clouds off, the default, writes nothing
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
