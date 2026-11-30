@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SkyWright's rulebook generator: reflects over Mutagen's Skyrim types and writes the rulebook the patch layer
+       reads (corpus.json, with corpus.summary.md) and the slim reference tree (*.jsonl). scripts\build.ps1 runs it
+       into generated\ before the build; workbench.tests calls CorpusGenerator.GenerateAll for its own copy.
+       CorpusGenerator.cs and ReferenceEmitter.cs are the pinned houseCARL generator's (external/houseCARL at 0ddd0592,
+       src/housecarl-generator), byte for byte apart from the namespace (decoupling stage 2d). A build-time tool: no
+       program in the app's folder references it, and it builds into its own bin\. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- net9.0, as the pin's generator: the rulebook spells every type's assembly-qualified name, and the runtime that
+         runs the walk names its own core library (System.Private.CoreLib, Version=9.0.0.0 on .NET 9, 10.0.0.0 on
+         .NET 10), so this keeps corpus.json byte-identical to the one SkyWright has shipped. -->
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SkyWright.Rulebook</RootNamespace>
+    <AssemblyName>SkyWright.Rulebook</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The reflection target. The same version as SkyWright.Core, which reads the rulebook with it: scripts\build.ps1
+         refuses to make the rulebook when the two resolve different versions. -->
+    <PackageReference Include="Mutagen.Bethesda.Skyrim" Version="0.54.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The rulebook's types have one owner, SkyWright.Core's Schema.cs; compiled in here because SkyWright.Core is a
+         .NET 10 library and this program runs on .NET 9 (above). -->
+    <Compile Include="$(SkyWrightSrc)SkyWright.Core\Schema.cs" Link="Schema.cs" />
+    <Using Include="SkyWright.Core" />
+  </ItemGroup>
+
+</Project>
