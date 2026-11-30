@@ -1,6 +1,8 @@
 using System.Numerics;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Plugins.Cache;
+using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Skyrim;
 
 namespace HarnessShared;
@@ -54,25 +56,6 @@ public readonly record struct WorldWaterSnap(int Plugin, string? Water, string? 
         && string.Equals(LodWater ?? "", o.LodWater ?? "", StringComparison.OrdinalIgnoreCase)
         && DetectorModel.HeightsEqual(LodWaterHeight, o.LodWaterHeight) && DetectorModel.HeightsEqual(DefaultWaterHeight, o.DefaultWaterHeight)
         && NoLodWater == o.NoLodWater;
-
-    /// <summary>The record flag a worldspace override carries when it is a partial form: it states only the fields it
-    /// carries, and the engine keeps the earlier version's value for every other (measured 2026-11-21: SR Exterior
-    /// Cities' EDID-only Tamriel override leaves the sea at Skyrim.esm's -14,000).</summary>
-    public const int PartialFormFlag = 0x4000;
-
-    /// <summary>One plugin's statement as the engine reads it: a whole-record override states every field (an absent
-    /// one is absent); a partial form (<see cref="PartialFormFlag"/>) over an earlier statement keeps that statement's
-    /// value for each field it does not carry. NoLodWater lives in DATA, which the reader gives without presence: a
-    /// partial form is read as carrying it only when it sets the flag (one whose DATA clears it reads as not carrying
-    /// DATA, a limit of the reader, not of the rule).</summary>
-    public static WorldWaterSnap Stated(int plugin, string? water, string? lodWater, float? lodWaterHeight, float? defaultWaterHeight,
-                                        bool noLodWater, bool partialForm, WorldWaterSnap? earlier)
-    {
-        if (!partialForm || earlier is not { } e)
-            return new(plugin, water, lodWater, lodWaterHeight, defaultWaterHeight, noLodWater);
-        return new(plugin, water ?? e.Water, lodWater ?? e.LodWater, lodWaterHeight ?? e.LodWaterHeight,
-                   defaultWaterHeight ?? e.DefaultWaterHeight, noLodWater || e.NoLodWater);
-    }
 }
 
 /// <summary>One plugin's statement of a cell's LAND: the VHGT offset and gradients, the base texture of each quadrant
@@ -148,6 +131,8 @@ public sealed class CellBoundaryIndex
     readonly Dictionary<(FormKey Ws, int X, int Y), List<FormKey>> _byGrid = new();
     readonly Dictionary<FormKey, List<WorldWaterSnap>> _worlds = new();
     readonly Dictionary<FormKey, string?> _worldEdid = new();
+    /// <summary>Whether each worldspace's effective statement so far came from a partial copy (see <see cref="Takes"/>).</summary>
+    readonly Dictionary<FormKey, bool> _worldPartial = new();
     readonly Dictionary<FormKey, string> _watrEdid = new();
     readonly Dictionary<FormKey, int> _watrDefiner = new();
     readonly Dictionary<int, int> _foreignWatrOverrides = new();
@@ -221,15 +206,20 @@ public sealed class CellBoundaryIndex
         // Worldspaces and their exterior cells.
         foreach (var ws in mod.Worldspaces.Records)
         {
-            if (!string.IsNullOrEmpty(ws.EditorID)) _worldEdid[ws.FormKey] = ws.EditorID;
-            else _worldEdid.TryAdd(ws.FormKey, null);
             if (!_worlds.TryGetValue(ws.FormKey, out var wh)) _worlds[ws.FormKey] = wh = new List<WorldWaterSnap>(1);
-            var snap = WorldWaterSnap.Stated(p,
-                Key(ws.Water.FormKeyNullable), Key(ws.LodWater.FormKeyNullable),
-                ws.LodWaterHeight, ws.LandDefaults?.DefaultWaterHeight,
-                ws.Flags.HasFlag(Worldspace.Flag.NoLodWater),
-                (ws.MajorRecordFlagsRaw & WorldWaterSnap.PartialFormFlag) != 0, wh.Count > 0 ? wh[^1] : null);
-            if (wh.Count == 0 || !wh[^1].SameAs(snap)) wh.Add(snap);
+            // A partial form states none of the worldspace's data (SkyWright.Core.PartialForms decides which copy is one;
+            // measured for the water fields 2026-11-30, C:/hc-runs/2026-11-30-partial-form-ingame/RESULT.md), so the
+            // effective statement stays the latest full copy's. Its cells are records of their own and are still read.
+            if (Takes(_worldPartial, ws.FormKey, PartialInEffect(ws, mod.ModKey)))
+            {
+                if (!string.IsNullOrEmpty(ws.EditorID)) _worldEdid[ws.FormKey] = ws.EditorID;
+                else _worldEdid.TryAdd(ws.FormKey, null);
+                var snap = new WorldWaterSnap(p,
+                    Key(ws.Water.FormKeyNullable), Key(ws.LodWater.FormKeyNullable),
+                    ws.LodWaterHeight, ws.LandDefaults?.DefaultWaterHeight,
+                    ws.Flags.HasFlag(Worldspace.Flag.NoLodWater));
+                if (wh.Count == 0 || !wh[^1].SameAs(snap)) wh.Add(snap);
+            }
 
             // The persistent cell: gridless whatever its XCLC says (small worldspaces stamp it (0,0), which
             // collides with the real (0,0) cell and read as a duplicate grid point on the first run).
@@ -248,6 +238,25 @@ public sealed class CellBoundaryIndex
     }
 
     static string? Key(FormKey? k) => k is { } f && !f.IsNull ? f.ToString() : null;
+
+    /// <summary>Whether this copy is a partial form in effect, asked of the rule's one owner,
+    /// <see cref="SkyWright.Core.PartialForms"/>. Its public question takes a record context; this walk holds the record
+    /// itself, so the record is wrapped in one (nothing is ever written through it).</summary>
+    static bool PartialInEffect(IMajorRecordGetter record, ModKey plugin)
+        => SkyWright.Core.PartialForms.InEffect(
+            new ModContext<ISkyrimMod, ISkyrimModGetter, IMajorRecord, IMajorRecordGetter>(plugin, record, NoWrite, NoDuplicate, null), plugin);
+    static IMajorRecord NoWrite(ISkyrimMod mod, IMajorRecordGetter record) => throw new NotSupportedException("the cell-boundary index never writes");
+    static IMajorRecord NoDuplicate(ISkyrimMod mod, IMajorRecordGetter record, string? edid, FormKey? key) => throw new NotSupportedException("the cell-boundary index never writes");
+
+    /// <summary>Whether this copy becomes the record's effective statement, the resolver's stacking: a full copy always
+    /// does, a partial one only while every earlier copy was partial too (the first copy always does). Records the
+    /// answer's partial state for the next copy.</summary>
+    static bool Takes(Dictionary<FormKey, bool> winnerPartial, FormKey key, bool partial)
+    {
+        if (partial && winnerPartial.TryGetValue(key, out var wp) && !wp) return false;
+        winnerPartial[key] = partial;
+        return true;
+    }
 
     void IngestCell(int p, ISkyrimModGetter mod, ICellGetter c, FormKey worldspace, bool land, bool persistent = false)
     {
