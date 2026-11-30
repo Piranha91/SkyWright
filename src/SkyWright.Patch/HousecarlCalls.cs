@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace SkyWright.Patch;
 
@@ -66,7 +68,7 @@ public static class HousecarlCalls
                                     && (!args.TryGetValue(p.Name!, out var v) || v is null || v is JsonElement { ValueKind: JsonValueKind.Null })).Select(p => p.Name).ToList();
         if (missing.Count > 0)
             throw new InvalidOperationException($"houseCARL's {tool} needs {string.Join(", ", missing)}, which the call did not give; this is a fault in SkyWright.");
-        var options = ModelContextProtocol.McpJsonUtilities.DefaultOptions;
+        var options = ArgumentOptions;
         var values = ps.Select(p =>
         {
             if (p.ParameterType == typeof(LoadOrderService)) return svc;
@@ -91,6 +93,26 @@ public static class HousecarlCalls
         var hashes = assemblies.Select(a => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(a))).ToLowerInvariant()).ToList();
         var whole = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", hashes)))).ToLowerInvariant();
         return $"in-process houseCARL {whole[..16]} ({string.Join(", ", assemblies.Select((a, i) => $"{Path.GetFileName(a)} {hashes[i][..12]}"))})";
+    }
+
+    /// <summary>The JSON options each argument is converted with (JSON to the parameter's type). Until stage 2c the binder
+    /// used the MCP SDK's McpJsonUtilities.DefaultOptions (ModelContextProtocol.Core 2.2.0), as houseCARL's server binds a
+    /// call; these are its settings as that assembly holds them: the web defaults (camelCase names, names matched without
+    /// case, numbers read from strings), nulls left out when writing, enums as their names (JsonStringEnumConverter with no
+    /// naming policy) and reflection metadata. The SDK's resolver chain put its own and Microsoft.Extensions.AI's generated
+    /// contexts first; neither describes a tool's parameter types. BinderOptionsTests holds every setting against the SDK's.</summary>
+    public static readonly JsonSerializerOptions ArgumentOptions = MakeArgumentOptions();
+
+    static JsonSerializerOptions MakeArgumentOptions()
+    {
+        var o = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        };
+        o.Converters.Add(new JsonStringEnumConverter());
+        o.MakeReadOnly();
+        return o;
     }
 
     static string OneLine(string s) => s.Replace("\r", "").Replace("\n", " ").Trim().TrimEnd('.');
