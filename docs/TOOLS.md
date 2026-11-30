@@ -110,6 +110,8 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does render-batch readiness enforce the offline planning and refusal contracts?](#tool-_geometry-harness-viewprobe-tools-test_renderbatch.py) — `_geometry-harness/viewprobe/tools/test_renderbatch.py`
 - [Does runcontrol plan refuse an arm that overlapprobe's scene preflight would refuse?](#tool-_geometry-harness-tests-test_plan_scene_preflight.py) — `_geometry-harness/tests/test_plan_scene_preflight.py`
 - [Does runcontrol population write, byte for byte, the population file the schema names for the delta, print its identity, refuse a delta mod folder with a Base Object Swapper ini in one sentence, and write nothing but --out?](#tool-_geometry-harness-tests-test_evalrun_population_verb.py) — `_geometry-harness/tests/test_evalrun_population_verb.py`
+- [Does scoped contact checking preserve remote support dependencies and conservatively retain a whole space when body bounds are missing?](#tool-_geometry-harness-tests-test_contact_scope_closure.py) — `_geometry-harness/tests/test_contact_scope_closure.py`
+- [Does sharing identical route fields preserve every named state's findings and coverage with one or two workers?](#tool-_geometry-harness-tests-test_state_field_reuse.py) — `_geometry-harness/tests/test_state_field_reuse.py`
 - [Does shotplan resolve a usable viewprobe and explain unavailable builds?](#tool-_geometry-harness-viewprobe-tools-test_shotplan_vp.py) — `_geometry-harness/viewprobe/tools/test_shotplan_vp.py`
 - [Does state traversal retain the correct moved reference winner?](#tool-stateprobe.moved-ref-selftest) — `stateprobe.moved-ref-selftest`
 - [Does stateprobe name the primitive table it was given, judge a collision-marker box measured solid as a route obstacle, and read placed actors a state brings in from their placement without ever writing a row for one?](#tool-_geometry-harness-tests-test_state_marker_box_and_actors.py) — `_geometry-harness/tests/test_state_marker_box_and_actors.py`
@@ -931,6 +933,21 @@ Outputs: Assertion results for: Does contactprobe --reverse-of give the full rev
 Source: [_geometry-harness/tests/test_contact_reverse.py](../_geometry-harness/tests/test_contact_reverse.py) — `Known answers for contactprobe --reverse-of and the sweep emit's measurement policy`
 
 
+<a id="tool-_geometry-harness-tests-test_contact_scope_closure.py"></a>
+
+### _geometry-harness/tests/test_contact_scope_closure.py
+
+**Does scoped contact checking preserve remote support dependencies and conservatively retain a whole space when body bounds are missing?**
+
+Qualify changes to contact scope closure against whole-order results, including support removal, restoration and base-record shape edits.
+
+Inputs: The built overlapprobe and contactprobe, selected through buildlayout; synthetic plugins and meshes written to a temporary instance.
+
+Outputs: Exact whole/scoped finding comparisons with one and two workers, a legacy omission control, and missing-body fallback assertions.
+
+Source: [_geometry-harness/tests/test_contact_scope_closure.py](../_geometry-harness/tests/test_contact_scope_closure.py) — `A real giant support exposes a remote relation outside a seed's cell/OBND region.`
+
+
 <a id="tool-_geometry-harness-tests-test_contact_solid_rule.py"></a>
 
 ### _geometry-harness/tests/test_contact_solid_rule.py
@@ -1601,6 +1618,21 @@ Outputs: Assertion results for: Do motionprobe sweep and lightprobe outputs name
 Source: [_geometry-harness/tests/test_solid_rule_named.py](../_geometry-harness/tests/test_solid_rule_named.py) — `motionprobe sweep and lightprobe outputs name the solid rule their results depend on (cases 1960-1967; 1968 retired with lightclash.py).`
 
 
+<a id="tool-_geometry-harness-tests-test_state_field_reuse.py"></a>
+
+### _geometry-harness/tests/test_state_field_reuse.py
+
+**Does sharing identical route fields preserve every named state's findings and coverage with one or two workers?**
+
+Qualify state-field reuse against the legacy computation through the real stateprobe CLI.
+
+Inputs: The built stateprobe and the synthetic StateLaneFixture provided by test_state_marker_box_and_actors.py.
+
+Outputs: Exact findings and coverage comparisons, preservation of all three state labels, and a measured field-count reduction from five to three.
+
+Source: [_geometry-harness/tests/test_state_field_reuse.py](../_geometry-harness/tests/test_state_field_reuse.py) — `Real stateprobe: share a route field, preserve every named state's rows/coverage.`
+
+
 <a id="tool-_geometry-harness-tests-test_state_marker_box_and_actors.py"></a>
 
 ### _geometry-harness/tests/test_state_marker_box_and_actors.py
@@ -1945,6 +1977,7 @@ Modifiers (do not select a separate mode):
 - `--profile` — Refused: blockprobe reads the profile from HOUSECARL_MO2_PROFILE (or the harness config); the argument exits 2 with that sentence.
 - `--rows` — --rows FILE: also write every listed route-cut row (Blocked, LikelyBlocked, NoLine, Unjudgeable; objects and navcut boxes) to FILE as JSON, uncapped by --list (blockprobe/RouteCutRows.cs); the route-cut check's adapter passes it. Since Gate E the file also lists every reference the run judged with its verdict (Judged: the six, NotMeasured or NotJudged with the reason), so a reference judged fine is told from one never tested.
 - `--self-test` — Run the known-answer self-test over the probe's synthetic fixtures (the per-reference decisions, and --near on RouteCutFixture's near fixture run as a child process); exit 0 when every case passes.
+- `--space-read-selftest` — Run the moved-reference known answers through the prepared world reader over synthetic fixtures; no live load order is read.
 - `--state` — Set state for this invocation; consult the linked parser for accepted values.
 - `--switch-map` — Set switch map for this invocation; consult the linked parser for accepted values.
 - `--write-route-cut-fixture` — --write-route-cut-fixture DIR: write the route-cut fixture (_shared/RouteCutFixture.cs) that tests/test_route_cut_rows.py runs the real probe on; test-only.
@@ -5241,6 +5274,7 @@ Modifiers (do not select a separate mode):
 - `--threads` — N: the pair sweep's measuring threads (default 8; 1 is the sequential sweep). Results do not depend on it.
 - `--world-read` — With --nudge-scope only: on (the default, or SKYWRIGHT_WORLD_READ) reads the neighbourhood from the shared world read's prepared files instead of indexing every reference of the load order, and writes the same file byte for byte; off indexes every reference as before. One line says which; --state, --force-enable, --scene-cell, a swapper line giving a base an absolute position, or a plugin holding a reference twice read every plugin instead, said in one line.
 - `--world-read-cache` — With --nudge-scope only: the folder of the world read's prepared files (default SKYWRIGHT_WORLD_READ_CACHE, else %LOCALAPPDATA%/SkyWright/world-read); the app passes its own world-read folder so its views and the probe share one set.
+- `--write-contact-scope-fixture` — DIR: write the synthetic plugin and mesh fixture for test_contact_scope_closure.py; --restore-support restores the giant support and --base-only makes its shape change a base-record edit. Test-only; no installed load order is changed.
 
 <a id="tool-patchfind"></a>
 
@@ -6205,10 +6239,12 @@ Modifiers (do not select a separate mode):
 - `--machine` — the machine file: lab, game, heavy-stage prefix, lock folder, disk figures
 - `--max-candidates` — plan: hold back the candidate arms after this many; a held-back arm stays in the plan as skipped-budget
 - `--mesh-reach` — plan: the combined arm's mesh reach (scope/mesh-reach.json); the placedMeshes trigger reads it, and the plan refuses a reach about other folders than its population credits.
+- `--names-self-test` — Run the record-name batching and real bundle-creation known answers without a live load-order read.
 - `--no-reverse` — plan: no reverse comparison of the swept probes
 - `--occlusion-self-test` — Run the held occlusion registry, partial-result validation, portable artifact closure and executor receipt controls without a render or game.
 - `--opt-in` — plan: plan an opt-in check and make it required for this run (repeatable)
 - `--out` — the run folder, for run and status (arms takes it and reads nothing from it); for plan, the new evaluation folder; for bundle, the bundle folder (default RUN/bundle); for verify-bundle and population, the file to write
+- `--pairs-self-test` — Run the pair planning, differential sweep, and finalized-row known answers without a live load-order read.
 - `--population-from` — plan: use another plan's population.json byte for byte; refused unless it names every plugin and mod folder this plan's own population needs
 - `--primitive-solidity` — plan: station Q's measured primitive table for stateprobe (else HOUSECARL_PRIMITIVE_SOLIDITY, else primitiveSolidity in the harness config); the plan freezes a copy
 - `--probe-args` — plan: extra arguments every probe gets, split on spaces; frozen into the plan
