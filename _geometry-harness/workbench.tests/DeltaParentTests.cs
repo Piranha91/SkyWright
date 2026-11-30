@@ -47,7 +47,8 @@ public sealed class DeltaParentTests : IDisposable
         var cell = new Cell(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
         {
             EditorID = "DeltaCell", Flags = Cell.Flag.IsInteriorCell, WaterHeight = VanillaWater,
-            Lighting = new Mutagen.Bethesda.Skyrim.CellLighting {AmbientColor = VanillaAmbient, FogNear = 5 },
+            Lighting = new Mutagen.Bethesda.Skyrim.CellLighting { AmbientColor = VanillaAmbient, FogNear = 5 },
+            Grid = new CellGrid { Point = new P2Int(0, 0), Flags = CellGrid.Flag.Quad1 },
         };
         var child = new PlacedObject(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
             { EditorID = "DeltaChild", Placement = new Placement { Position = new P3Float(10, 20, 30), Rotation = new P3Float(0, 0, 0) } };
@@ -318,6 +319,22 @@ public sealed class DeltaParentTests : IDisposable
         var plan = Assert.Single(o.ParentPlans);
         Assert.Contains(plan.Sources, s => s.Property == "Flags.UseSkyLighting" && s.Plugin == "Fog.esp");
         Assert.Contains(plan.Sources, s => s.Property == "Lighting.FogFar" && s.Plugin == "Fog.esp");
+    }
+
+    /// <summary>The lab control's finding (tier 2, 2026-11-30): two mods' copies of an exterior cell carry different unused
+    /// bits in the grid's "force hide land" flags (XCLC), an enum Mutagen leaves unmarked. They are flags: bit by bit, each
+    /// mod's bits are its own change, and the two never conflict.</summary>
+    [Fact]
+    public void UnusedGridFlagBitsFromTwoModsAreNoConflict()
+    {
+        Save(Variant("Lux", c => { c.Lighting!.AmbientColor = LuxAmbient; c.Grid!.Flags = (CellGrid.Flag)unchecked((int)0xE4554A01); }), Master);
+        Save(Variant("CityMod", c => c.Grid!.Flags = (CellGrid.Flag)unchecked((int)0xFA4D0A01)), Master);
+        var o = CoreApply(null);
+        Assert.True(o.Success, o.Error);
+        var cell = WrittenCell(out _);
+        Assert.Equal(LuxAmbient.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
+        // each bit either plugin changed from the master's Quad1 (0x1) is taken; their shared changed bits agree
+        Assert.Equal(unchecked((int)(0xE4554A01u | 0xFA4D0A01u)), (int)cell.Grid!.Flags);
     }
 
     [Fact]

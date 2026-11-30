@@ -137,7 +137,11 @@ public static class ParentDelta
         new[] { getter }.Concat(getter.GetInterfaces()).Select(i => i.GetProperty(name)).FirstOrDefault(p => p is not null);
 
     static Type Bare(Type t) => Nullable.GetUnderlyingType(t) ?? t;
-    static bool IsFlags(Type t) => Bare(t) is { IsEnum: true } e && e.IsDefined(typeof(FlagsAttribute), false);
+    /// <summary>A flags value: an enum marked [Flags], or one whose every named value is a single distinct bit (Mutagen
+    /// leaves the cell grid's "force hide land" quads, XCLC, unmarked; its unused bits vary between plugins as written).</summary>
+    static bool IsFlags(Type t) => Bare(t) is { IsEnum: true } e && (e.IsDefined(typeof(FlagsAttribute), false)
+        || Enum.GetValues(e).Cast<object>().Select(v => Convert.ToInt64(v, CultureInfo.InvariantCulture)).ToList() is { Count: > 0 } vs
+           && vs.All(v => v > 0 && (v & (v - 1)) == 0) && vs.Distinct().Count() == vs.Count);
 
     /// <summary>A concrete Loqui sub-object compared member by member: a non-abstract class with a getter interface, not a
     /// record, list, string, asset link or model (a model carries its texture-hash bytes; it stays whole).</summary>
@@ -431,7 +435,7 @@ public static class ParentDelta
                     && !Closure(selected.WinnerPlugin).Contains(source)) Master(source);
                 continue;
             }
-            sources.Add(new ParentSource(e.Id, source, taken) { Computed = e.Kind == Kind.Header || e.Kind == Kind.Bit && e.BitName is null });
+            sources.Add(new ParentSource(e.Id, source, taken) { Computed = e.Kind == Kind.Header || e.Kind == Kind.Bit && !VerbBit(e) });
             Master(source);
         }
         return new ParentPlan(parent, kind.Words, destination, selected.WinnerPlugin, providers, changes, conflicts, undecided, sources, masters)
@@ -465,8 +469,8 @@ public static class ParentDelta
                     case Kind.Bit:
                         bool on = Read(from, e) is true;
                         if (At(fresh, e.Chain.Take(e.Chain.Length - 1).ToArray()) is null && e.Chain.Length > 1) return Refuse("the copy it goes into has no " + string.Join('.', e.Path[..^1]));
-                        if (e.BitName is { } name)
-                            WriteEngine.ApplyVerb(fresh, new WriteRequest { RecordType = kind.Concrete.Name, Path = e.Path, Verb = on ? "Add" : "Remove", Value = name });
+                        if (VerbBit(e))
+                            WriteEngine.ApplyVerb(fresh, new WriteRequest { RecordType = kind.Concrete.Name, Path = e.Path, Verb = on ? "Add" : "Remove", Value = e.BitName });
                         else SetUnnamedBit(fresh, e, on);
                         break;
                     default:
@@ -493,7 +497,10 @@ public static class ParentDelta
         return null;
     }
 
-    /// <summary>A flag bit the enum gives no name: the flags value is read on the copy, the bit set or cleared, and written back.</summary>
+    /// <summary>A bit the write owner's flag verbs take: a named bit of an enum marked [Flags].</summary>
+    static bool VerbBit(Element e) => e.BitName is not null && Bare(e.Chain[^1].PropertyType).IsDefined(typeof(FlagsAttribute), false);
+
+    /// <summary>A flag bit the write owner's verbs do not take (unnamed, or of an unmarked flags enum): the flags value is read on the copy, the bit set or cleared, and written back.</summary>
     static void SetUnnamedBit(IMajorRecord fresh, Element e, bool on)
     {
         object owner = fresh;
