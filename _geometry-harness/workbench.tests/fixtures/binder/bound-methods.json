@@ -529,6 +529,11 @@
         {
           "name": "store",
           "type": "UserConfigStore"
+        },
+        {
+          "name": "instanceRoots",
+          "type": "String[]?",
+          "default": "null"
         }
       ],
       "result": {
@@ -561,6 +566,11 @@
         {
           "name": "corpusPath",
           "type": "String"
+        },
+        {
+          "name": "instanceRoots",
+          "type": "String[]?",
+          "default": "null"
         }
       ],
       "result": {

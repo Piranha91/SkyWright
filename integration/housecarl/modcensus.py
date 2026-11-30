@@ -34,6 +34,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
+import mo2folders  # noqa: E402  the Core owner of configured MO2 folders
 ROOT = SW.CHECKOUT
 from runlog import Run, Runner  # noqa: E402
 import buildlayout  # noqa: E402  where the build put scopeprobe
@@ -189,24 +190,12 @@ def plugin_masters(path: Path) -> list[str]:
 
 def source_plugins(instance: Path, profile: str, game: Path) -> dict:
     """Active plugin name -> file, through the profile's enabled mods (highest priority wins) and the game's Data."""
-    prof = instance / "profiles" / profile
-    active = [l[1:].strip() for l in (prof / "plugins.txt").read_text(encoding="utf-8-sig").splitlines()
-              if l.startswith("*")]
-    mods = [l[1:].strip() for l in (prof / "modlist.txt").read_text(encoding="utf-8-sig").splitlines()
-            if l.startswith("+")]
-    where = {}
-    for m in reversed(mods):  # modlist is strongest first; a later assignment wins
-        d = instance / "mods" / m
-        if d.is_dir():
-            for f in d.iterdir():
-                if f.suffix.lower() in (".esp", ".esm", ".esl"):
-                    where[f.name.lower()] = f
-    out = {}
-    for p in active:
-        f = where.get(p.lower()) or (game / "Data" / p)
-        if f.is_file():
-            out[p] = f
-    return out
+    resolved = mo2folders.configuration(instance, profile, game, program=SW.program("poolprobe"))
+    order = resolved["order"]
+    if order["Warnings"]:
+        raise ValueError("; ".join(order["Warnings"]))
+    return {Path(p).name: Path(p) for p in order["OrderedPaths"]}
+
 
 
 def loose_assets(mod_dir: Path) -> list[str]:
@@ -242,7 +231,7 @@ def read_edits(s, ER, EK, plugin, plugs, scope_rules):
 
 
 def read_assets(s, inst, mod):
-    mod_dir = inst / "mods" / mod if mod else None
+    mod_dir = mo2folders.folders(inst, program=SW.program("poolprobe"))["mods"] / mod if mod else None
     if not mod_dir or not mod_dir.is_dir():
         return {"complete": False, "overrides": [], "note": "the mod folder was not found in the source instance"}
     paths = loose_assets(mod_dir)
@@ -298,8 +287,9 @@ def run_census(a) -> int:
             d = json.loads(js.read_text(encoding="utf-8-sig"))
             for t in d.get("targets") or []:
                 scopes[t["name"]] = (d, t)
-        env = {"HouseCarl__DataDir": fwd(game / "Data"), "HouseCarl__ModsDir": fwd(inst / "mods"),
-               "HouseCarl__ProfileDir": fwd(inst / "profiles" / a.profile), "HOUSECARL_DATA_DIR": fwd(out / "reader-data")}
+        folders = mo2folders.folders(inst, program=SW.program("poolprobe"))
+        env = {"HouseCarl__DataDir": fwd(game / "Data"), "HouseCarl__ModsDir": fwd(folders["mods"]),
+               "HouseCarl__ProfileDir": fwd(folders["profiles"] / a.profile), "HOUSECARL_DATA_DIR": fwd(out / "reader-data")}
         scope_rules = ER.FieldScope()
         t0 = time.perf_counter()
         s = ER.Session(a.reader_cmd, env, "modcensus")

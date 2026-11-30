@@ -12,9 +12,10 @@
   <ItemGroup>
     <Compile Include="$(SkyWrightHarness)_shared\HarnessTarget.cs" Link="HarnessTarget.cs" />
     <Compile Include="..\patchfind\DiscoveryHits.cs" Link="DiscoveryHits.cs" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- the run contract: SkyWright.RunLog, BCL-only, so this probe records its runs without housecarl-core -->
+    <!-- The run contract and the shared MO2 configuration reader have separate owners. -->
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.RunLog\SkyWright.RunLog.csproj" />
   </ItemGroup>
 </Project>

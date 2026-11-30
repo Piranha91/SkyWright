@@ -14,8 +14,9 @@ internal static class LoadOrderIndexes
     /// own lists, or the candidate order file resolved through that profile. Refused in one sentence.</summary>
     internal static IReadOnlyList<string> PathsOf(LoadOrderSpec o)
     {
-        string profileDir = Path.Combine(o.Instance, "profiles", o.Profile), mods = Path.Combine(o.Instance, "mods"),
-               overwrite = Path.Combine(o.Instance, "overwrite"), data = Path.Combine(o.Game, "Data");
+        var mo2Folders = SkyWright.Core.Mo2Instance.Folders(o.Instance);
+        string profileDir = Path.Combine(mo2Folders.ProfilesDir, o.Profile), mods = mo2Folders.ModsDir,
+               overwrite = mo2Folders.OverwriteDir, data = Path.Combine(o.Game, "Data");
         if (!Directory.Exists(profileDir)) throw new InvalidOperationException($"the profile folder '{profileDir}' does not exist, so its load order cannot be read.");
         if (!Directory.Exists(data)) throw new InvalidOperationException($"'{o.Game}' has no Data folder, so the load order's plugins cannot be found.");
         if (o.OrderFile is null)

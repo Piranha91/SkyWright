@@ -208,9 +208,10 @@ sealed class OcclDirectedRenderer
 
     internal void ConfirmUnchanged()
     {
-        string profileDir = Path.Combine(options.Instance, "profiles", options.Profile), mods = Path.Combine(options.Instance, "mods");
+        var mo2Folders = HarnessTarget.Folders(options.Instance);
+        string profileDir = Path.Combine(mo2Folders.ProfilesDir, options.Profile), mods = mo2Folders.ModsDir;
         var current = HarnessOrderCli.Resolve(options.Profile, profileDir, mods, Path.Combine(options.Game, "Data"),
-            Path.Combine(options.Instance, "overwrite"), options.Game, options.Order, null, null);
+            mo2Folders.OverwriteDir, options.Game, options.Order, null, null);
         if (current.Refused || current.Identity("load-time", EnablePopulation.BaselineStateName).Fingerprint != configurationId)
             throw new IOException("The rendered configuration changed; start a new search with stable inputs.");
         OcclAudit.ConfirmUnchanged(configuration);

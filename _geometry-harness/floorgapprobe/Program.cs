@@ -137,8 +137,9 @@ string mode = positional[0];
 Instance = HarnessTarget.Require(Instance, "MO2 instance directory", "instance", "--instance");
 GamePath = HarnessTarget.Require(GamePath, "game directory", "game", "--game");
 profileName = HarnessTarget.Require(profileName, "MO2 profile name", "profile", "--profile");
-string profileDir = Path.Combine(Instance, "profiles", profileName);
-string modsDir = Path.Combine(Instance, "mods"), overwriteDir = Path.Combine(Instance, "overwrite"), dataDir = Path.Combine(GamePath, "Data");
+var mo2Folders = HarnessTarget.Folders(Instance);
+string profileDir = Path.Combine(mo2Folders.ProfilesDir, profileName);
+string modsDir = mo2Folders.ModsDir, overwriteDir = mo2Folders.OverwriteDir, dataDir = Path.Combine(GamePath, "Data");
 if (mode == "sweep" && positional.Count > 1 && int.TryParse(positional[1], out var mc)) maxCells = mc;
 
 var sw = Stopwatch.StartNew();

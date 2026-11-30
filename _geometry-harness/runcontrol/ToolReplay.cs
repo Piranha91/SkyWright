@@ -122,9 +122,9 @@ public static class ToolReplay
             string prof = (string?)i["profile"] ?? throw new Refusal($"tool-replay: identity {name} names no profile.");
             string gameDir = (string?)i["game"] ?? throw new Refusal($"tool-replay: identity {name} names no game folder.");
             List<string>? List(string k) => i[k]?.AsArray().Select(x => (string)x!).ToList();
-            var root = SkyWright.Core.Mo2Instance.LayoutRoot(instance);
-            var cfg = HarnessOrderCli.Resolve(prof, Path.Combine(root, "profiles", prof), Path.Combine(root, "mods"), Path.Combine(gameDir, "Data"),
-                                              Path.Combine(root, "overwrite"), gameDir, null, List("enable"), List("disable"));
+            var folders = SkyWright.Core.Mo2Instance.Folders(instance);
+            var cfg = HarnessOrderCli.Resolve(prof, Path.Combine(folders.ProfilesDir, prof), folders.ModsDir, Path.Combine(gameDir, "Data"),
+                                              folders.OverwriteDir, gameDir, null, List("enable"), List("disable"));
             var row = new JsonObject { ["name"] = name, ["source"] = cfg.Source, ["refused"] = cfg.Refused };
             if (cfg.Refused) row["reason"] = cfg.RefusedReason;
             else

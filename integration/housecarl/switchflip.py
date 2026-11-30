@@ -57,6 +57,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
+import mo2folders  # noqa: E402  the Core owner of configured MO2 folders
 REPO = SW.CHECKOUT
 DBHARNESS_DIR = REPO / "external" / "houseCARL" / ".claude" / "skills" / "devbench-in-game-testing" / "scripts"
 
@@ -254,7 +255,7 @@ def profile_priority_refusal(instance: str, profile: str, earm: dict) -> str | N
             if str(v.get("kind")).lower() == "mod"]
     if not mods:
         return None
-    path = Path(instance) / "profiles" / profile / "modlist.txt"
+    path = mo2folders.folders(instance, program=SW.program("poolprobe"))["profiles"] / profile / "modlist.txt"
     try:
         lines = path.read_text(encoding="utf-8-sig").splitlines()
     except OSError:
@@ -616,13 +617,14 @@ def cmd_launch(a) -> int:
             if not alive():
                 break
 
+    profile_dir = mo2folders.folders(instance, program=SW.program("poolprobe"))["profiles"] / profile
     mo2_pid, video = None, False
     try:
         if db._exe_running(*db.MO2_EXES):
             raise RuntimeError(f"refusing: {db._exe_running(*db.MO2_EXES)} running")
         snap.mkdir()
         for f in lists:
-            shutil.copy2(os.path.join(instance, "profiles", profile, f), snap / f)
+            shutil.copy2(profile_dir / f, snap / f)
         shutil.copy2(os.path.join(instance, "ModOrganizer.ini"), snap / "ModOrganizer.ini")
         log(step="select", res=db.select_profile(instance, profile))
         pre = db.popup_preflight(instance, profile)
@@ -776,7 +778,7 @@ def cmd_launch(a) -> int:
                 proof["mo2IniIdentical"] = (Path(instance, "ModOrganizer.ini").read_bytes()
                                             == (snap / "ModOrganizer.ini").read_bytes())
             for f in lists:
-                cur, ref = Path(instance, "profiles", profile, f), snap / f
+                cur, ref = profile_dir / f, snap / f
                 if ref.exists() and cur.read_bytes() != ref.read_bytes() and not proof["running"]:
                     shutil.copy2(cur, folder / f"{f}.as-left")
                     shutil.copy2(ref, cur)

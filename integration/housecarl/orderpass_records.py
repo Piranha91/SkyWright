@@ -22,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402,F401  SkyWright's tools (orderleads) and run log on sys.path
+import mo2folders  # noqa: E402  the Core owner of configured MO2 folders
 
 
 def read(a, out: Path, m: dict) -> dict:
@@ -50,10 +51,11 @@ def read(a, out: Path, m: dict) -> dict:
             return memo[n]
         view = out / "records-view"
         view.mkdir(exist_ok=True)
-        ini = Path(a.instance) / "profiles" / a.profile
+        folders = mo2folders.folders(a.instance, program=SW.program("poolprobe"))
+        ini = folders["profiles"] / a.profile
         modlist = json.loads(Path(a.order).read_text(encoding="utf-8"))["Mods"] if a.order else m["folders"]
         ER.write_view(view, {"plugins": plugins, "mods": modlist}, ini)
-        env = {"HouseCarl__DataDir": f"{a.game}/Data", "HouseCarl__ModsDir": f"{a.instance}/mods", "HouseCarl__ProfileDir": str(view),
+        env = {"HouseCarl__DataDir": f"{a.game}/Data", "HouseCarl__ModsDir": str(folders["mods"]), "HouseCarl__ProfileDir": str(view),
                "HOUSECARL_DATA_DIR": str(out / "reader-data"), "SKYWRIGHT_RUNLOG_DIR": str(out / "reader-data" / "runs")}
         res = ER.capture_arm({"planId": "orderpass"}, {"armId": "pass", "plugins": plugins}, baseline, a.reader, env, out / "records-session",
                              ER.FieldScope(), lambda s: print("records:", s, flush=True), deadline_s=a.deadline_min * 60, masters_of=masters_of)

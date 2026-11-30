@@ -40,6 +40,57 @@ using System.Text.Json;
 
 internal static class HarnessTarget
 {
+    /// <summary>CLI boundary around the one folder resolver; a malformed setting is a sentence and exit 2.</summary>
+    public static SkyWright.Core.Mo2FolderPaths Folders(string instance)
+    {
+        try { return SkyWright.Core.Mo2Instance.Folders(instance); }
+        catch (Exception ex)
+        {
+            SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
+            Console.Error.WriteLine(ex.Message);
+            Environment.Exit(2);
+            throw;
+        }
+    }
+
+    /// <summary>The read-only bridge used by Python: no config defaults, index, archive, or game process.</summary>
+    public static bool ConfigurationJson(string[] args, out int exitCode)
+    {
+        exitCode = 0;
+        if (args.Length == 0 || args[0] != "--mo2-folders-json") return false;
+        try
+        {
+            if (args.Length < 2 || args[1].StartsWith("--"))
+                throw new InvalidOperationException("--mo2-folders-json needs an explicit MO2 instance folder.");
+            string? profile = null, game = null;
+            for (int i = 2; i < args.Length; i++)
+            {
+                if (args[i] == "--profile" && i + 1 < args.Length) profile = args[++i];
+                else if (args[i] == "--game" && i + 1 < args.Length) game = args[++i];
+                else throw new InvalidOperationException("The folder query takes INSTANCE, optionally --profile NAME and --game DIR.");
+            }
+            var folders = SkyWright.Core.Mo2Instance.Folders(args[1]);
+            SkyWright.Core.Mo2Composition? composition = null;
+            SkyWright.Core.Mo2OrderResult? order = null;
+            if (profile is not null)
+            {
+                var p = Path.Combine(folders.ProfilesDir, profile);
+                if (!Directory.Exists(p)) throw new InvalidOperationException($"The MO2 profile folder '{p}' does not exist; choose one of this instance's profiles.");
+                composition = SkyWright.Core.Mo2LoadOrder.ReadComposition(p);
+                if (game is not null) order = SkyWright.Core.Mo2LoadOrder.Build(p, folders.ModsDir, Path.Combine(game, "Data"), folders.OverwriteDir);
+            }
+            else if (game is not null) throw new InvalidOperationException("Give --profile NAME with --game DIR to resolve the profile's plugin files.");
+            Console.WriteLine(JsonSerializer.Serialize(new { folders, composition, order }));
+        }
+        catch (Exception ex)
+        {
+            SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
+            Console.Error.WriteLine(ex.Message);
+            exitCode = 2;
+        }
+        return true;
+    }
+
     /// <summary>MO2 instance directory — the one holding `profiles\`, `mods\` and `overwrite\`. The environment only, never the config file (see the header).</summary>
     public static string Instance => EnvInstance();
 

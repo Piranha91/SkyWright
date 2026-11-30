@@ -88,35 +88,13 @@ var sw = Stopwatch.StartNew();
 // ---------------------------------------------------------------------------------------
 // plugins.txt does NOT list the base-game masters — MO2 treats them as implicitly always on — so
 // anything named in loadorder.txt that plugins.txt never mentions is exactly one of those.
-var profileDir = Path.Combine(Instance, "profiles", Profile);
-var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-{
-    var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    foreach (var line in File.ReadLines(Path.Combine(profileDir, "plugins.txt")))
-    {
-        var t = line.Trim();
-        if (t.Length == 0 || t.StartsWith('#')) continue;
-        var name = t.StartsWith('*') ? t[1..].Trim() : t;
-        listed.Add(name);
-        if (t.StartsWith('*')) active.Add(name);
-    }
-    var lo = Path.Combine(profileDir, "loadorder.txt");
-    if (File.Exists(lo))
-        foreach (var line in File.ReadLines(lo))
-        {
-            var t = line.Trim();
-            if (t.Length == 0 || t.StartsWith('#')) continue;
-            if (!listed.Contains(t)) active.Add(t);
-        }
-}
-
-// Only mods MO2 has switched on. An option missing from a mod that is itself disabled is noise.
-var enabledMods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-foreach (var line in File.ReadLines(Path.Combine(profileDir, "modlist.txt")))
-{
-    var t = line.Trim();
-    if (t.StartsWith('+')) enabledMods.Add(t[1..].Trim());
-}
+var mo2Folders = HarnessTarget.Folders(Instance);
+var profileDir = Path.Combine(mo2Folders.ProfilesDir, Profile);
+SkyWright.Core.Mo2Composition composition;
+try { composition = SkyWright.Core.Mo2LoadOrder.ReadComposition(profileDir); }
+catch (Exception ex) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); Console.Error.WriteLine(ex.Message); return 2; }
+var active = new HashSet<string>(composition.ActivePluginNames.Concat(composition.ImplicitPluginNames), StringComparer.OrdinalIgnoreCase);
+var enabledMods = new HashSet<string>(composition.EnabledMods, StringComparer.OrdinalIgnoreCase);
 
 Console.WriteLine($"target: {Instance}  profile '{Profile}'");
 Console.WriteLine($"   {active.Count:N0} active plugins, {enabledMods.Count:N0} enabled mods");
@@ -124,7 +102,7 @@ Console.WriteLine($"   {active.Count:N0} active plugins, {enabledMods.Count:N0} 
 // ---------------------------------------------------------------------------------------
 // 2. Every enabled mod that came from an archive we can still find
 // ---------------------------------------------------------------------------------------
-var modsDir = Path.Combine(Instance, "mods");
+var modsDir = mo2Folders.ModsDir;
 var targets = new List<(string Mod, string ModDir, string Archive)>();
 int noMeta = 0, noInstallFile = 0, archiveGone = 0;
 

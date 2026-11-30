@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using SkyWright.RunLog;
 using Mutagen.Bethesda.Skyrim;
 
@@ -86,52 +86,27 @@ public sealed class PatchIndex
             {
                 var dir = Path.GetDirectoryName(ini)!;
                 if (dir.Contains("$RECYCLE", StringComparison.OrdinalIgnoreCase)) continue;
-                var mods = Path.Combine(dir, "mods");
-                if (!Directory.Exists(mods)) continue;
-
-                string? profile = null;
-                foreach (var line in File.ReadLines(ini))
-                    if (line.StartsWith("selected_profile", StringComparison.OrdinalIgnoreCase))
-                    {
-                        // MO2 writes this as @ByteArray(Name); the name is what is between the parentheses.
-                        int o = line.IndexOf('('), c = line.LastIndexOf(')');
-                        profile = o >= 0 && c > o ? line[(o + 1)..c] : line.Split('=', 2).Last().Trim();
-                    }
-
-                // Exempt from the missing-master refusal (ruling 12): a patch whose master is inactive is this probe's finding, not an order it measures.
-                var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                if (profile is not null)
+                string mods, profile;
+                HashSet<string> active;
+                try
                 {
-                    // plugins.txt does NOT list the base-game masters at all — MO2 treats Skyrim.esm,
-                    // Update.esm, the DLC and SkyrimVR.esm as implicitly always on. Reading only plugins.txt
-                    // therefore reports Skyrim.esm as INACTIVE, which made the applicability filter reject
-                    // 134 patches for "missing" Skyrim.esm.
-                    //
-                    // Derived, not hardcoded to a game: loadorder.txt lists EVERY plugin in order, so
-                    // anything in loadorder.txt that plugins.txt never mentions is exactly an implicit
-                    // always-on master. Here that is the 6 that make 484 -> 490, which is the plugin count
-                    // Mo2LoadOrder.Build independently arrives at.
-                    var pdir = Path.Combine(dir, "profiles", profile);
-                    var plugins = Path.Combine(pdir, "plugins.txt");
-                    var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    if (File.Exists(plugins))
-                        foreach (var line in File.ReadLines(plugins))
-                        {
-                            var t = line.Trim();
-                            if (t.Length == 0 || t.StartsWith('#')) continue;
-                            var name = t.StartsWith('*') ? t[1..].Trim() : t;
-                            listed.Add(name);
-                            if (t.StartsWith('*')) active.Add(name);
-                        }
-
-                    var loadorder = Path.Combine(pdir, "loadorder.txt");
-                    if (File.Exists(loadorder))
-                        foreach (var line in File.ReadLines(loadorder))
-                        {
-                            var t = line.Trim();
-                            if (t.Length == 0 || t.StartsWith('#')) continue;
-                            if (!listed.Contains(t)) active.Add(t);
-                        }
+                    var folders = SkyWright.Core.Mo2Instance.Folders(dir);
+                    mods = folders.ModsDir;
+                    if (!Directory.Exists(mods)) throw new InvalidOperationException($"the configured mods folder '{mods}' does not exist");
+                    profile = SkyWright.Core.Mo2Instance.ReadSelectedProfile(dir)
+                        ?? throw new InvalidOperationException("ModOrganizer.ini selects no readable profile");
+                    var pdir = Path.Combine(folders.ProfilesDir, profile);
+                    if (!Directory.Exists(pdir)) throw new InvalidOperationException($"the configured profile folder '{pdir}' does not exist");
+                    var composition = SkyWright.Core.Mo2LoadOrder.ReadComposition(pdir);
+                    // Applicability, not an order measured: implicit always-on masters count too.
+                    active = new HashSet<string>(composition.ActivePluginNames.Concat(composition.ImplicitPluginNames), StringComparer.OrdinalIgnoreCase);
+                }
+                catch (Exception ex)
+                {
+                    SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
+                    notSearched?.Invoke("instance", dir, ex.Message);
+                    Console.Error.WriteLine($"Cannot read MO2 instance '{dir}': {ex.Message}; check its settings in MO2.");
+                    continue;
                 }
                 instances.Add(new Instance(Path.GetFileName(dir), dir, mods, profile ?? "?", active));
             }

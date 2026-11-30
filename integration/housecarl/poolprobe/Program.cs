@@ -33,6 +33,8 @@ using SkyWright.RunLog;
 
 // Nothing is compiled in — see ../_shared/HarnessTarget.cs. Search roots are a drive layout,
 // the most machine-specific thing a probe can carry.
+if (HarnessTarget.ConfigurationJson(args, out var configurationExit)) return configurationExit;
+
 using var __run = RunLog.BeginProcess("poolprobe", args);
 
 var roots = HarnessTarget.RequireRoots(HarnessTarget.SearchRoots.ToList());
@@ -81,33 +83,18 @@ var sw = Stopwatch.StartNew();
 // ---------------------------------------------------------------------------------------
 // plugins.txt omits the base-game masters entirely; anything loadorder.txt lists that plugins.txt
 // never mentions is exactly one of those implicit always-on plugins.
-var profileDir = Path.Combine(Instance, "profiles", Profile);
+var mo2Folders = HarnessTarget.Folders(Instance);
+var profileDir = Path.Combine(mo2Folders.ProfilesDir, Profile);
 // Exempt from the missing-master refusal (ruling 12): the active set decides which patches apply; no order is measured.
-var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-{
-    var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    foreach (var line in File.ReadLines(Path.Combine(profileDir, "plugins.txt")))
-    {
-        var t = line.Trim();
-        if (t.Length == 0 || t.StartsWith('#')) continue;
-        var name = t.StartsWith('*') ? t[1..].Trim() : t;
-        listed.Add(name);
-        if (t.StartsWith('*')) active.Add(name);
-    }
-    var lo = Path.Combine(profileDir, "loadorder.txt");
-    if (File.Exists(lo))
-        foreach (var line in File.ReadLines(lo))
-        {
-            var t = line.Trim();
-            if (t.Length == 0 || t.StartsWith('#')) continue;
-            if (!listed.Contains(t)) active.Add(t);
-        }
-}
+SkyWright.Core.Mo2Composition composition;
+try { composition = SkyWright.Core.Mo2LoadOrder.ReadComposition(profileDir); }
+catch (Exception ex) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); Console.Error.WriteLine(ex.Message); return 2; }
+var active = new HashSet<string>(composition.ActivePluginNames.Concat(composition.ImplicitPluginNames), StringComparer.OrdinalIgnoreCase);
 
 // Everything that already exists as a plugin file anywhere in the target instance. An archive whose
 // plugin is already unpacked here is not a "never installed" finding, whatever its meta.ini says.
 var here = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-foreach (var d in Directory.EnumerateDirectories(Path.Combine(Instance, "mods")))
+foreach (var d in Directory.EnumerateDirectories(mo2Folders.ModsDir))
 {
     try { foreach (var f in Directory.GetFiles(d)) if (IsPlugin(f)) here.Add(Path.GetFileName(f)); }
     catch { }
@@ -138,7 +125,7 @@ foreach (var root in roots)
         {
             foreach (var ini in Directory.EnumerateFiles(dir, "ModOrganizer.ini"))
             {
-                var mods = Path.Combine(Path.GetDirectoryName(ini)!, "mods");
+                var mods = SkyWright.Core.Mo2Instance.Folders(Path.GetDirectoryName(ini)!).ModsDir;
                 if (!Directory.Exists(mods)) continue;
                 instances++;
                 hitList?.Searched("instance", Path.GetDirectoryName(ini)!, Path.GetFileName(Path.GetDirectoryName(ini)!));

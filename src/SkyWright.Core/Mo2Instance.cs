@@ -4,7 +4,18 @@ namespace SkyWright.Core;
 
 /// <summary>The four load-order roots derived from an MO2 instance folder, plus the active profile name and game root; feed them straight to <see cref="Mo2LoadOrder.Build"/>.</summary>
 public sealed record Mo2InstancePaths(
-    string InstanceDir, string ProfileName, string ProfileDir, string ModsDir, string DataDir, string GamePath, string OverwriteDir);
+    string InstanceDir, string ProfileName, string ProfileDir, string ModsDir, string DataDir, string GamePath, string OverwriteDir)
+{
+    public IReadOnlyList<string> InstanceRoots { get; init; } = Array.Empty<string>();
+}
+
+/// <summary>The independently configurable MO2 folders, without choosing a profile or a game. BaseDir is null only
+/// when an invalid base_directory is unused because all three folders have their own absolute paths.</summary>
+public sealed record Mo2FolderPaths(string InstanceDir, string? BaseDir, string ModsDir, string ProfilesDir, string OverwriteDir)
+{
+    public string[] InstanceRoots => BaseDir is { } root
+        ? new[] { InstanceDir, root }.Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : new[] { InstanceDir };
+}
 
 public static class Mo2Instance
 {
@@ -46,30 +57,68 @@ public static class Mo2Instance
         if (!File.Exists(ini)) return null;
         string[] lines;
         try { lines = File.ReadAllLines(ini); }
-        catch { return null; }
+        catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); return null; }
         var v = CleanValue(FindValue(lines, "selected_profile"));
         return string.IsNullOrWhiteSpace(v) ? null : v;
     }
 
-    /// <summary>Where an instance keeps mods/, profiles/ and overwrite/: its ModOrganizer.ini base_directory when that is set
-    /// and exists, else the instance folder itself (the portable default). Reads only the ini; needs no profile or game.</summary>
-    public static string LayoutRoot(string instanceDir)
+    /// <summary>Resolve Settings folder keys once, independently of selected_profile and gamePath. A missing ini is the
+    /// explicit portable-fixture layout; a present invalid setting is never silently replaced by a portable default.
+    /// This resolves names only: callers that open a profile validate that profile and its files.</summary>
+    public static Mo2FolderPaths Folders(string instanceDir)
     {
-        instanceDir = instanceDir.Trim().TrimEnd('\\', '/');
-        var ini = IniPath(instanceDir);
-        if (!File.Exists(ini)) return instanceDir;
-        string[] lines;
-        try { lines = File.ReadAllLines(ini); }
-        catch { return instanceDir; }
-        var baseDir = CleanValue(FindValue(lines, "base_directory"));
-        return !string.IsNullOrWhiteSpace(baseDir) && Directory.Exists(baseDir) ? baseDir! : instanceDir;
+        try
+        {
+            var inst = FullFolder(instanceDir, "instance folder");
+            var ini = IniPath(inst);
+            return Folders(inst, File.Exists(ini) ? File.ReadAllLines(ini) : []);
+        }
+        catch (Exception ex)
+        {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
+            throw new InvalidOperationException($"Cannot resolve the MO2 folders for '{instanceDir}': {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>The base root only; use Folders for mods, profiles and overwrite, which may be elsewhere.</summary>
+    public static string LayoutRoot(string instanceDir) { var f = Folders(instanceDir); return f.BaseDir ?? f.InstanceDir; }
+
+    static string FullFolder(string? value, string key)
+    {
+        if (string.IsNullOrWhiteSpace(value) || !Path.IsPathFullyQualified(value))
+            throw new InvalidOperationException($"{IniFileName} {key} needs an absolute folder path; set it in MO2 Settings > Paths");
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(value));
+    }
+
+    static Mo2FolderPaths Folders(string instanceDir, string[] lines)
+    {
+        var rawBase = FindValue(lines, "base_directory", "Settings");
+        var basePath = rawBase is null ? instanceDir : CleanValue(rawBase) ?? "";
+        string? validBase = null;
+        try { validBase = FullFolder(basePath, "base_directory"); }
+        catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); }
+
+        string Root(string key, string fallback)
+        {
+            var raw = FindValue(lines, key, "Settings");
+            var value = raw is null ? "%BASE_DIR%/" + fallback : CleanValue(raw) ?? "";
+            if (value.Contains("%BASE_DIR%", StringComparison.Ordinal))
+            {
+                if (validBase is null) return FullFolder(basePath, "base_directory"); // throws, naming the used bad base
+                value = value.Replace("%BASE_DIR%", validBase, StringComparison.Ordinal);
+            }
+            return FullFolder(value, key);
+        }
+        return new(instanceDir, validBase, Root("mod_directory", "mods"), Root("profiles_directory", "profiles"),
+            Root("overwrite_directory", "overwrite"));
     }
 
     /// <summary>The single derive worker: it populates <paramref name="problems"/> when given one, and returns paths ONLY when every required piece resolves to a real folder.</summary>
     static Mo2InstancePaths? Derive(string instanceDir, List<string>? problems)
     {
         if (string.IsNullOrWhiteSpace(instanceDir)) { problems?.Add("no path was given"); return null; }
-        instanceDir = instanceDir.Trim().TrimEnd('\\', '/');
+        try { instanceDir = FullFolder(instanceDir.Trim(), "instance folder"); }
+        catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); problems?.Add(ex.Message); return null; }
         if (!Directory.Exists(instanceDir)) { problems?.Add($"the folder does not exist: '{instanceDir}'"); return null; }
 
         var ini = IniPath(instanceDir);
@@ -81,30 +130,26 @@ public static class Mo2Instance
 
         string[] lines;
         try { lines = File.ReadAllLines(ini); }
-        catch (Exception ex) { problems?.Add($"cannot read {IniFileName}: {ex.Message}"); return null; }
+        catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); problems?.Add($"cannot read {IniFileName}: {ex.Message}"); return null; }
 
         var profile  = CleanValue(FindValue(lines, "selected_profile"));
         var gamePath = CleanValue(FindValue(lines, "gamePath"));
-        var baseDir  = CleanValue(FindValue(lines, "base_directory"));
+        Mo2FolderPaths folders;
+        try { folders = Folders(instanceDir, lines); }
+        catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); problems?.Add(ex.Message); return null; }
 
         if (string.IsNullOrWhiteSpace(profile))  problems?.Add($"{IniFileName} has no selected_profile (open a profile in MO2 once)");
         if (string.IsNullOrWhiteSpace(gamePath)) problems?.Add($"{IniFileName} has no gamePath (MO2 doesn't know where the game is)");
 
-        // base_directory SET but missing is its own problem; an absent one is the documented portable default and stays quiet.
-        if (!string.IsNullOrWhiteSpace(baseDir) && !Directory.Exists(baseDir))
-            problems?.Add($"{IniFileName} sets base_directory='{baseDir}' but that folder doesn't exist — falling back to the instance dir for mods/ + profiles/");
-
-        // base_directory overrides where mods/ + profiles/ live; absent (the common portable case) ⇒ the instance dir.
-        var basePath = (!string.IsNullOrWhiteSpace(baseDir) && Directory.Exists(baseDir)) ? baseDir! : instanceDir;
-        var modsDir    = Path.Combine(basePath, "mods");
-        var profileDir = string.IsNullOrWhiteSpace(profile)  ? "" : Path.Combine(basePath, "profiles", profile!);
+        var modsDir    = folders.ModsDir;
+        var profileDir = string.IsNullOrWhiteSpace(profile)  ? "" : Path.Combine(folders.ProfilesDir, profile!);
         var dataDir    = string.IsNullOrWhiteSpace(gamePath) ? "" : Path.Combine(gamePath!, "Data");
 
         if (profileDir.Length > 0 && !Directory.Exists(profileDir))
-            problems?.Add($"the active profile's folder is missing: '{profileDir}'");
+            problems?.Add($"the active profile's folder is missing: '{profileDir}' (check profiles_directory and base_directory in MO2 Settings > Paths)");
         else if (profileDir.Length > 0 && !File.Exists(Path.Combine(profileDir, "loadorder.txt")))
             problems?.Add($"profile '{profile}' has no loadorder.txt yet (open it in MO2 once so it writes its profile files)");
-        if (!Directory.Exists(modsDir)) problems?.Add($"the mods folder is missing: '{modsDir}'");
+        if (!Directory.Exists(modsDir)) problems?.Add($"the mods folder is missing: '{modsDir}' (check mod_directory and base_directory in MO2 Settings > Paths)");
         if (dataDir.Length > 0 && !Directory.Exists(dataDir))
             problems?.Add($"the game Data folder is missing: '{dataDir}' (from gamePath '{gamePath}')");
 
@@ -114,16 +159,21 @@ public static class Mo2Instance
                   && Directory.Exists(modsDir) && Directory.Exists(dataDir);
         if (!ok) return null;
 
-        // Overwrite is derived base-relative like mods and profiles, but never gates validity.
-        return new Mo2InstancePaths(instanceDir, profile!, profileDir, modsDir, dataDir, gamePath!, Path.Combine(basePath, "overwrite"));
+        // MO2 need not have created an empty overwrite folder yet.
+        return new Mo2InstancePaths(instanceDir, profile!, profileDir, modsDir, dataDir, gamePath!, folders.OverwriteDir)
+            { InstanceRoots = folders.InstanceRoots };
     }
 
     /// <summary>First <c>key=</c> line's raw value, the key matched case-insensitively and ignoring section headers, which is safe only because the keys read here are unique across the file; null if the key is not present.</summary>
-    static string? FindValue(string[] lines, string key)
+    static string? FindValue(string[] lines, string key, string? section = null)
     {
+        string currentSection = "";
         foreach (var raw in lines)
         {
             var line = raw.TrimStart();
+            if (line.StartsWith('[') && line.TrimEnd().EndsWith(']'))
+            { currentSection = line.Trim()[1..^1].Trim(); continue; }
+            if (section is not null && !currentSection.Equals(section, StringComparison.OrdinalIgnoreCase)) continue;
             int eq = line.IndexOf('=');
             if (eq < 0) continue;
             // Tolerate whitespace around '=' — MO2 2.5.x writes "key = value"; older MO2 wrote "key=value".

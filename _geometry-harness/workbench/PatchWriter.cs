@@ -11,8 +11,9 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     /// <summary>The folder new patches' houseCARL folders are made in.</summary>
     internal string PatchRoot => Output ?? ModsDir;
     internal string Game => Path.GetDirectoryName(Path.GetFullPath(DataDir.TrimEnd('\\', '/')))!;
-    internal string ModsDir => Path.Combine(SkyWright.Core.Mo2Instance.LayoutRoot(Instance), "mods");
-    internal string ProfileDir => Path.Combine(SkyWright.Core.Mo2Instance.LayoutRoot(Instance), "profiles", Profile);
+    internal SkyWright.Core.Mo2FolderPaths Folders { get; } = SkyWright.Core.Mo2Instance.Folders(Instance);
+    internal string ModsDir => Folders.ModsDir;
+    internal string ProfileDir => Path.Combine(Folders.ProfilesDir, Profile);
     public override string ToString() => $"instance '{Instance}', profile '{Profile}'" + (Output is null ? "" : $", output '{Output}'");
 }
 

@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import buildlayout  # noqa: E402
 import toolidentity  # noqa: E402
+import mo2folders  # noqa: E402
 
 CONTROL = HERE / "lab-control.json"
 
@@ -48,7 +49,8 @@ def sha_file(p: Path) -> str:
 
 def paths(c: dict) -> dict:
     inst, game = Path(c["instance"]), Path(c["game"])
-    return {"profile": inst / "profiles" / c["profile"], "mods": inst / "mods", "data": game / "Data"}
+    folders = mo2folders.folders(inst)
+    return {"profile": folders["profiles"] / c["profile"], "mods": folders["mods"], "data": game / "Data"}
 
 
 def profiles_used(c: dict) -> list[str]:
@@ -61,8 +63,9 @@ def profile_files(c: dict) -> dict[str, Path]:
     ModOrganizer.ini (which names the game and any non-default folders)."""
     inst = Path(c["instance"])
     out = {"ModOrganizer.ini": inst / "ModOrganizer.ini"}
+    folders = mo2folders.folders(inst)
     for prof in profiles_used(c):
-        d = inst / "profiles" / prof
+        d = folders["profiles"] / prof
         for f in sorted(d.iterdir()) if d.is_dir() else []:
             if f.is_file():
                 out[f"{prof}/{f.name}"] = f
@@ -74,7 +77,8 @@ def lab_listing(c: dict) -> list[str]:
     size and modification time, so a run that adds, removes or touches anything there is seen."""
     inst = Path(c["instance"])
     rows = []
-    for d in [inst / "mods", inst / "overwrite"] + [inst / "profiles" / p for p in profiles_used(c)]:
+    folders = mo2folders.folders(inst)
+    for d in [folders["mods"], folders["overwrite"]] + [folders["profiles"] / p for p in profiles_used(c)]:
         for e in sorted(d.iterdir()) if d.is_dir() else []:
             st = e.stat()
             rows.append(f"{e} {'dir' if e.is_dir() else st.st_size} {st.st_mtime_ns}")
