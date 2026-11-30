@@ -598,7 +598,11 @@ public static class WritePatchBuilder
     static string? ResolveCopyPole(PatchEdit e, LoadOrderResolver.IndexView view, out string? error)
     {
         error = null;
-        if (!string.IsNullOrWhiteSpace(e.FromPlugin)) return e.FromPlugin;
+        if (!string.IsNullOrWhiteSpace(e.FromPlugin))
+        {
+            error = view.PartialCopyRefusal(e.CopySource, e.FromPlugin);
+            return error is null ? e.FromPlugin : null;
+        }
         if (e.FromTarget is null) return null;                     // same-record copy with no pole — the caller's mapper already refused it
         var w = view.ResolveWinner(e.CopySource);
         if (w is null)
@@ -608,7 +612,7 @@ public static class WritePatchBuilder
                     "plugin in from_source.";
             return null;
         }
-        error = view.ExcludedTouchRefusal(e.CopySource);
+        error = view.ExcludedTouchRefusal(e.CopySource) ?? view.PartialCopyRefusal(e.CopySource, w.Value.WinnerPlugin);
         return error is null ? w.Value.WinnerPlugin : null;
     }
 
@@ -1380,6 +1384,17 @@ public static class WritePatchBuilder
                 if (body is null)
                 { problems.Add($"{FormIdToken.Of(s.Target)}: source plugin '{s.FromPlugin}' is in the load order but does NOT define or override this record (it doesn't touch it) — there is no version of it there to forward."); continue; }
             }
+            try
+            {
+                if (view.PartialCopyRefusal(s.Target, s.FromPlugin, offOrderBody ? offOrder!.IsPartial(s.Target) : null) is { } partialError)
+                { problems.Add(partialError); continue; }
+            }
+            catch (Exception ex)
+            {
+                MemoryFailure.ThrowIfOutOfMemory(ex);
+                problems.Add($"cannot check the source of {FormIdToken.Of(s.Target)} for partial-form status ({WriteEngine.Describe(ex)}); nothing was written.");
+                continue;
+            }
             var w = view.ResolveWinner(s.Target);
             // An OFF-ORDER source is never in the order, so wasWinner is false by construction, never a name comparison.
             resolved.Add((s, body, w?.WinnerPlugin,
@@ -1702,6 +1717,21 @@ public static class WritePatchBuilder
         public required ISkyrimModGetter Overlay { get; init; }
         /// <summary>Non-null ⇒ the order's own copy of a plugin the session EXCLUDED, reached by PATH; allowed, never silently.</summary>
         public string? ExcludedReason { get; init; }
+        /// <summary>Effective partial facts gathered alongside the off-order bodies, when the caller already walked them.</summary>
+        public IReadOnlyDictionary<FormKey, bool>? PartialFlags { get; init; }
+
+        IReadOnlyDictionary<FormKey, bool>? _partialFlags;
+        internal bool IsPartial(FormKey key)
+        {
+            if ((_partialFlags ??= PartialFlags) is null)
+            {
+                var flags = new Dictionary<FormKey, bool>();
+                foreach (var context in Overlay.EnumerateMajorRecordContexts())
+                    flags[context.Record.FormKey] = PartialForms.InEffect(context, Overlay.ModKey);
+                _partialFlags = flags;
+            }
+            return _partialFlags.TryGetValue(key, out bool partial) && partial;
+        }
 
         ILinkCache? _cache;
         /// <summary>The source link cache a NESTED record needs when overridden — the off-order twin of <c>LinkCacheFor</c>.</summary>

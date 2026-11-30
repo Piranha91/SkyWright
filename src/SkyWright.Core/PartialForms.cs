@@ -7,7 +7,7 @@ namespace SkyWright.Core;
 
 /// <summary>The selected partial-form rule, shared by readable contexts and excluded-plugin headers.
 /// It uses this copy's Persistent flag. The separate world-reading rules are not changed here.</summary>
-internal static class PartialForms
+public static class PartialForms
 {
     internal static bool InEffect(FormKey key, ModKey plugin, uint flags, string signature, bool inWorld) =>
         key.ModKey != plugin && (flags & 0x4000) != 0 && (signature switch
@@ -17,7 +17,7 @@ internal static class PartialForms
             _ => false,
         });
 
-    internal static bool InEffect(IModContext context, ModKey plugin)
+    public static bool InEffect(IModContext context, ModKey plugin)
     {
         if (context.Record is not IMajorRecordGetter record) return false;
         bool inWorld = false;

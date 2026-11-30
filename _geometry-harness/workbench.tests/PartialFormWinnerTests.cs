@@ -437,4 +437,51 @@ public sealed class PartialFormWinnerTests : IDisposable
         Assert.False(nodes.Single(n => n.GetProperty("plugin").GetString() == MasterName).TryGetProperty("is_partial", out _));
         Assert.True(nodes[0].GetProperty("delta_count").GetInt32() > 0);
     }
+    [Theory]
+    [InlineData("apply")]
+    [InlineData("apply-in-place")]
+    [InlineData("forward")]
+    [InlineData("forward-in-place")]
+    [InlineData("off-order-apply")]
+    [InlineData("off-order-forward")]
+    public void APartialCopyIsRefusedAsAnExplicitWriteSource(string lane)
+    {
+        string source = PartialName;
+        if (lane.StartsWith("off-order"))
+        {
+            string dir = Path.Combine(_root, "off-order"); Directory.CreateDirectory(dir);
+            source = Path.Combine(dir, PartialName);
+            File.Copy(Path.Combine(_mods, "PartialMod", PartialName), source);
+        }
+        RecordsTools.Records(_svc, formids: new[] { Fid(_cell) });
+        string[] Snapshot() => Directory.GetFiles(_root, "*", SearchOption.AllDirectories)
+            .Select(p => Path.GetRelativePath(_root, p) + " " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))))
+            .Concat(Directory.GetDirectories(_root, "*", SearchOption.AllDirectories).Select(p => "directory " + Path.GetRelativePath(_root, p)))
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToArray();
+        var before = Snapshot();
+        bool inPlace = lane.EndsWith("in-place");
+        string result = lane.Contains("forward")
+            ? ForwardTools.Forward(_svc, formids: new[] { Fid(_cell) }, source: source,
+                patch: inPlace ? null : "PartialForward", in_place: inPlace ? MasterName : null, acknowledge: inPlace)
+            : ApplyTools.Apply(_svc, patch: inPlace ? null : "PartialCopy", in_place: inPlace ? MasterName : null, acknowledge: inPlace,
+                ops: JsonSerializer.SerializeToElement(new[] { new { formid = Fid(_cell), field_path = "Flags", op = "CopyFrom", from_source = source } }));
+        Assert.Contains("partial-form copy", result);
+        Assert.Contains(MasterName, result);
+        Assert.Contains("full copy", result);
+        Assert.Equal(before, Snapshot());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FullAndTemporaryExteriorCopiesRemainValidWriteSources(bool exterior)
+    {
+        string result = ForwardTools.Forward(_svc, formids: new[] { Fid(exterior ? _gridCell : _cell) },
+            source: exterior ? PartialName : MasterName, patch: "FullSourceControl");
+        Assert.DoesNotContain("error:", result);
+        string path = Directory.GetFiles(_mods, "FullSourceControl.esp", SearchOption.AllDirectories).Single();
+        using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
+        Assert.Contains(written.EnumerateMajorRecords<ICellGetter>(), c => c.FormKey == (exterior ? _gridCell : _cell));
+    }
+
 }

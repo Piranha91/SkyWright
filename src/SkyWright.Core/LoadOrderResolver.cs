@@ -664,6 +664,24 @@ public sealed class LoadOrderResolver : IDisposable
         /// <summary>Effective partial status at a position in this record's readable touching list.</summary>
         public bool IsPartialProvider(FormKey key, int position) => _s.PartialCopies.Contains((key, position));
 
+        /// <summary>Forward and field-copy sources must carry a full body; an off-order caller supplies its context fact.</summary>
+        public string? PartialCopyRefusal(FormKey key, string source, bool? isPartial = null)
+        {
+            if (isPartial is null)
+            {
+                var providers = TouchingPlugins(key);
+                if (providers is not null)
+                    for (int i = 0; i < providers.Count; i++)
+                        if (string.Equals(providers[i], source, StringComparison.OrdinalIgnoreCase))
+                        { isPartial = IsPartialProvider(key, i); break; }
+            }
+            if (isPartial != true) return null;
+            string remedy = ResolveWinner(key) is { } winner && !_s.PartialWinners.Contains(key)
+                ? $"use the full copy in '{winner.WinnerPlugin}' instead"
+                : "enable a plugin holding a full copy before copying this record";
+            return $"cannot copy {FormIdToken.Of(key)} from '{source}' because it is a partial-form copy; {remedy}, nothing was written.";
+        }
+
         /// <summary>Known excluded overrides still refuse; unknown keys cannot prove whether a write is affected.</summary>
         internal string? UnknownWriteWarning
         {
