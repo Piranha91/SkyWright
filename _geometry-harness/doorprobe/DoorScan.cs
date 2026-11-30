@@ -245,7 +245,7 @@ static class DoorScan
             bool pShipped = pairB is { } pb && BaseGamePlugins.IsBaseGame(names[wd]) && BaseGamePlugins.IsBaseGame(names[pb]);
             bool pAuthor = pairB is { } pb2 && closure[pb2].Contains(wd);
             var pv = mine.Far is { Complete: false }
-                ? new DoorVerdict(DoorState.NotJudged, "the far door's own-view record is unread or duplicated")
+                ? new DoorVerdict(DoorState.NotJudged, "the far door's records from this plugin and its masters cannot be read uniquely")
                 : LoadDoorRule.DecidePair(new PairFacts(LeadsBack(mine), LeadsBack(win), state, pShipped, pAuthor));
             Count(res.PairCoverage, pv.State switch { DoorState.Reported => "reported", DoorState.NotJudged => "not judged: " + LoadDoorRule.ReasonKey(pv.Reason), _ => pv.Reason });
 

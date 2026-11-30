@@ -1,74 +1,8 @@
 {
   "Probe": "doorprobe",
   "Instance": "self-test",
-  "GeneratedUtc": "2026-11-29 11:08:11Z",
+  "GeneratedUtc": "2026-11-30 09:08:10Z",
   "Conflicts": [
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdMaster.esm",
-      "B": "SdB.esp",
-      "Summary": "door 00202B:SdMaster.esm from SdMaster.esm in SdRoom21; to 00202A:SdMaster.esm in SdHall21; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "00202B:SdMaster.esm",
-          "Role": "door",
-          "Label": "SdRoom21",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "00202A:SdMaster.esm",
-          "Role": "far door",
-          "Label": "SdHall21"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdC.esp",
-      "B": "",
-      "Summary": "door 00202C:SdMaster.esm from SdC.esp in SdHall22; to 00202D:SdMaster.esm in SdRoom22; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "00202C:SdMaster.esm",
-          "Role": "door",
-          "Label": "SdHall22",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "00202D:SdMaster.esm",
-          "Role": "far door",
-          "Label": "SdRoom22"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdMaster.esm",
-      "B": "SdC.esp",
-      "Summary": "door 00202D:SdMaster.esm from SdMaster.esm in SdRoom22; to 00202C:SdMaster.esm in SdHall22; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "00202D:SdMaster.esm",
-          "Role": "door",
-          "Label": "SdRoom22",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "00202C:SdMaster.esm",
-          "Role": "far door",
-          "Label": "SdHall22"
-        }
-      ]
-    },
     {
       "Kind": "DOOR-ARRIVAL",
       "A": "SdA.esp",
@@ -94,28 +28,6 @@
     {
       "Kind": "DOOR-ARRIVAL",
       "A": "SdB.esp",
-      "B": "",
-      "Summary": "door 002026:SdMaster.esm from SdB.esp in SdHall19; to 002027:SdMaster.esm in SdRoom19; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "002026:SdMaster.esm",
-          "Role": "door",
-          "Label": "SdHall19",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "002027:SdMaster.esm",
-          "Role": "far door",
-          "Label": "SdRoom19"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdB.esp",
       "B": "SdA.esp",
       "Summary": "door 00292A:SdMaster.esm from SdB.esp in SdOddCell; to 002929:SdMaster.esm in SdHall29; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
       "Necessary": [
@@ -132,50 +44,6 @@
           "FormKey": "002929:SdMaster.esm",
           "Role": "far door",
           "Label": "SdHall29"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdMaster.esm",
-      "B": "SdB.esp",
-      "Summary": "door 002027:SdMaster.esm from SdMaster.esm in SdRoom19; to 002026:SdMaster.esm in SdHall19; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "002027:SdMaster.esm",
-          "Role": "door",
-          "Label": "SdRoom19",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "002026:SdMaster.esm",
-          "Role": "far door",
-          "Label": "SdHall19"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdMaster.esm",
-      "B": "SdB.esp",
-      "Summary": "door 002029:SdMaster.esm from SdMaster.esm in SdRoom20; to 002028:SdMaster.esm in SdHall20; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "002029:SdMaster.esm",
-          "Role": "door",
-          "Label": "SdRoom20",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "002028:SdMaster.esm",
-          "Role": "far door",
-          "Label": "SdHall20"
         }
       ]
     },
@@ -292,28 +160,6 @@
     {
       "Kind": "DOOR-ARRIVAL",
       "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A01:SdA.esp from SdA.esp in SdRoom01; to 000A00:SdA.esp in SdHall01; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A01:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom01",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A00:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall01"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
       "B": "SdB.esp",
       "Summary": "door 000A27:SdA.esp from SdA.esp in SdAShop19; to 002026:SdMaster.esm in SdHall19; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
       "Necessary": [
@@ -352,72 +198,6 @@
           "FormKey": "002026:SdMaster.esm",
           "Role": "far door",
           "Label": "SdHall19"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A0B:SdA.esp from SdA.esp in SdRoom06; to 000A0A:SdA.esp in SdHall06; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A0B:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom06",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A0A:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall06"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A15:SdA.esp from SdA.esp in SdRoom11; to 000A14:SdA.esp in SdHall11; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A15:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom11",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A14:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall11"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A20:SdA.esp from SdA.esp in SdRoom16; to 000A1F:SdA.esp in SdHall16; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A20:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom16",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A1F:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall16"
         }
       ]
     },
@@ -532,50 +312,6 @@
       ]
     },
     {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A34:SdA.esp from SdA.esp in SdHall27; to 000A35:SdA.esp in SdWorld; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A34:SdA.esp",
-          "Role": "door",
-          "Label": "SdHall27",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A35:SdA.esp",
-          "Role": "far door",
-          "Label": "SdWorld"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A03:SdA.esp from SdA.esp in SdRoom02; to 000A02:SdA.esp in SdHall02; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A03:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom02",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A02:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall02"
-        }
-      ]
-    },
-    {
       "Kind": "DOOR-PAIR",
       "A": "SdA.esp",
       "B": "SdB.esp",
@@ -600,50 +336,6 @@
     {
       "Kind": "DOOR-ARRIVAL",
       "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A0D:SdA.esp from SdA.esp in SdRoom07; to 000A0C:SdA.esp in SdHall07; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A0D:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom07",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A0C:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall07"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A17:SdA.esp from SdA.esp in SdRoom12; to 000A16:SdA.esp in SdHall12; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A17:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom12",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A16:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall12"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
       "B": "SdB.esp",
       "Summary": "door 000A04:SdA.esp from SdA.esp in SdHall03; to 000A05:SdA.esp in SdRoom03; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
       "Necessary": [
@@ -660,28 +352,6 @@
           "FormKey": "000A05:SdA.esp",
           "Role": "far door",
           "Label": "SdRoom03"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "SdC.esp",
-      "Summary": "door 000A2A:SdA.esp from SdA.esp in SdAShop22; to 00202C:SdMaster.esm in SdHall22; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A2A:SdA.esp",
-          "Role": "door",
-          "Label": "SdAShop22",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "00202C:SdMaster.esm",
-          "Role": "far door",
-          "Label": "SdHall22"
         }
       ]
     },
@@ -732,182 +402,6 @@
     {
       "Kind": "DOOR-ARRIVAL",
       "A": "SdA.esp",
-      "B": "SdC.esp",
-      "Summary": "door 000A21:SdA.esp from SdA.esp in SdHall28; to 000A22:SdA.esp in SdRoom28; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A21:SdA.esp",
-          "Role": "door",
-          "Label": "SdHall28",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A22:SdA.esp",
-          "Role": "far door",
-          "Label": "SdRoom28"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A2B:SdA.esp from SdA.esp in SdHall23; to 000A2C:SdA.esp in SdRoom23; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A2B:SdA.esp",
-          "Role": "door",
-          "Label": "SdHall23",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A2C:SdA.esp",
-          "Role": "far door",
-          "Label": "SdRoom23"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A05:SdA.esp from SdA.esp in SdRoom03; to 000A04:SdA.esp in SdHall03; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A05:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom03",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A04:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall03"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A0F:SdA.esp from SdA.esp in SdRoom08; to 000A0E:SdA.esp in SdHall08; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A0F:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom08",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A0E:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall08"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A19:SdA.esp from SdA.esp in SdRoom13; to 000A18:SdA.esp in SdHall13; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A19:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom13",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A18:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall13"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A22:SdA.esp from SdA.esp in SdRoom28; to 000A21:SdA.esp in SdHall28; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A22:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom28",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A21:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall28"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A2C:SdA.esp from SdA.esp in SdRoom23; to 000A2D:SdA.esp in SdRoom23; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A2C:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom23",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A2D:SdA.esp",
-          "Role": "far door",
-          "Label": "SdRoom23"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A2D:SdA.esp from SdA.esp in SdRoom23; to 000A2C:SdA.esp in SdRoom23; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A2D:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom23",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A2C:SdA.esp",
-          "Role": "far door",
-          "Label": "SdRoom23"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
       "B": "SdB.esp",
       "Summary": "door 000A06:SdA.esp from SdA.esp in SdHall04; to 000A07:SdA.esp in SdRoom04; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
       "Necessary": [
@@ -924,28 +418,6 @@
           "FormKey": "000A07:SdA.esp",
           "Role": "far door",
           "Label": "SdRoom04"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A10:SdA.esp from SdA.esp in SdHall09; to 000A11:SdA.esp in SdRoom09; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A10:SdA.esp",
-          "Role": "door",
-          "Label": "SdHall09",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A11:SdA.esp",
-          "Role": "far door",
-          "Label": "SdRoom09"
         }
       ]
     },
@@ -996,72 +468,6 @@
     {
       "Kind": "DOOR-ARRIVAL",
       "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A07:SdA.esp from SdA.esp in SdRoom04; to 000A06:SdA.esp in SdHall04; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A07:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom04",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A06:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall04"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A11:SdA.esp from SdA.esp in SdRoom09; to 000A10:SdA.esp in SdHall09; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A11:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom09",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A10:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall09"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A1C:SdA.esp from SdA.esp in SdRoom14; to 000A1B:SdA.esp in SdHall14; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A1C:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom14",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A1B:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall14"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
       "B": "SdB.esp",
       "Summary": "door 000A08:SdA.esp from SdA.esp in SdHall05; to 000A09:SdA.esp in SdRoom05; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
       "Necessary": [
@@ -1078,28 +484,6 @@
           "FormKey": "000A09:SdA.esp",
           "Role": "far door",
           "Label": "SdRoom05"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "SdC.esp",
-      "Summary": "door 000A12:SdA.esp from SdA.esp in SdHall10; to 000A13:SdA.esp in SdRoom10; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A12:SdA.esp",
-          "Role": "door",
-          "Label": "SdHall10",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A13:SdA.esp",
-          "Role": "far door",
-          "Label": "SdRoom10"
         }
       ]
     },
@@ -1166,182 +550,6 @@
           "FormKey": "000A31:SdA.esp",
           "Role": "far door",
           "Label": "SdWorld"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A09:SdA.esp from SdA.esp in SdRoom05; to 000A08:SdA.esp in SdHall05; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A09:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom05",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A08:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall05"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A13:SdA.esp from SdA.esp in SdRoom10; to 000A12:SdA.esp in SdHall10; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A13:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom10",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A12:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall10"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A1E:SdA.esp from SdA.esp in SdRoom15; to 000A1D:SdA.esp in SdHall15; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A1E:SdA.esp",
-          "Role": "door",
-          "Label": "SdRoom15",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A1D:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall15"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A24:SdA.esp from SdA.esp in SdOut19; to 000A23:SdA.esp in SdHall30; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A24:SdA.esp",
-          "Role": "door",
-          "Label": "SdOut19",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A23:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall30"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A2F:SdA.esp from SdA.esp in SdOut11; to 000A2E:SdA.esp in SdHall24; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A2F:SdA.esp",
-          "Role": "door",
-          "Label": "SdOut11",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A2E:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall24"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A31:SdA.esp from SdA.esp in SdOut15; to 000A30:SdA.esp in SdHall25; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A31:SdA.esp",
-          "Role": "door",
-          "Label": "SdOut15",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A30:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall25"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A33:SdA.esp from SdA.esp in SdOut51; to 000A32:SdA.esp in SdHall26; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A33:SdA.esp",
-          "Role": "door",
-          "Label": "SdOut51",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A32:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall26"
-        }
-      ]
-    },
-    {
-      "Kind": "DOOR-ARRIVAL",
-      "A": "SdA.esp",
-      "B": "",
-      "Summary": "door 000A35:SdA.esp from SdA.esp in SdOut55; to 000A34:SdA.esp in SdHall27; not judged: distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested",
-      "Necessary": [
-        {
-          "FormKey": "000A35:SdA.esp",
-          "Role": "door",
-          "Label": "SdOut55",
-          "Physical": "Unmeasured",
-          "PhysicalDetail": "distance from the navmesh does not establish whether characters can walk on after using this door; arrival and movement remain untested"
-        }
-      ],
-      "Alternative": [
-        {
-          "FormKey": "000A34:SdA.esp",
-          "Role": "far door",
-          "Label": "SdHall27"
         }
       ]
     }

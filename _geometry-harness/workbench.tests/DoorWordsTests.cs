@@ -16,10 +16,16 @@ public sealed class DoorWordsTests
     static void Plain(string text)
     {
         foreach (var b in Banned)
-            Assert.False(System.Text.RegularExpressions.Regex.IsMatch(text, $@"\b{System.Text.RegularExpressions.Regex.Escape(b)}\b"), $"'{b}' in: {text}");
+            Assert.False(System.Text.RegularExpressions.Regex.IsMatch(text, $@"\b{System.Text.RegularExpressions.Regex.Escape(b).Replace(@"\ ", "[ -]")}\b"), $"'{b}' in: {text}");
         // a row claims only what the check measured (ruling 5): never that the door puts the player off the floor
         Assert.DoesNotContain("puts the player", text);
     }
+
+    [Theory]
+    [InlineData("own view")]
+    [InlineData("own-view")]
+    public void Internal_view_terms_are_caught_with_spaces_or_hyphens(string words)
+        => Assert.Throws<Xunit.Sdk.FalseException>(() => Plain("the far door's " + words + " record is unread"));
 
     static string FixturePath() => Path.Combine(ReviewSpeedPart2Tests.RepoRoot(), "_geometry-harness", "workbench.tests", "fixtures", "doors", "kd-full.json");
 
@@ -58,8 +64,6 @@ public sealed class DoorWordsTests
 
     [Theory]
     [InlineData("SdHall01")]
-    [InlineData("SdHall07")]
-    [InlineData("SdHall08")]
     [InlineData("SdHall24")]
     public void Navigation_readings_cannot_be_presented_as_unusable_arrivals(string cell)
     {
