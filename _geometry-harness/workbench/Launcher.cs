@@ -95,14 +95,14 @@ internal sealed class Launcher : IAsyncDisposable
         : said.StartsWith("not reused: ", StringComparison.Ordinal) ? "prepared afresh: " + said["not reused: ".Length..]
         : said;
 
-    /// <summary>Run every probe that can run on this profile and selection, switched on or not; the rest are named.</summary>
+    /// <summary>Run every available probe that needs no separate choice, switched on or not; the rest are named.</summary>
     internal string RunAll()
     {
         var reg = Registry().Where(c => ProbeKinds.Contains(c.Kind)).ToList();
-        var can = reg.Where(c => !c.Held && WhyNotHere(c) is null).Select(c => c.Id).ToList();
-        var cannot = reg.Where(c => c.Held || WhyNotHere(c) is not null).Select(c => ProbeNames.Of(c.Id)).ToList();
+        var can = reg.Where(SelectByDefault).Select(c => c.Id).ToList();
+        var cannot = reg.Where(c => !SelectByDefault(c)).Select(c => ProbeNames.Of(c.Id)).ToList();
         if (can.Count == 0) throw new InvalidOperationException("no probe can run on this profile and selection.");
-        return Run(can) + (cannot.Count > 0 ? $"; left out because they cannot run here: {string.Join(", ", cannot)}." : "");
+        return Run(can) + (cannot.Count > 0 ? $"; left out because they need a separate selection or cannot run here: {string.Join(", ", cannot)}." : "");
     }
     System.Diagnostics.Process? _pipeline;
     System.Threading.Timer? _enforce;
@@ -245,9 +245,14 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>The registry's checks whose adapter runs a probe; every other kind is not a probe.</summary>
     internal static readonly string[] ProbeKinds = { "scopeprobe", "ordersweep-probe", "probe-emit", "probe-json", "probe-target" };
 
-    /// <param name="Held">The registry marks the check opt-in (`optIn`): built, not yet confirmed, so a scan does not run it.</param>
+    /// <param name="Held">The registry marks the check opt-in (`optIn`): built, not yet confirmed, so automatic selections leave it out.</param>
     /// <param name="HeldReason">The registry's own sentence for why the check is held (`heldWhy`), when it gives one.</param>
-    internal sealed record RegistryCheck(string Id, string Kind, string Title, string? Exe, bool Held = false, string? HeldReason = null);
+    /// <param name="AllowExplicitSelection">The registry permits choosing this held check individually; this does not admit its findings.</param>
+    internal sealed record RegistryCheck(string Id, string Kind, string Title, string? Exe, bool Held = false, string? HeldReason = null,
+        bool AllowExplicitSelection = false)
+    {
+        internal bool RequiresExplicitSelection => Held && AllowExplicitSelection;
+    }
 
     /// <summary>The greyed line of a check the registry holds back (its `optIn` field, never its id) and gives no reason
     /// of its own for (`heldWhy`).</summary>
@@ -265,7 +270,8 @@ internal sealed class Launcher : IAsyncDisposable
             var ad = c.TryGetProperty("adapter", out var a) && a.ValueKind == JsonValueKind.Object ? a : default;
             string? S(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             bool held = c.TryGetProperty("optIn", out var oi) && oi.ValueKind == JsonValueKind.True;
-            return new RegistryCheck(c.GetProperty("id").GetString()!, S(ad, "kind") ?? "unsupported", S(c, "title") ?? "", S(ad, "exe"), held, S(c, "heldWhy"));
+            bool explicitSelection = c.TryGetProperty("allowExplicitSelection", out var es) && es.ValueKind == JsonValueKind.True;
+            return new RegistryCheck(c.GetProperty("id").GetString()!, S(ad, "kind") ?? "unsupported", S(c, "title") ?? "", S(ad, "exe"), held, S(c, "heldWhy"), explicitSelection);
         }).ToList();
         return _registry;
     }
@@ -278,7 +284,7 @@ internal sealed class Launcher : IAsyncDisposable
         var picked = new List<string>();
         foreach (var w in want)
         {
-            if (string.Equals(w, "all", StringComparison.OrdinalIgnoreCase)) { picked.AddRange(reg.Where(c => !c.Held && WhyNotHere(c) is null).Select(c => c.Id)); continue; }
+            if (string.Equals(w, "all", StringComparison.OrdinalIgnoreCase)) { picked.AddRange(reg.Where(SelectByDefault).Select(c => c.Id)); continue; }
             var hits = reg.Where(c => string.Equals(c.Id, w, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Exe, w, StringComparison.OrdinalIgnoreCase)).ToList();
             if (hits.Count == 0) throw new InvalidOperationException($"'{w}' is not a check of the registry; read workbench_state project launcher for the probes.");
             foreach (var c in hits)
@@ -343,13 +349,14 @@ internal sealed class Launcher : IAsyncDisposable
             WorldReadPrepare.Start(new LoadOrderSpec(i, p, g, null, $"profile '{p}'"), WorldReadPrepare.SettingsFor(Array.Empty<string>(), w));
     }
 
-    /// <summary>Start a run of the selection; refused in one sentence until the launcher has
-    /// what a run needs.</summary>
+    /// <summary>Both automatic selections use the same rule; individually allowed held checks still need a separate choice.</summary>
+    bool SelectByDefault(RegistryCheck c) => !c.RequiresExplicitSelection && WhyNotHere(c) is null;
+
     /// <summary>Why a check cannot run on this profile and selection, or null (the per-check table's greyed lines).</summary>
     internal string? WhyNotHere(RegistryCheck c)
     {
         if (!ProbeKinds.Contains(c.Kind)) return $"it is not a probe; it {ProbeNames.NotAProbe(c.Kind)}";
-        if (c.Held && c.Id != OcclusionRows.CheckId) return c.HeldReason ?? HeldWhy;
+        if (c.Held && !c.RequiresExplicitSelection) return c.HeldReason ?? HeldWhy;
         if (Instance is null) return null;
         var mods = Path.Combine(Mo2Instance.LayoutRoot(Instance), "mods");
         if (c.Id == "geometry.bos-overlay")
@@ -626,7 +633,7 @@ internal sealed class Launcher : IAsyncDisposable
                 probes = Registry().Where(c => ProbeKinds.Contains(c.Kind)).Select(c => new
                 {
                     checkId = c.Id, name = ProbeNames.Of(c.Id), group = ProbeNames.Family(c.Id), title = c.Title, selectable = WhyNotHere(c) is null, selected = Probes.Contains(c.Id),
-                    whyNot = WhyNotHere(c), addedFor = AddedFor.GetValueOrDefault(c.Id),
+                    whyNot = WhyNotHere(c), requiresExplicitSelection = c.RequiresExplicitSelection, addedFor = AddedFor.GetValueOrDefault(c.Id),
                     progress = RunChecks.Contains(c.Id) && ProgressOf(c.Id) is { } pr ? new { state = pr.State, fraction = pr.Fraction, line = pr.Line, eta = pr.Eta } : null,
                 }).ToList(),
                 notProbes = Registry().Where(c => !ProbeKinds.Contains(c.Kind)).Select(c => new { checkId = c.Id, name = ProbeNames.Of(c.Id), why = ProbeNames.NotAProbe(c.Kind) }).ToList(),

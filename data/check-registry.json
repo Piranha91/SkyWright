@@ -1075,6 +1075,7 @@
       "title": "Possible visible objects hidden by occlusion planes",
       "required": false,
       "optIn": true,
+      "allowExplicitSelection": true,
       "heldWhy": "the finite exterior search still needs held-out and in-game admission evidence",
       "applicability": {
         "trigger": {

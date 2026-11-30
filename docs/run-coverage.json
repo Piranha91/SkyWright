@@ -125,6 +125,7 @@
         "--also-at": "--also-at X,Y,Z (with --near, repeatable): another place of the --near reference the set must cover, so the unpatched and patched runs of a move judge the same references.",
         "--near-file": "--near-file FILE (Gate D, a batch nudge's proof): --near for several references in one run; FILE is JSON [{key, alsoAt: [[x,y,z]]}]. The set is the union of each reference's --near set over the cells holding any of them, and each Judged row's NearOf names the listed references whose route window admitted it. Does not combine with --near or --also-at.",
         "--moved-ref-selftest": "Set moved ref selftest for this invocation; consult the linked parser for accepted values.",
+        "--space-read-selftest": "Run the moved-reference known answers through the prepared world reader over synthetic fixtures; no live load order is read.",
         "--order": "Set order for this invocation; consult the linked parser for accepted values.",
         "--rows": "--rows FILE: also write every listed route-cut row (Blocked, LikelyBlocked, NoLine, Unjudgeable; objects and navcut boxes) to FILE as JSON, uncapped by --list (blockprobe/RouteCutRows.cs); the route-cut check's adapter passes it. Since Gate E the file also lists every reference the run judged with its verdict (Judged: the six, NotMeasured or NotJudged with the reason), so a reference judged fine is told from one never tested.",
         "--write-route-cut-fixture": "--write-route-cut-fixture DIR: write the route-cut fixture (_shared/RouteCutFixture.cs) that tests/test_route_cut_rows.py runs the real probe on; test-only.",
@@ -1245,6 +1246,7 @@
         "--scene-space": "Refused: an exterior worldspace is unbounded; use bounded --scene-cell FormKeys.",
         "--scene-preflight": "Validate the scene setup (MO2 names, folders, which providers the candidate re-orders, and meshes the arm's plugins name that its Mods lack while an installed folder outside them has them) against --order without capturing; with --json, write the verdict (code, reason, what to try).",
         "--self-check-imported-accounting": "Run the imported-reference accounting on a fixture and print its receipt; needs no load order.",
+        "--write-contact-scope-fixture": "DIR: write the synthetic plugin and mesh fixture for test_contact_scope_closure.py; --restore-support restores the giant support and --base-only makes its shape change a base-record edit. Test-only; no installed load order is changed.",
         "--self-check-declared-cells": "Run the declared-cell presence rule on a fixture and print each cell's outcome; needs no load order.",
         "--order": "Evaluate this candidate configuration (CandidateFile) instead of the profile's order.",
         "--enable": "Enable this plugin for the run (repeatable).",
@@ -7274,6 +7276,8 @@
       "modifiers": {
         "--self-test": "Run every known answer; exit 0 when all pass. The live cases with the Python tools that remain are skipped, visibly, when python is not on PATH.",
         "--doors-self-test": "Run only the held-door registry and real differential integration controls; missing required probe builds fail instead of passing by omission.",
+        "--names-self-test": "Run the record-name batching and real bundle-creation known answers without a live load-order read.",
+        "--pairs-self-test": "Run the pair planning, differential sweep, and finalized-row known answers without a live load-order read.",
         "--occlusion-self-test": "Run the held occlusion registry, partial-result validation, portable artifact closure and executor receipt controls without a render or game.",
         "--entry": "the mod's selection entry (JSON), for run and arms",
         "--out": "the run folder, for run and status (arms takes it and reads nothing from it); for plan, the new evaluation folder; for bundle, the bundle folder (default RUN/bundle); for verify-bundle and population, the file to write",
@@ -9513,6 +9517,27 @@
       ]
     },
     {
+      "id": "_geometry-harness/tests/test_contact_scope_closure.py",
+      "path": "_geometry-harness/tests/test_contact_scope_closure.py",
+      "kind": "script",
+      "answers": [
+        "Does scoped contact checking preserve remote support dependencies and conservatively retain a whole space when body bounds are missing?"
+      ],
+      "useWhen": "Qualify changes to contact scope closure against whole-order results, including support removal, restoration and base-record shape edits.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/tests/test_contact_scope_closure.py",
+          "anchor": "A real giant support exposes a remote relation outside a seed's cell/OBND region."
+        }
+      ],
+      "inputs": [
+        "The built overlapprobe and contactprobe, selected through buildlayout; synthetic plugins and meshes written to a temporary instance."
+      ],
+      "outputs": [
+        "Exact whole/scoped finding comparisons with one and two workers, a legacy omission control, and missing-body fallback assertions."
+      ]
+    },
+    {
       "id": "_geometry-harness/tests/test_contact_reverse.py",
       "path": "_geometry-harness/tests/test_contact_reverse.py",
       "kind": "script",
@@ -10014,6 +10039,27 @@
       ],
       "outputs": [
         "Assertion results for: Do stateprobe, contactprobe and its empty-space mode leave out a light whose base record has no model, and keep a light with a model or with a model that could not be read?"
+      ]
+    },
+    {
+      "id": "_geometry-harness/tests/test_state_field_reuse.py",
+      "path": "_geometry-harness/tests/test_state_field_reuse.py",
+      "kind": "script",
+      "answers": [
+        "Does sharing identical route fields preserve every named state's findings and coverage with one or two workers?"
+      ],
+      "useWhen": "Qualify state-field reuse against the legacy computation through the real stateprobe CLI.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/tests/test_state_field_reuse.py",
+          "anchor": "Real stateprobe: share a route field, preserve every named state's rows/coverage."
+        }
+      ],
+      "inputs": [
+        "The built stateprobe and the synthetic StateLaneFixture provided by test_state_marker_box_and_actors.py."
+      ],
+      "outputs": [
+        "Exact findings and coverage comparisons, preservation of all three state labels, and a measured field-count reduction from five to three."
       ]
     },
     {
