@@ -380,6 +380,113 @@ public sealed class PartialFormWinnerTests : IDisposable
         else Assert.Equal("Second child edit", written.EnumerateMajorRecords<ICellGetter>().Single(c => c.FormKey == child).EditorID);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IndependentlyCompressedWorldspacesSurviveFreshAndExtendedChildWrites(bool alreadyInPatch)
+    {
+        var master = Path.Combine(_mods, "MasterMod", MasterName);
+        var plainBody = ParentBytes(master, "WRLD")[24..];
+        string Apply(string value, string? into = null) => ApplyTools.Apply(_svc,
+            patch: into is null ? "CompressedParent" : null, into: into,
+            ops: JsonSerializer.SerializeToElement(new[] { new { formid = Fid(_gridCell), field_path = "EditorID", value } }));
+        string PatchPath() => Directory.GetFiles(_mods, "CompressedParent.esp", SearchOption.AllDirectories).Single();
+        string source = master;
+        if (alreadyInPatch)
+        {
+            var seed = Apply("First child edit");
+            Assert.DoesNotContain("error:", seed);
+            source = PatchPath();
+        }
+        // Compress the on-disk WRLD ourselves, not through Mutagen's writer. Only this record's payload, its compressed
+        // flag, and containing GRUP sizes change. Independently decompress it before asking SkyWright to read or write.
+        CompressWorldRecord(source);
+        Assert.Equal(plainBody, WorldBody(source));
+        var answer = Apply("Compressed child edit", alreadyInPatch ? Path.GetDirectoryName(source) : null);
+        Assert.True(!answer.Contains("error:"), answer);
+        var path = PatchPath();
+        Assert.Equal(plainBody, WorldBody(path));
+        var again = Apply("Second compressed child edit", Path.GetDirectoryName(path));
+        Assert.True(!again.Contains("error:"), again);
+        Assert.Equal(plainBody, WorldBody(path));
+        using var reopened = LoadOrderResolver.Build(new[] { master, path });
+        using var session = reopened.OpenSession();
+        var view = reopened.Capture();
+        var parent = Assert.IsAssignableFrom<IWorldspaceGetter>(view.GetRecord(session, "CompressedParent.esp", _world));
+        Assert.Equal("Full world name", parent.Name?.String);
+        Assert.Equal("HcPfWorld", parent.EditorID);
+        var child = Assert.IsAssignableFrom<ICellGetter>(view.GetRecord(session, "CompressedParent.esp", _gridCell));
+        Assert.Equal("Second compressed child edit", child.EditorID);
+    }
+
+    [Fact]
+    public void AnIndependentlyCompressedWorldspaceSurvivesAnInPlaceChildWrite()
+    {
+        var master = Path.Combine(_mods, "MasterMod", MasterName);
+        var plainBody = ParentBytes(master, "WRLD")[24..];
+        CompressWorldRecord(master);
+        Assert.Equal(plainBody, WorldBody(master));
+        var answer = ApplyTools.Apply(_svc, in_place: MasterName, acknowledge: true,
+            ops: JsonSerializer.SerializeToElement(new[] {
+                new { formid = Fid(_gridCell), field_path = "EditorID", value = "InPlaceCompressedChild" }
+            }));
+        Assert.True(!answer.Contains("error:"), answer);
+        Assert.Equal(plainBody, WorldBody(master));
+        using var reopened = LoadOrderResolver.Build(new[] { master });
+        using var session = reopened.OpenSession();
+        var child = Assert.IsAssignableFrom<ICellGetter>(reopened.Capture().GetRecord(session, MasterName, _gridCell));
+        Assert.Equal("InPlaceCompressedChild", child.EditorID);
+    }
+
+    static byte[] WorldBody(string path)
+    {
+        var record = ParentBytes(path, "WRLD");
+        Assert.NotEqual(0u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(8, 4)) & 0x40000);
+        using var packed = new MemoryStream(record[28..]);
+        using var zlib = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Decompress);
+        using var unpacked = new MemoryStream();
+        zlib.CopyTo(unpacked);
+        Assert.Equal(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(24, 4)), (uint)unpacked.Length);
+        return unpacked.ToArray();
+    }
+
+    static void CompressWorldRecord(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        int changed = 0;
+        byte[] Rewrite(int start, int end)
+        {
+            using var output = new MemoryStream();
+            for (int at = start; at < end;)
+            {
+                var header = bytes.AsSpan(at, 24).ToArray();
+                string sig = System.Text.Encoding.ASCII.GetString(header, 0, 4);
+                int size = checked((int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(4, 4)));
+                int next = at + (sig == "GRUP" ? size : 24 + size);
+                var body = sig == "GRUP" ? Rewrite(at + 24, next) : bytes[(at + 24)..next];
+                if (sig == "WRLD")
+                {
+                    uint flags = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(8, 4));
+                    Assert.Equal(0u, flags & 0x40000);
+                    using var packed = new MemoryStream();
+                    packed.Write(BitConverter.GetBytes(body.Length));
+                    using (var zlib = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionLevel.SmallestSize, leaveOpen: true))
+                        zlib.Write(body);
+                    body = packed.ToArray();
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(8, 4), flags | 0x40000);
+                    changed++;
+                }
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(4, 4), checked((uint)(body.Length + (sig == "GRUP" ? 24 : 0))));
+                output.Write(header); output.Write(body);
+                at = next;
+            }
+            return output.ToArray();
+        }
+        var rewritten = Rewrite(0, bytes.Length);
+        Assert.Equal(1, changed);
+        File.WriteAllBytes(path, rewritten);
+    }
+
     static byte[] ParentBytes(string path, string type)
     {
         var bytes = File.ReadAllBytes(path);

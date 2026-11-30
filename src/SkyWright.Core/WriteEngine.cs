@@ -1381,12 +1381,12 @@ public static class WriteEngine
         Directory.CreateDirectory(tmpDir);
 
         void Serialize(Mutagen.Bethesda.Plugins.Binary.Streams.EncodingBundle encodings) =>
-            patchMod.BeginWrite
+            CompressionSafeWriter(patchMod, patchMod.BeginWrite
                 .ToPath(tmpPath)
                 .WithLoadOrder(ordered)
                 .WithExtraIncludedMasters(baseline)
                 .NoNextFormIDProcessing()
-                .WithEmbeddedEncodings(encodings)
+                .WithEmbeddedEncodings(encodings))
                 .Write();
 
         try
@@ -1515,12 +1515,19 @@ public static class WriteEngine
                                           string writePath, System.IO.Abstractions.IFileSystem? fileSystem, IReadOnlyList<ModKey>? carriedMasters = null)
     {
         var target = targetMod.BeginWrite.ToPath(writePath, fileSystem);
-        (ordered is null ? target.WithNoLoadOrder() : target.WithLoadOrder(ordered))   // the target's OWN masters — no whole-order, no baseline
+        CompressionSafeWriter(targetMod, (ordered is null ? target.WithNoLoadOrder() : target.WithLoadOrder(ordered))   // the target's OWN masters — no whole-order, no baseline
             .WithExtraIncludedMasters(carriedMasters ?? Array.Empty<ModKey>())
             .NoNextFormIDProcessing()          // persist the author's NextObjectID verbatim (no EnsureFormIdFloor)
-            .WithEmbeddedEncodings(PluginTextEncoding.WriteInPlace(outputPath))
+            .WithEmbeddedEncodings(PluginTextEncoding.WriteInPlace(outputPath)))
             .Write();
     }
+
+    // Mutagen 0.54.4's WriteWorldspacesParallel bypasses CompressionExport: it writes a plain WRLD body with the
+    // compressed flag still set. Its ordinary record writer compresses correctly. Use that path only when needed,
+    // both for final serialization and the round-trip guard; never clear a source's storage flag or mutate its fields.
+    static Mutagen.Bethesda.Plugins.Binary.Translations.IBinaryModdedWriteBuilder CompressionSafeWriter(
+        ISkyrimModGetter mod, Mutagen.Bethesda.Plugins.Binary.Translations.IBinaryModdedWriteBuilder writer)
+        => mod.Worldspaces.Any(world => world.IsCompressed) ? writer.SingleThread() : writer;
 
     /// <summary>The base-game masters every Skyrim plugin must carry, force-included on every patch write.</summary>
     internal static readonly ModKey[] BaselineMasters = { new("Skyrim", ModType.Master), new("Update", ModType.Master) };   // internal: the dry-run master preview mirrors the force-include
