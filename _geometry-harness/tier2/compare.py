@@ -19,7 +19,11 @@ flat map of item -> value, and the maps are compared item by item. Only these na
 Identities (the binder's identity string, the assemblies' and rulebook's hashes, the controller's package digest, each
 probe's housecarl-core.dll hash) are compared like everything else; record.py has already recomputed each from the
 files the run loaded (see its verify_identities). An item a later stage is expected to change goes in the allow-list
-file (tier2/allow.json), by item name with its reason; it is empty until a stage names one.
+file (tier2/allow.json): {item, baseline, field?, why}. An entry applies only when recording A was made at its
+`baseline` head (recording.json's head, or --baseline-head for an older recording), so it never carries over to a
+comparison against a later baseline. A single-value item (a hash or identity sentence) may be allowed whole; a reply
+(call.*) or run-log item only by `field`, a path inside it (a run-log line's fields without the [n] prefix), and any
+other changed field still differs. Patch states and configuration identities cannot be allowed.
 """
 from __future__ import annotations
 
@@ -135,7 +139,7 @@ def items(rec: Path) -> dict[str, str]:
     out["runlog.history"] = sha("\n".join(canonical_runlog_line(x) for x in lines).encode()) if lines else "(none)"
     ident = json.loads((rec / "raw" / "identity-runcontrol.json").read_text(encoding="utf-8"))
     out["controller.package"] = ident.get("digest") or sha(json.dumps(ident, sort_keys=True).encode())
-    for name, h in sorted(meta.get("coreDllSha256", {}).items()):
+    for name, h in sorted(meta.get("coreDllSha256", []).items()):
         out[f"coreDllSha256.{name}"] = h
     out["inputs.verified"] = str(meta["inputs"]["verified"]) + " " + meta["inputs"]["manifestSha256"]
     out["inputs.after"] = str(meta["inputs"]["unchangedAfter"])
@@ -143,21 +147,104 @@ def items(rec: Path) -> dict[str, str]:
     return out
 
 
-def load_allow(path: Path) -> dict[str, str]:
+# Items that are one value (a hash or an identity sentence) may be allowed whole; a reply or run-log item may be allowed
+# only field by field; patch states and configuration identities are never allowed.
+WHOLE_ITEMS = ("binder.identity", "binder.assembly.", "corpus.sha256", "controller.package", "coreDllSha256.")
+FIELD_ITEMS = ("call.", "runlog.")
+
+
+def parse_allow(doc: dict) -> list[dict]:
+    """The allow-list's entries, each {item, baseline, field?, why}: an entry applies only when the comparison's
+    baseline (recording A) was recorded at that head, and a field entry lets only that field of the item differ."""
+    entries = []
+    for e in doc.get("allowed", []):
+        item = e.get("item", "")
+        if not e.get("baseline"):
+            raise Refused(f"the allow entry for {item} names no baseline head, so it would also hide later stages' changes; add the head of the baseline it applies to.")
+        if e.get("field"):
+            if not item.startswith(FIELD_ITEMS):
+                raise Refused(f"the allow entry for {item} names a field, but only a reply (call.*) or run-log item has fields; allow it whole if it is a single value, or not at all.")
+        elif not item.startswith(WHOLE_ITEMS):
+            raise Refused(f"the allow entry for {item} allows a whole item that is not a single value; name the field inside it that may differ.")
+        entries.append(dict(e))
+    return entries
+
+
+def load_allow(path: Path) -> list[dict]:
     if not path.is_file():
         raise Refused(f"the allow-list {path} does not exist; give the stage's allow-list file.")
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    return {e["item"]: e["why"] for e in doc.get("allowed", [])}
+    return parse_allow(json.loads(path.read_text(encoding="utf-8")))
 
 
-def compare(a: Path, b: Path, allow: dict[str, str]) -> tuple[list[str], list[str]]:
-    """(differences, allowed differences), one line each."""
+def baseline_head_of(rec: Path) -> str | None:
+    """The head recording A was made at, as record.py writes it (recordings older than that name none)."""
+    return json.loads((Path(rec) / "recording.json").read_text(encoding="utf-8")).get("head")
+
+
+def _flat(v, pre=""):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            yield from _flat(x, f"{pre}.{k}" if pre else k)
+    elif isinstance(v, list):
+        for i, x in enumerate(v):
+            yield from _flat(x, f"{pre}[{i}]")
+    else:
+        yield pre, v
+
+
+def item_fields(rec: Path, item: str) -> dict[str, object]:
+    """A reply or run-log item as field path -> value, read from the same canonical text items() hashes. A run-log
+    item's lines are a list, so its paths start [n]."""
+    rec = Path(rec)
+    if item.startswith("runlog."):
+        runlog = rec / "raw" / "runlog"
+        if item == "runlog.history":
+            f = runlog / "history.jsonl"
+        else:
+            f = sorted((runlog / "events").glob("*.jsonl"))[int(item.rsplit(".", 1)[1])]
+        lines = [x for x in f.read_text(encoding="utf-8").splitlines() if x.strip()] if f.is_file() else []
+        return dict(_flat([json.loads(canonical_runlog_line(x)) for x in lines]))
+    meta = json.loads((rec / "recording.json").read_text(encoding="utf-8"))
+    replay = rec / "raw" / "replay"
+    calls = json.loads((replay / "replay.json").read_text(encoding="utf-8"))["calls"]
+    c = calls[int(item.split(".")[1])]
+    text = canonical_reply((replay / c["file"]).read_text(encoding="utf-8"), meta["replayFolder"])
+    try:
+        return dict(_flat(json.loads(text)))
+    except json.JSONDecodeError:
+        return {"(text)": text}
+
+
+def field_of(path: str) -> str:
+    """A field path as an allow entry names it: a run-log line's [n]. prefix dropped."""
+    return re.sub(r"^\[\d+\]\.", "", path)
+
+
+def compare(a: Path, b: Path, allow: list[dict], baseline_head: str | None = None) -> tuple[list[str], list[str]]:
+    """(differences, allowed differences), one line each. Only entries scoped to A's head (or baseline_head) apply."""
     ia, ib = items(a), items(b)
+    head = baseline_head or baseline_head_of(a)
+    active = [e for e in allow if head is not None and e["baseline"] == head]
     diff, allowed = [], []
     for k in sorted(set(ia) | set(ib)):
         va, vb = ia.get(k, "(absent)"), ib.get(k, "(absent)")
-        if va != vb:
-            (allowed if k in allow else diff).append(f"{k}: {va} -> {vb}" + (f"  (allowed: {allow[k]})" if k in allow else ""))
+        if va == vb:
+            continue
+        line = f"{k}: {va} -> {vb}"
+        whole = [e for e in active if e["item"] == k and not e.get("field")]
+        fields = {e["field"]: e["why"] for e in active if e["item"] == k and e.get("field")}
+        if whole:
+            allowed.append(line + f"  (allowed: {whole[0]['why']})")
+        elif fields and k in ia and k in ib:
+            fa, fb = item_fields(a, k), item_fields(b, k)
+            changed = sorted({field_of(p) for p in set(fa) | set(fb) if fa.get(p, "(absent)") != fb.get(p, "(absent)")})
+            outside = [f for f in changed if f not in fields]
+            if changed and not outside:
+                allowed.append(line + "  (allowed fields " + ", ".join(changed) + ": " + "; ".join(fields[f] for f in changed) + ")")
+            else:
+                diff.append(line + "  (fields outside the allow-list: " + (", ".join(outside) or "none found") + ")")
+        else:
+            diff.append(line)
     return diff, allowed
 
 
@@ -197,6 +284,19 @@ def synthetic(root: Path) -> Path:
     return root
 
 
+def mutate_history(rec: Path, n: int) -> list[str]:
+    """Change the first n plain string fields (not clocks or ids) of the first run-log history line; their names."""
+    hist = rec / "raw" / "runlog" / "history.jsonl"
+    lines = hist.read_text(encoding="utf-8").splitlines()
+    doc = json.loads(lines[0])
+    keys = sorted(k for k, v in doc.items() if isinstance(v, str) and not RUN_CLOCK.search(k))[:n]
+    for k in keys:
+        doc[k] = doc[k] + "-changed"
+    lines[0] = json.dumps(doc)
+    hist.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return keys
+
+
 def self_test(real: Path | None) -> int:
     failures = []
 
@@ -220,33 +320,33 @@ def self_test(real: Path | None) -> int:
                 hits = sorted((rec / "raw" / "replay" / "states").rglob(f"*{suffix}"))
                 return hits[-1]
             same = copy("same")
-            check(f"{label}: a copy compares equal", compare(base, same, {}) == ([], []))
+            check(f"{label}: a copy compares equal", compare(base, same, []) == ([], []))
             # the created= rule: another creation time is not a difference, a creation value that is not a time is
             moved = copy("created")
             m = state_file(moved, "meta.ini")
             m.write_bytes(re.sub(rb"created=[^\r\n]*", b"created=2031-01-02T03:04:05.0000000Z", m.read_bytes()))
-            check(f"{label}: another created= time compares equal", compare(base, moved, {}) == ([], []))
+            check(f"{label}: another created= time compares equal", compare(base, moved, []) == ([], []))
             m.write_bytes(re.sub(rb"created=[^\r\n]*", b"created=2031-01-02T03:04:05Z", m.read_bytes()))
-            check(f"{label}: a created= time in another shape differs", len(compare(base, moved, {})[0]) == 1)
+            check(f"{label}: a created= time in another shape differs", len(compare(base, moved, [])[0]) == 1)
             m.write_bytes(re.sub(rb"created=[^\r\n]*", b"created=yesterday", m.read_bytes()))
-            check(f"{label}: a created= value that is not a time differs", len(compare(base, moved, {})[0]) == 1)
+            check(f"{label}: a created= value that is not a time differs", len(compare(base, moved, [])[0]) == 1)
             # one changed patch byte
             byte = copy("byte")
             e = state_file(byte, ".esp")
             b = bytearray(e.read_bytes()); b[-1] ^= 0x01; e.write_bytes(bytes(b))
-            d = compare(base, byte, {})[0]
+            d = compare(base, byte, [])[0]
             check(f"{label}: one changed patch byte trips it ({len(d)} difference)", len(d) == 1 and ".esp" in d[0])
             # a changed ownership marker
             marker = copy("marker")
             m = state_file(marker, "meta.ini")
             m.write_bytes(m.read_bytes().replace(b"[houseCARL]", b"[SkyWright]"))
-            d = compare(base, marker, {})[0]
+            d = compare(base, marker, [])[0]
             check(f"{label}: a changed marker trips it", len(d) == 1 and "meta.ini" in d[0])
             # line endings are bytes too
             crlf = copy("crlf")
             m = state_file(crlf, "meta.ini")
             m.write_bytes(m.read_bytes().replace(b"\r\n", b"\n"))
-            check(f"{label}: changed line endings trip it", len(compare(base, crlf, {})[0]) == 1)
+            check(f"{label}: changed line endings trip it", len(compare(base, crlf, [])[0]) == 1)
             # a changed verdict: the check's answer
             verdict = copy("verdict")
             calls = sorted((verdict / "raw" / "replay" / "calls").glob("*check*.txt"))
@@ -254,28 +354,25 @@ def self_test(real: Path | None) -> int:
             text = c.read_text(encoding="utf-8")
             changed = re.sub(r"(dangling(?:\\u0022|\")?\s*:\s*)(\d+)", lambda x: x.group(1) + str(int(x.group(2)) + 1), text, count=1)
             c.write_text(changed, encoding="utf-8")
-            d = compare(base, verdict, {})[0]
+            d = compare(base, verdict, [])[0]
             check(f"{label}: a changed verdict trips it", changed != text and len(d) == 1 and "check" in d[0])
             # a timing is not a difference
             timing = copy("timing")
             c = sorted((timing / "raw" / "replay" / "calls").glob("*check*.txt"))[0]
             c.write_text(re.sub(r"(render_ms(?:\\u0022|\")?\s*:\s*)\d+", r"\g<1>98765", c.read_text(encoding="utf-8")), encoding="utf-8")
-            check(f"{label}: another render_ms compares equal", compare(base, timing, {}) == ([], []))
+            check(f"{label}: another render_ms compares equal", compare(base, timing, []) == ([], []))
             # a missing file
             missing = copy("missing")
             state_file(missing, ".esp").unlink()
-            d = compare(base, missing, {})[0]
+            d = compare(base, missing, [])[0]
             check(f"{label}: a missing file trips it", len(d) == 1 and "(missing)" in d[0])
-            # an allowed item is reported as allowed, not as a difference
-            d, a = compare(base, byte, {k.split(":")[0]: "test" for k in compare(base, byte, {})[0]})
-            check(f"{label}: an allowed difference is reported as allowed", d == [] and len(a) == 1)
             # a recording whose own checks failed is refused, not compared
             bad = copy("bad")
             rj = bad / "recording.json"
             doc = json.loads(rj.read_text(encoding="utf-8")); doc["inputs"]["unchangedAfter"] = False
             rj.write_text(json.dumps(doc), encoding="utf-8")
             try:
-                compare(base, bad, {})
+                compare(base, bad, [])
                 check(f"{label}: a recording that failed its own checks is refused", False)
             except Refused:
                 check(f"{label}: a recording that failed its own checks is refused", True)
@@ -284,7 +381,32 @@ def self_test(real: Path | None) -> int:
             rj = ident / "raw" / "replay" / "replay.json"
             doc = json.loads(rj.read_text(encoding="utf-8")); doc["binder"]["assemblies"][0]["sha256"] = "0" * 64
             rj.write_text(json.dumps(doc), encoding="utf-8")
-            check(f"{label}: a changed assembly hash trips it", len(compare(base, ident, {})[0]) == 1)
+            check(f"{label}: a changed assembly hash trips it", len(compare(base, ident, [])[0]) == 1)
+            # the allow-list: entries are scoped to one baseline head; a reply or run-log item is allowed by field only
+            H = "selftest-base"
+            asm = compare(base, ident, [])[0][0].split(":")[0]
+            d, a = compare(base, ident, parse_allow({"allowed": [{"item": asm, "baseline": H, "why": "test"}]}), H)
+            check(f"{label}: an allowed difference is reported as allowed", d == [] and len(a) == 1)
+            d, a = compare(base, ident, parse_allow({"allowed": [{"item": asm, "baseline": "another-base", "why": "test"}]}), H)
+            check(f"{label}: an entry scoped to another baseline is ignored", len(d) == 1 and a == [])
+            try:
+                parse_allow({"allowed": [{"item": asm, "why": "test"}]})
+                check(f"{label}: an entry with no baseline is refused", False)
+            except Refused as r:
+                check(f"{label}: an entry with no baseline is refused", "baseline" in str(r) and "\n" not in str(r))
+            one, two = copy("hist1"), copy("hist2")
+            keys = mutate_history(one, 1)
+            mutate_history(two, 2)
+            field = [{"item": "runlog.history", "baseline": H, "field": keys[0], "why": "test"}]
+            d, a = compare(base, one, parse_allow({"allowed": field}), H)
+            check(f"{label}: a field-level entry allows its one differing field ({keys[0]})", d == [] and len(a) == 1)
+            d, a = compare(base, two, parse_allow({"allowed": field}), H)
+            check(f"{label}: a second differing field inside a field-level item still trips", len(d) == 1 and a == [])
+            try:
+                parse_allow({"allowed": [{"item": "runlog.history", "baseline": H, "why": "test"}]})
+                check(f"{label}: a whole-item entry for an item that is not a single value is refused", False)
+            except Refused:
+                check(f"{label}: a whole-item entry for an item that is not a single value is refused", True)
     print(f"{len(failures)} failure(s)")
     return 1 if failures else 0
 
@@ -294,6 +416,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="compare.py", description="Compare two tier-2 recordings, or test the comparer.")
     ap.add_argument("recordings", nargs="*", type=Path, help="the two recordings A and B")
     ap.add_argument("--allow", type=Path, default=ALLOW, help="the allow-list file (default tier2/allow.json)")
+    ap.add_argument("--baseline-head", help="the head baseline A was recorded at, for a recording that does not name it")
     ap.add_argument("--self-test", nargs="?", const="", metavar="RECORDING", help="the comparer's own checks, synthetic and on RECORDING when given")
     a = ap.parse_args(argv)
     if a.self_test is not None:
@@ -302,7 +425,11 @@ def main(argv: list[str]) -> int:
         print("compare.py needs two recordings, A and B (or --self-test).", file=sys.stderr)
         return 2
     try:
-        diff, allowed = compare(a.recordings[0], a.recordings[1], load_allow(a.allow))
+        allow = load_allow(a.allow)
+        head = a.baseline_head or baseline_head_of(a.recordings[0])
+        if head is None and allow:
+            raise Refused(f"{a.recordings[0]} does not name the head it was recorded at, so no allow entry can be matched to it; pass --baseline-head.")
+        diff, allowed = compare(a.recordings[0], a.recordings[1], allow, head)
     except Refused as r:
         print(str(r), file=sys.stderr)
         return 2
@@ -310,7 +437,8 @@ def main(argv: list[str]) -> int:
         print("allowed  " + line)
     for line in diff:
         print("DIFFERS  " + line)
-    print(f"{len(diff)} difference(s), {len(allowed)} allowed")
+    ignored = sum(1 for e in allow if e["baseline"] != head)
+    print(f"{len(diff)} difference(s), {len(allowed)} allowed (baseline {head}; {ignored} allow entr{'y' if ignored == 1 else 'ies'} for other baselines ignored)")
     return 1 if diff else 0
 
 

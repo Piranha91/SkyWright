@@ -223,8 +223,13 @@ def record(out: Path, control: Path) -> int:
     after = verify_inputs(c)
     gained = sorted(set(lab_listing(c)) ^ set(listing_before))
     after += [f"the lab's writable places changed: {g}" for g in gained]
+    head = run(["git", "-C", HERE.parent.parent, "rev-parse", "HEAD"])
+    dirty = run(["git", "-C", HERE.parent.parent, "status", "--porcelain", "--untracked-files=no"])
     meta = {
-        "schema": 1, "control": str(control), "configuration": buildlayout.configuration(), "build": str(buildlayout.root()),
+        "schema": 1, "control": str(control),
+        # the head this recording was made at: compare.py applies only allow entries scoped to recording A's head
+        "head": head.stdout.strip() if head.returncode == 0 else None,
+        "treeClean": dirty.returncode == 0 and not dirty.stdout.strip(), "configuration": buildlayout.configuration(), "build": str(buildlayout.root()),
         "replayFolder": str((raw / "replay").resolve()),
         "inputs": {"verified": True, "manifestSha256": sha_file(control), "unchangedAfter": not after, "changedAfter": after},
         "identitiesRecomputed": {"ok": not id_bad, "faults": id_bad},
