@@ -7,7 +7,7 @@ namespace SkyWright.Core;
 
 /// <summary>The parent records needed to contain a write carry their own current full winners.
 /// A record explicitly edited by this call is not a carried record, even when it contains another edit.
-/// Child groups already in the destination survive every parent replacement.</summary>
+/// Existing parent records are kept; child groups survive when a newly carried parent is replaced.</summary>
 internal static class CarriedParents
 {
     internal sealed record Result(IReadOnlyList<ModKey> Masters, string? Warning, IReadOnlyDictionary<FormKey, string> Hosts);
@@ -48,42 +48,32 @@ internal static class CarriedParents
             foreach (var key in ordered)
             {
                 if (view.ExcludedWriteRefusal(key) is { } excluded) return excluded;
-                // Exclude the destination itself from both provenance and winner selection: otherwise an
-                // active patch always matches itself, and a prior deliberate edit would appear to be a copy.
                 var existing = destination.EnumerateMajorRecords().Single(r => r.FormKey == key);
                 bool wasPresent = existingParents.Contains(key);
-                bool pureCopy = false;
-                ConflictNode? winner = null;
-                if (!wasPresent && view.ResolveWinner(key) is { } direct && ModKey.FromFileName(direct.WinnerPlugin) != destination.ModKey)
-                    winner = new ConflictNode(direct.WinnerPlugin, view.FetchRecord(session, direct.WinnerPlugin, key));
-                else
-                {
-                    var bodyOnly = wasPresent ? BodyOnly(existing) : null;
-                    // Stream providers, retaining only the selected winner, not every provider's child tree.
-                    foreach (var node in view.StreamTree(session, key) ?? Enumerable.Empty<ConflictNode>())
-                    {
-                        if (ModKey.FromFileName(node.Plugin) == destination.ModKey) continue;
-                        if (winner is null || !node.IsPartial || winner.IsPartial) winner = node;
-                        if (!pureCopy && bodyOnly is not null) pureCopy = SameBody(bodyOnly, BodyOnly(node.Record));
-                    }
-                }
-                if (winner is null)
-                {
-                    if (key.ModKey == destination.ModKey) continue; // newly created destination-local parent
-                    return $"cannot carry parent {FormIdToken.Of(key)} because its current winner is unavailable; nothing was written.";
-                }
-                var winnerKey = ModKey.FromFileName(winner.Plugin);
+                string destinationName = destination.ModKey.FileName.String;
+                var selected = view.ResolveWinnerBefore(key, destinationName);
                 if (wasPresent)
                 {
-                    if (!pureCopy)
+                    // A byte-for-byte forward of an older version may be deliberate. Never replace an existing
+                    // parent. Compare with only the selected lower winner, solely to decide whether to explain it.
+                    string kept = $"kept existing parent {FormIdToken.Of(key)} in '{destinationName}'";
+                    hosts[key] = kept;
+                    if (selected is { } lower && !SameBody(BodyOnly(existing), BodyOnly(view.FetchRecord(session, lower.WinnerPlugin, key))))
                     {
-                        string kept = $"kept parent {FormIdToken.Of(key)} with '{destination.ModKey.FileName}' own changes; the current winner outside that plugin is '{winner.Plugin}'.";
-                        warnings.Add(kept);
-                        hosts[key] = kept;
-                        continue;
+                        string where = view.OrderIndexOf(destinationName) < 0 ? "the current load order's winner" : "the winner below it";
+                        warnings.Add($"{kept}; {where} is '{lower.WinnerPlugin}'. Forward that parent explicitly from '{lower.WinnerPlugin}' if the patch should carry that version.");
                     }
+                    continue;
                 }
-                hosts[key] = $"parent {FormIdToken.Of(key)} carries its current winner '{winner.Plugin}'";
+                if (view.ExcludedTouchRefusalBefore(key, destinationName) is { } blocked) return blocked;
+                if (selected is not { } chosen)
+                {
+                    if (key.ModKey == destination.ModKey) continue; // newly created destination-local parent
+                    return $"cannot carry parent {FormIdToken.Of(key)} because no readable winner loads below '{destinationName}'; enable its defining plugin before the destination and retry, nothing was written.";
+                }
+                var winner = new ConflictNode(chosen.WinnerPlugin, view.FetchRecord(session, chosen.WinnerPlugin, key));
+                var winnerKey = ModKey.FromFileName(winner.Plugin);
+                hosts[key] = $"parent {FormIdToken.Of(key)} carries '{winner.Plugin}' from below the destination";
                 var pending = new Stack<ModKey>(); pending.Push(winnerKey);
                 var checkedMasters = new HashSet<ModKey>();
                 while (pending.TryPop(out var dependency))
@@ -98,7 +88,7 @@ internal static class CarriedParents
                 var carry = WriteEngine.CaptureChildGroup(existing);
                 ((IMajorRecordEnumerable)destination).Remove(key, WriteEngine.RemovalTypeFor(existing), throwIfUnknown: true);
                 if (destination.EnumerateMajorRecords().Any(r => r.FormKey == key))
-                    return $"cannot replace carried parent {FormIdToken.Of(key)}; nothing was written.";
+                    return $"cannot replace carried parent {FormIdToken.Of(key)}; check the plugin for duplicate records and retry, nothing was written.";
                 var fresh = WriteEngine.GenericGetOrAddAsOverride(destination, body,
                     WriteEngine.RecordNeedsSourceCache(body) ? session.LinkCacheFor(winner.Plugin) : null);
                 if (WriteEngine.RestoreChildGroup(fresh, carry, "Nothing was written.") is { } refusal) return refusal;
@@ -111,7 +101,7 @@ internal static class CarriedParents
         catch (Exception ex)
         {
             MemoryFailure.ThrowIfOutOfMemory(ex);
-            return $"could not carry the parents' current winners ({WriteEngine.Describe(ex)}); nothing was written.";
+            return $"could not carry the parents' current winners ({WriteEngine.Describe(ex)}); check that the source plugins are readable and retry, nothing was written.";
         }
     }
 

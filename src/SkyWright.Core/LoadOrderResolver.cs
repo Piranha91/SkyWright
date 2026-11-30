@@ -478,7 +478,7 @@ public sealed class LoadOrderResolver : IDisposable
                 else
                 {
                     int newCount = e.count + 1;
-                    bool wins = !partial || partialWinner.Contains(fk);
+                    bool wins = LaterCopyWins(partialWinner.Contains(fk), partial);
                     index[fk] = (wins ? i : e.winner, newCount);
                     if (!partial) partialWinner.Remove(fk);
                     if (wins) displaced.Remove(fk);
@@ -499,6 +499,9 @@ public sealed class LoadOrderResolver : IDisposable
             light, firstUnknownKind, firstUnknownKindName, containment, masterBlock, displaced,
             excludedTouches.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()), partialWinner, partialCopies, unknownHeaderKeys);
     }
+
+    // The one winner rule, used while building the whole index and when selecting a bounded prefix of it.
+    static bool LaterCopyWins(bool winnerPartial, bool incomingPartial) => !incomingPartial || winnerPartial;
 
     /// <summary>The epoch fingerprint: a deterministic identity for ONE build, over every plugin's filename, RESOLVED PATH and freshness stamp in priority order plus which plugins it
     /// EXCLUDED; the contract and its known approximations are in docs/architecture/load-order-resolver.md.</summary>
@@ -773,6 +776,47 @@ public sealed class LoadOrderResolver : IDisposable
 
         public WinnerInfo? ResolveWinner(FormKey fk)
             => _s.Index.TryGetValue(fk, out var e) ? new WinnerInfo(fk, _r._names[e.winner], e.count) : null;
+
+        /// <summary>The readable winner below an active destination; an off-order destination sees the whole order.
+        /// Uses the indexed partial facts, with no record body walk and the same rule as the full index.</summary>
+        internal WinnerInfo? ResolveWinnerBefore(FormKey fk, string destination)
+        {
+            var selected = WinnerBefore(fk, OrderIndexOf(destination));
+            return selected is { } w ? new WinnerInfo(fk, _r._names[w.Plugin], w.Count) : null;
+        }
+
+        (int Plugin, int Count, bool Partial)? WinnerBefore(FormKey fk, int before)
+        {
+            if (!_s.Index.TryGetValue(fk, out var e)) return null;
+            if (before < 0) return (e.winner, e.count, _s.PartialWinners.Contains(fk));
+            if (e.count == 1) return e.winner < before ? (e.winner, 1, _s.PartialWinners.Contains(fk)) : null;
+            var providers = _s.Overriders[fk];
+            int winner = -1, count = 0;
+            bool winnerPartial = true;
+            for (int position = 0; position < providers.Length && providers[position] < before; position++)
+            {
+                bool partial = _s.PartialCopies.Contains((fk, position));
+                count++;
+                if (winner < 0 || LaterCopyWins(winnerPartial, partial))
+                { winner = providers[position]; winnerPartial = partial; }
+            }
+            return winner < 0 ? null : (winner, count, winnerPartial);
+        }
+
+        /// <summary>A fresh carried parent must also be protected against excluded copies within that prefix.</summary>
+        internal string? ExcludedTouchRefusalBefore(FormKey fk, string destination)
+        {
+            int before = OrderIndexOf(destination);
+            if (before < 0) return ExcludedTouchRefusal(fk);
+            if (!_s.ExcludedTouches.TryGetValue(fk, out var copies)) return null;
+            var selected = WinnerBefore(fk, before);
+            var names = new List<string>();
+            foreach (var (i, partial) in copies)
+                if (i < before && (selected is null ||
+                    (LaterCopyWins(selected.Value.Partial, partial) && (!partial && selected.Value.Partial || i > selected.Value.Plugin))))
+                    if (!names.Contains(_r._names[i], StringComparer.OrdinalIgnoreCase)) names.Add(_r._names[i]);
+            return names.Count == 0 ? null : OrderDegraded.TouchRefusal(FormIdToken.Of(fk), names, selected is not null);
+        }
 
         /// <summary>O(1): the record that CONTAINS this one in THIS build — a DIAL over its INFO, a CELL over its placed references and navmeshes, a WRLD over its cells.</summary>
         public FormKey? ParentOf(FormKey fk) => _s.Containment.ParentOf(fk);

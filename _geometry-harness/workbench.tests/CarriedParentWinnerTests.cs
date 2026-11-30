@@ -124,7 +124,7 @@ public sealed class CarriedParentWinnerTests : IDisposable
     [InlineData("forward")]
     [InlineData("forward-in-place")]
     [InlineData("create")]
-    public void EveryWriteLaneCarriesTheParentsOwnWinner(string lane)
+    public void EveryWriteLaneCarriesNewParentsAndKeepsExistingParents(string lane)
     {
         Order(true);
         using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "lane-data"), TestCorpus.Path);
@@ -136,16 +136,18 @@ public sealed class CarriedParentWinnerTests : IDisposable
             : HousecarlCalls.Invoke(svc, tool, args, default);
         var args = new Dictionary<string, object?> { ["patch"] = "CarriedPatch", ["ops"] = new[] { Op() } };
         string tool = "housecarl_apply";
+        byte[]? keptBody = lane.EndsWith("in-place") ? CellBody(_a) : null;
         if (lane == "extend")
         {
             var seed = Call(tool, args);
             Assert.DoesNotContain("error:", seed);
             var existing = Directory.GetFiles(Mods, "CarriedPatch.esp", SearchOption.AllDirectories).Single();
-            // Deliberately stale carried header: extending an artifact must refresh it, while retaining the edited child.
+            // A copy of an older version may be a deliberate forward; child-only writes must preserve it.
             var stale = SkyrimMod.CreateFromBinary(existing, SkyrimRelease.SkyrimSE);
             var cell = stale.EnumerateMajorRecords<Cell>().Single(); cell.WaterHeight = 1; cell.Flags &= ~Cell.Flag.PublicArea;
             stale.BeginWrite.ToPath(existing).WithLoadOrder(new[] { ModKey.FromNameAndExtension("CarriedMaster.esm") })
                 .WithKnownMasters(new[] { new KeyedMasterStyle(ModKey.FromNameAndExtension("CarriedMaster.esm"), MasterStyle.Full) }).Write();
+            keptBody = CellBody(existing);
             args.Remove("patch"); args["into"] = Path.GetDirectoryName(existing);
         }
         else if (lane == "copy")
@@ -160,11 +162,14 @@ public sealed class CarriedParentWinnerTests : IDisposable
             Assert.True(made.Success, made.Error);
         }
         if (lane.EndsWith("in-place")) { args.Remove("patch"); args["in_place"] = "CarriedA.esp"; args["acknowledge"] = true; }
-        if (lane != "create") Assert.DoesNotContain("error:", Call(tool, args));
+        string result = lane == "create" ? "" : Call(tool, args);
+        Assert.DoesNotContain("error:", result);
+        if (lane == "extend") { Assert.Contains("kept", result); Assert.Contains("forward", result, StringComparison.OrdinalIgnoreCase); }
         var path = lane.EndsWith("in-place") ? _a : Directory.GetFiles(Mods, "CarriedPatch.esp", SearchOption.AllDirectories).Single();
-        Assert.Equal(CellBody(_b), CellBody(path));
+        Assert.Equal(keptBody ?? CellBody(_b), CellBody(path));
         using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
-        Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedB.esp");
+        if (keptBody is null) Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedB.esp");
+        else Assert.DoesNotContain(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedB.esp");
         Assert.Single(written.EnumerateMajorRecords<IPlacedObjectGetter>());
     }
 
@@ -269,7 +274,8 @@ public sealed class CarriedParentWinnerTests : IDisposable
         Assert.DoesNotContain("error:", result);
         Assert.Equal(before, CellBody(path));
         Assert.Contains("kept", result, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("CarriedB.esp", result);
+        Assert.Contains(inPlace ? "CarriedMaster.esm" : "CarriedB.esp", result);
+        Assert.Contains("forward", result, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(_cell.ID.ToString("X6"), result, StringComparison.OrdinalIgnoreCase);
         using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
         if (lane != "create")
@@ -297,7 +303,7 @@ public sealed class CarriedParentWinnerTests : IDisposable
     }
 
     [Fact]
-    public void AParentWinnerDependingOnTheInPlaceTargetRefusesWithoutChangingIt()
+    public void ALaterParentWinnerDoesNotBecomeAnInPlaceTargetsMaster()
     {
         var b = SkyrimMod.CreateFromBinary(_b, SkyrimRelease.SkyrimSE);
         var keys = new[] { ModKey.FromNameAndExtension("CarriedMaster.esm"), ModKey.FromNameAndExtension("CarriedA.esp") };
@@ -305,12 +311,99 @@ public sealed class CarriedParentWinnerTests : IDisposable
             .WithExtraIncludedMasters(keys).Write();
         Order(true);
         using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "cycle-data"), TestCorpus.Path);
-        var before = File.ReadAllBytes(_a);
+        var before = CellBody(_a);
         var result = ApplyTools.Apply(svc, in_place: "CarriedA.esp", acknowledge: true,
             ops: JsonSerializer.SerializeToElement(new[] { new { formid = _child.ToString(), field_path = "Placement.Position", value = "40,50,60" } }));
-        Assert.Contains("circular master dependency", result);
-        Assert.Equal(before, File.ReadAllBytes(_a));
+        Assert.DoesNotContain("error:", result);
+        Assert.Equal(before, CellBody(_a));
+        using var written = SkyrimMod.CreateFromBinaryOverlay(_a, SkyrimRelease.SkyrimSE);
+        Assert.DoesNotContain(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedB.esp");
+        Assert.Equal(new P3Float(40, 50, 60), written.EnumerateMajorRecords<IPlacedObjectGetter>().Single().Placement!.Position);
         Assert.Empty(Directory.GetFileSystemEntries(Output));
+    }
+
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AFreshParentInAnActiveExtendedPatchUsesOnlyProvidersBelowIt(bool partialBefore, bool excludedBefore)
+    {
+        if (partialBefore)
+        {
+            var a = SkyrimMod.CreateFromBinary(_a, SkyrimRelease.SkyrimSE);
+            a.EnumerateMajorRecords<Cell>().Single().MajorRecordFlagsRaw |= 0x4000;
+            var master = ModKey.FromNameAndExtension("CarriedMaster.esm");
+            a.BeginWrite.ToPath(_a).WithLoadOrder(new[] { master })
+                .WithKnownMasters(new[] { new KeyedMasterStyle(master, MasterStyle.Full) }).Write();
+        }
+        Order(true);
+        FormKey obj;
+        using (var a = SkyrimMod.CreateFromBinaryOverlay(_a, SkyrimRelease.SkyrimSE)) obj = a.EnumerateMajorRecords<IPlacedObjectGetter>().Single().Base.FormKey;
+        using (var seed = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "active-seed"), TestCorpus.Path))
+        {
+            var result = ApplyTools.Apply(seed, patch: "CarriedActive", ops: JsonSerializer.SerializeToElement(new[]
+                { new { formid = obj.ToString(), field_path = "EditorID", value = "ActiveStatic" } }));
+            Assert.DoesNotContain("error:", result);
+        }
+        var path = Directory.GetFiles(Mods, "CarriedActive.esp", SearchOption.AllDirectories).Single();
+        var folder = Path.GetDirectoryName(path)!;
+        if (excludedBefore)
+        {
+            var bad = new SkyrimMod(new ModKey("CarriedBlocked", ModType.Plugin), SkyrimRelease.SkyrimSE);
+            PutCell(bad, new Cell(_cell, SkyrimRelease.SkyrimSE) { WaterHeight = 321 });
+            bad.Packages.AddNew().EditorID = "BrokenParentPackage";
+            var badFolder = Path.Combine(Mods, "Blocked"); Directory.CreateDirectory(badFolder);
+            var badPath = Path.Combine(badFolder, bad.ModKey.FileName);
+            var master = ModKey.FromNameAndExtension("CarriedMaster.esm");
+            bad.BeginWrite.ToPath(badPath).WithLoadOrder(new[] { master })
+                .WithKnownMasters(new[] { new KeyedMasterStyle(master, MasterStyle.Full) }).Write();
+            var bytes = File.ReadAllBytes(badPath);
+            int pos = bytes.AsSpan().IndexOf("PKCU"u8); Assert.True(pos >= 0);
+            BitConverter.GetBytes((ushort)99).CopyTo(bytes, pos + 4); File.WriteAllBytes(badPath, bytes);
+            File.AppendAllText(Path.Combine(Profile, "modlist.txt"), "+Blocked\n");
+        }
+        var names = new List<string> { "CarriedMaster.esm", "CarriedA.esp" };
+        if (excludedBefore) names.Add("CarriedBlocked.esp");
+        names.AddRange(new[] { "CarriedActive.esp", "CarriedB.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), names);
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), names.Select(n => "*" + n));
+        File.AppendAllText(Path.Combine(Profile, "modlist.txt"), "+" + Path.GetFileName(folder) + "\n");
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "active-extend"), TestCorpus.Path);
+        var before = File.ReadAllBytes(path);
+        var answer = ApplyTools.Apply(svc, into: folder, ops: JsonSerializer.SerializeToElement(new[]
+            { new { formid = _child.ToString(), field_path = "Placement.Position", value = "40,50,60" } }));
+        if (excludedBefore)
+        {
+            Assert.Contains("CarriedBlocked.esp", answer);
+            Assert.Contains("this write could undo", answer);
+            Assert.Equal(before, File.ReadAllBytes(path));
+            return;
+        }
+        Assert.DoesNotContain("error:", answer);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
+        Assert.Equal(1, written.EnumerateMajorRecords<ICellGetter>().Single().WaterHeight);
+        Assert.Equal(0, written.EnumerateMajorRecords<ICellGetter>().Single().MajorRecordFlagsRaw & 0x4000);
+        Assert.DoesNotContain(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedB.esp");
+        Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == (partialBefore ? "CarriedMaster.esm" : "CarriedA.esp"));
+    }
+
+    [Fact]
+    public void ADeliberatelyForwardedLowerParentSurvivesAChildOnlyExtension()
+    {
+        Order(true);
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "forward-keep"), TestCorpus.Path);
+        var seed = ForwardTools.Forward(svc, source: "CarriedA.esp", formids: new[] { _cell.ToString() }, patch: "KeepForward");
+        Assert.DoesNotContain("error:", seed);
+        var path = Directory.GetFiles(Mods, "KeepForward.esp", SearchOption.AllDirectories).Single();
+        var before = CellBody(path);
+        var result = ApplyTools.Apply(svc, into: Path.GetDirectoryName(path), ops: JsonSerializer.SerializeToElement(new[]
+            { new { formid = _child.ToString(), field_path = "Placement.Position", value = "40,50,60" } }));
+        Assert.DoesNotContain("error:", result);
+        Assert.Equal(before, CellBody(path));
+        Assert.Contains("kept", result);
+        Assert.Contains("CarriedB.esp", result);
+        Assert.Contains("forward", result, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
