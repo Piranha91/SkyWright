@@ -183,6 +183,9 @@ def main():
         r = write(a.module_dir, local, "datadircheck", HOUSECARL_DATA_DIR=str(local / "houseCARL"))
         check(lines(ours / "history.jsonl") == 2 and fingerprint(legacy) == before,
               "the run lands in SkyWright's store and houseCARL's runs folder is unchanged")
+        check(r.stderr.count("HOUSECARL_DATA_DIR is set, but SkyWright's run log no longer follows it, so this run is "
+                             f"recorded in {ours}; set SKYWRIGHT_DATA_DIR or SKYWRIGHT_RUNLOG_DIR to choose the folder") == 1,
+              f"and says so once ({r.stderr.strip()[:160]!r})")
 
         print("-- 3  an old name set without its new one is refused, nothing written")
         for old, new, value in (("HOUSECARL_RUNLOG_DIR", "SKYWRIGHT_RUNLOG_DIR", str(legacy)),

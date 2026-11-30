@@ -186,6 +186,7 @@ def t3(root):
     env = dict(b.env)
     env.pop("HOUSECARL_EVAL_SETTINGS")
     env["HOUSECARL_DATA_DIR"] = str(b.dir / "data")
+    env["SKYWRIGHT_RUNLOG_DIR"] = str(b.dir / "runlog")
     pth = subprocess.run([sys.executable, str(EVALSETTINGS), "path"], capture_output=True, text=True, env=env)
     check(pth.returncode == 0 and Path(pth.stdout.strip()) == b.dir / "data" / NAME,
           f"3: without HOUSECARL_EVAL_SETTINGS the file is under HOUSECARL_DATA_DIR ({pth.stdout.strip()!r})")

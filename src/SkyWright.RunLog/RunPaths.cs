@@ -49,6 +49,10 @@ public static class RunPaths
         ("HOUSECARL_SESSION_ID", SessionIdVariable),
     };
 
+    /// <summary>houseCARL's data folder (still the in-process reader's): it placed houseCARL's run store and no longer
+    /// places SkyWright's, which is said once rather than followed or refused.</summary>
+    public const string LegacyDataDirVariable = "HOUSECARL_DATA_DIR";
+
     static string? Env(string name)
     {
         var v = Environment.GetEnvironmentVariable(name);
@@ -95,6 +99,8 @@ public static class RunPaths
         {
             var said = new List<string>();
             if (!string.IsNullOrWhiteSpace(Override) || Refusal is not null) return said;
+            if (!IsSelectedStore && Env(LegacyDataDirVariable) is not null)
+                said.Add($"{LegacyDataDirVariable} is set, but SkyWright's run log no longer follows it, so this run is recorded in {StoreDir}; set {DataDirVariable} or {RunLogDirVariable} to choose the folder");
             if (IsSelectedStore && Env("HOUSECARL_SESSION_ID") is not null && Env(SessionIdVariable) is null)
                 said.Add($"HOUSECARL_SESSION_ID is set but {SessionIdVariable} is not, so this run is recorded without a session id; set {SessionIdVariable} to stamp one");
             return said;

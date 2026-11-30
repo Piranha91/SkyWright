@@ -106,6 +106,10 @@ public sealed class RunStoreLocationTests : IDisposable
         OneRun("datadircheck");
         Assert.Equal(1, Lines(Path.Combine(Ours, "history.jsonl")));
         Assert.Equal(before, LegacyFingerprint());
+        // not silently: said once, with where the run went and what to set
+        Assert.Equal(new[] { $"[SkyWright run log] HOUSECARL_DATA_DIR is set, but SkyWright's run log no longer follows it, so this run is recorded in {Ours}; set SKYWRIGHT_DATA_DIR or SKYWRIGHT_RUNLOG_DIR to choose the folder" }, _degraded);
+        OneRun("datadircheck2");
+        Assert.Single(_degraded);
     }
 
     [Theory]

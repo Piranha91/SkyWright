@@ -190,6 +190,9 @@ def store_notices() -> list[str]:
     said = []
     if store_refusal():
         return said
+    if not store_selected() and _env("HOUSECARL_DATA_DIR"):
+        said.append(f"HOUSECARL_DATA_DIR is set, but SkyWright's run log no longer follows it, so this run is recorded in "
+                    f"{store_dir()}; set {DATA_DIR_VARIABLE} or {RUNLOG_DIR_VARIABLE} to choose the folder")
     if store_selected() and _env("HOUSECARL_SESSION_ID") and not _env(SESSION_ID_VARIABLE):
         said.append(f"HOUSECARL_SESSION_ID is set but {SESSION_ID_VARIABLE} is not, so this run is recorded without a "
                     f"session id; set {SESSION_ID_VARIABLE} to stamp one")
