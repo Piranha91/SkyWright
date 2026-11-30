@@ -121,6 +121,63 @@ public sealed class CarriedParentWinnerTests : IDisposable
     }
 
     [Theory]
+    [Trait("tier", "unit")]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    public async Task PersistentAndSubCellParentsCarryThroughBinderAndWorkbench(bool topCell, bool app, bool compressed)
+    {
+        var worldKey = new FormKey(new ModKey("CarriedMaster", ModType.Master), 0x900);
+        foreach (var path in Directory.GetFiles(Mods, "*.*", SearchOption.AllDirectories))
+        {
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            var cell = mod.EnumerateMajorRecords<Cell>().Single();
+            mod.Cells.Records.Clear(); cell.Flags &= ~Cell.Flag.IsInteriorCell;
+            cell.IsCompressed = compressed;
+            var world = new Worldspace(worldKey, SkyrimRelease.SkyrimSE) { EditorID = "World" + mod.ModKey.Name, Name = "World " + mod.ModKey.Name };
+            if (topCell)
+            {
+                cell.MajorRecordFlagsRaw |= 0x400;
+                foreach (var child in cell.Temporary) { child.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(child); }
+                cell.Temporary.Clear(); world.TopCell = cell;
+            }
+            else
+            {
+                cell.Grid = new CellGrid { Point = new P2Int(0, 0) };
+                var sub = new WorldspaceSubBlock { GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+                sub.Items.Add(cell);
+                var block = new WorldspaceBlock { GroupType = GroupTypeEnum.ExteriorCellBlock }; block.Items.Add(sub);
+                world.SubCells.Add(block);
+            }
+            mod.Worldspaces.Add(world);
+            var masters = mod.ModKey == worldKey.ModKey ? Array.Empty<ModKey>() : new[] { worldKey.ModKey };
+            mod.BeginWrite.ToPath(path).WithLoadOrder(masters)
+                .WithKnownMasters(masters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+        }
+        if (app) await WorkbenchCommitCarriesTheParentsOwnWinner(true);
+        else BinderApplyCarriesTheParentsOwnWinner(true);
+        var patch = Path.Combine(Output, "houseCARL - CarriedPatch", "CarriedPatch.esp");
+        using var written = SkyrimMod.CreateFromBinaryOverlay(patch, SkyrimRelease.SkyrimSE);
+        var carriedWorld = Assert.Single(written.Worldspaces);
+        Assert.Equal("WorldCarriedB", carriedWorld.EditorID);
+        Assert.Equal(_cell, written.EnumerateMajorRecords<ICellGetter>().Single().FormKey);
+        if (topCell)
+        {
+            Assert.Equal(_cell, carriedWorld.TopCell!.FormKey);
+            Assert.Equal(_child, Assert.Single(carriedWorld.TopCell.Persistent).FormKey);
+            Assert.Empty(carriedWorld.SubCells);
+        }
+        else
+        {
+            Assert.Null(carriedWorld.TopCell);
+            Assert.Equal(_cell, Assert.Single(Assert.Single(Assert.Single(carriedWorld.SubCells).Items).Items).FormKey);
+        }
+    }
+
+    [Theory]
     [InlineData("extend")]
     [InlineData("in-place")]
     [InlineData("copy")]

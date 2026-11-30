@@ -438,9 +438,66 @@ public sealed class PartialFormWinnerTests : IDisposable
         Assert.Equal("InPlaceCompressedChild", child.EditorID);
     }
 
-    static byte[] WorldBody(string path)
+    [Theory]
+    [InlineData("interior", true)]
+    [InlineData("exterior", true)]
+    [InlineData("top", true)]
+    [InlineData("top", false)]
+    public void CompressedCellsKeepTheirWholeBodiesThroughTheParallelWriter(string shape, bool compressed)
     {
-        var record = ParentBytes(path, "WRLD");
+        var master = Path.Combine(_mods, "MasterMod", MasterName);
+        var mod = SkyrimMod.CreateFromBinary(master, SkyrimRelease.SkyrimSE);
+        var world = mod.Worldspaces.Single();
+        Assert.False(world.IsCompressed); // all three shapes must exercise the ordinary parallel path
+        var parent = shape == "interior" ? mod.EnumerateMajorRecords<Cell>().Single(c => c.FormKey == _cell)
+            : shape == "exterior" ? mod.EnumerateMajorRecords<Cell>().Single(c => c.FormKey == _gridCell)
+            : world.TopCell = new Cell(mod.GetNextFormKey(), SkyrimRelease.SkyrimSE) {
+                EditorID = "CompressedTop", MajorRecordFlagsRaw = 0x400, Flags = Cell.Flag.HasWater, WaterHeight = 456 };
+        var child = new PlacedObject(mod.GetNextFormKey(), SkyrimRelease.SkyrimSE) { EditorID = "CompressionControlChild" };
+        child.Base.SetTo(mod.Statics.First());
+        if (shape == "top") parent.Persistent.Add(child); else parent.Temporary.Add(child);
+        mod.BeginWrite.ToPath(master).WithNoLoadOrder().Write();
+        var plainBody = ParentBytes(master, "CELL", parent.FormKey.ID)[24..];
+        if (compressed) CompressWorldRecord(master, "CELL", parent.FormKey.ID);
+        byte[] Body(string file) => compressed ? CompressedBody(file, "CELL", parent.FormKey.ID) : ParentBytes(file, "CELL", parent.FormKey.ID)[24..];
+        Assert.Equal(plainBody, Body(master));
+        if (shape == "top")
+        {
+            // Exercise both product serializers directly; the separate binder/app regression covers carrying
+            // a top cell while these assertions pin its independently compressed body through both writers.
+            var written = SkyrimMod.CreateFromBinary(master, SkyrimRelease.SkyrimSE);
+            Assert.False(written.Worldspaces.Single().IsCompressed);
+            WriteEngine.RewriteWithMasters(written, Array.Empty<ISkyrimModGetter>(), Array.Empty<ModKey>(), master);
+            Assert.Equal(plainBody, Body(master));
+            written.EnumerateMajorRecords<PlacedObject>().Single(r => r.FormKey == child.FormKey).EditorID = "TopWriterChild";
+            WriteEngine.WriteInPlace(written, Array.Empty<ISkyrimModGetter>(), master, null, null);
+            Assert.Equal(plainBody, Body(master));
+            using var topRead = LoadOrderResolver.Build(new[] { master });
+            using var topSession = topRead.OpenSession();
+            Assert.Equal("TopWriterChild", topRead.Capture().GetRecord(topSession, MasterName, child.FormKey)!.EditorID);
+            return;
+        }
+        string Apply(string value, string? into = null, bool inPlace = false) => ApplyTools.Apply(_svc,
+            patch: into is null && !inPlace ? "CompressedCell" : null, into: into,
+            in_place: inPlace ? MasterName : null, acknowledge: inPlace,
+            ops: JsonSerializer.SerializeToElement(new[] { new { formid = Fid(child.FormKey), field_path = "EditorID", value } }));
+        var fresh = Apply("FreshChild"); Assert.True(!fresh.Contains("error:"), fresh);
+        var path = Directory.GetFiles(_mods, "CompressedCell.esp", SearchOption.AllDirectories).Single();
+        Assert.Equal(plainBody, Body(path));
+        var extend = Apply("ExtendedChild", Path.GetDirectoryName(path)); Assert.True(!extend.Contains("error:"), extend);
+        Assert.Equal(plainBody, Body(path));
+        var inPlace = Apply("InPlaceChild", inPlace: true); Assert.True(!inPlace.Contains("error:"), inPlace);
+        Assert.Equal(plainBody, Body(master));
+        using var reopened = LoadOrderResolver.Build(new[] { master, path });
+        using var session = reopened.OpenSession();
+        Assert.Equal("ExtendedChild", reopened.Capture().GetRecord(session, "CompressedCell.esp", child.FormKey)!.EditorID);
+    }
+
+    static byte[] WorldBody(string path) => CompressedBody(path, "WRLD");
+
+    static byte[] CompressedBody(string path, string type, uint? rawId = null)
+    {
+        var record = ParentBytes(path, type, rawId);
         Assert.NotEqual(0u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(8, 4)) & 0x40000);
         using var packed = new MemoryStream(record[28..]);
         using var zlib = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionMode.Decompress);
@@ -450,7 +507,7 @@ public sealed class PartialFormWinnerTests : IDisposable
         return unpacked.ToArray();
     }
 
-    static void CompressWorldRecord(string path)
+    static void CompressWorldRecord(string path, string type = "WRLD", uint? rawId = null)
     {
         var bytes = File.ReadAllBytes(path);
         int changed = 0;
@@ -464,7 +521,7 @@ public sealed class PartialFormWinnerTests : IDisposable
                 int size = checked((int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(4, 4)));
                 int next = at + (sig == "GRUP" ? size : 24 + size);
                 var body = sig == "GRUP" ? Rewrite(at + 24, next) : bytes[(at + 24)..next];
-                if (sig == "WRLD")
+                if (sig == type && (rawId is null || System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(12, 4)) == rawId))
                 {
                     uint flags = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(8, 4));
                     Assert.Equal(0u, flags & 0x40000);
@@ -487,7 +544,7 @@ public sealed class PartialFormWinnerTests : IDisposable
         File.WriteAllBytes(path, rewritten);
     }
 
-    static byte[] ParentBytes(string path, string type)
+    static byte[] ParentBytes(string path, string type, uint? rawId = null)
     {
         var bytes = File.ReadAllBytes(path);
         byte[]? Find(int start, int end)
@@ -497,7 +554,7 @@ public sealed class PartialFormWinnerTests : IDisposable
                 string sig = System.Text.Encoding.ASCII.GetString(bytes, at, 4);
                 int size = checked((int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at + 4, 4)));
                 if (sig == "GRUP") { if (Find(at + 24, at + size) is { } found) return found; at += size; }
-                else { if (sig == type) return bytes.AsSpan(at, 24 + size).ToArray(); at += 24 + size; }
+                else { if (sig == type && (rawId is null || System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at + 12, 4)) == rawId)) return bytes.AsSpan(at, 24 + size).ToArray(); at += 24 + size; }
             }
             return null;
         }
