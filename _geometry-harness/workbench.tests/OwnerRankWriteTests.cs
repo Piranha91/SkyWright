@@ -480,4 +480,25 @@ public sealed class OwnerRankWriteTests : IDisposable
         Assert.Equal(new FormKey(_faction.ModKey, 0x900), Assert.IsAssignableFrom<IFactionOwnerGetter>(owners[_minusOne]).Faction.FormKey);
         Assert.Equal(new[] { ExtraName, BaseName }, masters);
     }
+    [Fact]
+    public void ADryRunReportsAnUnreadableFactionOwnerWithoutThrowing()
+    {
+        using var resolver = LoadOrderResolver.Build(Order);
+        var outPath = Path.Combine(_root, "HcOrUnreadableOwner.esp");
+        var before = File.ReadAllBytes(_overPath);
+        using (var locked = new FileStream(_basePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            WritePatchBuilder.PatchOutcome? result = null;
+            var exception = Record.Exception(() => result = WritePatchBuilder.Apply(resolver, Rulebook,
+                new[] { NoOp(_minusOne) }, outPath, extend: false, dryRun: true));
+            Assert.Null(exception);
+            Assert.NotNull(result);
+            Assert.False(result.Success);
+            Assert.Contains("owner lookup", result.Error);
+            Assert.Contains("Nothing was written", result.Error);
+        }
+        Assert.False(File.Exists(outPath));
+        Assert.Equal(before, File.ReadAllBytes(_overPath));
+    }
+
 }

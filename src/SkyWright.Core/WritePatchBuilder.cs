@@ -941,7 +941,12 @@ public static class WritePatchBuilder
         for (int i = 0; i < resolver.PluginNames.Count; i++) priority[resolver.PluginNames[i]] = i;
 
         // Match the real writer before ranks can be mistaken for references in the preview.
-        OwnerRanks.Settle(mod, OwnerRanks.FactionIn(resolver.Capture()));
+        try { OwnerRanks.Settle(mod, OwnerRanks.FactionIn(resolver.Capture())); }
+        catch (Exception ex)
+        {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
+            return $"dry run: faction owner lookup failed ({WriteEngine.Describe(ex)}); the would-be masters could not be checked. Nothing was written.";
+        }
         var referenced = new Dictionary<ModKey, FormKey>();   // referenced plugin -> first record referencing it (for the refusal)
         foreach (var rec in mod.EnumerateMajorRecords())
         {
