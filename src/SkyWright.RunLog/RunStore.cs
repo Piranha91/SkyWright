@@ -274,7 +274,8 @@ public static class RunStore
         Interlocked.Increment(ref HistoryReads);
         var path = RunPaths.HistoryPath;
         if (!File.Exists(path)) return rows;
-        var needle = compatKey is null ? null : "\"compatKey\":\"" + compatKey + "\"";
+        // the key's quoted value, however the writer spaced its JSON (Python writes "compatKey": "…"); the parsed key decides
+        var needle = compatKey is null ? null : "\"" + compatKey + "\"";
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

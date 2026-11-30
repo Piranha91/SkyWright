@@ -350,6 +350,30 @@ public sealed class RunStoreBoundTests : IDisposable
         Assert.Equal(before + 1, SwRunLog.RunStore.HistoryReads);
     }
 
+    [Fact]
+    public void A_keyed_read_finds_Python_written_lines_and_Python_reads_CSharp_lines()
+    {
+        Directory.CreateDirectory(_store);
+        Assert.Null(SwRunLog.RunStore.WriteHistory(Rec("cskey", 1)));
+        var scripts = Path.Combine(TestCheckout.Root, "scripts");
+        var code = "import sys\nsys.path.insert(0, sys.argv[1])\nimport runlog\n"
+                 + "with runlog.Run('pykeyed', mode='m') as r:\n    pass\n"
+                 + "print(r.record['compatKey'])\n"
+                 + "print(sum(1 for x in runlog.read_history() if x.get('runId') == 'cskey-000001'))\n";
+        var psi = new ProcessStartInfo("python") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        foreach (var a in new[] { "-c", code, scripts }) psi.ArgumentList.Add(a);
+        psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = _store;
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("python did not start; put Python 3.12 on PATH and run again");
+        var outp = p.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        p.WaitForExit();
+        Assert.True(p.ExitCode == 0 && outp.Length == 2, p.StandardError.ReadToEnd());
+        Assert.Contains("\"compatKey\": \"", File.ReadAllText(History));              // Python's own spacing
+        var rows = SwRunLog.RunStore.ReadHistory(outp[0], out _, out var failure);
+        Assert.Null(failure);
+        Assert.Equal("pykeyed", Assert.Single(rows).Op);
+        Assert.Equal("1", outp[1]);
+    }
+
     // ---------------------------------------------------------------- events, active, cadence
 
     [Fact]
