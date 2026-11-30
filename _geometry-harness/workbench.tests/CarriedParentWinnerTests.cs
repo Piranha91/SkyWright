@@ -113,8 +113,11 @@ public sealed class CarriedParentWinnerTests : IDisposable
         Assert.Equal(new P3Float(40, 50, 60), written.EnumerateMajorRecords<IPlacedObjectGetter>().Single().Placement!.Position);
         // Independent on-disk comparison of the entire CELL record, without its following child GRUP.
         // Both files put the defining master first, and this CELL has no links: no FormID normalization is needed.
-        Assert.Equal(CellBody(parentAfterChild ? _b : _a), CellBody(patch));
-        Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == (parentAfterChild ? "CarriedB.esp" : "CarriedA.esp"));
+        // The owner's delta ruling (decision 154): B's water height and flag are its own changes against the master; A's
+        // copy equals the master, so A, loading later or not, contributes nothing. Either way the patch carries B's values.
+        Assert.Equal(CellBody(_b), CellBody(patch));
+        Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedB.esp");
+        if (!parentAfterChild) Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedA.esp");
     }
 
     [Theory]

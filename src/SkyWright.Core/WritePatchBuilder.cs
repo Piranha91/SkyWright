@@ -91,6 +91,13 @@ public static class WritePatchBuilder
         /// <summary>True ⇒ a DRY RUN: the real pipeline ran and stopped at the serialize; contract in docs/architecture/write-path.md.</summary>
         public bool DryRun { get; init; }
 
+        /// <summary>The parent-record conflicts that refused this call, as data (<see cref="ParentDelta"/>); empty otherwise.
+        /// <see cref="Error"/> says the same in one sentence. A call settles them with <see cref="ParentTake"/>s.</summary>
+        public IReadOnlyList<ParentConflict> ParentConflicts { get; init; } = Array.Empty<ParentConflict>();
+
+        /// <summary>How each parent record this call newly carries was built: its changes, sources and masters.</summary>
+        public IReadOnlyList<ParentPlan> ParentPlans { get; init; } = Array.Empty<ParentPlan>();
+
         public static PatchOutcome Fail(string error) =>
             new(false, error, "", false, Array.Empty<string>(), Array.Empty<OpResult>(), 0);
 
@@ -240,10 +247,11 @@ public static class WritePatchBuilder
     public static PatchOutcome Apply(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<PatchEdit> edits, string outPath, bool extend, bool fullReadback = false,
-        IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources = null, bool dryRun = false)
+        IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources = null, bool dryRun = false,
+        IReadOnlyList<ParentTake>? parentTakes = null)
     {
         OrderStamp? epoch = null;
-        var outcome = ApplyCore(resolver, rulebook, edits, outPath, extend, fullReadback, copyFromSources, dryRun, ref epoch);
+        var outcome = ApplyCore(resolver, rulebook, edits, outPath, extend, fullReadback, copyFromSources, dryRun, parentTakes, ref epoch);
         return epoch is null ? outcome : outcome with { Stamp = epoch };
     }
 
@@ -251,7 +259,8 @@ public static class WritePatchBuilder
     static PatchOutcome ApplyCore(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<PatchEdit> edits, string outPath, bool extend, bool fullReadback,
-        IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources, bool dryRun, ref OrderStamp? epoch)
+        IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources, bool dryRun, IReadOnlyList<ParentTake>? parentTakes,
+        ref OrderStamp? epoch)
     {
         if (edits.Count == 0) return PatchOutcome.Fail("no edits supplied.");
 
@@ -458,8 +467,8 @@ public static class WritePatchBuilder
         if (SyncEditedTopicMarkers(patchMod, edits, ops) is { } syncErr)
             return PatchOutcome.Fail($"refused — {syncErr} (no patch written).");
 
-        if (CarriedParents.Refresh(patchMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult) is { } parentError)
-            return PatchOutcome.Fail(parentError);
+        if (CarriedParents.Refresh(patchMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult, parentTakes) is { } parentError)
+            return PatchOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentPlans = parentResult.Plans };
 
         // --- DRY RUN: stop AT the point of no return, with the one Phase-4 hazard the halt skips re-checked by the same test. ---
         if (dryRun)
@@ -472,6 +481,7 @@ public static class WritePatchBuilder
             {
                 DryRun = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowWouldNote(fileName, mastersBefore, wouldMasters)),
+                ParentPlans = parentResult.Plans,
             };
         }
 
@@ -508,7 +518,8 @@ public static class WritePatchBuilder
 
         return new PatchOutcome(true, null, outPath, extend, masters, reported, bytes)
             { ReadBack = readBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
-              Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters)) };
+              Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters)),
+              ParentPlans = parentResult.Plans };
     }
 
     /// <summary>Two honesty notes on one outcome, in one string; two nulls stay null.</summary>

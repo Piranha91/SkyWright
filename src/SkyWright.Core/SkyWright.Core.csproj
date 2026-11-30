@@ -33,6 +33,9 @@
     <EmbeddedResource Include="engine-supplied-forms.json" LogicalName="HousecarlCore.engine-supplied-forms.json" />
     <EmbeddedResource Include="skypatcher-catalog.json" LogicalName="HousecarlCore.skypatcher-catalog.json" />
     <EmbeddedResource Include="skypatcher-fieldmap.json" LogicalName="HousecarlCore.skypatcher-fieldmap.json" />
+    <!-- SkyWright's one list of record fields that are not authored game data (also built into the engine for the
+         lost-edit checks); the parent-record rule (ParentDelta) leaves them out of its properties -->
+    <EmbeddedResource Include="..\..\data\record-field-scope.json" LogicalName="SkyWright.Core.record-field-scope.json" />
   </ItemGroup>
 
 </Project>

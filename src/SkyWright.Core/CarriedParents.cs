@@ -10,14 +10,21 @@ namespace SkyWright.Core;
 /// Existing parent records are kept; child groups survive when a newly carried parent is replaced.</summary>
 internal static class CarriedParents
 {
-    internal sealed record Result(IReadOnlyList<ModKey> Masters, string? Warning, IReadOnlyDictionary<FormKey, string> Hosts);
+    internal sealed record Result(IReadOnlyList<ModKey> Masters, string? Warning, IReadOnlyDictionary<FormKey, string> Hosts)
+    {
+        /// <summary>How each newly carried parent was built (<see cref="ParentDelta"/>).</summary>
+        public IReadOnlyList<ParentPlan> Plans { get; init; } = Array.Empty<ParentPlan>();
+
+        /// <summary>The conflicts left open, as data; non-empty only when Refresh refused for them.</summary>
+        public IReadOnlyList<ParentConflict> Conflicts { get; init; } = Array.Empty<ParentConflict>();
+    }
 
     internal static HashSet<FormKey> ExistingIn(SkyrimMod mod) => mod.EnumerateMajorRecords()
         .Where(r => r is ICellGetter or IWorldspaceGetter or IDialogTopicGetter).Select(r => r.FormKey).ToHashSet();
 
     internal static string? Refresh(SkyrimMod destination, LoadOrderResolver.IndexView view,
         LoadOrderResolver.OverlaySession session, IEnumerable<FormKey> edited, IReadOnlySet<FormKey> existingParents,
-        out Result result)
+        out Result result, IReadOnlyList<ParentTake>? takes = null)
     {
         var hosts = new Dictionary<FormKey, string>();
         result = new Result(Array.Empty<ModKey>(), null, hosts);
@@ -45,6 +52,7 @@ internal static class CarriedParents
             // Existing header dependencies can include a winner carried by a previous call. An unrelated
             // extension must not silently remove that ordering guarantee while retaining the parent body.
             var masters = destination.ModHeader.MasterReferences.Select(m => m.Master).ToHashSet();
+            var plans = new List<ParentPlan>();
             foreach (var key in ordered)
             {
                 if (view.ExcludedWriteRefusal(key) is { } excluded) return excluded;
@@ -71,9 +79,15 @@ internal static class CarriedParents
                     if (key.ModKey == destination.ModKey) continue; // newly created destination-local parent
                     return $"cannot carry parent {FormIdToken.Of(key)} because no readable winner loads below '{destinationName}'; enable its defining plugin before the destination and retry, nothing was written.";
                 }
-                var winner = new ConflictNode(chosen.WinnerPlugin, view.FetchRecord(session, chosen.WinnerPlugin, key));
+                // Built property by property from each plugin's own changes (ParentDelta); the selected winner is the base.
+                var plan = ParentDelta.PlanCore(view, session, key, destinationName, takes, out var bodies, out var planRefusal);
+                if (plan is null) return planRefusal;
+                plans.Add(plan);
+                if (!plan.Settled) continue;   // refused below, with every open conflict listed
+                var winner = new ConflictNode(plan.BasePlugin, bodies[plan.BasePlugin]);
                 var winnerKey = ModKey.FromFileName(winner.Plugin);
-                hosts[key] = $"parent {FormIdToken.Of(key)} carries '{winner.Plugin}' from below the destination";
+                hosts[key] = $"parent {FormIdToken.Of(key)} carries '{winner.Plugin}' from below the destination"
+                    + (plan.Sources.Count == 0 ? "" : ", with " + string.Join(", ", plan.Sources.Select(s => $"{s.Property} from '{s.Plugin}'" + (s.Taken ? " (chosen)" : ""))));
                 var pending = new Stack<ModKey>(); pending.Push(winnerKey);
                 var checkedMasters = new HashSet<ModKey>();
                 while (pending.TryPop(out var dependency))
@@ -92,10 +106,21 @@ internal static class CarriedParents
                 var fresh = WriteEngine.GenericGetOrAddAsOverride(destination, body,
                     WriteEngine.RecordNeedsSourceCache(body) ? session.LinkCacheFor(winner.Plugin) : null);
                 if (WriteEngine.RestoreChildGroup(fresh, carry, "Nothing was written.") is { } refusal) return refusal;
-                // The patch must load after the version it preserves, even if the parent's fields link only to its definer.
+                if (ParentDelta.Build(fresh, plan, bodies) is { } unwritable) return unwritable;
+                // The patch must load after the version it preserves, even if the parent's fields link only to its definer,
+                // and after every plugin whose change it carries.
                 masters.Add(winnerKey);
+                foreach (var m in plan.Masters) masters.Add(ModKey.FromFileName(m));
             }
-            result = new Result(masters.ToArray(), warnings.Count == 0 ? null : string.Join(" ", warnings), hosts);
+            var open = plans.Where(p => !p.Settled).ToList();
+            if (open.Count > 0)
+            {
+                result = new Result(Array.Empty<ModKey>(), null, hosts) { Plans = plans, Conflicts = open.SelectMany(p => p.Conflicts).ToList() };
+                return ParentDelta.OpenSentence(open);
+            }
+            if (takes?.FirstOrDefault(t => !plans.Any(p => p.Record == t.Record)) is { } stray)
+                return $"the choice for {FormIdToken.Of(stray.Record)} {stray.Property} names no parent record this write newly carries; drop it or name a carried parent, nothing was written.";
+            result = new Result(masters.ToArray(), warnings.Count == 0 ? null : string.Join(" ", warnings), hosts) { Plans = plans };
             return null;
         }
         catch (Exception ex)

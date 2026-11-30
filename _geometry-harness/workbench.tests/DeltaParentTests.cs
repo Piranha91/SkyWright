@@ -197,5 +197,182 @@ public sealed class DeltaParentTests : IDisposable
         Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "LuxUndo.esp");
     }
 
+    // ---- the core write entry: conflicts as data, and takes ----
+
+    static readonly Lazy<CorpusRulebook> Book = new(() => { HousecarlRulebook.Use(TestCorpus.Path); return CorpusRulebook.Load(TestCorpus.Path); });
+
+    string PluginPath(string file) => Path.Combine(Mods, Path.GetFileNameWithoutExtension(file), file);
+
+    WritePatchBuilder.PatchOutcome CoreApply(IReadOnlyList<ParentTake>? takes, bool dryRun = false, params string[] order)
+    {
+        if (order.Length == 0) order = new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" };
+        Directory.CreateDirectory(Path.GetDirectoryName(PatchPath)!);
+        using var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList());
+        return WritePatchBuilder.Apply(r, Book.Value, new[]
+        {
+            new WritePatchBuilder.PatchEdit { Target = _child, Path = new[] { "Placement", "Position" }, Verb = "Set", Value = "40,50,60" },
+        }, PatchPath, extend: false, dryRun: dryRun, parentTakes: takes);
+    }
+
+    ICellGetter WrittenCell(out List<string> masters)
+    {
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        masters = written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
+        return written.EnumerateMajorRecords<ICellGetter>().Single().DeepCopy();
+    }
+
+    [Fact]
+    public void TheConflictIsReturnedAsDataWithEachPluginsChange()
+    {
+        MakeCityModLighting();
+        var o = CoreApply(null);
+        Assert.False(o.Success);
+        Assert.False(File.Exists(PatchPath));
+        var conflict = Assert.Single(o.ParentConflicts);
+        Assert.Equal(_cell, conflict.Record);
+        Assert.Equal("Lighting.AmbientColor", conflict.Property);   // one element, as SSEEdit shows it
+        Assert.Equal(new[] { "Lux.esp", "CityMod.esp" }, conflict.Changes.Select(c => c.Plugin));
+        Assert.All(conflict.Changes, c => Assert.Equal("DeltaMaster.esm", c.MadeFrom));
+        Assert.All(conflict.Changes, c => Assert.True(c.Complete && c.Old.Present && c.New.Present));
+        Assert.NotEqual(conflict.Changes[0].New.Text, conflict.Changes[1].New.Text);
+        var plan = Assert.Single(o.ParentPlans);
+        Assert.Contains(plan.Changes, c => c.Property == "WaterHeight" && c.Plugin == "WaterMod.esp");
+        Assert.False(plan.Settled);
+        // the dry run returns the same list
+        var dry = CoreApply(null, dryRun: true);
+        Assert.Equal(conflict.Changes.Select(c => c.Plugin), Assert.Single(dry.ParentConflicts).Changes.Select(c => c.Plugin));
+    }
+
+    [Theory]
+    [InlineData("CityMod.esp")]
+    [InlineData("Lux.esp")]
+    [InlineData("DeltaMaster.esm")]
+    public void ATakeSettlesTheConflictAndEveryOverruledPluginBecomesAMaster(string plugin)
+    {
+        MakeCityModLighting();
+        var o = CoreApply(new[] { new ParentTake(_cell, "Lighting", plugin) });
+        Assert.True(o.Success, o.Error);
+        var cell = WrittenCell(out var masters);
+        var expected = plugin switch { "CityMod.esp" => CityAmbient, "Lux.esp" => LuxAmbient, _ => VanillaAmbient };
+        Assert.Equal(expected.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
+        Assert.Equal(ModWater, cell.WaterHeight);
+        Assert.Contains("Lux.esp", masters);
+        Assert.Contains("CityMod.esp", masters);
+        Assert.Contains("WaterMod.esp", masters);
+        var plan = Assert.Single(o.ParentPlans);
+        if (plugin == "DeltaMaster.esm") Assert.Empty(plan.Sources);   // the base (WaterMod's copy) already holds the master's lighting
+        else Assert.Contains(plan.Sources, s => s.Property == "Lighting.AmbientColor" && s.Taken && s.Plugin == plugin);
+    }
+
+    [Fact]
+    public void AManualTakeOnAPropertyWithoutAConflictIsWritten()
+    {
+        var o = CoreApply(new[] { new ParentTake(_cell, "WaterHeight", "DeltaMaster.esm") });
+        Assert.True(o.Success, o.Error);
+        var cell = WrittenCell(out _);
+        Assert.Equal(VanillaWater, cell.WaterHeight);
+        Assert.Equal(LuxAmbient.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
+    }
+
+    [Theory]
+    [InlineData("Lighting", "Nobody.esp", "Nobody.esp")]
+    [InlineData("NotAProperty", "Lux.esp", "NotAProperty")]
+    public void ATakeThatNamesNoProviderOrPropertyRefuses(string property, string plugin, string named)
+    {
+        var o = CoreApply(new[] { new ParentTake(_cell, property, plugin) });
+        Assert.False(o.Success);
+        Assert.Contains(named, o.Error);
+        Assert.Contains("nothing was written", o.Error);
+        Assert.False(File.Exists(PatchPath));
+    }
+
+    /// <summary>Contract item 9: one provider changing what the winner already holds writes the winner's cell as part 1
+    /// does, and adds no master beyond the winner's.</summary>
+    [Fact]
+    public void DisjointChangesTheWinnerAlreadyHoldsChangeNothing()
+    {
+        var lux = ModKey.FromNameAndExtension("Lux.esp");
+        Save(Variant("LuxWater", c => { c.Lighting!.AmbientColor = LuxAmbient; c.WaterHeight = ModWater; }), Master, lux);
+        var o = CoreApply(null, false, "DeltaMaster.esm", "Lux.esp", "LuxWater.esp");
+        Assert.True(o.Success, o.Error);
+        Assert.Empty(Assert.Single(o.ParentPlans).Sources);
+        Assert.Equal(CellRecordBytes(PluginPath("LuxWater.esp")), CellRecordBytes(PatchPath));
+    }
+
+    /// <summary>The coordinator's granularity ruling: two plugins changing different members of the lighting, or different
+    /// bits of the cell's flags, changed different elements: both changes are carried, and nothing is a conflict.</summary>
+    [Fact]
+    public void DisjointMembersOfTheLightingAndBitsOfTheFlagsAreBothCarried()
+    {
+        Save(Variant("Fog", c => { c.Lighting!.FogFar = 9000; c.Flags |= Cell.Flag.UseSkyLighting; }), Master);
+        Save(Variant("WaterMod", c => { c.WaterHeight = ModWater; c.Flags |= Cell.Flag.HasWater; }), Master);
+        var o = CoreApply(null, false, "DeltaMaster.esm", "Lux.esp", "Fog.esp", "CityMod.esp", "WaterMod.esp");
+        Assert.True(o.Success, o.Error);
+        var cell = WrittenCell(out var masters);
+        Assert.Equal(LuxAmbient.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
+        Assert.Equal(9000, cell.Lighting.FogFar);
+        Assert.Equal(5, cell.Lighting.FogNear);
+        Assert.Equal(Cell.Flag.IsInteriorCell | Cell.Flag.UseSkyLighting | Cell.Flag.HasWater, cell.Flags);
+        Assert.Equal(ModWater, cell.WaterHeight);
+        Assert.Contains("Fog.esp", masters); Assert.Contains("Lux.esp", masters);
+        var plan = Assert.Single(o.ParentPlans);
+        Assert.Contains(plan.Sources, s => s.Property == "Flags.UseSkyLighting" && s.Plugin == "Fog.esp");
+        Assert.Contains(plan.Sources, s => s.Property == "Lighting.FogFar" && s.Plugin == "Fog.esp");
+    }
+
+    [Fact]
+    public void TheMadeFromOwnerPicksTheNewestMasterBelow()
+    {
+        var touchers = new[] { "Skyrim.esm", "A.esp", "B.esp", "C.esp" };
+        var masters = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Skyrim.esm", "A.esp" };
+        Assert.Equal("A.esp", MadeFrom.Pole(touchers, "C.esp", masters));
+        Assert.Equal("Skyrim.esm", MadeFrom.Pole(touchers, "A.esp", masters));
+        Assert.Null(MadeFrom.Pole(touchers, "Skyrim.esm", masters));
+        Assert.Equal("A.esp", MadeFrom.Pole(touchers, "Off.esp", masters));   // a plugin not among the touchers reads them all
+    }
+
+    [Fact]
+    public void ParentPropertiesLeaveOutOwnedChildrenAndBookkeeping()
+    {
+        var ids = ParentDelta.PropertiesOf(_vanilla)!;
+        Assert.Contains("WaterHeight", ids); Assert.Contains("Lighting.FogFar", ids); Assert.Contains("Lighting.AmbientColor", ids);
+        Assert.Contains("Flags.HasWater", ids); Assert.Contains(ids, i => i.StartsWith("RecordFlags.")); Assert.Contains("Regions", ids);
+        Assert.DoesNotContain("Lighting", ids); Assert.DoesNotContain("Flags", ids); Assert.DoesNotContain("Lighting.Versioning", ids);
+        Assert.DoesNotContain(ids, i => i.StartsWith("RecordFlags.Compressed") || i == "RecordFlags.0x00004000");
+        foreach (var no in new[] { "Temporary", "Persistent", "NavigationMeshes", "Landscape", "Timestamp", "FormVersion", "VersionControl",
+                                   "MajorFlags", "FormKey", "OcclusionData", "MaxHeightData", "UnknownGroupData" })
+            Assert.DoesNotContain(no, ids);
+        var topic = ParentDelta.PropertiesOf(new DialogTopic(_cell, SkyrimRelease.SkyrimSE))!;
+        Assert.Contains("Subtype", topic); Assert.DoesNotContain("SubtypeName", topic); Assert.DoesNotContain("Responses", topic);
+        var world = ParentDelta.PropertiesOf(new Worldspace(_cell, SkyrimRelease.SkyrimSE))!;
+        Assert.Contains(world, i => i.StartsWith("Parent.")); Assert.Contains("CloudModel", world);
+        // every field CarriedParents.BodyOnly masks (owned children and their group bookkeeping) is no element
+        foreach (var (ids2, masked) in new[]
+        {
+            (ids, new[] { "Landscape", "NavigationMeshes", "Persistent", "Temporary", "Timestamp", "UnknownGroupData", "PersistentTimestamp",
+                          "PersistentUnknownGroupData", "TemporaryTimestamp", "TemporaryUnknownGroupData" }),
+            (world, new[] { "TopCell", "SubCells", "SubCellsTimestamp", "SubCellsUnknown", "LargeReferences" }),
+            (topic, new[] { "Responses", "Timestamp", "Unknown" }),
+        })
+            foreach (var m in masked) Assert.DoesNotContain(ids2, i => i == m || i.StartsWith(m + ".", StringComparison.Ordinal));
+    }
+
+    static byte[] CellRecordBytes(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        byte[]? Find(int start, int end)
+        {
+            for (int at = start; at < end;)
+            {
+                var sig = System.Text.Encoding.ASCII.GetString(bytes, at, 4);
+                int size = checked((int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at + 4, 4)));
+                if (sig == "GRUP") { if (Find(at + 24, at + size) is { } cell) return cell; at += size; }
+                else { if (sig == "CELL") return bytes.AsSpan(at, 24 + size).ToArray(); at += 24 + size; }
+            }
+            return null;
+        }
+        return Find(0, bytes.Length) ?? throw new InvalidOperationException("no CELL: " + path);
+    }
+
     public void Dispose() { try { Directory.Delete(_root, true); } catch { /* fixture cleanup */ } }
 }
