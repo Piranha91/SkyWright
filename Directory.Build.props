@@ -17,6 +17,8 @@
          pdb's bytes, so every commit changed every program's dll (measured 2026-11-26: a checkout whose remote is a
          hosting service gets source link; one whose remote is a local folder does not). -->
     <EnableSourceLink>false</EnableSourceLink>
+    <!-- Not CET-compatible: under Mod Organizer 2 its usvfs hooks crash a CET (shadow stack) process at start. See https://mutagen-modding.github.io/Mutagen/best-practices/Mo2-Compatibility -->
+    <CETCompat>false</CETCompat>
   </PropertyGroup>
 
   <!-- The build layout, one folder per configuration: bin\<Configuration>\<the app's .NET version>\ holds SkyWright.exe,
