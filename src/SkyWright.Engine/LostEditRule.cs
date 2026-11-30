@@ -11,7 +11,8 @@ namespace SkyWright.Engine;
 //                    be read is not judged.
 //   made with what   the loser's own change is read against what it was made with: the highest-priority plugin among its
 //                    masters (transitively) that has the record (R5). A plugin that has none of them beneath it defines
-//                    the record and authored every field it holds.
+//                    the record and authored every field it holds. The rule's one owner is SkyWright.Core.MadeFrom,
+//                    which the parent-record rule (ParentDelta) calls too.
 //   lost             a field the loser changed (its value differs in game from what it was made with, or it removed a field
 //                    what it was made with has) whose winning value differs in game from the loser's. In game: the field
 //                    scope's exclusions, numbers at four decimals, record flags without the storage bit, masked integers,
@@ -72,16 +73,6 @@ public static class LostEditRule
         if (!v.Row) return new(false, SetAside: v.Reason);
         if (mastersUnread) return new(false, NotJudged: MastersUnread);
         return new(true);
-    }
-
-    /// <summary>What the loser was made with on this record: the last of <paramref name="touchers"/> (load order) below it
-    /// that is one of its masters; null when none is, and the loser then defines the record.</summary>
-    public static string? MadeWithPole(IReadOnlyList<string> touchers, string loser, IReadOnlySet<string> loserMasters)
-    {
-        int i = touchers.ToList().FindIndex(t => string.Equals(t, loser, StringComparison.OrdinalIgnoreCase));
-        for (int j = (i < 0 ? touchers.Count : i) - 1; j >= 0; j--)
-            if (loserMasters.Contains(touchers[j])) return touchers[j];
-        return null;
     }
 
     /// <summary>A map that keeps its keys in the order they were first added, as the Python dict it was ported from.</summary>

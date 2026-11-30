@@ -172,7 +172,7 @@ static class LostEditCheck
                 var lm = MastersOf(loser); var wm = MastersOf(winner);
                 var admit = LostEditRule.Admit(type, End(byName, loser), End(byName, winner), wm.Closure.Contains(loser), lm.Blind || wm.Blind, ctx.Instrument, scope, registration);
                 if (!admit.Judge) { if (admit.SetAside is { } sa) Add(setAside, sa); if (admit.NotJudged is { } nj) Add(unjudged, nj); continue; }
-                string? versus = ctx.Instrument ? "previous_provider" : LostEditRule.MadeWithPole(touchers, loser, lm.Closure);
+                string? versus = ctx.Instrument ? "previous_provider" : MadeFrom.Pole(touchers, loser, lm.Closure);
                 pending.Add(new Version(fid, type, S(tree, "editorid"), loser, winner, touchers, Lines(n, "deltas"), Complete(n), versus, providers));
             }
         }
@@ -248,7 +248,7 @@ static class LostEditCheck
         }
 
         // whether the winner changed each lost field itself, against what it was made with, or only carries an older value
-        var winnerPole = found.Select(x => x.V).Distinct().ToDictionary(v => v, v => LostEditRule.MadeWithPole(v.Touchers, v.Winner, MastersOf(v.Winner).Closure));
+        var winnerPole = found.Select(x => x.V).Distinct().ToDictionary(v => v, v => MadeFrom.Pole(v.Touchers, v.Winner, MastersOf(v.Winner).Closure));
         var winnerDeltas = new Dictionary<(string, string, string), JsonElement>();
         foreach (var g in winnerPole.Where(kv => kv.Value is not null).GroupBy(kv => (kv.Key.Winner, kv.Value!)))
             foreach (var (fid, row) in Rows(ctx, g.Select(kv => kv.Key.FormId), b => new() { ["formids"] = b, ["source"] = g.Key.Winner, ["versus"] = g.Key.Item2, ["project"] = new Dictionary<string, object?> { ["form"] = "delta" } },
