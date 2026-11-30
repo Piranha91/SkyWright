@@ -6,7 +6,7 @@ SkyWright is in development. It is not released, and this repository is not yet 
 
 ## Build and run
 
-Requirements: Windows, the .NET 9 SDK, and git.
+Requirements: Windows, the .NET 10 SDK, and git.
 
 ```
 git clone --recurse-submodules <this repository>

@@ -2,7 +2,7 @@
 
   <!-- Tests of SkyWright.Engine, moved from houseCARL's server tests with the code they test (M2). -->
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
