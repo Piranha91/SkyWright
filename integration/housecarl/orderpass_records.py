@@ -56,7 +56,10 @@ def read(a, out: Path, m: dict) -> dict:
         modlist = json.loads(Path(a.order).read_text(encoding="utf-8"))["Mods"] if a.order else m["folders"]
         ER.write_view(view, {"plugins": plugins, "mods": modlist}, ini)
         env = {"HouseCarl__DataDir": f"{a.game}/Data", "HouseCarl__ModsDir": str(folders["mods"]), "HouseCarl__ProfileDir": str(view),
-               "HOUSECARL_DATA_DIR": str(out / "reader-data"), "SKYWRIGHT_RUNLOG_DIR": str(out / "reader-data" / "runs")}
+               "HOUSECARL_DATA_DIR": str(out / "reader-data"), "SKYWRIGHT_RUNLOG_DIR": str(out / "reader-data" / "runs"),
+               "HouseCarl__Mo2InstanceDir": str(folders["instance"])}
+        if folders["overwrite"].is_dir():
+            env["HouseCarl__OverwriteDir"] = str(folders["overwrite"])
         res = ER.capture_arm({"planId": "orderpass"}, {"armId": "pass", "plugins": plugins}, baseline, a.reader, env, out / "records-session",
                              ER.FieldScope(), lambda s: print("records:", s, flush=True), deadline_s=a.deadline_min * 60, masters_of=masters_of)
         (out / "records.json").write_text(json.dumps({k: {"rows": v[0], "coverage": v[1]} for k, v in res.items()}), encoding="utf-8")

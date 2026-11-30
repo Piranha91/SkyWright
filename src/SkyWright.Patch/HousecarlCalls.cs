@@ -43,14 +43,16 @@ public static class HousecarlCalls
 
     /// <summary>A service over explicit Data, mods and profile folders (the server's explicit-paths mode, built as its own
     /// start-up builds it), its store and spilled results in <paramref name="dataDir"/>. The rulebook is one per
-    /// process (<see cref="HousecarlRulebook.Use"/>): a second, different one is refused.</summary>
+    /// process (<see cref="HousecarlRulebook.Use"/>): a second, different one is refused. Optional instanceRoots
+    /// (actual instance first) and overwriteDir follow <see cref="LoadOrderService.WithExplicitPaths"/>.</summary>
     public static LoadOrderService Open(string gameData, string modsDir, string profileDir, string dataDir, string corpusPath,
-                                       string[]? instanceRoots = null)
+                                       string[]? instanceRoots = null, string? overwriteDir = null)
     {
         HousecarlRulebook.Use(corpusPath);
-        Directory.CreateDirectory(dataDir);
         var store = new UserConfigStore(Path.Combine(dataDir, "houseCARL.user.json"));
-        return LoadOrderService.WithExplicitPaths(gameData, modsDir, profileDir, 0, store, instanceRoots);
+        var svc = LoadOrderService.WithExplicitPaths(gameData, modsDir, profileDir, 0, store, instanceRoots, overwriteDir);
+        Directory.CreateDirectory(dataDir);
+        return svc;
     }
 
     /// <summary>One call: the tool's public method with the arguments bound to its parameters by name, as the server's

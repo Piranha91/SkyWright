@@ -143,7 +143,8 @@ IReadOnlyList<string>? AssetLinks(string formid, string plugin)
 }
 try
 {
-    using var svc = costs.Measure("source-initialization", () => HousecarlCalls.Open(dataDir, modsDir, view, hcData, CorpusRulebook.CorpusPath));
+    using var svc = costs.Measure("source-initialization", () => HousecarlCalls.Open(dataDir, modsDir, view, hcData, CorpusRulebook.CorpusPath,
+        instanceRoots: mo2Folders.InstanceRoots));
     Func<string, IReadOnlyDictionary<string, object?>, string> OwnView(IReadOnlyList<string> mods)
     {
         string key = string.Join("|", mods);

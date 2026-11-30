@@ -153,7 +153,8 @@ def script(c: dict) -> dict:
     ]
     ids = [{"name": i["name"], "instance": c["instance"], "profile": i["profile"], "game": c["game"],
             **({"enable": i["enable"]} if "enable" in i else {}), **({"disable": i["disable"]} if "disable" in i else {})} for i in c["identities"]]
-    return {"schema": 1, "service": {"data": str(p["data"]), "mods": str(p["mods"]), "profile": str(p["profile"])}, "calls": calls, "identities": ids}
+    return {"schema": 1, "service": {"data": str(p["data"]), "mods": str(p["mods"]), "profile": str(p["profile"]),
+                                    "instance": c["instance"]}, "calls": calls, "identities": ids}
 
 
 def run(argv: list, env: dict | None = None) -> subprocess.CompletedProcess:
