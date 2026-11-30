@@ -7,8 +7,9 @@ usage: python compare.py A B [--allow FILE]     exit 0 equal (or only allowed di
 A recording (record.py) keeps raw files; this reads them, never a summary the recorder wrote. Each recording becomes a
 flat map of item -> value, and the maps are compared item by item. Only these narrow, named rewrites happen first:
 
-  created     meta.ini's created= value, after checking it is an ISO time; every other byte of meta.ini is compared,
-              marker, line endings and encoding included.
+  created     meta.ini's created= value, after checking it is an ISO time: its digits become 0, its shape (separators,
+              precision, zone) is kept; every other byte of meta.ini is compared, marker, line endings and encoding
+              included.
   out-folder  the recording's own replay folder, where a reply names a path under it, becomes <out>.
   timing      render_ms values and "in N ms" in a reply become 0.
   artifact    a spilled artifact's generated file name and its manifest's "created" time.
@@ -50,7 +51,7 @@ def canonical_meta_ini(b: bytes) -> bytes:
             datetime.fromisoformat(v.replace("Z", "+00:00"))
         except ValueError:
             return m.group(0)
-        return b"created=<created>"
+        return b"created=" + re.sub(rb"[0-9]", b"0", m.group(1))
     return CREATED.sub(sub, b)
 
 
@@ -91,6 +92,9 @@ def items(rec: Path) -> dict[str, str]:
     if not (rec / "recording.json").is_file():
         raise Refused(f"{rec} has no recording.json, so it is not a tier-2 recording; give a folder record.py wrote.")
     meta = json.loads((rec / "recording.json").read_text(encoding="utf-8"))
+    if not meta["inputs"]["unchangedAfter"] or not meta["identitiesRecomputed"]["ok"]:
+        raise Refused(f"{rec} failed its own checks (inputs unchanged after: {meta['inputs']['unchangedAfter']}, identities "
+                      f"recomputed: {meta['identitiesRecomputed']['ok']}), so it is not compared; record again on an unchanged lab.")
     out: dict[str, str] = {}
     replay = rec / "raw" / "replay"
     out_folder = meta["replayFolder"]
@@ -222,6 +226,8 @@ def self_test(real: Path | None) -> int:
             m = state_file(moved, "meta.ini")
             m.write_bytes(re.sub(rb"created=[^\r\n]*", b"created=2031-01-02T03:04:05.0000000Z", m.read_bytes()))
             check(f"{label}: another created= time compares equal", compare(base, moved, {}) == ([], []))
+            m.write_bytes(re.sub(rb"created=[^\r\n]*", b"created=2031-01-02T03:04:05Z", m.read_bytes()))
+            check(f"{label}: a created= time in another shape differs", len(compare(base, moved, {})[0]) == 1)
             m.write_bytes(re.sub(rb"created=[^\r\n]*", b"created=yesterday", m.read_bytes()))
             check(f"{label}: a created= value that is not a time differs", len(compare(base, moved, {})[0]) == 1)
             # one changed patch byte
@@ -263,6 +269,16 @@ def self_test(real: Path | None) -> int:
             # an allowed item is reported as allowed, not as a difference
             d, a = compare(base, byte, {k.split(":")[0]: "test" for k in compare(base, byte, {})[0]})
             check(f"{label}: an allowed difference is reported as allowed", d == [] and len(a) == 1)
+            # a recording whose own checks failed is refused, not compared
+            bad = copy("bad")
+            rj = bad / "recording.json"
+            doc = json.loads(rj.read_text(encoding="utf-8")); doc["inputs"]["unchangedAfter"] = False
+            rj.write_text(json.dumps(doc), encoding="utf-8")
+            try:
+                compare(base, bad, {})
+                check(f"{label}: a recording that failed its own checks is refused", False)
+            except Refused:
+                check(f"{label}: a recording that failed its own checks is refused", True)
             # an identity changed in the recording trips it
             ident = copy("identity")
             rj = ident / "raw" / "replay" / "replay.json"

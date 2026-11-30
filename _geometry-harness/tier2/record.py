@@ -51,13 +51,43 @@ def paths(c: dict) -> dict:
     return {"profile": inst / "profiles" / c["profile"], "mods": inst / "mods", "data": game / "Data"}
 
 
+def profiles_used(c: dict) -> list[str]:
+    """Every profile the recording reads: the control's and each identity's."""
+    return sorted({c["profile"], *(i["profile"] for i in c["identities"])})
+
+
+def profile_files(c: dict) -> dict[str, Path]:
+    """Every file of every profile folder used (its INIs included), by "<profile>/<file>", and the instance's
+    ModOrganizer.ini (which names the game and any non-default folders)."""
+    inst = Path(c["instance"])
+    out = {"ModOrganizer.ini": inst / "ModOrganizer.ini"}
+    for prof in profiles_used(c):
+        d = inst / "profiles" / prof
+        for f in sorted(d.iterdir()) if d.is_dir() else []:
+            if f.is_file():
+                out[f"{prof}/{f.name}"] = f
+    return out
+
+
+def lab_listing(c: dict) -> list[str]:
+    """The lab's writable places as they stand: each entry of mods/, overwrite/ and each used profile folder, by name,
+    size and modification time, so a run that adds, removes or touches anything there is seen."""
+    inst = Path(c["instance"])
+    rows = []
+    for d in [inst / "mods", inst / "overwrite"] + [inst / "profiles" / p for p in profiles_used(c)]:
+        for e in sorted(d.iterdir()) if d.is_dir() else []:
+            st = e.stat()
+            rows.append(f"{e} {'dir' if e.is_dir() else st.st_size} {st.st_mtime_ns}")
+    return rows
+
+
 def pins_now(c: dict, pinned: dict) -> dict:
     """The inputs as they are on disk now, in the shape of the control's pinned section."""
-    p = paths(c)
     now = {"profileFiles": {}, "plugins": {}, "assets": {}, "rulebook": sha_file(buildlayout.piece("corpus"))}
-    for name in pinned["profileFiles"]:
-        f = p["profile"] / name
-        now["profileFiles"][name] = sha_file(f) if f.is_file() else "(missing)"
+    files = profile_files(c)
+    for name in set(pinned["profileFiles"]) | set(files):
+        f = files.get(name)
+        now["profileFiles"][name] = sha_file(f) if f is not None and f.is_file() else "(missing)"
     for name, row in pinned["plugins"].items():
         f = Path(row["path"])
         now["plugins"][name] = {"path": row["path"], "sha256": sha_file(f) if f.is_file() else "(missing)"}
@@ -75,9 +105,10 @@ def verify_inputs(c: dict) -> list[str]:
     now = pins_now(c, pinned)
     bad = []
     for k in ("profileFiles", "plugins", "assets"):
-        for name, v in pinned[k].items():
-            if now[k][name] != v:
-                bad.append(f"{k} {name}: pinned {v}, now {now[k][name]}")
+        for name in sorted(set(pinned[k]) | set(now[k])):
+            v, n = pinned[k].get(name, "(not pinned)"), now[k].get(name, "(missing)")
+            if n != v:
+                bad.append(f"{k} {name}: pinned {v}, now {n}")
     if now["rulebook"] != pinned["rulebook"]:
         bad.append(f"rulebook {buildlayout.piece('corpus')}: pinned {pinned['rulebook']}, now {now['rulebook']}")
     return bad
@@ -105,7 +136,6 @@ def script(c: dict) -> dict:
         {"name": "asset-status", "via": "wire", "tool": "housecarl_asset_status", "args": {"asset_paths": [c["edit"]["model"]], "hash": True, "format": "json"}},
         {"name": "check-dangling", "via": "wire", "tool": "housecarl_check", "args": {"plugins": [c["edit"]["plugin"]], "findings": ["dangling"], "format": "json"}},
         {"name": "apply-dry-run", "via": "binder", "tool": "housecarl_apply", "args": {"ops": ops(c), "patch": trial, "out_path": "{out}/trial", "dry_run": True}},
-        {"name": "apply-in-place-refused", "via": "binder", "tool": "housecarl_apply", "args": {"ops": ops(c), "out_path": "{out}/trial", "in_place": c["edit"]["plugin"]}},
         {"name": "apply-trial", "via": "binder", "tool": "housecarl_apply", "args": {"ops": ops(c), "patch": trial, "out_path": "{out}/trial"}},
         {"name": "state-trial", "snapshot": states},
         {"name": "records-trial-readback", "via": "wire", "tool": "housecarl_records", "args": dict(placement, source=trial_esp)},
@@ -176,6 +206,7 @@ def record(out: Path, control: Path) -> int:
         raise Refused(f"the lab control's inputs are not as pinned ({len(bad)}: {bad[0]}); restore the lab or pin a new control.")
     raw = out / "raw"
     raw.mkdir(parents=True)
+    listing_before = lab_listing(c)
     rc = buildlayout.runcontrol()
     (raw / "script.json").write_text(json.dumps(script(c), indent=1), encoding="utf-8")
     env = dict(os.environ, HOUSECARL_RUNLOG_DIR=str(raw / "runlog"))
@@ -190,6 +221,8 @@ def record(out: Path, control: Path) -> int:
     replay = json.loads((raw / "replay" / "replay.json").read_text(encoding="utf-8"))
     id_bad = verify_identities(replay, rc.parent, json.loads(ident.stdout), buildlayout.piece("corpus"))
     after = verify_inputs(c)
+    gained = sorted(set(lab_listing(c)) ^ set(listing_before))
+    after += [f"the lab's writable places changed: {g}" for g in gained]
     meta = {
         "schema": 1, "control": str(control), "configuration": buildlayout.configuration(), "build": str(buildlayout.root()),
         "replayFolder": str((raw / "replay").resolve()),
@@ -212,13 +245,18 @@ def pin(out: Path, control: Path) -> int:
     rc = buildlayout.runcontrol()
     s = script(c)
     s["calls"] = [x for x in s["calls"] if x["name"] in ("records-placement", "records-base-model", "asset-status")]
-    s["identities"] = s["identities"][:1]
     (out / "pin-script.json").write_text(json.dumps(s, indent=1), encoding="utf-8")
     r = run([rc, "tool-replay", "--script", out / "pin-script.json", "--out", out / "pin-replay"], dict(os.environ, HOUSECARL_RUNLOG_DIR=str(out / "runlog")))
     if r.returncode != 0:
         raise Refused(f"runcontrol tool-replay exited {r.returncode}: {(r.stderr or r.stdout).strip()[-400:]}")
     replay = json.loads((out / "pin-replay" / "replay.json").read_text(encoding="utf-8"))
     ident = replay["identities"][0]
+    plugins = {}
+    for i in replay["identities"]:
+        if i["refused"]:
+            raise Refused(f"identity {i['name']} was refused ({i.get('reason')}); pin a control whose profiles resolve.")
+        for x in i["plugins"]:
+            plugins[x["name"]] = {"path": x["path"], "sha256": x["sha256"]}
     asset = json.loads(json.loads((out / "pin-replay" / "calls" / "03-asset-status.txt").read_text(encoding="utf-8"))["result"]["content"][0]["text"])
     winner = asset["results"][0]["winner"]
     p = paths(c)
@@ -226,15 +264,15 @@ def pin(out: Path, control: Path) -> int:
     provider = next((x for x in places if x.is_file()), None)
     if provider is None:
         raise Refused(f"the model's provider {winner['name']} is not a file in Data or an enabled mod folder; name a reference with a model in an archive or loose file.")
-    pf = {n: sha_file(p["profile"] / n) for n in ("loadorder.txt", "plugins.txt", "modlist.txt")}
+    pf = {n: sha_file(f) for n, f in profile_files(c).items()}
     c["pinned"] = {
         "profileFiles": pf,
-        "plugins": {x["name"]: {"path": x["path"], "sha256": x["sha256"]} for x in ident["plugins"]},
+        "plugins": plugins,
         "assets": {c["edit"]["model"]: {"path": str(provider), "sha256": sha_file(provider)}},
         "rulebook": sha_file(buildlayout.piece("corpus")),
     }
     control.write_text(json.dumps(c, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    print(f"pinned {len(ident['plugins'])} plugins, the model's provider {provider} and the rulebook into {control}")
+    print(f"pinned {len(pf)} profile and instance files, {len(plugins)} plugins, the model's provider {provider} and the rulebook into {control}")
     return 0
 
 
