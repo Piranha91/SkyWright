@@ -1253,8 +1253,10 @@ public static class WriteEngine
     /// <summary>Multi-master WritePatch: the FULL known-master set goes to the serializer so cross-plugin references
     /// resolve, while Mutagen keeps the header list lean; a referenced master absent from it still fails loud.</summary>
     internal static void WritePatch(SkyrimMod patchMod, IReadOnlyList<ISkyrimModGetter> knownMasters, string outputPath,
-                                    Func<FormKey, bool>? isFaction)
-        => WritePatch(patchMod, knownMasters, outputPath, extraMasters: null, preserveEncoding: false, isFaction);
+                                    Func<FormKey, bool>? isFaction, IReadOnlyList<ModKey>? carriedMasters = null)
+        => WritePatch(patchMod, knownMasters, outputPath,
+            carriedMasters is null ? null : BaselineMasters.Where(b => knownMasters.Any(m => m.ModKey == b)).Concat(carriedMasters).Distinct().ToArray(),
+            preserveEncoding: false, isFaction);
 
     /// <summary>Requested rewrite masters are absent from the caller's supplied load order; no output was changed.</summary>
     public sealed class MissingRewriteMastersException(IReadOnlyList<ModKey> masters)
@@ -1411,7 +1413,7 @@ public static class WriteEngine
     /// baseline force-include and no floor, because this re-emits an EXISTING authored plugin. The caller MUST have
     /// released every overlay it holds on the target; see docs/architecture/write-path.md.</summary>
     public static void WriteInPlace(SkyrimMod targetMod, IReadOnlyList<ISkyrimModGetter> ownMasters, string outputPath,
-                                    string? dataDir, Func<FormKey, bool>? isFaction)
+                                    string? dataDir, Func<FormKey, bool>? isFaction, IReadOnlyList<ModKey>? carriedMasters = null)
     {
         var expected = targetMod.ModKey.FileName.String;
         var actual = Path.GetFileName(outputPath);
@@ -1431,7 +1433,7 @@ public static class WriteEngine
         // Same composed-null-arm serialize guard as WritePatch — an in-place edit can compose a record too.
         if (isFaction is not null) OwnerRanks.Settle(targetMod, isFaction);
         string staged;
-        try { staged = WriteInPlaceStaged(targetMod, ordered, outputPath); }
+        try { staged = WriteInPlaceStaged(targetMod, ordered, outputPath, carriedMasters); }
         // A value this file's own encoding cannot spell: in place there is no second pass, so this is a refusal.
         catch (Exception ex) when (PluginTextEncoding.RootUnspellable(ex) is { } bad)
         {
@@ -1462,14 +1464,14 @@ public static class WriteEngine
     }
 
     /// <summary>Stage 1 of the in-place write: own declared masters, the counter verbatim with NO floor, no baseline, staged in the sibling temp.</summary>
-    static string WriteInPlaceStaged(SkyrimMod targetMod, ISkyrimModGetter[] ordered, string outputPath)
+    static string WriteInPlaceStaged(SkyrimMod targetMod, ISkyrimModGetter[] ordered, string outputPath, IReadOnlyList<ModKey>? carriedMasters)
     {
         var tmpDir = Path.Combine(Path.GetDirectoryName(outputPath)!, ".housecarl-tmp");
         var tmpPath = Path.Combine(tmpDir, Path.GetFileName(outputPath));
         Directory.CreateDirectory(tmpDir);
         try
         {
-            SerializeInPlace(targetMod, ordered, outputPath, tmpPath, fileSystem: null);
+            SerializeInPlace(targetMod, ordered, outputPath, tmpPath, fileSystem: null, carriedMasters);
             return tmpPath;
         }
         catch (Exception oomCheck)
@@ -1482,10 +1484,11 @@ public static class WriteEngine
 
     /// <summary>The one in-place serialize, shared by the staged write and the round-trip check; a null order is the check's missing-master retry.</summary>
     internal static void SerializeInPlace(SkyrimMod targetMod, ISkyrimModGetter[]? ordered, string outputPath,
-                                          string writePath, System.IO.Abstractions.IFileSystem? fileSystem)
+                                          string writePath, System.IO.Abstractions.IFileSystem? fileSystem, IReadOnlyList<ModKey>? carriedMasters = null)
     {
         var target = targetMod.BeginWrite.ToPath(writePath, fileSystem);
         (ordered is null ? target.WithNoLoadOrder() : target.WithLoadOrder(ordered))   // the target's OWN masters — no whole-order, no baseline
+            .WithExtraIncludedMasters(carriedMasters ?? Array.Empty<ModKey>())
             .NoNextFormIDProcessing()          // persist the author's NextObjectID verbatim (no EnsureFormIdFloor)
             .WithEmbeddedEncodings(PluginTextEncoding.WriteInPlace(outputPath))
             .Write();
