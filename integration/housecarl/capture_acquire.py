@@ -153,7 +153,8 @@ def utcnow() -> str:
 def capture_tool_identity(vp=None) -> dict:
     """The capture's tool identity: this module, the point picker and the renderer build, the last as toolidentity's
     package digest of viewprobe's folder (its code, not its apphost, which a code change leaves byte-identical), and
-    the texture policy viewprobe inherits from this process (toolidentity.texture_policy_setting). A part
+    the texture policy viewprobe inherits from this process (toolidentity.texture_policy_setting), and the weather the
+    capture asks for (CAPTURE_WEATHER: none, so viewprobe's default, whose meaning its build carries). A part
     that is missing or unreadable is None, and evalpipeline.reusable_capture never reuses a result under such an
     identity, nor one taken with another identity."""
     import toolidentity
@@ -169,7 +170,15 @@ def capture_tool_identity(vp=None) -> dict:
     out_["viewprobe"] = rec_.get("digest") if rec_.get("state") == "present" else None
     # the texture policy viewprobe inherits from here changes a frame's texture pixels (toolidentity)
     out_["texturePolicy"] = toolidentity.texture_policy_setting()
+    # the weather lights the frame (sky, sun, ambient, fog): a result recorded before the identity named it (when
+    # viewprobe's default was the area's own weather) is captured again, never reused under the clear default
+    out_["weather"] = CAPTURE_WEATHER
     return out_
+
+
+#: The weather capture_argv asks viewprobe for: none, so an exterior takes viewprobe's default (SceneWeather.cs). The frame
+#: itself states which weather lit it (its viewprobe-weather metadata, copied onto the media item).
+CAPTURE_WEATHER = "viewprobe-default"
 
 
 def sha256_file(p: Path) -> str:
@@ -1906,6 +1915,8 @@ def _capture(a) -> int:
             # the texture policy the frame was drawn under (viewprobe TexturePolicy.cs): the bundle accepts renders only
             # under one stated policy (evalcontrol MediaRule.PolicyRefusal)
             texture_policy = im.info.get("viewprobe-textures") or None
+            # and the weather that lit it (viewprobe SceneWeather.Token; MediaRule.WeatherRefusal)
+            weather = im.info.get("viewprobe-weather") or None
         reported = meta.split("| pose:", 1)[1].split("|", 1)[0].strip() if "| pose:" in meta else None
         if not reported:
             result["reason"] = f"the {state} PNG carries no replay pose in its viewprobe metadata"
@@ -1923,7 +1934,7 @@ def _capture(a) -> int:
                         "description": f"{'navmesh comparison' if navmesh else 'split' if split else 'vignette'} "
                                        f"{vig.get('chapterId')} {state}: request {a.request}"},
             "state": request.get("state") or "baseline", "configurationFingerprint": fp, "fingerprintSource": "emitted",
-            "texturePolicy": texture_policy,
+            "texturePolicy": texture_policy, "weather": weather,
             "provenance": {"tool": "viewprobe", "capturedUtc": utcnow(), "argv": argv, "rendererHashes": renderer,
                            "captureRequest": a.request, "request": a.request,
                            "poseId": acq.get("poseId") if not relative else f"{acq.get('poseId')}:{state}",

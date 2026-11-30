@@ -75,11 +75,14 @@ public static class OverlayVerify
             var measured = OverlayBundle.AppMeasured(app);
             var media = Ev.Items(manifest.Get("evidence")).Select(PyValue.Dict).Where(e => Ev.Eq(e.Get("kind"), "media")).ToList();
             var renderPolicies = MediaRule.RenderPolicies(media);   // and every bundled render states one texture policy
+            var renderWeathers = MediaRule.RenderWeathers(media);   // and one weather
             foreach (var e in media)
                 if (MediaRule.IdentityRefusal(e, measured.Own, measured.Other, measured.State) is { reason: { } reason } r)
                     Defect("media-" + reason, e.Get("path"), r.detail!);
                 else if (MediaRule.PolicyRefusal(e, renderPolicies) is { reason: { } policy } p)
                     Defect("media-" + policy, e.Get("path"), p.detail!);
+                else if (MediaRule.WeatherRefusal(e, renderWeathers) is { reason: { } weather } w)
+                    Defect("media-" + weather, e.Get("path"), w.detail!);
         }
 
         var b = Ev.OrEmpty(verify.Get("bundle"));

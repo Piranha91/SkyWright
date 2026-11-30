@@ -92,6 +92,32 @@ public class SceneWeatherTests : IDisposable
         Assert.Null(SceneWeather.Current);
     }
 
+    // ---- the weather in the identity a picture is reused or compared by (the PNG's viewprobe-weather entry, the capture
+    // configuration's View.weather): two weathers never share one ---------------------------------------------------------
+
+    [Fact]
+    public void Two_weathers_never_share_an_identity()
+    {
+        Order();
+        SceneWeather.Resolve(interior: false, Cell);
+        string clear = SceneWeather.Token;
+        SceneWeather.Requested = "area";
+        SceneWeather.Resolve(interior: false, Cell);
+        string area = SceneWeather.Token;
+        SceneWeather.Auto = false; SceneWeather.Requested = null;
+        SceneWeather.Resolve(interior: false, Cell);
+        string none = SceneWeather.Token;
+        Assert.True(new[] { clear, area, none }.Distinct().Count() == 3,
+            $"the clear default, the area's weather and the studio lights share an identity: {clear} / {area} / {none}");
+        Assert.Equal("none", none);
+        // the record, not its name, and its time of day
+        Assert.NotEqual(SceneWeather.TokenOf(W("Same", Clear), false, false), SceneWeather.TokenOf(W("Same", Cloudy), false, false));
+        Assert.NotEqual(SceneWeather.TokenOf(W("X", Clear, "day"), false, false), SceneWeather.TokenOf(W("X", Clear, "night"), false, false));
+        Assert.NotEqual(SceneWeather.TokenOf(W("X", Clear), false, false), SceneWeather.TokenOf(W("X", Clear), true, false));
+        Assert.NotEqual(SceneWeather.TokenOf(W("X", Clear), false, false), SceneWeather.TokenOf(W("X", Clear), false, true));
+        Assert.Equal(SceneWeather.TokenOf(W("X", Clear), false, false), SceneWeather.TokenOf(W("Y", Clear), false, false));
+    }
+
     [Fact]
     public void An_order_without_the_clear_weather_takes_the_areas_and_says_so()
     {

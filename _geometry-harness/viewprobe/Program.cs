@@ -4778,6 +4778,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 View = new { navPlugin, navCellSpecs, navVersionSpecs, comparePlugins = compare is { } pair ? new[] { pair.A, pair.B } : null,
                              cullAbove, bosMode, stateView, replayArgs = shotReplay,
                              texturePolicy = ViewProbe.TexturePolicy.Current.Label,   // changes texture pixels (TexturePolicy.cs)
+                             weather = ViewProbe.SceneWeather.Token,   // lights the frame (SceneWeather.cs)
                              worldRead = ViewProbe.WorldReadChoice.ShotToken },   // which read the walk came from (WorldReadFeed.cs)
                 Note = "Input configuration before diagnostic view transformations; inspect PNG pose and view settings before media qualification."
             };

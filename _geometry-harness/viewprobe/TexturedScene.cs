@@ -4048,6 +4048,9 @@ static class TexturedScene
         // the texture policy the frame was drawn under (TexturePolicy.cs): it changes texture pixels, so a frame says it
         img.Metadata.GetPngMetadata().TextData.Add(new SixLabors.ImageSharp.Formats.Png.Chunks.PngTextData(
             "viewprobe-textures", TexturePolicy.Current.Token, string.Empty, string.Empty));
+        // the weather that lit it (SceneWeather.Token: the record and slot, or none): it sets the sky, sun, ambient and fog
+        img.Metadata.GetPngMetadata().TextData.Add(new SixLabors.ImageSharp.Formats.Png.Chunks.PngTextData(
+            "viewprobe-weather", SceneWeather.Token, string.Empty, string.Empty));
         // which read the frame's walk came from (WorldReadFeed.cs): recorded, not a reuse key (it draws the same records)
         img.Metadata.GetPngMetadata().TextData.Add(new SixLabors.ImageSharp.Formats.Png.Chunks.PngTextData(
             "viewprobe-world-read", WorldReadChoice.ShotToken, string.Empty, string.Empty));

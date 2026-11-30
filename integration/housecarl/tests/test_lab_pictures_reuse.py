@@ -381,6 +381,28 @@ def case_120_a_capture_made_under_another_texture_policy_is_captured_again():
     assert same is not None, "a request captured under the same texture policy was not reused"
 
 
+def case_121_a_capture_recorded_without_a_weather_is_captured_again():
+    """The weather lights the frame: a result whose identity names no weather (recorded before the default became the
+    clear sky) is never reused, one recorded under the same weather still is, and two weathers are two identities."""
+    with tempfile.TemporaryDirectory() as t:
+        fb = fake_build(Path(t))
+        now = CA.capture_tool_identity(str(fb["viewprobe"]))
+        qdir = Path(t) / "capture-w"
+        (qdir / "sequence").mkdir(parents=True)
+        old = {k: v for k, v in now.items() if k != "weather"}
+        (qdir / "sequence" / "capture-result.json").write_text(json.dumps(
+            {"request": "capture-w", "status": "captured", "toolIdentity": old}), encoding="utf-8")
+        reused = EP.reusable_capture({"id": "capture-w"}, qdir, now)
+        (qdir / "sequence" / "capture-result.json").write_text(json.dumps(
+            {"request": "capture-w", "status": "captured", "toolIdentity": now}), encoding="utf-8")
+        same = EP.reusable_capture({"id": "capture-w"}, qdir, now)
+        other = EP.reusable_capture({"id": "capture-w"}, qdir, {**now, "weather": "area"})
+    assert "weather" in now, "the capture identity does not name the weather"
+    assert reused is None, "a capture recorded without a weather was reused under the clear default"
+    assert same is not None, "a capture recorded under the same weather was not reused"
+    assert other is None, "a capture recorded under one weather was reused under another"
+
+
 def _provenance_files():
     """Every program folder this build writes, by the layouts' own markers."""
     app = buildlayout.root()
