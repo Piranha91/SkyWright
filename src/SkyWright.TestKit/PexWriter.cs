@@ -1,7 +1,7 @@
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Pex;
 
-namespace HarnessShared;
+namespace SkyWright.TestKit;
 
 /// <summary>Writes byte-valid Skyrim <c>.pex</c> files: one object with a chosen table of Auto properties, or
 /// several bare objects.
