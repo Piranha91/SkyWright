@@ -51,12 +51,7 @@ public static class RecordHeaderKeys
                 int index = (int)(raw >> 24);
                 var key = new FormKey(index < masters.Count ? masters[index] : self, raw & 0xFFFFFF);
                 uint flags = BinaryPrimitives.ReadUInt32LittleEndian(here.Span.Slice(8, 4));
-                bool partial = key.ModKey != self && (flags & 0x4000) != 0 && (rec.RecordType.Type switch
-                {
-                    "WRLD" or "DIAL" => true,
-                    "CELL" => !inWorld || (flags & 0x400) != 0,
-                    _ => false,
-                });
+                bool partial = PartialForms.InEffect(key, self, flags, rec.RecordType.Type, inWorld);
                 keys.Add(new Entry(key, partial));
                 p += rec.TotalLength;
             }

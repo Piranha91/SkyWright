@@ -421,7 +421,7 @@ public sealed class LoadOrderResolver : IDisposable
             {
                 foreach (var ctx in ov.EnumerateMajorRecordContexts())
                 {
-                    keys.Add((ctx.Record.FormKey, PartialInEffect(ctx, ov.ModKey)));
+                    keys.Add((ctx.Record.FormKey, PartialForms.InEffect(ctx, ov.ModKey)));
                     ContainmentIndex.Stage(ctx, edges);
                 }
             }
@@ -485,27 +485,6 @@ public sealed class LoadOrderResolver : IDisposable
             failures, excluded, unopenable, excludedPlugins, maxDepth, ComputeEpoch(_names, _paths, _stamps, excludedPlugins),
             light, firstUnknownKind, firstUnknownKindName, containment, masterBlock, displaced,
             excludedTouches.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()), partialWinner);
-    }
-
-    // A temporary exterior CELL never acts as a partial form. Like the selected upstream fix, this reads
-    // this copy's Persistent flag; xEdit consults the master's flag instead. No subrecord is needed here.
-    static bool PartialInEffect(IModContext ctx, ModKey plugin)
-    {
-        if (ctx.Record is not IMajorRecordGetter rec || (rec.MajorRecordFlagsRaw & 0x4000) == 0 || rec.FormKey.ModKey == plugin)
-            return false;
-        return rec switch
-        {
-            ICellGetter => (rec.MajorRecordFlagsRaw & (int)Cell.MajorFlag.Persistent) != 0 || !InWorldspace(ctx),
-            IWorldspaceGetter or IDialogTopicGetter => true,
-            _ => false,
-        };
-
-        static bool InWorldspace(IModContext ctx)
-        {
-            for (var up = ctx.Parent; up is not null; up = up.Parent)
-                if (up.Record is IMajorRecordGetter ancestor) return ancestor is IWorldspaceGetter;
-            return false;
-        }
     }
 
     /// <summary>The epoch fingerprint: a deterministic identity for ONE build, over every plugin's filename, RESOLVED PATH and freshness stamp in priority order plus which plugins it
