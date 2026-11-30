@@ -1,0 +1,571 @@
+{
+  "schema": 1,
+  "methods": [
+    {
+      "binding": "tool",
+      "tool": "housecarl_records",
+      "declaringType": "RecordsTools",
+      "method": "Records",
+      "static": true,
+      "returns": "String",
+      "params": [
+        {
+          "name": "svc",
+          "type": "LoadOrderService"
+        },
+        {
+          "name": "formids",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "types",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "plugins",
+          "type": "RecordsScope?",
+          "default": "null"
+        },
+        {
+          "name": "conflicts_only",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "where",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "where_source",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "references",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "source",
+          "type": "JsonElement?",
+          "default": "null"
+        },
+        {
+          "name": "versus",
+          "type": "JsonElement?",
+          "default": "null"
+        },
+        {
+          "name": "fields_source",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "project",
+          "type": "RecordsProject?",
+          "default": "null"
+        },
+        {
+          "name": "walk",
+          "type": "RecordsWalk?",
+          "default": "null"
+        },
+        {
+          "name": "format",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "limit",
+          "type": "Int32",
+          "default": "500"
+        },
+        {
+          "name": "offset",
+          "type": "Int32",
+          "default": "0"
+        },
+        {
+          "name": "max_chars",
+          "type": "Int32",
+          "default": "0"
+        },
+        {
+          "name": "counts_only",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "to_file",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "ct",
+          "type": "CancellationToken",
+          "default": "null"
+        }
+      ],
+      "result": {
+        "type": "String",
+        "format=json": "one JSON object; its top-level members, in order",
+        "jsonKeys": [
+          "form",
+          "source",
+          "count",
+          "epoch",
+          "records",
+          "rendered",
+          "rows_read",
+          "render_ms",
+          "truncated"
+        ]
+      }
+    },
+    {
+      "binding": "tool",
+      "tool": "housecarl_apply",
+      "declaringType": "ApplyTools",
+      "method": "Apply",
+      "static": true,
+      "returns": "String",
+      "params": [
+        {
+          "name": "svc",
+          "type": "LoadOrderService"
+        },
+        {
+          "name": "ops",
+          "type": "JsonElement?",
+          "default": "null"
+        },
+        {
+          "name": "bundle",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "assignments",
+          "type": "JsonElement?",
+          "default": "null"
+        },
+        {
+          "name": "patch",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "into",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "out_path",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "in_place",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "acknowledge",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "dry_run",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "readback",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "format",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "max_chars",
+          "type": "Int32",
+          "default": "0"
+        }
+      ],
+      "result": {
+        "type": "String",
+        "text": "the tool answer as text; a refusal starts with error:"
+      }
+    },
+    {
+      "binding": "tool",
+      "tool": "housecarl_remove",
+      "declaringType": "RemoveTools",
+      "method": "Remove",
+      "static": true,
+      "returns": "String",
+      "params": [
+        {
+          "name": "svc",
+          "type": "LoadOrderService"
+        },
+        {
+          "name": "formids",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "into",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "in_place",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "acknowledge",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "format",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "max_chars",
+          "type": "Int32",
+          "default": "0"
+        }
+      ],
+      "result": {
+        "type": "String",
+        "text": "the tool answer as text; a refusal starts with error:"
+      }
+    },
+    {
+      "binding": "tool",
+      "tool": "housecarl_forward",
+      "declaringType": "ForwardTools",
+      "method": "Forward",
+      "static": true,
+      "returns": "String",
+      "params": [
+        {
+          "name": "svc",
+          "type": "LoadOrderService"
+        },
+        {
+          "name": "formids",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "source",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "patch",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "into",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "in_place",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "acknowledge",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "dry_run",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "readback",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "format",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "max_chars",
+          "type": "Int32",
+          "default": "0"
+        }
+      ],
+      "result": {
+        "type": "String",
+        "text": "the tool answer as text; a refusal starts with error:"
+      }
+    },
+    {
+      "binding": "tool",
+      "tool": "housecarl_asset_status",
+      "declaringType": "AssetTools",
+      "method": "AssetStatus",
+      "static": true,
+      "returns": "String",
+      "params": [
+        {
+          "name": "svc",
+          "type": "LoadOrderService"
+        },
+        {
+          "name": "asset_paths",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "under",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "formids",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "limit",
+          "type": "Int32",
+          "default": "0"
+        },
+        {
+          "name": "offset",
+          "type": "Int32",
+          "default": "0"
+        },
+        {
+          "name": "to_file",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "counts_only",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "hash",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "format",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "max_chars",
+          "type": "Int32",
+          "default": "0"
+        }
+      ],
+      "result": {
+        "type": "String",
+        "format=json": "one JSON object; its top-level members, in order",
+        "jsonKeys": [
+          "profile",
+          "read_incomplete",
+          "bsa_failures",
+          "bsa_failures_omitted",
+          "warnings",
+          "warnings_omitted",
+          "selector_notes",
+          "selector_notes_omitted",
+          "results",
+          "accounting",
+          "truncated"
+        ]
+      }
+    },
+    {
+      "binding": "tool",
+      "tool": "housecarl_check",
+      "declaringType": "CheckTools",
+      "method": "CheckTool",
+      "static": true,
+      "returns": "String",
+      "params": [
+        {
+          "name": "svc",
+          "type": "LoadOrderService"
+        },
+        {
+          "name": "plugins",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "types",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "formids",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "editorid_contains",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "property_contains",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "exclude",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "findings",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "counts_only",
+          "type": "Boolean",
+          "default": "false"
+        },
+        {
+          "name": "format",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "limit",
+          "type": "Int32",
+          "default": "1000"
+        },
+        {
+          "name": "seeds",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "source",
+          "type": "JsonElement?",
+          "default": "null"
+        },
+        {
+          "name": "to_file",
+          "type": "String?",
+          "default": "null"
+        },
+        {
+          "name": "max_chars",
+          "type": "Int32",
+          "default": "0"
+        }
+      ],
+      "result": {
+        "type": "String",
+        "format=json": "one JSON object; its top-level members, in order",
+        "jsonKeys": [
+          "families_ran",
+          "findings_defaulted",
+          "families_refused",
+          "families_not_selected",
+          "findings_scope",
+          "warnings",
+          "warnings_omitted",
+          "archive_read_failures",
+          "archive_read_failures_omitted",
+          "root_read_failures",
+          "root_read_failures_omitted",
+          "excluded_plugins",
+          "families"
+        ]
+      }
+    },
+    {
+      "binding": "service",
+      "declaringType": "LoadOrderService",
+      "method": "WithExplicitPaths",
+      "static": true,
+      "returns": "LoadOrderService",
+      "params": [
+        {
+          "name": "dataDir",
+          "type": "String"
+        },
+        {
+          "name": "modsDir",
+          "type": "String"
+        },
+        {
+          "name": "profileDir",
+          "type": "String"
+        },
+        {
+          "name": "maxPlugins",
+          "type": "Int32"
+        },
+        {
+          "name": "store",
+          "type": "UserConfigStore"
+        }
+      ],
+      "result": {
+        "type": "LoadOrderService"
+      }
+    },
+    {
+      "binding": "binder",
+      "declaringType": "HousecarlCalls",
+      "method": "Open",
+      "static": true,
+      "returns": "LoadOrderService",
+      "params": [
+        {
+          "name": "gameData",
+          "type": "String"
+        },
+        {
+          "name": "modsDir",
+          "type": "String"
+        },
+        {
+          "name": "profileDir",
+          "type": "String"
+        },
+        {
+          "name": "dataDir",
+          "type": "String"
+        },
+        {
+          "name": "corpusPath",
+          "type": "String"
+        }
+      ],
+      "result": {
+        "type": "LoadOrderService"
+      }
+    }
+  ]
+}

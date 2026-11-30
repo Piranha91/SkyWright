@@ -1,0 +1,1 @@
+threw System.InvalidOperationException: houseCARL's housecarl_remove was asked to edit a plugin in place, which SkyWright never does; this is a fault in SkyWright.

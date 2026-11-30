@@ -207,6 +207,7 @@ public static partial class SelfTest
         SelfTestLostEdits.Run(Case, Skip);
         SelfTestMissingAssets.Run(Case, Skip);
         SelfTestRegistration.Run(Case, Skip);
+        SelfTestToolReplay.Run(Case);
 
         Console.WriteLine($"{_green} green, {_red} red, {_skipped} skipped");
         return _red == 0 ? 0 : 1;

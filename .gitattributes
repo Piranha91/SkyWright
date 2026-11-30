@@ -7,3 +7,5 @@ docs/TOOLS.md text eol=lf
 _geometry-harness/tests/fixtures/old-bundles/** -text
 # The packaged held occlusion rule retains the exact recorded research bytes.
 data/occlusion-rule-held.json -text
+# the binder contract's recorded transcripts and pinned hashes are compared byte for byte: never converted
+_geometry-harness/workbench.tests/fixtures/binder/** -text

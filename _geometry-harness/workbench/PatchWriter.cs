@@ -166,6 +166,21 @@ internal sealed class PatchWriter : IAsyncDisposable
         return answer;
     }
 
+    /// <summary>The app's commit of the staged edits (<see cref="WorkbenchHost.CommitAsync"/>): a real write is refused
+    /// when a mod folder in the patch root already holds the plugin name, and when a staged nudge is not proven or was
+    /// rejected (Gate F, <see cref="NudgeRule.CommitRefusal"/>); then <see cref="CommitAsync"/> writes.</summary>
+    internal async Task<string> CommitStagedAsync(IReadOnlyList<PendingEdit> net, string patchName, bool dryRun,
+                                                  Func<Mutagen.Bethesda.Plugins.FormKey, bool> proving, CancellationToken ct = default)
+    {
+        var plugin = WorkbenchHost.PluginName(patchName);
+        if (!dryRun && Directory.Exists(Target.PatchRoot)
+            && Directory.EnumerateDirectories(Target.PatchRoot).FirstOrDefault(d => File.Exists(Path.Combine(d, plugin))) is { } holder)
+            throw new InvalidOperationException($"the mod folder '{Path.GetFileName(holder)}' already holds {plugin}; write to a new patch name.");
+        // Gate F: a nudge the probes have not proven, or rejected, is not written
+        if (!dryRun && NudgeRule.CommitRefusal(net, proving) is { } unproven) throw new InvalidOperationException(unproven);
+        return await CommitAsync(net, patchName, dryRun, ct: ct);
+    }
+
     /// <summary>One sentence naming the parent records a placement override carries with it (stage-2 review L-b): the
     /// write path copies each edited reference's CELL, and for an exterior its WRLD, as they win when the patch is written,
     /// so a patch loaded last masks any later edit to those records.</summary>

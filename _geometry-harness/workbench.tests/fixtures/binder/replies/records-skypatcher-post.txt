@@ -1,0 +1,37 @@
+reply:
+{
+  "form": "fields",
+  "source": "skypatcher overlay (post) — the winner after the SkyPatcher INI layer replays",
+  "epoch_covers_source": "false",
+  "count": 1,
+  "epoch": "<epoch>",
+  "records": [
+    {
+      "formid": "000810:HcWbWorld.esm",
+      "runtime_formid": "00000810",
+      "type": "PlacedObject",
+      "editorid": "HcWbRef",
+      "winner": "HcWbWorld.esm",
+      "override_depth": 1,
+      "source": "HcWbWorld.esm",
+      "fields": [
+        {
+          "path": "Placement",
+          "note": "[Placement]"
+        },
+        {
+          "path": "Placement.Position",
+          "value": "512,-256,64"
+        },
+        {
+          "path": "Placement.Rotation",
+          "value": "0.25,-0.4,4.78319"
+        }
+      ]
+    }
+  ],
+  "rendered": 1,
+  "rows_read": 1,
+  "render_ms": 0,
+  "truncated": false
+}

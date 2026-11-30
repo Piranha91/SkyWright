@@ -29,9 +29,9 @@ public sealed class TiltedRefWorld : IDisposable
     /// <summary>The model file the static names, when the world carries one: loose in the world's mod folder.</summary>
     internal string MeshFile => Path.Combine(Instance, "mods", "WorldMod", "meshes", "hcwb", "box.nif");
 
-    internal TiltedRefWorld(bool withMesh)
+    internal TiltedRefWorld(bool withMesh, string? root = null)
     {
-        Root = Path.Combine(Path.GetTempPath(), "hc-wb-world-" + Guid.NewGuid().ToString("N"));
+        Root = root ?? Path.Combine(Path.GetTempPath(), "hc-wb-world-" + Guid.NewGuid().ToString("N"));
         var profile = Path.Combine(Instance, "profiles", "Default");
         var mods = Path.Combine(Instance, "mods");
         Directory.CreateDirectory(profile); Directory.CreateDirectory(mods); Directory.CreateDirectory(DataDir);
