@@ -50,7 +50,7 @@ internal static class HarnessSuitesGuard
 
     internal static readonly Config SkyWright = new(
         PythonFolders: new[] { "_geometry-harness/tests", "_geometry-harness/viewprobe/tools", "_geometry-harness/planeassess", "integration/housecarl/tests" },
-        PythonSingles: Array.Empty<string>(),
+        PythonSingles: new[] { "scripts/test_runlog.py" },
         SelfTestFlags: new[] { "--self-test", "--moved-ref-selftest" },
         SuiteProbes: new[] { "crossprobe", "proofprobe" },
         Excluded: new[]

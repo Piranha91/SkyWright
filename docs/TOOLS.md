@@ -119,6 +119,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does subject qualification refuse wrong identities, invisible features and invalid evidence?](#tool-integration-housecarl-tests-test_subject_gate.py) — `integration/housecarl/tests/test_subject_gate.py`
 - [Does the AI-side overlay's opt-in live check leave defaults unchanged, and does evalcontrol import refuse bad live imports?](#tool-integration-housecarl-tests-test_evallive.py) — `integration/housecarl/tests/test_evallive.py`
 - [Does the GPU occlusion query count the same pixels as the CPU depth compare on this machine?](#tool-viewprobe.occlusion-query-selftest) — `viewprobe.occlusion-query-selftest`
+- [Does the Python run-log writer record honest runs: refusals, retries, deadlines, crashes and store failures included?](#tool-scripts-test_runlog.py) — `scripts/test_runlog.py`
 - [Does the actual overlap probe enforce the imported scene-scope contract?](#tool-_geometry-harness-tests-test_scene_scope_import.py) — `_geometry-harness/tests/test_scene_scope_import.py`
 - [Does the actual planner verify and export the camera justified by its queries?](#tool-_geometry-harness-viewprobe-tools-test_shotplan_plan.py) — `_geometry-harness/viewprobe/tools/test_shotplan_plan.py`
 - [Does the app's controller still accept an old lab bundle, say in one sentence what it does not check, and refuse the commands that moved to the houseCARL integration module?](#tool-_geometry-harness-tests-test_app_bundle_boundary.py) — `_geometry-harness/tests/test_app_bundle_boundary.py`
@@ -285,10 +286,10 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How do I verify an evidence bundle from its own files with the C# controller?](#tool-runcontrol.verify-bundle) — `runcontrol.verify-bundle`
 - [How do I write an explicit defaults file?](#tool-evalsettings.defaults) — `evalsettings.defaults`
 - [How do I write the population file for one patch plugin and its mod folder?](#tool-runcontrol.population) — `runcontrol.population`
-- [How do SkyWright's Python tools reach houseCARL's run-log adapter?](#tool-scripts-runlog.py) — `scripts/runlog.py`
 - [How do the real detectors compare across candidate load orders?](#tool-ordersweep) — `ordersweep`
 - [How do these worklist shots map to DevBench camera arguments?](#tool-shotplan.devbench) — `shotplan.devbench`
 - [How do two plugin navmesh versions differ visually?](#tool-viewprobe.compare) — `viewprobe.compare`
+- [How does a SkyWright Python tool record its runs in the same run log as the probes?](#tool-scripts-runlog.py) — `scripts/runlog.py`
 - [How does a predicted occlusion clash list score against an existing patch (hit, open, blind spot)?](#tool-planeassess.answerkey) — `planeassess.answerkey`
 - [How does an MCP client (Claude Code, Codex) read and drive the conflict review window: open a conflict, stage a move, write it and read the re-check?](#tool-workbench) — `workbench`
 - [How does every candidate patch change the detected conflict set?](#tool-differential-sweep) — `differential-sweep`
@@ -6297,15 +6298,30 @@ Modifiers (do not select a separate mode):
 
 ### scripts/runlog.py
 
-**How do SkyWright's Python tools reach houseCARL's run-log adapter?**
+**How does a SkyWright Python tool record its runs in the same run log as the probes?**
 
-Import it as runlog from a SkyWright tool; it loads the pinned submodule's module so the run-event contract keeps one owner.
+Import it as runlog from a SkyWright tool (Run for one operation, Runner for a driver of child processes); it is the Python owner of the run contract SkyWright.RunLog writes from C#.
 
-Inputs: The checked-out houseCARL submodule.
+Inputs: The run-log folder the caller's environment names, else the per-user store.
 
-Outputs: The real runlog module's names.
+Outputs: Event, live-snapshot and history lines in the run store.
 
-Source: [scripts/runlog.py](../scripts/runlog.py) — `houseCARL's run log, loaded from the pinned submodule`
+Source: [scripts/runlog.py](../scripts/runlog.py) — `Writes the SAME JSONL the C# adapter writes`
+
+
+<a id="tool-scripts-test_runlog.py"></a>
+
+### scripts/test_runlog.py
+
+**Does the Python run-log writer record honest runs: refusals, retries, deadlines, crashes and store failures included?**
+
+Qualify a change to scripts/runlog.py.
+
+Inputs: A temporary run store of its own.
+
+Outputs: Assertion results for: Does the Python run-log writer record honest runs: refusals, retries, deadlines, crashes and store failures included?
+
+Source: [scripts/test_runlog.py](../scripts/test_runlog.py) — `Tests for the Python run-log adapter`
 
 
 <a id="tool-seamprobe"></a>
