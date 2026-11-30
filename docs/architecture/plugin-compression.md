@@ -1,0 +1,9 @@
+# Compressed plugin records
+
+Every final write passes `PluginCompression.Verify` in `WriteEngine.CommitStagedPatch`, after serialization and before the atomic replacement. It walks all record and GRUP headers, decompresses every record with flag `0x40000`, and checks the declared unpacked size and zlib checksum. Record types unknown to the model are checked too. A failure names the record in one refusal sentence, removes the staged file and leaves the destination unchanged. This runs once per final publication, not on each in-memory roundtrip.
+
+The check uses one 64 KiB output buffer and a stack of containing group ends. Uncompressed payloads are skipped. A bounded input stream prevents decompression from reading the next record. The independent checksum check catches truncated trailers that `ZLibStream` can accept after producing all expected bytes.
+
+Before choosing this boundary, a synthetic 10,000-record measurement on this machine scanned a 655.6 MB uncompressed file in 73–83 ms. A 349.1 MB compressed file expanded to 655.36 MB in 886–945 ms over four passes, with about 4.2 MB total managed allocation per pass. These were generated local files, with warm filesystem caches; they are not production or cold-disk estimates. Evidence: `C:/hc-runs/2026-11-30-decouple-coord/stage-2f/compression-cost/` and `logs/compression-cost.log`.
+
+Mutagen 0.54.4's special parallel WRLD writer bypasses its normal compression wrapper. SkyWright selects the ordinary single-thread writer when a mod contains a compressed WRLD, both for final output and roundtrip checks. Other mods retain their normal writer path. Independent fixtures cover compressed WRLD and interior, exterior and persistent top CELL bodies; the publication guard additionally rejects malformed payloads, incorrect lengths, truncated trailers and bad checksums before any destination is replaced.
