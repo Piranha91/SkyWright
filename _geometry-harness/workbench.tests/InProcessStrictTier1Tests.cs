@@ -25,6 +25,23 @@ public sealed partial class InProcessStrictTests
         a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).Where(k => !a.TryGetValue(k, out var x) || !b.TryGetValue(k, out var y) || x != y)
          .Order(StringComparer.OrdinalIgnoreCase).ToList();
 
+    /// <summary>A case's file hashes against fixtures/binder/tier1-bytes.json; with SKYWRIGHT_BINDER_RECORD set, written
+    /// there instead and the test fails, so a recording never passes as a comparison.</summary>
+    static void BytesHold(string name, SortedDictionary<string, string> hashes)
+    {
+        var got = new System.Text.Json.Nodes.JsonObject(hashes.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => KeyValuePair.Create(kv.Key, (System.Text.Json.Nodes.JsonNode?)kv.Value)));
+        if (BinderInventoryTests.RecordDir is { } rec)
+        {
+            Directory.CreateDirectory(rec);
+            File.WriteAllText(Path.Combine(rec, "tier1-" + name + ".json"), got.ToJsonString(BinderInventoryTests.Indented) + "\n");
+            Assert.Fail($"recorded tier 1's {name} bytes to {rec}; nothing was compared.");
+        }
+        var file = Path.Combine(BinderInventoryTests.FixtureDir, "tier1-bytes.json");
+        var want = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))![name]
+                   ?? throw new Xunit.Sdk.XunitException($"no pinned bytes for {name} in {file}; record them with SKYWRIGHT_BINDER_RECORD.");
+        Assert.Equal(want.ToJsonString(), got.ToJsonString());
+    }
+
     static int PlacedCount(string esp, FormKey key) { using var m = SkyrimMod.CreateFromBinaryOverlay(esp, SkyrimRelease.SkyrimSE); return m.EnumerateMajorRecords<IPlacedObjectGetter>().Count(r => r.FormKey == key); }
 
     /// <summary>Before, trial, commit and revert, each captured on its own: which files exist in the trial folder and the
@@ -72,6 +89,14 @@ public sealed partial class InProcessStrictTests
         Assert.Empty(Diff(inputs, Contents(w.Instance, game)));
         var (pos, _) = await p.ReadPlacementAsync(TiltedRefWorld.Ref.ToString());
         Assert.Equal(TiltedRefWorld.Pos.X, pos.X, 3);
+
+        // the bytes of each state's files, pinned (meta.ini with its created= digits masked): the fixture is deterministic
+        var meta = Path.Combine(folder, "meta.ini");
+        BytesHold("before-trial-commit-revert", new()
+        {
+            ["trial esp"] = trial[Path.Combine(trialFolder, "WbT1Trial.esp")], ["trial meta.ini"] = trial[Path.Combine(trialFolder, "meta.ini")],
+            ["commit esp"] = commit[esp], ["commit meta.ini"] = commit[meta], ["revert esp"] = reverted[esp], ["revert meta.ini"] = reverted[meta],
+        });
 
         // the check rejects a wrong answer: a stray file in a destination is a difference
         File.WriteAllText(Path.Combine(o, "stray.txt"), "x");
