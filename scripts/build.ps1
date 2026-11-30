@@ -21,12 +21,17 @@ try {
         return $found[0].Split('/')[1]
     }
 
-    # The rulebook is SkyWright.Rulebook's: remade when missing, asked for, or made by another Mutagen or other generator
-    # sources (the stamp names the Mutagen version and the SHA-256 of the generator's sources, Schema.cs included).
+    # The rulebook is SkyWright.Rulebook's: remade when asked for (-Rulebook), when any file it writes is missing or no
+    # longer has the SHA-256 the stamp recorded for it (deleted, damaged or edited by hand), or when it would be made by
+    # another Mutagen or other generator sources (the stamp names the Mutagen version and the SHA-256 of the generator's
+    # sources, Schema.cs included). A remake starts from an empty generated\ folder.
     $generator = 'src\SkyWright.Rulebook\SkyWright.Rulebook.csproj'
     $out = 'generated'
     $corpus = Join-Path $out 'corpus.json'
     $stamp = Join-Path $out 'corpus.stamp'
+    $outputs = @('corpus.json', 'corpus.summary.md') + (@('arms', 'enums', 'index', 'polymorphic', 'records', 'structs') | ForEach-Object { "reference/$_.jsonl" })
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    function Get-Sha([string]$path) { -join ($sha.ComputeHash([System.IO.File]::ReadAllBytes($path)) | ForEach-Object { $_.ToString('x2') }) }
     dotnet build $generator -c Release -nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "the rulebook generator did not build; see the errors above." }
     dotnet restore src\SkyWright.Core\SkyWright.Core.csproj -nologo -v q
@@ -35,20 +40,23 @@ try {
     $coreMutagen = Get-MutagenVersion 'src\SkyWright.Core\SkyWright.Core.csproj'
     if ($mutagen -ne $coreMutagen) { throw "the rulebook generator builds on Mutagen $mutagen and SkyWright.Core on $coreMutagen; set the same version in both project files." }
     $sources = @(Get-ChildItem 'src\SkyWright.Rulebook' -File -Include *.cs, *.csproj -Recurse | Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' }) + @(Get-Item 'src\SkyWright.Core\Schema.cs')
-    $sha = [System.Security.Cryptography.SHA256]::Create()
     $lines = $sources | Sort-Object { $_.FullName.Substring($root.Length).ToLowerInvariant() } | ForEach-Object {
-        $rel = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
-        $hash = -join ($sha.ComputeHash([System.IO.File]::ReadAllBytes($_.FullName)) | ForEach-Object { $_.ToString('x2') })
-        "$hash  $rel"
+        "$(Get-Sha $_.FullName)  $($_.FullName.Substring($root.Length + 1).Replace('\', '/'))"
     }
-    $want = (@("mutagen $mutagen") + $lines) -join "`n"
+    $inputs = (@("mutagen $mutagen") + $lines) -join "`n"
+    # what each output hashes to now, in the stamp's form; a missing one reads "missing", which no stamp holds
+    $have = ($outputs | ForEach-Object { $f = Join-Path $root (Join-Path $out $_); "$(if (Test-Path $f) { Get-Sha $f } else { 'missing' })  output $_" }) -join "`n"
     $made = if (Test-Path $stamp) { (Get-Content $stamp -Raw).Trim() -replace "`r", '' } else { '' }
-    if ($Rulebook -or -not (Test-Path $corpus) -or $made -ne $want) {
-        Write-Host "making the rulebook ($corpus) with SkyWright.Rulebook on Mutagen $mutagen"
-        if (Test-Path $stamp) { Remove-Item $stamp }
+    $why = if ($Rulebook) { 'asked for' } elseif ($made -eq '') { 'not made yet' } elseif (-not $made.StartsWith($inputs + "`n")) { 'the generator or Mutagen changed' } elseif ($made -ne "$inputs`n$have") { 'an output is missing or changed' } else { '' }
+    if ($why) {
+        Write-Host "making the rulebook ($corpus) with SkyWright.Rulebook on Mutagen $mutagen ($why)"
+        if (Test-Path $out) { Remove-Item $out -Recurse -Force }
         dotnet run --project $generator -c Release --no-build -- $out (Join-Path $out 'reference')
         if ($LASTEXITCODE -ne 0) { throw "the rulebook generator failed; see the errors above." }
-        [System.IO.File]::WriteAllText((Join-Path $root $stamp), $want + "`n")
+        $missing = @($outputs | Where-Object { -not (Test-Path (Join-Path $out $_)) })
+        if ($missing.Count -gt 0) { throw "the rulebook generator did not write $($missing -join ', '); if its outputs changed, update the list in scripts\build.ps1." }
+        $have = ($outputs | ForEach-Object { "$(Get-Sha (Join-Path $root (Join-Path $out $_)))  output $_" }) -join "`n"
+        [System.IO.File]::WriteAllText((Join-Path $root $stamp), "$inputs`n$have`n")
     }
 
     # houseCARL's generator, built in the pin only for the run-coverage and tool-index guards (SkyWright.Guards runs it;
