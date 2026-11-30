@@ -257,9 +257,6 @@ internal sealed class ConflictMarks : IRenderOverlay
             _ => $"what of {inner} is inside {outer} was not finished ({r.Reason}); the part shown is what was decided",
         };
         string tip = string.Join("; ", new[] { Side(nameA, nameB, aInB), Side(nameB, nameA, bInA) }.Distinct()) + ".";
-#if !SKYRENDER_CUTOUT_TINT
-        tip += " This build cannot draw it through the outer object (that needs SkyRender 4.1): switch the outer object off for this object to see it.";
-#endif
         bool refusedBoth = aInB.Status == "refused" && bInA.Status == "refused";
         bool cardsOnly = new[] { aInB.Reason, bInA.Reason }.Any(x => x is "solid: empty_mesh" or "surface: empty_mesh");
         string words = triangles > 0 ? "buried inside the other"
@@ -268,14 +265,12 @@ internal sealed class ConflictMarks : IRenderOverlay
         return (words, tip);
     }
 
-#if SKYRENDER_CUTOUT_TINT
     static void CutOutTint(GlRenderer renderer, RefOcclusion? ro, GlVec3 colour, in OverlayContext context)
     {
         if (ro is null) return;
         foreach (var sh in ro.Shapes)
             if (CutOut(sh) && sh.Mesh is { IsHiddenByHost: false } m) renderer.DrawOverlayCutoutTint(m, colour, TintAlpha, context);
     }
-#endif
 
     /// <summary>How wide the band where two objects meet is drawn: 3% of the smaller object's size, 3 to 16 units.</summary>
     internal static float BandWidth(TriangleSoup a, TriangleSoup b)
@@ -342,28 +337,18 @@ internal sealed class ConflictMarks : IRenderOverlay
             {
                 // a plane is one flat sheet: unlit, so it reads as the same cyan from either side and at any angle to the light
                 renderer.SetOverlayShaded(StandInShaded);
-#if SKYRENDER_CUTOUT_TINT
                 // filled through anything in front, as its outline is: a plane often stands behind a hill or in a wall
                 renderer.DrawOverlayTranslucentTint(StandInTris, SelectedColour, StandInAlpha, none, depthTested: false);
-#else
-                renderer.DrawOverlayTranslucentTint(StandInTris, SelectedColour, StandInAlpha, none);
-#endif
                 renderer.SetOverlayShaded(true);
             }
-#if SKYRENDER_CUTOUT_TINT
             // leaf, grass and moss cards: tinted through their own texture's cut-out, so only the leaves take the colour
             CutOutTint(renderer, Partner, PartnerColour, context);
             CutOutTint(renderer, Selected, SelectedColour, context);
-#endif
             var overlap = _overlapTris;
             if (overlap.Count >= 18) renderer.DrawOverlayTranslucentTint(overlap, OverlapColour, OverlapAlpha, none);
             var buried = _buriedTris;
-#if SKYRENDER_CUTOUT_TINT
             // through the object it is buried in: it is inside, so behind that object's own surface
             if (buried.Count >= 18) renderer.DrawOverlayTranslucentTint(buried, BuriedColour, BuriedAlpha, none, depthTested: false);
-#else
-            if (buried.Count >= 18) renderer.DrawOverlayTranslucentTint(buried, BuriedColour, BuriedAlpha, none);
-#endif
             renderer.EndOverlaySurfacePass(st);
         }
         // the outlines, dimmed, and where they cross, bright: both through anything in front
@@ -376,10 +361,6 @@ internal sealed class ConflictMarks : IRenderOverlay
                 if (cut || !cutOnly) _lines.Add(new OverlayLineSegment { A = new GlVec3(a.X, a.Y, a.Z), B = new GlVec3(b.X, b.Y, b.Z), Color = cut ? col : col * OutlineDim });
         }
         if (Outlines) { Add(Partner, PartnerColour, false); Add(Selected, SelectedColour, false); }
-#if !SKYRENDER_CUTOUT_TINT
-        // without SkyRender's cut-out tint a leaf card cannot be tinted, so its outline stays its only mark
-        else { Add(Partner, PartnerColour, true); Add(Selected, SelectedColour, true); }
-#endif
         if (renderer.BeginOverlayLinePass(context, out var ls))
         {
             if (_lines.Count > 0) renderer.DrawOverlayLines(_lines, 1.2f, context);

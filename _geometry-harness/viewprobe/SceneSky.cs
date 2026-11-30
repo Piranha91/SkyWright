@@ -1,4 +1,3 @@
-#if SKYRENDER_SKY
 using SkyRender;
 using GlVec2 = OpenTK.Mathematics.Vector2;
 using GlVec3 = OpenTK.Mathematics.Vector3;
@@ -54,4 +53,3 @@ internal static class SceneSky
             : $"sun {(sky.Sun ?? "(no climate texture)")}");
     }
 }
-#endif
