@@ -957,7 +957,7 @@ public static class WritePatchBuilder
         catch (Exception ex)
         {
             MemoryFailure.ThrowIfOutOfMemory(ex);
-            return $"dry run: faction owner lookup failed ({WriteEngine.Describe(ex)}); the would-be masters could not be checked. Close the program holding the source file and retry. Nothing was written.";
+            return $"dry run: faction owner lookup failed ({WriteEngine.Describe(ex)}); the would-be masters could not be checked. Check that the source plugin is readable and retry; if another program holds the file, close it first. Nothing was written.";
         }
         var referenced = new Dictionary<ModKey, FormKey>();   // referenced plugin -> first record referencing it (for the refusal)
         foreach (var rec in mod.EnumerateMajorRecords())
