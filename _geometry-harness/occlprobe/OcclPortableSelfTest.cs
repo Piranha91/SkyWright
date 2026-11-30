@@ -83,6 +83,24 @@ static class OcclPortableSelfTest
         }
         catch (InvalidDataException) { }
         check("PC9 a refused camera preserves the full check and its unassessed view", refusalKept, "same completed pair identity");
+        var mixedViews = new[] { view, view with { Id = view.Id + "/station", Disposition = "StationUnassessed", Reason = "unread floor" },
+            view with { Id = view.Id + "/owner", Disposition = "AttributionUnassessed", Reason = "unread owner" } };
+        var mixedPair = pair with { Views = mixedViews, Status = OcclDirectedProgress.Status(null, mixedViews) };
+        string mixedCheckpoint = Path.Combine(dir, "mixed.work.jsonl");
+        using (var writer = new OcclDirectedCheckpoint(mixedCheckpoint, binding))
+        { writer.Inventory(OcclDirectedCheckpoint.Read(checkpoint, binding).Inventory!); writer.Pair(mixedPair); writer.Measurement(measured); }
+        var mixedSearch = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(search))!;
+        mixedSearch["checkpoint"] = mixedCheckpoint;
+        mixedSearch["coverage"]!["counts"] = System.Text.Json.JsonSerializer.SerializeToNode(new Dictionary<string, int> { [mixedPair.Status] = 1 });
+        string mixedPath = Path.Combine(dir, "projection-mixed.search.json"), mixedOutput = Path.Combine(dir, "projection-mixed.json");
+        File.WriteAllText(mixedPath, mixedSearch.ToJsonString());
+        var mixedReport = OcclCheck.FromSearch(mixedOutput, mixedPath, new[] { "Selected.esp" }, Array.Empty<string>(), new(), true,
+            System.Diagnostics.Stopwatch.StartNew());
+        mixedReport.Validate(mixedOutput);
+        check("PC10 a candidate cannot hide unassessed station and attribution views", mixedReport.Coverage.UnassessedPairs == 1
+            && mixedReport.Witnesses.Count == 1 && mixedReport.UnassessedViews.Count == 2
+            && mixedReport.UnassessedViews.Select(v => v.ViewId).ToHashSet().SetEquals(mixedViews.Skip(1).Select(v => v.Id)),
+            "one mixed pair, one measured witness, two explicit unknown views");
         string changedSearch = Path.Combine(dir, "projection-changed.search.json");
         File.WriteAllText(changedSearch, File.ReadAllText(search).Replace("\"completedPairs\": 1", "\"completedPairs\": 2"));
         bool badSummary = false;

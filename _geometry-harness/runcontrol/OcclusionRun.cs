@@ -27,7 +27,7 @@ internal static class OcclusionRun
             ["Note"] = $"{report.Stop}; finite viewpoint search, held admission; no clear-world conclusion",
         }, new PyDict
         {
-            ["Population"] = "exact occlusion views", ["Judged"] = (long)c.MeasuredViews - report.UnassessedViews.Count,
+            ["Population"] = "exact occlusion views", ["Judged"] = (long)c.MeasuredViews - report.UnassessedViews.Count(v => v.Phase == "measurement"),
             ["Unjudgeable"] = new PyDict { ["pending views"] = (long)c.PendingViews, ["unassessed views"] = (long)report.UnassessedViews.Count },
             ["Note"] = $"{report.Witnesses.Count} possible visible witnesses; behavioral admission remains held",
         }];

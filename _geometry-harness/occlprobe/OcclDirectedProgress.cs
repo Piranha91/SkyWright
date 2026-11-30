@@ -5,6 +5,10 @@ sealed class OcclDirectedProgress
     internal int CandidateViews { get; private set; }
     internal Dictionary<string, long> Counts { get; } = new(StringComparer.Ordinal);
     internal static bool KnownStatus(string status) => status is "excluded-bounds" or "unassessed" or "render-candidate" or "sampled-without-witness";
+    internal static string Status(string? refusal, IReadOnlyList<OcclDirectedViewResult> views)
+        => refusal is not null || views.Any(v => v.Disposition is "StationUnassessed" or "AttributionUnassessed")
+            ? "unassessed" : views.Any(v => v.Disposition == "Candidate") ? "render-candidate" : "sampled-without-witness";
+
     internal void Add(OcclDirectedPairResult pair)
     {
         if (pair.Ordinal != Count || !KnownStatus(pair.Status))

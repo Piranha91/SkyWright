@@ -102,11 +102,16 @@ static class OcclCheck
         if (wanted.Count != measured.Length) throw new InvalidDataException("The search repeats a measured view; rerun the check.");
         var views = new Dictionary<string, (OcclDirectedPairResult p, OcclDirectedViewResult v)>(StringComparer.Ordinal);
         var progress = new OcclDirectedProgress();
+        var issues = new List<OcclusionViewIssue>();
         void Visit(OcclDirectedPairResult pair)
         {
             progress.Add(pair);
             foreach (var view in pair.Views)
+            {
                 if (view.Disposition == "Candidate" && wanted.Contains(view.Id)) views.Add(view.Id, (pair, view));
+                else if (view.Disposition is "StationUnassessed" or "AttributionUnassessed")
+                    issues.Add(new(view.Id, view.Reason, "geometry"));
+            }
         }
         string checkpoint = output + ".resume.work.jsonl";
         foreach (string file in OcclDirectedCheckpoint.Export(root.GetProperty("checkpoint").GetString()!, checkpoint, binding, visit: Visit))
@@ -118,7 +123,7 @@ static class OcclCheck
         if (progress.Count != c.GetProperty("completedPairs").GetInt64() || progress.CandidateViews != c.GetProperty("candidateViews").GetInt32()
             || progress.Counts.Count != counts.Count || progress.Counts.Any(p => counts.GetValueOrDefault(p.Key, -1) != p.Value))
             throw new InvalidDataException("The search summary differs from its committed checkpoint; restore the complete result.");
-        var witnesses = new List<OcclusionWitness>(); var issues = new List<OcclusionViewIssue>();
+        var witnesses = new List<OcclusionWitness>();
         foreach (var value in measured)
         {
             if (!views.TryGetValue(value.ViewId, out var found) || found.p.Id != value.PairId || found.v.Cell != value.Cell)

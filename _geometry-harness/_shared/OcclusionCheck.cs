@@ -7,7 +7,7 @@ internal sealed record OcclusionArtifact(string Path, string Sha256, string Kind
 internal sealed record OcclusionWitness(string ViewId, string Plane, string Content, string Worldspace,
     string Cell, float[] Eye, float[] LookAt, float Fov, string PlaneMod, string ContentMod,
     long InBandPixels, long NativePixels, string PixelPolicy, string Report);
-internal sealed record OcclusionViewIssue(string ViewId, string Reason);
+internal sealed record OcclusionViewIssue(string ViewId, string Reason, string Phase = "measurement");
 internal sealed record OcclusionSearchCoverage(bool RecordInventoryKnown, long? PotentialPairs,
     long CompletedPairs, long UnassessedPairs, long? NotAttempted, bool GeometrySearchFinished, int CandidateViews,
     int PendingViews, int MeasuredViews, int UnknownRecords, int MissingDependencies);
@@ -79,7 +79,7 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
         Need(c.PotentialPairs is { } total ? total >= c.CompletedPairs && c.NotAttempted == total - c.CompletedPairs
             : c.NotAttempted is null && !c.GeometrySearchFinished, "remaining pair count");
         Need(c.GeometrySearchFinished == (c.PotentialPairs is not null && c.NotAttempted == 0), "geometry completion");
-        Need((long)c.MeasuredViews + c.PendingViews == c.CandidateViews && Witnesses!.Count + UnassessedViews!.Count <= c.MeasuredViews,
+        Need((long)c.MeasuredViews + c.PendingViews == c.CandidateViews && Witnesses!.Count + UnassessedViews!.Count(v => v.Phase == "measurement") <= c.MeasuredViews,
             "measured view count");
         Need(!SearchFinished || (c.RecordInventoryKnown && c.GeometrySearchFinished && c.PendingViews == 0
             && (Stop == "finite search completed" || (Stop == FinishedWithUnknownInventory
@@ -109,6 +109,7 @@ internal sealed record OcclusionCheckReport(string Schema, string Admission, Con
                 && Has(witness.Report, "report"), "witness measurement");
         }
         foreach (var issue in UnassessedViews!) Need(issue is not null && !string.IsNullOrWhiteSpace(issue.ViewId)
-            && views.Add(issue.ViewId) && !string.IsNullOrWhiteSpace(issue.Reason), "unassessed view");
+            && views.Add(issue.ViewId) && !string.IsNullOrWhiteSpace(issue.Reason)
+            && (issue.Phase == "measurement" || (issue.Phase == "geometry" && c.UnassessedPairs > 0)), "unassessed view");
     }
 }

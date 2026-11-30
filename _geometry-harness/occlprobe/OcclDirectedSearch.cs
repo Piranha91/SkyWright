@@ -275,9 +275,7 @@ static class OcclDirectedSearch
                             rule, snapshot.Chains, Spheres, (x, y) => { Tick(); return memo.Environment(x, y); },
                             pose => { Tick(); return memo.Validate(pose); }, BaseGame);
                         var views = answer.Views.Select(v => View(v, targetMods)).ToArray();
-                        string status = views.Any(v => v.Disposition == "Candidate") ? "render-candidate"
-                            : answer.FactsRefusal is not null || views.Any(v => v.Disposition is "StationUnassessed" or "AttributionUnassessed")
-                                ? "unassessed" : "sampled-without-witness";
+                        string status = OcclDirectedProgress.Status(answer.FactsRefusal, views);
                         result = Result(status, answer.FactsRefusal, views);
                     }
                 }
@@ -285,7 +283,7 @@ static class OcclDirectedSearch
                 { result = Result("unassessed", ex.Message); }
                 Tick(); // an interrupted pair has no committed result, even if some of its views were evaluated
                 completed.Add(result); checkpoint.Pair(result); freshPairs++;
-                if (firstCandidateSeconds is null && result.Status == "render-candidate") firstCandidateSeconds = elapsed.Elapsed.TotalSeconds;
+                if (firstCandidateSeconds is null && result.Views.Any(v => v.Disposition == "Candidate")) firstCandidateSeconds = elapsed.Elapsed.TotalSeconds;
                 Measure(result);
             }
             Measure(null, finish: true);
