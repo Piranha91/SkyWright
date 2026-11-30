@@ -93,8 +93,10 @@ public static partial class SelfTestFinalize
             string stdout, stderr;
             try
             {
-                (exit, stdout, stderr) = WithEnv("HOUSECARL_NEXUS_CATALOG_DIR", S(ka["catalogue"]), () => StoreKept(PyPath.Join(t.Base, "runlog"),
-                    () => Clocked(() => In(t.Root, () => Captured(() => EvalCommands.Run(args.ToArray()))))));
+                // These are byte-for-byte historical transport conversations. Keep their schedule;
+                // the source-batched schedule has separate fidelity and work-count controls.
+                (exit, stdout, stderr) = WithEnv("WB_NAMES_READ", "legacy", () => WithEnv("HOUSECARL_NEXUS_CATALOG_DIR", S(ka["catalogue"]), () => StoreKept(PyPath.Join(t.Base, "runlog"),
+                    () => Clocked(() => In(t.Root, () => Captured(() => EvalCommands.Run(args.ToArray())))))));
             }
             finally { (ReaderClient.Open, EnrichCommit.Tool, BundleSteps.Timer) = (open, tool, timer); }
             bool runtimeText = c["runtimeText"] is true, intended = c["intended"] != null;

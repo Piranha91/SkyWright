@@ -12,6 +12,15 @@ public static partial class SelfTest
 {
     static int _green, _red, _skipped;
 
+    public static int RunNames()
+    {
+        _green = _red = _skipped = 0;
+        SelfTestNames.Run(Case);
+        SelfTestFinalize.RunBundle(Case);
+        Console.WriteLine($"names and bundle integration: {_green} passed, {_red} failed");
+        return _red == 0 ? 0 : 1;
+    }
+
     public static int RunPairs()
     {
         _green = _red = _skipped = 0;
@@ -184,6 +193,7 @@ public static partial class SelfTest
         SelfTestFinalize.RunEvaluate(Case);
         EvaluateStageCases();
         SelfTestFinalize.RunBundle(Case);
+        SelfTestNames.Run(Case);
         SelfTestFinalize.RunRows(Case);
         EntryCopyCases();
         SelfTestFinalize.RunOwnCases(Case);
