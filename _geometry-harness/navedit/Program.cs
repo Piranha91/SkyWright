@@ -393,7 +393,7 @@ static class NavEditCli
         try
         {
             foreach (var p in order) known.Add(SkyrimMod.CreateFromBinaryOverlay(p, SkyrimRelease.SkyrimSE));
-            WriteEngine.RewriteWithMasters(patch, known.ToArray(), masters.Select(m => ModKey.FromFileName(m)).ToArray(), patchPath);
+            WriteEngine.RewriteWithMasters(patch, known.ToArray(), masters.Select(m => ModKey.FromFileName(m)).Concat(patch.ModHeader.MasterReferences.Select(m => m.Master)).Distinct().ToArray(), patchPath);
             return null;
         }
         catch (WriteEngine.MissingRewriteMastersException ex)
@@ -696,8 +696,7 @@ static class NavEditCli
             if (!applied.Success) { Console.Error.WriteLine($"navedit write: the write engine refused the patch: {applied.Error}"); return 1; }
             foreach (var op in applied.Ops.Where(o => !o.Applied)) { Console.Error.WriteLine($"navedit write: {op.Label} was not applied: {op.Error}"); return 1; }
 
-            // a use_version that gains a neighbour, or a door edit, changes NAVI: never forward the winner's NAVI over it
-            if (ForwardCarried(resolver, outPath, order, NaviPlanned(again)) is { } ferr) { Console.Error.WriteLine(ferr); return 1; }
+            // The core writer carries parent winners; an explicitly edited NAVI stays the plan's version.
         }
         var masters = again.SelectMany(p => (p.Row["useVersion"]?["masters"]?.AsArray().Select(x => (string)x!) ?? Array.Empty<string>())
                                // a use_version's re-pointed neighbour: its override supersedes that neighbour's winner (R10, as R1 has it)
@@ -718,26 +717,6 @@ static class NavEditCli
             naviAll["entries"] = new JsonArray(naviEntries.SelectMany(p => p.Row["navi"]!["entries"]!.AsArray()).Select(x => x!.DeepClone()).ToArray());
         }
         return ReadBack(outPath, order, again, masters, naviAll);
-    }
-
-    /// <summary>The containers the engine carried (each navmesh's cell and worldspace) made their winners' versions: every
-    /// carried record the read-back finds is not its winner's is forwarded from that winner. Null when done, else the error.</summary>
-    static bool NaviPlanned(IEnumerable<Planned> planned) => planned.Any(p => p.Row["navi"]?["entries"] is JsonArray { Count: > 0 });
-
-    static string? ForwardCarried(LoadOrderResolver resolver, string outPath, IReadOnlyList<string> order, bool naviPlanned = false)
-    {
-        // a NAVI the plan changes is not a carried record: forwarding its winner would undo the planned entries (the S2RN
-        // known answer, 2026-11-22: 144 entries written where 145 were planned); the read-back holds it to the plan instead
-        JsonArray carried;
-        using (var patch = SkyrimMod.CreateFromBinaryOverlay(outPath, SkyrimRelease.SkyrimSE)) carried = NavRepairReadBack.Carried(patch, order, naviPlanned).Records;
-        foreach (var g in carried.Where(c => (bool?)c!["holds"] == false && c["winner"] is not null).GroupBy(c => (string)c!["winner"]!, StringComparer.OrdinalIgnoreCase))
-        {
-            var fw = WritePatchBuilder.ForwardRecords(resolver,
-                g.Select(c => new WritePatchBuilder.ForwardSpec { Target = FormKey.Factory((string)c!["record"]!), FromPlugin = g.Key }).ToList(),
-                outPath, extend: true, sourceParam: g.Key);
-            if (!fw.Success) return $"navedit write: forwarding the carried records from {g.Key} failed: {fw.Error}";
-        }
-        return null;
     }
 
     static StructSpec MapCompose(JsonObject c)
@@ -847,8 +826,7 @@ static class NavEditCli
                 var applied = WritePatchBuilder.Apply(resolver, rulebook, edits, outPath, extend: false);
                 if (!applied.Success) { Console.Error.WriteLine($"navedit write: the write engine refused the patch: {applied.Error}"); return 1; }
                 foreach (var op in applied.Ops.Where(o => !o.Applied)) { Console.Error.WriteLine($"navedit write: {op.Label} was not applied: {op.Error}"); return 1; }
-                bool naviPlanned = plan["navi"]?["entries"] is JsonArray ne && ne.Count > 0 || uvNaviRow is not null;
-                if (ForwardCarried(resolver, outPath, order, naviPlanned) is { } ferr) { Console.Error.WriteLine(ferr); return 1; }
+                // Parent winners are carried by the core; NAVI is an explicit plan edit, not a parent.
             }
             // the ruling of 2026-11-22 (825ee14): a resolution patch masters every plugin whose version it supersedes; here the
             // version carried is each overridden navmesh's winner, so each winner's plugin is a master (else a re-sort can put

@@ -20,6 +20,14 @@ public sealed record OrderStamp(string Epoch, IReadOnlyList<string> ExcludedPlug
 /// <summary>The two spellings of the degraded-order marker, so the json note and the text clause cannot drift.</summary>
 public static class OrderDegraded
 {
+    /// <summary>A write that would copy a lower readable winner must name the excluded override it would lose.</summary>
+    public static string TouchRefusal(string formId, IReadOnlyList<string> excluded, bool hasWinner) =>
+        (hasWinner
+            ? $"{formId}: also touched by {string.Join(", ", excluded)}, excluded this session as unreadable but taking precedence over the readable copy, " +
+              "so this write could undo that plugin's change. "
+            : $"{formId}: defined only by {string.Join(", ", excluded)}, excluded this session as unreadable, so it has no readable version to write. ") +
+        "Fix or remove the excluded plugin and retry; the load-order failure gives the reason.";
+
     /// <summary>How many plugin names the sentence lists before it counts the rest; the count stays exact either way.</summary>
     const int NamesShown = 10;
 

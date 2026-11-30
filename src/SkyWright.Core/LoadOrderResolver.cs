@@ -12,11 +12,16 @@ namespace SkyWright.Core;
 // LoadOrderResolver — a held structural index over the active order plus on-demand targeted parse: no record bodies and
 // no plugin file handles at rest, the order injected. Contracts in docs/architecture/load-order-resolver.md.
 
-public sealed record ConflictNode(string Plugin, IMajorRecordGetter Record);
+public sealed record ConflictNode(string Plugin, IMajorRecordGetter Record)
+{
+    public bool IsPartial { get; init; }
+}
 
 public sealed record ConflictTree(FormKey FormKey, string RecordType, IReadOnlyList<ConflictNode> Nodes)
 {
-    public ConflictNode Winner => Nodes[^1];
+    /// <summary>The winning node in load order; -1 retains the last-node default for callers constructing a tree.</summary>
+    public int WinnerAt { get; init; } = -1;
+    public ConflictNode Winner => Nodes[WinnerAt < 0 ? Nodes.Count - 1 : WinnerAt];
     public bool IsConflict => Nodes.Count > 1;
 }
 
@@ -85,11 +90,16 @@ public sealed class LoadOrderResolver : IDisposable
     {
         public readonly Dictionary<FormKey, (int winner, int count)> Index;   // ALL keys — winner + depth, O(1)
         public readonly Dictionary<FormKey, int[]> Overriders;                // MULTI keys only — ordered touching overlay indices
+        public readonly Dictionary<FormKey, int> Displaced;                  // winner's position when partial copies follow it
         public readonly List<string> LoadFailures;                            // per-plugin index-build failures (open OR parse), always surfaced
         public readonly HashSet<int> Excluded;                                // overlay indices excluded this build — never re-touched by any path
         /// <summary>The SUBSET of <see cref="Excluded"/> whose file could not be OPENED at all; its own set, not derived from the reason string — prose can be reworded, membership is a fact.</summary>
         public readonly HashSet<int> Unopenable;
         public readonly Dictionary<string, string> ExcludedPlugins;           // excluded plugin name → reason
+        public readonly Dictionary<FormKey, (int Plugin, bool Partial)[]> ExcludedTouches;           // header keys from parse-excluded plugins
+        public readonly HashSet<FormKey> PartialWinners;
+        public readonly HashSet<(FormKey Key, int Position)> PartialCopies;
+        public readonly HashSet<int> UnknownHeaderKeys;
         public readonly int MaxDepth;
         public readonly string Epoch;                                         // this build's fingerprint — immutable with the snapshot
 
@@ -113,11 +123,17 @@ public sealed class LoadOrderResolver : IDisposable
                              List<string> loadFailures, HashSet<int> excluded, HashSet<int> unopenable,
                              Dictionary<string, string> excludedPlugins, int maxDepth, string epoch,
                              bool[] light, int firstUnknownKind, string? firstUnknownKindName,
-                             ContainmentIndex containment, bool[] masterBlock)
+                             ContainmentIndex containment, bool[] masterBlock, Dictionary<FormKey, int> displaced,
+                             Dictionary<FormKey, (int Plugin, bool Partial)[]> excludedTouches, HashSet<FormKey> partialWinners,
+                             HashSet<(FormKey Key, int Position)> partialCopies, HashSet<int> unknownHeaderKeys)
         {
             Index = index; Overriders = overriders; LoadFailures = loadFailures; Excluded = excluded; Unopenable = unopenable;
             ExcludedPlugins = excludedPlugins; MaxDepth = maxDepth; Epoch = epoch; Light = light; Containment = containment;
             MasterBlock = masterBlock;
+            Displaced = displaced;
+            ExcludedTouches = excludedTouches; PartialWinners = partialWinners;
+            PartialCopies = partialCopies;
+            UnknownHeaderKeys = unknownHeaderKeys;
             FirstUnknownKind = firstUnknownKind; FirstUnknownKindName = firstUnknownKindName;
             Slots = new Lazy<RuntimeSlots>(() => RuntimeSlots.Build(light));
             Stamp = OrderStamp.For(epoch, excludedPlugins.Keys);
@@ -369,10 +385,15 @@ public sealed class LoadOrderResolver : IDisposable
     {
         var index = new Dictionary<FormKey, (int winner, int count)>();
         var overriders = new Dictionary<FormKey, List<int>>();        // multi keys only
+        var displaced = new Dictionary<FormKey, int>();
+        var partialWinner = new HashSet<FormKey>();                   // build only: no full copy has been seen yet
+        var partialCopies = new HashSet<(FormKey Key, int Position)>(); // sparse, one fact per effective partial copy
         var failures = new List<string>();
         var excluded = new HashSet<int>();
         var unopenable = new HashSet<int>();                          // the could-not-be-OPENED subset
+        var unknownHeaderKeys = new HashSet<int>();
         var excludedPlugins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var excludedTouches = new Dictionary<FormKey, List<(int Plugin, bool Partial)>>();
         var light = new bool[_paths.Length];
         var masterBlock = new bool[_paths.Length];
         var containment = new ContainmentIndex();                     // child → parent, off the same walk
@@ -387,7 +408,8 @@ public sealed class LoadOrderResolver : IDisposable
             catch (Exception ex)
             {
                 SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
-                Exclude(i, $"could not be opened — {Concise(ex)}", failures, excluded, excludedPlugins);
+                Exclude(i, $"could not be opened — {Concise(ex)}; affected-write protection is unavailable because its record headers could not be listed", failures, excluded, excludedPlugins);
+                unknownHeaderKeys.Add(i);
                 unopenable.Add(i);   // cannot serve as a master overlay either; the write path must skip it
                 // The header is unreadable, so only the extension can settle whether this one loads into the light block.
                 light[i] = ModKey.FromFileName(_names[i]).Type == ModType.Light;
@@ -404,21 +426,39 @@ public sealed class LoadOrderResolver : IDisposable
                           || ov.ModKey.Type is ModType.Master or ModType.Light;
 
             // Buffer the WHOLE plugin's keys first (plugin-atomic); the CONTEXT walk carries each record's containing parent.
-            var keys = new List<FormKey>();
+            var keys = new List<(FormKey Key, bool Partial)>();
             var edges = new List<(FormKey Child, FormKey Parent)>();
             try
             {
                 foreach (var ctx in ov.EnumerateMajorRecordContexts())
                 {
-                    keys.Add(ctx.Record.FormKey);
+                    keys.Add((ctx.Record.FormKey, PartialForms.InEffect(ctx, ov.ModKey)));
                     ContainmentIndex.Stage(ctx, edges);
                 }
             }
             catch (Exception ex)
             {
                 SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
+                string touched;
+                try
+                {
+                    // Read must finish before any key is merged: a broken frame invalidates the whole list.
+                    foreach (var (fk, partial) in RecordHeaderKeys.Read(_paths[i]).Distinct())
+                    {
+                        if (!excludedTouches.TryGetValue(fk, out var by)) excludedTouches[fk] = by = new List<(int, bool)>();
+                        by.Add((i, partial));
+                    }
+                    touched = "default apply and forward refuse its effective overrides and full copies hidden by readable partials; winner CopyFrom refuses its source, " +
+                              "and an in-place compaction refuses, while a merge lists, an unreadable dependent";
+                }
+                catch (Exception walk)
+                {
+                    MemoryFailure.ThrowIfOutOfMemory(walk);
+                    unknownHeaderKeys.Add(i);
+                    touched = $"its record headers could not be listed either ({Concise(walk)}), so affected-write protection is unavailable";
+                }
                 Exclude(i, $"contains a record Mutagen cannot parse, so the whole plugin is excluded from this " +
-                           $"session (its records are not resolvable; every other plugin is unaffected) — read " +
+                           $"session (its records are not resolvable; {touched}) — read " +
                            $"{keys.Count} record(s) before the failure: {Concise(ex)}. Fix or remove the upstream " +
                            "plugin to restore access to it.",
                         failures, excluded, excludedPlugins);
@@ -427,16 +467,22 @@ public sealed class LoadOrderResolver : IDisposable
             finally { (ov as IDisposable)?.Dispose(); }                    // one plugin open at a time — never the whole floor
 
             containment.Merge(edges);                                      // later plugin wins, like the winner index
-            foreach (var fk in keys)                                       // merge the COMPLETE plugin into the index
+            foreach (var (fk, partial) in keys)                            // merge the COMPLETE plugin into the index
             {
+                if (partial) partialCopies.Add((fk, index.TryGetValue(fk, out var prior) ? prior.count : 0));
                 if (!index.TryGetValue(fk, out var e))
                 {
                     index[fk] = (i, 1);                                    // first sighting — singleton so far, no list
+                    if (partial) partialWinner.Add(fk);
                 }
                 else
                 {
                     int newCount = e.count + 1;
-                    index[fk] = (i, newCount);                              // higher overlay = new winner
+                    bool wins = LaterCopyWins(partialWinner.Contains(fk), partial);
+                    index[fk] = (wins ? i : e.winner, newCount);
+                    if (!partial) partialWinner.Remove(fk);
+                    if (wins) displaced.Remove(fk);
+                    else displaced.TryAdd(fk, e.count - 1);
                     if (newCount == 2) overriders[fk] = new List<int> { e.winner, i };  // 2nd sighting promotes to multi
                     else overriders[fk].Add(i);                            // 3rd+ extends the list
                     if (newCount > maxDepth) maxDepth = newCount;
@@ -450,8 +496,12 @@ public sealed class LoadOrderResolver : IDisposable
             index,
             overriders.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()),  // trim List overhead → int[]
             failures, excluded, unopenable, excludedPlugins, maxDepth, ComputeEpoch(_names, _paths, _stamps, excludedPlugins),
-            light, firstUnknownKind, firstUnknownKindName, containment, masterBlock);
+            light, firstUnknownKind, firstUnknownKindName, containment, masterBlock, displaced,
+            excludedTouches.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()), partialWinner, partialCopies, unknownHeaderKeys);
     }
+
+    // The one winner rule, used while building the whole index and when selecting a bounded prefix of it.
+    static bool LaterCopyWins(bool winnerPartial, bool incomingPartial) => !incomingPartial || winnerPartial;
 
     /// <summary>The epoch fingerprint: a deterministic identity for ONE build, over every plugin's filename, RESOLVED PATH and freshness stamp in priority order plus which plugins it
     /// EXCLUDED; the contract and its known approximations are in docs/architecture/load-order-resolver.md.</summary>
@@ -614,6 +664,66 @@ public sealed class LoadOrderResolver : IDisposable
         public IReadOnlyList<string> LoadFailures => _s.LoadFailures;
         public IReadOnlyDictionary<string, string> ExcludedPlugins => _s.ExcludedPlugins;
 
+        /// <summary>Effective partial status at a position in this record's readable touching list.</summary>
+        public bool IsPartialProvider(FormKey key, int position) => _s.PartialCopies.Contains((key, position));
+
+        /// <summary>Forward and field-copy sources must carry a full body; an off-order caller supplies its context fact.</summary>
+        public string? PartialCopyRefusal(FormKey key, string source, bool? isPartial = null)
+        {
+            if (isPartial is null)
+            {
+                var providers = TouchingPlugins(key);
+                if (providers is not null)
+                    for (int i = 0; i < providers.Count; i++)
+                        if (string.Equals(providers[i], source, StringComparison.OrdinalIgnoreCase))
+                        { isPartial = IsPartialProvider(key, i); break; }
+            }
+            if (isPartial != true) return null;
+            string remedy = ResolveWinner(key) is { } winner && !_s.PartialWinners.Contains(key)
+                ? $"use the full copy in '{winner.WinnerPlugin}' instead"
+                : "enable a plugin holding a full copy before copying this record";
+            return $"cannot copy {FormIdToken.Of(key)} from '{source}' because it is a partial-form copy; {remedy}, nothing was written.";
+        }
+
+        /// <summary>Known excluded overrides still refuse; unknown keys cannot prove whether a write is affected.</summary>
+        internal string? UnknownWriteWarning
+        {
+            get
+            {
+                if (_s.UnknownHeaderKeys.Count == 0) return null;
+                var allNames = _r._names;
+                var names = _s.UnknownHeaderKeys.Order().Select(i => allNames[i]);
+                return $"writes are not checked against {string.Join(", ", names)}, whose record headers could not be listed; this write could undo a change in those plugins. Repair or disable those plugins in MO2 and retry.";
+            }
+        }
+
+        /// <summary>Excluded copies that can supersede the readable winner. An excluded full copy also supersedes an all-partial readable fallback below or above it.</summary>
+        public IReadOnlyList<string> ExcludedTouchers(FormKey fk)
+        {
+            if (!_s.ExcludedTouches.TryGetValue(fk, out var by)) return Array.Empty<string>();
+            int winner = _s.Index.TryGetValue(fk, out var e) ? e.winner : -1;
+            var names = new List<string>();
+            bool onlyPartial = _s.PartialWinners.Contains(fk);
+            foreach (var (i, partial) in by)
+                if (winner < 0 || (!partial && (onlyPartial || i > winner)) || (partial && onlyPartial && i > winner))
+                    if (!names.Contains(_r._names[i], StringComparer.OrdinalIgnoreCase)) names.Add(_r._names[i]);
+            return names;
+        }
+
+        public string? ExcludedTouchRefusal(FormKey fk) => ExcludedTouchers(fk) is { Count: > 0 } by
+            ? OrderDegraded.TouchRefusal(FormIdToken.Of(fk), by, _s.Index.ContainsKey(fk)) : null;
+
+        /// <summary>A nested override also carries its parent headers, so check the entire containing chain.</summary>
+        public string? ExcludedWriteRefusal(FormKey target)
+        {
+            var seen = new HashSet<FormKey>();
+            for (FormKey? key = target; key is { } current && seen.Add(current); key = ParentOf(current))
+                if (ExcludedTouchRefusal(current) is { } refusal)
+                    return current == target ? refusal
+                        : $"writing {FormIdToken.Of(target)} also carries a parent: {refusal}";
+            return null;
+        }
+
         public bool IsUnopenable(string pluginName)
             => _r._nameToIdx.TryGetValue(pluginName, out int i) && _s.Unopenable.Contains(i);
 
@@ -667,6 +777,47 @@ public sealed class LoadOrderResolver : IDisposable
         public WinnerInfo? ResolveWinner(FormKey fk)
             => _s.Index.TryGetValue(fk, out var e) ? new WinnerInfo(fk, _r._names[e.winner], e.count) : null;
 
+        /// <summary>The readable winner below an active destination; an off-order destination sees the whole order.
+        /// Uses the indexed partial facts, with no record body walk and the same rule as the full index.</summary>
+        internal WinnerInfo? ResolveWinnerBefore(FormKey fk, string destination)
+        {
+            var selected = WinnerBefore(fk, OrderIndexOf(destination));
+            return selected is { } w ? new WinnerInfo(fk, _r._names[w.Plugin], w.Count) : null;
+        }
+
+        (int Plugin, int Count, bool Partial)? WinnerBefore(FormKey fk, int before)
+        {
+            if (!_s.Index.TryGetValue(fk, out var e)) return null;
+            if (before < 0) return (e.winner, e.count, _s.PartialWinners.Contains(fk));
+            if (e.count == 1) return e.winner < before ? (e.winner, 1, _s.PartialWinners.Contains(fk)) : null;
+            var providers = _s.Overriders[fk];
+            int winner = -1, count = 0;
+            bool winnerPartial = true;
+            for (int position = 0; position < providers.Length && providers[position] < before; position++)
+            {
+                bool partial = _s.PartialCopies.Contains((fk, position));
+                count++;
+                if (winner < 0 || LaterCopyWins(winnerPartial, partial))
+                { winner = providers[position]; winnerPartial = partial; }
+            }
+            return winner < 0 ? null : (winner, count, winnerPartial);
+        }
+
+        /// <summary>A fresh carried parent must also be protected against excluded copies within that prefix.</summary>
+        internal string? ExcludedTouchRefusalBefore(FormKey fk, string destination)
+        {
+            int before = OrderIndexOf(destination);
+            if (before < 0) return ExcludedTouchRefusal(fk);
+            if (!_s.ExcludedTouches.TryGetValue(fk, out var copies)) return null;
+            var selected = WinnerBefore(fk, before);
+            var names = new List<string>();
+            foreach (var (i, partial) in copies)
+                if (i < before && (selected is null ||
+                    (LaterCopyWins(selected.Value.Partial, partial) && (!partial && selected.Value.Partial || i > selected.Value.Plugin))))
+                    if (!names.Contains(_r._names[i], StringComparer.OrdinalIgnoreCase)) names.Add(_r._names[i]);
+            return names.Count == 0 ? null : OrderDegraded.TouchRefusal(FormIdToken.Of(fk), names, selected is not null);
+        }
+
         /// <summary>O(1): the record that CONTAINS this one in THIS build — a DIAL over its INFO, a CELL over its placed references and navmeshes, a WRLD over its cells.</summary>
         public FormKey? ParentOf(FormKey fk) => _s.Containment.ParentOf(fk);
 
@@ -703,6 +854,10 @@ public sealed class LoadOrderResolver : IDisposable
             return Array.ConvertAll(_s.Overriders[fk], i => names[i]);
         }
 
+        /// <summary>The winner's position in TouchingPlugins, or -1 when the key is absent.</summary>
+        public int WinnerAt(FormKey fk) => !_s.Index.TryGetValue(fk, out var e) ? -1
+            : _s.Displaced.TryGetValue(fk, out int at) ? at : e.count - 1;
+
         // The resolver's own streams and fetches, each judged against THIS view's build.
         public IEnumerable<(FormKey fk, int depth, IMajorRecordGetter body)> WinnerRecordsOfType(
             IReadOnlyList<Type> getterTypes, ICollection<PluginUnreadableException>? unreadable = null)
@@ -725,7 +880,8 @@ public sealed class LoadOrderResolver : IDisposable
             => _r.CollectRecords(session, pluginName, wanted, getterTypes, sink, _s);
 
         /// <summary>The master filenames a plugin DECLARES in its header, in declared order; throws on a name not in the order or excluded this build.</summary>
-        public IReadOnlyList<string> DeclaredMasters(string pluginName) => _r.DeclaredMasters(pluginName, _s, _absences);
+        public IReadOnlyList<string> DeclaredMasters(string pluginName, bool parseExcluded = false)
+            => _r.DeclaredMasters(pluginName, _s, _absences, parseExcluded);
 
         public ConflictTree? ResolveTree(OverlaySession session, FormKey fk) => _r.ResolveTree(session, fk, _s);
 
@@ -741,7 +897,7 @@ public sealed class LoadOrderResolver : IDisposable
 
     public IReadOnlyList<string>? TouchingPlugins(FormKey fk) => Capture(null).TouchingPlugins(fk);
 
-    /// <summary>The full conflict tree: every touching plugin's body, in priority order (winner last), fetched on demand into <paramref name="session"/>. null if the FormKey isn't in the order.</summary>
+    /// <summary>The full conflict tree: every touching plugin's body in load order, with its winner identified, fetched on demand into <paramref name="session"/>. null if the FormKey isn't in the order.</summary>
     public ConflictTree? ResolveTree(OverlaySession session, FormKey fk) => ResolveTree(session, fk, _snap);
 
     /// <summary>The snapshot-pinned body of <see cref="ResolveTree(OverlaySession, FormKey)"/>, so a caller that already pinned a build reads the tree off the build its epoch stamp names.</summary>
@@ -750,6 +906,7 @@ public sealed class LoadOrderResolver : IDisposable
         if (!s.Index.TryGetValue(fk, out var e)) return null;
         var overlayIdxs = e.count == 1 ? new[] { e.winner } : s.Overriders[fk];
         var nodes = new ConflictNode[overlayIdxs.Length];
+        int winnerAt = s.Displaced.TryGetValue(fk, out int at) ? at : e.count - 1;
         string? recType = null;
         // The FIRST body is fetched blind; every one after it seeks by the type that body turned out to be.
         Type? getterType = null;
@@ -757,15 +914,15 @@ public sealed class LoadOrderResolver : IDisposable
         {
             int oi = overlayIdxs[n];
             var rec = FetchBody(session, oi, fk, getterType);
-            recType ??= RecordNaming.StripOverlay(rec.GetType().Name);
+            if (n == winnerAt) recType = RecordNaming.StripOverlay(rec.GetType().Name);
             getterType ??= WriteEngine.SeekTypeFor(rec);
-            nodes[n] = new ConflictNode(_names[oi], rec);
+            nodes[n] = new ConflictNode(_names[oi], rec) { IsPartial = s.PartialCopies.Contains((fk, n)) };
         }
-        return new ConflictTree(fk, recType ?? "?", nodes);
+        return new ConflictTree(fk, recType ?? "?", nodes) { WinnerAt = winnerAt };
     }
 
     /// <summary>The same walk as <see cref="ResolveTree(OverlaySession, FormKey, IndexSnapshot)"/>, yielding one provider's body at a time and holding none, so a tree over a much-touched
-    /// record pins one body rather than hundreds of GRUP byte arrays. <paramref name="winnerFirst"/> walks the same providers in reverse.</summary>
+    /// record pins one body rather than hundreds of GRUP byte arrays. <paramref name="winnerFirst"/> starts at the winner, then visits the other providers in reverse load order.</summary>
     internal IEnumerable<ConflictNode>? StreamTree(OverlaySession session, FormKey fk, IndexSnapshot s, bool winnerFirst = false)
     {
         if (!s.Index.TryGetValue(fk, out var e)) return null;
@@ -773,14 +930,18 @@ public sealed class LoadOrderResolver : IDisposable
 
         IEnumerable<ConflictNode> Walk(int[] overlayIdxs)
         {
+            int winnerAt = s.Displaced.TryGetValue(fk, out int at) ? at : overlayIdxs.Length - 1;
+            var positions = winnerFirst
+                ? new[] { winnerAt }.Concat(Enumerable.Range(0, overlayIdxs.Length).Reverse().Where(n => n != winnerAt))
+                : Enumerable.Range(0, overlayIdxs.Length);
             // The FIRST body is fetched blind; every one after it seeks by that type, the same as the eager walk.
             Type? getterType = null;
-            for (int n = 0; n < overlayIdxs.Length; n++)
+            foreach (int n in positions)
             {
-                int oi = overlayIdxs[winnerFirst ? overlayIdxs.Length - 1 - n : n];
+                int oi = overlayIdxs[n];
                 var rec = FetchBody(session, oi, fk, getterType);
                 getterType ??= WriteEngine.SeekTypeFor(rec);
-                yield return new ConflictNode(_names[oi], rec);
+                yield return new ConflictNode(_names[oi], rec) { IsPartial = s.PartialCopies.Contains((fk, n)) };
             }
         }
     }
@@ -846,11 +1007,11 @@ public sealed class LoadOrderResolver : IDisposable
     /// build, and <see cref="PluginUnreadableException"/> on a plugin that opened at index time but cannot be opened now.</summary>
     public IReadOnlyList<string> DeclaredMasters(string pluginName) => DeclaredMasters(pluginName, _snap, null);
 
-    IReadOnlyList<string> DeclaredMasters(string pluginName, IndexSnapshot s, AbsenceCache? absences)
+    IReadOnlyList<string> DeclaredMasters(string pluginName, IndexSnapshot s, AbsenceCache? absences, bool parseExcluded = false)
     {
         if (!_nameToIdx.TryGetValue(pluginName, out int idx))
             throw new ArgumentException($"plugin not in the load order: {pluginName}.{AbsenceCache.Clause(absences, this, pluginName)}");
-        if (s.Excluded.Contains(idx))
+        if (s.Excluded.Contains(idx) && !(parseExcluded && !s.Unopenable.Contains(idx)))
             throw new ArgumentException($"plugin '{pluginName}' was excluded from this session: {s.ExcludedPlugins[pluginName]}");
         ISkyrimModGetter ov;
         // Named as unopenable, exactly as RecordsIn names it: one held-open file must reach both callers as one fault.

@@ -101,7 +101,7 @@ internal sealed partial class RecordReads
             var touchers = view.TouchingPlugins(fk) ?? Array.Empty<string>();
             return ReadOutcome.Fail(fk,
                 $"Plugin '{plugin}' does not touch {FormIdToken.Of(fk)} — it has no version of this record. " +
-                $"Touched by (load order, winner last): {string.Join(", ", touchers)}.");
+                TouchersSentence(view, fk, touchers, "load order"));
         }
 
         // materialise while the session (overlay) is open; the *parent hop climbs the index's containment map and
@@ -715,7 +715,7 @@ internal sealed partial class RecordReads
                     results[index] = ReadOutcome.Fail(fk,
                         $"file '{plugin}' ({poleWhere}) does not define or override {FormIdToken.Of(fk)} — it has no version of this record. " +
                         (touchers.Count > 0
-                            ? $"Touched by (active order, winner last): {string.Join(", ", touchers)}."
+                            ? TouchersSentence(view, fk, touchers, "active order")
                             : "No active plugin touches it either."))
                         with { Stamp = view.Stamp, Pin = pin };
                     continue;

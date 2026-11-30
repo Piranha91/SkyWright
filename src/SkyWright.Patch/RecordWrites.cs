@@ -145,10 +145,19 @@ internal sealed partial class RecordWrites
             if (loc.Ambiguous is not null) { problems.Add($"{FormIdToken.Of(e.Target)}: CopyFrom source '{e.FromPlugin}' matches several mod folders on disk — pass an exact path to disambiguate."); continue; }
             ISkyrimModGetter ov;
             try { ov = LoadOrderResolver.OpenOverlay(loc.Path!, string.IsNullOrEmpty(roots.DataDir) ? null : roots.DataDir); }
-            catch (Exception ex) { problems.Add($"{FormIdToken.Of(e.Target)}: CopyFrom source file '{e.FromPlugin}' could not be opened as a Skyrim plugin ({ex.Message})."); continue; }
+            catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); problems.Add($"{FormIdToken.Of(e.Target)}: CopyFrom source file '{e.FromPlugin}' could not be opened as a Skyrim plugin ({ex.Message})."); continue; }
             IMajorRecordGetter? body;
-            try { body = ov.EnumerateMajorRecords().FirstOrDefault(r => r.FormKey == e.CopySource); }
-            catch (Exception ex) { (ov as IDisposable)?.Dispose(); problems.Add($"{FormIdToken.Of(e.Target)}: CopyFrom source file '{e.FromPlugin}' could not be read ({ex.Message})."); continue; }
+            string? partialError = null;
+            try
+            {
+                var context = ov.EnumerateMajorRecordContexts().FirstOrDefault(c => c.Record.FormKey == e.CopySource);
+                body = context?.Record;
+                if (context is not null)
+                    partialError = view.PartialCopyRefusal(e.CopySource, e.FromPlugin!, PartialForms.InEffect(context, ov.ModKey));
+            }
+            catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); (ov as IDisposable)?.Dispose(); problems.Add($"{FormIdToken.Of(e.Target)}: CopyFrom source file '{e.FromPlugin}' could not be read ({ex.Message})."); continue; }
+            if (partialError is not null)
+            { (ov as IDisposable)?.Dispose(); problems.Add(partialError); continue; }
             if (body is null)
             {
                 (ov as IDisposable)?.Dispose();
@@ -231,18 +240,25 @@ internal sealed partial class RecordWrites
         // One walk of the overlay collecting every wanted key.
         var wanted = specs.Select(s => s.Target).ToHashSet();
         var bodies = new Dictionary<FormKey, IMajorRecordGetter>();
+        var partialFlags = new Dictionary<FormKey, bool>();
         // In the SAME walk, the local IDs this file originates under its own ModKey — the renamed-copy diagnosis.
         var selfIds = new HashSet<uint>();
         try
         {
-            foreach (var rec in ov.EnumerateMajorRecords())
+            foreach (var context in ov.EnumerateMajorRecordContexts())
             {
-                if (wanted.Contains(rec.FormKey)) bodies[rec.FormKey] = rec;
+                var rec = context.Record;
+                if (wanted.Contains(rec.FormKey))
+                {
+                    bodies[rec.FormKey] = rec;
+                    partialFlags[rec.FormKey] = PartialForms.InEffect(context, ov.ModKey);
+                }
                 if (rec.FormKey.ModKey == ov.ModKey) selfIds.Add(rec.FormKey.ID);
             }
         }
         catch (Exception ex)
         {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
             (ov as IDisposable)?.Dispose();
             error = $"source file '{fromPlugin}' ({loc.Path}) could not be read ({ex.Message}).";
             return null;
@@ -269,7 +285,7 @@ internal sealed partial class RecordWrites
         return new WritePatchBuilder.OffOrderForwardSource
         {
             Plugin = fromPlugin, Path = loc.Path!, Where = loc.Where, Bodies = bodies, Overlay = ov,
-            ExcludedReason = excludedWhy,
+            ExcludedReason = excludedWhy, PartialFlags = partialFlags,
         };
     }
 

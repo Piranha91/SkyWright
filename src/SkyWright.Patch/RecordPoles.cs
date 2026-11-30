@@ -34,7 +34,11 @@ internal sealed partial class RecordReads
     /// <summary>One record's delta: subject pole versus reference pole, compared by <see
     /// cref="FieldsDiff"/>.</summary>
     public sealed record DeltaRow(string Formid, DiffPole? Subject, DiffPole? Reference, FieldsDiff.Result? Diff,
-                                  IReadOnlyList<string>? StackAbove, string? Note, string? Error);
+                                  IReadOnlyList<string>? StackAbove, string? Note, string? Error)
+    {
+        // Render context only: the existing JSON row and artifact schema stay unchanged.
+        internal bool WinnerBelowTop { get; init; }
+    }
 
     /// <summary>The project=delta batch: every pole of every record resolves against ONE captured build, so a
     /// comparison can never span two.</summary>
@@ -138,6 +142,9 @@ internal sealed partial class RecordReads
                 return Array.Empty<DeltaRow>();
             }
         }
+        for (int i = 0; i < rows.Length; i++)
+            if (parsed[i].Fk is { } fk && view.ResolveWinner(fk) is { } winner)
+                rows[i] = rows[i] with { WinnerBelowTop = view.WinnerAt(fk) != winner.OverrideDepth - 1 };
         return rows;
     }
 
@@ -225,7 +232,7 @@ internal sealed partial class RecordReads
                     if (idx < 0)   // the subject doesn't touch the record at all
                         return new PoleReading(null, null, null,
                             $"the subject '{subjectPlugin}' does not touch {FormIdToken.Of(fk)}, so it has no position to measure previous_provider from. " +
-                            $"Touched by (active order, winner last): {string.Join(", ", touchers)}.");
+                            TouchersSentence(view, fk, touchers, "active order"));
                     if (idx == 0)  // the subject IS the origin; never a silent empty diff
                         return new PoleReading(null, null, null,
                             $"no previous provider — '{subjectPlugin}' DEFINES {FormIdToken.Of(fk)} (bottom of the touching list); there is nothing beneath it to compare against.");
@@ -268,7 +275,7 @@ internal sealed partial class RecordReads
                             return new PoleReading(null, null, null,
                                 $"'{arm.Plugin}' does not define or override {FormIdToken.Of(fk)} — it has no version of this record. " +
                                 (touchers.Count > 0
-                                    ? $"Touched by (active order, winner last): {string.Join(", ", touchers)}."
+                                    ? TouchersSentence(view, fk, touchers, "active order")
                                     : "No active plugin touches it either."));
                         }
                         return new PoleReading(ReadEngine.ReadFields(body, fields, ConflictDiffDepth, parentOf: hop, compare: true),
@@ -292,7 +299,7 @@ internal sealed partial class RecordReads
                         return new PoleReading(null, null, null,
                             $"file '{arm.Plugin}' ({arm.Where}) does not define or override {FormIdToken.Of(fk)} — it has no version of this record. " +
                             (touchers.Count > 0
-                                ? $"Touched by (active order, winner last): {string.Join(", ", touchers)}."
+                                ? TouchersSentence(view, fk, touchers, "active order")
                                 : "No active plugin touches it either."));
                     }
                     return new PoleReading(rec, new DiffPole(arm.Plugin, arm.Where, false, rec.Type, rec.EditorId)
@@ -537,16 +544,19 @@ internal sealed partial class RecordReads
     /// <summary>One provider's node in a project=tree row: its position plus its delta against the row's reference
     /// pole. Empty deltas together with Complete means genuinely identical to the reference.</summary>
     public sealed record TreeNodeDelta(string Plugin, bool IsWinner, bool IsReference,
-                                       IReadOnlyList<string> Deltas, int AgreedCount, bool Complete, string? Error);
+                                       IReadOnlyList<string> Deltas, int AgreedCount, bool Complete, string? Error)
+    {
+        public bool IsPartial { get; init; }
+    }
 
-    /// <summary>One record's project=tree row: every provider in priority order, winner last, each diffed against the
+    /// <summary>One record's project=tree row: every provider in load order, each diffed against the
     /// reference pole; a non-null Error is a per-item refusal.</summary>
     public sealed record TreeRow(string Formid, string? Type, string? EditorId,
                                  IReadOnlyList<string> Touchers, string? ReferencePlugin,
                                  IReadOnlyList<TreeNodeDelta> Nodes, string? Error,
                                  IReadOnlyList<ChildDeclarers> ChildDeclarers);
 
-    /// <summary>The project=tree batch: per record, the full provider stack (touching list, winner last) with each
+    /// <summary>The project=tree batch: per record, the full provider stack in load order with each
     /// provider diffed against the reference pole — the winner by default, or a named plugin under the one-pole
     /// rule, with untouched records refused by naming the touchers. One captured build for everything.</summary>
     public IReadOnlyList<TreeRow> TreeBatch(
@@ -667,9 +677,11 @@ internal sealed partial class RecordReads
                     }
                     bool isRef = refReader is null ? isWinner
                                : refIsActiveProvider[j] && string.Equals(plugin, refPlugin[j], StringComparison.OrdinalIgnoreCase);
-                    if (isRef) { nodes[j][node] = new TreeNodeDelta(plugin, isWinner, true, Array.Empty<string>(), 0, true, null); return true; }
+                    // The fold numbers providers in reverse load order; the index uses ascending positions.
+                    bool partial = view.IsPartialProvider(keys[j], touchers.Count - 1 - node);
+                    if (isRef) { nodes[j][node] = new TreeNodeDelta(plugin, isWinner, true, Array.Empty<string>(), 0, true, null) { IsPartial = partial }; return true; }
                     var d = FieldsDiff.Compare(read, refFields[j]!, referenceLabel: refLabel[j]);
-                    nodes[j][node] = new TreeNodeDelta(plugin, isWinner, false, d.Deltas, d.AgreedCount, d.Complete, null);
+                    nodes[j][node] = new TreeNodeDelta(plugin, isWinner, false, d.Deltas, d.AgreedCount, d.Complete, null) { IsPartial = partial };
                     return true;
                 });
 
@@ -688,7 +700,7 @@ internal sealed partial class RecordReads
                     continue;
                 }
                 var ordered = new List<TreeNodeDelta>(nodes[j].Length);
-                for (int node = nodes[j].Length - 1; node >= 0; node--)   // the fold read winner first; the row reads winner last
+                for (int node = nodes[j].Length - 1; node >= 0; node--)   // the fold visits the winner first; rows retain load order
                     if (nodes[j][node] is { } nd) ordered.Add(nd);
                 if (fills[j] is null || ordered.Count == 0)
                 {

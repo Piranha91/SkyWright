@@ -171,7 +171,7 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         Assert.Empty(Directory.GetFiles(_w.Output, "*.esp", SearchOption.AllDirectories));
         var outputBefore = Listing(_w.Output);
 
-        // the write: under the Output Folder, the carried cell forwarded from its winner, read back whole, re-checked
+        // The core carries the cell's own winner in the first write; read-back needs no corrective forward.
         var wr = await Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavRepair")));
         // CORRECTED (r13, wording 1): the outcome first (the re-check's verdicts, whether anything is new), then the plugin and
         // its mod folder, not a path; the read-back detail is in the Log and the state's readBack, not here
@@ -187,7 +187,7 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         Assert.True(checkedRecords.GetValueOrDefault(L5) && checkedRecords.GetValueOrDefault("Cell " + Cell00),
                     $"the read-back checked {string.Join(", ", checkedRecords.Select(kv => $"{kv.Key} {(kv.Value ? "holds" : "FAILS")}"))}; it must hold {L5} and Cell {Cell00}");
         Assert.True(P(w, "readBackHolds").GetBoolean(), $"the read-back: {P(w, "readBack").GetString()}");
-        Assert.Equal(new[] { Cell00 + " from RpD.esp" }, P(w, "forwarded").EnumerateArray().Select(e => e.GetString()));
+        Assert.Empty(P(w, "forwarded").EnumerateArray());
         var verdicts = P(w, "verdicts").EnumerateArray().Select(e => (P(e, "row").GetString()!, P(e, "kind").GetString()!, P(e, "verdict").GetString()!)).ToList();
         Assert.Contains((L5, "EDGE-IDX", "repaired"), verdicts);
         Assert.Empty(P(w, "created").EnumerateArray().Select(e => e.GetString()).Where(c => c!.StartsWith("EDGE") || c.StartsWith("NAV-GROUND")));
@@ -232,11 +232,10 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         Assert.Equal(before, Listing(_w.Output));
     }
 
-    /// <summary>C2706 (r14): the read-back runs and finds RpD's cell to forward, the forward changes the patch, the read-back
-    /// after it runs, and then the re-check cannot run (a stand-in navownprobe that hands --repair-readback to the real one and
-    /// refuses anything else). The record follows the forwarded patch, so Take back removes it whole.</summary>
+    /// <summary>C2706: the read-back holds, then the re-check cannot run (a stand-in probe passes only read-back).
+    /// The recorded first write includes RpD's cell, and Take back removes the patch whole.</summary>
     [Fact]
-    public async Task C2706_a_relink_forwarded_then_unable_to_re_check_is_recorded_as_forwarded_and_taken_back_whole()
+    public async Task C2706_a_relink_unable_to_re_check_is_recorded_and_taken_back_whole()
     {
         var desk = _surface.Desk;
         int changed = 0; desk.Changed += () => changed++;
@@ -252,9 +251,10 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         var said = P(JsonDocument.Parse(text).RootElement, "said").GetString()!;
         Assert.StartsWith("repair written, not checked: WbNavRcFail.esp was written in the mod folder 'houseCARL - WbNavRcFail' in the Output Folder, but its check could not finish (the re-check could not run (exit 3); its log is ", said);
         Assert.EndsWith(": stand-in navownprobe: no re-check here); use Take back repair to remove it.", said);
-        // the forward ran: its read-back (the one after the forward) is in the write's work folder
+        // The first write already has the right parent; no second write or corrective read-back is made.
         var dir = Directory.GetDirectories(Path.Combine(_w.Root, "work"), "repair-write-*").OrderBy(d => d, StringComparer.Ordinal).Last();
-        Assert.True(File.Exists(Path.Combine(dir, "readback-applied.json")) && File.Exists(Path.Combine(dir, "readback.json")), $"no forward's read-back in {dir}");
+        Assert.True(File.Exists(Path.Combine(dir, "readback-applied.json")), $"no read-back in {dir}");
+        Assert.False(File.Exists(Path.Combine(dir, "readback.json")));
         var esp = Path.Combine(_w.Output, "houseCARL - WbNavRcFail", "WbNavRcFail.esp");
         var recorded = desk.Made!.Files.Single(f => string.Equals(Path.GetFullPath(f.Path), Path.GetFullPath(esp), StringComparison.OrdinalIgnoreCase)).Sha256;
         Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(esp))), recorded, ignoreCase: true);
