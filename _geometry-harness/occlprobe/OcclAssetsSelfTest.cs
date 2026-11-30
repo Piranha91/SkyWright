@@ -28,7 +28,7 @@ static class OcclAssetsSelfTest
             using (var resolver = Resolver())
             {
                 var sources = new OcclModelSources(resolver);
-                var cache = new StationFloorModels(sources.Inputs, 400, 2, Decode);
+                var cache = new StationFloorModels(sources.Inputs, 900, 2, Decode);
                 var first = cache.Read("a.nif"); var again = cache.Read("meshes/a.nif");
                 check("AS1 floor reuse normalizes the model path without another byte read", ReferenceEquals(first, again)
                     && cache.Decodes == 1 && sources.ByteReads == 1, "one physical projection");
@@ -37,7 +37,7 @@ static class OcclAssetsSelfTest
                     && sources.Identities.Count == 1 && alias.Identity.Mesh == "meshes\\a.nif", "spelling is not a provider change");
                 cache.Read("b.nif");
                 check("AS2 bounded model storage evicts geometry but retains all source receipts", cache.RetainedModels == 1
-                    && cache.RetainedBytes <= 400 && cache.Evictions == 1 && sources.Identities.Count == 2, "no loss of freshness obligations");
+                    && cache.RetainedBytes <= 900 && cache.Evictions == 1 && sources.Identities.Count == 2, "no loss of freshness obligations");
                 var reread = cache.Read("a.nif");
                 check("AS3 evicted physical geometry re-decodes with the same result", reread.Geometry!.Value.Soup.Vertices.SequenceEqual(first.Geometry!.Value.Soup.Vertices)
                     && cache.Decodes == 3 && cache.Evictions == 2, "bounded residency, unchanged physics");
@@ -79,6 +79,35 @@ static class OcclAssetsSelfTest
                 sources.ConfirmUnchanged();
                 check("AS12 unchanged present and missing model identities verify together", sources.Identities.Count == 2, "current source set remains valid");
             }
+            // The real scan cycles through more than 512 small projections. A byte budget must
+            // retain that working set rather than evict nearly everything on each repeated pass.
+            for (int i = 0; i < 520; i++) Put(data, $"cycle/{i}.nif", 3);
+            Put(data, "cycle/large.nif", 5);
+            using (var resolver = Resolver())
+            {
+                var sources = new OcclModelSources(resolver);
+                var cache = new StationFloorModels(sources.Inputs, 1024 * 1024, StationFloorModels.DefaultMaximumEntries, Decode);
+                for (int pass = 0; pass < 2; pass++)
+                    for (int i = 0; i < 520; i++) cache.Read($"cycle/{i}.nif");
+                bool reference = Environment.GetEnvironmentVariable("WB_STATION_MODELS") == "count";
+                check("AS14 a byte-bounded cache retains a repeated working set above 512 small models",
+                    cache.Decodes == (reference ? 1040 : 520) && cache.Hits == (reference ? 0 : 520)
+                    && cache.RetainedBytes <= 1024 * 1024 && (reference || cache.Evictions == 0),
+                    $"{cache.Decodes} decodes, {cache.Hits} hits, {cache.RetainedBytes} charged bytes");
+                var mixed = new StationFloorModels(sources.Inputs, 900, int.MaxValue,
+                    bytes => bytes[0] == 5 ? new(null, true, new string('x', 1000), null) : Decode(bytes));
+                var small = mixed.Read("cycle/0.nif"); var large = mixed.Read("cycle/large.nif");
+                var retained = mixed.Read("cycle/0.nif");
+                check("AS15 oversized metadata is charged without flushing useful models", large.Complete
+                    && ReferenceEquals(small, retained) && mixed.Decodes == 2 && mixed.Oversized == 1
+                    && mixed.Evictions == 0 && mixed.RetainedModels == 1 && mixed.RetainedBytes <= 900,
+                    "a temporary uncached value does not evict the working set");
+                var misses = new StationFloorModels(sources.Inputs, 900, int.MaxValue, Decode);
+                for (int i = 0; i < 100; i++) misses.Read($"unread/{i}.nif");
+                check("AS16 unread entries also obey the byte budget", misses.Decodes == 0 && misses.RetainedModels == 1
+                    && misses.RetainedBytes <= 900 && misses.Evictions == 99, "metadata is never a zero-cost cache entry");
+            }
+
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

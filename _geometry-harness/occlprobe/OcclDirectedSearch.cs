@@ -344,7 +344,7 @@ static class OcclDirectedSearch
                 stationEnvironmentReads = stationFacts.Values.Sum(m => m.EnvironmentReads),
                 stationEnvironmentHits = stationFacts.Values.Sum(m => m.EnvironmentHits),
                 stationProofReads = stationFacts.Values.Sum(m => m.ProofReads), stationProofHits = stationFacts.Values.Sum(m => m.ProofHits),
-                floorModels.Decodes, floorModels.Evictions, floorModels.RetainedBytes, modelSources.ByteReads,
+                floorModels.Decodes, floorModels.Evictions, floorModels.Hits, floorModels.Oversized, floorModels.RetainedModels, floorModels.RetainedBytes, modelSources.ByteReads,
                 metadataPluginReads = source?.MetadataPluginReads, worldMetadataPluginReads = source?.WorldMetadataPluginReads,
                 records = snapshot?.Cost, prepared = source?.Read.Prepared, reused = source?.Read.Reused },
             measurement = renderer is null ? null : new { renderer.Identity, renderer.FirstVisibleSeconds, renderer.ChildJobs,

@@ -179,3 +179,11 @@ unknown bounds. `WB_OCCL_NAV_DIRECTORY=0` constructs separate directories for
 comparison. This changes acquisition only, not the prepared-file schema or
 station rule. The report records inclusive allocation costs for floor inputs,
 navigation, classification and model reads; nested counters are not additive.
+
+Floor models use the existing 256 MiB charged-byte budget, including metadata
+for empty and unread models. Retention no longer stops at 512 entries while
+most of that budget is unused. Oversized values are evaluated normally without
+entering the cache or evicting its useful contents. Asset receipts and final
+byte/provider verification survive eviction. `WB_STATION_MODELS=count` retains
+the 512-entry comparison limit; the report exposes hits, evictions, oversized
+values and retained model count alongside charged bytes.
