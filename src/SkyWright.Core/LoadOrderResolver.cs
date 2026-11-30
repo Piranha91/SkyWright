@@ -99,6 +99,7 @@ public sealed class LoadOrderResolver : IDisposable
         public readonly Dictionary<FormKey, (int Plugin, bool Partial)[]> ExcludedTouches;           // header keys from parse-excluded plugins
         public readonly HashSet<FormKey> PartialWinners;
         public readonly HashSet<(FormKey Key, int Position)> PartialCopies;
+        public readonly HashSet<int> UnknownHeaderKeys;
         public readonly int MaxDepth;
         public readonly string Epoch;                                         // this build's fingerprint — immutable with the snapshot
 
@@ -124,7 +125,7 @@ public sealed class LoadOrderResolver : IDisposable
                              bool[] light, int firstUnknownKind, string? firstUnknownKindName,
                              ContainmentIndex containment, bool[] masterBlock, Dictionary<FormKey, int> displaced,
                              Dictionary<FormKey, (int Plugin, bool Partial)[]> excludedTouches, HashSet<FormKey> partialWinners,
-                             HashSet<(FormKey Key, int Position)> partialCopies)
+                             HashSet<(FormKey Key, int Position)> partialCopies, HashSet<int> unknownHeaderKeys)
         {
             Index = index; Overriders = overriders; LoadFailures = loadFailures; Excluded = excluded; Unopenable = unopenable;
             ExcludedPlugins = excludedPlugins; MaxDepth = maxDepth; Epoch = epoch; Light = light; Containment = containment;
@@ -132,6 +133,7 @@ public sealed class LoadOrderResolver : IDisposable
             Displaced = displaced;
             ExcludedTouches = excludedTouches; PartialWinners = partialWinners;
             PartialCopies = partialCopies;
+            UnknownHeaderKeys = unknownHeaderKeys;
             FirstUnknownKind = firstUnknownKind; FirstUnknownKindName = firstUnknownKindName;
             Slots = new Lazy<RuntimeSlots>(() => RuntimeSlots.Build(light));
             Stamp = OrderStamp.For(epoch, excludedPlugins.Keys);
@@ -389,6 +391,7 @@ public sealed class LoadOrderResolver : IDisposable
         var failures = new List<string>();
         var excluded = new HashSet<int>();
         var unopenable = new HashSet<int>();                          // the could-not-be-OPENED subset
+        var unknownHeaderKeys = new HashSet<int>();
         var excludedPlugins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var excludedTouches = new Dictionary<FormKey, List<(int Plugin, bool Partial)>>();
         var light = new bool[_paths.Length];
@@ -405,7 +408,8 @@ public sealed class LoadOrderResolver : IDisposable
             catch (Exception ex)
             {
                 SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
-                Exclude(i, $"could not be opened — {Concise(ex)}", failures, excluded, excludedPlugins);
+                Exclude(i, $"could not be opened — {Concise(ex)}; affected-write protection is unavailable because its record headers could not be listed", failures, excluded, excludedPlugins);
+                unknownHeaderKeys.Add(i);
                 unopenable.Add(i);   // cannot serve as a master overlay either; the write path must skip it
                 // The header is unreadable, so only the extension can settle whether this one loads into the light block.
                 light[i] = ModKey.FromFileName(_names[i]).Type == ModType.Light;
@@ -450,6 +454,7 @@ public sealed class LoadOrderResolver : IDisposable
                 catch (Exception walk)
                 {
                     MemoryFailure.ThrowIfOutOfMemory(walk);
+                    unknownHeaderKeys.Add(i);
                     touched = $"its record headers could not be listed either ({Concise(walk)}), so affected-write protection is unavailable";
                 }
                 Exclude(i, $"contains a record Mutagen cannot parse, so the whole plugin is excluded from this " +
@@ -492,7 +497,7 @@ public sealed class LoadOrderResolver : IDisposable
             overriders.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()),  // trim List overhead → int[]
             failures, excluded, unopenable, excludedPlugins, maxDepth, ComputeEpoch(_names, _paths, _stamps, excludedPlugins),
             light, firstUnknownKind, firstUnknownKindName, containment, masterBlock, displaced,
-            excludedTouches.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()), partialWinner, partialCopies);
+            excludedTouches.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()), partialWinner, partialCopies, unknownHeaderKeys);
     }
 
     /// <summary>The epoch fingerprint: a deterministic identity for ONE build, over every plugin's filename, RESOLVED PATH and freshness stamp in priority order plus which plugins it
@@ -655,6 +660,18 @@ public sealed class LoadOrderResolver : IDisposable
         public int MaxDepth => _s.MaxDepth;
         public IReadOnlyList<string> LoadFailures => _s.LoadFailures;
         public IReadOnlyDictionary<string, string> ExcludedPlugins => _s.ExcludedPlugins;
+
+        /// <summary>Known excluded overrides still refuse; unknown keys cannot prove whether a write is affected.</summary>
+        internal string? UnknownWriteWarning
+        {
+            get
+            {
+                if (_s.UnknownHeaderKeys.Count == 0) return null;
+                var allNames = _r._names;
+                var names = _s.UnknownHeaderKeys.Order().Select(i => allNames[i]);
+                return $"writes are not checked against {string.Join(", ", names)}, whose record headers could not be listed; this write could undo a change in those plugins.";
+            }
+        }
 
         /// <summary>Excluded copies that can supersede the readable winner. An excluded full copy also supersedes an all-partial readable fallback below or above it.</summary>
         public IReadOnlyList<string> ExcludedTouchers(FormKey fk)

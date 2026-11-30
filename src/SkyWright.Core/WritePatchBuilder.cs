@@ -470,7 +470,7 @@ public static class WritePatchBuilder
                 ? ReadBackInFull(patchMod, resolved.Select(r => r.edit.Target), inMemory: true) : null;
             return new PatchOutcome(true, null, outPath, extend, wouldMasters, ops, 0)
             {
-                DryRun = true, ReadBack = dryBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
+                DryRun = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowWouldNote(fileName, mastersBefore, wouldMasters)),
             };
         }
@@ -507,7 +507,7 @@ public static class WritePatchBuilder
         finally { (back as IDisposable)?.Dispose(); }
 
         return new PatchOutcome(true, null, outPath, extend, masters, reported, bytes)
-            { ReadBack = readBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
+            { ReadBack = readBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
               Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters)) };
     }
 
@@ -871,7 +871,7 @@ public static class WritePatchBuilder
                 ? ReadBackInFull(targetMod, resolved.Select(r => r.edit.Target), inMemory: true) : null;
             return new PatchOutcome(true, null, targetPath, false, wouldMasters, ops, 0)
             {
-                DryRun = true, InPlace = true, ReadBack = dryBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
+                DryRun = true, InPlace = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = JoinNotes(linkNote, MasterGrowWouldNote(fileName, mastersBefore, wouldMasters)),
             };
         }
@@ -919,7 +919,7 @@ public static class WritePatchBuilder
         finally { (back as IDisposable)?.Dispose(); }
 
         return new PatchOutcome(true, null, targetPath, false, masters, reported, bytes)
-            { ReadBack = readBack, InPlace = true, Warning = JoinNotes(forkWarning, parentResult.Warning),
+            { ReadBack = readBack, InPlace = true, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
               Note = JoinNotes(linkNote, MasterGrowNote(fileName, mastersBefore, masters)) };
     }
 
@@ -1527,7 +1527,7 @@ public static class WritePatchBuilder
                 ? ReadBackInFull(targetMod, resolved.Select(r => r.spec.Target), inMemory: true) : null;
             return new ForwardOutcome(true, null, targetPath, false, forwarded, wouldMasters, 0)
             {
-                DryRun = true, InPlace = true, ReadBack = dryBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
+                DryRun = true, InPlace = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = MasterGrowWouldNote(fileName, mastersBefore, wouldMasters),
             };
         }
@@ -1565,7 +1565,7 @@ public static class WritePatchBuilder
         finally { (back as IDisposable)?.Dispose(); }
 
         return new ForwardOutcome(true, null, targetPath, false, forwarded, masters, bytes)
-            { ReadBack = readBack, InPlace = true, Warning = JoinNotes(forkWarning, parentResult.Warning),
+            { ReadBack = readBack, InPlace = true, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
               Note = MasterGrowNote(fileName, mastersBefore, masters) };
     }
 
@@ -1928,7 +1928,7 @@ public static class WritePatchBuilder
                 ? ReadBackInFull(patchMod, resolved.Select(r => r.spec.Target), inMemory: true) : null;
             return new ForwardOutcome(true, null, outPath, extend, forwarded, wouldMasters, 0)
             {
-                DryRun = true, ReadBack = dryBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
+                DryRun = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = mastersBefore is null ? null : MasterGrowWouldNote(fileName, mastersBefore, wouldMasters),
             };
         }
@@ -1966,7 +1966,7 @@ public static class WritePatchBuilder
         finally { (back as IDisposable)?.Dispose(); }
 
         return new ForwardOutcome(true, null, outPath, extend, forwarded, masters, bytes)
-            { ReadBack = readBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
+            { ReadBack = readBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
               Note = mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters) };
     }
 
@@ -2843,7 +2843,7 @@ public static class WritePatchBuilder
 
         return new CreateOutcome(true, null, outPath, extend, created, masters, bytes)
         {
-            ReadBack = readBack, InPlace = inPlace, Warning = JoinNotes(forkWarning, parentResult.Warning),
+            ReadBack = readBack, InPlace = inPlace, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
             Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters)),
         };
     }

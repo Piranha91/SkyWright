@@ -239,6 +239,37 @@ public sealed class ExcludedPluginTouchTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("apply")]
+    [InlineData("dry-run")]
+    [InlineData("forward")]
+    [InlineData("in-place")]
+    [InlineData("forward-in-place")]
+    [InlineData("create")]
+    public void WritesNameExcludedPluginsWhoseHeaderKeysAreUnknown(string lane)
+    {
+        string result = lane switch
+        {
+            "forward" => ForwardTools.Forward(_svc, formids: new[] { Fid(_untouched) }, source: "HcExMaster.esm", patch: "UnknownForward"),
+            "forward-in-place" => ForwardTools.Forward(_svc, formids: new[] { Fid(_untouched) }, source: "HcExMaster.esm", in_place: CleanName, acknowledge: true),
+            "in-place" => ApplyTools.Apply(_svc, in_place: CleanName, acknowledge: true, ops: Edits(_cleanWeapon, "EditorID", "UnknownEdited")),
+            "create" => Create(),
+            _ => ApplyTools.Apply(_svc, patch: "UnknownApply", dry_run: lane == "dry-run", ops: Edits(_untouched, "EditorID", "UnknownEdited")),
+        };
+        Assert.DoesNotContain("error:", result);
+        Assert.Contains("writes are not checked against", result);
+        Assert.Contains(BrokenName, result);
+        Assert.Contains(GarbageName, result);
+        Assert.Contains("could undo", result);
+
+        string Create()
+        {
+            var made = _svc.CreateRecordsBatch(new[] { new CreateOp { RecordType = "Keyword", Editorid = "UnknownNewKeyword" } }, "UnknownCreate", into: null);
+            Assert.True(made.Success, made.Error);
+            return made.Warning ?? "";
+        }
+    }
+
     [Fact]
     public void ExplicitInPlaceApplyDoesNotCopyTheLowerWinnerAndRemainsAllowed()
     {
