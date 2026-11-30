@@ -17,9 +17,18 @@ public sealed class RunLogMoveTests : IDisposable
     readonly string? _newOverride = SwRunLog.RunPaths.Override;
     readonly HcProgress.IRunClock _oldClock = HcProgress.RunLog.Clock;
     readonly SwRunLog.IRunClock _newClock = SwRunLog.RunLog.Clock;
+    // each copy stamps a session id from its own variable: a shell that sets one must not make the bytes differ
+    static readonly string[] Sessions = { "HOUSECARL_SESSION_ID", "SKYWRIGHT_SESSION_ID" };
+    readonly Dictionary<string, string?> _sessions = Sessions.ToDictionary(v => v, Environment.GetEnvironmentVariable);
+
+    public RunLogMoveTests()
+    {
+        foreach (var v in Sessions) Environment.SetEnvironmentVariable(v, null);
+    }
 
     public void Dispose()
     {
+        foreach (var (k, v) in _sessions) Environment.SetEnvironmentVariable(k, v);
         HcProgress.RunPaths.Override = _oldOverride; SwRunLog.RunPaths.Override = _newOverride;
         HcProgress.RunLog.Clock = _oldClock; SwRunLog.RunLog.Clock = _newClock;
         try { Directory.Delete(_root, recursive: true); } catch { /* a temp folder left behind is harmless */ }
