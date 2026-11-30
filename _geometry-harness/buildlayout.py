@@ -117,7 +117,7 @@ def piece_under(build_root: Path | str, key: str) -> Path:
 # The marker a test writes into a fake build folder when no real build exists to copy it from. Directory.Build.props
 # owns the real one; this copy only stands in so tests can plant programs without a build.
 _FALLBACK_MARKER = {
-    "kind": "skywright-build", "configuration": "Release", "framework": "net9.0-windows10.0.19041.0", "app": "SkyWright.exe", "program": "Probes/{name}/{name}.exe",
+    "kind": "skywright-build", "configuration": "Release", "framework": "net10.0-windows10.0.19041.0", "app": "SkyWright.exe", "program": "Probes/{name}/{name}.exe",
     "tool": "Tools/{name}/{name}.exe", "tools": ["runcontrol"], "corpus": "Data/corpus.json",
     "registry": "Data/check-registry.json", "severity": "Data/workbench-severity.json",
     "scenePolicy": "Data/scene-policy.json",

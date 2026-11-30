@@ -17,7 +17,7 @@ from: `${CLAUDE_PLUGIN_ROOT}/../../..` (the plugin is `SW/integration/housecarl/
 The endpoint is off unless asked for. Start the app with a port:
 
 ```
-SW\bin\Release\net9.0-windows10.0.19041.0\SkyWright.exe --mcp-port 8770
+SW\bin\Release\net10.0-windows10.0.19041.0\SkyWright.exe --mcp-port 8770
 ```
 
 (or set `WB_MCP_PORT=8770`; `--mcp-port` exists for launchers that pass arguments but not environment variables). There

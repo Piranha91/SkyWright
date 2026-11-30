@@ -636,7 +636,7 @@ public sealed class StateToolsTests : IAsyncLifetime
     public void M7l_the_built_in_engine_composes_the_run_command_and_gets_no_python_settings()
     {
         Assert.Null(Environment.GetEnvironmentVariable("WB_PIPELINE_CMD"));
-        var exe = Path.Combine(Path.GetTempPath(), "hc-wb-rc-" + Guid.NewGuid().ToString("N"), "runcontrol", "bin", "Release", "net9.0", "runcontrol.exe");
+        var exe = Path.Combine(Path.GetTempPath(), "hc-wb-rc-" + Guid.NewGuid().ToString("N"), "runcontrol", "bin", "Release", "net10.0", "runcontrol.exe");
         Directory.CreateDirectory(Path.GetDirectoryName(exe)!); File.WriteAllText(exe, "");
         var cs = RunEngine.OfBuiltIn(exe).Pipeline(@"W:\r\entry.json", @"W:\r\machine.json", @"W:\r\run", @"W:\work", @"W:\r\runlog");
         Assert.Equal(exe, cs.FileName);

@@ -7669,7 +7669,7 @@
         }
       ],
       "inputs": [
-        "A SkyWright checkout with the houseCARL submodule and the .NET 9 SDK."
+        "A SkyWright checkout with the houseCARL submodule and the .NET 10 SDK."
       ],
       "outputs": [
         "bin/Debug and bin/Release with the app, probes, tools, data and the layout marker."
@@ -7720,7 +7720,7 @@
       "adapter": "none",
       "stageSource": "single-stage",
       "exempt": "A development instrument that compares two recording folders already on disk, in seconds, with no load order, probe or game: no work the run-log contract times.",
-      "note": "Compares two tier-2 recordings item by item from their raw files after six named rewrites (created digits, out-folder, timing, artifact, build-path, run-clock), with the allow-list tier2/allow.json; refuses a recording whose own checks failed. --self-test runs on a synthetic recording (no build needed) and on a real one when given.",
+      "note": "Compares two tier-2 recordings item by item from their raw files after six named rewrites (created digits, out-folder, timing, artifact, build-path, run-clock), with the allow-list tier2/allow.json (each entry scoped to one baseline head; reply and run-log items allowed by field only); refuses a recording whose own checks failed. --self-test runs on a synthetic recording (no build needed) and on a real one when given.",
       "answers": [
         "Do two tier-2 recordings differ, and is each difference one a stage was expected to make?"
       ],
@@ -7743,6 +7743,7 @@
       },
       "modifiers": {
         "--allow": "the allow-list file (default tier2/allow.json)",
+        "--baseline-head": "the head baseline A was recorded at, for a recording that does not name it (allow entries apply only to their baseline head)",
         "--self-test": "the comparer's own checks, synthetic and on RECORDING when given"
       }
     }

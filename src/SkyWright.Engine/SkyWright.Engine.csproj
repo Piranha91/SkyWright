@@ -4,7 +4,7 @@
        home-made in Piranha's houseCARL branches and moved here in the split's M2; it builds on houseCARL's core
        (records, assets, NIF reading) through the pin, and houseCARL calls none of it. -->
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>

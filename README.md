@@ -6,7 +6,7 @@ SkyWright is in development. It is not released, and this repository is not yet 
 
 ## Build and run
 
-Requirements: Windows, the .NET 9 SDK, and git.
+Requirements: Windows, the .NET 10 SDK, and git.
 
 ```
 git clone --recurse-submodules <this repository>
@@ -16,7 +16,7 @@ powershell -File scripts\build.ps1
 `scripts\build.ps1` makes houseCARL's record rulebook (`corpus.json`) when it is missing (`-Rulebook` remakes it), then builds the Debug and the Release configuration, each followed by the houseCARL integration module (below). Each build of the app is one folder at the top of the checkout:
 
 ```
-bin\Debug\net9.0-windows10.0.19041.0\SkyWright.exe        (and bin\Release\... the same)
+bin\Debug\net10.0-windows10.0.19041.0\SkyWright.exe        (and bin\Release\... the same)
 ```
 
 | Path in the build folder | What |
@@ -58,14 +58,14 @@ Set `WB_MCP_PORT` to a port number to serve the app's state tools (`workbench_st
 
 ```
 powershell -File scripts\build.ps1
-bin\Release\net9.0-windows10.0.19041.0\Tools\runcontrol\runcontrol.exe --self-test
-dotnet test bin\Release\net9.0-windows10.0.19041.0\Tests\workbench.tests\workbench.tests.dll
-dotnet test bin\Release\net9.0-windows10.0.19041.0\Tests\SkyWright.Engine.Tests\SkyWright.Engine.Tests.dll
-bin\Release\net9.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe harness-suites
-bin\Release\net9.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe run-coverage
-bin\Release\net9.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe tool-index
-bin\Release\net9.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe fence
-bin\Release\net9.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe child-runner
+bin\Release\net10.0-windows10.0.19041.0\Tools\runcontrol\runcontrol.exe --self-test
+dotnet test bin\Release\net10.0-windows10.0.19041.0\Tests\workbench.tests\workbench.tests.dll
+dotnet test bin\Release\net10.0-windows10.0.19041.0\Tests\SkyWright.Engine.Tests\SkyWright.Engine.Tests.dll
+bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe harness-suites
+bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe run-coverage
+bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe tool-index
+bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe fence
+bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe child-runner
 dotnet test integration\housecarl\bin\Release\Tests\HousecarlIntegration.Tests\HousecarlIntegration.Tests.dll
 ```
 

@@ -2026,7 +2026,7 @@ Modifiers (do not select a separate mode):
 
 After any change, build Debug and Release before running the checks or the app.
 
-Inputs: A SkyWright checkout with the houseCARL submodule and the .NET 9 SDK.
+Inputs: A SkyWright checkout with the houseCARL submodule and the .NET 10 SDK.
 
 Outputs: bin/Debug and bin/Release with the app, probes, tools, data and the layout marker.
 
@@ -7077,6 +7077,7 @@ Source: [_geometry-harness/tier2/compare.py](../_geometry-harness/tier2/compare.
 Modifiers (do not select a separate mode):
 
 - `--allow` — the allow-list file (default tier2/allow.json)
+- `--baseline-head` — the head baseline A was recorded at, for a recording that does not name it (allow entries apply only to their baseline head)
 - `--self-test` — the comparer's own checks, synthetic and on RECORDING when given
 
 <a id="tool-tier2-record"></a>

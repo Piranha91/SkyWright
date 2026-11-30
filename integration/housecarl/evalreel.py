@@ -211,7 +211,7 @@ def synthesize_windows(text: str, out: Path, voice: str | None = None, parent_ru
         return False, "local speech synthesis is only available on Windows; supply narrationAudio"
     dotnet = shutil.which("dotnet")
     if not dotnet:
-        return False, ".NET 9 is unavailable for the local WinRT speech helper; supply narrationAudio"
+        return False, ".NET 10 is unavailable for the local WinRT speech helper; supply narrationAudio"
     txt = out.with_suffix(".txt")
     txt.write_text(text, encoding="utf-8")
     project = HERE / "winrt-tts" / "winrt-tts.csproj"

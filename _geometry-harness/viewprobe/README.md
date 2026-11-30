@@ -36,7 +36,7 @@ missing geometry. Shape/culling and depth-input limitations are still reported.
   `GlRenderer`/`GlMesh`, `GlTextureManager` (DDS load + white fallback), `OrbitCamera`. viewprobe
   wires adapters over houseCARL's `AssetResolver` rather than reinventing them.
 - **Build:** `dotnet build -c Release`; run with `dotnet run -c Release --no-build -- <args>`.
-  The built exe is `bin/Release/net9.0-windows10.0.19041.0/viewprobe.exe`, and it is
+  The built exe is `bin/Release/net10.0-windows10.0.19041.0/viewprobe.exe`, and it is
   self-sufficient there — worklists can be dropped straight onto it (see *Worklists*), and it finds
   its instance/profile the same way every other run does.
   Never edit sources while a background `dotnet run` is compiling — that has produced corrupted

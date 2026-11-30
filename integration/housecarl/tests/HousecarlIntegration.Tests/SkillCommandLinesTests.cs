@@ -309,7 +309,7 @@ public sealed class SkillCommandLinesTests
     {
         var r = new Report();
         string checkout = Checkout();
-        string appData = Path.Combine(checkout, "bin", Configuration(), "net9.0-windows10.0.19041.0", "Data");
+        string appData = Path.Combine(checkout, "bin", Configuration(), "net10.0-windows10.0.19041.0", "Data");
 
         void Parameter(Line l, Tool tool, string key, string value)
         {
