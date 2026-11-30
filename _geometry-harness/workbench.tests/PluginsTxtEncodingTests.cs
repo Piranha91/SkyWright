@@ -102,7 +102,10 @@ public sealed class PluginsTxtEncodingTests : IDisposable
     [Fact]
     public void Utf8PluginsTxtWithBomKeepsItsNames()
     {
-        Stage("Café.esp", "Épée.esp", PluginsTxt(Utf8NoBom, "Café.esp", "Épée.esp", bom: true));
+        // the three BOM bytes written out: UTF8Encoding's own preamble depends on how it was made
+        byte[] bytes = [0xEF, 0xBB, 0xBF, .. PluginsTxt(Utf8NoBom, "Café.esp", "Épée.esp")];
+        Stage("Café.esp", "Épée.esp", bytes);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF, (byte)'#' }, File.ReadAllBytes(Path.Combine(Profile, "plugins.txt"))[..4]);
         AssertTicks("Café.esp", "Épée.esp");
     }
 
