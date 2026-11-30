@@ -63,6 +63,15 @@ static class OcclNavScopeSelfTest
             check("NS6 a later remote deletion resolves an earlier unknown without becoming a floor", resolved.LocalRefusal is null
                 && resolved.Closure.Facts.TryGetValue(unknown, out var gone) && gone.Status == OcclusionNavStatus.Deleted
                 && resolved.KnownMeshes().Select(n => n.Mesh.FormKey).SequenceEqual(new[] { near }), "global holder, not local last sighting");
+            var directory = new OcclusionNavDirectory(winning);
+            var shared = new OcclNavScope(directory, world, new HashSet<(int, int)> { (0, 0) });
+            var separate = new OcclNavScope(directory, world, new HashSet<(int, int)> { (0, 0) });
+            shared.ReadSections(100); shared.ResolveLocal(10);
+            check("NS7 shared directory preserves all selected facts and independent traversal", shared.SelectedSections == resolved.SelectedSections
+                && shared.LocalRefusal == resolved.LocalRefusal && separate.SeedCount == 0 && separate.Closure.Lookups == 0
+                && resolved.Closure.Facts.All(kv => System.Text.Json.JsonSerializer.Serialize(kv.Value)
+                    == System.Text.Json.JsonSerializer.Serialize(shared.Closure.Facts[kv.Key])), "same winning records, no reused reachability verdict");
+
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

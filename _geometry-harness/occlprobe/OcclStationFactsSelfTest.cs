@@ -71,6 +71,10 @@ static class OcclStationFactsSelfTest
             check("SF12 station contexts reuse the same snapshot's metadata", source.MetadataPluginReads == metadataReads
                 && repeated.Complete && source.WorldMetadataPluginReads == paths.Count, $"{metadataReads} plugin reads before and after a repeated context");
             var other = StationSceneSource.Open(new[] { paths[0] }, Path.Combine(dir, "other-cache"));
+            check("SF21 station source shares navigation addresses only within its own input view",
+                ReferenceEquals(source.Navigation, source.Navigation) && !ReferenceEquals(source.Navigation, other.Navigation)
+                && source.Navigation.Read == source.Read && other.Navigation.Read == other.Read,
+                "one header projection per source; own and combined views remain distinct");
             bool mismatched = false;
             try { _ = new StationSceneFacts(other, snapshot, MovedRefFixture.W, squares); }
             catch (ArgumentException) { mismatched = true; }

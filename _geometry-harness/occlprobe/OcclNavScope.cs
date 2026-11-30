@@ -18,21 +18,23 @@ sealed class OcclNavScope
     internal int SeedCount => _seeds.Count;
 
     internal OcclNavScope(WorldRead read, FormKey world, IReadOnlySet<(int X, int Y)> squares)
+        : this(new OcclusionNavDirectory(read), world, squares) { }
+
+    internal OcclNavScope(OcclusionNavDirectory directory, FormKey world, IReadOnlySet<(int X, int Y)> squares)
     {
         if (world.IsNull || squares.Count == 0) throw new ArgumentException("A navmesh scope needs a worldspace and station squares.");
-        _read = read;
+        _read = directory.Read;
         // One neighbouring grid preserves the route reader's 1-unit Near query at a cell boundary.
         // It is deliberately a conservative geometric filter, not a new walkability or reach criterion.
         var near = new HashSet<(int X, int Y)>();
         foreach (var (x, y) in squares)
             for (int dx = -1; dx <= 1; dx++)
                 for (int dy = -1; dy <= 1; dy++) near.Add((checked(x + dx), checked(y + dy)));
-        _sections = Enumerable.Range(0, read.PluginNames.Count).SelectMany(p => read.PluginCells(p)
-            .Select((cell, row) => (cell, row)).Where(c => !c.cell.Interior && c.cell.Worldspace == world
-                && (!c.cell.NavmeshBoundsComplete || (c.cell.NavmeshSquares is { } b
-                    && near.Any(g => g.X >= b.MinX && g.X <= b.MaxX && g.Y >= b.MinY && g.Y <= b.MaxY))))
-            .Select(c => (p, c.row))).ToArray();
-        Closure = new(read, world, Array.Empty<FormKey>());
+        _sections = directory.Exterior(world)
+            .Where(c => !c.Cell.NavmeshBoundsComplete || (c.Cell.NavmeshSquares is { } b
+                && near.Any(g => g.X >= b.MinX && g.X <= b.MaxX && g.Y >= b.MinY && g.Y <= b.MaxY)))
+            .Select(c => (c.Plugin, c.Row)).ToArray();
+        Closure = new(directory, Array.Empty<FormKey>(), world, null);
     }
 
     internal int ReadSections(int maximum, CancellationToken cancel = default)

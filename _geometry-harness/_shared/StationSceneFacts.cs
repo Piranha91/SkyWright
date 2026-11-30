@@ -7,9 +7,12 @@ using SkyWright.Engine;
 /// <summary>Bind raw record paths to the same prepared read by construction, once per scene analysis.</summary>
 sealed class StationSceneSource
 {
+    internal StationAcquisitionCosts Costs { get; } = new();
     internal WorldRead Read { get; }
     internal IReadOnlyList<string> Paths { get; }
     StationRawFacts? _metadata;
+    OcclusionNavDirectory? _navigation;
+    internal OcclusionNavDirectory Navigation => _navigation ??= new(Read);
     (IReadOnlyDictionary<string, WorldFacts> Worlds, IReadOnlyList<StationLargeList> Lists)? _worlds;
     internal int MetadataPluginReads { get; private set; }
     internal int WorldMetadataPluginReads { get; private set; }
@@ -154,6 +157,7 @@ sealed class StationSceneFacts
         IReadOnlySet<(int X, int Y)> stationSquares, FormKey? interior, CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
+        var mark = source.Costs.Start();
         var read = source.Read; var paths = source.Paths;
         if (interior is null && (world.IsNull || stationSquares.Count == 0))
             throw new ArgumentException("Station input needs a worldspace and at least one proposed square.");
@@ -188,6 +192,7 @@ sealed class StationSceneFacts
             .Where(x => selectedCells.Contains(x.Cell.Cell)).ToArray()).ToArray();
         var cellWinners = tables.SelectMany((t, p) => t.Select((c, r) => (c.Cell, Plugin: p, Row: r)))
             .GroupBy(c => c.Cell).ToDictionary(g => g.Key, g => g.Last());
+        source.Costs.Mark("floorSelection", ref mark);
         for (int p = 0; p < paths.Count; p++)
         {
             cancel.ThrowIfCancellationRequested();
@@ -196,7 +201,9 @@ sealed class StationSceneFacts
             foreach (var (_, row) in chosen[p])
             {
                 cancel.ThrowIfCancellationRequested();
+                var cellMark = source.Costs.Start();
                 var cp = read.PluginCellAt(p, row); CellSections++;
+                source.Costs.Mark("cellDecode", ref cellMark);
                 var winners = cp.Refs.Where(r => snapshot.Chains.Version(r.FormKey, null) is { Deleted: false, FactsComplete: true } v
                     && v.Plugin == p && snapshot.Locations.TryGetValue(r.FormKey, out var loc) && loc[^1].Cell == cp.Cell).ToArray();
                 if (interior is { } interiorCell && cp.Interior && cp.Cell == interiorCell) _interiorRefs.AddRange(winners);
@@ -210,6 +217,7 @@ sealed class StationSceneFacts
                 }
             }
         }
+        source.Costs.Mark("floorPopulation", ref mark);
         // One shared top-level read per record snapshot, not per station context or pair. Replay scalar
         // OBND/RNAM facts through the same floor/list owners; no disposed record getters are retained.
         var metadata = source.Metadata(snapshot, cancel);
@@ -231,6 +239,7 @@ sealed class StationSceneFacts
             // Reach filtering precedes ModelOf. Without OBND/model facts an outside-neighbourhood reference
             // could disappear there before ModelOf has any opportunity to report the missing base.
             else _refusals.Add($"station base {key} is missing from the metadata inventory");
+        source.Costs.Mark("floorMetadata", ref mark);
         if (interior is not null) return; // interiors have no exterior LAND/grid/water survey
         for (int p = 0; p < paths.Count; p++)
         {
@@ -257,6 +266,7 @@ sealed class StationSceneFacts
                     cell.WaterHeight ?? float.MaxValue, null, null, null, null));
             }
         }
+        source.Costs.Mark("floorWater", ref mark);
         // Publication of any result still requires the caller's end-of-search plugin/asset checks. Do
         // not hash the entire order again for every station square or every proposed camera.
     }
@@ -305,3 +315,17 @@ sealed class StationSceneFacts
 }
 
 sealed class StationSceneUnreadable(string detail) : IOException(detail);
+
+/// <summary>Current-thread inclusive allocation diagnostics. These do not alter admission or caching.</summary>
+sealed class StationAcquisitionCosts
+{
+    internal sealed record Cost(long Calls, double Seconds, long Allocated);
+    internal Dictionary<string, Cost> Totals { get; } = new(StringComparer.Ordinal);
+    internal (long Time, long Bytes) Start() => (System.Diagnostics.Stopwatch.GetTimestamp(), GC.GetAllocatedBytesForCurrentThread());
+    internal void Mark(string name, ref (long Time, long Bytes) start)
+    {
+        var end = Start(); var prior = Totals.GetValueOrDefault(name) ?? new(0, 0, 0);
+        Totals[name] = new(prior.Calls + 1, prior.Seconds + (end.Time - start.Time) / (double)System.Diagnostics.Stopwatch.Frequency,
+            prior.Allocated + end.Bytes - start.Bytes); start = end;
+    }
+}

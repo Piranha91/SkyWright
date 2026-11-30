@@ -114,6 +114,51 @@ public sealed class OcclusionNavClosureTests
     }
 
     [Fact]
+    public void Shared_directory_preserves_addresses_and_keeps_graph_progress_private()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "nav-directory-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var files = MovedRefFixture.Write(dir);
+            var read = WorldRead.Open(files, Path.Combine(dir, "cache"));
+            var directory = new OcclusionNavDirectory(read);
+            var all = Enumerable.Range(0, read.PluginNames.Count).SelectMany(p => read.PluginCells(p)
+                .Select((cell, row) => (Plugin: p, Row: row, Cell: cell))).ToArray();
+            Assert.Equal(all.Length, directory.CellCount);
+            foreach (var entry in all)
+            {
+                Assert.Equal(entry.Cell, directory.Cell(entry.Plugin, entry.Row));
+                Assert.Contains(entry.Row, directory.Rows(entry.Plugin, entry.Cell.Cell));
+            }
+            foreach (var world in all.Select(e => e.Cell.Worldspace).Distinct())
+                Assert.Equal(all.Where(e => !e.Cell.Interior && e.Cell.Worldspace == world).ToArray(), directory.Exterior(world));
+            Assert.Empty(directory.Rows(0, FormKey.Factory("FFFFFF:Absent.esp")));
+            Assert.Empty(directory.Exterior(FormKey.Factory("FFFFFF:Absent.esp")));
+            var exterior = new OcclusionNavClosure(directory, MovedRefFixture.Navs.Values, MovedRefFixture.W, null);
+            var room = new OcclusionNavClosure(directory, MovedRefFixture.Navs.Values, null, MovedRefFixture.I2);
+            exterior.Expand(20);
+            Assert.Empty(room.Facts); Assert.Equal(8, room.PendingRequested);
+            room.Expand(20);
+            foreach (var domain in new[] { (exterior, (FormKey?)MovedRefFixture.W, (FormKey?)null),
+                (room, (FormKey?)null, (FormKey?)MovedRefFixture.I2) })
+            {
+                var reference = new OcclusionNavClosure(read, MovedRefFixture.Navs.Values, domain.Item2, domain.Item3);
+                reference.Expand(20);
+                Assert.Equal(reference.CellSections, domain.Item1.CellSections);
+                foreach (var key in MovedRefFixture.Navs.Values)
+                    Assert.Equal(System.Text.Json.JsonSerializer.Serialize(reference.Facts[key]),
+                        System.Text.Json.JsonSerializer.Serialize(domain.Item1.Facts[key]));
+            }
+            Assert.Equal(OcclusionNavStatus.OtherWorld, exterior.Facts[MovedRefFixture.NVI].Status);
+            Assert.Equal(OcclusionNavStatus.Known, room.Facts[MovedRefFixture.NVI].Status);
+            File.AppendAllText(files[0], "changed");
+            Assert.Throws<WorldReadException>(() => room.ConfirmUnchanged());
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
     public void Interior_domain_keeps_moved_winners_and_the_supplied_plugin_view()
     {
         string dir = Path.Combine(Path.GetTempPath(), "arrival-nav-" + Guid.NewGuid().ToString("N"));

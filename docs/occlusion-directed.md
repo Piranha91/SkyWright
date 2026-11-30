@@ -168,3 +168,14 @@ and after copying; changed bytes invalidate the attempted export. Existing
 destinations are refused. Continuation still enforces the original input and
 code binding and revalidates assets and measurement semantics. Older run-local
 checkpoints with absolute report paths remain readable.
+
+
+Station acquisition shares one immutable navigation cell directory across the
+planes and designated child worlds of the same input read. Each graph closure
+still owns its seeds, pending links, decoded sections and reachability facts;
+no previous plane can donate a proved connection or consume another plane's
+allowance. World grouping preserves the original plugin/row order and retains
+unknown bounds. `WB_OCCL_NAV_DIRECTORY=0` constructs separate directories for
+comparison. This changes acquisition only, not the prepared-file schema or
+station rule. The report records inclusive allocation costs for floor inputs,
+navigation, classification and model reads; nested counters are not additive.

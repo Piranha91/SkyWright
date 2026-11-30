@@ -64,15 +64,19 @@ sealed class OcclDirectedStationContext
         if (childWorldspaces.Any(k => k.IsNull || k == plan.Worldspace) || childWorldspaces.Distinct().Count() != childWorldspaces.Count)
             throw new ArgumentException("Child footprint worlds must be distinct and different from the station world.");
         cancel.ThrowIfCancellationRequested();
+        var mark = source.Costs.Start();
         Plan = plan;
         Floors = new(source, snapshot, plan.Worldspace, plan.Squares, cancel);
         if (!Floors.Complete) throw new StationSceneUnreadable(string.Join("; ", Floors.Refusals));
+        source.Costs.Mark("contextFloors", ref mark);
         var metadata = source.Metadata(snapshot, cancel);
         OcclNavScope ReadLocal(FormKey world)
         {
             if (!metadata.Worlds.ContainsKey(world.ToString()))
                 throw new StationSceneUnreadable($"footprint worldspace {world} is unread or deleted");
-            var scope = new OcclNavScope(source.Read, world, plan.Squares);
+            var scope = System.Environment.GetEnvironmentVariable("WB_OCCL_NAV_DIRECTORY") == "0"
+                ? new OcclNavScope(source.Read, world, plan.Squares)
+                : new OcclNavScope(source.Navigation, world, plan.Squares);
             while (scope.PendingSections > 0) scope.ReadSections(1, cancel);
             while (scope.Closure.PendingRequested > 0) scope.ResolveLocal(16, cancel);
             if (scope.LocalRefusal is { } why) throw new StationSceneUnreadable(why);
@@ -80,6 +84,7 @@ sealed class OcclDirectedStationContext
         }
         Navmeshes = ReadLocal(plan.Worldspace);
         ChildScopes = Array.AsReadOnly(childWorldspaces.OrderBy(k => k.ToString(), StringComparer.Ordinal).Select(ReadLocal).ToArray());
+        source.Costs.Mark("contextNav", ref mark);
         var primitives = new List<PrimitiveGeometry>();
         foreach (var key in snapshot.Inventory)
         {
@@ -93,8 +98,11 @@ sealed class OcclDirectedStationContext
         // criterion. The planned record scope includes every loaded square and its displaced/persistent facts.
         _world = plan.AreaInputs with { Primitives = primitives.AsReadOnly(),
             ChildFootprint = ChildScopes.SelectMany(s => s.KnownMeshes()).Select(n => n.Mesh).ToArray() };
+        source.Costs.Mark("contextPrimitives", ref mark);
         _area = Classify();
+        source.Costs.Mark("contextClassify", ref mark);
         Reader = Floors.Reader(xy => _area.MeshesNear(xy.X, xy.Y, 1), model, maxFields);
+        source.Costs.Mark("contextReader", ref mark);
     }
 
     RouteArea Classify() => RouteStations.Classify(_world with { Navmeshes = Navmeshes.KnownMeshes() },

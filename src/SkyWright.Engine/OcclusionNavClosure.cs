@@ -46,14 +46,16 @@ public sealed class OcclusionNavClosure
     /// own/combined plugin view is the WorldRead supplied here; holders and source identity are
     /// therefore resolved by the same reader as every other fact in that view.</summary>
     public OcclusionNavClosure(WorldRead read, IEnumerable<FormKey> seeds, FormKey? worldspace, FormKey? interiorCell)
-        : this(read.Identity + "; nav domain " + (interiorCell is { } cell ? "interior " + cell : "world " + worldspace),
+        : this(new OcclusionNavDirectory(read), seeds, worldspace, interiorCell) { }
+
+    /// <summary>Share only immutable addresses. Each closure owns its requested keys, decoded sections and traversal.</summary>
+    public OcclusionNavClosure(OcclusionNavDirectory directory, IEnumerable<FormKey> seeds, FormKey? worldspace, FormKey? interiorCell)
+        : this(directory.Read.Identity + "; nav domain " + (interiorCell is { } cell ? "interior " + cell : "world " + worldspace),
             seeds, _ => throw new InvalidOperationException())
     {
         if ((worldspace is null) == (interiorCell is null) || worldspace is { IsNull: true } || interiorCell is { IsNull: true })
             throw new ArgumentException("A navmesh closure needs exactly one non-null worldspace or interior cell.");
-        var tables = Enumerable.Range(0, read.PluginNames.Count).Select(read.PluginCells).ToArray();
-        var rows = tables.Select(t => t.Select((c, r) => (c.Cell, Row: r)).GroupBy(c => c.Cell)
-            .ToDictionary(g => g.Key, g => g.Select(c => c.Row).ToArray())).ToArray();
+        var read = directory.Read;
         var sections = new Dictionary<(int Plugin, int Row), CellPlacements>();
         CellPlacements Section(int plugin, int row)
         {
@@ -71,10 +73,11 @@ public sealed class OcclusionNavClosure
             if (holders.Count == 0) return No(OcclusionNavStatus.Missing, "no plugin holds this navmesh");
             var winner = holders[^1];
             if (winner.Duplicate) return No(OcclusionNavStatus.Duplicate, "the winning plugin holds duplicate navmesh records");
-            if (!rows[winner.Plugin].TryGetValue(winner.Cell, out var candidates) || candidates.Length != 1)
+            var candidates = directory.Rows(winner.Plugin, winner.Cell);
+            if (candidates.Count != 1)
                 return No(OcclusionNavStatus.Unread, "the winning navmesh has no unique cell section");
             int row = candidates[0];
-            var location = tables[winner.Plugin][row];
+            var location = directory.Cell(winner.Plugin, row);
             var cp = Section(winner.Plugin, row);
             var meshes = cp.Navmeshes.Where(n => n.FormKey == key).ToArray();
             var headers = cp.DeletedNavmeshes?.Where(n => n.FormKey == key).ToArray() ?? Array.Empty<DeletedNavmesh>();
