@@ -72,8 +72,17 @@ public static class RemapEngine
         foreach (var plugin in resolver.PluginNames)
         {
             if (transformSet.Contains(plugin)) continue;                 // inside the set → its refs are INTERNAL (RemapLinks handles them)
-            if (view.ExcludedPlugins.ContainsKey(plugin)) continue;      // unparseable at build — already surfaced by the resolver
             if (!scannedNames.Add(plugin)) continue;                     // a duplicate name in the order — scan and list it once, never double-count
+            if (view.ExcludedPlugins.TryGetValue(plugin, out var excludedWhy))
+            {
+                if (view.IsUnopenable(plugin)) continue;
+                bool masters;
+                try { masters = view.DeclaredMasters(plugin, parseExcluded: true).Any(transformSet.Contains); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); masters = true; }
+                if (masters) unscannablePlugins.Add(new UnscannablePlugin(plugin, UnscannableCause.EnumerationFault, excludedWhy));
+                continue;
+            }
             bool pluginListed = false;
             bool pluginListedOverride = false;
             // The header read faulted: the record walk still runs, but the plugin is named once and never scanned.
@@ -86,6 +95,7 @@ public static class RemapEngine
                 try { declares = view.DeclaredMasters(plugin).Where(transformSet.Contains).ToList(); }
                 catch (PluginUnreadableException ex)
                 {
+                    MemoryFailure.ThrowIfOutOfMemory(ex);
                     // The file would not open, so the record scan would fail the same way: name it and skip.
                     unscannable++;
                     var inner = ex.InnerException ?? ex;
@@ -94,6 +104,7 @@ public static class RemapEngine
                 }
                 catch (Exception ex)
                 {
+                    MemoryFailure.ThrowIfOutOfMemory(ex);
                     // It opened and the master table would not parse, so the walk FALLS THROUGH to the records.
                     unscannable++;
                     unscannablePlugins.Add(new UnscannablePlugin(plugin, UnscannableCause.EnumerationFault,
@@ -130,6 +141,7 @@ public static class RemapEngine
                     }
                     catch (Exception ex)
                     {
+                        MemoryFailure.ThrowIfOutOfMemory(ex);
                         unscannable++;
                         if (unscannableSamples.Count < 5) unscannableSamples.Add($"{plugin} {FormIdToken.Of(fk)} — {ex.GetType().Name}: {ex.Message}");
                     }
@@ -139,6 +151,7 @@ public static class RemapEngine
             // The file could not be OPENED at all, and the reason is the INNER exception.
             catch (PluginUnreadableException ex)
             {
+                MemoryFailure.ThrowIfOutOfMemory(ex);
                 // A plugin whose header already faulted is named once, with the first fault's reason.
                 if (headerFaulted) continue;
                 unscannable++;
@@ -148,6 +161,7 @@ public static class RemapEngine
             // The plugin opened and a record threw on TOP-LEVEL enumeration: counted per-plugin, never scanned.
             catch (Exception ex)
             {
+                MemoryFailure.ThrowIfOutOfMemory(ex);
                 if (headerFaulted) continue;                             // already named, for the fault that came first
                 unscannable++;
                 unscannablePlugins.Add(new UnscannablePlugin(plugin, UnscannableCause.EnumerationFault,

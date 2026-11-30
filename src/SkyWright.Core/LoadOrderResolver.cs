@@ -93,6 +93,7 @@ public sealed class LoadOrderResolver : IDisposable
         /// <summary>The SUBSET of <see cref="Excluded"/> whose file could not be OPENED at all; its own set, not derived from the reason string — prose can be reworded, membership is a fact.</summary>
         public readonly HashSet<int> Unopenable;
         public readonly Dictionary<string, string> ExcludedPlugins;           // excluded plugin name → reason
+        public readonly Dictionary<FormKey, int[]> ExcludedTouches;           // header keys from parse-excluded plugins
         public readonly int MaxDepth;
         public readonly string Epoch;                                         // this build's fingerprint — immutable with the snapshot
 
@@ -116,12 +117,14 @@ public sealed class LoadOrderResolver : IDisposable
                              List<string> loadFailures, HashSet<int> excluded, HashSet<int> unopenable,
                              Dictionary<string, string> excludedPlugins, int maxDepth, string epoch,
                              bool[] light, int firstUnknownKind, string? firstUnknownKindName,
-                             ContainmentIndex containment, bool[] masterBlock, Dictionary<FormKey, int> displaced)
+                             ContainmentIndex containment, bool[] masterBlock, Dictionary<FormKey, int> displaced,
+                             Dictionary<FormKey, int[]> excludedTouches)
         {
             Index = index; Overriders = overriders; LoadFailures = loadFailures; Excluded = excluded; Unopenable = unopenable;
             ExcludedPlugins = excludedPlugins; MaxDepth = maxDepth; Epoch = epoch; Light = light; Containment = containment;
             MasterBlock = masterBlock;
             Displaced = displaced;
+            ExcludedTouches = excludedTouches;
             FirstUnknownKind = firstUnknownKind; FirstUnknownKindName = firstUnknownKindName;
             Slots = new Lazy<RuntimeSlots>(() => RuntimeSlots.Build(light));
             Stamp = OrderStamp.For(epoch, excludedPlugins.Keys);
@@ -379,6 +382,7 @@ public sealed class LoadOrderResolver : IDisposable
         var excluded = new HashSet<int>();
         var unopenable = new HashSet<int>();                          // the could-not-be-OPENED subset
         var excludedPlugins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var excludedTouches = new Dictionary<FormKey, List<int>>();
         var light = new bool[_paths.Length];
         var masterBlock = new bool[_paths.Length];
         var containment = new ContainmentIndex();                     // child → parent, off the same walk
@@ -423,8 +427,25 @@ public sealed class LoadOrderResolver : IDisposable
             catch (Exception ex)
             {
                 SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
+                string touched;
+                try
+                {
+                    // Read must finish before any key is merged: a broken frame invalidates the whole list.
+                    foreach (var fk in RecordHeaderKeys.Read(_paths[i]).Distinct())
+                    {
+                        if (!excludedTouches.TryGetValue(fk, out var by)) excludedTouches[fk] = by = new List<int>();
+                        by.Add(i);
+                    }
+                    touched = "default apply and forward refuse its overrides above a readable winner; winner CopyFrom refuses its source, " +
+                              "and an in-place compaction or merge refuses an unreadable dependent";
+                }
+                catch (Exception walk)
+                {
+                    MemoryFailure.ThrowIfOutOfMemory(walk);
+                    touched = $"its record headers could not be listed either ({Concise(walk)}), so affected-write protection is unavailable";
+                }
                 Exclude(i, $"contains a record Mutagen cannot parse, so the whole plugin is excluded from this " +
-                           $"session (its records are not resolvable; every other plugin is unaffected) — read " +
+                           $"session (its records are not resolvable; {touched}) — read " +
                            $"{keys.Count} record(s) before the failure: {Concise(ex)}. Fix or remove the upstream " +
                            "plugin to restore access to it.",
                         failures, excluded, excludedPlugins);
@@ -461,7 +482,8 @@ public sealed class LoadOrderResolver : IDisposable
             index,
             overriders.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()),  // trim List overhead → int[]
             failures, excluded, unopenable, excludedPlugins, maxDepth, ComputeEpoch(_names, _paths, _stamps, excludedPlugins),
-            light, firstUnknownKind, firstUnknownKindName, containment, masterBlock, displaced);
+            light, firstUnknownKind, firstUnknownKindName, containment, masterBlock, displaced,
+            excludedTouches.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()));
     }
 
     // A temporary exterior CELL never acts as a partial form. Like the selected upstream fix, this reads
@@ -646,6 +668,19 @@ public sealed class LoadOrderResolver : IDisposable
         public IReadOnlyList<string> LoadFailures => _s.LoadFailures;
         public IReadOnlyDictionary<string, string> ExcludedPlugins => _s.ExcludedPlugins;
 
+        /// <summary>Header-known excluded copies above the actual readable winner, or all copies when none is readable.</summary>
+        public IReadOnlyList<string> ExcludedTouchers(FormKey fk)
+        {
+            if (!_s.ExcludedTouches.TryGetValue(fk, out var by)) return Array.Empty<string>();
+            int winner = _s.Index.TryGetValue(fk, out var e) ? e.winner : -1;
+            var names = new List<string>();
+            foreach (int i in by) if (i > winner) names.Add(_r._names[i]);
+            return names;
+        }
+
+        public string? ExcludedTouchRefusal(FormKey fk) => ExcludedTouchers(fk) is { Count: > 0 } by
+            ? OrderDegraded.TouchRefusal(FormIdToken.Of(fk), by, _s.Index.ContainsKey(fk)) : null;
+
         public bool IsUnopenable(string pluginName)
             => _r._nameToIdx.TryGetValue(pluginName, out int i) && _s.Unopenable.Contains(i);
 
@@ -761,7 +796,8 @@ public sealed class LoadOrderResolver : IDisposable
             => _r.CollectRecords(session, pluginName, wanted, getterTypes, sink, _s);
 
         /// <summary>The master filenames a plugin DECLARES in its header, in declared order; throws on a name not in the order or excluded this build.</summary>
-        public IReadOnlyList<string> DeclaredMasters(string pluginName) => _r.DeclaredMasters(pluginName, _s, _absences);
+        public IReadOnlyList<string> DeclaredMasters(string pluginName, bool parseExcluded = false)
+            => _r.DeclaredMasters(pluginName, _s, _absences, parseExcluded);
 
         public ConflictTree? ResolveTree(OverlaySession session, FormKey fk) => _r.ResolveTree(session, fk, _s);
 
@@ -887,11 +923,11 @@ public sealed class LoadOrderResolver : IDisposable
     /// build, and <see cref="PluginUnreadableException"/> on a plugin that opened at index time but cannot be opened now.</summary>
     public IReadOnlyList<string> DeclaredMasters(string pluginName) => DeclaredMasters(pluginName, _snap, null);
 
-    IReadOnlyList<string> DeclaredMasters(string pluginName, IndexSnapshot s, AbsenceCache? absences)
+    IReadOnlyList<string> DeclaredMasters(string pluginName, IndexSnapshot s, AbsenceCache? absences, bool parseExcluded = false)
     {
         if (!_nameToIdx.TryGetValue(pluginName, out int idx))
             throw new ArgumentException($"plugin not in the load order: {pluginName}.{AbsenceCache.Clause(absences, this, pluginName)}");
-        if (s.Excluded.Contains(idx))
+        if (s.Excluded.Contains(idx) && !(parseExcluded && !s.Unopenable.Contains(idx)))
             throw new ArgumentException($"plugin '{pluginName}' was excluded from this session: {s.ExcludedPlugins[pluginName]}");
         ISkyrimModGetter ov;
         // Named as unopenable, exactly as RecordsIn names it: one held-open file must reach both callers as one fault.

@@ -295,7 +295,8 @@ public static class WritePatchBuilder
         var gather = new BodyGather(view, session);
         foreach (var e in edits)
         {
-            if (view.ResolveWinner(e.Target) is { } gw) gather.Want(gw.WinnerPlugin, e.Target);
+            if (view.ResolveWinner(e.Target) is { } gw && view.ExcludedTouchRefusal(e.Target) is null)
+                gather.Want(gw.WinnerPlugin, e.Target);
             if (!string.Equals(e.Verb, "CopyFrom", StringComparison.Ordinal)) continue;
             if (TryOffOrderCopyBody(copyFromSources, e, view, out _)) continue;       // pre-fetched by the service
             var srcPole = ResolveCopyPole(e, view, out var poleErr);
@@ -311,6 +312,7 @@ public static class WritePatchBuilder
             order++;
             if (order == 1) InsidePhase1ResolveForGuard?.Invoke();         // test seam; null in the product
             IMajorRecordGetter? body = null; string? winnerPlugin = null; IMajorRecord? patchLocal = null;
+            if (view.ExcludedTouchRefusal(e.Target) is { } touched) { Problem(touched); continue; }
             var w = view.ResolveWinner(e.Target);
             if (w is not null)
             {
@@ -602,7 +604,8 @@ public static class WritePatchBuilder
                     "plugin in from_source.";
             return null;
         }
-        return w.Value.WinnerPlugin;
+        error = view.ExcludedTouchRefusal(e.CopySource);
+        return error is null ? w.Value.WinnerPlugin : null;
     }
 
     /// <summary>The same-runtime-record-type gate for a CROSS-record copy, compared on the OVERLAY-STRIPPED type name.</summary>
@@ -1329,6 +1332,7 @@ public static class WritePatchBuilder
         {
             if (!seen.Add(s.Target))
             { problems.Add($"{FormIdToken.Of(s.Target)}: forwarded more than once in this call — name each target once (one source per record)."); continue; }
+            if (view.ExcludedTouchRefusal(s.Target) is { } touched) { problems.Add(touched); continue; }
             // Is the source THE FILE THIS CALL IS ABOUT TO WRITE? By NAME in order, by FULL-PATH identity off-order.
             bool sourceIsSelf = IsOffOrderSource(offOrder, s, view)
                 ? SameFile(offOrder!.Path, targetPath)
