@@ -747,6 +747,7 @@ static class JsonWire
             w.WriteStartObject();
             w.WriteString("plugin", n.Plugin);
             w.WriteBoolean("is_winner", n.IsWinner);
+            if (n.IsPartial) w.WriteBoolean("is_partial", true);
             w.WriteBoolean("is_reference", n.IsReference);
             if (!n.IsReference)
             {

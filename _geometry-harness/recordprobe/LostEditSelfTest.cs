@@ -13,7 +13,7 @@ static class LostEditSelfTest
     const string Mods = @"X:\inst\mods";
 
     internal sealed record Rec(string FormId, string Type, string[] Touchers, Dictionary<string, string[]> VsWinner, string? Edid = null,
-                      HashSet<string>? Incomplete = null, bool NoDepth = false);
+                      HashSet<string>? Incomplete = null, bool NoDepth = false, string? Winner = null, HashSet<string>? Partials = null);
 
     internal sealed class Fx
     {
@@ -54,7 +54,7 @@ static class LostEditSelfTest
             var set = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
             var m = Recs.Where(r => r.Touchers.Any(set.Contains)).Select(r =>
             {
-                var d = new Dictionary<string, object?> { ["formid"] = r.FormId, ["type"] = r.Type, ["winner"] = r.Touchers[^1] };
+                var d = new Dictionary<string, object?> { ["formid"] = r.FormId, ["type"] = r.Type, ["winner"] = r.Winner ?? r.Touchers[^1] };
                 if (!r.NoDepth) d["override_depth"] = r.Touchers.Length;
                 return d;
             }).ToList();
@@ -64,10 +64,15 @@ static class LostEditSelfTest
         static object Tree(Rec r) => new Dictionary<string, object?>
         {
             ["formid"] = r.FormId, ["type"] = r.Type, ["editorid"] = r.Edid, ["touchers"] = r.Touchers,
-            ["nodes"] = r.Touchers.Select(t => t == r.Touchers[^1]
-                ? new Dictionary<string, object?> { ["plugin"] = t, ["is_winner"] = true }
-                : new Dictionary<string, object?> { ["plugin"] = t, ["is_winner"] = false, ["complete"] = r.Incomplete?.Contains(t) != true,
-                                                    ["deltas"] = r.VsWinner.GetValueOrDefault(t) ?? Array.Empty<string>() }).ToList(),
+            ["nodes"] = r.Touchers.Select(t =>
+            {
+                var node = t == (r.Winner ?? r.Touchers[^1])
+                    ? new Dictionary<string, object?> { ["plugin"] = t, ["is_winner"] = true }
+                    : new Dictionary<string, object?> { ["plugin"] = t, ["is_winner"] = false, ["complete"] = r.Incomplete?.Contains(t) != true,
+                                                        ["deltas"] = r.VsWinner.GetValueOrDefault(t) ?? Array.Empty<string>() };
+                if (r.Partials?.Contains(t) == true) node["is_partial"] = true;
+                return node;
+            }).ToList(),
         };
 
         object Fields(Rec r, string source)
@@ -330,6 +335,18 @@ static class LostEditSelfTest
             return Expect(Run(Cell(), cells: true), [("Base.esp", "Other.esp", "WaterHeight")], [(RecordClashRule.NotSelected, 1), (LostEditRule.Derived, 2)])
                    ?? Expect(Run(Cell(), cells: true, instrument: true),
                        [("Base.esp", "Other.esp", "OcclusionData"), ("Base.esp", "Other.esp", "MaxHeightData"), ("Base.esp", "Other.esp", "WaterHeight")], [(RecordClashRule.NotSelected, 1)]);
+        }),
+        ("LE29 a partial CELL above the full winner contributes no lost edits; a full-copy control still does", () =>
+        {
+            var fx = OneRecord(R1, "Cell", new[] { "WaterHeight=0 (Other.esp 123)" }, new[] { "WaterHeight=0 (Skyrim.esm 1)" });
+            fx.Recs[0] = fx.Recs[0] with { Touchers = new[] { "Skyrim.esm", "Other.esp", "Base.esp" }, Winner = "Other.esp", Partials = new() { "Base.esp" } };
+            var partial = Run(fx, cells: true);
+            if (partial.Rows.Count != 0) return $"partial copy reported {partial.Rows.Count} lost-edit rows";
+            if (!partial.Coverage.Any(c => c.SetAside?.GetValueOrDefault("a partial-form copy with no fields to compare") == 1))
+                return "partial copy was not counted as set aside";
+            fx.Recs[0] = fx.Recs[0] with { Partials = null };
+            var full = Run(fx, cells: true);
+            return full.Rows.Count == 1 ? null : $"full-copy control reported {full.Rows.Count} rows, not 1";
         }),
         ("LE25 review U2-F1: the setup without the selected mods gives 0 rows and says what it looked at, the selection's plugin and mod folder, neither loaded", () =>
         {

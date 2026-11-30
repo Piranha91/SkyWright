@@ -20,6 +20,7 @@ static class LostEditCheck
     public const string Kind = "LOST-EDIT";
     public const string NoDepth = "a record houseCARL gave no override depth";
     public const string NoTree = "a contested record whose tree houseCARL did not return";
+    public const string PartialCopy = "a partial-form copy with no fields to compare";
     public const string NoCompare = "a version houseCARL could not compare";
     const int Batch = 400;
 
@@ -157,12 +158,17 @@ static class LostEditCheck
             string? winner = nodes.Where(n => n.TryGetProperty("is_winner", out var w) && w.ValueKind == JsonValueKind.True).Select(n => S(n, "plugin")).FirstOrDefault();
             if (winner is null) { Add(unjudged, NoTree); continue; }
             winner = RecordDelta.Spelling(winner, names) ?? winner;
-            var providers = nodes.Where(n => S(n, "plugin") is not null).GroupBy(n => S(n, "plugin")!.ToLowerInvariant())
+            bool Partial(JsonElement n) => n.TryGetProperty("is_partial", out var p) && p.ValueKind == JsonValueKind.True;
+            var fullProviders = nodes.Where(n => !Partial(n) && S(n, "plugin") is not null).ToList();
+            var fullNames = fullProviders.Select(n => S(n, "plugin")!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            touchers = touchers.Where(fullNames.Contains).ToList();
+            var providers = fullProviders.GroupBy(n => S(n, "plugin")!.ToLowerInvariant())
                 .ToDictionary(g => g.Key, g => ((IReadOnlyList<string>)Lines(g.First(), "deltas"), Complete(g.First())));
             foreach (var n in nodes)
             {
                 string loser = RecordDelta.Spelling(S(n, "plugin"), names) ?? S(n, "plugin") ?? "";
                 if (string.Equals(loser, winner, StringComparison.OrdinalIgnoreCase)) continue;
+                if (Partial(n)) { Add(setAside, PartialCopy); continue; }
                 var lm = MastersOf(loser); var wm = MastersOf(winner);
                 var admit = LostEditRule.Admit(type, End(byName, loser), End(byName, winner), wm.Closure.Contains(loser), lm.Blind || wm.Blind, ctx.Instrument, scope, registration);
                 if (!admit.Judge) { if (admit.SetAside is { } sa) Add(setAside, sa); if (admit.NotJudged is { } nj) Add(unjudged, nj); continue; }

@@ -433,6 +433,8 @@ public sealed class PartialFormWinnerTests : IDisposable
         var nodes = doc.RootElement.GetProperty("rows")[0].GetProperty("nodes").EnumerateArray().ToList();
         Assert.Equal(MasterName, nodes.Single(n => n.GetProperty("is_winner").GetBoolean()).GetProperty("plugin").GetString());
         Assert.Equal(PartialName, nodes.Single(n => n.GetProperty("is_reference").GetBoolean()).GetProperty("plugin").GetString());
+        Assert.True(nodes.Single(n => n.GetProperty("plugin").GetString() == PartialName).GetProperty("is_partial").GetBoolean());
+        Assert.False(nodes.Single(n => n.GetProperty("plugin").GetString() == MasterName).TryGetProperty("is_partial", out _));
         Assert.True(nodes[0].GetProperty("delta_count").GetInt32() > 0);
     }
 }

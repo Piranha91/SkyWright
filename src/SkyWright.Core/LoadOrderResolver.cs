@@ -661,6 +661,9 @@ public sealed class LoadOrderResolver : IDisposable
         public IReadOnlyList<string> LoadFailures => _s.LoadFailures;
         public IReadOnlyDictionary<string, string> ExcludedPlugins => _s.ExcludedPlugins;
 
+        /// <summary>Effective partial status at a position in this record's readable touching list.</summary>
+        public bool IsPartialProvider(FormKey key, int position) => _s.PartialCopies.Contains((key, position));
+
         /// <summary>Known excluded overrides still refuse; unknown keys cannot prove whether a write is affected.</summary>
         internal string? UnknownWriteWarning
         {

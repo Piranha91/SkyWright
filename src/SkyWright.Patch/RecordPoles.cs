@@ -544,7 +544,10 @@ internal sealed partial class RecordReads
     /// <summary>One provider's node in a project=tree row: its position plus its delta against the row's reference
     /// pole. Empty deltas together with Complete means genuinely identical to the reference.</summary>
     public sealed record TreeNodeDelta(string Plugin, bool IsWinner, bool IsReference,
-                                       IReadOnlyList<string> Deltas, int AgreedCount, bool Complete, string? Error);
+                                       IReadOnlyList<string> Deltas, int AgreedCount, bool Complete, string? Error)
+    {
+        public bool IsPartial { get; init; }
+    }
 
     /// <summary>One record's project=tree row: every provider in load order, each diffed against the
     /// reference pole; a non-null Error is a per-item refusal.</summary>
@@ -674,9 +677,11 @@ internal sealed partial class RecordReads
                     }
                     bool isRef = refReader is null ? isWinner
                                : refIsActiveProvider[j] && string.Equals(plugin, refPlugin[j], StringComparison.OrdinalIgnoreCase);
-                    if (isRef) { nodes[j][node] = new TreeNodeDelta(plugin, isWinner, true, Array.Empty<string>(), 0, true, null); return true; }
+                    // The fold numbers providers in reverse load order; the index uses ascending positions.
+                    bool partial = view.IsPartialProvider(keys[j], touchers.Count - 1 - node);
+                    if (isRef) { nodes[j][node] = new TreeNodeDelta(plugin, isWinner, true, Array.Empty<string>(), 0, true, null) { IsPartial = partial }; return true; }
                     var d = FieldsDiff.Compare(read, refFields[j]!, referenceLabel: refLabel[j]);
-                    nodes[j][node] = new TreeNodeDelta(plugin, isWinner, false, d.Deltas, d.AgreedCount, d.Complete, null);
+                    nodes[j][node] = new TreeNodeDelta(plugin, isWinner, false, d.Deltas, d.AgreedCount, d.Complete, null) { IsPartial = partial };
                     return true;
                 });
 
