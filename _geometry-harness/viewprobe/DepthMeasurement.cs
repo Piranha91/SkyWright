@@ -30,14 +30,15 @@ public sealed class DepthMeasurement
     internal IReadOnlySet<ShapeOcclusion>? SelectMeasurements(OcclusionState scene)
     {
         if (MeasurementSelection is null) return null;
-        var projection = MeasurementSelection.Apply(scene.Refs, scene.Planes);
+        var projection = MeasurementSelection.Apply(scene.Refs, scene.Planes, measurementLimited: true);
+        if (projection.Refusal is { } refusal) Inputs?.Unmodelled(refusal);
         var planes = projection.Planes.ToHashSet();
         var selected = projection.Refs.SelectMany(r => r.Parts)
             .Where(s => s.Issue is null && s.CulledBy.Any(planes.Contains)).ToHashSet();
         int eligible = scene.Refs.Sum(r => r.Parts.Count(s => s.Culled && s.Issue is null));
         measurementScope = new
         {
-            schema = "occlusion-measurement-selection/1", selectionSha256 = MeasurementSelection.Sha256,
+            refusal = projection.Refusal, schema = "occlusion-measurement-selection/1", selectionSha256 = MeasurementSelection.Sha256,
             planes = projection.Planes.Select(p => p.Key.ToString()).ToArray(),
             subjects = projection.Refs.Select(r => r.Ref.RefKey.ToString()).ToArray(),
             sceneEligibleShapes = eligible, selectedShapes = selected.Count, omittedShapes = eligible - selected.Count,

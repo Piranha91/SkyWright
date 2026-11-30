@@ -332,6 +332,19 @@ static class PlanesReportCandidatesSelfTest
         Check(calls == 0 && measureRefs[0].Parts.All(s => s.Visibility is { Assessed: false }),
             "PM7 explicit empty selection has no measurements rather than zero-valued clear results");
 
+        try
+        {
+            var absent = Selection(",\"subjects\":[\"000FFF:Mod.esp\"]");
+            var absentDepth = new DepthMeasurement { MeasurementSelection = absent };
+            var absentShapes = absentDepth.SelectMeasurements(state);
+            var refusedReport = absent.Apply(state.Refs, state.Planes, measurementLimited: true);
+            var refusedMetadata = JsonNode.Parse(JsonSerializer.Serialize(refusedReport.Metadata))!;
+            Check(absentShapes is { Count: 0 } && refusedMetadata["refusal"]!.GetValue<string>().Contains("000FFF:Mod.esp")
+                && depth.SelectMeasurements(state)!.Count == 1,
+                "PM8 a missing subject is reported unassessed without stopping the next selected view");
+        }
+        catch (InvalidDataException) { Check(false, "PM8 a missing subject must not abort the measurement batch"); }
+
         PlanesSelectionMapSelfTest.Run(Check);
         Console.WriteLine(fails == 0 ? "planes-report selftest: all checks passed" : $"planes-report selftest: {fails} check(s) FAILED");
         return fails == 0 ? 0 : 1;

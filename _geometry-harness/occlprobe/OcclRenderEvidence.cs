@@ -63,6 +63,8 @@ sealed record OcclRenderEvidence(OcclusionPixelResult Score, string SceneDepthSh
         var selection = doc["reportSelection"];
         Need(Text(selection?["schema"]) == "occlusion-report-selection/1" && Key(selection?["sha256"], expected.Selection)
             && Keys(selection?["requestedPlanes"], plan.Plane) && Keys(selection?["requestedSubjects"], plan.Subject), "report selection");
+        if (Text(selection?["refusal"]) is { Length: > 0 } refusal)
+            throw new InvalidDataException(refusal);
         var mode = doc["appearance"]?["measurementMode"];
         Need(Text(mode?["name"]) == "depth-measurement" && Text(mode?["visibleBand"]?["policy"]) == OcclusionPixelScore.Policy
             && Number(mode?["visibleBand"]?["width"], 1200) && Number(mode?["visibleBand"]?["height"], 1200)

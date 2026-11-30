@@ -95,14 +95,24 @@ sealed class PlanesReportSelection
             if (missing.Length != 0)
                 throw new InvalidDataException($"The measured scene lacks requested {kind} {string.Join(", ", missing.Select(k => k.ToString()))}; correct the selection or load a scene containing them.");
         }
-        RequirePresent(planes, scenePlanes.Select(p => p.Key), "planes");
-        RequirePresent(subjects, sceneRefs.Select(r => r.Ref.RefKey), "subjects");
+        string? refusal = null;
+        try
+        {
+            RequirePresent(planes, scenePlanes.Select(p => p.Key), "planes");
+            RequirePresent(subjects, sceneRefs.Select(r => r.Ref.RefKey), "subjects");
+        }
+        catch (InvalidDataException ex) when (measurementLimited)
+        {
+            // A selected measurement may name geometry outside this camera's scene. Publish an
+            // explicit refusal for this shot and let the remaining worklist views run normally.
+            refusal = ex.Message;
+        }
         // Preserve source order and object identity: neither shape facts nor their culling owners change.
-        var selectedPlanes = scenePlanes.Where(p => planes is null || planes.Contains(p.Key)).ToArray();
-        var selectedRefs = sceneRefs.Where(r => subjects is null || subjects.Contains(r.Ref.RefKey)).ToArray();
+        var selectedPlanes = scenePlanes.Where(p => refusal is null && (planes is null || planes.Contains(p.Key))).ToArray();
+        var selectedRefs = sceneRefs.Where(r => refusal is null && (subjects is null || subjects.Contains(r.Ref.RefKey))).ToArray();
         return new(selectedRefs, selectedPlanes, new
         {
-            schema = Schema, sha256 = Sha256,
+            schema = Schema, sha256 = Sha256, refusal,
             requestedPlanes = planes?.Select(k => k.ToString()).OrderBy(k => k, StringComparer.Ordinal).ToArray(),
             requestedSubjects = subjects?.Select(k => k.ToString()).OrderBy(k => k, StringComparer.Ordinal).ToArray(),
             scenePlanes = scenePlanes.Count, sceneRefs = sceneRefs.Count,
@@ -111,10 +121,10 @@ sealed class PlanesReportSelection
             scope = measurementLimited
                 ? "selected candidate rows; population and geometry describe the full renderer scene, visible counters cover explicitly selected measurements only; omitted rows and measurements are not negative results"
                 : "candidate rows only; counts, population, plane summaries and coverage describe the full measured scene; omitted rows are not negative results"
-        });
+        }, refusal);
     }
 
-    public sealed record Projection(IReadOnlyList<RefOcclusion> Refs, IReadOnlyList<PlaneRender> Planes, object Metadata)
+    public sealed record Projection(IReadOnlyList<RefOcclusion> Refs, IReadOnlyList<PlaneRender> Planes, object Metadata, string? Refusal = null)
     {
         /// <summary>Append small metadata without copying or materialising the potentially large document.</summary>
         public object Attach(object document)
