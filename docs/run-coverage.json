@@ -7689,11 +7689,11 @@
       "evidence": [
         {
           "path": "scripts/build.ps1",
-          "anchor": "# Builds SkyWright: houseCARL's rulebook when it is missing"
+          "anchor": "# Builds SkyWright: the rulebook (generated"
         }
       ],
       "inputs": [
-        "A SkyWright checkout with the houseCARL submodule and the .NET 10 SDK."
+        "A SkyWright checkout with the houseCARL submodule, the .NET 10 SDK and the .NET 9 runtime (the rulebook generator and houseCARL's generator for the guards run on it)."
       ],
       "outputs": [
         "bin/Debug and bin/Release with the app, probes, tools, data and the layout marker."

@@ -140,15 +140,15 @@ public sealed class BuildLayoutTests : IDisposable
         Assert.True(File.Exists(TestBuild.Program("overlapprobe")), "the build has no overlapprobe");
     }
 
-    /// <summary>The rulebook the app's houseCARL reads is Data\corpus.json, the pin's generated rulebook byte for byte, so
+    /// <summary>The rulebook the app's houseCARL reads is Data\corpus.json, the one SkyWright.Rulebook made (generated\) byte for byte, so
     /// what keys on its content (runcontrol's tools digest, keyed corpus.json and hashed) reads the same rulebook as when
     /// it lay in Tools\housecarl-mcp\. Rejects a stale or partial copy.</summary>
     [Fact]
-    public void The_rulebook_is_in_Data_and_is_the_pins_generated_one()
+    public void The_rulebook_is_in_Data_and_is_the_generated_one()
     {
         var corpus = TestBuild.Layout.PathOf(L.Piece.Corpus);
         Assert.Equal(N(Path.Combine(TestBuild.Layout.Root, "Data", "corpus.json")), N(corpus));
-        var generated = Path.Combine(TestBuild.Layout.Checkout!, "external", "houseCARL", "generated", "corpus.json");
+        var generated = Path.Combine(TestBuild.Layout.Checkout!, "generated", "corpus.json");
         Assert.True(File.Exists(corpus) && File.Exists(generated), $"no rulebook at {corpus} or {generated}");
         static string Sha(string f) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f)));
         Assert.Equal(Sha(generated), Sha(corpus));

@@ -2044,11 +2044,11 @@ Modifiers (do not select a separate mode):
 
 After any change, build Debug and Release before running the checks or the app.
 
-Inputs: A SkyWright checkout with the houseCARL submodule and the .NET 10 SDK.
+Inputs: A SkyWright checkout with the houseCARL submodule, the .NET 10 SDK and the .NET 9 runtime (the rulebook generator and houseCARL's generator for the guards run on it).
 
 Outputs: bin/Debug and bin/Release with the app, probes, tools, data and the layout marker.
 
-Source: [scripts/build.ps1](../scripts/build.ps1) — `# Builds SkyWright: houseCARL's rulebook when it is missing`
+Source: [scripts/build.ps1](../scripts/build.ps1) — `# Builds SkyWright: the rulebook (generated`
 
 
 <a id="tool-buildlayout"></a>

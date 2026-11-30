@@ -9,9 +9,9 @@ namespace SkyWright.Guards;
 /// (<see cref="Manifest"/>) and its question index (<see cref="Index"/>) with <c>--root</c>, so no rule is copied here.
 /// The manifest took the harness rows from houseCARL's in the split's M3.
 ///
-/// The generator is the one <c>scripts\build.ps1</c> builds inside the submodule when it makes the rulebook, and
-/// <c>generated/corpus.pin</c> names the pin it was built from. One built from another pin is refused, never run, so a
-/// guard cannot pass on an older rule.
+/// The generator is the one <c>scripts\build.ps1</c> builds inside the submodule for these guards (it makes no rulebook;
+/// SkyWright.Rulebook does), and <c>generated/generator.pin</c> names the pin it was built from. One built from another
+/// pin is refused, never run, so a guard cannot pass on an older rule.
 /// </summary>
 internal static class RegistryGuards
 {
@@ -44,7 +44,7 @@ internal static class RegistryGuards
         }
         var sub = Path.Combine(repo, "external", "houseCARL");
         var exe = Path.Combine(sub, "src", "housecarl-generator", "bin", "Release", "net9.0", "housecarl-generator.exe");
-        var stamp = Path.Combine(sub, "generated", "corpus.pin");
+        var stamp = Path.Combine(sub, "generated", "generator.pin");
         var pin = GitHead(sub);
         if (pin is null)
         {
@@ -55,8 +55,8 @@ internal static class RegistryGuards
         if (!File.Exists(exe) || built != pin)
         {
             Console.Error.WriteLine(File.Exists(exe)
-                ? $"houseCARL's generator in the submodule was built from {(built.Length == 0 ? "an unknown pin" : built)}, not the pin {pin}; run powershell -File scripts\\build.ps1 -Rulebook."
-                : $"houseCARL's generator is not built at {exe}; run powershell -File scripts\\build.ps1 -Rulebook.");
+                ? $"houseCARL's generator in the submodule was built from {(built.Length == 0 ? "an unknown pin" : built)}, not the pin {pin}; run powershell -File scripts\\build.ps1."
+                : $"houseCARL's generator is not built at {exe}; run powershell -File scripts\\build.ps1.");
             return 1;
         }
         var start = new ProcessStartInfo(exe) { WorkingDirectory = repo, UseShellExecute = false };

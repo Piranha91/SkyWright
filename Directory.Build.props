@@ -1,12 +1,15 @@
 <Project>
-  <!-- houseCARL, pinned as the submodule external/houseCARL: its rulebook generator (and the core, nexus and server the
-       generator builds on) and the integration module's server program are built from there. SkyWright's own core and
-       patch layer, src/SkyWright.Core and src/SkyWright.Patch, were taken from it (decoupling stages 2b + 2c). -->
+  <!-- houseCARL, pinned as the submodule external/houseCARL: the integration module's server program, and houseCARL's
+       generator for the run-coverage and tool-index guards, are built from there. SkyWright's own core and patch layer,
+       src/SkyWright.Core and src/SkyWright.Patch, were taken from it (decoupling stages 2b + 2c), and so was its rulebook
+       generator, src/SkyWright.Rulebook (stage 2d), which scripts\build.ps1 runs into generated\ (SkyWrightRulebook). -->
   <PropertyGroup>
     <HousecarlRoot>$(MSBuildThisFileDirectory)external\houseCARL\</HousecarlRoot>
     <HousecarlSrc>$(HousecarlRoot)src\</HousecarlSrc>
     <!-- SkyWright's own libraries: SkyWright.Engine (the geometry and reach code its probes share) and its tests. -->
     <SkyWrightSrc>$(MSBuildThisFileDirectory)src\</SkyWrightSrc>
+    <!-- The rulebook (corpus.json) SkyWright.Rulebook makes; copied into the app's Data\ and the module's server folder. -->
+    <SkyWrightRulebook>$(MSBuildThisFileDirectory)generated\corpus.json</SkyWrightRulebook>
     <!-- The SkyRender package version every program builds on. A build can override it (for example
          -p:SkyRenderVersion=4.2.0-preview.1 to test a prerelease from a local feed). 4.1.0 is the floor: the cut-out
          tint, live distant LOD, the sky pass and ResidentTextureCache.KeyFor are used without a version gate. -->
@@ -24,7 +27,7 @@
   </PropertyGroup>
 
   <!-- The build layout, one folder per configuration: bin\<Configuration>\<the app's .NET version>\ holds SkyWright.exe,
-       Probes\<name>\ (every program SkyWright runs), Tools\<name>\ (runcontrol, the guards), Data\ (with houseCARL's
+       Probes\<name>\ (every program SkyWright runs), Tools\<name>\ (runcontrol, the guards), Data\ (with the
        rulebook) and Tests\. This file is the ONE owner of where each program goes; the SkyWrightLayout target below writes
        the same names into skywright-layout.json, which the programs (CheckoutLayout.cs) and the Python tools
        (_geometry-harness/buildlayout.py) read instead of spelling a path. houseCARL's own projects keep their output. -->
@@ -135,7 +138,7 @@
        (SkyWrightIntegrationServer below). A Tools\housecarl-mcp\ left by an older build is removed. -->
   <Target Name="SkyWrightLayout" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'workbench'">
     <PropertyGroup>
-      <_SwCorpus>$(HousecarlRoot)generated\corpus.json</_SwCorpus>
+      <_SwCorpus>$(SkyWrightRulebook)</_SwCorpus>
       <_SwJson>{ "kind": "skywright-build", "configuration": "$(SkyWrightConfiguration)", "framework": "$(SkyWrightFramework)", "app": "SkyWright.exe", "program": "$(SkyWrightProbes)/{name}/{name}.exe", "tool": "$(SkyWrightTools)/{name}/{name}.exe", "tools": ["runcontrol"], "corpus": "$(SkyWrightData)/corpus.json", "registry": "$(SkyWrightData)/check-registry.json", "severity": "$(SkyWrightData)/workbench-severity.json", "scenePolicy": "$(SkyWrightData)/scene-policy.json" }</_SwJson>
     </PropertyGroup>
     <ItemGroup>
@@ -183,7 +186,7 @@
        rulebook it reads (corpus.json, beside it) go into the module's Tools\housecarl-mcp\. -->
   <Target Name="SkyWrightIntegrationServer" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'housecarl-mcp' and '$(SolutionName)' == 'housecarl-integration'">
     <PropertyGroup>
-      <_SwIntCorpus>$(HousecarlRoot)generated\corpus.json</_SwIntCorpus>
+      <_SwIntCorpus>$(SkyWrightRulebook)</_SwIntCorpus>
       <_SwIntServer>$(SkyWrightIntegrationLayoutRoot)$(SkyWrightTools)\housecarl-mcp\</_SwIntServer>
     </PropertyGroup>
     <ItemGroup>
