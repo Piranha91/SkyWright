@@ -7669,7 +7669,7 @@
         }
       ],
       "inputs": [
-        "A SkyWright checkout with the houseCARL submodule and the .NET 9 SDK."
+        "A SkyWright checkout with the houseCARL submodule and the .NET 10 SDK."
       ],
       "outputs": [
         "bin/Debug and bin/Release with the app, probes, tools, data and the layout marker."

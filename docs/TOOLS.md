@@ -2024,7 +2024,7 @@ Modifiers (do not select a separate mode):
 
 After any change, build Debug and Release before running the checks or the app.
 
-Inputs: A SkyWright checkout with the houseCARL submodule and the .NET 9 SDK.
+Inputs: A SkyWright checkout with the houseCARL submodule and the .NET 10 SDK.
 
 Outputs: bin/Debug and bin/Release with the app, probes, tools, data and the layout marker.
 

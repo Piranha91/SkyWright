@@ -20,20 +20,20 @@ This is the whole check. It runs once per merge, on merged `main` (see Tests abo
 ```
 git submodule update --init
 powershell -File scripts\build.ps1
-bin\Release\net9.0-windows10.0.19041.0\Tools\runcontrol\runcontrol.exe --self-test
-dotnet test bin\Release\net9.0-windows10.0.19041.0\Tests\workbench.tests\workbench.tests.dll
-dotnet test bin\Release\net9.0-windows10.0.19041.0\Tests\SkyWright.Engine.Tests\SkyWright.Engine.Tests.dll
-bin\Release\net9.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe harness-suites
-bin\Release\net9.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe run-coverage
-bin\Release\net9.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe tool-index
-bin\Release\net9.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe fence
-bin\Release\net9.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe child-runner
+bin\Release\net10.0-windows10.0.19041.0\Tools\runcontrol\runcontrol.exe --self-test
+dotnet test bin\Release\net10.0-windows10.0.19041.0\Tests\workbench.tests\workbench.tests.dll
+dotnet test bin\Release\net10.0-windows10.0.19041.0\Tests\SkyWright.Engine.Tests\SkyWright.Engine.Tests.dll
+bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe harness-suites
+bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe run-coverage
+bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe tool-index
+bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe fence
+bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe child-runner
 dotnet test integration\housecarl\bin\Release\Tests\HousecarlIntegration.Tests\HousecarlIntegration.Tests.dll
 ```
 
 The harness-suites guard runs every Python suite and probe self-test it finds (`--full` adds the slow ones); its `python` needs Pillow and numpy. `run-coverage` and `tool-index` run the pinned houseCARL generator over `docs/run-coverage.json`: a new probe or tool needs a row there, and `tool-index --write` regenerates `docs/TOOLS.md`.
 
-`scripts\build.ps1` builds both configurations; build both after every change. Each is one folder, `bin\<Configuration>\net9.0-windows10.0.19041.0\`: `SkyWright.exe` (with houseCARL's code compiled in, `housecarl-mcp.dll`: the app starts no houseCARL program), `Probes\<name>\`, `Tools\runcontrol\`, `Data\` (with houseCARL's rulebook `corpus.json`), `Tests\` and the marker `skywright-layout.json`. `Directory.Build.props` owns that layout and writes the marker; programs read it through `_geometry-harness/_shared/CheckoutLayout.cs` and the Python tools through `_geometry-harness/buildlayout.py`. Never spell a program's path anywhere else. The houseCARL integration module builds from its own solution (`integration/housecarl/housecarl-integration.sln`, which `scripts\build.ps1` builds after the app) into `integration\housecarl\bin\<Configuration>\` (`Probes\` with `lookprobe`, `adviceprobe`, `patchfind`, `fomodprobe`, `poolprobe` and `nearprobe`, `Tools\evalcontrol\`, `Tools\winrt-tts\`, `Tools\housecarl-mcp\` with houseCARL's server program and its rulebook, `Tests\`, marker `housecarl-integration-layout.json`), never into the app's folder; the app's build holds no houseCARL program. Its Python finds SkyWright, and the module's own build, through `integration/housecarl/skywright_paths.py`. The fence guard fails when anything outside the module refers into it.
+`scripts\build.ps1` builds both configurations; build both after every change. Each is one folder, `bin\<Configuration>\net10.0-windows10.0.19041.0\`: `SkyWright.exe` (with houseCARL's code compiled in, `housecarl-mcp.dll`: the app starts no houseCARL program), `Probes\<name>\`, `Tools\runcontrol\`, `Data\` (with houseCARL's rulebook `corpus.json`), `Tests\` and the marker `skywright-layout.json`. `Directory.Build.props` owns that layout and writes the marker; programs read it through `_geometry-harness/_shared/CheckoutLayout.cs` and the Python tools through `_geometry-harness/buildlayout.py`. Never spell a program's path anywhere else. The houseCARL integration module builds from its own solution (`integration/housecarl/housecarl-integration.sln`, which `scripts\build.ps1` builds after the app) into `integration\housecarl\bin\<Configuration>\` (`Probes\` with `lookprobe`, `adviceprobe`, `patchfind`, `fomodprobe`, `poolprobe` and `nearprobe`, `Tools\evalcontrol\`, `Tools\winrt-tts\`, `Tools\housecarl-mcp\` with houseCARL's server program and its rulebook, `Tests\`, marker `housecarl-integration-layout.json`), never into the app's folder; the app's build holds no houseCARL program. Its Python finds SkyWright, and the module's own build, through `integration/housecarl/skywright_paths.py`. The fence guard fails when anything outside the module refers into it.
 
 Debug is the build to use by default; Release is for evaluations and anything timed. A rebuild replaces what a running SkyWright or evaluation in that checkout uses, so parallel sessions each work in their own git worktree (its own `bin\`), and merge `main` into their branch at each step unless that would interfere with their task, so the sessions do not drift apart.
 

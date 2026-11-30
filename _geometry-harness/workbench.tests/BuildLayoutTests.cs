@@ -31,17 +31,17 @@ public sealed class BuildLayoutTests : IDisposable
     static string N(string p) => Path.GetFullPath(p);
 
     const string Marker = """
-        { "kind": "skywright-build", "configuration": "Debug", "framework": "net9.0-windows10.0.19041.0", "app": "SkyWright.exe",
+        { "kind": "skywright-build", "configuration": "Debug", "framework": "net10.0-windows10.0.19041.0", "app": "SkyWright.exe",
           "program": "Probes/{name}/{name}.exe", "tool": "Tools/{name}/{name}.exe", "tools": ["runcontrol"],
           "corpus": "Data/corpus.json",
           "registry": "Data/check-registry.json", "severity": "Data/workbench-severity.json", "scenePolicy": "Data/scene-policy.json" }
         """;
 
-    /// <summary>A checkout marker at the temp root (a build always sits in one) and a build under bin\Debug\net9.0-windows…\.</summary>
+    /// <summary>A checkout marker at the temp root (a build always sits in one) and a build under bin\Debug\net10.0-windows…\.</summary>
     string FakeBuild(string marker = Marker)
     {
         File.WriteAllText(Path.Combine(_tmp, L.Marker), "");
-        var root = Path.Combine(_tmp, "bin", "Debug", "net9.0-windows10.0.19041.0");
+        var root = Path.Combine(_tmp, "bin", "Debug", "net10.0-windows10.0.19041.0");
         foreach (var d in new[] { "Probes/overlapprobe", "Tools/runcontrol", "Tests/workbench.tests", "Data" })
             Directory.CreateDirectory(Path.Combine(root, d));
         File.WriteAllText(Path.Combine(root, L.LayoutMarker), marker);
