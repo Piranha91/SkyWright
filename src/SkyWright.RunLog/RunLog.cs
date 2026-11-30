@@ -65,7 +65,9 @@ public sealed class RunOptions
     /// a probe blocked inside a long call still says it is alive.</summary>
     public bool Heartbeat { get; set; }
     /// <summary>Ask the estimator for a preflight prediction at start. Off for a run whose features
-    /// are not known until later; the run can call <see cref="Run.Predict"/> once they are.</summary>
+    /// are not known until later; the run can call <see cref="Run.Predict"/> once they are. Made only when the store was chosen
+    /// (a run-log folder, a data folder or a test override): a run started bare, into the per-user store, predicts nothing
+    /// at start, since nothing shows that number and reading for it is the cost of every bare start.</summary>
     public bool PredictAtStart { get; set; } = true;
     /// <summary>Do not attach this run to the process's own run: it is recorded with no parent unless
     /// <see cref="ParentRunId"/> names one.</summary>
@@ -181,7 +183,7 @@ public sealed class Run : IDisposable
 
         Emit("start", status: RunStatus.Running);
         Persist();
-        if (o.PredictAtStart) Predict();
+        if (o.PredictAtStart && RunPaths.IsSelectedStore) Predict();   // a bare start (the per-user store) makes no automatic prediction
         if (o.Heartbeat) StartHeartbeat();
     }
 

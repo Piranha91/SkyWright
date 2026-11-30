@@ -336,6 +336,40 @@ public sealed class RunStoreBoundTests : IDisposable
         Assert.True(File.Exists(Path.Combine(active, "py-live.json")));
     }
 
+    // ---------------------------------------------------------------- a bare start
+
+    [Fact]
+    public void A_bare_start_reads_no_history_and_predicts_nothing_and_a_chosen_store_still_estimates()
+    {
+        SwRunLog.RunPaths.Override = null;
+        var ours = Path.Combine(_root, "LocalAppData", "SkyWright", "runs");
+        var key = SwRunLog.RunContract.ComputeCompatKey("barecheck", null, 1, SwRunLog.RunPaths.Host, new Dictionary<string, object?>());
+        var seed = string.Concat(Enumerable.Range(0, 6).Select(i => Line(Rec(key, i, secs: 30 + i)) + "\n"));
+        Directory.CreateDirectory(ours); File.WriteAllText(Path.Combine(ours, "history.jsonl"), seed);
+
+        var reads = SwRunLog.RunStore.HistoryReads;
+        var bare = SwRunLog.RunLog.Begin("barecheck", new SwRunLog.RunOptions { Detached = true });
+        Assert.Equal(reads, SwRunLog.RunStore.HistoryReads);
+        Assert.Null(bare.Record.Prediction);
+        bare.Stage("work", total: 3).Advance();
+        var snapshot = Path.Combine(ours, "active", bare.RunId + ".json");
+        Assert.True(File.Exists(snapshot), "the app's progress and Abort read the live snapshot");
+        var shown = JsonSerializer.Deserialize<SwRunLog.RunRecord>(File.ReadAllText(snapshot), SwRunLog.RunContract.Json)!;
+        Assert.Equal(Environment.ProcessId, shown.Pid);
+        Assert.NotNull(shown.ProcessStartUtc);
+        Assert.Equal("work", shown.Stage);
+        bare.Complete();
+        Assert.DoesNotContain("\"kind\":\"estimate\"", File.ReadAllText(Path.Combine(ours, "events", bare.RunId + ".jsonl")));
+        Assert.True(bare.Predict().Record.Prediction?.HasNumber, "the explicit prediction call still reads the store");
+
+        var chosen = Path.Combine(_root, "work", "runlog");
+        Directory.CreateDirectory(chosen); File.WriteAllText(Path.Combine(chosen, "history.jsonl"), seed);
+        Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", chosen);
+        var run = SwRunLog.RunLog.Begin("barecheck", new SwRunLog.RunOptions { Detached = true });
+        Assert.True(run.Record.Prediction?.HasNumber, $"a run in a chosen store estimates ({run.Record.Prediction?.Basis})");
+        run.Complete();
+    }
+
     // ---------------------------------------------------------------- C# and Python together
 
     [Fact]
