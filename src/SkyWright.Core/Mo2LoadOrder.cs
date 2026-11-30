@@ -1,3 +1,6 @@
+using System.Text;
+using System.Text.Unicode;
+
 namespace SkyWright.Core;
 
 // The active load order, read from an MO2 portable instance's profile files on disk, never from the USVFS; the priority model and the three profile files are in docs/architecture/mo2-instance.md.
@@ -171,7 +174,7 @@ public static class Mo2LoadOrder
     static void ParsePlugins(string pluginsPath, HashSet<string> active, List<string> inactive)
     {
         if (!File.Exists(pluginsPath)) return;
-        foreach (var raw in ReadProfileLines(pluginsPath))
+        foreach (var raw in ReadPluginsLines(pluginsPath))
         {
             var line = raw.Trim();
             if (line.Length == 0 || line[0] == '#') continue;
@@ -198,10 +201,68 @@ public static class Mo2LoadOrder
         return names;
     }
 
-    /// <summary>Read one profile text file, naming a LOCKED file as the transient it is; only the Win32 sharing and lock violations become <see cref="ProfileUnreadableException"/>, and every other fault keeps its own error.</summary>
-    static string[] ReadProfileLines(string path)
+    /// <summary>modlist.txt's and loadorder.txt's lines, as UTF-8.</summary>
+    static string[] ReadProfileLines(string path) => ReadProfile(path, File.ReadAllLines);
+
+    /// <summary>The system ANSI code page, which MO2 writes plugins.txt in (<c>QStringEncoder(System)</c>), decoding strictly so a byte the page does not assign throws; null where the system page is UTF-8 (65001), which the code-page provider leaves to the built-in UTF-8.</summary>
+    static readonly Encoding? SystemAnsi = CodePagesEncodingProvider.Instance.GetEncoding(0) is { } page
+        ? CodePagesEncodingProvider.Instance.GetEncoding(page.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)
+        : null;
+
+    /// <summary>The BOMs that name plugins.txt's encoding, UTF-32 LE ahead of UTF-16 LE, whose BOM it starts with; each decodes strictly.</summary>
+    static readonly Encoding[] UnicodeBoms =
+    [
+        new UTF32Encoding(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: true),
+        new UTF32Encoding(bigEndian: true, byteOrderMark: true, throwOnInvalidCharacters: true),
+        new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true),
+        new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true),
+    ];
+
+    static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
+
+    /// <summary>UTF-8 that throws on invalid bytes; it decodes only bytes already found valid, or a whole file where the system page is UTF-8.</summary>
+    static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>plugins.txt's lines: a UTF-16/32 BOM names the encoding; otherwise, past any UTF-8 BOM, valid UTF-8 stays UTF-8, so a file that read before still does, and anything else is read in the system ANSI code page. Bytes that decode in neither are refused in one sentence, never dropped or garbled.</summary>
+    static string[] ReadPluginsLines(string path)
     {
-        try { return File.ReadAllLines(path); }
+        var bytes = ReadProfile(path, File.ReadAllBytes);
+        Encoding? bom = null;
+        foreach (var e in UnicodeBoms)
+            if (bytes.AsSpan().StartsWith(e.Preamble)) { bom = e; break; }
+        int start = bom?.Preamble.Length ?? (bytes.AsSpan().StartsWith(Utf8Bom) ? Utf8Bom.Length : 0);
+        var body = bytes.AsSpan(start);
+        var encoding = bom ?? (Utf8.IsValid(body) || SystemAnsi is null ? StrictUtf8 : SystemAnsi);
+
+        string text;
+        try { text = encoding.GetString(body); }
+        catch (DecoderFallbackException ex)
+        {
+            int at = Math.Clamp(ex.Index, 0, body.Length);
+            throw Undecodable(path, bom is null ? body[..at].Count((byte)'\n') + 1 : 0);
+        }
+        var lines = new List<string>();
+        using (var reader = new StringReader(text))
+            while (reader.ReadLine() is { } line) lines.Add(line);
+
+        // A single-byte page's best fit turns the bytes it does not assign into C1 controls, which no plugin name holds.
+        if (ReferenceEquals(encoding, SystemAnsi))
+            for (int i = 0; i < lines.Count; i++)
+                if (lines[i].AsSpan().ContainsAnyInRange('\u0080', '\u009F'))
+                    throw Undecodable(path, i + 1);
+        return [.. lines];
+    }
+
+    /// <summary>The one sentence for a plugins.txt whose bytes decode in neither UTF-8 nor the system ANSI code page (nor in the encoding its UTF-16/32 BOM names: <paramref name="line"/> 0).</summary>
+    static InvalidDataException Undecodable(string path, int line) => new(
+        $"'{path}'{(line > 0 ? $" line {line}" : "")} is neither UTF-8 nor in this system's ANSI code page " +
+        $"({SystemAnsi?.CodePage ?? 65001}), so a plugin name in it cannot be read; let Mod Organizer 2 rewrite the file " +
+        "(tick and untick any plugin) and run this again.");
+
+    /// <summary>Read one profile file, naming a LOCKED file as the transient it is; only the Win32 sharing and lock violations become <see cref="ProfileUnreadableException"/>, and every other fault keeps its own error.</summary>
+    static T ReadProfile<T>(string path, Func<string, T> read)
+    {
+        try { return read(path); }
         catch (IOException ex) when (ex is not (FileNotFoundException or DirectoryNotFoundException)
                                      && (ex.HResult & 0xFFFF) is 32 or 33)   // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION
         {

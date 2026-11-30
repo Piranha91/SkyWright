@@ -1,0 +1,160 @@
+using System.Text;
+using SkyWright.Core;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>
+/// MO2 writes plugins.txt in the system ANSI code page, so a non-ASCII plugin name arrives as that page's bytes (cp1252
+/// on a Western Windows), not UTF-8; loadorder.txt is UTF-8. The order is read through the public boundary,
+/// <see cref="Mo2LoadOrder.Build"/> and <see cref="Mo2LoadOrder.ReadComposition"/>: a misdecoded name would drop out of
+/// the order, and an unticked one would be read as force-loaded. A file that is valid UTF-8 still reads as UTF-8; a name
+/// that decodes in neither is refused in one sentence naming the file. Adapted from houseCARL's PluginsTxtEncodingTests
+/// (upstream 2e62fea8..e0772796).
+/// </summary>
+[Trait("tier", "unit")]
+public sealed class PluginsTxtEncodingTests : IDisposable
+{
+    readonly string _root = Path.Combine(Path.GetTempPath(), "sw-plugins-encoding-" + Guid.NewGuid().ToString("N"));
+    string Profile => Path.Combine(_root, "profiles", "Default");
+    string Mods => Path.Combine(_root, "mods");
+    string Data => Path.Combine(_root, "Data");
+
+    public PluginsTxtEncodingTests()
+    {
+        Directory.CreateDirectory(Profile);
+        Directory.CreateDirectory(Path.Combine(Mods, "ModA"));
+        Directory.CreateDirectory(Data);
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+    }
+
+    /// <summary>The host's ANSI page, as MO2 writes with it; null where the system page is UTF-8 (65001), which the
+    /// code-page provider leaves to the built-in UTF-8.</summary>
+    static Encoding? HostAnsi => CodePagesEncodingProvider.Instance.GetEncoding(0);
+
+    static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    // Names for the host's own ANSI page, first ones first: on a Windows-1252 host the pair is Café.esp and Épée.esp.
+    // Every Windows ANSI page (874, 932, 936, 949, 950, 1250-1258) spells at least two of them.
+    static readonly string[] HostNames =
+    [
+        "Café.esp", "Épée.esp", "Œuvre.esp", "Rüstung.esp", "Броня.esp", "Меч.esp", "鎧.esp", "剣.esp", "劍.esp",
+        "Ξίφος.esp", "Ασπίδα.esp", "חרב.esp", "מגן.esp", "ดาบ.esp", "โล่.esp",
+    ];
+
+    /// <summary>The profile: ModA provides both plugins, loadorder.txt (UTF-8, as MO2 writes it) lists both, and
+    /// plugins.txt ticks the first and leaves the second unticked, written as <paramref name="pluginsBytes"/>.</summary>
+    void Stage(string ticked, string unticked, byte[] pluginsBytes)
+    {
+        File.WriteAllBytes(Path.Combine(Mods, "ModA", ticked), []);
+        File.WriteAllBytes(Path.Combine(Mods, "ModA", unticked), []);
+        File.WriteAllText(Path.Combine(Profile, "modlist.txt"), "# header\r\n+ModA\r\n", Utf8NoBom);
+        File.WriteAllText(Path.Combine(Profile, "loadorder.txt"), $"# header\r\n{ticked}\r\n{unticked}\r\n", Utf8NoBom);
+        File.WriteAllBytes(Path.Combine(Profile, "plugins.txt"), pluginsBytes);
+    }
+
+    static byte[] PluginsTxt(Encoding encoding, string ticked, string unticked, bool bom = false)
+        => [.. bom ? encoding.GetPreamble() : [], .. encoding.GetBytes($"# header\r\n*{ticked}\r\n{unticked}\r\n")];
+
+    /// <summary>The ticked plugin is in the order at its real path and the unticked one is out, through both public reads.</summary>
+    void AssertTicks(string ticked, string unticked)
+    {
+        var order = Mo2LoadOrder.Build(Profile, Mods, Data);
+        Assert.Equal(new[] { Path.Combine(Mods, "ModA", ticked) }, order.OrderedPaths);
+        Assert.Equal(1, order.ActiveCount);
+        Assert.Empty(order.Warnings);
+
+        var comp = Mo2LoadOrder.ReadComposition(Profile);
+        Assert.Equal(new[] { ticked }, comp.ActivePluginNames);
+        Assert.Equal(new[] { unticked }, comp.InactivePluginNames);
+        Assert.Empty(comp.ImplicitPluginNames);   // a misread unticked name would land here: force-loaded
+    }
+
+    /// <summary>The names the host's page can spell, the first two of <see cref="HostNames"/> that round-trip.</summary>
+    static (string Ticked, string Unticked, Encoding Page) HostPair()
+    {
+        var page = HostAnsi ?? Utf8NoBom;
+        var names = HostNames.Where(n => page.GetString(page.GetBytes(n)) == n).ToArray();
+        Assert.True(names.Length >= 2, $"no two test names fit code page {page.CodePage}");
+        return (names[0], names[1], page);
+    }
+
+    // The fault: on a Windows-1252 host this is Café.esp and Épée.esp written in Windows-1252.
+    [Fact]
+    public void AnsiPluginsTxtKeepsItsNonAsciiNames()
+    {
+        var (ticked, unticked, page) = HostPair();
+        Stage(ticked, unticked, PluginsTxt(page, ticked, unticked));
+        AssertTicks(ticked, unticked);
+    }
+
+    [Fact]
+    public void Utf8PluginsTxtWithoutBomKeepsItsNames()
+    {
+        Stage("Café.esp", "Épée.esp", PluginsTxt(Utf8NoBom, "Café.esp", "Épée.esp"));
+        AssertTicks("Café.esp", "Épée.esp");
+    }
+
+    [Fact]
+    public void Utf8PluginsTxtWithBomKeepsItsNames()
+    {
+        Stage("Café.esp", "Épée.esp", PluginsTxt(Utf8NoBom, "Café.esp", "Épée.esp", bom: true));
+        AssertTicks("Café.esp", "Épée.esp");
+    }
+
+    [Fact]
+    public void AsciiPluginsTxtKeepsItsNames()
+    {
+        Stage("Plain.esp", "Other.esp", PluginsTxt(Encoding.ASCII, "Plain.esp", "Other.esp"));
+        AssertTicks("Plain.esp", "Other.esp");
+    }
+
+    // A UTF-16 BOM names the file's encoding, as Notepad's "Unicode" save writes it.
+    [Fact]
+    public void Utf16PluginsTxtKeepsItsNames()
+    {
+        Stage("Café.esp", "Épée.esp", PluginsTxt(Encoding.Unicode, "Café.esp", "Épée.esp", bom: true));
+        AssertTicks("Café.esp", "Épée.esp");
+    }
+
+    // A UTF-8 BOM ahead of ANSI bytes is skipped, not taken as the file's encoding.
+    [Fact]
+    public void Utf8BomBeforeAnsiBytesKeepsTheAnsiNames()
+    {
+        var (ticked, unticked, page) = HostPair();
+        Stage(ticked, unticked, [.. Encoding.UTF8.GetPreamble(), .. PluginsTxt(page, ticked, unticked)]);
+        AssertTicks(ticked, unticked);
+    }
+
+    /// <summary>A byte that is not UTF-8 on its own and that the host's page does not assign (a C1 control after the
+    /// page's best fit, or no decode at all); 0x81 where the system page is UTF-8.</summary>
+    static byte UnassignedByte()
+    {
+        if (HostAnsi is not { } page) return 0x81;
+        var strict = CodePagesEncodingProvider.Instance.GetEncoding(page.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
+        for (int b = 0x80; b <= 0xFF; b++)
+        {
+            try { if (strict.GetString([(byte)b]) is [var c] && c is >= '\u0080' and <= '\u009F') return (byte)b; }
+            catch (DecoderFallbackException) { return (byte)b; }
+        }
+        throw new Xunit.Sdk.XunitException($"code page {page.CodePage} assigns every byte, so no name fails to decode in it");
+    }
+
+    // Bytes that are neither UTF-8 nor the host's page: refused in one sentence naming plugins.txt, never a dropped name.
+    [Fact]
+    public void ANameThatDecodesInNeitherIsRefusedInOneSentence()
+    {
+        Stage("Plain.esp", "Other.esp", [.. Encoding.ASCII.GetBytes("# header\r\n*Plain.esp\r\n*Caf"), UnassignedByte(), .. Encoding.ASCII.GetBytes(".esp\r\nOther.esp\r\n")]);
+
+        var build = Assert.Throws<InvalidDataException>(() => Mo2LoadOrder.Build(Profile, Mods, Data));
+        var read = Assert.Throws<InvalidDataException>(() => Mo2LoadOrder.ReadComposition(Profile));
+        Assert.Equal(build.Message, read.Message);
+        Assert.Contains(Path.Combine(Profile, "plugins.txt"), build.Message);
+        Assert.Contains("line 3", build.Message);
+        Assert.Single(build.Message.Split(". ", StringSplitOptions.RemoveEmptyEntries));   // one sentence
+    }
+}
