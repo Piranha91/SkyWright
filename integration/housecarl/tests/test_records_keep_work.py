@@ -98,7 +98,7 @@ class Lab:
         if "--cells" in subprocess.run([sys.executable, er, "capture", "--help"], capture_output=True, text=True).stdout:
             args += ["--cells", str(self.t / "cells.json")]
         p = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           env=dict(os.environ, FAKE_CAPTURE_LOG=str(self.log), HOUSECARL_RUNLOG_DIR=str(self.t / "runlog")))
+                           env=dict(os.environ, FAKE_CAPTURE_LOG=str(self.log), SKYWRIGHT_RUNLOG_DIR=str(self.t / "runlog")))
         self.last = p
         T.check(p.returncode == 0, f"the capture finished (exit {p.returncode}: {p.stderr[-200:]} {p.stdout[-200:]})")
         return sum(1 for r in self.requests() if r.get("method") == "initialize") - before
@@ -290,7 +290,7 @@ class Sweep:
         self.slow = tmp / (name + "-slow.py")
         self.slow.write_text(f"FIXT_DIR = {str(T.FIXT)!r}\n" + T.DEADLINE_SLOWPROBE, encoding="utf-8")
         self.pid = tmp / (name + ".pids")
-        self.env = {"EVALRUN_FAKE_SCENARIO": str(self.case / "scenario.json"), "HOUSECARL_RUNLOG_DIR": str(tmp / (name + "-log")),
+        self.env = {"EVALRUN_FAKE_SCENARIO": str(self.case / "scenario.json"), "SKYWRIGHT_RUNLOG_DIR": str(tmp / (name + "-log")),
                     "EVALRUN_SLOW_PIDFILE": str(self.pid)}
         p = ev(["plan", "--registry", T.GEN / "registry" / "fixture-check-registry.json", "--scope", self.case / "scope.json",
                 "--candidates", cdir, "--out", self.run, "--harness", T.REAL_HARNESS] + T.probe_cmds()
@@ -466,7 +466,7 @@ def main():
     if gen.returncode != 0:
         print("make_fixtures did not run:", gen.stderr[-400:])
         return 2
-    os.environ.setdefault("HOUSECARL_RUNLOG_DIR", str(tmp / "runlog"))
+    os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(tmp / "runlog"))
     os.environ["PYTHONIOENCODING"] = "utf-8"
     T.use_conflictdiff(tmp)
     try:

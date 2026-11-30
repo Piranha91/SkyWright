@@ -1,8 +1,8 @@
-"""houseCARL run log — the Python adapter for standards/HOUSECARL_RUN_EVENTS.md (roadmap 4.16).
+"""SkyWright's run log — the Python writer of the run contract SkyWright.RunLog writes from C#.
 
 Writes the SAME JSONL the C# adapter writes, into the SAME store, so a Python driver's jobs
 sit in one history beside the probes they shell out to. Nothing here re-implements the
-estimator: `estimate()` shells to the `runlog` CLI, and says plainly when it cannot.
+estimator: `estimate()` makes no number and says so; SkyWright.RunLog's C# estimator is the one.
 
 Two things to reach for:
 
@@ -23,8 +23,10 @@ real exit code and output, and records retries as attempts of one logical job ra
 as separate successes. That is the point — the requirement should not depend on anyone
 remembering the boilerplate.
 
-The store is resolved exactly as the contract says: HOUSECARL_RUNLOG_DIR, else
-HOUSECARL_DATA_DIR/runs, else the platform's local state directory. Never a repo path.
+The store is resolved exactly as SkyWright.RunLog's RunPaths resolves it: SKYWRIGHT_RUNLOG_DIR, else
+SKYWRIGHT_DATA_DIR/runs, else the platform's local state directory (%LOCALAPPDATA%/SkyWright/runs on
+Windows). Never a repo path, and never houseCARL's own store: an old HOUSECARL_ name set without its
+SKYWRIGHT_ one is refused in one sentence (`store_refusal()`), and nothing is written.
 """
 from __future__ import annotations
 
@@ -115,21 +117,57 @@ class FakeClock(Clock):
 
 # --------------------------------------------------------------------------- paths --
 
+RUNLOG_DIR_VARIABLE = "SKYWRIGHT_RUNLOG_DIR"
+DATA_DIR_VARIABLE = "SKYWRIGHT_DATA_DIR"
+SESSION_ID_VARIABLE = "SKYWRIGHT_SESSION_ID"
+#: The old names, refused when set without their new ones (the same pairs RunPaths.Refusal names).
+_RENAMED = (("HOUSECARL_RUNLOG_DIR", RUNLOG_DIR_VARIABLE), ("HOUSECARL_SESSION_ID", SESSION_ID_VARIABLE))
+
+
+def _env(name):
+    v = os.environ.get(name)
+    return v.strip() if v and v.strip() else None
+
+
 def store_dir() -> Path:
-    explicit = os.environ.get("HOUSECARL_RUNLOG_DIR")
-    if explicit and explicit.strip():
-        return Path(explicit.strip())
-    data = os.environ.get("HOUSECARL_DATA_DIR")
-    if data and data.strip():
-        return Path(data.strip()) / "runs"
+    explicit = _env(RUNLOG_DIR_VARIABLE)
+    if explicit:
+        return Path(explicit)
+    data = _env(DATA_DIR_VARIABLE)
+    if data:
+        return Path(data) / "runs"
     if os.name == "nt":
         local = os.environ.get("LOCALAPPDATA")
         if local:
-            return Path(local) / "houseCARL" / "runs"
-    xdg = os.environ.get("XDG_STATE_HOME")
+            return Path(local) / "SkyWright" / "runs"
+    xdg = _env("XDG_STATE_HOME")
     if xdg:
-        return Path(xdg) / "housecarl" / "runs"
-    return Path.home() / ".local" / "state" / "housecarl" / "runs"
+        return Path(xdg) / "skywright" / "runs"
+    return Path.home() / ".local" / "state" / "skywright" / "runs"
+
+
+def legacy_store_dir() -> Path | None:
+    """houseCARL's per-user store, which SkyWright never writes. None off Windows."""
+    local = os.environ.get("LOCALAPPDATA") if os.name == "nt" else None
+    return Path(local) / "houseCARL" / "runs" if local else None
+
+
+def store_refusal() -> str | None:
+    """Why the store may not be used in this process, as one sentence, or None when it may."""
+    for old, new in _RENAMED:
+        if _env(old) and not _env(new):
+            return (f"{old} is set but {new} is not: SkyWright's run log no longer reads the old name, "
+                    f"so set {new} (or unset {old}) and run again")
+    legacy = legacy_store_dir()
+    if legacy is not None:
+        try:
+            same = os.path.normcase(os.path.abspath(store_dir())) == os.path.normcase(os.path.abspath(legacy))
+        except (OSError, ValueError):
+            same = False
+        if same:
+            return (f"the run log folder {store_dir()} is houseCARL's own store, which SkyWright never writes; "
+                    f"choose another folder for {RUNLOG_DIR_VARIABLE}")
+    return None
 
 
 def _short(text: str, n: int) -> str:
@@ -292,7 +330,7 @@ class Run:
             "schemaVersion": SCHEMA_VERSION,
             "runId": f"{safe_op}-{now.strftime('%Y%m%dT%H%M%S%f')[:-3]}-{uuid.uuid4().hex[:8]}",
             "parentRunId": parent_run_id,
-            "sessionId": session_id or os.environ.get("HOUSECARL_SESSION_ID"),
+            "sessionId": session_id or _env(SESSION_ID_VARIABLE),
             "logicalId": logical_id,
             "attempt": attempt,
             "op": op,
@@ -334,11 +372,13 @@ class Run:
         return self.record["runId"]
 
     def _ensure_store(self):
+        refused = store_refusal()
+        if refused:
+            return refused
         try:
             d = store_dir()
             (d / "events").mkdir(parents=True, exist_ok=True)
             (d / "active").mkdir(parents=True, exist_ok=True)
-            (d / "sessions").mkdir(parents=True, exist_ok=True)
             return None
         except OSError as ex:
             return f"{type(ex).__name__}: {ex}"
@@ -352,7 +392,7 @@ class Run:
             self._degraded_reported = True
             self.record["runlogDegraded"] = True
             self.record["degradedReason"] = reason
-        print(f"[houseCARL runlog] history unavailable for {self.record['op']} "
+        print(f"[SkyWright run log] history unavailable for {self.record['op']} "
               f"({self.run_id}): {reason}. The operation itself is unaffected.", file=sys.stderr)
 
     def _emit(self, kind, **kw):
@@ -367,7 +407,7 @@ class Run:
             if kw.get(k) is not None:
                 event[k] = kw[k]
         fail, line = _dumps(event)
-        fail = fail or _append_line(store_dir() / "events" / f"{self.run_id}.jsonl", line)
+        fail = fail or store_refusal() or _append_line(store_dir() / "events" / f"{self.run_id}.jsonl", line)
         if fail:
             self._degrade(fail)
 
@@ -376,7 +416,7 @@ class Run:
             self.record["wallSeconds"] = self.elapsed_wall()
             self.record["activeSeconds"] = self.elapsed_active()
         fail, text = _dumps(self.record)
-        fail = fail or _write_atomic(store_dir() / "active" / f"{self.run_id}.json", text)
+        fail = fail or store_refusal() or _write_atomic(store_dir() / "active" / f"{self.run_id}.json", text)
         if fail:
             self._degrade(fail)
 
@@ -534,8 +574,8 @@ class Run:
     # -- estimates ---------------------------------------------------------------
 
     def predict(self):
-        """Ask the CLI for a preflight estimate. There is ONE estimator (the C# one); this
-        does not re-implement it, and says so plainly when the CLI is unavailable."""
+        """Record that no preflight estimate is made here. There is ONE estimator (the C# one);
+        this does not re-implement it, and says so plainly."""
         est = estimate(self.record["op"], self.record.get("mode"),
                        {k: v["value"] for k, v in self.record["features"].items()
                         if v["at"] == "Preflight"})
@@ -586,9 +626,12 @@ class Run:
             self._heartbeat_stop.set()
         self._emit("end", status=status, outcome=outcome, message=error)
         fail, line = _dumps(self.record)
-        fail = fail or _append_line(store_dir() / "history.jsonl", line)
+        refused = store_refusal()
+        fail = fail or refused or _append_line(store_dir() / "history.jsonl", line)
         if fail:
             self._degrade(fail)
+        if refused:
+            return
         try:
             (store_dir() / "active" / f"{self.run_id}.json").unlink(missing_ok=True)
         except OSError:
@@ -1427,6 +1470,8 @@ def _resume_suspended(k32, pid):
 def read_history(path=None):
     """Every finished attempt, oldest first. An unparseable line is skipped, not fatal —
     a corrupt tail must not take the corpus down with it."""
+    if not path and store_refusal():
+        return []
     p = Path(path) if path else store_dir() / "history.jsonl"
     rows = []
     if not p.exists():
@@ -1443,42 +1488,9 @@ def read_history(path=None):
     return rows
 
 
-def cli_path():
-    """The runlog CLI: HOUSECARL_RUNLOG_EXE, else the repo's build output, else None."""
-    env = os.environ.get("HOUSECARL_RUNLOG_EXE")
-    if env and Path(env).exists():
-        return Path(env)
-    here = Path(__file__).resolve().parent.parent
-    for cfg in ("Release", "Debug"):
-        cand = here / "src" / "housecarl-runlog" / "bin" / cfg / "net9.0" / (
-            "housecarl-runlog.exe" if os.name == "nt" else "housecarl-runlog")
-        if cand.exists():
-            return cand
-    return None
-
-
 def estimate(op, mode=None, features=None):
-    """A preflight estimate from the ONE estimator. When the CLI is not available this
-    returns a learning-shaped answer that SAYS the estimator was unavailable — it does not
-    invent a second model in Python, and it does not pretend to know."""
-    exe = cli_path()
+    """A preflight estimate: the Python writer makes none. SkyWright.RunLog's C# estimator is the one
+    estimator; this returns a learning-shaped answer that says so, and never invents a number."""
     now = _iso(datetime.now(timezone.utc))
-    if exe is None:
-        return {"basis": "learning", "samples": 0, "madeUtc": now,
-                "limitations": ["the runlog CLI was not found, so no estimate could be made "
-                                "(set HOUSECARL_RUNLOG_EXE or build src/housecarl-runlog)"]}
-    argv = [str(exe), "estimate", "--op", op, "--json"]
-    if mode:
-        argv += ["--mode", mode]
-    for name, value in (features or {}).items():
-        argv += ["--feature", f"{name}={value}"]
-    try:
-        proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=30)
-        if proc.returncode != 0:
-            return {"basis": "learning", "samples": 0, "madeUtc": now,
-                    "limitations": [f"the runlog CLI exited {proc.returncode}: "
-                                    f"{' '.join((proc.stderr or '').split())[:200]}"]}
-        return json.loads(proc.stdout)
-    except Exception as ex:
-        return {"basis": "learning", "samples": 0, "madeUtc": now,
-                "limitations": [f"the runlog CLI could not be run: {type(ex).__name__}: {ex}"]}
+    return {"basis": "learning", "samples": 0, "madeUtc": now,
+            "limitations": ["the Python run log makes no estimate; SkyWright.RunLog's estimator (C#) is the one"]}

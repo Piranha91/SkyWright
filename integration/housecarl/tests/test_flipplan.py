@@ -210,7 +210,7 @@ def test_g14c_cli_writes_both_files_and_binds_to_an_evalrun_plan():
         (t / "scope.json").write_text(json.dumps(SCOPE), encoding="utf-8")
         (t / "plan.json").write_text(json.dumps({"planId": "abc123", "arms": [{"armId": "patched"}]}), encoding="utf-8")
         scripts_dir(tmp)
-        env = dict(os.environ, HOUSECARL_RUNLOG_DIR=str(t / "runlog"))
+        env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(t / "runlog"))
         base = [sys.executable, str(Path(HERE).parent / "flipplan.py"), "--arm", "patched", "Prof-P", str(t / "census.json"),
                 "--scope", str(t / "scope.json"), "--scripts", str(t / "scripts"),
                 "--out", str(t / "flip.json"), "--groups", str(t / "groups.json")]

@@ -51,7 +51,7 @@ def run(probe: str, args: list[str], tmp: Path, env_extra: dict[str, str] | None
            if k not in ("HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH",
                         "HOUSECARL_HARNESS_TEST_PERSISTED_INSTANCE")}
     env["HOUSECARL_HARNESS_CONFIG"] = str(tmp / "harness.json")
-    env["HOUSECARL_RUNLOG_DIR"] = str(tmp / "runlog")
+    env["SKYWRIGHT_RUNLOG_DIR"] = str(tmp / "runlog")
     env.update(env_extra or {})
     try:
         p = subprocess.run([str(exe(probe))] + args, env=env, capture_output=True, text=True,

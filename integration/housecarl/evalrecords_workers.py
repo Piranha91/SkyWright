@@ -266,7 +266,7 @@ def run_side_by_side(arms: list, needs: dict, choice: dict, build_argv, out: Pat
     Returns {armId: {"final": summary value, "attempts": [records], "curedAlone": reason or None}}."""
     work = out / "workers"
     work.mkdir(parents=True, exist_ok=True)
-    env = {"HOUSECARL_RUNLOG_DIR": str(store_dir())}
+    env = {"SKYWRIGHT_RUNLOG_DIR": str(store_dir())}
     queue = sorted(arms, key=lambda a: -needs[a["armId"]]["ws"])    # sorted() is stable: plan order breaks a tie
     by_id = {a["armId"]: a for a in arms}
     alone, active, state = [], [], {a["armId"]: {"final": None, "attempts": [], "curedAlone": None} for a in arms}

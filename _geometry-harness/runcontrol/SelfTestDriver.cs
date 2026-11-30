@@ -749,7 +749,7 @@ public static partial class SelfTest
             RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
-        psi.Environment["HOUSECARL_RUNLOG_DIR"] = runlog;
+        psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = runlog;
         foreach (string a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         var err = p.StandardError.ReadToEndAsync();

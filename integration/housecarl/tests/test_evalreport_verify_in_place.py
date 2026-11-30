@@ -392,7 +392,7 @@ def main() -> int:
     base = Path(A0.work) if A0.work else Path(tempfile.gettempdir())
     base.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="hc-verify-in-place-", dir=base))
-    os.environ.setdefault("HOUSECARL_RUNLOG_DIR", str(work / "runlog"))
+    os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(work / "runlog"))
     try:
         t0 = time.time()
         try:

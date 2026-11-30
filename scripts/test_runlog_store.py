@@ -1,0 +1,143 @@
+"""Where the Python run-log writer keeps its runs (decoupling stage 2a, series B).
+
+SkyWright's store is its own: %LOCALAPPDATA%/SkyWright/runs, or SKYWRIGHT_RUNLOG_DIR / SKYWRIGHT_DATA_DIR. houseCARL's
+store is never written: the old names are not read, an old name set without its new one is refused in one sentence, and
+a folder that is houseCARL's own store is refused. Each case runs a writer in a child process whose LOCALAPPDATA is a
+planted folder holding a seeded legacy store, so no case touches a real store; every legacy byte must survive.
+
+    python scripts/test_runlog_store.py [--module-dir DIR]
+
+--module-dir runs the cases against another runlog.py (how the red-first evidence was taken). Exits 0 on pass, 1 on
+failure.
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+FAILURES = []
+RUN_VARS = ("SKYWRIGHT_RUNLOG_DIR", "SKYWRIGHT_DATA_DIR", "SKYWRIGHT_SESSION_ID",
+            "HOUSECARL_RUNLOG_DIR", "HOUSECARL_DATA_DIR", "HOUSECARL_SESSION_ID")
+
+WRITER = r'''
+import sys
+sys.path.insert(0, sys.argv[1])
+import runlog
+with runlog.Run(sys.argv[2], stage_source="counted") as run:
+    run.stage("work", total=2)
+    run.advance(2)
+'''
+
+
+def check(condition, label):
+    print(("  PASS  " if condition else "  FAIL  ") + label)
+    if not condition:
+        FAILURES.append(label)
+
+
+def fingerprint(root: Path) -> str:
+    if not root.exists():
+        return "(absent)"
+    rows = []
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root).as_posix()
+        if p.is_file():
+            rows.append(f"{rel}|{hashlib.sha256(p.read_bytes()).hexdigest()}|{p.stat().st_mtime_ns}")
+        else:
+            rows.append(rel + "/")
+    return "\n".join(rows)
+
+
+def seed_legacy(legacy: Path):
+    files = {
+        "history.jsonl": '{"schemaVersion":1,"runId":"legacy-1","op":"contactprobe","compatKey":"k","status":"Completed","outcome":"Ok","activeSeconds":3}\n',
+        "history.jsonl.lock": "",
+        "events/legacy-1.jsonl": '{"kind":"start"}\n',
+        "events/legacy-1.jsonl.lock": "",
+        "active/legacy-2.json": '{"runId":"legacy-2"}',
+        "sessions/s1.json": "{}",
+    }
+    for rel, text in files.items():
+        p = legacy / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8", newline="")
+
+
+def lines(f: Path) -> int:
+    return sum(1 for l in f.read_text(encoding="utf-8").splitlines() if l.strip()) if f.is_file() else 0
+
+
+def write(module_dir: str, local: Path, op: str, **env) -> subprocess.CompletedProcess:
+    e = {k: v for k, v in os.environ.items() if k not in RUN_VARS}
+    e["LOCALAPPDATA"] = str(local)
+    e.update(env)
+    return subprocess.run([sys.executable, "-c", WRITER, module_dir, op], env=e, capture_output=True, text=True, timeout=60)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--module-dir", default=str(Path(__file__).resolve().parent))
+    a = ap.parse_args()
+    tmp = Path(tempfile.mkdtemp(prefix="sw-runlog-store-"))
+    try:
+        local = tmp / "LocalAppData"
+        legacy, ours = local / "houseCARL" / "runs", local / "SkyWright" / "runs"
+        seed_legacy(legacy)
+        before = fingerprint(legacy)
+
+        print("-- 1  no folder named: SkyWright's own store, houseCARL's untouched")
+        r = write(a.module_dir, local, "placecheck")
+        check(r.returncode == 0 and lines(ours / "history.jsonl") == 1,
+              f"the run lands in LOCALAPPDATA/SkyWright/runs (exit {r.returncode}, {lines(ours / 'history.jsonl')} line(s))")
+        check(not (ours / "sessions").exists(), "the store makes no sessions folder")
+        check(fingerprint(legacy) == before, "every byte and time stamp in the seeded houseCARL store is unchanged")
+
+        print("-- 2  HOUSECARL_DATA_DIR no longer moves the store")
+        r = write(a.module_dir, local, "datadircheck", HOUSECARL_DATA_DIR=str(local / "houseCARL"))
+        check(lines(ours / "history.jsonl") == 2 and fingerprint(legacy) == before,
+              "the run lands in SkyWright's store and houseCARL's runs folder is unchanged")
+
+        print("-- 3  an old name set without its new one is refused, nothing written")
+        for old, new, value in (("HOUSECARL_RUNLOG_DIR", "SKYWRIGHT_RUNLOG_DIR", str(legacy)),
+                                ("HOUSECARL_SESSION_ID", "SKYWRIGHT_SESSION_ID", "session-1")):
+            n = lines(ours / "history.jsonl")
+            r = write(a.module_dir, local, "oldnamecheck", **{old: value})
+            want = (f"{old} is set but {new} is not: SkyWright's run log no longer reads the old name, "
+                    f"so set {new} (or unset {old}) and run again")
+            check(r.returncode == 0 and want in r.stderr and r.stderr.count("[SkyWright run log]") == 1,
+                  f"{old}: one sentence on stderr, the work itself exits 0 (exit {r.returncode}; stderr {r.stderr.strip()[:160]!r})")
+            check(lines(ours / "history.jsonl") == n and fingerprint(legacy) == before,
+                  f"{old}: no line in either store")
+
+        print("-- 4  a folder that is houseCARL's own store is refused")
+        r = write(a.module_dir, local, "legacyfoldercheck", SKYWRIGHT_RUNLOG_DIR=str(legacy))
+        check("is houseCARL's own store, which SkyWright never writes" in r.stderr and fingerprint(legacy) == before,
+              f"SKYWRIGHT_RUNLOG_DIR at houseCARL's store is refused and the store is unchanged ({r.stderr.strip()[:120]!r})")
+
+        print("-- 5  the new names place the store and stamp the session")
+        mine = tmp / "mine"
+        r = write(a.module_dir, local, "namecheck", SKYWRIGHT_RUNLOG_DIR=str(mine), SKYWRIGHT_SESSION_ID="session-9",
+                  HOUSECARL_RUNLOG_DIR=str(legacy), HOUSECARL_SESSION_ID="old")
+        rows = [json.loads(l) for l in (mine / "history.jsonl").read_text(encoding="utf-8").splitlines()] if (mine / "history.jsonl").is_file() else []
+        check(len(rows) == 1 and rows[0].get("sessionId") == "session-9" and fingerprint(legacy) == before,
+              "with both names set the new ones win: the run is in SKYWRIGHT_RUNLOG_DIR with SKYWRIGHT_SESSION_ID")
+        data = tmp / "data"
+        write(a.module_dir, local, "datacheck", SKYWRIGHT_DATA_DIR=str(data))
+        check(lines(data / "runs" / "history.jsonl") == 1, "SKYWRIGHT_DATA_DIR puts the store in its runs folder")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print()
+    if FAILURES:
+        print(f"================ {len(FAILURES)} CHECK(S) FAILED ================")
+        return 1
+    print("================ RUN STORE PLACE PASS ================")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

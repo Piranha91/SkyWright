@@ -83,10 +83,10 @@ public static partial class SelfTestFinalize
     // One step with the run-log store named, so a run folder under test does not become the store.
     static T StoreKept<T>(string store, Func<T> step)
     {
-        string? before = Environment.GetEnvironmentVariable("HOUSECARL_RUNLOG_DIR");
-        Environment.SetEnvironmentVariable("HOUSECARL_RUNLOG_DIR", string.IsNullOrWhiteSpace(before) ? store : before);
+        string? before = Environment.GetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR");
+        Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", string.IsNullOrWhiteSpace(before) ? store : before);
         try { return step(); }
-        finally { Environment.SetEnvironmentVariable("HOUSECARL_RUNLOG_DIR", before); }
+        finally { Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", before); }
     }
 
     static List<object?> Pairs(PyDict d) => d.Select(kv => (object?)new List<object?> { kv.Key, kv.Value }).ToList();

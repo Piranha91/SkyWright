@@ -38,7 +38,7 @@ import test_evalreport_prediction as T                  # noqa: E402  (sets the 
 
 R = T.R
 R.run_verify_bundle = lambda bundle, out, ai=None: ({"bundle": {"complete": True, "schemaSupported": True}}, 0, "")
-os.environ["HOUSECARL_RUNLOG_DIR"] = str(Path(tempfile.gettempdir()) / "hc-tests-evalreport-siblings-runlog")
+os.environ["SKYWRIGHT_RUNLOG_DIR"] = str(Path(tempfile.gettempdir()) / "hc-tests-evalreport-siblings-runlog")
 
 C, BASE, A, B = T.CONTACT, T.BASE, T.MOD_A, T.MOD_B
 DEP, NB1, NB2 = "Dependency.esp", "Neighbour One.esp", "Neighbour Two.esp"

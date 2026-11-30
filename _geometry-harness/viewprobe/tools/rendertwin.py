@@ -450,7 +450,7 @@ class Renders:
         if Runner is None:
             raise SystemExit("scripts/runlog.py is not importable: refusing to render without records")
         results = Runner("rendertwin", out_dir=self.logs,
-                         session_id=os.environ.get("HOUSECARL_SESSION_ID")).run(self.jobs)
+                         session_id=os.environ.get("SKYWRIGHT_SESSION_ID")).run(self.jobs)
         self.jobs = []
         return {r["id"]: r for r in results}
 

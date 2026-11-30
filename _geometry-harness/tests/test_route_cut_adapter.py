@@ -82,7 +82,7 @@ def case_455(tmp: Path):
     for f in ("modlist.txt", "plugins.txt", "loadorder.txt"):
         (inst / "profiles" / "P" / f).write_text("", encoding="utf-8")
     env = dict(os.environ, HOUSECARL_MO2_INSTANCE=str(inst), HOUSECARL_MO2_PROFILE="P", HOUSECARL_GAME_PATH=str(game),
-               HOUSECARL_RUNLOG_DIR=str(tmp / "runlog"))
+               SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"))
     env.pop("HOUSECARL_HARNESS_CONFIG", None)
 
     def run(*args):
@@ -106,7 +106,7 @@ def main() -> int:
         fx = setup(tmp)
         argv_dir = tmp / "argv"
         env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(fx["scenario"]), EVALRUN_FAKE_ARGV_DIR=str(argv_dir),
-                   HOUSECARL_RUNLOG_DIR=str(tmp / "runlog"), PYTHONIOENCODING="utf-8")
+                   SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"), PYTHONIOENCODING="utf-8")
         for k in ("HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH"):
             env.pop(k, None)
         run = tmp / "run"

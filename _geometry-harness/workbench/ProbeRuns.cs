@@ -105,7 +105,7 @@ internal sealed record PipelineAt(string? Stage, int Step, int Steps, DateTimeOf
     static string Clock(double seconds) => TimeSpan.FromSeconds(Math.Max(0, Math.Round(seconds))).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);
 }
 
-/// <summary>Probe runs read from a pipeline run's own run-log store (<c>HOUSECARL_RUNLOG_DIR</c>): each probe opens a run
+/// <summary>Probe runs read from a pipeline run's own run-log store (<c>SKYWRIGHT_RUNLOG_DIR</c>): each probe opens a run
 /// record there with its pid, its stage counters and a remaining estimate (the run-events contract). The workbench reads
 /// those records; it never invents a fraction, and a probe that reports no counters is said to report none.</summary>
 internal static class ProbeRuns

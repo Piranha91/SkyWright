@@ -63,8 +63,8 @@ static class ExtractionScratch
 
     // ----------------------------------------------------------------- where
 
-    /// <summary>The parent every process's root is created under. Resolved the way the run store
-    /// resolves its own (<c>SkyWright.RunLog.RunPaths</c>): an explicit data directory first,
+    /// <summary>The parent every process's root is created under. Resolved the way houseCARL's run store
+    /// resolved its own (houseCARL's names until the names stage): an explicit data directory first,
     /// then the platform's per-user state directory. Never beside the exe — the installed binaries
     /// are the one place this must not be.</summary>
     public static string BaseDir()

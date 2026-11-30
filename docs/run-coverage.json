@@ -11114,6 +11114,27 @@
       ]
     },
     {
+      "id": "scripts/test_runlog_store.py",
+      "path": "scripts/test_runlog_store.py",
+      "kind": "script",
+      "answers": [
+        "Does the Python run-log writer keep its runs in SkyWright's own store and never write houseCARL's?"
+      ],
+      "useWhen": "Qualify a change to where scripts/runlog.py keeps its runs or to the names that place it.",
+      "evidence": [
+        {
+          "path": "scripts/test_runlog_store.py",
+          "anchor": "Where the Python run-log writer keeps its runs"
+        }
+      ],
+      "inputs": [
+        "A planted local application data folder holding a seeded houseCARL store."
+      ],
+      "outputs": [
+        "Assertion results for: Does the Python run-log writer keep its runs in SkyWright's own store and never write houseCARL's?"
+      ]
+    },
+    {
       "id": "_geometry-harness/tests/test_buildlayout.py",
       "path": "_geometry-harness/tests/test_buildlayout.py",
       "kind": "script",

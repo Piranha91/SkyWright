@@ -18,18 +18,78 @@ namespace SkyWright.RunLog;
 /// survive a plugin update and must never sit inside the installed binaries or beside a result
 /// payload, so the plugin's own writable data directory is the first real candidate.
 ///
-/// Resolution order, first hit wins (contract §1):
-///   1. HOUSECARL_RUNLOG_DIR      an explicit override — tests use it, and so does a caller who
-///                                wants one run's history kept out of the shared store
-///   2. HOUSECARL_DATA_DIR\runs   the plugin's ${CLAUDE_PLUGIN_DATA}, the directory that already
-///                                holds houseCARL.user.json and survives plugin updates
-///   3. %LOCALAPPDATA%\houseCARL\runs  (Windows)
-///      $XDG_STATE_HOME/housecarl/runs, else ~/.local/state/housecarl/runs  (elsewhere)
+/// Resolution order, first hit wins:
+///   1. SKYWRIGHT_RUNLOG_DIR      an explicit folder — tests use it, and so does every program the app or
+///                                runcontrol starts, so a scan's records stay in its own work folder
+///   2. SKYWRIGHT_DATA_DIR\runs   a SkyWright data directory chosen by the caller
+///   3. %LOCALAPPDATA%\SkyWright\runs  (Windows)
+///      $XDG_STATE_HOME/skywright/runs, else ~/.local/state/skywright/runs  (elsewhere)
+///
+/// houseCARL's store (%LOCALAPPDATA%\houseCARL\runs, HOUSECARL_RUNLOG_DIR) is another program's and is never
+/// written: the old names are not read, and an old name set without its new one is refused in one sentence
+/// (<see cref="Refusal"/>) rather than silently followed or silently dropped.
 /// </summary>
 public static class RunPaths
 {
     /// <summary>Set by a test to pin the store without touching the environment. Null = resolve normally.</summary>
     public static string? Override { get; set; }
+
+    /// <summary>Test seam: the per-user local application data folder. Null = the platform's own.</summary>
+    internal static string? LocalAppDataOverride { get; set; }
+
+    public const string RunLogDirVariable = "SKYWRIGHT_RUNLOG_DIR";
+    public const string DataDirVariable = "SKYWRIGHT_DATA_DIR";
+    public const string SessionIdVariable = "SKYWRIGHT_SESSION_ID";
+
+    /// <summary>The old names that are refused when set without their new ones.</summary>
+    static readonly (string Old, string New)[] Renamed =
+    {
+        ("HOUSECARL_RUNLOG_DIR", RunLogDirVariable),
+        ("HOUSECARL_SESSION_ID", SessionIdVariable),
+    };
+
+    static string? Env(string name)
+    {
+        var v = Environment.GetEnvironmentVariable(name);
+        return string.IsNullOrWhiteSpace(v) ? null : v!.Trim();
+    }
+
+    static string LocalAppData() =>
+        LocalAppDataOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+    /// <summary>houseCARL's per-user store, which SkyWright never writes. Null off Windows or without a profile.</summary>
+    public static string? LegacyStoreDir
+    {
+        get
+        {
+            if (!OperatingSystem.IsWindows()) return null;
+            var local = LocalAppData();
+            return string.IsNullOrWhiteSpace(local) ? null : Path.Combine(local, "houseCARL", "runs");
+        }
+    }
+
+    /// <summary>Why the store may not be used in this process, as one sentence, or null when it may. A test's
+    /// <see cref="Override"/> is never refused.</summary>
+    public static string? Refusal
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(Override)) return null;
+            foreach (var (old, now) in Renamed)
+                if (Env(old) is not null && Env(now) is null)
+                    return $"{old} is set but {now} is not: SkyWright's run log no longer reads the old name, so set {now} (or unset {old}) and run again";
+            var legacy = LegacyStoreDir;
+            if (legacy is not null && SamePath(StoreDir, legacy))
+                return $"the run log folder {StoreDir} is houseCARL's own store, which SkyWright never writes; choose another folder for {RunLogDirVariable}";
+            return null;
+        }
+    }
+
+    static bool SamePath(string a, string b)
+    {
+        try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
 
     public static string StoreDir
     {
@@ -37,42 +97,40 @@ public static class RunPaths
         {
             if (!string.IsNullOrWhiteSpace(Override)) return Override!;
 
-            var explicitDir = Environment.GetEnvironmentVariable("HOUSECARL_RUNLOG_DIR");
-            if (!string.IsNullOrWhiteSpace(explicitDir)) return explicitDir!.Trim();
-
-            var dataDir = Environment.GetEnvironmentVariable("HOUSECARL_DATA_DIR");
-            if (!string.IsNullOrWhiteSpace(dataDir)) return Path.Combine(dataDir!.Trim(), "runs");
+            if (Env(RunLogDirVariable) is { } explicitDir) return explicitDir;
+            if (Env(DataDirVariable) is { } dataDir) return Path.Combine(dataDir, "runs");
 
             if (OperatingSystem.IsWindows())
             {
-                var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                if (!string.IsNullOrWhiteSpace(local)) return Path.Combine(local, "houseCARL", "runs");
+                var local = LocalAppData();
+                if (!string.IsNullOrWhiteSpace(local)) return Path.Combine(local, "SkyWright", "runs");
             }
-            var xdg = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
-            if (!string.IsNullOrWhiteSpace(xdg)) return Path.Combine(xdg!, "housecarl", "runs");
+            var xdg = Env("XDG_STATE_HOME");
+            if (xdg is not null) return Path.Combine(xdg, "skywright", "runs");
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            return Path.Combine(home, ".local", "state", "housecarl", "runs");
+            return Path.Combine(home, ".local", "state", "skywright", "runs");
         }
     }
 
+    /// <summary>The session id the caller's environment gives this process's runs, or null.</summary>
+    public static string? SessionId => Env(SessionIdVariable);
+
     public static string EventsDir => Path.Combine(StoreDir, "events");
     public static string ActiveDir => Path.Combine(StoreDir, "active");
-    public static string SessionsDir => Path.Combine(StoreDir, "sessions");
     public static string HistoryPath => Path.Combine(StoreDir, "history.jsonl");
 
     public static string EventsPath(string runId) => Path.Combine(EventsDir, runId + ".jsonl");
     public static string ActivePath(string runId) => Path.Combine(ActiveDir, runId + ".json");
-    public static string SessionPath(string sessionId) => Path.Combine(SessionsDir, sessionId + ".json");
 
-    /// <summary>Create the store layout. Returns the reason it could not be created, or null on
+    /// <summary>Create the store layout. Returns the reason it could not be created (or may not be used), or null on
     /// success — the caller degrades visibly rather than throwing into the middle of real work.</summary>
     public static string? EnsureStore()
     {
+        if (Refusal is { } refused) return refused;
         try
         {
             Directory.CreateDirectory(EventsDir);
             Directory.CreateDirectory(ActiveDir);
-            Directory.CreateDirectory(SessionsDir);
             return null;
         }
         catch (Exception ex)

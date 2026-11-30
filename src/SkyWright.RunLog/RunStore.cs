@@ -107,6 +107,7 @@ public static class RunStore
     /// <summary>Append one event to a run's stream.</summary>
     public static string? WriteEvent(RunEvent e)
     {
+        if (RunPaths.Refusal is { } refused) return refused;
         var fail = TrySerialize(e, RunContract.Json, out var json);
         return fail ?? AppendLine(RunPaths.EventsPath(e.RunId), json);
     }
@@ -115,6 +116,7 @@ public static class RunStore
     /// status query lie, which is the one thing a status query may never do.</summary>
     public static string? WriteSnapshot(RunRecord r)
     {
+        if (RunPaths.Refusal is { } refused) return refused;
         var fail = TrySerialize(r, RunContract.JsonIndented, out var json);
         if (fail is not null) return fail;
         try
@@ -129,6 +131,7 @@ public static class RunStore
     /// <summary>Retire a finished run: append it to history and drop its live snapshot.</summary>
     public static string? WriteHistory(RunRecord r)
     {
+        if (RunPaths.Refusal is { } refused) return refused;
         var fail = TrySerialize(r, RunContract.Json, out var line);
         if (fail is null) fail = AppendLine(RunPaths.HistoryPath, line, shared: true);
         if (fail is not null && fail.StartsWith("line refused", StringComparison.Ordinal))
@@ -159,8 +162,9 @@ public static class RunStore
     /// the whole corpus down with it.</summary>
     public static List<RunRecord> ReadHistory(out int skipped, out string? failure)
     {
-        skipped = 0; failure = null;
+        skipped = 0; failure = RunPaths.Refusal;
         var rows = new List<RunRecord>();
+        if (failure is not null) return rows;
         var path = RunPaths.HistoryPath;
         if (!File.Exists(path)) return rows;
         try
@@ -187,8 +191,9 @@ public static class RunStore
     /// a caller never sees a dead run reported as running.</summary>
     public static List<RunRecord> ReadActive(out string? failure)
     {
-        failure = null;
+        failure = RunPaths.Refusal;
         var rows = new List<RunRecord>();
+        if (failure is not null) return rows;
         try
         {
             if (!Directory.Exists(RunPaths.ActiveDir)) return rows;

@@ -1022,7 +1022,7 @@ correctly accounted incomplete evaluation is a valid deliverable.
 
 ## 9. Run store, timing and coverage
 
-`evalrun` sets `HOUSECARL_RUNLOG_DIR=RUN/runlog` for itself and its children **unless the caller set it**, so a
+`evalrun` sets `SKYWRIGHT_RUNLOG_DIR=RUN/runlog` for itself and its children **unless the caller set it**, so a
 run's timing history stays with the run rather than mixing into the shared store. Every child — `ordersweep`,
 each probe, each accounted adapter — goes through `scripts/runlog.py`'s `Runner`, one job per child, and its
 runlog id is written into the receipt. The parent run's features are checks / arms / probes; its stages are

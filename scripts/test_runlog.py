@@ -12,6 +12,7 @@ so it works from a plain checkout.
 import json
 import inspect
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -800,7 +801,7 @@ CONTROLLER = r'''
 import os, subprocess, sys, time
 scripts, mode, pidfile, spawner, store, budget, linger = sys.argv[1:8]
 sys.path.insert(0, scripts)
-os.environ["HOUSECARL_RUNLOG_DIR"] = store
+os.environ["SKYWRIGHT_RUNLOG_DIR"] = store
 import runlog
 
 def both():
@@ -992,7 +993,7 @@ def deadline_review_checks(store: Path):
 
 def main():
     store = Path(tempfile.mkdtemp(prefix="hc-runlog-pytest-"))
-    os.environ["HOUSECARL_RUNLOG_DIR"] = str(store)
+    os.environ["SKYWRIGHT_RUNLOG_DIR"] = str(store)
     try:
         print("=" * 64)
         print(" python run-log adapter")
@@ -1107,13 +1108,13 @@ def main():
         blocked = store / "blocked"
         blocked.mkdir()
         (blocked / "events").write_text("not a directory", encoding="utf-8")
-        os.environ["HOUSECARL_RUNLOG_DIR"] = str(blocked)
+        os.environ["SKYWRIGHT_RUNLOG_DIR"] = str(blocked)
         with runlog.Run("py-degraded", clock=clock) as r:
             r.stage("work", total=3)
             r.advance()
             degraded = r.record["runlogDegraded"]
         check(degraded, "the record says the store was unavailable")
-        os.environ["HOUSECARL_RUNLOG_DIR"] = str(store)
+        os.environ["SKYWRIGHT_RUNLOG_DIR"] = str(store)
 
         # ---- 8  concurrency -----------------------------------------------------
         print("\n-- 8  concurrent writers, intact lines")
@@ -1171,37 +1172,26 @@ def main():
         pid_publish_checks(store)
 
         # ---- 10  estimator bridge ----------------------------------------------
-        print("\n-- 10  the estimator is asked for, never reimplemented here")
-        exe = runlog.cli_path()
-        if exe is None:
-            est = runlog.estimate("py-ok")
-            check(est["basis"] == "learning" and any("CLI" in l for l in est["limitations"]),
-                  "with no CLI it says the estimator was unavailable — it does not invent a second model")
-        else:
-            est = runlog.estimate("py-ok")
-            check("basis" in est, f"the CLI answered ({est.get('basis')}, {est.get('samples')} sample(s))")
-            check(est.get("seconds") is None or est["seconds"] >= 0,
-                  "...with a non-negative estimate, or none at all")
+        print("\n-- 10  the estimator is never reimplemented here")
+        est = runlog.estimate("py-ok")
+        check(est["basis"] == "learning" and est.get("seconds") is None
+              and any("no estimate" in l for l in est["limitations"]),
+              "it makes no number and says the C# estimator is the one — it does not invent a second model")
 
         # ---- 11  cross-language identity ---------------------------------------
-        print("\n-- 11  the adapters agree on the host identity")
-        exe = runlog.cli_path()
-        if exe is None:
-            print("  SKIP  the runlog CLI is not built; the cross-language check needs it")
-        else:
-            got = subprocess.run([str(exe), "host", "--json"], capture_output=True, text=True)
-            cs = json.loads(got.stdout)
-            py = runlog._host()
-            check(cs["machine"] == py["machine"],
-                  f"the machine id matches across C# and Python ({cs['machine']} vs {py['machine']})")
-            check(cs["os"] == py["os"] and cs["cores"] == py["cores"],
-                  "...as do the os and core count")
-            # The identity is what makes the comparability key, so a mismatch means a Python run
-            # is invisible to the C# estimator. That happened for real (a machine-name case
-            # difference), and no other test could see it.
-            check(runlog._compat_key("x", None, 1, py, {}) ==
-                  runlog._compat_key("x", None, 1, cs, {}),
-                  "...so the two compute the SAME comparability key for the same job")
+        # The identity is what makes the comparability key, so a mismatch means a Python run is
+        # invisible to the C# estimator. That happened for real (a machine-name case difference).
+        # The same known answers are asserted on the C# side (RunStoreLocationTests).
+        print("\n-- 11  the adapters agree on the host identity (known answers shared with the C# tests)")
+        h = {"machine": "0123456789", "os": "windows", "cores": 8}
+        check(runlog._compat_key("x", None, 1, h, {}) == "74079f5a61e7"
+              and runlog._compat_key("viewprobe", "scan", 1, h, {"concurrency": 2, "storage": "ssd"}) == "4ebf8a988702",
+              "the comparability key matches the C# known answers")
+        check(runlog._short("housecarl-runlog/examplehost", 10) == "8f859e4e72"
+              and runlog.opaque_id("C:/Some/Instance") == "a8e9cab0a4",
+              "...as do the machine-id and input-id hashes")
+        check(runlog._host()["machine"] == runlog._short("housecarl-runlog/" + (platform.node() or "unknown").strip().lower(), 10),
+              "...and this machine's id is the lower-cased name's hash, as RunPaths.Host makes it")
 
         print()
         if FAILURES:
@@ -1212,7 +1202,7 @@ def main():
         print("================ PYTHON ADAPTER PASS ================")
         return 0
     finally:
-        os.environ.pop("HOUSECARL_RUNLOG_DIR", None)
+        os.environ.pop("SKYWRIGHT_RUNLOG_DIR", None)
         shutil.rmtree(store, ignore_errors=True)
 
 

@@ -75,7 +75,7 @@ def server(config: str | None = None) -> Path:
     return tool("housecarl-mcp", config)
 
 
-RUN_LOG = "HOUSECARL_RUNLOG_DIR"
+RUN_LOG = "SKYWRIGHT_RUNLOG_DIR"
 
 
 def set_run_log(folder) -> str | None:

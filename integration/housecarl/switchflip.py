@@ -514,7 +514,7 @@ def cmd_launch(a) -> int:
     eval_plan = json.loads(Path(a.evalrun_plan).read_text(encoding="utf-8")) if a.evalrun_plan else None
     folder = Path(a.folder)
     folder.mkdir(parents=True, exist_ok=False)
-    os.environ.setdefault("HOUSECARL_RUNLOG_DIR", str(folder / "runlog"))
+    os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(folder / "runlog"))
     sys.path.insert(0, str(DBHARNESS_DIR))
     import dbharness as db
 

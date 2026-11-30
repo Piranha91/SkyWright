@@ -117,7 +117,7 @@ def run(exe: Path, m: dict, out: Path, extra: list[str], label: str):
     args = ["--mod", "9002", "--page", f"9002={m['pages'] / '9002.json'}", "--no-import", "--offline",
             "--max-requests", "0", "--catalog", str(m["catalog"]), "--out", str(out),
             "--instance", str(m["instance"]), "--profile", "P", "--game", str(m["game"])] + extra
-    env = dict(os.environ, HOUSECARL_RUNLOG_DIR=str(m["runlog"]))
+    env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(m["runlog"]))
     print(f"\n--- {label}: adviceprobe {' '.join(args)}")
     r = subprocess.run([str(exe)] + args, env=env, capture_output=True, text=True, encoding="utf-8",
                        errors="replace", timeout=300)

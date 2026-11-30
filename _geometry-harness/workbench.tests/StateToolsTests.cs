@@ -641,7 +641,7 @@ public sealed class StateToolsTests : IAsyncLifetime
         var cs = RunEngine.OfBuiltIn(exe).Pipeline(@"W:\r\entry.json", @"W:\r\machine.json", @"W:\r\run", @"W:\work", @"W:\r\runlog");
         Assert.Equal(exe, cs.FileName);
         Assert.Equal(new[] { "run", "--entry", @"W:\r\entry.json", "--machine", @"W:\r\machine.json", "--out", @"W:\r\run", "--through", "bundle", "--reuse-preparation-from", @"W:\work" }, cs.ArgumentList);
-        Assert.Equal(@"W:\r\runlog", cs.Environment["HOUSECARL_RUNLOG_DIR"]);
+        Assert.Equal(@"W:\r\runlog", cs.Environment["SKYWRIGHT_RUNLOG_DIR"]);
         Assert.False(cs.Environment.ContainsKey("PYTHONIOENCODING") && cs.Environment["PYTHONIOENCODING"] != Environment.GetEnvironmentVariable("PYTHONIOENCODING"), "the built-in engine was given a Python setting");
         Assert.DoesNotContain(cs.ArgumentList, a => a.EndsWith(".py", StringComparison.OrdinalIgnoreCase) || a == "-I");
         Assert.True(cs.RedirectStandardOutput && cs.RedirectStandardError && !cs.UseShellExecute);
@@ -671,7 +671,7 @@ public sealed class StateToolsTests : IAsyncLifetime
         File.WriteAllText(fake, string.Join("\r\n",
             "@echo off", "setlocal",
             "> \"%~dp0called.txt\" echo %*",
-            ">> \"%~dp0called.txt\" echo RUNLOG=%HOUSECARL_RUNLOG_DIR%",
+            ">> \"%~dp0called.txt\" echo RUNLOG=%SKYWRIGHT_RUNLOG_DIR%",
             ":next", "if \"%~1\"==\"\" goto made", "if \"%~1\"==\"--out\" set out=%~2", "shift", "goto next",
             ":made", "mkdir \"%out%\\bundle\\evidence\"", "echo {}> \"%out%\\bundle\\evidence\\manifest.json\"",
             "echo preparation: not reused: a stand-in ran", "echo stage bundle: done"));

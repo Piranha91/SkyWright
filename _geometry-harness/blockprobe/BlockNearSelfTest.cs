@@ -51,7 +51,7 @@ static class BlockNearSelfTest
             var psi = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             foreach (var a in args.Concat(new[] { "--rows", rows })) psi.ArgumentList.Add(a);
             psi.Environment["HOUSECARL_MO2_INSTANCE"] = inst; psi.Environment["HOUSECARL_MO2_PROFILE"] = profile; psi.Environment["HOUSECARL_GAME_PATH"] = game;
-            psi.Environment["HOUSECARL_RUNLOG_DIR"] = Path.Combine(t.Root, "runlog");
+            psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = Path.Combine(t.Root, "runlog");
             psi.Environment[WorldReadSwitch.SwitchVariable] = readMode;
             psi.Environment[WorldReadSwitch.CacheVariable] = Path.Combine(t.Root, "near-world-read");
             using var p = Process.Start(psi)!;

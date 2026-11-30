@@ -73,7 +73,7 @@ def pngs(d):
 def run(argv, out, store=None):
     env = dict(os.environ)
     if store:
-        env["HOUSECARL_RUNLOG_DIR"] = store
+        env["SKYWRIGHT_RUNLOG_DIR"] = store
     p = subprocess.run([*argv, "--out", out], capture_output=True, text=True,
                        encoding="utf-8", errors="replace", env=env)
     return p.returncode, ((p.stdout or "") + (p.stderr or ""))

@@ -92,7 +92,7 @@ class World:
 
     def __init__(self, tmp: Path):
         keep = tmp / "fixture"
-        env = dict(os.environ, PD_FIXTURE_KEEP=str(keep), HOUSECARL_RUNLOG_DIR=str(tmp / "runlog"))
+        env = dict(os.environ, PD_FIXTURE_KEEP=str(keep), SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"))
         st = subprocess.run([str(exe(buildlayout.root(), "overlapprobe")), "--self-test"], capture_output=True, text=True,
                             encoding="utf-8", errors="replace", timeout=600, env=env)
         self.pp = keep / "pp"
@@ -103,7 +103,7 @@ class World:
         (self.game / "Data").mkdir(parents=True)
         # never this machine's harness config: the evaluate stage would read its download pool
         (tmp / "harness.json").write_text("{}", encoding="utf-8")
-        self.env = dict(os.environ, HOUSECARL_RUNLOG_DIR=str(tmp / "runlog"), HOUSECARL_HARNESS_CONFIG=str(tmp / "harness.json"))
+        self.env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"), HOUSECARL_HARNESS_CONFIG=str(tmp / "harness.json"))
         self.runs = {}
         mesh = self.instance("mesh", ["PpTexMod", "PpMeshMod"])
         for mod in ("PpMeshMod", "PpTexMod"):

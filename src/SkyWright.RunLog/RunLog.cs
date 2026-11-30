@@ -96,7 +96,7 @@ public static class RunLog
     public static bool Enabled { get; set; } = true;
 
     /// <summary>Where a degradation notice goes — stderr by default, which is the independent
-    /// status channel on every transport houseCARL uses (stdout is protocol or result data).</summary>
+    /// status channel on every transport SkyWright uses (stdout is protocol or result data).</summary>
     public static Action<string> DegradeSink { get; set; } = msg => Console.Error.WriteLine(msg);
 
     /// <summary>The run this process is, when it opened one. Lets a library helper attach a child
@@ -158,7 +158,7 @@ public sealed class Run : IDisposable
             Op = op,
             Mode = o.Mode,
             ParentRunId = o.ParentRunId ?? (o.Detached ? null : RunLog.Current?.RunId),
-            SessionId = o.SessionId ?? Environment.GetEnvironmentVariable("HOUSECARL_SESSION_ID"),
+            SessionId = o.SessionId ?? RunPaths.SessionId,
             LogicalId = o.LogicalId,
             Attempt = o.Attempt,
             ToolVersion = o.ToolVersion ?? DefaultToolVersion(),
@@ -630,7 +630,7 @@ public sealed class Run : IDisposable
             Record.RunlogDegraded = true;
             Record.DegradedReason = reason;
         }
-        try { RunLog.DegradeSink($"[houseCARL runlog] history unavailable for {Record.Op} ({RunId}): {reason}. The operation itself is unaffected."); }
+        try { RunLog.DegradeSink($"[SkyWright run log] history unavailable for {Record.Op} ({RunId}): {reason}. The operation itself is unaffected."); }
         catch { /* the sink itself failing must not matter */ }
     }
 

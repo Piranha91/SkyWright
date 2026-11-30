@@ -41,16 +41,15 @@ internal static class HarnessSuitesGuard
 
     const int DefaultJobs = 4;
 
-    /// <summary>The run log (houseCARL's HOUSECARL_RUNLOG_DIR) of every runner this guard starts: a folder of this guard run's
-    /// own, never the user's shared store, which a probe started bare reads whole at start-up and appends to (316.5 MB,
-    /// 196,129 lines on 2026-11-27). runcontrol does the same for a scan's probes, under the run's folder. Runners side by
-    /// side share it as probes share the default store: one events file per run, history appended under the store's
-    /// cross-process lock (houseCARL RunStore.AppendLine shared).</summary>
+    /// <summary>The run log (SKYWRIGHT_RUNLOG_DIR) of every runner this guard starts: a folder of this guard run's own, never
+    /// the user's shared store, which a probe started bare appends to. runcontrol does the same for a scan's probes, under
+    /// the run's folder. Runners side by side share it as probes share the default store: one events file per run, history
+    /// appended under the store's cross-process lock (SkyWright.RunLog RunStore.AppendLine shared).</summary>
     internal static readonly string SuiteRunLog = Path.Combine(Path.GetTempPath(), $"skywright-harness-suites-runlog-{Environment.ProcessId}");
 
     internal static readonly Config SkyWright = new(
         PythonFolders: new[] { "_geometry-harness/tests", "_geometry-harness/viewprobe/tools", "_geometry-harness/planeassess", "integration/housecarl/tests" },
-        PythonSingles: new[] { "scripts/test_runlog.py" },
+        PythonSingles: new[] { "scripts/test_runlog.py", "scripts/test_runlog_store.py" },
         SelfTestFlags: new[] { "--self-test", "--moved-ref-selftest" },
         SuiteProbes: new[] { "crossprobe", "proofprobe" },
         Excluded: new[]
@@ -343,7 +342,7 @@ internal static class HarnessSuitesGuard
         var psi = new ProcessStartInfo(r.Exe) { WorkingDirectory = repo, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in r.Args) psi.ArgumentList.Add(a);
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
-        psi.Environment["HOUSECARL_RUNLOG_DIR"] = SuiteRunLog;
+        psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = SuiteRunLog;
         foreach (var (k, v) in env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
         using var p = Process.Start(psi)!;
         p.OutputDataReceived += (_, e) => Keep(e.Data);
@@ -360,7 +359,7 @@ internal static class HarnessSuitesGuard
         return new Outcome(p.ExitCode, sw.Elapsed.TotalSeconds, Tail());
     }
 
-    /// <summary>The run log's known answer: a probe started here, with the user's store moved to a decoy (HOUSECARL_DATA_DIR),
+    /// <summary>The run log's known answer: a probe started here, with the user's store moved to a decoy (SKYWRIGHT_DATA_DIR),
     /// writes its run record to <see cref="SuiteRunLog"/> and nothing to the decoy.</summary>
     static IEnumerable<(bool Ok, string Label)> RunLogCheck(string repo, string build)
     {
@@ -372,7 +371,7 @@ internal static class HarnessSuitesGuard
             int before = Lines(ours);
             var probe = new Runner("contactprobe", ProbeExe(build, "contactprobe"),
                                    new[] { "--base", Path.Combine(decoy, "no-such-base.json"), "--emit", Path.Combine(decoy, "e.json") }, false);
-            var (code, _, tail) = Run(repo, probe, new Dictionary<string, string> { ["HOUSECARL_DATA_DIR"] = decoy });
+            var (code, _, tail) = Run(repo, probe, new Dictionary<string, string> { ["SKYWRIGHT_DATA_DIR"] = decoy });
             int added = Lines(ours) - before, leaked = Lines(shared);
             yield return (code == 2 && added >= 1 && leaked == 0,
                           $"a probe started by the guard (contactprobe refusing a missing --base, exit {code}) wrote {added} run record(s) to the guard's run log and {leaked} to the user's store (a decoy here)"

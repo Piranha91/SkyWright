@@ -526,7 +526,7 @@ def _cli(tmp, doc, scorecard, *flags):
         json.dump(doc, f)
     with open(sc, "w", encoding="utf-8") as f:
         json.dump(scorecard, f)
-    os.environ["HOUSECARL_RUNLOG_DIR"] = os.path.join(tmp, "runlog")
+    os.environ["SKYWRIGHT_RUNLOG_DIR"] = os.path.join(tmp, "runlog")
     code = M.main(["missdiag.py", inp, out] + [sc if x == "{sc}" else x for x in flags])
     res = None
     if os.path.exists(out):

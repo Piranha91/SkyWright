@@ -78,7 +78,7 @@ class Lab(K.Lab):
 
     def env(self, script=None, **more):
         e = dict(os.environ, FAKE_CAPTURE_DIR=str(self.events), FAKE_CAPTURE_SCRIPT=json.dumps(script or {}), EVALRECORDS_MEMORY_FILE=str(self.mem),
-                 HOUSECARL_RUNLOG_DIR=str(self.runlog), PYTHONIOENCODING="utf-8")
+                 SKYWRIGHT_RUNLOG_DIR=str(self.runlog), PYTHONIOENCODING="utf-8")
         e.update(more)
         return e
 
@@ -297,7 +297,7 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
     argv = lab.argv(workers=3)
     env = lab.env({"candidate-03": {"hang": True}})
     end = time.perf_counter() + 12
-    job = {"id": "outer", "argv": argv, "env": {k: env[k] for k in ("FAKE_CAPTURE_DIR", "FAKE_CAPTURE_SCRIPT", "EVALRECORDS_MEMORY_FILE", "HOUSECARL_RUNLOG_DIR")}}
+    job = {"id": "outer", "argv": argv, "env": {k: env[k] for k in ("FAKE_CAPTURE_DIR", "FAKE_CAPTURE_SCRIPT", "EVALRECORDS_MEMORY_FILE", "SKYWRIGHT_RUNLOG_DIR")}}
     res = Runner("outer-stop", deadline=end).run([job], echo=False)[0]
     T.expect(res.get("stopped"), "deadline", "11: the outer stop reached its deadline with the hung arm still reading")
     T.check(res.get("treeStopped") is True, "11: the whole tree is confirmed gone")
@@ -560,7 +560,7 @@ def case_17_workers_stay_under_one_slot(tmp):
 def case_20_a_childs_run_store_is_its_parents(tmp):
     lab = Lab(tmp / "a", arms=ARMS[:3])
     env = lab.env()
-    env.pop("HOUSECARL_RUNLOG_DIR", None)
+    env.pop("SKYWRIGHT_RUNLOG_DIR", None)
     env["HOUSECARL_DATA_DIR"] = str(tmp / "parent-data")
     p = subprocess.run(lab.argv(3), capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     T.check(p.returncode == 0, f"20: finished, exit {p.returncode}: {p.stderr[-200:]}")
@@ -691,7 +691,7 @@ CASES = {k: v for k, v in sorted(globals().items()) if k.startswith("case_")}
 def main():
     want = sys.argv[1] if len(sys.argv) > 1 else ""
     tmp = Path(tempfile.mkdtemp(prefix="hc-par-"))
-    os.environ.setdefault("HOUSECARL_RUNLOG_DIR", str(tmp / "runlog"))
+    os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(tmp / "runlog"))
     os.environ["PYTHONIOENCODING"] = "utf-8"
     reds = []
     try:

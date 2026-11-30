@@ -257,12 +257,12 @@ public sealed class LauncherUiTests : IDisposable
         var v = cs.Verify(@"B:\bundle", @"W:\wb\bundle-verify.json");
         Assert.Equal(exe, v.FileName);
         Assert.Equal(new[] { "verify-bundle", @"B:\bundle", "--out", @"W:\wb\bundle-verify.json" }, v.ArgumentList);
-        Assert.Equal(@"W:\wb\runlog", v.Environment["HOUSECARL_RUNLOG_DIR"]);
+        Assert.Equal(@"W:\wb\runlog", v.Environment["SKYWRIGHT_RUNLOG_DIR"]);
 
         var p = cs.Population(@"M:\p\Fix.esp", "Fix", @"I:\inst", @"W:\re\population.json");
         Assert.Equal(exe, p.FileName);
         Assert.Equal(new[] { "population", "--plugin", @"M:\p\Fix.esp", "--mod", "Fix", "--instance", @"I:\inst", "--out", @"W:\re\population.json" }, p.ArgumentList);
-        Assert.Equal(@"W:\re\runlog", p.Environment["HOUSECARL_RUNLOG_DIR"]);
+        Assert.Equal(@"W:\re\runlog", p.Environment["SKYWRIGHT_RUNLOG_DIR"]);
 
         // the harness folder is above the built-in engine's build; no command names Python or a .py path
         Assert.Equal(Path.Combine(_root, "harness"), cs.HarnessDir());

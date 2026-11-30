@@ -780,7 +780,7 @@ did not create; remove it by hand when you want the space back.
 
 ### What a render says it is doing, while it is doing it
 
-Every run opens a record (`standards/HOUSECARL_RUN_EVENTS.md`; point `HOUSECARL_RUNLOG_DIR` at a
+Every run opens a record (SkyWright.RunLog; point `SKYWRIGHT_RUNLOG_DIR` at a
 directory to keep a job's history with the job). A render used to file itself under **one** stage —
 `find-cell`, opened while the load order was walked and then never replaced — so a seventeen-second
 render reported fifteen seconds of "walking the order for the target cell" at one plugin of five,

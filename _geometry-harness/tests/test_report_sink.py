@@ -45,7 +45,7 @@ def check(name, cond, detail=""):
 
 def env_for(work):
     e = dict(os.environ)
-    e["HOUSECARL_RUNLOG_DIR"] = str(Path(work) / "runlog")
+    e["SKYWRIGHT_RUNLOG_DIR"] = str(Path(work) / "runlog")
     return e
 
 

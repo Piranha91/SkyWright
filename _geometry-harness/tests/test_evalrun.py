@@ -1858,7 +1858,7 @@ def case_21(tmp):
     slow.write_text(f"FIXT_DIR = {str(FIXT)!r}\n" + DEADLINE_SLOWPROBE, encoding="utf-8")
     pidfile = tmp / f"{case}.pids"
     store = run.parent / f"{case}-runlog"
-    env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(scen), HOUSECARL_RUNLOG_DIR=str(store))
+    env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(scen), SKYWRIGHT_RUNLOG_DIR=str(store))
 
     def ev(args, extra_env=None, timeout=300):
         return subprocess.run(CONTROLLER + [str(a) for a in args], capture_output=True,
@@ -2100,7 +2100,7 @@ def case_22(tmp):
     probe.write_text(f"FIXT_DIR = {str(FIXT)!r}\n" + DEADLINE_EARLYEXIT_PROBE, encoding="utf-8")
     pidfile = tmp / f"{case}.pids"
     store = run.parent / f"{case}-runlog"
-    env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(scen), HOUSECARL_RUNLOG_DIR=str(store))
+    env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(scen), SKYWRIGHT_RUNLOG_DIR=str(store))
 
     def ev(args, extra_env=None, timeout=300):
         return subprocess.run(CONTROLLER + [str(a) for a in args], capture_output=True,
@@ -2518,7 +2518,7 @@ def case_24(tmp):
     probe = tmp / "deadline-earlyexit-probe-24.py"
     probe.write_text(f"FIXT_DIR = {str(FIXT)!r}\n" + DEADLINE_EARLYEXIT_PROBE, encoding="utf-8")
     pidfile = tmp / f"{case}.pids"
-    env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(scen), HOUSECARL_RUNLOG_DIR=str(run.parent / f"{case}-runlog"))
+    env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(scen), SKYWRIGHT_RUNLOG_DIR=str(run.parent / f"{case}-runlog"))
 
     def ev(args, extra_env=None, timeout=300):
         return subprocess.run(CONTROLLER + [str(a) for a in args], capture_output=True,
@@ -2971,7 +2971,7 @@ def _build_probe(tmp: Path, probe: str):
 
 
 def _run_fixture_probe(exe: Path, args: list, root: Path):
-    env = dict(os.environ, HOUSECARL_RUNLOG_DIR=str(root / "runlog"))
+    env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(root / "runlog"))
     env.setdefault("WB_CORPUS", str(buildlayout.piece("corpus")))   # a probe built into a temp folder has no build marker
     env.pop("HOUSECARL_HARNESS_CONFIG", None)
     return subprocess.run([str(exe)] + [str(a) for a in args], capture_output=True, text=True, encoding="utf-8",
@@ -3119,7 +3119,7 @@ def _build_probe(tmp: Path, probe: str):
 
 
 def _run_fixture_probe(exe: Path, args: list, root: Path):
-    env = dict(os.environ, HOUSECARL_RUNLOG_DIR=str(root / "runlog"))
+    env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(root / "runlog"))
     env.setdefault("WB_CORPUS", str(buildlayout.piece("corpus")))   # a probe built into a temp folder has no build marker
     env.pop("HOUSECARL_HARNESS_CONFIG", None)
     return subprocess.run([str(exe)] + [str(a) for a in args], capture_output=True, text=True, encoding="utf-8",
@@ -4127,7 +4127,7 @@ def main(cases: dict | None = None, argv: list[str] | None = None) -> int:
     if gen.returncode != 0:
         print("  FAIL  make_fixtures.py did not run:\n" + gen.stdout + gen.stderr)
         return 1
-    os.environ.setdefault("HOUSECARL_RUNLOG_DIR", str(tmp / "runlog"))
+    os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(tmp / "runlog"))
     os.environ["PYTHONIOENCODING"] = "utf-8"
     # every bundle the suite makes runs its names step with the stand-in reader, never a built houseCARL server
     os.environ["HOUSECARL_RECORD_READER_CMD"] = f"{sys.executable} {FIXT / 'fake_records_mcp.py'}"

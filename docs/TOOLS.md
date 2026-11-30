@@ -119,6 +119,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does subject qualification refuse wrong identities, invisible features and invalid evidence?](#tool-integration-housecarl-tests-test_subject_gate.py) — `integration/housecarl/tests/test_subject_gate.py`
 - [Does the AI-side overlay's opt-in live check leave defaults unchanged, and does evalcontrol import refuse bad live imports?](#tool-integration-housecarl-tests-test_evallive.py) — `integration/housecarl/tests/test_evallive.py`
 - [Does the GPU occlusion query count the same pixels as the CPU depth compare on this machine?](#tool-viewprobe.occlusion-query-selftest) — `viewprobe.occlusion-query-selftest`
+- [Does the Python run-log writer keep its runs in SkyWright's own store and never write houseCARL's?](#tool-scripts-test_runlog_store.py) — `scripts/test_runlog_store.py`
 - [Does the Python run-log writer record honest runs: refusals, retries, deadlines, crashes and store failures included?](#tool-scripts-test_runlog.py) — `scripts/test_runlog.py`
 - [Does the actual overlap probe enforce the imported scene-scope contract?](#tool-_geometry-harness-tests-test_scene_scope_import.py) — `_geometry-harness/tests/test_scene_scope_import.py`
 - [Does the actual planner verify and export the camera justified by its queries?](#tool-_geometry-harness-viewprobe-tools-test_shotplan_plan.py) — `_geometry-harness/viewprobe/tools/test_shotplan_plan.py`
@@ -6322,6 +6323,21 @@ Inputs: A temporary run store of its own.
 Outputs: Assertion results for: Does the Python run-log writer record honest runs: refusals, retries, deadlines, crashes and store failures included?
 
 Source: [scripts/test_runlog.py](../scripts/test_runlog.py) — `Tests for the Python run-log adapter`
+
+
+<a id="tool-scripts-test_runlog_store.py"></a>
+
+### scripts/test_runlog_store.py
+
+**Does the Python run-log writer keep its runs in SkyWright's own store and never write houseCARL's?**
+
+Qualify a change to where scripts/runlog.py keeps its runs or to the names that place it.
+
+Inputs: A planted local application data folder holding a seeded houseCARL store.
+
+Outputs: Assertion results for: Does the Python run-log writer keep its runs in SkyWright's own store and never write houseCARL's?
+
+Source: [scripts/test_runlog_store.py](../scripts/test_runlog_store.py) — `Where the Python run-log writer keeps its runs`
 
 
 <a id="tool-seamprobe"></a>

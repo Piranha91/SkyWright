@@ -188,7 +188,7 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="hc-transcript-links-"))
     try:
         fx = setup(tmp)
-        env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(fx["scenario"]), HOUSECARL_RUNLOG_DIR=str(tmp / "runlog"),
+        env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(fx["scenario"]), SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"),
                    PYTHONIOENCODING="utf-8")
         for k in ("HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH"):
             env.pop(k, None)

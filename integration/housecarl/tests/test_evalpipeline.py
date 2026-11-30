@@ -1008,10 +1008,10 @@ def main():
 
 
 if __name__ == "__main__":
-    _runlog = os.environ.get("HOUSECARL_RUNLOG_DIR")   # the caller's run log (the harness-suites guard sets one)
+    _runlog = os.environ.get("SKYWRIGHT_RUNLOG_DIR")   # the caller's run log (the harness-suites guard sets one)
     _code = main()
-    if os.environ.get("HOUSECARL_RUNLOG_DIR") != _runlog:
-        print(f"FAIL  the suite left HOUSECARL_RUNLOG_DIR as {os.environ.get('HOUSECARL_RUNLOG_DIR')!r}, not the caller's {_runlog!r}: "
+    if os.environ.get("SKYWRIGHT_RUNLOG_DIR") != _runlog:
+        print(f"FAIL  the suite left SKYWRIGHT_RUNLOG_DIR as {os.environ.get('SKYWRIGHT_RUNLOG_DIR')!r}, not the caller's {_runlog!r}: "
               "a later program would write the user's shared run history")
         _code = 1
     sys.exit(_code)

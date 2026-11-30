@@ -58,11 +58,11 @@ public sealed class Driver
                               + "Windows refuses past 260, so choose a shorter --out.");
         Directory.CreateDirectory(outDir);
         string runlog = PyOrder.Fwd(PyPath.Join(outDir, "runlog"));
-        if (SetsRunLogFolder && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HOUSECARL_RUNLOG_DIR")))
-            Environment.SetEnvironmentVariable("HOUSECARL_RUNLOG_DIR", runlog);
+        if (SetsRunLogFolder && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR")))
+            Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", runlog);
         var ctx = MakeContext(a);
         if (SetsRunLogFolder && ctx.InPlace != null)
-            Environment.SetEnvironmentVariable("HOUSECARL_RUNLOG_DIR", runlog);   // a manual run's log stays in its work folder
+            Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", runlog);   // a manual run's log stays in its work folder
         var ledger = new StageLedger(outDir);
         string through = a.Through ?? Stages[^1];
         var refusals = new List<object?>();   // non-blocking refusals: the run goes on, and its final status still names each one
