@@ -196,18 +196,38 @@ public sealed class RunStoreBoundTests : IDisposable
     // ---------------------------------------------------------------- one lock, interrupted and blocked replaces
 
     [Fact]
-    public void An_append_that_cannot_take_the_lock_is_not_made_and_says_so()
+    public void An_append_that_cannot_take_the_lock_is_not_made_and_the_run_is_kept_for_the_repair()
     {
         Seed(new[] { Rec("k", 0) });
         var bytes = File.ReadAllBytes(History);
         SwRunLog.RunStore.LockWait = TimeSpan.FromMilliseconds(300);
+        var run = SwRunLog.RunLog.Begin("lockcheck", new SwRunLog.RunOptions { Detached = true, PredictAtStart = false });
+        var snapshot = Path.Combine(_store, "active", run.RunId + ".json");
         using (new FileStream(History + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
-        {
-            var fail = SwRunLog.RunStore.WriteHistory(Rec("k", 1));
-            Assert.Equal($"the history lock {History}.lock could not be taken within 0.3 s, so this run's history line was not written (another process holds it; try again when it ends)", fail);
-        }
+            run.Complete();
         Assert.Equal(bytes, File.ReadAllBytes(History));
-        Assert.Null(SwRunLog.RunStore.WriteHistory(Rec("k", 2)));
+        Assert.True(File.Exists(snapshot), "the finished run's record is kept in active/");
+        Assert.Equal(SwRunLog.RunStatus.Completed, JsonSerializer.Deserialize<SwRunLog.RunRecord>(File.ReadAllText(snapshot), SwRunLog.RunContract.Json)!.Status);
+        var said = Assert.Single(_said);
+        Assert.Contains($"the history lock {History}.lock was held by another process for over 0.3 s, so this run's record is kept as {snapshot} and the store's daily upkeep adds it to the history later", said);
+
+        SwRunLog.RunStore.Maintain(DateTimeOffset.UtcNow);                       // the daily repair
+        Assert.False(File.Exists(snapshot));
+        Assert.Equal(1, Rows().Count(e => e.GetProperty("runId").GetString() == run.RunId));
+    }
+
+    [Fact]
+    public void A_record_too_large_even_slimmed_is_cut_harder_and_still_reaches_the_history()
+    {
+        var run = SwRunLog.RunLog.Begin("bigcheck", new SwRunLog.RunOptions { Detached = true, PredictAtStart = false });
+        run.Feature("cells", 7, "cells");
+        run.Fail(new string('e', 20_000));
+        var row = Assert.Single(Rows());
+        Assert.Equal(run.RunId, row.GetProperty("runId").GetString());
+        Assert.True(row.GetProperty("error").GetString()!.Length <= 300);
+        Assert.Equal(7, row.GetProperty("features").GetProperty("cells").GetProperty("value").GetDouble());
+        Assert.Empty(Directory.GetFiles(Path.Combine(_store, "active")));
+        Assert.Empty(_said);
     }
 
     [Fact]

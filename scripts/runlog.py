@@ -279,10 +279,46 @@ def _exclusive(path: Path):
             os.close(fd)
 
 
+def _too_long(line: str) -> bool:
+    return len(line.encode("utf-8")) + 1 > MAX_HISTORY_LINE_BYTES
+
+
+def _slim(record: dict) -> dict:
+    """The record cut to fit one history line, as RunStore.Slim cuts it: stages to the first and last 20, notes to 10 of
+    at most 300 characters (one says it was cut), artifacts to 20, estimate limitations to 5."""
+    r = json.loads(json.dumps(record))
+    stages = r.get("stages") or []
+    if len(stages) > 40:
+        r["stages"] = stages[:20] + stages[-20:]
+    notes = [n if len(n) <= 300 else n[:299] + "\u2026" for n in (r.get("notes") or [])[:9]]
+    notes.append(f"(detail cut: the full record exceeded the {MAX_HISTORY_LINE_BYTES}-byte history line cap)")
+    r["notes"] = notes
+    r["artifacts"] = (r.get("artifacts") or [])[:20]
+    for k in ("prediction", "remaining"):
+        if isinstance(r.get(k), dict) and len(r[k].get("limitations") or []) > 5:
+            r[k]["limitations"] = r[k]["limitations"][:5]
+    return r
+
+
+def _slimmest(record: dict) -> dict:
+    """Cut harder, as RunStore.Slimmest does: no stages, artifacts or argument shape, one note, the error cut to 300."""
+    r = _slim(record)
+    r["stages"], r["artifacts"] = [], []
+    r["notes"] = [f"(detail cut: the full record exceeded the {MAX_HISTORY_LINE_BYTES}-byte history line cap, so stages, "
+                  "notes and artifacts were dropped)"]
+    if isinstance(r.get("error"), str) and len(r["error"]) > 300:
+        r["error"] = r["error"][:299] + "\u2026"
+    if isinstance(r.get("resources"), dict):
+        r["resources"].pop("args", None)
+    for k in ("prediction", "remaining"):
+        if isinstance(r.get(k), dict):
+            r[k]["limitations"] = []
+    return r
+
+
 class _LockTimeout(Exception):
     def __init__(self, lock_path):
-        super().__init__(f"the history lock {lock_path} could not be taken within {LOCK_WAIT_S:g} s, so this run's "
-                         "history line was not written (another process holds it; try again when it ends)")
+        super().__init__(f"the history lock {lock_path} was held by another process for over {LOCK_WAIT_S:g} s")
 
 
 def _append_line(path: Path, line: str, shared: bool = False) -> str | None:
@@ -291,7 +327,7 @@ def _append_line(path: Path, line: str, shared: bool = False) -> str | None:
     data = (line.replace("\r", "").replace("\n", " ") + "\n").encode("utf-8")
     cap = MAX_HISTORY_LINE_BYTES if shared else MAX_LINE_BYTES
     if len(data) > cap:
-        return f"line refused: {len(data)} bytes exceeds the {cap}-byte cap"
+        return f"a line of {len(data)} bytes for {path.name} is over the {cap}-byte limit, so it was not written"
     last = None
     for attempt in range(6):
         try:
@@ -655,15 +691,33 @@ class Run:
         if self._heartbeat_stop:
             self._heartbeat_stop.set()
         self._emit("end", status=status, outcome=outcome, message=error)
-        fail, line = _dumps(self.record)
         refused = store_refusal()
-        fail = fail or refused or _append_line(store_dir() / "history.jsonl", line, shared=True)
-        if fail:
-            self._degrade(fail)
         if refused:
+            self._degrade(refused)
+            return
+        active = store_dir() / "active" / f"{self.run_id}.json"
+        # Too big for one history line: keep the identity and everything the estimator reads, cut the detail, then cut
+        # harder (the same cuts RunStore.Slim and RunStore.Slimmest make).
+        fail, line = _dumps(self.record)
+        if not fail and _too_long(line):
+            fail, line = _dumps(_slim(self.record))
+        if not fail and _too_long(line):
+            fail, line = _dumps(_slimmest(self.record))
+        if not fail and _too_long(line):
+            fail = (f"this run's record is {len(line.encode('utf-8')) + 1} bytes even with its detail cut, over the "
+                    f"{MAX_HISTORY_LINE_BYTES}-byte history line limit, so it is kept only as {active}")
+        elif not fail:
+            appended = _append_line(store_dir() / "history.jsonl", line, shared=True)
+            if appended:
+                fail = (f"{appended}, so this run's record is kept as {active} and the store's daily upkeep adds it to "
+                        "the history later")
+        if fail:
+            # Never lose the run: its terminal record stays in active/, where the repair step finds it.
+            self._persist()
+            self._degrade(fail)
             return
         try:
-            (store_dir() / "active" / f"{self.run_id}.json").unlink(missing_ok=True)
+            active.unlink(missing_ok=True)
         except OSError:
             pass                                        # a stale snapshot is repaired later
 

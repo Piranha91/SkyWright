@@ -135,7 +135,7 @@ public static class RunStore
         var bytes = Encoding.UTF8.GetBytes(line.Replace("\r", "").Replace("\n", " ") + "\n");
         var cap = shared ? RunContract.MaxHistoryLineBytes : RunContract.MaxEventLineBytes;
         if (bytes.Length > cap)
-            return $"line refused: {bytes.Length} bytes exceeds the {cap}-byte cap";
+            return $"a line of {bytes.Length} bytes for {Path.GetFileName(path)} is over the {cap}-byte limit, so it was not written";
 
         Exception? last = null;
         for (var attempt = 0; attempt < 6; attempt++)
@@ -146,7 +146,7 @@ public static class RunStore
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 using var guard = shared ? SharedLock(path, LockWait) : null;
                 if (shared && guard is null)
-                    return $"the history lock {path}.lock could not be taken within {LockWait.TotalSeconds:0.#} s, so this run's history line was not written (another process holds it; try again when it ends)";
+                    return $"the history lock {path}.lock was held by another process for over {LockWait.TotalSeconds:0.#} s";
                 using var fs = new FileStream(path, FileMode.Append, FileAccess.Write,
                                               FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, FileOptions.None);
                 fs.Write(bytes, 0, bytes.Length);      // ONE write — never split across calls
@@ -198,21 +198,29 @@ public static class RunStore
     static string? WriteHistory(RunRecord r, bool maintain)
     {
         if (RunPaths.Refusal is { } refused) return refused;
+        static bool TooLong(string s) => Encoding.UTF8.GetByteCount(s) + 1 > RunContract.MaxHistoryLineBytes;
         var fail = TrySerialize(r, RunContract.Json, out var line);
-        if (fail is null && Encoding.UTF8.GetByteCount(line) + 1 > RunContract.MaxHistoryLineBytes)
+        // Too big for one history line — keep the run's IDENTITY and everything the estimator reads,
+        // and cut the bulky detail rather than losing the observation; then cut harder.
+        if (fail is null && TooLong(line)) fail = TrySerialize(Slim(r), RunContract.Json, out line);
+        if (fail is null && TooLong(line)) fail = TrySerialize(Slimmest(r), RunContract.Json, out line);
+        if (fail is null && TooLong(line))
+            fail = $"this run's record is {Encoding.UTF8.GetByteCount(line) + 1} bytes even with its detail cut, over the {RunContract.MaxHistoryLineBytes}-byte history line limit, so it is kept only as {RunPaths.ActivePath(r.RunId)}";
+        else if (fail is null && AppendLine(RunPaths.HistoryPath, line, shared: true) is { } appendFail)
+            fail = $"{appendFail}, so this run's record is kept as {RunPaths.ActivePath(r.RunId)} and the store's daily upkeep adds it to the history later";
+        if (fail is not null)
         {
-            // Too big for one history line — keep the run's IDENTITY and everything the estimator reads,
-            // and cut the bulky detail rather than losing the observation.
-            fail = TrySerialize(Slim(r), RunContract.Json, out line);
+            // Never lose the run: its terminal record stays in active/, where the repair step finds it.
+            WriteSnapshot(r);
+            return fail;
         }
-        if (fail is null) fail = AppendLine(RunPaths.HistoryPath, line, shared: true);
         try { File.Delete(RunPaths.ActivePath(r.RunId)); } catch { /* a stale snapshot is repaired later */ }
-        if (fail is null && maintain)
+        if (maintain)
         {
             CompactIfDue();
             MaintainIfDue(DateTimeOffset.UtcNow);
         }
-        return fail;
+        return null;
     }
 
     /// <summary>The record cut to fit one history line: stages to the first and last 20, notes to 10 of at most 300
@@ -228,6 +236,22 @@ public static class RunStore
         if (slim.Artifacts.Count > 20) slim.Artifacts = slim.Artifacts.GetRange(0, 20);
         foreach (var est in new[] { slim.Prediction, slim.Remaining })
             if (est is not null && est.Limitations.Count > 5) est.Limitations = est.Limitations.GetRange(0, 5);
+        return slim;
+    }
+
+    /// <summary>The record cut harder, when <see cref="Slim"/> is not enough: no stages, artifacts or argument shape, one
+    /// note saying so, the error cut to 300 characters. What the estimator reads (key, status, outcome, timing, features,
+    /// the cold-cache flag) is still kept whole.</summary>
+    internal static RunRecord Slimmest(RunRecord r)
+    {
+        var slim = Slim(r);
+        slim.Stages = new();
+        slim.Artifacts = new();
+        slim.Notes = new() { $"(detail cut: the full record exceeded the {RunContract.MaxHistoryLineBytes}-byte history line cap, so stages, notes and artifacts were dropped)" };
+        if (slim.Error is { Length: > 300 } e) slim.Error = e[..299] + "…";
+        slim.Resources.Remove("args");
+        foreach (var est in new[] { slim.Prediction, slim.Remaining })
+            if (est is not null) est.Limitations = new();
         return slim;
     }
 

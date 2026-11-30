@@ -102,6 +102,17 @@ with runlog.Run("bigline") as run:
 '''
 
 
+SHORTWAIT = r'''
+import sys
+sys.path.insert(0, sys.argv[1])
+import runlog
+runlog.LOCK_WAIT_S = 0.5
+with runlog.Run("shortwait") as run:
+    pass
+print(run.run_id)
+'''
+
+
 def bound_checks(module_dir: str, local: Path, tmp: Path):
     """Series C, the Python writer's share of the bound (the rest is SkyWright.RunLog's, RunStoreBoundTests)."""
     store = tmp / "bound"
@@ -123,13 +134,31 @@ def bound_checks(module_dir: str, local: Path, tmp: Path):
               and waited >= 1.5,
               f"the line was written after waiting {waited:.1f} s for the lock (stderr {r.stderr.strip()[:120]!r})")
 
-    print("-- 8  a history line past 16 KiB is refused in one sentence, not written")
+    print("-- 8  a record past 16 KiB is cut to fit and still reaches the history")
     e = {k: v for k, v in os.environ.items() if k not in RUN_VARS}
     e.update(LOCALAPPDATA=str(local), SKYWRIGHT_RUNLOG_DIR=str(store))
     n = lines(store / "history.jsonl")
     r = subprocess.run([sys.executable, "-c", BIG, module_dir], env=e, capture_output=True, text=True, timeout=60)
-    check(r.returncode == 0 and "exceeds the 16384-byte cap" in r.stderr and lines(store / "history.jsonl") == n,
-          f"refused with the cap named ({r.stderr.strip()[-120:]!r})")
+    rows = [json.loads(x) for x in (store / "history.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+    big = [x for x in rows if x.get("op") == "bigline"]
+    check(r.returncode == 0 and lines(store / "history.jsonl") == n + 1 and len(big) == 1
+          and all(len(t) <= 300 for t in big[0].get("notes", [])) and "[SkyWright run log]" not in r.stderr,
+          f"the line was cut to fit and written ({r.stderr.strip()[-120:]!r})")
+
+    if os.name == "nt":
+        print("-- 9  a history append that cannot take the lock keeps the run's record in active/")
+        holder = subprocess.Popen([sys.executable, "-c", HOLDER, str(store / "history.jsonl.lock"), "3.0"],
+                                  stdout=subprocess.PIPE, text=True)
+        held = holder.stdout.readline().strip() == "held"
+        n = lines(store / "history.jsonl")
+        r = subprocess.run([sys.executable, "-c", SHORTWAIT, module_dir], env=e, capture_output=True, text=True, timeout=60)
+        holder.wait(timeout=30)
+        rid = (r.stdout.strip().splitlines() or [""])[-1]
+        snap = store / "active" / f"{rid}.json"
+        kept = json.loads(snap.read_text(encoding="utf-8")) if snap.is_file() else {}
+        check(held and r.returncode == 0 and lines(store / "history.jsonl") == n and kept.get("status") == "Completed"
+              and f"so this run's record is kept as {snap}" in r.stderr,
+              f"the finished run is kept for the repair ({r.stderr.strip()[-200:]!r})")
 
 
 def main():
