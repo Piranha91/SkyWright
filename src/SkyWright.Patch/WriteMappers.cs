@@ -194,6 +194,6 @@ internal sealed partial class RecordWrites
         return specs;
     }
 
-    static string[] SplitPath(string dotted)
+    internal static string[] SplitPath(string dotted)
         => dotted.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
