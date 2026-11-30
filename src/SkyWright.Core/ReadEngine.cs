@@ -432,10 +432,6 @@ public static class ReadEngine
     /// <summary>Memoised on (element type, segment): a scan hits the same dead-end once per scanned record.</summary>
     static readonly CountedMemo<(Type, string), HopVerdict> HopVerdicts = new();
 
-    /// <summary>How many times the list-hop verdict for (element type, segment) has been computed.</summary>
-    internal static int ListHopComputationsOf(Type elementType, string segment) =>
-        HopVerdicts.ComputationsOf((elementType, segment));
-
     static HopVerdict HopVerdictOf(Type et, string segName) =>
         HopVerdicts.GetOrAdd((et, segName), static key =>
         {
@@ -920,12 +916,6 @@ public static class ReadEngine
 
     /// <summary>Each runtime type's reflected field names, listed once; bounded by the loaded types.</summary>
     static readonly CountedMemo<Type, string[]> ReflectedNames = new();
-
-    /// <summary>How many times <see cref="ReflectedFieldNames"/> has listed <paramref name="runtimeType"/>.</summary>
-    internal static int ReflectedNamesComputationsOf(Type runtimeType) => ReflectedNames.ComputationsOf(runtimeType);
-
-    /// <summary>How many types the memo holds.</summary>
-    internal static int ReflectedNamesCount => ReflectedNames.Count;
 
     /// <summary>Modeled field names off a runtime type, for substructs, in declaration order. Best-effort, display-only.</summary>
     internal static IReadOnlyList<string> ReflectedFieldNames(Type runtimeType) =>

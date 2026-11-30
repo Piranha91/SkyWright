@@ -230,18 +230,6 @@ public static class SkyPatcherConflicts
         SkyPatcherOpSemantic.DictSet, SkyPatcherOpSemantic.TeachSpell, SkyPatcherOpSemantic.TeachSkill,
     };
 
-    /// <summary>The accumulating semantics, which are NOT conflicts; the skypatcher-conflicts-guard probe pins that this and <see cref="SetClassSemantics"/> partition every <see cref="SkyPatcherOpSemantic"/> member.</summary>
-    internal static readonly IReadOnlySet<SkyPatcherOpSemantic> AccumulatingSemantics = new HashSet<SkyPatcherOpSemantic>
-    {
-        SkyPatcherOpSemantic.Mult, SkyPatcherOpSemantic.AddNumeric, SkyPatcherOpSemantic.FlagsSet,
-        SkyPatcherOpSemantic.FlagsRemove, SkyPatcherOpSemantic.AddForm, SkyPatcherOpSemantic.RemoveForm,
-        SkyPatcherOpSemantic.ReplaceForm, SkyPatcherOpSemantic.ClearList, SkyPatcherOpSemantic.AddEntry,
-        SkyPatcherOpSemantic.AddEntryOnce, SkyPatcherOpSemantic.RemoveEntry, SkyPatcherOpSemantic.RemoveEntryByCount,
-        SkyPatcherOpSemantic.ReplaceEntry, SkyPatcherOpSemantic.MultCount, SkyPatcherOpSemantic.RemoveByKeyword,
-        SkyPatcherOpSemantic.DictMult, SkyPatcherOpSemantic.BipedSlotsSet, SkyPatcherOpSemantic.BipedSlotsRemove,
-        SkyPatcherOpSemantic.SetEntryCount,
-    };
-
     /// <summary>The field signature a SET-class op writes (null = accumulating or unmapped); flagBool includes the flag, vector and colour ops the component, a dict set the key.</summary>
     static string? SetFieldOf(IReadOnlyList<RecordMap> maps, string opName)
     {

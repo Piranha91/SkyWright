@@ -61,9 +61,6 @@ public sealed class FieldPredicateSet
     // Parent bodies alive on the evaluation stack right now: a depth, not a slot.
     int _parentsInFlight;
 
-    /// <summary>Parent bodies this set holds a reference to right now; zero between candidates is the #720 invariant.</summary>
-    internal int ParentBodiesHeld => _parentsInFlight;
-
     /// <summary>The most parent bodies this set ever held at once.</summary>
     internal int ParentBodyHighWater { get; private set; }
 

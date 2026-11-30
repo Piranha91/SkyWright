@@ -105,14 +105,6 @@ public sealed class AssetResolver : IDisposable
 
     public bool ReadIncomplete => _snap.Failures.Count > 0 || !_snap.RootFailures.IsEmpty;
 
-    /// <summary>How many directories this build's loose freshness check re-lists — the cost <see cref="RefreshIfStale"/>
-    /// pays per call, exposed so a test can assert what that cost grows WITH: one entry per root per directory that
-    /// answers for a subtree, which is not the same as one per root per subtree.</summary>
-    internal int WatchedDirectoryCount => _snap.DirWatch.Count;
-
-    /// <summary>How many directory listings this build's warms have taken, so a test can assert an absent subtree takes none.</summary>
-    internal int WarmListingCount => Volatile.Read(ref _snap.WarmListings);
-
     /// <summary>The unread loose roots as ONE short clause, for a per-item reason with no caveat block above it to
     /// point at: the first root in full and the rest counted, because that sentence repeats per item. Empty string
     /// when every root read, so a caller can append it unconditionally.</summary>

@@ -78,15 +78,6 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     public static LoadOrderService WithExplicitPaths(string dataDir, string modsDir, string profileDir, int maxPlugins, UserConfigStore store)
         => new(null, dataDir, modsDir, profileDir, configured: true, maxPlugins, store);
 
-    /// <summary>Test seam: drive the service-layer query logic on a prebuilt resolver with no MO2 profile on disk. Never used by the product.</summary>
-    internal static LoadOrderService ForGuard(LoadOrderResolver resolver, UserConfigStore store)
-    {
-        var svc = new LoadOrderService(null, "", "", "", configured: true, maxPlugins: 0, store);
-        svc._resolver = resolver;
-        svc.Counters = resolver.Counters;   // one object, so the service reads what its resolver counts
-        return svc;
-    }
-
     public void Dispose()
     {
         lock (_gate) { _resolver?.Dispose(); _resolver = null; _assetResolver?.Dispose(); _assetResolver = null; }
@@ -271,8 +262,6 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         => _assetLayers.NifSet(relPath, ops, sourceProvider, patchName, into, inPlace, acknowledge);
     public PlaceOutcome PlaceAssets(IReadOnlyList<PlaceRequest> requests, string? patchName, string? into) => _assetLayers.PlaceAssets(requests, patchName, into);
 
-    internal AssetLayers AssetArea => _assetLayers;   // the assets area instance, for tests that set its seams
-
     // The output area's tool-facing surface; the bodies are in OutputLocations.cs.
     internal OutputLocations.RiderFolder ResolvePatchModFolder(string? patchName, string? into, string defaultStem, OutputLocations.RiderNaming? naming)
         => _outputLocations.ResolvePatchModFolder(patchName, into, defaultStem, naming);
@@ -282,8 +271,6 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         => _outputLocations.ResolveExplicitScriptFolder(outputDir, out deployWarning);
     internal OutputLocations.RiderFolder ResolveDecompiledSourceFolder(string? patchName, string? into) => _outputLocations.ResolveDecompiledSourceFolder(patchName, into);
     public SeqOutcome WriteSeq(string plugin, string? patchName, string? into, string? outputDir = null) => _outputLocations.WriteSeq(plugin, patchName, into, outputDir);
-
-    internal OutputLocations OutputArea => _outputLocations;   // the output area instance, for tests and probes
 
     /// <summary>The auto-spill results directory: <c>results</c> beside houseCARL.user.json.</summary>
     internal string ResultsDir { get; }
@@ -394,8 +381,6 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     public EffectChainResult ResolveEffectChain(FormKey mgef, IReadOnlyList<string>? typesNarrow, int limit)
         => _reads.ResolveEffectChain(mgef, typesNarrow, limit);
 
-    internal RecordReads ReadArea => _reads;   // the reads area instance, for tests that set its seams
-
     // The checks area's tool-facing surface; the bodies are in RecordChecks.cs.
     public DialogueValidationReport ValidateDialogue(FormKey fk) => _checks.ValidateDialogue(fk);
     internal DialogueCheckResult CheckDialogue(IReadOnlyList<string>? seeds, int limit, bool countsOnly = false, RecordReads.PoleInfo? foldArm = null)
@@ -420,8 +405,6 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         => _checks.CheckFaceGen(plugins, limit, formids, editoridContains, types, findings, countsOnly, exclude, offOrderMemo);
     internal string? SweepScopeError(IReadOnlyList<string>? formids, string? editoridContains, IReadOnlyList<string>? types)
         => _checks.SweepScopeError(formids, editoridContains, types);
-
-    internal RecordChecks CheckArea => _checks;   // the checks area instance, for tests that set its seams
 
     // The writes area's tool-facing surface; the bodies are in RecordWrites.cs, RecordCopy.cs, RecordCreates.cs, RecordReshape.cs and WriteMappers.cs.
     public WritePatchBuilder.PatchOutcome ApplyEdits(IReadOnlyList<BulkOp> ops, string? patchName, string? into,
@@ -451,9 +434,6 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         FormKey? targetKey, string? newEditorid,
         string? patchName, string? into)
         => _writes.CopyClosure(sourceKey, sourcePoles, seedPaths, exclusions, targetKey, newEditorid, patchName, into);
-
-    internal RecordWrites WriteArea => _writes;   // the writes area instance, for tests that reach its seams
-    internal bool GateHeldByThisThread => Monitor.IsEntered(_gate);   // for a test seam that must know whether it runs inside the hold
 
     internal int AbsenceExplanations;   // how many times the explainer has parsed the profile, for the cost tests
 

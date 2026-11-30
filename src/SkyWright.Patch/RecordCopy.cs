@@ -247,20 +247,4 @@ internal sealed partial class RecordWrites
         }
     }
 
-    /// <summary>Test seam for <see cref="BuildSourceChain"/>: drives the real builder and hands the chain to <paramref name="body"/> while its sources are still open.</summary>
-    // Holds no write gate, unlike every lane, so another thread's refresh can move the roots under it; a test seam only.
-    internal T WithSourceChainForGuard<T>(IReadOnlyList<string> poles, string paramName, Func<SourceChain?, string?, T> body)
-    {
-        var resolver = _host.Resolver;
-        var roots = _host.CaptureRoots();
-        var view = resolver.Capture();
-        using var session = resolver.OpenSession();
-        var overlays = new List<IDisposable>();
-        try
-        {
-            var chain = BuildSourceChain(view, session, roots, poles, paramName, overlays, out var error);
-            return body(chain, error);
-        }
-        finally { foreach (var d in overlays) { try { d.Dispose(); } catch { /* test teardown */ } } }
-    }
 }
