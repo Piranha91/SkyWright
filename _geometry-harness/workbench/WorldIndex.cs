@@ -608,7 +608,8 @@ internal sealed class WorldIndex : IDisposable
     }
 
     /// <summary>The version of a placed object that wins when the plugins in <paramref name="off"/> are not loaded: the last
-    /// plugin, in load order, that holds the record and is not switched off. Reads one record body, so call it off the UI thread.</summary>
+    /// plugin, in load order, that holds the record and is not switched off. This placed-record lookup does not select
+    /// CELL/WRLD/DIAL parent winners. Reads one record body, so call it off the UI thread.</summary>
     public VersionWithout VersionWithout(string formKeyText, IReadOnlySet<string> off)
     {
         var view = Live().Resolver.Capture(null);
@@ -621,8 +622,8 @@ internal sealed class WorldIndex : IDisposable
         return new VersionWithout(plugin, body is IPlacedGetter placed ? PlacementExtract.RefOf(placed) : null, touching);
     }
 
-    /// <summary>The plugins that hold a version of the record, in load order (the winner last), or null when the load order
-    /// has no such record.</summary>
+    /// <summary>The plugins that hold a version of the record, in load order, or null when the load order has no such
+    /// record. Partial CELL/WRLD/DIAL providers can follow the winner; ResolveWinner supplies its identity.</summary>
     public IReadOnlyList<string>? TouchingPlugins(string formKeyText)
     {
         var view = Live().Resolver.Capture(null);
