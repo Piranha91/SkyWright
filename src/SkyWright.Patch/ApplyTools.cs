@@ -234,13 +234,13 @@ public static class ApplyTools
 /// and <c>from_source</c> (the pole it is read at).</summary>
 public sealed record ApplyOp
 {
-    [SchemaRequired, JsonPropertyName("formid"), Description("The record to edit, as 'XXXXXX:Plugin.esp'.")]
+    [JsonPropertyName("formid"), Description("The record to edit, as 'XXXXXX:Plugin.esp'.")]
     public string? Formid { get; init; }
 
-    [SchemaRequired, JsonPropertyName("field_path"), Description("Dotted field path, e.g. 'BasicStats.Damage', 'Name', 'Keywords' or 'Entries'. Step into a list/dict element mid-path with brackets ('Effects[0].Data.Magnitude'); at the LEAF use op + key, not brackets.")]
+    [JsonPropertyName("field_path"), Description("Dotted field path, e.g. 'BasicStats.Damage', 'Name', 'Keywords' or 'Entries'. Step into a list/dict element mid-path with brackets ('Effects[0].Data.Magnitude'); at the LEAF use op + key, not brackets.")]
     public string? FieldPath { get; init; }
 
-    [SchemaValues(SchemaVocabulary.WriteVerbs), JsonPropertyName("op"), Description(WriteVerbs.AllRecital + ". SetAtIndex overwrites the element at key=; InsertAtIndex inserts a new one at key= and shifts the rest right (key = the list's length appends), e.g. adding an arm to an existing condition OR-group, where Add would put the row at the end as a separate AND-group. On a flags field (SPEL Flags, NPC Configuration.Flags, WEAP Data.Flags...) Add sets one bit and Remove clears one, leaving the other bits alone, while Set replaces them all; Set '0' clears every bit. CopyFrom takes no value: it copies a whole field (scalar, reference, modeled list, sub-struct) from the version named by from_source= (and from= for a different record); it cannot copy owned child records (use " + ToolNames.Forward + " on the whole record).")]
+    [JsonPropertyName("op"), Description(WriteVerbs.AllRecital + ". SetAtIndex overwrites the element at key=; InsertAtIndex inserts a new one at key= and shifts the rest right (key = the list's length appends), e.g. adding an arm to an existing condition OR-group, where Add would put the row at the end as a separate AND-group. On a flags field (SPEL Flags, NPC Configuration.Flags, WEAP Data.Flags...) Add sets one bit and Remove clears one, leaving the other bits alone, while Set replaces them all; Set '0' clears every bit. CopyFrom takes no value: it copies a whole field (scalar, reference, modeled list, sub-struct) from the version named by from_source= (and from= for a different record); it cannot copy owned child records (use " + ToolNames.Forward + " on the whole record).")]
     public string? Op { get; init; }
 
     [JsonPropertyName("value"), Description("The value, coerced to the field's type: a number, an enum name ('OneHanded'), or a FormID for a reference. Omit for ReplaceAll, Merge, compose and CopyFrom, and for a Remove by key= or one that clears a whole nullable field.")]
@@ -277,10 +277,10 @@ public sealed record ApplyOp
 /// optionally the pole that source is read at.</summary>
 public sealed record Assignment
 {
-    [SchemaRequired, JsonPropertyName("target"), Description("The record being written, as 'XXXXXX:Plugin.esp'.")]
+    [JsonPropertyName("target"), Description("The record being written, as 'XXXXXX:Plugin.esp'.")]
     public string? Target { get; init; }
 
-    [SchemaRequired, JsonPropertyName("from"), Description("The record the bundle is copied from, of the same record type as target.")]
+    [JsonPropertyName("from"), Description("The record the bundle is copied from, of the same record type as target.")]
     public string? From { get; init; }
 
     [JsonPropertyName("from_source"), Description("Whose version of the source record to read: a plugin filename, active or a file on disk outside the load order. Defaults to the source record's load-order winner.")]

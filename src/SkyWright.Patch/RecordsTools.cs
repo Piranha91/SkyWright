@@ -82,10 +82,10 @@ public static partial class RecordsTools
 
     public sealed class RecordsWalkExclusion
     {
-        [SchemaRequired, Description("The record type, by name or signature (e.g. 'Npc' or 'NPC_').")]
+        [Description("The record type, by name or signature (e.g. 'Npc' or 'NPC_').")]
         public string? match { get; set; }
 
-        [SchemaRequired, Description("'stop' (keep a reached node as a boundary, do not expand it) or 'refuse' (fail the whole call).")]
+        [Description("'stop' (keep a reached node as a boundary, do not expand it) or 'refuse' (fail the whole call).")]
         public string? severity { get; set; }
     }
 
