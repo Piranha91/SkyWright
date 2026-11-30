@@ -6,7 +6,7 @@ sealed record OcclTargetScope(OcclDirectedRequest? Request, IReadOnlyList<string
     int TargetSections, int TargetRecords, IReadOnlyList<string> Unassessed)
 {
     internal const string Policy = "selected-plugin-and-holder-worlds/1; all exterior cells in those worlds; "
-        + "child navigation footprints from declared parent worlds; no global reverse-dependency survey";
+        + "child navigation footprints from declared parent worlds; no global reverse-dependency survey; attribution follows placed-reference record changes only, not base-record or loose-mesh-only changes";
 
     /// <summary>Read selected plugins' placed sections once, then use global holder directories
     /// to retain moved/deleted records. Never read every winning cell once per reference.</summary>
