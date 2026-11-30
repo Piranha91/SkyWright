@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "about": "The frozen lab control of the decoupling recorder (stage 0c, tier 2): Codex's 001FB9 nudge on profile EP-ho-ume-jks-r3 (C:/hc-runs/2026-11-29-codex-combined/app-single-final is a reference for the chosen fix, not a proof). The sack is moved 72 units south and 0.46 up, its rotation kept, as the app wrote it. pinned is written by record.py --pin.",
+  "instance": "X:/Skyrim Conflict Lab",
+  "profile": "EP-ho-ume-jks-r3",
+  "game": "C:/Games/Steam/steamapps/common/Skyrim Special Edition",
+  "edit": {
+    "ref": "001FB9:JKs Skyrim.esp",
+    "plugin": "JKs Skyrim.esp",
+    "base": "097F6A:Skyrim.esm",
+    "model": "meshes\\Clutter\\Containers\\MiscSack02SmallFlat.nif",
+    "position": "-173726.05,6644.0186,-3131.904",
+    "rotation": "0,0,2.5999994",
+    "trialPatch": "WbT2Trial",
+    "patch": "WbT2"
+  },
+  "identities": [
+    {
+      "name": "lab-control-profile",
+      "profile": "EP-ho-ume-jks-r3"
+    },
+    {
+      "name": "lab-devbench-minimal",
+      "profile": "DevBench-Minimal"
+    },
+    {
+      "name": "synthetic-without-ume-expanded",
+      "profile": "EP-ho-ume-jks-r3",
+      "disable": [
+        "Ultimate Markarth Expanded.esp"
+      ]
+    }
+  ],
+  "pinned": {
+    "profileFiles": {
+      "loadorder.txt": "4e3bce00b34a94f472fb89e15552d767faa21616095355789cabdbe238e95d35",
+      "plugins.txt": "cc21368d55a7b1471663fb767981c3cdd2a6b8fd63d11dc69fcb6b9f8ddda88f",
+      "modlist.txt": "39dda13b68871c6a2ff2b3b2aed3962e6768825254fbbaef843890c208fcbbe6"
+    },
+    "plugins": {
+      "Skyrim.esm": {
+        "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\Skyrim.esm",
+        "sha256": "e198c3b85e5e48e0c92a6580d8f66e644256b68d812ee32b61735cf9b753df73"
+      },
+      "Update.esm": {
+        "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\Update.esm",
+        "sha256": "b298b0f65fa0127fd13c1f5ef6bb30eaf9d21fd19f5e6f8f91f829c9007d3280"
+      },
+      "Dawnguard.esm": {
+        "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\Dawnguard.esm",
+        "sha256": "fc8f92cb7ed55217046ee96b84caa54c058c12f7c408ac2a71da880a7bd3eab7"
+      },
+      "HearthFires.esm": {
+        "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\HearthFires.esm",
+        "sha256": "0f681496771e6d1983c6c1c9dd6602964068837f015bfa21e69a149c3b050047"
+      },
+      "Dragonborn.esm": {
+        "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\Dragonborn.esm",
+        "sha256": "635f21a938a17b8677f524cf41210933afc7f23820f2e210ab3bb6d3cd837046"
+      },
+      "ccbgssse001-fish.esm": {
+        "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\ccbgssse001-fish.esm",
+        "sha256": "0036c3bb38754d1681529f6f828987506efbecc97fe6008753ac05e7c6738fff"
+      },
+      "ccqdrsse001-survivalmode.esl": {
+        "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\ccqdrsse001-survivalmode.esl",
+        "sha256": "0aeb0734128137f77fed4c2c329fd4ce71a4d043a2093871886ad84e5821ac47"
+      },
+      "ccBGSSSE037-Curios.esl": {
+        "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\ccBGSSSE037-Curios.esl",
+        "sha256": "75209dbb177ea27f3abd164b6ecf07670ecdc3858cc01e4a3db8d1e2443136fe"
+      },
+      "ccbgssse025-advdsgs.esm": {
+        "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\ccbgssse025-advdsgs.esm",
+        "sha256": "070784062525ac872b98503cf60918bcd7e7b8aede7fcedd86839a57467add5b"
+      },
+      "_ResourcePack.esl": {
+        "path": "C:/Games/Steam/steamapps/common/Skyrim Special Edition\\Data\\_ResourcePack.esl",
+        "sha256": "3479f3aa9002e28d206a1e7366d613e52d7ba93fc6b96c207a1fcf89051a67db"
+      },
+      "unofficial skyrim special edition patch.esp": {
+        "path": "X:/Skyrim Conflict Lab\\mods\\R2 SUP - Dependencies - USSEP\\unofficial skyrim special edition patch.esp",
+        "sha256": "2df73db3622005e04470e3603f804e2fd855ae932a9847073f386bd8013e9d98"
+      },
+      "Ultimate Markarth.esp": {
+        "path": "X:/Skyrim Conflict Lab\\mods\\Ultimate Markarth\\Ultimate Markarth.esp",
+        "sha256": "cf8b17b7daf7637712bdbedad5f09faba38a1924812a134dde0feaa73e436cb7"
+      },
+      "Ultimate Markarth Expanded.esp": {
+        "path": "X:/Skyrim Conflict Lab\\mods\\Ultimate Markarth Expanded\\Ultimate Markarth Expanded.esp",
+        "sha256": "cf5844cba8f1aeb6a783fc4fb14a4a7bf140fd179c7767493a4fab0995a03e0d"
+      },
+      "JKs Skyrim.esp": {
+        "path": "X:/Skyrim Conflict Lab\\mods\\JK's Skyrim\\JKs Skyrim.esp",
+        "sha256": "6f0e2551017806ad9ab7acb074003a81457fa9606ab5e7b2833a862ce393f646"
+      }
+    },
+    "assets": {
+      "meshes\\Clutter\\Containers\\MiscSack02SmallFlat.nif": {
+        "path": "C:\\Games\\Steam\\steamapps\\common\\Skyrim Special Edition\\Data\\Skyrim - Meshes0.bsa",
+        "sha256": "f3de11a1fcbd8b3e9582d5981be815c2c5f160f5be21044479e318de8a5183e9"
+      }
+    },
+    "rulebook": "f613409223184eaf6ef8c2200b9d3aca89ad0ad3813ef89c3e20d08d309034f4"
+  }
+}
