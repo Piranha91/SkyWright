@@ -699,13 +699,15 @@ public sealed class LoadOrderResolver : IDisposable
 
         /// <summary>Excluded copies that can supersede the readable winner. An excluded full copy also supersedes an all-partial readable fallback below or above it.</summary>
         public IReadOnlyList<string> ExcludedTouchers(FormKey fk)
+            => ExcludedTouchers(fk, -1, WinnerBefore(fk, -1));
+
+        IReadOnlyList<string> ExcludedTouchers(FormKey fk, int before, (int Plugin, int Count, bool Partial)? selected)
         {
-            if (!_s.ExcludedTouches.TryGetValue(fk, out var by)) return Array.Empty<string>();
-            int winner = _s.Index.TryGetValue(fk, out var e) ? e.winner : -1;
+            if (!_s.ExcludedTouches.TryGetValue(fk, out var copies)) return Array.Empty<string>();
             var names = new List<string>();
-            bool onlyPartial = _s.PartialWinners.Contains(fk);
-            foreach (var (i, partial) in by)
-                if (winner < 0 || (!partial && (onlyPartial || i > winner)) || (partial && onlyPartial && i > winner))
+            foreach (var (i, partial) in copies)
+                if ((before < 0 || i < before) && (selected is null ||
+                    (LaterCopyWins(selected.Value.Partial, partial) && (!partial && selected.Value.Partial || i > selected.Value.Plugin))))
                     if (!names.Contains(_r._names[i], StringComparer.OrdinalIgnoreCase)) names.Add(_r._names[i]);
             return names;
         }
@@ -808,13 +810,8 @@ public sealed class LoadOrderResolver : IDisposable
         {
             int before = OrderIndexOf(destination);
             if (before < 0) return ExcludedTouchRefusal(fk);
-            if (!_s.ExcludedTouches.TryGetValue(fk, out var copies)) return null;
             var selected = WinnerBefore(fk, before);
-            var names = new List<string>();
-            foreach (var (i, partial) in copies)
-                if (i < before && (selected is null ||
-                    (LaterCopyWins(selected.Value.Partial, partial) && (!partial && selected.Value.Partial || i > selected.Value.Plugin))))
-                    if (!names.Contains(_r._names[i], StringComparer.OrdinalIgnoreCase)) names.Add(_r._names[i]);
+            var names = ExcludedTouchers(fk, before, selected);
             return names.Count == 0 ? null : OrderDegraded.TouchRefusal(FormIdToken.Of(fk), names, selected is not null);
         }
 
