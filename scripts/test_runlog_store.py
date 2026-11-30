@@ -1,4 +1,5 @@
-"""Where the Python run-log writer keeps its runs (decoupling stage 2a, series B).
+"""Where the Python run-log writer keeps its runs (decoupling stage 2a, series B), and its share of the bound (series C:
+no per-event lock files, a history append that waits for the lock, the 16 KiB history line cap).
 
 SkyWright's store is its own: %LOCALAPPDATA%/SkyWright/runs, or SKYWRIGHT_RUNLOG_DIR / SKYWRIGHT_DATA_DIR. houseCARL's
 store is never written: the old names are not read, an old name set without its new one is refused in one sentence, and
@@ -18,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 FAILURES = []
@@ -79,6 +81,57 @@ def write(module_dir: str, local: Path, op: str, **env) -> subprocess.CompletedP
     return subprocess.run([sys.executable, "-c", WRITER, module_dir, op], env=e, capture_output=True, text=True, timeout=60)
 
 
+HOLDER = r'''
+import ctypes, sys, time
+k = ctypes.windll.kernel32
+k.CreateFileW.restype = ctypes.c_void_p
+h = k.CreateFileW(sys.argv[1], 0xC0000000, 0, None, 4, 0x80, None)   # read+write, no sharing: as the C# writer holds it
+if h in (None, ctypes.c_void_p(-1).value):
+    sys.exit("could not hold " + sys.argv[1])
+print("held", flush=True)
+time.sleep(float(sys.argv[2]))
+k.CloseHandle(ctypes.c_void_p(h))
+'''
+
+BIG = r'''
+import sys
+sys.path.insert(0, sys.argv[1])
+import runlog
+with runlog.Run("bigline") as run:
+    run.note("n" * 20000)
+'''
+
+
+def bound_checks(module_dir: str, local: Path, tmp: Path):
+    """Series C, the Python writer's share of the bound (the rest is SkyWright.RunLog's, RunStoreBoundTests)."""
+    store = tmp / "bound"
+    print("-- 6  a run's own event stream takes no lock file")
+    r = write(module_dir, local, "eventlock", SKYWRIGHT_RUNLOG_DIR=str(store))
+    check(r.returncode == 0 and lines(store / "history.jsonl") == 1 and not list((store / "events").glob("*.lock")),
+          f"no events/*.lock after a run ({[p.name for p in (store / 'events').glob('*.lock')]})")
+
+    if os.name == "nt":
+        print("-- 7  a history append waits for a lock the C# writer holds, and is then made")
+        holder = subprocess.Popen([sys.executable, "-c", HOLDER, str(store / "history.jsonl.lock"), "2.0"],
+                                  stdout=subprocess.PIPE, text=True)
+        held = holder.stdout.readline().strip() == "held"
+        t0 = time.monotonic()
+        r = write(module_dir, local, "lockwait", SKYWRIGHT_RUNLOG_DIR=str(store))
+        waited = time.monotonic() - t0
+        holder.wait(timeout=30)
+        check(held and r.returncode == 0 and "[SkyWright run log]" not in r.stderr and lines(store / "history.jsonl") == 2
+              and waited >= 1.5,
+              f"the line was written after waiting {waited:.1f} s for the lock (stderr {r.stderr.strip()[:120]!r})")
+
+    print("-- 8  a history line past 16 KiB is refused in one sentence, not written")
+    e = {k: v for k, v in os.environ.items() if k not in RUN_VARS}
+    e.update(LOCALAPPDATA=str(local), SKYWRIGHT_RUNLOG_DIR=str(store))
+    n = lines(store / "history.jsonl")
+    r = subprocess.run([sys.executable, "-c", BIG, module_dir], env=e, capture_output=True, text=True, timeout=60)
+    check(r.returncode == 0 and "exceeds the 16384-byte cap" in r.stderr and lines(store / "history.jsonl") == n,
+          f"refused with the cap named ({r.stderr.strip()[-120:]!r})")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--module-dir", default=str(Path(__file__).resolve().parent))
@@ -129,6 +182,8 @@ def main():
         data = tmp / "data"
         write(a.module_dir, local, "datacheck", SKYWRIGHT_DATA_DIR=str(data))
         check(lines(data / "runs" / "history.jsonl") == 1, "SKYWRIGHT_DATA_DIR puts the store in its runs folder")
+
+        bound_checks(a.module_dir, local, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print()

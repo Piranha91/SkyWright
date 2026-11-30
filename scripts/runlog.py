@@ -27,6 +27,10 @@ The store is resolved exactly as SkyWright.RunLog's RunPaths resolves it: SKYWRI
 SKYWRIGHT_DATA_DIR/runs, else the platform's local state directory (%LOCALAPPDATA%/SkyWright/runs on
 Windows). Never a repo path, and never houseCARL's own store: an old HOUSECARL_ name set without its
 SKYWRIGHT_ one is refused in one sentence (`store_refusal()`), and nothing is written.
+
+The store's bound (history compaction, event-file retention, repair of crashed runs) has one owner, SkyWright.RunLog's
+RunStore, which runs it when a C# run finishes. This writer appends its history lines under the same cross-process
+lock (waiting up to LOCK_WAIT_S, never appending without it) and takes no lock for its own event stream.
 """
 from __future__ import annotations
 
@@ -49,7 +53,12 @@ from pathlib import Path
 SCHEMA_VERSION = 1
 PROGRESS_THROTTLE_S = 1.0
 LIVENESS_INTERVAL_S = 30.0
+#: A history line is at most this long (RunContract.MaxHistoryLineBytes); an event line at most MAX_LINE_BYTES.
+MAX_HISTORY_LINE_BYTES = 16 * 1024
 MAX_LINE_BYTES = 64 * 1024
+#: How long a history append waits for the shared lock (RunStore.LockWait). A compaction holds it from its read to
+#: its replace, so an append never proceeds without it.
+LOCK_WAIT_S = 10.0
 #: How long a deadline stop may take, past the deadline, to terminate the launched tree, confirm it
 #: is empty and write the log. Stated in the contract; a stop that cannot be confirmed inside it is
 #: reported as `treeStopped: false`, never as a clean stop.
@@ -225,25 +234,36 @@ def _exclusive(path: Path):
     seek-and-write cannot land between another language's append and lose it.
     """
     lock_path = str(path) + ".lock"
-    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
+    deadline = time.monotonic() + LOCK_WAIT_S
+    # The C# writer holds the lock file open with no sharing, so even opening it waits: the open and the lock share one
+    # deadline, and an append that cannot get both in time is not made (it would race a compaction's replace).
+    while True:
+        try:
+            fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise _LockTimeout(lock_path)
+            time.sleep(0.005)
     held = False
     try:
         if os.name == "nt":
             import msvcrt
-            deadline = time.monotonic() + 10.0
-            while time.monotonic() < deadline:
+            while True:
                 try:
                     msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
                     held = True
                     break
                 except OSError:
+                    if time.monotonic() >= deadline:
+                        break
                     time.sleep(0.005)
         else:
             import fcntl
             fcntl.flock(fd, fcntl.LOCK_EX)
             held = True
         if not held:
-            raise OSError(f"could not acquire {lock_path} within 10s")
+            raise _LockTimeout(lock_path)
         yield
     finally:
         try:
@@ -259,16 +279,24 @@ def _exclusive(path: Path):
             os.close(fd)
 
 
-def _append_line(path: Path, line: str) -> str | None:
-    """One line, one write, under the shared lock. Returns the failure reason, or None."""
+class _LockTimeout(Exception):
+    def __init__(self, lock_path):
+        super().__init__(f"the history lock {lock_path} could not be taken within {LOCK_WAIT_S:g} s, so this run's "
+                         "history line was not written (another process holds it; try again when it ends)")
+
+
+def _append_line(path: Path, line: str, shared: bool = False) -> str | None:
+    """One line, one write; a shared file (the history) under the cross-process lock, a run's own event stream without
+    one. Returns the failure reason, or None."""
     data = (line.replace("\r", "").replace("\n", " ") + "\n").encode("utf-8")
-    if len(data) > MAX_LINE_BYTES:
-        return f"line refused: {len(data)} bytes exceeds the {MAX_LINE_BYTES}-byte cap"
+    cap = MAX_HISTORY_LINE_BYTES if shared else MAX_LINE_BYTES
+    if len(data) > cap:
+        return f"line refused: {len(data)} bytes exceeds the {cap}-byte cap"
     last = None
     for attempt in range(6):
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            with _exclusive(path):
+            with (_exclusive(path) if shared else contextlib.nullcontext()):
                 fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o644)
                 try:
                     os.lseek(fd, 0, os.SEEK_END)
@@ -276,6 +304,8 @@ def _append_line(path: Path, line: str) -> str | None:
                 finally:
                     os.close(fd)
             return None
+        except _LockTimeout as ex:
+            return str(ex)
         except OSError as ex:
             last = ex
             time.sleep(0.008 * (2 ** attempt))
@@ -627,7 +657,7 @@ class Run:
         self._emit("end", status=status, outcome=outcome, message=error)
         fail, line = _dumps(self.record)
         refused = store_refusal()
-        fail = fail or refused or _append_line(store_dir() / "history.jsonl", line)
+        fail = fail or refused or _append_line(store_dir() / "history.jsonl", line, shared=True)
         if fail:
             self._degrade(fail)
         if refused:
