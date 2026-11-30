@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace SkyWright.Engine.Tests;
+namespace SkyWright.TestKit;
 
 /// <summary>Authors byte-exact uncompressed BSA archives in memory, so a probe or a test can exercise the real read
 /// path without BSArch and without a checked-in binary. Shared by BsaExtractTests and the pack read-back tests.</summary>

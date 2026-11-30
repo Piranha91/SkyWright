@@ -306,6 +306,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How is a plugin matched to its Nexus mod page from the MO2 meta.ini and the Nexus catalogue?](#tool-modnames) — `modnames`
 - [How is one live switch-flip launch classified, and when does an arm's reading settle?](#tool-switchflip_outcome) — `switchflip_outcome`
 - [How is the capture-fallback fixture laid out as an MO2 instance over a game's archives?](#tool-_geometry-harness-tests-capture_fixture_lab.py) — `_geometry-harness/tests/capture_fixture_lab.py`
+- [How is the rulebook SkyWright's patch layer reads (corpus.json) and its Mutagen reference files made?](#tool-skywright.rulebook) — `SkyWright.Rulebook`
 - [How many of a capture's arms read at once, from what memory, and what happens to an arm stopped or refused beside others?](#tool-evalrecords_workers) — `evalrecords_workers`
 - [How many pixels of which mod's content does each occlusion plane hide in one viewprobe planes report?](#tool-_geometry-harness-planeassess-occlscore.py) — `_geometry-harness/planeassess/occlscore.py`
 - [How many renders can fit side by side given measured process needs and current memory?](#tool-renderlimit) — `renderlimit`
@@ -475,6 +476,21 @@ Inputs: A SkyWright checkout with its build and the houseCARL submodule.
 Outputs: Per-check PASS/FAIL lines and an exit code.
 
 Source: [src/SkyWright.Guards/Program.cs](../src/SkyWright.Guards/Program.cs) — `// SkyWright.Guards <guard> [options]: one guard per run, exit 0 when it passes.`
+
+
+<a id="tool-skywright.rulebook"></a>
+
+### SkyWright.Rulebook
+
+**How is the rulebook SkyWright's patch layer reads (corpus.json) and its Mutagen reference files made?**
+
+Run through scripts/build.ps1 (-Rulebook to force it); workbench.tests calls its CorpusGenerator for its own copy.
+
+Inputs: An output folder and a reference folder; the Mutagen.Bethesda.Skyrim types it is built on.
+
+Outputs: corpus.json and corpus.summary.md in the output folder, and records, structs, arms, polymorphic, enums and index .jsonl files in the reference folder.
+
+Source: [src/SkyWright.Rulebook/Program.cs](../src/SkyWright.Rulebook/Program.cs) — `// SkyWright.Rulebook <output folder> <reference folder>: writes the rulebook`
 
 
 <a id="tool-_geometry-harness-planeassess-occlscore.py"></a>
@@ -2028,11 +2044,11 @@ Modifiers (do not select a separate mode):
 
 After any change, build Debug and Release before running the checks or the app.
 
-Inputs: A SkyWright checkout with the houseCARL submodule and the .NET 10 SDK.
+Inputs: A SkyWright checkout with the houseCARL submodule, the .NET 10 SDK and the .NET 9 runtime (the rulebook generator and houseCARL's generator for the guards run on it).
 
 Outputs: bin/Debug and bin/Release with the app, probes, tools, data and the layout marker.
 
-Source: [scripts/build.ps1](../scripts/build.ps1) — `# Builds SkyWright: houseCARL's rulebook when it is missing`
+Source: [scripts/build.ps1](../scripts/build.ps1) — `# Builds SkyWright: the rulebook (generated`
 
 
 <a id="tool-buildlayout"></a>
@@ -4904,7 +4920,7 @@ Inputs: Pinned Nifly assembly.
 
 Outputs: Reflected transform and collision API members.
 
-Source: [_geometry-harness/niflyprobe/Program.cs](../_geometry-harness/niflyprobe/Program.cs) — `// Reflection probe over Nifly 1.1.0 — the version houseCARL pins.`
+Source: [_geometry-harness/niflyprobe/Program.cs](../_geometry-harness/niflyprobe/Program.cs) — `// Reflection probe over Nifly — the build every SkyWright program reads meshes with`
 
 
 <a id="tool-occlprobe"></a>

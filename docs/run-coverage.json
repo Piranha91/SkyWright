@@ -1143,7 +1143,7 @@
       "evidence": [
         {
           "path": "_geometry-harness/niflyprobe/Program.cs",
-          "anchor": "// Reflection probe over Nifly 1.1.0 — the version houseCARL pins."
+          "anchor": "// Reflection probe over Nifly — the build every SkyWright program reads meshes with"
         }
       ],
       "inputs": [
@@ -7626,6 +7626,30 @@
       ]
     },
     {
+      "id": "SkyWright.Rulebook",
+      "kind": "csharp-exe",
+      "path": "src/SkyWright.Rulebook/SkyWright.Rulebook.csproj",
+      "adapter": "none",
+      "stageSource": "unknown",
+      "exempt": "A build step, not a workload: scripts/build.ps1 runs it once before the build when the rulebook is missing or stale, and it reflects over Mutagen's types in one pass (seconds) with no plugin input and no child process.",
+      "answers": [
+        "How is the rulebook SkyWright's patch layer reads (corpus.json) and its Mutagen reference files made?"
+      ],
+      "useWhen": "Run through scripts/build.ps1 (-Rulebook to force it); workbench.tests calls its CorpusGenerator for its own copy.",
+      "evidence": [
+        {
+          "path": "src/SkyWright.Rulebook/Program.cs",
+          "anchor": "// SkyWright.Rulebook <output folder> <reference folder>: writes the rulebook"
+        }
+      ],
+      "inputs": [
+        "An output folder and a reference folder; the Mutagen.Bethesda.Skyrim types it is built on."
+      ],
+      "outputs": [
+        "corpus.json and corpus.summary.md in the output folder, and records, structs, arms, polymorphic, enums and index .jsonl files in the reference folder."
+      ]
+    },
+    {
       "id": "buildlayout",
       "kind": "script",
       "lang": "python",
@@ -7665,11 +7689,11 @@
       "evidence": [
         {
           "path": "scripts/build.ps1",
-          "anchor": "# Builds SkyWright: houseCARL's rulebook when it is missing"
+          "anchor": "# Builds SkyWright: the rulebook (generated"
         }
       ],
       "inputs": [
-        "A SkyWright checkout with the houseCARL submodule and the .NET 10 SDK."
+        "A SkyWright checkout with the houseCARL submodule, the .NET 10 SDK and the .NET 9 runtime (the rulebook generator and houseCARL's generator for the guards run on it)."
       ],
       "outputs": [
         "bin/Debug and bin/Release with the app, probes, tools, data and the layout marker."
