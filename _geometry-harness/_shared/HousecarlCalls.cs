@@ -23,6 +23,10 @@ public static class HousecarlCalls
         [ToolNames.Check] = typeof(CheckTools).GetMethod(nameof(CheckTools.CheckTool))!,
     };
 
+    /// <summary>The method each tool name is bound to, as <see cref="Invoke"/> calls it; read by the binder contract tests,
+    /// which hold every bound signature against a checked-in inventory.</summary>
+    public static IReadOnlyDictionary<string, MethodInfo> BoundMethods => Tools;
+
     static readonly Lazy<string> _identity = new(() => IdentityOf(typeof(LoadOrderService).Assembly.Location, typeof(WriteEngine).Assembly.Location));
 
     /// <summary>What answers the calls: houseCARL's server and core assemblies as this process loaded them, by content;
