@@ -639,6 +639,212 @@
       "item": "binder.assembly.SkyWright.RunLog.dll",
       "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
       "why": "stage 2c review M1: the binder's identity covers the run log too (AtomicFile commits every patch write; at the pin it was part of housecarl-core.dll)"
+    },
+    {
+      "item": "binder.assembly.SkyWright.Core.dll",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; the binder's SkyWright.Core.dll has new bytes (Patch's source is unchanged; it is rebuilt against the new Core)"
+    },
+    {
+      "item": "binder.assembly.SkyWright.Patch.dll",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; the binder's SkyWright.Patch.dll has new bytes (Patch's source is unchanged; it is rebuilt against the new Core)"
+    },
+    {
+      "item": "binder.identity",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; the binder identity sentence names the new Core and Patch hashes"
+    },
+    {
+      "item": "call.00.initialize",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "field": "result.serverInfo.version",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; the wire's initialize names the binder identity, whose assembly hashes are new"
+    },
+    {
+      "item": "controller.package",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; runcontrol's package digest covers its rebuilt SkyWright.Core.dll"
+    },
+    {
+      "item": "coreDllSha256.blockprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; blockprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.bosprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; bosprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.collprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; collprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.contactprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; contactprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.corridorprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; corridorprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.crossprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; crossprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.depprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; depprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.doorprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; doorprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.driftprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; driftprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.eulerprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; eulerprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.floorgapprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; floorgapprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.floorprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; floorprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.geoprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; geoprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.leftbehindprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; leftbehindprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.lightprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; lightprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.motionprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; motionprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.navedit",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; navedit's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.navownprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; navownprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.navprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; navprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.occlprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; occlprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.ordermap",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; ordermap's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.orderprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; orderprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.overlapprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; overlapprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.patchprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; patchprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.placeprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; placeprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.proofprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; proofprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.recordprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; recordprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.runcontrol",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; runcontrol's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.scopeprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; scopeprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.seamprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; seamprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.selectprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; selectprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.stateprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; stateprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.strandprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; strandprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.switchprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; switchprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.viewprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; viewprobe's SkyWright.Core.dll has new bytes"
+    },
+    {
+      "item": "coreDllSha256.waterprobe",
+      "baseline": "112fd474cf4887d7417c0177c8121a3538eb37bd",
+      "why": "S43 (plugins.txt in the system ANSI code page): SkyWright.Core.dll rebuilt with the new Mo2LoadOrder; waterprobe's SkyWright.Core.dll has new bytes"
     }
   ]
 }
