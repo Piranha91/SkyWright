@@ -238,16 +238,55 @@ public sealed class RunStoreBoundTests : IDisposable
         var bytes = File.ReadAllBytes(History);
         SwRunLog.RunStore.BeforeCompactionReplaceForTest = _ => throw new IOException("power cut");
         var fail = SwRunLog.RunStore.Compact();
-        Assert.Equal($"the history at {History} could not be compacted (IOException: power cut); it is unchanged and is tried again after a later run", fail);
+        Assert.Equal($"the history at {History} could not be compacted (IOException: power cut); it is as it was, and compaction is tried again after a later run (if this repeats, close any program that has the file open)", fail);
         Assert.Equal(bytes, File.ReadAllBytes(History));
         Assert.False(File.Exists(History + ".new"));
         Assert.Single(_said);
 
         SwRunLog.RunStore.BeforeCompactionReplaceForTest = null;
-        File.WriteAllText(History + ".new", "{\"a stale staged file\":1}\n");        // a crash left it behind
+        File.WriteAllText(History + ".new", Line(Rec("k", 5)) + "\n");          // a compaction killed before its replace left it
         Assert.Null(SwRunLog.RunStore.WriteHistory(Rec("k", 30)));
         Assert.Null(SwRunLog.RunStore.Compact());
         Assert.Equal(new[] { "k-000029", "k-000030" }, Rows().Select(e => e.GetProperty("runId").GetString()));
+        Assert.False(File.Exists(History + ".new"));
+    }
+
+    [Fact]
+    public void A_replace_that_fails_half_way_moves_the_compacted_copy_into_place()
+    {
+        SwRunLog.RunStore.KeepCompletedPerKey = 2;
+        Seed(Enumerable.Range(0, 30).Select(i => Rec("k", i)));
+        // what ReplaceFile's error 1176 leaves: the history gone, the compacted copy still under its staged name
+        SwRunLog.RunStore.BeforeCompactionReplaceForTest = _ => { File.Delete(History); throw new IOException("Unable to move the replacement file to the file to be replaced"); };
+        var fail = SwRunLog.RunStore.Compact();
+        Assert.StartsWith($"the history at {History} was compacted, but replacing it failed half-way (IOException: ", fail);
+        Assert.Equal(new[] { "k-000028", "k-000029" }, Rows().Select(e => e.GetProperty("runId").GetString()));
+        Assert.False(File.Exists(History + ".new"));
+    }
+
+    [Fact]
+    public void A_staged_copy_left_without_a_history_becomes_the_history_before_the_next_line()
+    {
+        Directory.CreateDirectory(_store);
+        File.WriteAllText(History + ".new", string.Concat(Enumerable.Range(0, 3).Select(i => Line(Rec("k", i)) + "\n")));
+        Assert.Null(SwRunLog.RunStore.WriteHistory(Rec("k", 3)));
+        Assert.Equal(new[] { "k-000000", "k-000001", "k-000002", "k-000003" }, Rows().Select(e => e.GetProperty("runId").GetString()));
+        Assert.False(File.Exists(History + ".new"));
+    }
+
+    [Fact]
+    public void A_staged_copy_beside_a_history_loses_no_line_of_either()
+    {
+        Seed(Enumerable.Range(0, 5).Select(i => Rec("k", i)));                     // the history as compaction read it
+        File.WriteAllText(History + ".new", string.Concat(new[] { 3, 4 }.Select(i => Line(Rec("k", i)) + "\n")));
+        Assert.Null(SwRunLog.RunStore.WriteHistory(Rec("k", 5)));
+        Assert.Equal(Enumerable.Range(0, 6).Select(i => $"k-{i:D6}"), Rows().Select(e => e.GetProperty("runId").GetString()));
+        Assert.False(File.Exists(History + ".new"));
+
+        Seed(new[] { Rec("fresh", 9) });                                            // a writer made a fresh history meanwhile
+        File.WriteAllText(History + ".new", string.Concat(Enumerable.Range(0, 3).Select(i => Line(Rec("k", i)) + "\n")));
+        Assert.Null(SwRunLog.RunStore.WriteHistory(Rec("k", 10)));
+        Assert.Equal(new[] { "fresh-000009", "k-000000", "k-000001", "k-000002", "k-000010" }, Rows().Select(e => e.GetProperty("runId").GetString()));
         Assert.False(File.Exists(History + ".new"));
     }
 

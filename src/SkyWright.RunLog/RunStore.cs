@@ -147,6 +147,7 @@ public static class RunStore
                 using var guard = shared ? SharedLock(path, LockWait) : null;
                 if (shared && guard is null)
                     return $"the history lock {path}.lock was held by another process for over {LockWait.TotalSeconds:0.#} s";
+                if (shared) RecoverStaged(path);
                 using var fs = new FileStream(path, FileMode.Append, FileAccess.Write,
                                               FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, FileOptions.None);
                 fs.Write(bytes, 0, bytes.Length);      // ONE write — never split across calls
@@ -402,6 +403,7 @@ public static class RunStore
             return Said($"the history at {path} was not compacted because its lock could not be taken within {LockWait.TotalSeconds:0.#} s; it is tried again after a later run");
         try
         {
+            RecoverStaged(path);                                          // a compaction killed before its replace
             var rows = new List<Row>();
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (var sr = new StreamReader(fs, Encoding.UTF8))
@@ -415,7 +417,6 @@ public static class RunStore
                 }
             }
             var kept = Choose(rows, LowWaterBytes);
-            try { if (File.Exists(staged)) File.Delete(staged); } catch { /* the write below says what is wrong */ }
             using (var outp = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 foreach (var r in kept)
@@ -432,9 +433,52 @@ public static class RunStore
         }
         catch (Exception ex)
         {
-            try { if (File.Exists(staged)) File.Delete(staged); } catch { /* best-effort; the next compaction replaces it */ }
-            return Said($"the history at {path} could not be compacted ({ex.GetType().Name}: {ex.Message}); it is unchanged and is tried again after a later run");
+            return Said(Settle(path, staged, $"{ex.GetType().Name}: {ex.Message}"));
         }
+    }
+
+    /// <summary>After a failed compaction, never lose the only copy. A replace can fail half-way (Windows' ReplaceFile
+    /// error 1176: the history is gone and the compacted copy is still under its staged name): then the staged copy is
+    /// moved into place. With both files present the history is kept and the staged copy removed. Returns the sentence.</summary>
+    static string Settle(string path, string staged, string why)
+    {
+        try
+        {
+            if (!File.Exists(path) && File.Exists(staged))
+            {
+                File.Move(staged, path);
+                return $"the history at {path} was compacted, but replacing it failed half-way ({why}), so the compacted copy was moved into place";
+            }
+            if (File.Exists(staged)) File.Delete(staged);
+            return $"the history at {path} could not be compacted ({why}); it is as it was, and compaction is tried again after a later run (if this repeats, close any program that has the file open)";
+        }
+        catch (Exception ex)
+        {
+            return $"the history at {path} could not be compacted ({why}), and its staged copy {staged} could not be settled ({ex.GetType().Name}: {ex.Message}); the next run that writes the history settles it";
+        }
+    }
+
+    /// <summary>Settle a staged copy a compaction left behind (killed between its write and its replace, or a replace
+    /// that failed half-way), under the history lock: with no history it becomes the history; with both, every line of the
+    /// staged copy the history lacks is added to it, and the staged copy is removed. Nothing is lost either way.</summary>
+    static void RecoverStaged(string path)
+    {
+        var staged = path + ".new";
+        if (!File.Exists(staged)) return;
+        if (!File.Exists(path)) { File.Move(staged, path); return; }
+        var have = new HashSet<string>(File.ReadLines(path), StringComparer.Ordinal);
+        var missing = File.ReadLines(staged).Where(l => l.Length > 0 && !have.Contains(l)).ToList();
+        if (missing.Count > 0)
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+            var endsWithNewline = true;
+            if (fs.Length > 0) { fs.Seek(-1, SeekOrigin.End); endsWithNewline = fs.ReadByte() == '\n'; }
+            fs.Seek(0, SeekOrigin.End);
+            var text = (endsWithNewline ? "" : "\n") + string.Concat(missing.Select(l => l + "\n"));
+            var bytes = Encoding.UTF8.GetBytes(text);
+            fs.Write(bytes, 0, bytes.Length);
+        }
+        File.Delete(staged);
     }
 
     static string Said(string sentence)
