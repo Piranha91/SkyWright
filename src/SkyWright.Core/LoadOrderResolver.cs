@@ -445,7 +445,7 @@ public sealed class LoadOrderResolver : IDisposable
                         by.Add((i, partial));
                     }
                     touched = "default apply and forward refuse its effective overrides and full copies hidden by readable partials; winner CopyFrom refuses its source, " +
-                              "and an in-place compaction or merge refuses an unreadable dependent";
+                              "and an in-place compaction refuses, while a merge lists, an unreadable dependent";
                 }
                 catch (Exception walk)
                 {
