@@ -458,6 +458,31 @@ public sealed class RunStoreBoundTests : IDisposable
     }
 
     [Fact]
+    public void The_daily_upkeep_runs_one_at_a_time_survives_a_clock_moved_back_and_clears_crashed_snapshot_writes()
+    {
+        var active = Path.Combine(_store, "active");
+        Directory.CreateDirectory(active);
+        var dead = new SwRunLog.RunRecord { RunId = "dead-20261101T000000000-0123abcd", Op = "x", CompatKey = "k", Status = SwRunLog.RunStatus.Running, Pid = 0, StartedUtc = T0 };
+        var snap = Path.Combine(active, dead.RunId + ".json");
+        File.WriteAllText(snap, JsonSerializer.Serialize(dead, SwRunLog.RunContract.JsonIndented));
+        var tmp = Path.Combine(active, "x-20261101T000000000-0123abcd.json.houseCARL-tmp");
+        File.WriteAllText(tmp, "{"); File.SetLastWriteTimeUtc(tmp, DateTime.UtcNow.AddDays(-2));
+        var now = DateTimeOffset.UtcNow;
+
+        using (new FileStream(Path.Combine(_store, "maintenance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            SwRunLog.RunStore.MaintainIfDue(now);                                 // another process is doing it
+        Assert.True(File.Exists(snap));
+        Assert.False(File.Exists(Path.Combine(_store, "maintenance.stamp")));
+
+        File.WriteAllText(Path.Combine(_store, "maintenance.stamp"), "x");
+        File.SetLastWriteTimeUtc(Path.Combine(_store, "maintenance.stamp"), now.UtcDateTime.AddDays(3));   // the clock went back
+        SwRunLog.RunStore.MaintainIfDue(now);
+        Assert.False(File.Exists(snap));
+        Assert.False(File.Exists(tmp));
+        Assert.Single(Rows());
+    }
+
+    [Fact]
     public void Maintenance_never_prunes_through_an_events_folder_that_leads_elsewhere()
     {
         var outside = Path.Combine(_root, "outside");
@@ -597,7 +622,7 @@ public sealed class RunStoreBoundTests : IDisposable
         Assert.True(SwRunLog.RunStore.Compactions > 10);
         Assert.True(maxSeen <= SwRunLog.RunStore.HighWaterBytes + 16 * 1024, $"the history reached {maxSeen} bytes");
         var files = Directory.GetFiles(_store).Select(Path.GetFileName).OrderBy(x => x).ToList();
-        Assert.Equal(new[] { "history.compact.lock", "history.jsonl", "history.jsonl.lock", "maintenance.stamp" }, files);
+        Assert.Equal(new[] { "history.compact.lock", "history.jsonl", "history.jsonl.lock", "maintenance.lock", "maintenance.stamp" }, files);
         var total = Directory.GetFiles(_store, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
         Assert.True(total <= SwRunLog.RunStore.HighWaterBytes + 16 * 1024, $"the store holds {total} bytes");
     }

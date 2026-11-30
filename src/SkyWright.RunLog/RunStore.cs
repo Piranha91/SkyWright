@@ -327,13 +327,17 @@ public static class RunStore
     /// <summary>Convert every live snapshot whose writer is gone into an <c>interrupted</c> history
     /// line. An unfinished attempt is NEVER allowed to look like a fast success — it is retained
     /// for diagnosis and excluded from completion training.</summary>
-    public static int RepairAbandoned(DateTimeOffset now)
+    public static int RepairAbandoned(DateTimeOffset now) => RepairAbandoned(now, null);
+
+    /// <summary>As above, stopping once <paramref name="budget"/> has run out (the rest is repaired next time).</summary>
+    static int RepairAbandoned(DateTimeOffset now, Stopwatch? budget)
     {
         var repaired = 0;
         List<RunRecord> active;
         try { active = ReadActive(out _); } catch { return 0; }
         foreach (var r in active)
         {
+            if (budget is not null && budget.Elapsed > MaintenanceBudget) break;
             if (!RunPaths.IsRunId(r.RunId)) continue;                        // not ours: no path is built from it
             if (r.IsTerminal) { WriteHistory(r, maintain: false); repaired++; continue; }
             if (IsAlive(r)) continue;
@@ -549,9 +553,18 @@ public static class RunStore
     {
         try
         {
+            // one process at a time: the one that takes the upkeep lock, without waiting, checks and claims the stamp
+            using var one = ExclusiveFile(Path.Combine(RunPaths.StoreDir, "maintenance.lock"), TimeSpan.Zero);
+            if (one is null) return;
             var stamp = Path.Combine(RunPaths.StoreDir, "maintenance.stamp");
-            if (File.Exists(stamp) && now.UtcDateTime - File.GetLastWriteTimeUtc(stamp) < MaintenanceInterval) return;
-            File.WriteAllText(stamp, now.ToString("O"));                    // claimed first: one process does it
+            if (File.Exists(stamp))
+            {
+                var age = now.UtcDateTime - File.GetLastWriteTimeUtc(stamp);
+                // a stamp from the future (the clock was moved back) does not hold the upkeep off
+                if (age < MaintenanceInterval && age > TimeSpan.FromHours(-1)) return;
+            }
+            File.WriteAllText(stamp, now.ToString("O"));
+            File.SetLastWriteTimeUtc(stamp, now.UtcDateTime);
             Maintain(now);
         }
         catch (Exception ex)
@@ -565,7 +578,12 @@ public static class RunStore
     internal static void Maintain(DateTimeOffset now)
     {
         var sw = Stopwatch.StartNew();
-        RepairAbandoned(now);
+        RepairAbandoned(now, sw);
+        // a live snapshot's staged copy left by a crash mid-write (AtomicFile's sibling temp)
+        if (Directory.Exists(RunPaths.ActiveDir))
+            foreach (var f in new DirectoryInfo(RunPaths.ActiveDir).EnumerateFiles("*.json.houseCARL-tmp"))
+                if (!f.Attributes.HasFlag(FileAttributes.ReparsePoint) && f.LastWriteTimeUtc < now.UtcDateTime.AddDays(-1))
+                    try { f.Delete(); } catch { /* in use: left for next time */ }
         var eventsDir = new DirectoryInfo(RunPaths.EventsDir);
         // never through a junction or link: pruning stays inside the store
         if (!eventsDir.Exists || eventsDir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return;
