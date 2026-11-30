@@ -561,7 +561,7 @@ def case_20_a_childs_run_store_is_its_parents(tmp):
     lab = Lab(tmp / "a", arms=ARMS[:3])
     env = lab.env()
     env.pop("SKYWRIGHT_RUNLOG_DIR", None)
-    env["HOUSECARL_DATA_DIR"] = str(tmp / "parent-data")
+    env["SKYWRIGHT_DATA_DIR"] = str(tmp / "parent-data")         # the parent's store, chosen by its data folder
     p = subprocess.run(lab.argv(3), capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     T.check(p.returncode == 0, f"20: finished, exit {p.returncode}: {p.stderr[-200:]}")
     want = str(tmp / "parent-data" / "runs")

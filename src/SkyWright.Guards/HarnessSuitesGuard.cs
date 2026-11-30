@@ -127,6 +127,7 @@ internal static class HarnessSuitesGuard
         var chosen = InArea(runners, SkyWright, area);
         Console.WriteLine("  area      " + AreaSentence(area, runners, chosen, SkyWright));
         int toRun = chosen.Count(r => full || !r.FullOnly), finished = 0;
+        var userStoreBefore = UserStoreFingerprint();
         var wall = Stopwatch.StartNew();
         var results = Execute(chosen, jobs, full, r => Run(repo, r),
             (i, o) => Console.WriteLine($"  ..    [{++finished}/{toRun}] {chosen[i].Name}: exit {o.Code} in {o.Secs:0.0}s"));
@@ -134,6 +135,8 @@ internal static class HarnessSuitesGuard
 
         Console.WriteLine("\n  results, in plan order:");
         fail += Report(chosen, results, Console.Out);
+        Check(UserStoreFingerprint() == userStoreBefore,
+              $"no suite wrote the user's own run store ({UserStoreDir}); a suite that did dropped the run-log folder this guard gives it, so give it its own SKYWRIGHT_RUNLOG_DIR");
         Console.WriteLine($"\n  wall time {wall.Elapsed.TotalSeconds:0.0}s for {toRun} runners {(jobs == 1 ? "one at a time" : $"up to {jobs} at once")}; the runners' own times add up to {results.Sum(o => o?.Secs ?? 0):0.0}s");
         Console.WriteLine(fail == 0 ? "  harness suites: all passed" : $"  harness suites: {fail} failed");
         try { Directory.Delete(SuiteRunLog, true); } catch { /* temp cleanup best-effort */ }
@@ -343,6 +346,7 @@ internal static class HarnessSuitesGuard
         foreach (var a in r.Args) psi.ArgumentList.Add(a);
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = SuiteRunLog;
+        psi.Environment["SKYWRIGHT_DATA_DIR"] = SuiteRunLog + "-data";      // a suite that drops the folder still lands here
         foreach (var (k, v) in env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
         using var p = Process.Start(psi)!;
         p.OutputDataReceived += (_, e) => Keep(e.Data);
@@ -357,6 +361,22 @@ internal static class HarnessSuitesGuard
         }
         p.WaitForExit();
         return new Outcome(p.ExitCode, sw.Elapsed.TotalSeconds, Tail());
+    }
+
+    /// <summary>The user's own run store as file names, sizes and write times: the guard checks it is the same after every
+    /// suite has run, so a suite that slips past the folder the guard gives it cannot write it unnoticed.</summary>
+    static string UserStoreDir => global::SkyWright.RunLog.RunPaths.UserStoreDir;
+
+    static string UserStoreFingerprint()
+    {
+        var dir = UserStoreDir;
+        if (!Directory.Exists(dir)) return "(absent)";
+        try
+        {
+            return string.Join("\n", Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal)
+                .Select(f => { var i = new FileInfo(f); return $"{Path.GetRelativePath(dir, f)}|{i.Length}|{i.LastWriteTimeUtc.Ticks}"; }));
+        }
+        catch (Exception ex) { return $"(unreadable: {ex.Message})"; }
     }
 
     /// <summary>The run log's known answer: a probe started here, with the user's store moved to a decoy (SKYWRIGHT_DATA_DIR),

@@ -993,6 +993,7 @@ def deadline_review_checks(store: Path):
 
 def main():
     store = Path(tempfile.mkdtemp(prefix="hc-runlog-pytest-"))
+    caller_store = os.environ.get("SKYWRIGHT_RUNLOG_DIR")
     os.environ["SKYWRIGHT_RUNLOG_DIR"] = str(store)
     try:
         print("=" * 64)
@@ -1202,7 +1203,10 @@ def main():
         print("================ PYTHON ADAPTER PASS ================")
         return 0
     finally:
-        os.environ.pop("SKYWRIGHT_RUNLOG_DIR", None)
+        if caller_store is None:
+            os.environ.pop("SKYWRIGHT_RUNLOG_DIR", None)
+        else:
+            os.environ["SKYWRIGHT_RUNLOG_DIR"] = caller_store
         shutil.rmtree(store, ignore_errors=True)
 
 
