@@ -12,7 +12,8 @@ namespace WorkbenchTests;
 /// A bound signature that differs from it fails here, so a move of houseCARL's code that changes what a call binds to is
 /// seen before any reply is compared. No houseCARL type is named here: the tools come from the binder's own table, the
 /// service's type from the tools' first parameter, and the method names from the inventory file. Set
-/// SKYWRIGHT_BINDER_RECORD to a folder to write the inventory this build has there instead of comparing.</summary>
+/// SKYWRIGHT_BINDER_RECORD to a folder to write the inventory this build has there instead of comparing; the test then
+/// fails, so a recording never passes as a comparison.</summary>
 [Trait("tier", "unit")]
 public sealed class BinderInventoryTests
 {
@@ -113,7 +114,7 @@ public sealed class BinderInventoryTests
         {
             Directory.CreateDirectory(rec);
             File.WriteAllText(Path.Combine(rec, "bound-methods.json"), new JsonObject { ["schema"] = 1, ["methods"] = actual.DeepClone() }.ToJsonString(Indented) + "\n");
-            return;
+            Assert.Fail($"recorded this build's inventory to {rec}; nothing was compared. Copy it into fixtures/binder and run again without SKYWRIGHT_BINDER_RECORD.");
         }
         var faults = Differences(expected, actual);
         Assert.True(faults.Count == 0, "a bound method's signature differs from fixtures/binder/bound-methods.json:\n" + string.Join("\n", faults));
