@@ -334,6 +334,7 @@ public static class RunStore
         try { active = ReadActive(out _); } catch { return 0; }
         foreach (var r in active)
         {
+            if (!RunPaths.IsRunId(r.RunId)) continue;                        // not ours: no path is built from it
             if (r.IsTerminal) { WriteHistory(r, maintain: false); repaired++; continue; }
             if (IsAlive(r)) continue;
             r.Status = RunStatus.Interrupted;
@@ -565,12 +566,15 @@ public static class RunStore
     {
         var sw = Stopwatch.StartNew();
         RepairAbandoned(now);
-        if (!Directory.Exists(RunPaths.EventsDir)) return;
+        var eventsDir = new DirectoryInfo(RunPaths.EventsDir);
+        // never through a junction or link: pruning stays inside the store
+        if (!eventsDir.Exists || eventsDir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return;
         var live = Directory.Exists(RunPaths.ActiveDir)
             ? new HashSet<string>(Directory.EnumerateFiles(RunPaths.ActiveDir, "*.json").Select(Path.GetFileNameWithoutExtension)!, StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var finished = new DirectoryInfo(RunPaths.EventsDir).EnumerateFiles()
-            .Where(f => !live.Contains(RunIdOf(f.Name))).ToList();
+        // only the files the run log itself names (<run id>.jsonl, an older writer's <run id>.jsonl.lock), never a link
+        var finished = eventsDir.EnumerateFiles()
+            .Where(f => !f.Attributes.HasFlag(FileAttributes.ReparsePoint) && RunIdOf(f.Name) is { } id && !live.Contains(id)).ToList();
         // per-event lock files an older Python writer left: nothing takes them any more
         foreach (var f in finished.Where(f => f.Name.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)))
             try { f.Delete(); } catch { /* in use: left for next time */ }
@@ -588,10 +592,12 @@ public static class RunStore
     }
 
     /// <summary>The run an events file belongs to: "&lt;runId&gt;.jsonl", or a leftover "&lt;runId&gt;.jsonl.lock".</summary>
-    static string RunIdOf(string name)
+    static string? RunIdOf(string name)
     {
         if (name.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)) name = name[..^5];
-        return name.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ? name[..^6] : name;
+        if (!name.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase)) return null;
+        var id = name[..^6];
+        return RunPaths.IsRunId(id) ? id : null;
     }
 
     /// <summary>Linear-interpolated percentile of an already-ascending list.</summary>

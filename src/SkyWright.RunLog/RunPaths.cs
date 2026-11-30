@@ -117,6 +117,11 @@ public static class RunPaths
     public static bool IsSelectedStore =>
         !string.IsNullOrWhiteSpace(Override) || Env(RunLogDirVariable) is not null || Env(DataDirVariable) is not null;
 
+    /// <summary>True for a name <see cref="NewRunId"/> makes (the op's safe characters, a UTC time, 8 hex digits). A run
+    /// id read from a file is checked with this before a path is built from it.</summary>
+    public static bool IsRunId(string? id) =>
+        id is not null && System.Text.RegularExpressions.Regex.IsMatch(id, @"^[A-Za-z0-9_-]{1,32}-\d{8}T\d{9}-[0-9a-f]{8}$");
+
     /// <summary>The session id the caller's environment gives this process's runs, or null.</summary>
     public static string? SessionId => Env(SessionIdVariable);
 

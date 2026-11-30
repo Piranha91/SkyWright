@@ -388,30 +388,65 @@ public sealed class RunStoreBoundTests : IDisposable
             File.WriteAllText(p, new string('e', bytes));
             File.SetLastWriteTimeUtc(p, now.UtcDateTime.AddDays(-daysOld));
         }
-        Ev("old-finished", 20); Ev("old-live", 30); Ev("new-1", 1); Ev("new-2", 2); Ev("new-3", 3); Ev("new-4", 4);
-        File.WriteAllText(Path.Combine(events, "new-1.jsonl.lock"), "");
+        Ev("old-finished-20261101T000000000-0123abcd", 20); Ev("old-live-20261101T000000000-0123abcd", 30); Ev("new-1-20261101T000000000-0123abcd", 1); Ev("new-2-20261101T000000000-0123abcd", 2); Ev("new-3-20261101T000000000-0123abcd", 3); Ev("new-4-20261101T000000000-0123abcd", 4);
+        File.WriteAllText(Path.Combine(events, "new-1-20261101T000000000-0123abcd.jsonl.lock"), "");
         // a live run: its snapshot names this process, with its start time
         var me = Process.GetCurrentProcess();
-        var live = new SwRunLog.RunRecord { RunId = "old-live", Op = "x", Status = SwRunLog.RunStatus.Running, Pid = me.Id,
+        var live = new SwRunLog.RunRecord { RunId = "old-live-20261101T000000000-0123abcd", Op = "x", Status = SwRunLog.RunStatus.Running, Pid = me.Id,
                                             ProcessStartUtc = new DateTimeOffset(me.StartTime.ToUniversalTime(), TimeSpan.Zero), StartedUtc = now.AddDays(-30) };
-        File.WriteAllText(Path.Combine(active, "old-live.json"), JsonSerializer.Serialize(live, SwRunLog.RunContract.JsonIndented));
+        File.WriteAllText(Path.Combine(active, "old-live-20261101T000000000-0123abcd.json"), JsonSerializer.Serialize(live, SwRunLog.RunContract.JsonIndented));
         SwRunLog.RunStore.EventMaxFiles = 2;
 
         SwRunLog.RunStore.MaintainIfDue(now);
         var left = Directory.GetFiles(events).Select(Path.GetFileName).OrderBy(x => x).ToList();
-        Assert.Equal(new[] { "new-1.jsonl", "new-2.jsonl", "old-live.jsonl" }, left);
-        Assert.True(File.Exists(Path.Combine(active, "old-live.json")), "a live run's snapshot is never repaired away");
+        Assert.Equal(new[] { "new-1-20261101T000000000-0123abcd.jsonl", "new-2-20261101T000000000-0123abcd.jsonl", "old-live-20261101T000000000-0123abcd.jsonl" }, left);
+        Assert.True(File.Exists(Path.Combine(active, "old-live-20261101T000000000-0123abcd.json")), "a live run's snapshot is never repaired away");
 
-        Ev("old-finished-2", 20);
+        Ev("old-finished-2-20261101T000000000-0123abcd", 20);
         SwRunLog.RunStore.MaintainIfDue(now.AddHours(1));                        // within a day: not again
-        Assert.True(File.Exists(Path.Combine(events, "old-finished-2.jsonl")));
+        Assert.True(File.Exists(Path.Combine(events, "old-finished-2-20261101T000000000-0123abcd.jsonl")));
 
         SwRunLog.RunStore.EventMaxFiles = 100;
         SwRunLog.RunStore.EventMaxBytes = 150;
         File.SetLastWriteTimeUtc(Path.Combine(_store, "maintenance.stamp"), now.UtcDateTime.AddDays(-2));
-        Ev("old-finished-2", 1.5);
+        Ev("old-finished-2-20261101T000000000-0123abcd", 1.5);
         SwRunLog.RunStore.MaintainIfDue(now);
-        Assert.Equal(new[] { "new-1.jsonl", "old-live.jsonl" }, Directory.GetFiles(events).Select(Path.GetFileName).OrderBy(x => x));
+        Assert.Equal(new[] { "new-1-20261101T000000000-0123abcd.jsonl", "old-live-20261101T000000000-0123abcd.jsonl" }, Directory.GetFiles(events).Select(Path.GetFileName).OrderBy(x => x));
+    }
+
+    [Fact]
+    public void Maintenance_prunes_only_the_run_logs_own_files_and_builds_no_path_from_a_bad_run_id()
+    {
+        var events = Path.Combine(_store, "events"); var active = Path.Combine(_store, "active");
+        Directory.CreateDirectory(events); Directory.CreateDirectory(active); Directory.CreateDirectory(Path.Combine(events, "sub"));
+        var old = DateTime.UtcNow.AddDays(-30);
+        string Put(string rel) { var f = Path.Combine(events, rel); File.WriteAllText(f, "x"); File.SetLastWriteTimeUtc(f, old); return f; }
+        var ours = Put("probe-20261101T000000000-0123abcd.jsonl");
+        var foreign = new[] { Put("notes.txt"), Put("foreign.jsonl"), Put("sub/probe-20261101T000000000-0123abcd.jsonl") };
+        // a snapshot whose run id would lead out of the store
+        var victim = Path.Combine(_root, "victim.json");
+        File.WriteAllText(victim, "keep me");
+        var evil = new SwRunLog.RunRecord { RunId = @"..\..\victim", Op = "x", Status = SwRunLog.RunStatus.Completed, StartedUtc = T0 };
+        File.WriteAllText(Path.Combine(active, "evil.json"), JsonSerializer.Serialize(evil, SwRunLog.RunContract.JsonIndented));
+        SwRunLog.RunStore.Maintain(DateTimeOffset.UtcNow);
+        Assert.False(File.Exists(ours));
+        Assert.All(foreign, f => Assert.True(File.Exists(f), f));
+        Assert.Equal("keep me", File.ReadAllText(victim));
+        Assert.False(File.Exists(History), "no history line is written for a snapshot whose run id is not one the run log makes");
+    }
+
+    [Fact]
+    public void Maintenance_never_prunes_through_an_events_folder_that_leads_elsewhere()
+    {
+        var outside = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(outside); Directory.CreateDirectory(_store);
+        var theirs = Path.Combine(outside, "probe-20261101T000000000-0123abcd.jsonl");
+        File.WriteAllText(theirs, "x"); File.SetLastWriteTimeUtc(theirs, DateTime.UtcNow.AddDays(-30));
+        var mk = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{Path.Combine(_store, "events")}\" \"{outside}\"") { UseShellExecute = false, CreateNoWindow = true })!;
+        mk.WaitForExit();
+        Assert.True(mk.ExitCode == 0 && Directory.Exists(Path.Combine(_store, "events")), "the test could not make a junction");
+        SwRunLog.RunStore.Maintain(DateTimeOffset.UtcNow);
+        Assert.True(File.Exists(theirs));
     }
 
     [Fact]
@@ -419,26 +454,26 @@ public sealed class RunStoreBoundTests : IDisposable
     {
         var active = Path.Combine(_store, "active");
         Directory.CreateDirectory(active);
-        var dead = new SwRunLog.RunRecord { RunId = "dead-1", Op = "x", CompatKey = "k", Status = SwRunLog.RunStatus.Running, Pid = 0, StartedUtc = T0, LastLivenessUtc = T0.AddSeconds(42) };
+        var dead = new SwRunLog.RunRecord { RunId = "dead-1-20261101T000000000-0123abcd", Op = "x", CompatKey = "k", Status = SwRunLog.RunStatus.Running, Pid = 0, StartedUtc = T0, LastLivenessUtc = T0.AddSeconds(42) };
         var me = Process.GetCurrentProcess();
-        var live = new SwRunLog.RunRecord { RunId = "live-1", Op = "x", CompatKey = "k", Status = SwRunLog.RunStatus.Running, Pid = me.Id,
+        var live = new SwRunLog.RunRecord { RunId = "live-1-20261101T000000000-0123abcd", Op = "x", CompatKey = "k", Status = SwRunLog.RunStatus.Running, Pid = me.Id,
                                             ProcessStartUtc = new DateTimeOffset(me.StartTime.ToUniversalTime(), TimeSpan.Zero), StartedUtc = T0 };
         // the Python writer records no process start time: alive while its pid exists and it showed life within a day
         var now = DateTimeOffset.UtcNow;
-        var pyLive = new SwRunLog.RunRecord { RunId = "py-live", Op = "x", CompatKey = "k", Status = SwRunLog.RunStatus.Running, Pid = me.Id, StartedUtc = now.AddHours(-3), LastLivenessUtc = now.AddMinutes(-5) };
-        var pyStale = new SwRunLog.RunRecord { RunId = "py-stale", Op = "x", CompatKey = "k", Status = SwRunLog.RunStatus.Running, Pid = me.Id, StartedUtc = now.AddDays(-3), LastLivenessUtc = now.AddDays(-2) };
+        var pyLive = new SwRunLog.RunRecord { RunId = "py-live-20261101T000000000-0123abcd", Op = "x", CompatKey = "k", Status = SwRunLog.RunStatus.Running, Pid = me.Id, StartedUtc = now.AddHours(-3), LastLivenessUtc = now.AddMinutes(-5) };
+        var pyStale = new SwRunLog.RunRecord { RunId = "py-stale-20261101T000000000-0123abcd", Op = "x", CompatKey = "k", Status = SwRunLog.RunStatus.Running, Pid = me.Id, StartedUtc = now.AddDays(-3), LastLivenessUtc = now.AddDays(-2) };
         foreach (var r in new[] { dead, live, pyLive, pyStale })
             File.WriteAllText(Path.Combine(active, r.RunId + ".json"), JsonSerializer.Serialize(r, SwRunLog.RunContract.JsonIndented));
         SwRunLog.RunStore.MaintainIfDue(now);
         var rows = Rows();
-        Assert.Equal(new[] { "dead-1", "py-stale" }, rows.Select(e => e.GetProperty("runId").GetString()).OrderBy(x => x));
-        var row = rows.Single(e => e.GetProperty("runId").GetString() == "dead-1");
+        Assert.Equal(new[] { "dead-1-20261101T000000000-0123abcd", "py-stale-20261101T000000000-0123abcd" }, rows.Select(e => e.GetProperty("runId").GetString()).OrderBy(x => x));
+        var row = rows.Single(e => e.GetProperty("runId").GetString() == "dead-1-20261101T000000000-0123abcd");
         Assert.All(rows, e => Assert.Equal("Interrupted", e.GetProperty("status").GetString()));
         Assert.Equal(42, row.GetProperty("wallSeconds").GetDouble());
-        Assert.False(File.Exists(Path.Combine(active, "dead-1.json")));
-        Assert.False(File.Exists(Path.Combine(active, "py-stale.json")));
-        Assert.True(File.Exists(Path.Combine(active, "live-1.json")));
-        Assert.True(File.Exists(Path.Combine(active, "py-live.json")));
+        Assert.False(File.Exists(Path.Combine(active, "dead-1-20261101T000000000-0123abcd.json")));
+        Assert.False(File.Exists(Path.Combine(active, "py-stale-20261101T000000000-0123abcd.json")));
+        Assert.True(File.Exists(Path.Combine(active, "live-1-20261101T000000000-0123abcd.json")));
+        Assert.True(File.Exists(Path.Combine(active, "py-live-20261101T000000000-0123abcd.json")));
     }
 
     // ---------------------------------------------------------------- a bare start
