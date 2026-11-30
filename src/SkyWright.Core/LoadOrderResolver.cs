@@ -685,6 +685,17 @@ public sealed class LoadOrderResolver : IDisposable
         public string? ExcludedTouchRefusal(FormKey fk) => ExcludedTouchers(fk) is { Count: > 0 } by
             ? OrderDegraded.TouchRefusal(FormIdToken.Of(fk), by, _s.Index.ContainsKey(fk)) : null;
 
+        /// <summary>A nested override also carries its parent headers, so check the entire containing chain.</summary>
+        public string? ExcludedWriteRefusal(FormKey target)
+        {
+            var seen = new HashSet<FormKey>();
+            for (FormKey? key = target; key is { } current && seen.Add(current); key = ParentOf(current))
+                if (ExcludedTouchRefusal(current) is { } refusal)
+                    return current == target ? refusal
+                        : $"writing {FormIdToken.Of(target)} also carries a parent: {refusal}";
+            return null;
+        }
+
         public bool IsUnopenable(string pluginName)
             => _r._nameToIdx.TryGetValue(pluginName, out int i) && _s.Unopenable.Contains(i);
 

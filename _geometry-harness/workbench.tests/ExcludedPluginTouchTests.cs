@@ -184,6 +184,24 @@ public sealed class ExcludedPluginTouchTests : IDisposable
         RefusedWithoutChangingFiles(() => Apply(_overridden), _overridden);
 
     [Fact]
+    public void ApplyingAnUntouchedChildRefusesItsExcludedParentWithoutChangingFiles() =>
+        RefusedWithoutChangingFiles(() => Apply(_cleanRef), _cell);
+
+    [Fact]
+    public void ForwardingAnUntouchedChildRefusesItsExcludedParentWithoutChangingFiles() =>
+        RefusedWithoutChangingFiles(() => ForwardTools.Forward(_svc, formids: new[] { Fid(_cleanRef) },
+            source: "HcExMaster.esm", patch: "ExParentForward"), _cell);
+
+    [Fact]
+    public void CreatingAChildRefusesItsExcludedParentWithoutChangingFiles() =>
+        RefusedWithoutChangingFiles(() => {
+            var result = _svc.CreateRecordsBatch(new[] { new CreateOp {
+                RecordType = "PlacedObject", Editorid = "HcExNewChild", Parent = Fid(_cell), Collection = "Temporary",
+            } }, patchName: "ExParentCreate", into: null);
+            return result.Error ?? "wrote a new child";
+        }, _cell);
+
+    [Fact]
     public void ActualForwardRefusesAnExcludedTouchWithoutChangingFiles() =>
         RefusedWithoutChangingFiles(() => ForwardTools.Forward(_svc, formids: new[] { Fid(_overridden) },
             source: "HcExMaster.esm", patch: "ExGuardForward"), _overridden);

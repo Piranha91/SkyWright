@@ -295,7 +295,7 @@ public static class WritePatchBuilder
         var gather = new BodyGather(view, session);
         foreach (var e in edits)
         {
-            if (view.ResolveWinner(e.Target) is { } gw && view.ExcludedTouchRefusal(e.Target) is null)
+            if (view.ResolveWinner(e.Target) is { } gw && view.ExcludedWriteRefusal(e.Target) is null)
                 gather.Want(gw.WinnerPlugin, e.Target);
             if (!string.Equals(e.Verb, "CopyFrom", StringComparison.Ordinal)) continue;
             if (TryOffOrderCopyBody(copyFromSources, e, view, out _)) continue;       // pre-fetched by the service
@@ -312,7 +312,7 @@ public static class WritePatchBuilder
             order++;
             if (order == 1) InsidePhase1ResolveForGuard?.Invoke();         // test seam; null in the product
             IMajorRecordGetter? body = null; string? winnerPlugin = null; IMajorRecord? patchLocal = null;
-            if (view.ExcludedTouchRefusal(e.Target) is { } touched) { Problem(touched); continue; }
+            if (view.ExcludedWriteRefusal(e.Target) is { } touched) { Problem(touched); continue; }
             var w = view.ResolveWinner(e.Target);
             if (w is not null)
             {
@@ -1337,7 +1337,7 @@ public static class WritePatchBuilder
         {
             if (!seen.Add(s.Target))
             { problems.Add($"{FormIdToken.Of(s.Target)}: forwarded more than once in this call — name each target once (one source per record)."); continue; }
-            if (view.ExcludedTouchRefusal(s.Target) is { } touched) { problems.Add(touched); continue; }
+            if (view.ExcludedWriteRefusal(s.Target) is { } touched) { problems.Add(touched); continue; }
             // Is the source THE FILE THIS CALL IS ABOUT TO WRITE? By NAME in order, by FULL-PATH identity off-order.
             bool sourceIsSelf = IsOffOrderSource(offOrder, s, view)
                 ? SameFile(offOrder!.Path, targetPath)
@@ -2537,6 +2537,11 @@ public static class WritePatchBuilder
                         parentType = WriteEngine.ResolveConcreteRecordType(RecordNaming.StripOverlay(already.GetType().Name));
                         parentPlans[i] = (null, null, null, already);
                         parentHosts[i] = $"{RecordNaming.StripOverlay(already.GetType().Name)} {FormIdToken.Of(parentFk)} was already carried by this artifact — its existing record hosts the child (nothing copied in)";
+                    }
+                    else if (view.ExcludedWriteRefusal(parentFk) is { } touched)
+                    {
+                        problems.Add(touched);
+                        continue;
                     }
                     else if (view.ResolveWinner(parentFk) is { } w)
                     {
