@@ -407,6 +407,27 @@ public sealed class CarriedParentWinnerTests : IDisposable
     }
 
     [Fact]
+    public void RemovingTheChildKeepsItsParentButDropsTheUnreferencedCarriedMaster()
+    {
+        Order(true);
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "remove-data"), TestCorpus.Path);
+        var seed = ApplyTools.Apply(svc, patch: "CarriedRemove", out_path: Output,
+            ops: JsonSerializer.SerializeToElement(new[] { new { formid = _child.ToString(), field_path = "Placement.Position", value = "40,50,60" } }));
+        Assert.DoesNotContain("error:", seed);
+        var path = Path.Combine(Output, "houseCARL - CarriedRemove", "CarriedRemove.esp");
+        var before = CellBody(path);
+        using (var initial = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE))
+            Assert.Contains(initial.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedB.esp");
+        var result = RemoveTools.Remove(svc, formids: new[] { _child.ToString() }, into: Path.GetDirectoryName(path));
+        Assert.DoesNotContain("error:", result);
+        Assert.Equal(before, CellBody(path));
+        using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
+        Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
+        Assert.DoesNotContain(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedB.esp");
+        Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedMaster.esm");
+    }
+
+    [Fact]
     public void TooManyRequiredParentMastersRefuseBeforeReplacingTheFile()
     {
         // Exercise the same explicit-master atomic serializer without constructing an impossible live game order.
