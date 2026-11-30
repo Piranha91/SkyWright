@@ -418,6 +418,222 @@
       "item": "coreDllSha256.waterprobe",
       "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
       "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "binder.assembly.SkyWright.Core.dll",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: the binder's new assembly, taken from the pin 0ddd0592 (namespace only changed)"
+    },
+    {
+      "item": "binder.assembly.SkyWright.Patch.dll",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: the binder's new assembly, taken from the pin 0ddd0592 (namespace only changed)"
+    },
+    {
+      "item": "binder.assembly.housecarl-core.dll",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: the binder no longer loads houseCARL's assembly; its code is SkyWright.Core.dll / SkyWright.Patch.dll now"
+    },
+    {
+      "item": "binder.assembly.housecarl-mcp.dll",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: the binder no longer loads houseCARL's assembly; its code is SkyWright.Core.dll / SkyWright.Patch.dll now"
+    },
+    {
+      "item": "binder.identity",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: the binder answers from SkyWright's own patch layer and core (SkyWright.Patch.dll, SkyWright.Core.dll), taken from the pin 0ddd0592; the sentence names the new assemblies and their hashes"
+    },
+    {
+      "item": "call.00.initialize",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "field": "result.serverInfo.version",
+      "why": "stages 2b + 2c: the wire's initialize names the binder identity, which now names SkyWright.Patch.dll and SkyWright.Core.dll (see binder.identity)"
+    },
+    {
+      "item": "controller.package",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: runcontrol's folder holds SkyWright.Core.dll and SkyWright.Patch.dll instead of housecarl-core.dll, housecarl-mcp.dll and housecarl-nexus.dll, and runcontrol is rebuilt against them"
+    },
+    {
+      "item": "coreDllSha256.blockprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.bosprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.collprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.contactprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.corridorprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.crossprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.depprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.doorprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.driftprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.eulerprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.floorgapprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.floorprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.geoprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.leftbehindprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.lightprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.motionprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.navedit",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.navownprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.navprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.occlprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.ordermap",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.orderprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.overlapprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.patchprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.placeprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.proofprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.recordprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.runcontrol",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.scopeprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.seamprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.selectprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.stateprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.strandprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.switchprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.viewprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "coreDllSha256.waterprobe",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
     }
   ]
 }
