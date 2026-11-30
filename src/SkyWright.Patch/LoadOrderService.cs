@@ -428,12 +428,6 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         bool acknowledge = false, string? patchName = null)
         => _writes.CompactPlugin(pluginName, esl, inPlace, repointExternals, acknowledge, patchName);
     public WritePatchBuilder.MergeOutcome MergePlugins(IReadOnlyList<string>? plugins, string? patch) => _writes.MergePlugins(plugins, patch);
-    internal ClosureCopyOutcome CopyClosure(
-        FormKey sourceKey, IReadOnlyList<string> sourcePoles,
-        IReadOnlyList<string> seedPaths, IReadOnlyList<WalkExclusion> exclusions,
-        FormKey? targetKey, string? newEditorid,
-        string? patchName, string? into)
-        => _writes.CopyClosure(sourceKey, sourcePoles, seedPaths, exclusions, targetKey, newEditorid, patchName, into);
 
     internal int AbsenceExplanations;   // how many times the explainer has parsed the profile, for the cost tests
 
