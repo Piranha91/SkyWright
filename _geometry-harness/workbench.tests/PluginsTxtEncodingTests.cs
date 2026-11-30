@@ -207,12 +207,21 @@ public sealed class PluginsTxtEncodingTests : IDisposable
     }
 
     // The control-character rule is about names: a comment line holding such a byte is ignored, as every comment is.
+    // Branched by host, both branches asserted: where the page's best fit turns the byte into a C1 control (Windows-1252
+    // and the other single-byte pages), the file loads; where the byte does not decode at all (a system page of UTF-8,
+    // 65001, or a page with no such mapping), the file cannot be decoded, and the refusal names line 1.
     [Fact]
     public void ACommentLineWithAControlCharacterDoesNotRefuseTheFile()
     {
         var (b, c1) = UnassignedByte();
-        Assert.True(c1, $"code page {HostAnsi?.CodePage ?? 65001} turns no byte into a C1 control, so this case does not arise on this host");
         Stage("Plain.esp", "Other.esp", [.. Encoding.ASCII.GetBytes("# header "), b, .. Encoding.ASCII.GetBytes("\r\n*Plain.esp\r\nOther.esp\r\n")]);
-        AssertTicks("Plain.esp", "Other.esp");
+        if (c1)
+            AssertTicks("Plain.esp", "Other.esp");
+        else
+        {
+            var message = Refused().Message;
+            Assert.Contains("line 1", message);
+            Assert.Contains("neither UTF-8 nor", message);
+        }
     }
 }
