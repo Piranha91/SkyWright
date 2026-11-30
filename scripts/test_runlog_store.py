@@ -213,6 +213,18 @@ def main():
         check(lines(data / "runs" / "history.jsonl") == 1, "SKYWRIGHT_DATA_DIR puts the store in its runs folder")
 
         bound_checks(a.module_dir, local, tmp)
+
+        print("-- 10  an old name never turns off a store the caller chose")
+        chosen = tmp / "chosen"
+        r = write(a.module_dir, local, "chosencheck", SKYWRIGHT_RUNLOG_DIR=str(chosen), HOUSECARL_SESSION_ID="old")
+        rows = [json.loads(x) for x in (chosen / "history.jsonl").read_text(encoding="utf-8").splitlines()] if (chosen / "history.jsonl").is_file() else []
+        check(len(rows) == 1 and rows[0].get("sessionId") is None
+              and "HOUSECARL_SESSION_ID is set but SKYWRIGHT_SESSION_ID is not, so this run is recorded without a session id" in r.stderr,
+              f"recorded without the session stamp, said once ({r.stderr.strip()[:160]!r})")
+        data2 = tmp / "data2"
+        write(a.module_dir, local, "chosendata", SKYWRIGHT_DATA_DIR=str(data2), HOUSECARL_RUNLOG_DIR=str(legacy))
+        check(lines(data2 / "runs" / "history.jsonl") == 1 and fingerprint(legacy) == before,
+              "SKYWRIGHT_DATA_DIR with a stray HOUSECARL_RUNLOG_DIR still records, and houseCARL's store is unchanged")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print()

@@ -137,6 +137,28 @@ public sealed class RunStoreLocationTests : IDisposable
     }
 
     [Fact]
+    public void An_old_name_never_turns_off_a_store_the_caller_chose()
+    {
+        var work = Path.Combine(_root, "work", "runlog");
+        Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", work);
+        Environment.SetEnvironmentVariable("HOUSECARL_SESSION_ID", "from-a-houseCARL-shell");
+        Assert.Null(SwRunLog.RunPaths.Refusal);
+        OneRun("chosencheck");
+        var row = Assert.Single(SwRunLog.RunStore.ReadHistory(out _, out _));
+        Assert.Null(row.SessionId);
+        Assert.Contains("[SkyWright run log] HOUSECARL_SESSION_ID is set but SKYWRIGHT_SESSION_ID is not, so this run is recorded without a session id; set SKYWRIGHT_SESSION_ID to stamp one", _degraded);
+
+        Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", null);
+        Environment.SetEnvironmentVariable("HOUSECARL_SESSION_ID", null);
+        var data = Path.Combine(_root, "data");
+        Environment.SetEnvironmentVariable("SKYWRIGHT_DATA_DIR", data);
+        Environment.SetEnvironmentVariable("HOUSECARL_RUNLOG_DIR", Legacy);
+        Assert.Null(SwRunLog.RunPaths.Refusal);
+        OneRun("chosendatacheck");
+        Assert.Equal(1, Lines(Path.Combine(data, "runs", "history.jsonl")));
+    }
+
+    [Fact]
     public void A_folder_that_is_houseCARLs_own_store_is_refused()
     {
         SeedLegacy();

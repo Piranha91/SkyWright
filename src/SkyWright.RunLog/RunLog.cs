@@ -101,6 +101,18 @@ public static class RunLog
     /// status channel on every transport SkyWright uses (stdout is protocol or result data).</summary>
     public static Action<string> DegradeSink { get; set; } = msg => Console.Error.WriteLine(msg);
 
+    static readonly HashSet<string> _said = new();
+
+    /// <summary>Say a notice about the store once per process, on the degradation sink, without marking any run degraded.</summary>
+    internal static void SayOnce(string sentence)
+    {
+        lock (_said) if (!_said.Add(sentence)) return;
+        try { DegradeSink("[SkyWright run log] " + sentence); } catch { /* the sink itself failing must not matter */ }
+    }
+
+    /// <summary>Tests: say every notice again.</summary>
+    internal static void ResetNotices() { lock (_said) _said.Clear(); }
+
     /// <summary>The run this process is, when it opened one. Lets a library helper attach a child
     /// without every call site threading the parent through.</summary>
     public static Run? Current { get; private set; }
@@ -180,6 +192,7 @@ public sealed class Run : IDisposable
 
         var storeFail = RunPaths.EnsureStore();
         if (storeFail is not null) Degrade(storeFail);
+        else foreach (var notice in RunPaths.Notices) RunLog.SayOnce(notice);
 
         Emit("start", status: RunStatus.Running);
         Persist();

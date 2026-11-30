@@ -161,9 +161,15 @@ def legacy_store_dir() -> Path | None:
     return Path(local) / "houseCARL" / "runs" if local else None
 
 
+def store_selected() -> bool:
+    """True when the caller chose the store (SKYWRIGHT_RUNLOG_DIR or SKYWRIGHT_DATA_DIR), as RunPaths.IsSelectedStore."""
+    return bool(_env(RUNLOG_DIR_VARIABLE) or _env(DATA_DIR_VARIABLE))
+
+
 def store_refusal() -> str | None:
-    """Why the store may not be used in this process, as one sentence, or None when it may."""
-    for old, new in _RENAMED:
+    """Why the store may not be used in this process, as one sentence, or None when it may. An old name refuses only
+    the process-wide fallback store: a store the caller chose is never turned off by one."""
+    for old, new in (_RENAMED if not store_selected() else ()):
         if _env(old) and not _env(new):
             return (f"{old} is set but {new} is not: SkyWright's run log no longer reads the old name, "
                     f"so set {new} (or unset {old}) and run again")
@@ -177,6 +183,27 @@ def store_refusal() -> str | None:
             return (f"the run log folder {store_dir()} is houseCARL's own store, which SkyWright never writes; "
                     f"choose another folder for {RUNLOG_DIR_VARIABLE}")
     return None
+
+
+def store_notices() -> list[str]:
+    """What this process's runs should be told once (RunPaths.Notices): an old name no longer followed."""
+    said = []
+    if store_refusal():
+        return said
+    if store_selected() and _env("HOUSECARL_SESSION_ID") and not _env(SESSION_ID_VARIABLE):
+        said.append(f"HOUSECARL_SESSION_ID is set but {SESSION_ID_VARIABLE} is not, so this run is recorded without a "
+                    f"session id; set {SESSION_ID_VARIABLE} to stamp one")
+    return said
+
+
+_SAID = set()
+
+
+def _say_once(sentence: str):
+    if sentence in _SAID:
+        return
+    _SAID.add(sentence)
+    print(f"[SkyWright run log] {sentence}", file=sys.stderr)
 
 
 def _short(text: str, n: int) -> str:
@@ -424,6 +451,9 @@ class Run:
         fail = self._ensure_store()
         if fail:
             self._degrade(fail)
+        else:
+            for notice in store_notices():
+                _say_once(notice)
         self._emit("start", status="Running")
         self._persist()
         if predict:

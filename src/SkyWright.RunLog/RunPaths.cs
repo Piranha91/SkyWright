@@ -41,7 +41,8 @@ public static class RunPaths
     public const string DataDirVariable = "SKYWRIGHT_DATA_DIR";
     public const string SessionIdVariable = "SKYWRIGHT_SESSION_ID";
 
-    /// <summary>The old names that are refused when set without their new ones.</summary>
+    /// <summary>The old names that are refused when set without their new ones, for the process-wide fallback store only:
+    /// a store the caller chose is never turned off by an old name.</summary>
     static readonly (string Old, string New)[] Renamed =
     {
         ("HOUSECARL_RUNLOG_DIR", RunLogDirVariable),
@@ -75,13 +76,28 @@ public static class RunPaths
         get
         {
             if (!string.IsNullOrWhiteSpace(Override)) return null;
-            foreach (var (old, now) in Renamed)
-                if (Env(old) is not null && Env(now) is null)
-                    return $"{old} is set but {now} is not: SkyWright's run log no longer reads the old name, so set {now} (or unset {old}) and run again";
+            if (!IsSelectedStore)                                         // an old name never turns off a chosen store
+                foreach (var (old, now) in Renamed)
+                    if (Env(old) is not null && Env(now) is null)
+                        return $"{old} is set but {now} is not: SkyWright's run log no longer reads the old name, so set {now} (or unset {old}) and run again";
             var legacy = LegacyStoreDir;
             if (legacy is not null && SamePath(StoreDir, legacy))
                 return $"the run log folder {StoreDir} is houseCARL's own store, which SkyWright never writes; choose another folder for {RunLogDirVariable}";
             return null;
+        }
+    }
+
+    /// <summary>What this process's runs should be told once, as sentences: an old name the run log no longer follows
+    /// for a store it still writes. Empty when there is nothing to say, or when the store is refused.</summary>
+    public static IReadOnlyList<string> Notices
+    {
+        get
+        {
+            var said = new List<string>();
+            if (!string.IsNullOrWhiteSpace(Override) || Refusal is not null) return said;
+            if (IsSelectedStore && Env("HOUSECARL_SESSION_ID") is not null && Env(SessionIdVariable) is null)
+                said.Add($"HOUSECARL_SESSION_ID is set but {SessionIdVariable} is not, so this run is recorded without a session id; set {SessionIdVariable} to stamp one");
+            return said;
         }
     }
 
