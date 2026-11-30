@@ -265,6 +265,28 @@ public sealed class RunStoreBoundTests : IDisposable
     }
 
     [Fact]
+    public void Lines_that_are_not_run_records_are_kept_counted_and_never_stop_a_compaction()
+    {
+        SwRunLog.RunStore.KeepCompletedPerKey = 2;
+        var foreign = new[] { "not json at all {", "[1,2,3]", "null" };
+        var text = string.Concat(Enumerable.Range(0, 10).Select(i => Line(Rec("k", i)) + "\n"))
+                 + string.Concat(foreign.Select(f => f + "\n"))
+                 + string.Concat(Enumerable.Range(10, 10).Select(i => Line(Rec("k", i)) + "\n"))
+                 + "{\"runId\":\"k-cut-sh";                                           // a last line cut short, no newline
+        Directory.CreateDirectory(_store);
+        File.WriteAllText(History, text);
+        Assert.Null(SwRunLog.RunStore.Compact());
+        var lines = File.ReadAllText(History);
+        Assert.EndsWith("\n", lines);
+        Assert.Equal(foreign.Append("{\"runId\":\"k-cut-sh").Concat(new[] { Line(Rec("k", 18)), Line(Rec("k", 19)) }).OrderBy(x => x, StringComparer.Ordinal),
+                     lines.Split('\n', StringSplitOptions.RemoveEmptyEntries).OrderBy(x => x, StringComparer.Ordinal));
+        var said = Assert.Single(_said);
+        Assert.Contains($"4 line(s) of the history at {History} are not run records; they are kept as they are", said);
+        Assert.Null(SwRunLog.RunStore.WriteHistory(Rec("k", 20)));                  // and the next append lands on its own line
+        Assert.Contains(Line(Rec("k", 20)), File.ReadAllLines(History));
+    }
+
+    [Fact]
     public void A_staged_copy_left_without_a_history_becomes_the_history_before_the_next_line()
     {
         Directory.CreateDirectory(_store);

@@ -85,9 +85,10 @@ public static class RunStore
     internal static int HistoryReads;
 
     static int _compactionReported;
+    static int _foreignReported;
 
     /// <summary>Tests: say the next storage failure again.</summary>
-    internal static void ResetReports() { _compactionReported = 0; _maintenanceReported = 0; }
+    internal static void ResetReports() { _compactionReported = 0; _maintenanceReported = 0; _foreignReported = 0; }
 
     /// <summary>A storage failure outside any one run's record (a compaction, the daily maintenance), said once per process.</summary>
     static void ReportOnce(ref int flag, string sentence)
@@ -387,7 +388,7 @@ public static class RunStore
     }
 
     /// <summary>One field set per history line, enough to choose what is kept.</summary>
-    readonly record struct Row(int Index, string Line, int Bytes, string Key, bool Sample, DateTimeOffset Started);
+    readonly record struct Row(int Index, string Line, int Bytes, string Key, bool Sample, DateTimeOffset Started, bool Record = true);
 
     /// <summary>Rewrite the history to the bound, under the history lock from read to replace. Returns the failure
     /// sentence, or null (also when another process is compacting the same store right now).</summary>
@@ -412,11 +413,14 @@ public static class RunStore
                 while (sr.ReadLine() is { } line)
                 {
                     if (line.Length == 0) continue;
-                    if (ParseRow(i, line) is { } row) rows.Add(row);          // an unreadable line is not kept
+                    rows.Add(ParseRow(i, line));
                     i++;
                 }
             }
             var kept = Choose(rows, LowWaterBytes);
+            var foreign = kept.Count(r => !r.Record);
+            if (foreign > 0)
+                ReportOnce(ref _foreignReported, $"{foreign} line(s) of the history at {path} are not run records; they are kept as they are (remove them by hand if they are not wanted)");
             using (var outp = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 foreach (var r in kept)
@@ -487,12 +491,13 @@ public static class RunStore
         return sentence;
     }
 
-    static Row? ParseRow(int index, string line)
+    static Row ParseRow(int index, string line)
     {
         try
         {
             using var doc = JsonDocument.Parse(line);
             var e = doc.RootElement;
+            if (e.ValueKind != JsonValueKind.Object) return NotARecord(index, line);
             string S(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
             var started = e.TryGetProperty("startedUtc", out var t) && t.ValueKind == JsonValueKind.String && t.TryGetDateTimeOffset(out var dto) ? dto : DateTimeOffset.MinValue;
             var aggregate = e.TryGetProperty("notes", out var n) && n.ValueKind == JsonValueKind.Array
@@ -500,8 +505,13 @@ public static class RunStore
             var sample = S("status") == nameof(RunStatus.Completed) && S("outcome") is nameof(RunOutcome.Ok) or nameof(RunOutcome.Partial) && !aggregate;
             return new Row(index, line, Encoding.UTF8.GetByteCount(line) + 1, S("compatKey"), sample, started);
         }
-        catch (JsonException) { return null; }
+        catch (Exception) { return NotARecord(index, line); }
     }
+
+    /// <summary>A line that is not a run record (not JSON, not an object, cut short): kept as it is, never fatal to a
+    /// compaction; the first to go if the store must shrink further.</summary>
+    static Row NotARecord(int index, string line) =>
+        new(index, line, Encoding.UTF8.GetByteCount(line) + 1, "\u0000not-a-record", false, DateTimeOffset.MinValue, Record: false);
 
     /// <summary>The retention rule, in file order: per key the newest completed samples and the newest others; then,
     /// while the result is past <paramref name="lowWater"/> bytes, whole keys go, the one whose newest run is oldest first.</summary>
@@ -512,7 +522,8 @@ public static class RunStore
         foreach (var g in rows.GroupBy(r => r.Key))
         {
             var newestFirst = g.OrderByDescending(r => r.Started).ThenByDescending(r => r.Index).ToList();
-            var chosen = newestFirst.Where(r => r.Sample).Take(KeepCompletedPerKey)
+            var chosen = !g.First().Record ? newestFirst
+                       : newestFirst.Where(r => r.Sample).Take(KeepCompletedPerKey)
                          .Concat(newestFirst.Where(r => !r.Sample).Take(KeepOthersPerKey)).ToList();
             byKey.Add((newestFirst[0].Started, chosen));
         }
