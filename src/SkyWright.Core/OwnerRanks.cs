@@ -44,7 +44,8 @@ public static class OwnerRanks
         return keys.Contains;
     }
 
-    /// <summary>The one faction test, for the write and the dry-run preview alike: the order's winning record for the key is a FACT, wherever it lives.</summary>
+    /// <summary>The captured order's winning record for the key is a FACT. Unlike FactionsIn's supplied-record set,
+    /// this reads the winning body; write callers must handle disk faults and rethrow memory failures.</summary>
     public static Func<FormKey, bool> FactionIn(LoadOrderResolver.IndexView view)
     {
         var known = new Dictionary<FormKey, bool>();
