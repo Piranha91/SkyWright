@@ -734,7 +734,7 @@ static class TexturedScene
             renderer.SkyColor = null;
             renderer.SkyGradient = null;
             renderer.Lights[0].Color = new GlVec3(1f, 1f, 1f);   // a reused renderer may carry a weather's ambient
-            if (SceneWeather.Requested is not null && SceneWeather.Current is null)
+            if (SceneWeather.Requested is not null && !SceneWeather.IsArea(SceneWeather.Requested) && SceneWeather.Current is null)
                 Console.WriteLine($"   weather: no WTHR '{SceneWeather.Requested}' in the load order (or this walk was retained) - studio lights kept");
             if (SceneWeather.Current is { } sw)
             {

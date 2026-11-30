@@ -10,11 +10,15 @@ namespace ViewProbe;
 /// The exterior's weather (on by default; --no-weather turns it off): one WTHR's colours and fog for
 /// one time of day (--weather-slot day|sunrise|sunset|night), read from the winning record. It sets
 /// the frame's sky (also what water reflects), the sun's colour, the ambient colour and SkyRender's
-/// distance fog. Which WTHR: --weather NAME; else the most likely weather of the target cell's
+/// distance fog. Which WTHR: --weather NAME (an EditorID or a FormKey); else, for an exterior, the clear
+/// weather <see cref="DefaultWeatherName"/> (<see cref="DefaultWeather"/>, Piranha 2026-11-29: the clouds
+/// of the area's own weather distract from what is being looked at); --weather area asks for the area's
+/// own weather instead: the most likely weather of the target cell's
 /// region (CELL XCLR -> REGN weather data: the highest-priority region that has weather, its
 /// highest-chance entry), which is where vanilla exteriors get their weather (the Tamriel climate
 /// lists SkyrimCloudy alone); else the most likely weather of the worldspace's climate (WRLD CNAM
-/// -> CLMT); else SkyrimClear. Interiors take no weather (their own lighting is --cell-lighting). Values are
+/// -> CLMT); else SkyrimClear. Interiors take no weather unless --weather names one (their own lighting is
+/// --cell-lighting). The weather a frame was lit by is part of its identity (<see cref="Token"/>). Values are
 /// copied out of the record, never held (the walk disposes its overlays).
 ///
 /// What is used, and how far it goes: the sky is a gradient by elevation (SkyKeys; the flat sky-upper colour with VP_SKY_FLAT=1: what a water
@@ -30,6 +34,8 @@ namespace ViewProbe;
 internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Sunlight, V3 AmbientUp,
     V3 FogNearColor, V3 FogFarColor, float FogNear, float FogFar, float FogPower, float FogMax)
 {
+    /// <summary>The record this was read from (null only for a value made in a test).</summary>
+    internal FormKey? Key { get; init; }
     /// <summary>The weather's enabled cloud layers in draw order, at the slot's time of day: each texture (a game path under
     /// textures\), its colour and alpha, and its scroll speed (the WTHR's raw units, per layer as the engine stores them).</summary>
     internal IReadOnlyList<(string Texture, V3 Color, float Alpha, float XSpeed, float YSpeed)> Clouds { get; init; } = Array.Empty<(string, V3, float, float, float)>();
@@ -58,11 +64,31 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
     /// is the value read from the retail adaptation texture at SkyrimClear noon (0.36-0.375 over
     /// the frame; see the viewprobe README), since one frame has no adaptation history.</summary>
     internal static float AdaptedLuminance = 0.367f;
-    /// <summary>The --weather argument (an EditorID or a FormKey such as 00081A:Skyrim.esm), or null.</summary>
+    /// <summary>The --weather argument (an EditorID, a FormKey such as 00081A:Skyrim.esm, or <see cref="AreaChoice"/>), or
+    /// null for the default (<see cref="DefaultWeather"/> on an exterior).</summary>
     internal static string? Requested;
-    /// <summary>Without --weather: pick the exterior's weather from its climate (default on;
-    /// --no-weather turns it off).</summary>
+    /// <summary>An exterior takes a weather (default on; --no-weather turns it off, for the studio lights).</summary>
     internal static bool Auto = true;
+    /// <summary>The weather an exterior takes when --weather does not name one: SkyrimClear_A, a clear blue sky
+    /// (verified in game 2026-09-20).</summary>
+    internal const string DefaultWeather = "10E1F2:Skyrim.esm";
+    internal const string DefaultWeatherName = "SkyrimClear_A";
+    /// <summary>--weather area: the exterior's own weather, from its region or its worldspace's climate (the default before
+    /// 2026-11-29).</summary>
+    internal const string AreaChoice = "area";
+    internal static bool IsArea(string? choice) => string.Equals(choice, AreaChoice, StringComparison.OrdinalIgnoreCase);
+    /// <summary>The target the last <see cref="Resolve"/> chose for, so a host can choose again for the same scene.</summary>
+    internal static (bool Interior, FormKey? Cell) LastTarget;
+
+    /// <summary>The weather this frame is lit by, as it joins every identity a picture is reused or compared by: the
+    /// record's FormKey and slot (and the image space and sky when they are switched off), or <c>none</c> for the studio
+    /// lights. Two weathers never share one; the request alone is not enough (the default and <c>area</c> name no record).</summary>
+    internal static string Token => TokenOf(Current, ImageSpaceOff, Environment.GetEnvironmentVariable("VP_SKY_OFF") == "1");
+    internal static string TokenOf(SceneWeather? w, bool imageSpaceOff, bool skyOff)
+        => w is null ? "none"
+         : $"{(w.Key is { } k ? k.ToString() : w.Name)}@{w.Slot}" + (imageSpaceOff ? "+no-imagespace" : "") + (skyOff ? "+sky-off" : "");
+    /// <summary>The plain words: <c>SkyrimClear_A (10E1F2:Skyrim.esm), day</c>, or <c>none (studio lights)</c>.</summary>
+    internal static string Label => Current is { } w ? $"{w.Name}{(w.Key is { } k ? $" ({k})" : "")}, {w.Slot}" : "none (studio lights)";
     /// <summary>The weather used when the climate gives none (EditorID).</summary>
     internal const string FallbackWeather = "SkyrimClear";
     /// <summary>Where <see cref="Current"/> came from, for the console line.</summary>
@@ -105,13 +131,15 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
     }
 
     /// <summary>After the walk: choose <see cref="Current"/> (and its image space) for the target.
-    /// --weather wins; otherwise, for an exterior with <see cref="Auto"/>, the climate's most likely
-    /// weather, else <see cref="FallbackWeather"/>. An interior gets none unless --weather names one.</summary>
+    /// --weather NAME wins; otherwise, for an exterior with <see cref="Auto"/>, <see cref="DefaultWeather"/>, or with
+    /// --weather area the region's or else the climate's most likely weather, else <see cref="FallbackWeather"/>. An
+    /// interior gets none unless --weather names one.</summary>
     internal static void Resolve(bool interior, FormKey? cell)
     {
         Current = null; CurrentWhy = null; ImageSpaceData = null; ImageSpaceText = null;
+        LastTarget = (interior, cell);
         FormKey? pick = null;
-        if (Requested is { } rq)
+        if (Requested is { } rq && !IsArea(rq))
         {
             if (WeatherIds.TryGetValue(rq, out var byId)) pick = byId;
             else if (FormKey.TryFactory(rq, out var fk) && Weathers.ContainsKey(fk)) pick = fk;
@@ -119,7 +147,17 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
         }
         else if (Auto && !interior)
         {
-            if (cell is { } cfk && CellRegions.TryGetValue(cfk, out var regions))
+            string? noDefault = null;
+            if (!IsArea(Requested))
+            {
+                if (FormKey.TryFactory(DefaultWeather, out var dk) && Weathers.ContainsKey(dk))
+                {
+                    pick = dk;
+                    CurrentWhy = $"the default clear weather; --weather {AreaChoice} for this area's own";
+                }
+                else noDefault = $"the default weather {DefaultWeatherName} ({DefaultWeather}) is not in this load order, so this area's own: ";
+            }
+            if (pick is null && cell is { } cfk && CellRegions.TryGetValue(cfk, out var regions))
             {
                 var best = regions.Where(RegionWeathers.ContainsKey).Select(k => RegionWeathers[k])
                                   .OrderByDescending(r => r.Priority).FirstOrDefault();
@@ -128,7 +166,7 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
                         if (Weathers.ContainsKey(e.Weather))
                         {
                             pick = e.Weather;
-                            CurrentWhy = $"the cell's region {best.Name}'s most likely weather (chance {e.Chance} of {best.List.Sum(x => x.Chance)})";
+                            CurrentWhy = noDefault + $"the cell's region {best.Name}'s most likely weather (chance {e.Chance} of {best.List.Sum(x => x.Chance)})";
                             break;
                         }
             }
@@ -141,14 +179,14 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
                     if (Weathers.ContainsKey(e.Weather))
                     {
                         pick = e.Weather;
-                        CurrentWhy = $"the worldspace climate {(Climates.TryGetValue(ck, out var cn) ? cn.Name : ck.ToString())}'s most likely weather (chance {e.Chance} of {list.Sum(x => x.Chance)})";
+                        CurrentWhy = noDefault + $"the worldspace climate {(Climates.TryGetValue(ck, out var cn) ? cn.Name : ck.ToString())}'s most likely weather (chance {e.Chance} of {list.Sum(x => x.Chance)})";
                         break;
                     }
             }
             if (pick is null && WeatherIds.TryGetValue(FallbackWeather, out var fb))
             {
                 pick = fb;
-                CurrentWhy = "fallback (no climate weather)";
+                CurrentWhy = noDefault + "fallback (no climate weather)";
             }
         }
         if (pick is { } k && Weathers.TryGetValue(k, out var sw))
@@ -285,6 +323,7 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
             night ? w.FogDistanceNightPower : w.FogDistanceDayPower,
             night ? w.FogDistanceNightMax : w.FogDistanceDayMax)
         {
+            Key = w.FormKey,
             ImageSpace = ispKey,
             Clouds = clouds, SunColor = Pick(w.SunColor), SunGlareColor = Pick(w.SunGlareColor), StarsColor = Pick(w.StarsColor),
             SkyLower = Pick(w.SkyLowerColor), Horizon = Pick(w.HorizonColor), WaterMultiplier = Pick(w.WaterMultiplierColor),

@@ -673,7 +673,8 @@ for (int i = argStart; i < args.Length; i++)
     else if (args[i] == "--no-water") drawWater = false;
     else if (args[i] == "--no-coverings") drawCoverings = false;
     else if (args[i] == "--no-terrain-layers") drawTerrainLayers = false;
-    else if (args[i] == "--weather" && i + 1 < args.Length) ViewProbe.SceneWeather.Requested = args[++i];
+    // --weather NAME|FormKey|area (SceneWeather.cs): without it an exterior takes the clear SkyrimClear_A; area is its own
+    else if (args[i] == "--weather" && i + 1 < args.Length) { ViewProbe.SceneWeather.Requested = args[++i]; ViewProbe.SceneWeather.Auto = true; }
     else if (args[i] == "--weather-slot" && i + 1 < args.Length) ViewProbe.SceneWeather.RequestedSlot = args[++i].ToLowerInvariant();
     else if (args[i] == "--no-imagespace") ViewProbe.SceneWeather.ImageSpaceOff = true;
     else if (args[i] == "--no-weather") { ViewProbe.SceneWeather.Auto = false; ViewProbe.SceneWeather.Requested = null; }
