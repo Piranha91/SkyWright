@@ -158,8 +158,9 @@ public sealed class ExcludedPluginTouchTests : IDisposable
 
 
     string[] Snapshot() => Directory.GetFiles(_root, "*", SearchOption.AllDirectories)
-        .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
         .Select(p => Path.GetRelativePath(_root, p) + " " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))))
+        .Concat(Directory.GetDirectories(_root, "*", SearchOption.AllDirectories).Select(p => "directory " + Path.GetRelativePath(_root, p)))
+        .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
         .ToArray();
 
     void Warm() => RecordsTools.Records(_svc, formids: new[] { Fid(_untouched) }, project: new() { form = "summary" });
@@ -182,6 +183,56 @@ public sealed class ExcludedPluginTouchTests : IDisposable
     [Fact]
     public void ActualDefaultApplyRefusesAnExcludedTouchWithoutChangingFiles() =>
         RefusedWithoutChangingFiles(() => Apply(_overridden), _overridden);
+
+    [Fact]
+    public void FileSnapshotAlsoDetectsAnEmptyOutputFolder()
+    {
+        Warm(); var before = Snapshot();
+        Directory.CreateDirectory(Path.Combine(_root, "empty-output"));
+        Assert.NotEqual(before, Snapshot());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DryRunStillRefusesAnExcludedTouch(bool forward) =>
+        RefusedWithoutChangingFiles(() => forward
+            ? ForwardTools.Forward(_svc, formids: new[] { Fid(_overridden) }, source: "HcExMaster.esm", patch: "DryForward", dry_run: true)
+            : ApplyTools.Apply(_svc, ops: Edits(_overridden, "EditorID", "DryEdited"), patch: "DryApply", dry_run: true), _overridden);
+
+    [Fact]
+    public void InPlaceWinnerCopyFromStillRefusesTheExcludedSource() =>
+        RefusedWithoutChangingFiles(() => ApplyTools.Apply(_svc, in_place: CleanName, acknowledge: true,
+            ops: JsonSerializer.SerializeToElement(new[] {
+                new { formid = Fid(_cleanWeapon), field_path = "BasicStats", op = "CopyFrom", from = Fid(_overridden) }
+            })), _overridden);
+
+    [Fact]
+    public void NamingTheExcludedForwardSourceStillRefusesWithoutWriting() =>
+        RefusedWithoutChangingFiles(() => ForwardTools.Forward(_svc, formids: new[] { Fid(_overridden) }, source: BadName, patch: "NamedExcluded"), _overridden);
+
+    [Fact]
+    public void ExtendingAnActivePatchBelowTheExcludedPluginConservativelyRefuses()
+    {
+        string profile = Path.Combine(_root, "inst", "profiles", "Default");
+        string plugins = Path.Combine(profile, "plugins.txt");
+        string enabled = File.ReadAllText(plugins);
+        File.WriteAllText(plugins, enabled.Replace("*" + BadName, BadName));
+        using (var seed = LoadOrderService.WithInstance(Path.Combine(_root, "inst"), 0, new UserConfigStore(Path.Combine(_root, "user.json"))))
+            Assert.DoesNotContain("error:", ApplyTools.Apply(seed, patch: "BelowExcluded", ops: Edits(_overridden, "EditorID", "EarlierPatch")));
+        string path = Directory.GetFiles(Path.Combine(_root, "inst", "mods"), "BelowExcluded.esp", SearchOption.AllDirectories).Single();
+        File.WriteAllText(plugins, enabled.Replace("*" + BadName, "*BelowExcluded.esp\n*" + BadName));
+        string order = Path.Combine(profile, "loadorder.txt");
+        File.WriteAllText(order, File.ReadAllText(order).Replace(BadName, "BelowExcluded.esp\n" + BadName));
+        string mods = Path.Combine(profile, "modlist.txt");
+        File.WriteAllText(mods, "+" + Path.GetFileName(Path.GetDirectoryName(path)) + "\n" + File.ReadAllText(mods));
+        using var svc = LoadOrderService.WithInstance(Path.Combine(_root, "inst"), 0, new UserConfigStore(Path.Combine(_root, "user.json")));
+        RecordsTools.Records(svc, formids: new[] { Fid(_untouched) });
+        var before = Snapshot();
+        string result = ApplyTools.Apply(svc, into: Path.GetFileName(path), ops: Edits(_overridden, "EditorID", "RefusedEdit"));
+        Assert.Contains("also touched by " + BadName, result);
+        Assert.Equal(before, Snapshot());
+    }
 
     [Fact]
     public void ApplyingAnUntouchedChildRefusesItsExcludedParentWithoutChangingFiles() =>
