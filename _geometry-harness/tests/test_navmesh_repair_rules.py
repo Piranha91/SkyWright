@@ -646,7 +646,8 @@ def t2563():
             masters.append(b[i + 6:i + 6 + ln].rstrip(b"\0").decode("latin-1"))
         i += 6 + ln
     assert "RpD.esp" in masters and masters.index("Skyrim.esm") < masters.index("RpD.esp"), masters
-    assert not (out / ".navedit-tmp").exists(), "the staging folder was left behind"
+    contents = sorted(p.name for p in out.iterdir())
+    assert contents == ["UseG4.esp", "edits.json", "plan.json"], f"the output folder holds {contents}"
 
 
 def t2490():

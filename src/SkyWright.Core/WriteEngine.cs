@@ -1253,6 +1253,31 @@ public static class WriteEngine
     /// <summary>Multi-master WritePatch: the FULL known-master set goes to the serializer so cross-plugin references
     /// resolve, while Mutagen keeps the header list lean; a referenced master absent from it still fails loud.</summary>
     internal static void WritePatch(SkyrimMod patchMod, IReadOnlyList<ISkyrimModGetter> knownMasters, string outputPath)
+        => WritePatch(patchMod, knownMasters, outputPath, extraMasters: null, preserveEncoding: false);
+
+    /// <summary>Requested rewrite masters are absent from the caller's supplied load order; no output was changed.</summary>
+    public sealed class MissingRewriteMastersException(IReadOnlyList<ModKey> masters)
+        : InvalidOperationException($"The requested masters {string.Join(", ", masters.Select(m => m.FileName.String))} are absent from the supplied load order; include them before rewriting the patch.")
+    {
+        public IReadOnlyList<ModKey> Masters { get; } = masters.ToArray();
+    }
+
+    /// <summary>Rewrite an existing patch with explicit extra masters, in load-order order, preserving its text encoding.
+    /// Read the patch with <see cref="PluginTextEncoding.ReadFor"/> and release its overlay before calling. Unlike a new
+    /// patch write, this includes only the requested and reference-derived masters; it adds no baseline masters.</summary>
+    public static void RewriteWithMasters(SkyrimMod patchMod, IReadOnlyList<ISkyrimModGetter> knownMasters,
+                                          IReadOnlyList<ModKey> extraMasters, string outputPath)
+    {
+        if (!File.Exists(outputPath))
+            throw new FileNotFoundException("The patch to rewrite is missing; write the patch before adding its masters.", outputPath);
+        var missing = extraMasters.Where(m => !knownMasters.Any(k => k.ModKey == m)).Distinct().ToArray();
+        if (missing.Length > 0)
+            throw new MissingRewriteMastersException(missing);
+        WritePatch(patchMod, knownMasters, outputPath, extraMasters, preserveEncoding: true);
+    }
+
+    static void WritePatch(SkyrimMod patchMod, IReadOnlyList<ISkyrimModGetter> knownMasters, string outputPath,
+                           IReadOnlyList<ModKey>? extraMasters, bool preserveEncoding)
     {
         var expected = patchMod.ModKey.FileName.String;
         var actual = Path.GetFileName(outputPath);
@@ -1271,10 +1296,11 @@ public static class WriteEngine
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         // Hand Mutagen the FULL load order so it can resolve + ORDER every referenced master; the header LIST stays
-        // lean, derived from the records' own links. BASELINE MASTERS are force-included on top, idempotently, and
-        // FILTERED to the ones the order carries, so a degenerate order cannot throw on an unresolvable extra.
+        // lean, derived from the records' own links. An explicit rewrite includes its requested masters; otherwise
+        // BASELINE MASTERS are force-included, filtered to the ones the order carries.
         var ordered = knownMasters as ISkyrimModGetter[] ?? knownMasters.ToArray();
-        var baseline = BaselineMasters.Where(bm => ordered.Any(km => km.ModKey == bm)).ToArray();
+        var baseline = extraMasters?.ToArray()
+            ?? BaselineMasters.Where(bm => ordered.Any(km => km.ModKey == bm)).ToArray();
         // FORMID FLOOR: NoNextFormIDProcessing persists our in-memory counter verbatim instead of re-deriving it by
         // iteration, and EnsureFormIdFloor is what makes that counter conventional. Every product write comes here.
         EnsureFormIdFloor(patchMod);
@@ -1283,7 +1309,7 @@ public static class WriteEngine
         // SERIALIZE-BOUNDARY NULL-ARM CATCH: a composed record missing a REQUIRED sub-arm is a bare, field-nameless
         // NRE in Mutagen's writer that pre-flight has no by-construction signal to gate on, so only that is named.
         string staged;
-        try { staged = WritePatchStaged(patchMod, ordered, baseline, outputPath); }
+        try { staged = WritePatchStaged(patchMod, ordered, baseline, outputPath, preserveEncoding); }
         catch (Exception ex) when (RootNullArm(ex) is { } nre) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); throw new NullArmSerializeException(nre); }
         CommitStagedPatch(staged, outputPath);
     }
@@ -1318,7 +1344,8 @@ public static class WriteEngine
     }
 
     /// <summary>Stage 1 of the atomic write: serialize into a temp SUBDIRECTORY beside the target, so the stage-2 rename is atomic; temp cleaned on failure.</summary>
-    static string WritePatchStaged(SkyrimMod patchMod, ISkyrimModGetter[] ordered, ModKey[] baseline, string outputPath)
+    static string WritePatchStaged(SkyrimMod patchMod, ISkyrimModGetter[] ordered, ModKey[] baseline, string outputPath,
+                                   bool preserveEncoding)
     {
         var tmpDir = Path.Combine(Path.GetDirectoryName(outputPath)!, ".housecarl-tmp");
         var tmpPath = Path.Combine(tmpDir, Path.GetFileName(outputPath));
@@ -1335,7 +1362,8 @@ public static class WriteEngine
 
         try
         {
-            if (PluginTextEncoding.NewFileIsUtf8(patchMod)) Serialize(PluginTextEncoding.Utf8Bundle);
+            if (preserveEncoding) Serialize(PluginTextEncoding.WriteInPlace(outputPath));
+            else if (PluginTextEncoding.NewFileIsUtf8(patchMod)) Serialize(PluginTextEncoding.Utf8Bundle);
             else
                 // The strict encoder is the CHECK: a value the language default cannot spell stops the write rather
                 // than landing as '?'. A new file has no bytes to preserve, so the whole thing goes out as UTF-8.
@@ -1879,10 +1907,6 @@ public static class WriteEngine
     static object Instantiate(ConstructorInfo ctor, string[] args) =>
         ctor.Invoke(ctor.GetParameters().Select((p, i) => Coerce(args[i], p.ParameterType)).ToArray());
 
-    /// <summary>Build a type from the constructor its own compose fields satisfy, or null when none does.</summary>
-    internal static object? BuildFromFieldConstructor(Type t, IReadOnlyDictionary<string, string>? fields) =>
-        CtorArgsFromFields(t, fields) is { } ff ? Instantiate(ff.Ctor, ff.Args) : null;
-
     /// <summary>The compose FIELDS a constructor carries, for a compose with no <c>ctor_args</c> — the names both apply and the gate then skip.</summary>
     internal static IReadOnlySet<string> CtorConsumedFields(string structTypeName, IReadOnlyDictionary<string, string>? fields)
     {
@@ -2424,9 +2448,6 @@ public static class WriteEngine
     /// <summary>Each (type, open generic) lookup, found once; bounded by the loaded types and the open generics the code names.</summary>
     static readonly CountedMemo<(Type, Type), Type?> ClosedInterfaces = new();
 
-    /// <summary>How many (type, open generic) pairs the memo holds, and how many types the gendered memo holds.</summary>
-    internal static (int Closed, int Gendered) InterfaceMemoCounts => (ClosedInterfaces.Count, GenderedInterfaces.Count);
-
     /// <summary>The closed form of <paramref name="openGeneric"/> that <paramref name="type"/> is or implements, else null.</summary>
     internal static Type? ClosedInterface(Type type, Type openGeneric) =>
         ClosedInterfaces.GetOrAdd((type, openGeneric), static k => FindClosedInterface(k.Item1, k.Item2));
@@ -2792,12 +2813,6 @@ public static class WriteEngine
     /// properties loaded types declare and a mistyped name never grows it.</summary>
     static readonly CountedMemo<(Type, string), PropertyInfo?> ResolvedProperties = new();
 
-    /// <summary>How many times <see cref="ResolveProperty"/> has computed (type, name).</summary>
-    internal static int ResolvePropertyComputationsOf(Type type, string name) => ResolvedProperties.ComputationsOf((type, name));
-
-    /// <summary>How many (type, name) pairs the memo holds.</summary>
-    internal static int ResolvedPropertyCount => ResolvedProperties.Count;
-
     /// <summary>The property <paramref name="name"/> names on <paramref name="type"/> or its interfaces, the settable one first.</summary>
     internal static PropertyInfo? ResolveProperty(Type type, string name) =>
         ResolvedProperties.GetOrAdd((type, name), static k => ResolvePropertyUncached(k.Item1, k.Item2), static p => p is not null);
@@ -2817,15 +2832,6 @@ public static class WriteEngine
             if (p is not null) candidates.Add(p);
         }
         return candidates.OrderByDescending(p => p.CanWrite).FirstOrDefault();
-    }
-
-    /// <summary>Set a member to null through the SAME settability resolution the engine writes through; false for a get-only property, which a caller can skip.</summary>
-    internal static bool TrySetMemberToNull(object parent, string member)
-    {
-        var prop = ResolveProperty(parent.GetType(), member);
-        if (prop is null || !prop.CanWrite) return false;
-        prop.SetValue(parent, null);
-        return true;
     }
 
     internal static Type? PrimaryGetter(Type recordRuntimeType) =>

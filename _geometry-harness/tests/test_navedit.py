@@ -105,73 +105,9 @@ def selftest(name):
         exe = buildlayout.program_under(PROBES, "navedit")
         SELF = subprocess.run([str(exe), "--selftest"], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=600)
-    lines = [l for l in SELF.stdout.splitlines() if l.startswith((f"ok {name} ", f"FAIL {name} "))]
+    lines = [l for l in SELF.stdout.splitlines()
+             if l == f"ok {name}" or l.startswith((f"ok {name} ", f"FAIL {name} ", f"FAIL {name}:"))]
     assert lines and lines[0].startswith("ok "), lines or f"no line for {name} (exit {SELF.returncode}): {SELF.stdout[-400:]} {SELF.stderr[-300:]}"
-
-
-# THE COPIED CORE CODE (navedit/Program.cs AddMasters, 2026-11-22). navedit re-writes a use_version patch in place to add
-# the masters a resolution patch must declare; the pinned core keeps the write step internal, so its Mutagen write call and
-# staging are COPIED from WriteEngine.WritePatchStaged, and the rest goes through the core's public pieces. This fingerprint
-# of that code (and of those pieces' signatures) fails when a pin move changes any of it: then review AddMasters against the
-# new core (or switch to the core's own extra-masters option if it has gained one), and record the new fingerprint here.
-CORE = HARNESS.parent / "src" / "SkyWright.Core"   # taken from the pin's housecarl-core (AtomicFile: SkyWright.RunLog)
-# SkyWright.Core at stage 2c: the pin's a736548d (pin 461681f7) with only HousecarlCore.MemoryFailure spelled
-# SkyWright.Core.MemoryFailure in WritePatchStaged (stage-2bc tools/fp_check.py compares the two part by part)
-CORE_WRITE_FINGERPRINT = "60bc9651d7f27e49135857da2be954f0887bfa2469aa558250cf727b904c5d41"
-
-
-def core_write_fingerprint():
-    import hashlib
-    import re
-
-    def block(text, start):
-        i = text.index(start)
-        return text[i:text.index("\n    }\n", i) + 7]
-    we = (CORE / "WriteEngine.cs").read_text(encoding="utf-8").replace("\r\n", "\n")
-    parts = [block(we, "static string WritePatchStaged("), block(we, "static void CommitStagedPatch("),
-             block(we, "public static void EnsureFormIdFloor(")]
-    pte = (CORE / "PluginTextEncoding.cs").read_text(encoding="utf-8")
-    parts += [l.strip() for l in pte.splitlines() if re.search(r"public static .* (ReadFor|WriteInPlace|InPlaceIsUtf8)\(", l)]
-    parts.append(block((CORE.parent / "SkyWright.RunLog" / "AtomicFile.cs").read_text(encoding="utf-8").replace("\r\n", "\n"), "public static void Commit("))
-    norm = "\n".join(re.sub(r"\s+", " ", x).strip() for x in parts)
-    return hashlib.sha256(norm.encode("utf-8")).hexdigest()
-
-
-MCP_COMPOSE_FINGERPRINT = "8eae05ec0081e6656222661b763582a3d2c9342ed6158167db051b18daeaef2a"   # pin 461681f7
-
-
-def mcp_compose_fingerprint():
-    import hashlib
-    import re
-    t = (HARNESS.parent / "src" / "SkyWright.Patch" / "WriteMappers.cs").read_text(encoding="utf-8").replace("\r\n", "\n")
-
-    def block(text, start):
-        i = text.index(start)
-        return text[i:text.index("\n    }\n", i) + 7]
-    parts = [block(t, "internal static StructSpec? MapStruct("),
-             t[t.index("static string[] SplitPath("):t.index("\n", t.index("=> dotted.Split"))]]
-    norm = "\n".join(re.sub(r"\s+", " ", x).strip() for x in parts)
-    return hashlib.sha256(norm.encode("utf-8")).hexdigest()
-
-
-def mcp_compose_drift():
-    got = mcp_compose_fingerprint()
-    assert got == MCP_COMPOSE_FINGERPRINT, (
-        f"the pinned server's compose mapping changed (fingerprint {got}, recorded {MCP_COMPOSE_FINGERPRINT}): review "
-        "navedit/Program.cs MapCompose and SplitPath against housecarl-mcp WriteMappers.MapStruct and SplitPath, then "
-        "record the new fingerprint")
-
-
-def core_write_drift():
-    builder = (CORE / "WritePatchBuilder.cs").read_text(encoding="utf-8")
-    assert not re.search(r"ExtraMasters|extraMasters|AdditionalMasters", builder), (
-        "the pinned core's WritePatchBuilder now names extra masters: navedit's AddMasters may be replaced by the core's "
-        "own option (the one-owner route); review it")
-    got = core_write_fingerprint()
-    assert got == CORE_WRITE_FINGERPRINT, (
-        f"the pinned core's write step changed (fingerprint {got}, recorded {CORE_WRITE_FINGERPRINT}): review "
-        "navedit/Program.cs AddMasters against WriteEngine.WritePatchStaged, CommitStagedPatch, EnsureFormIdFloor, "
-        "PluginTextEncoding.ReadFor/WriteInPlace and AtomicFile.Commit, then record the new fingerprint")
 
 
 LAB = Path(os.environ.get("HC_NAVEDIT_LAB") or "")
@@ -243,8 +179,8 @@ def c2669_vanilla_island_floor():
 
 
 CASES = [
-    ("core write drift: the copied core code is unchanged", core_write_drift),
-    ("compose drift: the copied server compose mapping is unchanged", mcp_compose_drift),
+    ("owned write: missing master asks to plan again", lambda: selftest("owned-write-missing-master")),
+    ("owned write: memory failure returns a sentence and cleans staging", lambda: selftest("owned-write-memory-failure")),
     ("2513 interior move planned with its grid and ops", lambda: selftest("2513")),
     ("2514 a fold is refused", lambda: selftest("2514")),
     ("2515 a linked edge holds sideways, moves in height", lambda: selftest("2515")),
