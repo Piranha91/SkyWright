@@ -34,7 +34,6 @@ internal sealed partial class AssetLayers
     /// <summary>One call's replay context; its scratch mod is shared across the call, so a caller replays each key once.</summary>
     internal sealed class SkyPatcherReplay
     {
-        readonly IAssetHost _host;
         readonly LoadOrderResolver.IndexView _view;
         readonly LoadOrderResolver.OverlaySession _session;
         readonly SkyrimMod _scratch = new(SkyPatcherScratchKey, SkyrimRelease.SkyrimSE);
@@ -58,7 +57,7 @@ internal sealed partial class AssetLayers
                                   AssetResolver.AssetView assets, IReadOnlyList<string> assetWarnings, string profileName,
                                   SkyPatcherCatalog catalog, SkyPatcherFieldMap fieldMap, SkyPatcherDiscovery.LayerScan scan)
         {
-            _host = layers._host; _view = view; _session = session;
+            _view = view; _session = session;
             Assets = assets; AssetWarnings = assetWarnings; ProfileName = profileName;
             Catalog = catalog; FieldMap = fieldMap; Scan = scan;
             _formResolver = new SkyPatcherServiceResolver(layers, view, session);

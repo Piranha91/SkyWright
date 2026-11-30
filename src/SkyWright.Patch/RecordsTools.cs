@@ -1930,19 +1930,6 @@ public static partial class RecordsTools
         }
     }, ct);
 
-    /// <summary>Recognize the one off-order-lane where-clause: <c>editorid contains &lt;text&gt;</c>.</summary>
-    static bool TryEditorIdContains(string clause, out string? text)
-    {
-        text = null;
-        var c = clause.Trim();
-        const string prefix = "editorid contains ";
-        if (!c.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
-        var t = c.Substring(prefix.Length).Trim();
-        if (t.Length == 0) return false;
-        text = t;
-        return true;
-    }
-
     static KeyValuePair<string, int> KvI(string k, int v) => new(k, v);
 
     /// <summary>Parse a pole expression from its wire spelling, returning the named refusal or null; <paramref name="subjectRole"/> marks source=, which previous_provider is measured FROM and so cannot be.</summary>

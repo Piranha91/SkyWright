@@ -108,7 +108,6 @@ internal sealed class BoundedBody
     readonly IReadOnlyList<CheckAccounting> _accts;
     readonly HashSet<SweepSubject> _stopped = new();
     readonly Dictionary<SweepSubject, int> _held = new();
-    readonly IReadOnlyList<(SweepFamily Family, IReadOnlyList<SweepSubject> Subjects)>? _plan;
     readonly BodyAllocation _alloc;
     bool _skeleton;
 
@@ -145,7 +144,6 @@ internal sealed class BoundedBody
         _accts = accts;
         _budget = budget;
         _length = length;
-        _plan = plan;
         _reservedForRows = reservedForRows;
         ReserveDemanded = reserveDemanded;
         _alloc = new BodyAllocation(budget - reservedForRows,
