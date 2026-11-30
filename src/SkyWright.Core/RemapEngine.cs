@@ -207,7 +207,8 @@ public static class RemapEngine
     /// <summary>Copy <paramref name="sources"/> into the (typically fresh) mod <paramref name="target"/> under their new
     /// keys — a source not in <paramref name="dict"/> at its OWN key — then <c>RemapLinks</c>; flat groups only.</summary>
     public static RenumberResult RenumberRecordsInto(
-        SkyrimMod target, IEnumerable<IMajorRecordGetter> sources, IReadOnlyDictionary<FormKey, FormKey> dict)
+        SkyrimMod target, IEnumerable<IMajorRecordGetter> sources, IReadOnlyDictionary<FormKey, FormKey> dict,
+        Func<FormKey, bool> isFaction)
     {
         int copied = 0, renumbered = 0;
         foreach (var rec in sources)
@@ -235,6 +236,7 @@ public static class RemapEngine
         }
 
         // Repoint every internal reference, flat AND nested; the nested limit above is about PLACING, not repointing.
+        OwnerRanks.Settle(target, isFaction); // while owners still name their original plugins
         target.RemapLinks(dict);
         return new RenumberResult(true, null, copied, renumbered);
     }
@@ -268,7 +270,7 @@ public static class RemapEngine
     /// <summary>Copy EVERY record of <paramref name="source"/> into the (fresh) mod <paramref name="target"/> under its
     /// remapped key, rebuilding the FULL nesting and the interior-cell block tree, then <c>RemapLinks</c>.</summary>
     public static RenumberResult RenumberModInto(
-        SkyrimMod target, ISkyrimModGetter source, IReadOnlyDictionary<FormKey, FormKey> dict)
+        SkyrimMod target, ISkyrimModGetter source, IReadOnlyDictionary<FormKey, FormKey> dict, Func<FormKey, bool> isFaction)
     {
         var stats = new RenumberStats();
         try
@@ -300,10 +302,12 @@ public static class RemapEngine
                         }
 
             // 3. Repoint every internal reference, inside the try so a throw is the same structured refusal.
+            OwnerRanks.Settle(target, isFaction); // while owners still name their original plugins
             target.RemapLinks(dict);
         }
         catch (Exception ex)
         {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
             return RenumberResult.Fail(
                 $"the structural renumber failed ({WriteEngine.Describe(ex)}) — abandoned with nothing shippable (Q3).");
         }
@@ -493,7 +497,7 @@ public static class RemapEngine
     public static MergeResult MergeModsInto(
         SkyrimMod target,
         IReadOnlyList<(string Name, ISkyrimModGetter Mod)> donorsByLoadOrder,
-        IReadOnlyDictionary<FormKey, FormKey> dict)
+        IReadOnlyDictionary<FormKey, FormKey> dict, Func<FormKey, bool> isFaction)
     {
         var stats = new RenumberStats();
         var reg = new MergePlacement();
@@ -547,10 +551,12 @@ public static class RemapEngine
             }
 
             // 3. Repoint every internal reference, cross-donor ones included, inside the try as above.
+            OwnerRanks.Settle(target, isFaction); // while owners still name their original plugins
             target.RemapLinks(dict);
         }
         catch (Exception ex)
         {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
             return MergeResult.Fail(
                 $"the multi-donor renumber failed ({WriteEngine.Describe(ex)}) — abandoned with nothing shippable (Q3).");
         }
@@ -745,9 +751,14 @@ public static class RemapEngine
                 "refused, not re-emitted minus what it couldn't read (Q3). The file is UNTOUCHED.");
         }
 
-        try { targetMod.RemapLinks(dict); }
+        try
+        {
+            OwnerRanks.Settle(targetMod, OwnerRanks.FactionIn(view));
+            targetMod.RemapLinks(dict);
+        }
         catch (Exception ex)
         {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
             return RepointResult.Fail($"RemapLinks failed on '{pluginName}' ({WriteEngine.Describe(ex)}) — the file is untouched.");
         }
 
@@ -783,11 +794,12 @@ public static class RemapEngine
                 resolved.Add(ov);
             }
 
-            try { WriteEngine.WriteInPlace(targetMod, resolved, path, resolver.DataDir); }
+            try { WriteEngine.WriteInPlace(targetMod, resolved, path, resolver.DataDir, isFaction: null); }
             // The localized-target refusal is its own sentence, and the generic arm below would misattribute it.
             catch (LocalizedTargetUnsupportedException ex) { return RepointResult.Fail(ex.Message); }
             catch (Exception ex)
             {
+                MemoryFailure.ThrowIfOutOfMemory(ex);
                 return RepointResult.Fail(
                     $"writing '{pluginName}' in place failed (serialize or commit; the existing file is untouched): {WriteEngine.Describe(ex)}");
             }

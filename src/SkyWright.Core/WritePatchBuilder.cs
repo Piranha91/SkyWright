@@ -471,7 +471,7 @@ public static class WritePatchBuilder
 
         // --- Phase 4: serialize ONCE with the FULL known-master set, behind the two-part active-patch self-lock. ---
         session.ReleaseOverlay(patchMod.ModKey.FileName.String);
-        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath); }
+        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view)); }
         catch (Exception ex)
             { return PatchOutcome.Fail(SerializeFailure("writing the patch failed (serialize or commit; the existing file is untouched): ", ex, session)); }
 
@@ -867,7 +867,7 @@ public static class WritePatchBuilder
 
         // --- Phase 4: re-serialize the WHOLE target over itself via WriteInPlace, self-lock first, against the WHOLE known-master set. ---
         session.ReleaseOverlay(fileName);
-        try { WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir); }
+        try { WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view)); }
         catch (MissingModException ex)
         {
             // This arm fires FIRST, so an unopenable-but-ACTIVE master lands here and prefers the named cause over "NOT active".
@@ -937,6 +937,8 @@ public static class WritePatchBuilder
         var priority = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < resolver.PluginNames.Count; i++) priority[resolver.PluginNames[i]] = i;
 
+        // Match the real writer before ranks can be mistaken for references in the preview.
+        OwnerRanks.Settle(mod, OwnerRanks.FactionIn(resolver.Capture()));
         var referenced = new Dictionary<ModKey, FormKey>();   // referenced plugin -> first record referencing it (for the refusal)
         foreach (var rec in mod.EnumerateMajorRecords())
         {
@@ -1056,7 +1058,8 @@ public static class WritePatchBuilder
         // Per-call overlay session: the known-master set for the re-serialize is opened through it and disposed on return.
         using var session = resolver.OpenSession();
         // This lane resolves no winner but is not build-free: the re-serialize's master context is the session's.
-        epoch = resolver.Capture().Stamp;
+        var view = resolver.Capture();
+        epoch = view.Stamp;
 
         var fileName = Path.GetFileName(outPath);
         if (!File.Exists(outPath))
@@ -1115,7 +1118,7 @@ public static class WritePatchBuilder
 
         // Serialize ONCE with the full known-master set, behind the two-part self-lock; an orphaned master drops from the lean header.
         session.ReleaseOverlay(patchMod.ModKey.FileName.String);
-        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath); }
+        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view)); }
         catch (Exception ex) { return RemovalOutcome.Fail(SerializeFailure("writing the patch after removal failed (serialize or commit; the existing file is untouched): ", ex, session)); }
 
         // Re-open: report the master header and how many records remain (0 ⇒ an inert plugin). Dispose the overlay.
@@ -1263,11 +1266,11 @@ public static class WritePatchBuilder
 
             // --- Phase 5: re-serialize the target over itself against its OWN declared masters, self-lock first. ---
             session.ReleaseOverlay(fileName);
-            try { WriteEngine.WriteInPlace(targetMod, ownMasters, targetPath, resolver.DataDir); }
+            try { WriteEngine.WriteInPlace(targetMod, ownMasters, targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view)); }
             // The localized-target refusal names its own whole sentence, which this lane's lead would contradict.
             catch (LocalizedTargetUnsupportedException ex) { return RemovalOutcome.Fail(ex.Message); }
             catch (Exception ex)
-                { return RemovalOutcome.Fail($"writing '{fileName}' in place after removal failed (serialize or commit; the existing file is untouched): {WriteEngine.Describe(ex)}"); }
+                { MemoryFailure.ThrowIfOutOfMemory(ex); return RemovalOutcome.Fail($"writing '{fileName}' in place after removal failed (serialize or commit; the existing file is untouched): {WriteEngine.Describe(ex)}"); }
         }
         finally { foreach (var d in masterOverlays) { try { d.Dispose(); } catch { /* best-effort; never mask the write result */ } } }
 
@@ -1509,7 +1512,7 @@ public static class WritePatchBuilder
 
         // --- Phase 4: re-serialize over the original (WriteInPlace, whole known-master set; the self-lock first, atomic swap). ---
         session.ReleaseOverlay(fileName);
-        try { WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir); }
+        try { WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view)); }
         catch (MissingModException ex)
         {
             // Same shadowing as the apply twin — see there.
@@ -1621,6 +1624,7 @@ public static class WritePatchBuilder
     /// <summary>Render a serialize-failure message, except that a BASELINE refusal SUBSTITUTES its own message for the lot.</summary>
     public static string SerializeFailure(string lead, Exception ex, LoadOrderResolver.OverlaySession? session, string trailer = "")
     {
+        MemoryFailure.ThrowIfOutOfMemory(ex);
         for (Exception? b = ex; b is not null; b = b.InnerException)
         {
             if (b is UnopenableBaselineMasterException ub) return ub.Message;
@@ -1905,7 +1909,7 @@ public static class WritePatchBuilder
 
         // --- Phase 4: serialize ONCE with the FULL known-master set (Apply Phase 4's two-part self-lock). ---
         session.ReleaseOverlay(patchMod.ModKey.FileName.String);
-        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath); }
+        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view)); }
         catch (MissingModException ex)
         {
             // Named, not just loud: the generic catch would render a disabled mod's missing master as a disk fault with no remedy.
@@ -1956,7 +1960,7 @@ public static class WritePatchBuilder
         catch (Exception ex) { return CreatePluginOutcome.Fail($"could not build the plugin in memory: {ex.GetType().Name}: {ex.Message}"); }
 
         // Serialize through the single WritePatch chokepoint with an EMPTY known-master set → zero masters.
-        try { WriteEngine.WritePatch(mod, Array.Empty<ISkyrimModGetter>(), outPath); }
+        try { WriteEngine.WritePatch(mod, Array.Empty<ISkyrimModGetter>(), outPath, isFaction: null); }
         catch (Exception ex)
             { return CreatePluginOutcome.Fail($"writing the plugin failed (serialize or commit; nothing left on disk): {WriteEngine.Describe(ex)}"); }
 
@@ -2115,7 +2119,8 @@ public static class WritePatchBuilder
     /// <summary>Build the compacted plugin P′ and write it to <paramref name="outPath"/>, which in place is <paramref name="srcPath"/> itself.</summary>
     public static CompactBuildResult CompactBuild(
         string srcPath, ModKey modKey, IReadOnlyDictionary<FormKey, FormKey> dict,
-        Func<string, string?> resolveMasterPath, string outPath, bool esl, uint floor, string? dataDir)
+        Func<string, string?> resolveMasterPath, string outPath, bool esl, uint floor, string? dataDir,
+        Func<FormKey, bool> isFaction)
     {
         // 1. Build P′ in memory, then DISPOSE the source overlay, whose handle the in-place swap must not hold.
         SkyrimMod pPrime;
@@ -2129,10 +2134,11 @@ public static class WritePatchBuilder
             declaredMasters = srcOv.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
             // A compaction builds a FRESH mod with no header flags, so a compacted localized plugin comes out DE-LOCALIZED.
             pPrime = new SkyrimMod(modKey, SkyrimRelease.SkyrimSE) { IsSmallMaster = esl };
-            ren = RemapEngine.RenumberModInto(pPrime, srcOv, dict);
+            ren = RemapEngine.RenumberModInto(pPrime, srcOv, dict, isFaction);
         }
         catch (Exception ex)
         {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
             return CompactBuildResult.Fail($"cannot open/renumber '{modKey.FileName}' to compact it ({WriteEngine.Describe(ex)}) — nothing written.");
         }
         finally { (srcOv as IDisposable)?.Dispose(); }
@@ -2167,9 +2173,10 @@ public static class WritePatchBuilder
                 overlays.Add((IDisposable)mov); resolved.Add(mov);
             }
             // P′ is a fresh mod and never flagged localized, so its serialize emits no string tables.
-            try { WriteEngine.WriteInPlace(pPrime, resolved, outPath, dataDir); }
+            try { WriteEngine.WriteInPlace(pPrime, resolved, outPath, dataDir, isFaction: null); }
             catch (Exception ex)
             {
+                MemoryFailure.ThrowIfOutOfMemory(ex);
                 return CompactBuildResult.Fail(
                     $"writing the compacted plugin failed (serialize or commit; nothing partial left): {WriteEngine.Describe(ex)} — " +
                     $"note: for the light range, a record above 0x{RemapEngine.EslCeiling:X} is rejected by the light-aware write here.");
@@ -2196,7 +2203,7 @@ public static class WritePatchBuilder
     public static MergeBuildResult MergeBuild(
         IReadOnlyList<(string Name, string Path, ModKey Key)> donorsByLoadOrder, ModKey outKey,
         IReadOnlyDictionary<FormKey, FormKey> dict, IReadOnlyList<string> masters,
-        Func<string, string?> resolveMasterPath, string outPath, string? dataDir)
+        Func<string, string?> resolveMasterPath, string outPath, string? dataDir, Func<FormKey, bool> isFaction)
     {
         // 1. Open every donor overlay, build M in memory, dispose the donors before the write — no handle held at rest.
         var m = new SkyrimMod(outKey, SkyrimRelease.SkyrimSE);
@@ -2227,7 +2234,7 @@ public static class WritePatchBuilder
                 if (!string.IsNullOrWhiteSpace(ov.ModHeader.Author) || !string.IsNullOrWhiteSpace(ov.ModHeader.Description))
                     headerMetaDonors.Add(name);
             }
-            mr = RemapEngine.MergeModsInto(m, mods, dict);
+            mr = RemapEngine.MergeModsInto(m, mods, dict, isFaction);
         }
         finally { foreach (var d in overlays) { try { d.Dispose(); } catch { /* best-effort */ } } }
         if (!mr.Success) return MergeBuildResult.Fail(mr.Error!);
@@ -2281,9 +2288,10 @@ public static class WritePatchBuilder
                 }
                 masterOverlays.Add((IDisposable)mov); resolved.Add(mov);
             }
-            try { WriteEngine.WriteInPlace(m, resolved, outPath, dataDir); }
+            try { WriteEngine.WriteInPlace(m, resolved, outPath, dataDir, isFaction: null); }
             catch (Exception ex)
             {
+                MemoryFailure.ThrowIfOutOfMemory(ex);
                 return MergeBuildResult.Fail(
                     $"writing the merged plugin failed (serialize or commit; nothing partial left): {WriteEngine.Describe(ex)}.");
             }
@@ -2791,9 +2799,9 @@ public static class WritePatchBuilder
         {
             if (inPlace)
                 // Re-emit the WHOLE target over itself, counter preserved and no baseline force-include, against the same whole-master set.
-                WriteEngine.WriteInPlace(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, resolver.DataDir);
+                WriteEngine.WriteInPlace(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view));
             else
-                WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath);
+                WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view));
         }
         catch (Exception ex) { return CreateOutcome.Fail(SerializeFailure($"writing {(inPlace ? $"'{fileName}' in place" : "the patch")} after create failed (serialize or commit; the existing file is untouched): ", ex, session)); }
 

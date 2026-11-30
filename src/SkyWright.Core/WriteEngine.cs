@@ -1248,12 +1248,13 @@ public static class WriteEngine
 
     /// <summary>Ties output filename to ModKey; the single-known-master case, delegating to the overload below.</summary>
     internal static void WritePatch(SkyrimMod patchMod, ISkyrimModGetter sourceMod, string outputPath)
-        => WritePatch(patchMod, new[] { sourceMod }, outputPath);
+        => WritePatch(patchMod, new[] { sourceMod }, outputPath, OwnerRanks.FactionsIn(new[] { sourceMod, patchMod }));
 
     /// <summary>Multi-master WritePatch: the FULL known-master set goes to the serializer so cross-plugin references
     /// resolve, while Mutagen keeps the header list lean; a referenced master absent from it still fails loud.</summary>
-    internal static void WritePatch(SkyrimMod patchMod, IReadOnlyList<ISkyrimModGetter> knownMasters, string outputPath)
-        => WritePatch(patchMod, knownMasters, outputPath, extraMasters: null, preserveEncoding: false);
+    internal static void WritePatch(SkyrimMod patchMod, IReadOnlyList<ISkyrimModGetter> knownMasters, string outputPath,
+                                    Func<FormKey, bool>? isFaction)
+        => WritePatch(patchMod, knownMasters, outputPath, extraMasters: null, preserveEncoding: false, isFaction);
 
     /// <summary>Requested rewrite masters are absent from the caller's supplied load order; no output was changed.</summary>
     public sealed class MissingRewriteMastersException(IReadOnlyList<ModKey> masters)
@@ -1273,11 +1274,12 @@ public static class WriteEngine
         var missing = extraMasters.Where(m => !knownMasters.Any(k => k.ModKey == m)).Distinct().ToArray();
         if (missing.Length > 0)
             throw new MissingRewriteMastersException(missing);
-        WritePatch(patchMod, knownMasters, outputPath, extraMasters, preserveEncoding: true);
+        WritePatch(patchMod, knownMasters, outputPath, extraMasters, preserveEncoding: true,
+            OwnerRanks.FactionsIn(knownMasters.Append(patchMod)));
     }
 
     static void WritePatch(SkyrimMod patchMod, IReadOnlyList<ISkyrimModGetter> knownMasters, string outputPath,
-                           IReadOnlyList<ModKey>? extraMasters, bool preserveEncoding)
+                           IReadOnlyList<ModKey>? extraMasters, bool preserveEncoding, Func<FormKey, bool>? isFaction)
     {
         var expected = patchMod.ModKey.FileName.String;
         var actual = Path.GetFileName(outputPath);
@@ -1308,6 +1310,7 @@ public static class WriteEngine
         // complete file; it does not relax the handle discipline before the serialize.
         // SERIALIZE-BOUNDARY NULL-ARM CATCH: a composed record missing a REQUIRED sub-arm is a bare, field-nameless
         // NRE in Mutagen's writer that pre-flight has no by-construction signal to gate on, so only that is named.
+        if (isFaction is not null) OwnerRanks.Settle(patchMod, isFaction);
         string staged;
         try { staged = WritePatchStaged(patchMod, ordered, baseline, outputPath, preserveEncoding); }
         catch (Exception ex) when (RootNullArm(ex) is { } nre) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); throw new NullArmSerializeException(nre); }
@@ -1408,7 +1411,7 @@ public static class WriteEngine
     /// baseline force-include and no floor, because this re-emits an EXISTING authored plugin. The caller MUST have
     /// released every overlay it holds on the target; see docs/architecture/write-path.md.</summary>
     public static void WriteInPlace(SkyrimMod targetMod, IReadOnlyList<ISkyrimModGetter> ownMasters, string outputPath,
-                                    string? dataDir)
+                                    string? dataDir, Func<FormKey, bool>? isFaction)
     {
         var expected = targetMod.ModKey.FileName.String;
         var actual = Path.GetFileName(outputPath);
@@ -1426,6 +1429,7 @@ public static class WriteEngine
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var ordered = ownMasters as ISkyrimModGetter[] ?? ownMasters.ToArray();
         // Same composed-null-arm serialize guard as WritePatch — an in-place edit can compose a record too.
+        if (isFaction is not null) OwnerRanks.Settle(targetMod, isFaction);
         string staged;
         try { staged = WriteInPlaceStaged(targetMod, ordered, outputPath); }
         // A value this file's own encoding cannot spell: in place there is no second pass, so this is a refusal.
