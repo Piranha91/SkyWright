@@ -13,3 +13,5 @@ _geometry-harness/workbench.tests/fixtures/binder/** -text
 _geometry-harness/tier2/*.json -text
 # the pinned run log's recorded bytes, compared byte for byte by RunLogMoveTests: never converted
 src/SkyWright.Engine.Tests/fixtures/runlog-oracle/** -text
+# the vendored package and its licence, kept byte for byte as they came
+packages/local/** -text
