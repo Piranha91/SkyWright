@@ -15,7 +15,7 @@ public static class MediaRule
     [
         "file-missing", "kind-missing", "subject-missing", "state-missing", "fingerprint-missing", "fingerprint-source-missing",
         "provenance-missing", "no-accepted-receipt-on-arm", "fingerprint-mismatch", "source-missing", "original-missing",
-        "texture-policy-missing", "texture-policy-mixed",
+        "texture-policy-missing", "texture-policy-mixed", "weather-missing", "weather-mixed",
     ];
 
     static readonly Regex ScopedPopulation = new(@"\+population:[0-9a-f]{12}$", RegexOptions.CultureInvariant);
@@ -139,13 +139,37 @@ public static class MediaRule
         return (null, null);
     }
 
+    /// <summary>The weathers the renders among <paramref name="items"/> say they were lit by (viewprobe's SceneWeather token,
+    /// which capture_acquire copies from the frame's own metadata); a render that states none adds nothing here and is
+    /// refused on its own.</summary>
+    public static HashSet<string> RenderWeathers(IEnumerable<object?> items) =>
+        items.OfType<PyDict>().Where(i => Ev.Eq(i.Get("mediaKind"), "offline-render"))
+            .Select(i => i.Get("weather")).OfType<string>().Where(w => w.Length > 0).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Why a render cannot stand beside the others for its weather: the weather sets an exterior's sky, sun,
+    /// ambient, fog and grade, so a render that does not say which weather lit it (one made before renders recorded it,
+    /// when the default was the area's own weather) is not accepted as matching, and renders lit by more than one weather
+    /// are never accepted together. <paramref name="renderWeathers"/>: RenderWeathers of every item supplied with this one.
+    /// <c>none</c> (the studio lights, every interior by default) is a weather like any other here.</summary>
+    public static (string? reason, string? detail) WeatherRefusal(PyDict item, IReadOnlyCollection<string>? renderWeathers)
+    {
+        if (!Ev.Eq(item.Get("mediaKind"), "offline-render")) return (null, null);
+        if (item.Get("weather") is not string own || own.Length == 0)
+            return ("weather-missing", "the render does not say which weather lit it (it was made before renders recorded one); render it again");
+        var all = new SortedSet<string>(renderWeathers ?? [], StringComparer.Ordinal) { own };
+        if (all.Count > 1)
+            return ("weather-mixed", $"the supplied renders were lit by {all.Count} weathers ({string.Join(", ", all)}); "
+                + "render them again under one, so pictures under two skies are not compared as one");
+        return (null, null);
+    }
+
     /// <summary>Why a media item is unassessed: one closed reason and a plain sentence, or (null, null) when it is
     /// accepted. The checks run in the standard's order. fingerprints: each arm's own configurations, arm and
     /// fingerprint each under its PyValue.Hash key; otherFingerprints: what the arm's reverse and diff parts
     /// consumed, which only ever explains a refusal; stateFingerprints(arm key, state): StateFingerprints for that arm.</summary>
     public static (string? reason, string? detail) Refusal(PyDict item, string src, IReadOnlyDictionary<string, HashSet<string>> fingerprints,
         IReadOnlyDictionary<string, HashSet<string>> otherFingerprints, Func<string, object?, HashSet<string>>? stateFingerprints,
-        IReadOnlyCollection<string>? renderPolicies = null)
+        IReadOnlyCollection<string>? renderPolicies = null, IReadOnlyCollection<string>? renderWeathers = null)
     {
         static bool Missing(string path) => !Ev.Exists(path) || Directory.Exists(path);
         if (!PyValue.Truthy(item.Get("path")) || Missing(src))
@@ -167,6 +191,7 @@ public static class MediaRule
             return ("provenance-missing", "provenance must be an object naming tool and capturedUtc");
         if (IdentityRefusal(item, fingerprints, otherFingerprints, stateFingerprints) is { reason: not null } refused) return refused;
         if (PolicyRefusal(item, renderPolicies) is { reason: not null } policy) return policy;
+        if (WeatherRefusal(item, renderWeathers) is { reason: not null } weather) return weather;
         if (item.Get("sourceInterval") is { } interval)
         {
             if (interval is not PyDict iv || !PyValue.Truthy(iv.Get("sourcePath"))) return ("source-missing", "sourceInterval names no sourcePath");

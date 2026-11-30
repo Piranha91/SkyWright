@@ -341,7 +341,9 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         DockPanel.SetDock(fps, Dock.Right);
         var grids = GridsControl();
         DockPanel.SetDock(grids, Dock.Right);
-        topRow.Children.Add(fps); topRow.Children.Add(grids); topRow.Children.Add(_layerBar.Element);
+        var weather = WeatherControl();
+        DockPanel.SetDock(weather, Dock.Right);
+        topRow.Children.Add(fps); topRow.Children.Add(weather); topRow.Children.Add(grids); topRow.Children.Add(_layerBar.Element);
         DockPanel.SetDock(topRow, Dock.Top);
         bar.Children.Add(topRow);
         _fpsText.Width = double.NaN; _fpsText.Margin = new Thickness(8, 0, 8, 2);
@@ -663,9 +665,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         }
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
         GL.Viewport(0, 0, W, H);
-#if SKYRENDER_SKY
         _renderer.SkyTime = (float)Clock.Elapsed.TotalSeconds;   // the clouds drift with each frame drawn
-#endif
         _gpu.Begin();
         _renderer.Render(_camera, W, H);
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
@@ -1564,6 +1564,115 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         row.Children.Add(preload);
         row.Children.Add(LodControl());
         return row;
+    }
+
+    // ---- the Weather choice (WeatherChoice.cs): which weather lights an exterior, changed without rebuilding a cell ----------
+    ComboBox? _weatherBox;
+    System.Windows.Controls.Primitives.ToggleButton? _cloudsButton;
+
+    /// <summary>Show or hide the weather's clouds (the Clouds toggle; a script step): the sky is set again on the renderer,
+    /// no cell is built. Remembered. One sentence back.</summary>
+    internal string SetClouds(bool on)
+    {
+        if (_opt.Interior) throw new InvalidOperationException("an interior has no sky, so there are no clouds to show.");
+        WeatherChoice.SetClouds(on);
+        string said = Relight(() => $"clouds {(on ? "shown" : "hidden")}; the scene is lit by " + WeatherChoice.Describe());
+        Shell.Launcher.RememberWeather();
+        if (_cloudsButton is not null) _cloudsButton.IsChecked = on;
+        return said;
+    }
+    bool _fillingWeather;
+
+    /// <summary>The Weather list beside the Loaded cells choice: Clear (the default), this area's own weather, or one of the
+    /// load order's weathers by name. An interior keeps its own lighting, so the list is off there.</summary>
+    UIElement WeatherControl()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0) };
+        row.Children.Add(new TextBlock { Text = "Weather:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Foreground = Theme.Brush(Theme.Dim) });
+        _weatherBox = new ComboBox { Margin = new Thickness(0, 2, 2, 2), Padding = new Thickness(6, 1, 6, 1), Focusable = false, MaxDropDownHeight = 480,
+            IsEnabled = !_opt.Interior };
+        ToolTipService.SetShowOnDisabled(_weatherBox, true);
+        _weatherBox.ToolTip = _opt.Interior
+            ? "An interior is lit by its own cell lighting; the weather lights exteriors."
+            : "The weather that lights the scene: its sky, clouds, sun, ambient light and fog. Clear is a clear blue sky (SkyrimClear_A); "
+              + "This area's weather is what the game most often shows here (its region's most likely weather); or pick any weather of the load order. "
+              + "A change re-lights the scene without loading any cell again, and is remembered for the next session.";
+        // a remembered weather this load order does not have: Clear instead, said once
+        if (WeatherChoice.Missing(WeatherChoice.Current))
+        {
+            var gone = WeatherChoice.Current;
+            WeatherChoice.Set(null);
+            Shell.SetBanner(Relight(() => $"the remembered weather {gone} is not in this load order, so the scene is lit by Clear"));
+        }
+        FillWeather();
+        _cloudsButton = new System.Windows.Controls.Primitives.ToggleButton { Content = "Clouds", IsChecked = WeatherChoice.Clouds, Margin = new Thickness(4, 2, 2, 2),
+            Padding = new Thickness(6, 1, 6, 1), Focusable = false, IsEnabled = !_opt.Interior,
+            ToolTip = _opt.Interior ? "An interior has no sky."
+                : "Draw the weather's clouds in the sky. Off (the default) keeps the sky, sun, moons and stars and leaves the clouds out, "
+                  + "so they do not draw the eye. A change re-draws the sky without loading any cell again, and is remembered for the next session." };
+        ToolTipService.SetShowOnDisabled(_cloudsButton, true);
+        _cloudsButton.Click += (_, _) => Shell.SetBanner(SetClouds(_cloudsButton.IsChecked == true));
+        _weatherBox.SelectionChanged += (_, _) =>
+        {
+            if (_fillingWeather || _weatherBox.SelectedItem is not ComboBoxItem item) return;
+            var choice = (string?)item.Tag;
+            if (choice == WeatherChoice.Current) return;
+            try { Shell.SetBanner(SetWeather(choice)); }
+            catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); FillWeather(); }
+        };
+        row.Children.Add(_weatherBox);
+        row.Children.Add(_cloudsButton);
+        return row;
+    }
+
+    /// <summary>Pick the Weather list's entry for <paramref name="choice"/> (null: Clear), as a click does (a script step).</summary>
+    internal string ChooseWeather(string? choice)
+    {
+        if (_weatherBox is null || !_weatherBox.IsEnabled) return "the Weather list is not available in this scene";
+        var item = _weatherBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => string.Equals((string?)i.Tag, choice, StringComparison.OrdinalIgnoreCase));
+        if (item is null) return $"the Weather list has no entry for {choice ?? "Clear"}";
+        _weatherBox.SelectedItem = item;
+        return $"Weather list: {item.Content} chosen";
+    }
+
+    void FillWeather()
+    {
+        if (_weatherBox is null) return;
+        _fillingWeather = true;
+        _weatherBox.Items.Clear();
+        foreach (var (label, choice) in WeatherChoice.Items())
+        {
+            var item = new ComboBoxItem { Content = label, Tag = choice };
+            _weatherBox.Items.Add(item);
+            if (choice == WeatherChoice.Current) _weatherBox.SelectedItem = item;
+        }
+        _fillingWeather = false;
+    }
+
+    /// <summary>Light the scene by another weather: null for Clear, "area", or a weather's FormKey. The scene's renderer gets
+    /// the new sky, sun, ambient and fog; no cell is built again. The choice is remembered. One sentence back.</summary>
+    internal string SetWeather(string? choice)
+    {
+        if (_opt.Interior) throw new InvalidOperationException("an interior is lit by its own cell lighting; the weather lights exteriors.");
+        WeatherChoice.Set(choice);
+        string said = Relight(() => "the scene is lit by " + WeatherChoice.Describe());
+        Shell.Launcher.RememberWeather();
+        FillWeather();
+        return said;
+    }
+
+    /// <summary>Choose the weather again for this scene's cell and set it on the renderer (TexturedScene.ApplyLighting).</summary>
+    string Relight(Func<string> words)
+    {
+        if (_opt.Live is not { } session)
+            return words() + "; this scene cannot be re-lit, so the weather applies to the next scene opened";
+        var clock = Stopwatch.StartNew();
+        SceneWeather.Resolve(SceneWeather.LastTarget.Interior, SceneWeather.LastTarget.Cell);
+        TexturedScene.ApplyLighting(_renderer, SceneWeather.StudioSky, session.Textures);
+        Invalidate("weather");
+        string said = words() + $" ({clock.ElapsedMilliseconds} ms, no cell rebuilt)";   // said after the choice resolved
+        Say(said);
+        return said;
     }
 
     bool _fillingGrids;

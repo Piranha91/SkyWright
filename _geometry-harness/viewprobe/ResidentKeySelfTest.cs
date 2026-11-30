@@ -6,10 +6,11 @@ using SkyRender;
 namespace ViewProbe;
 
 /// <summary>
-/// --resident-key-selftest: known answers for <see cref="ResidentKey"/> against the SkyRender package viewprobe runs on.
-/// A 4x4 BC1 texture with its full mip chain (eligible for the compressed route) is written as a loose file, and each
+/// --resident-key-selftest: known answers for the retained scene's resident-texture lookup (BuiltScene.cs, keyed by
+/// SkyRender's public <see cref="ResidentTextureCache.KeyFor(AssetCache, string?)"/>) against the SkyRender package viewprobe
+/// runs on. A 4x4 BC1 texture with its full mip chain (eligible for the compressed route) is written as a loose file, and each
 /// policy (decoded, and the compressed default) uploads it through a real <see cref="GlTextureManager"/> with a resident
-/// cache; the entry must be found through <see cref="ResidentKey.For"/> holding the very handle the load returned, and the
+/// cache; the entry must be found under <c>ResidentTextureCache.KeyFor</c> holding the very handle the load returned, and the
 /// upload must have taken the route the policy names. Needs a GL context; no MO2 instance and no game.
 /// </summary>
 public static class ResidentKeySelfTest
@@ -73,16 +74,16 @@ public static class ResidentKeySelfTest
                 string? disk = cache.ResolveAssetPath(game);
                 string taken = manager.UploadDiagnostics.LastOrDefault()?.Route ?? "none";
                 Check($"{label}: the upload took the {route} route", taken == route, $"took {taken}");
-                string? key = ResidentKey.For(cache, disk);
+                string? key = ResidentTextureCache.KeyFor(cache, disk);
                 bool found = resident.TryPeek(key, out int held);
-                Check($"{label}: the resident entry is found through ResidentKey.For and holds the loaded handle",
+                Check($"{label}: the resident entry is found under ResidentTextureCache.KeyFor and holds the loaded handle",
                       handle != manager.WhiteTexture && found && held == handle,
                       $"key {key}; loaded {handle}, found {found}, held {held}, {resident.Count} entr{(resident.Count == 1 ? "y" : "ies")}");
             }
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
         Console.WriteLine(failed == 0 ? "resident-key self-test: all known answers hold"
-            : $"resident-key self-test: {failed} known answer(s) failed: the key ResidentKey.For forms is not the one this SkyRender package uses; fix ResidentKey.cs to match it.");
+            : $"resident-key self-test: {failed} known answer(s) failed: this SkyRender package's LoadTexture does not store under its own ResidentTextureCache.KeyFor, a SkyRender defect to report there.");
         return failed == 0 ? 0 : 1;
     }
 }

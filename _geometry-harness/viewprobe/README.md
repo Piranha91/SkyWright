@@ -323,7 +323,8 @@ A successful save or size check alone does not establish clean pixels.
 
   | Feature | Default | Opt out / in |
   |---|---|---|
-  | Exterior weather (sky gradient, sun on the climate's path, ambient, fog) | on: the cell's region's most likely weather, else the worldspace climate's, else SkyrimClear | `--no-weather`; `--weather NAME` picks one |
+  | Exterior weather (sky, clouds, sun on the climate's path, ambient, fog) | on: the clear `SkyrimClear_A` (`10E1F2:Skyrim.esm`) | `--weather area` for the area's own (the cell's region's most likely weather, else the worldspace climate's, else SkyrimClear); `--weather NAME` picks one; `--no-weather` for the studio lights |
+  | Clouds in the sky (the weather's cloud layers) | off: the dome, sun, moons and stars only | `--clouds on` |
   | Weather / cell image space | on | `--no-imagespace` |
   | Sun shadows | on whenever a weather lights the frame | `--no-shadows` (`--shadows` forces them) |
   | Interior cell lighting (XCLL, image space, placed lights) | on | `--no-cell-lighting` |
@@ -334,9 +335,14 @@ A successful save or size check alone does not establish clean pixels.
   | Near-field grass (LAND-placed GRAS in the drawn cells) | on | `--no-grass` (costs about 0.1 s on Riverwood) |
   | World read (the walk fed from SkyWright.Engine's prepared files, `WorldReadFeed.cs`) | on | `--world-read on\|off` or `SKYWRIGHT_WORLD_READ`; files in `--world-read-cache DIR`, `SKYWRIGHT_WORLD_READ_CACHE`, else `%LOCALAPPDATA%/SkyWright/world-read` |
 
-  The default exterior weather follows the region, as the game picks it: Riverwood's region
-  WeatherPineForest gives SkyrimCloudy (35 of 100), so match an in-game capture taken with
-  `fw 81A` by passing `--weather SkyrimClear`.
+  The default exterior weather is the clear `SkyrimClear_A` (Piranha, 2026-11-29: the area's clouds distract from what
+  is being looked at). Before 2026-11-29 the default followed the region, as the game picks it (Riverwood's region
+  WeatherPineForest gives SkyrimCloudy, 35 of 100); that is now `--weather area`, so exterior pictures made before then
+  are not comparable with the default ones. Match an in-game capture taken with `fw 81A` by passing
+  `--weather SkyrimClear`. The clouds are off by default too (`--clouds on` draws the weather's cloud layers; the sky
+  pass draws even SkyrimClear_A's 12 layers as heavy cloud, a SkyRender fidelity question on its docket). The weather a
+  frame was lit by is part of its identity: the PNG's `viewprobe-weather` entry and the capture configuration's
+  `View.weather` (`SceneWeather.Token`: the record's FormKey and slot and `+clouds-on` / `+clouds-off`, or `none`).
 - **Cell lighting (interiors):** on by default (`--no-cell-lighting` keeps the fixed studio lights);
   lights an interior from its own records (`CellLighting.cs`): the cell's XCLL ambient, directional colour (times
   its fade, at its rotation) and fog, each value the cell marks as inherited taken from its
@@ -355,9 +361,11 @@ A successful save or size check alone does not establish clean pixels.
   candle close-up 54,44,27 vs 59,48,31, with the pillar beside the central hearth unlit as in game
   (with XRDS read as a replacement radius these were 56,43,24, 100,84,52 and 76,60,35).
 - **Weather:** on by default for exteriors (`--no-weather` keeps the fixed studio lights). Without
-  `--weather` the WTHR is the target cell's region's most likely weather (CELL XCLR -> REGN weather
+  `--weather` the WTHR is the clear `SkyrimClear_A` (`10E1F2:Skyrim.esm`); with `--weather area` it is the
+  target cell's region's most likely weather (CELL XCLR -> REGN weather
   data, the highest-priority region with weather, its highest-chance entry), else the worldspace
-  climate's (WRLD CNAM -> CLMT; the Tamriel climate lists SkyrimCloudy alone), else SkyrimClear; the
+  climate's (WRLD CNAM -> CLMT; the Tamriel climate lists SkyrimCloudy alone), else SkyrimClear (and so
+  when an order lacks `SkyrimClear_A`, which the console says); interiors take none unless `--weather` names one; the
   console says which and why (`VP_WEATHER_LIST=1` prints the climate's list). `--weather NAME` (a
   WTHR EditorID such as `SkyrimClear`, or a FormKey such as `00081A:Skyrim.esm`) picks one, and
   `--weather-slot day|sunrise|sunset|night` (default `day`) the time of day. The scene is lit from
@@ -394,7 +402,8 @@ A successful save or size check alone does not establish clean pixels.
   shadowed; the ambient is not. Against the Riverwood noon close-up the shadowed grass matches the
   game's tone (38,51,37 vs 33,45,34) but covers less of the frame (37% vs 59%: tree crowns cast
   thinner shadows here), and the sunlit grass stays about 13% bright. Costs one depth pass per frame.
-  The console also prints the slot's six directional ambient colours. Colour-balance diagnostics
+  The console also prints the slot's six directional ambient colours (and, with `VP_SKY_LAYERS=1`, each
+  cloud layer the sky draws: texture, alpha at the slot, colour; `VP_SKY_OFF=1` drops the sky pass). Colour-balance diagnostics
   (not engine behaviour): `VP_WEATHER_NO_FOG=1` drops the fog, `VP_WEATHER_AMBIENT_SCALE=X` scales
   the ambient, `VP_WEATHER_AMBIENT_FROM=0..5` takes the ambient from +X, -X, +Y, -Y, +Z or -Z instead
   of -Z (6 = their mean; 4 = the earlier +Z).

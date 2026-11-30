@@ -1,4 +1,3 @@
-#if SKYRENDER_SKY
 using SkyRender;
 using GlVec2 = OpenTK.Mathematics.Vector2;
 using GlVec3 = OpenTK.Mathematics.Vector3;
@@ -21,7 +20,9 @@ internal static class SceneSky
 
     static GlVec3 G(System.Numerics.Vector3 v) => new(v.X, v.Y, v.Z);
 
-    internal static SkySettings Settings(SceneWeather w, SkyGradient? gradient, Func<string, int?> loadTexture)
+    /// <summary>The sky SkyRender draws for <paramref name="w"/>; with <paramref name="clouds"/> false it gets no cloud layers
+    /// (SkySettings.Clouds empty: DrawSkyClouds draws nothing) and keeps the dome, sun, moons and stars.</summary>
+    internal static SkySettings Settings(SceneWeather w, SkyGradient? gradient, Func<string, int?> loadTexture, bool clouds)
     {
         bool night = w.Slot == "night";
         var sky = SceneWeather.WorldClimate is { } k && SceneWeather.ClimateSkies.TryGetValue(k, out var c) ? c : default;
@@ -32,7 +33,7 @@ internal static class SceneSky
         {
             LoadTexture = loadTexture,
             Gradient = gradient,
-            Clouds = w.Clouds.Select(l => new SkyCloudLayer(Tex(l.Texture), G(l.Color), l.Alpha, new GlVec2(l.XSpeed, l.YSpeed))).ToList(),
+            Clouds = !clouds ? [] : w.Clouds.Select(l => new SkyCloudLayer(Tex(l.Texture), G(l.Color), l.Alpha, new GlVec2(l.XSpeed, l.YSpeed))).ToList(),
             Sun = night ? null : new SkySun(sky.Sun is { } s ? Tex(s) : null, sky.Glare is { } gl ? Tex(gl) : null, G(w.SunColor)),
             Moons = moons,
             Stars = night ? new SkyStars(@"textures\sky\skystars.dds", 1f) : null,
@@ -46,12 +47,15 @@ internal static class SceneSky
         return p.StartsWith(@"textures\", StringComparison.OrdinalIgnoreCase) ? p : @"textures\" + p;
     }
 
-    internal static string Describe(SceneWeather w)
+    internal static string Describe(SceneWeather w, bool clouds)
     {
         var sky = SceneWeather.WorldClimate is { } k && SceneWeather.ClimateSkies.TryGetValue(k, out var c) ? c : default;
-        return $"drawn: {w.Clouds.Count} cloud layer(s), " + (w.Slot == "night"
+        // each layer as drawn (VP_SKY_LAYERS=1): its texture, alpha at the slot, and colour
+        string layers = Environment.GetEnvironmentVariable("VP_SKY_LAYERS") == "1"
+            ? " [" + string.Join("; ", w.Clouds.Select(l => $"{System.IO.Path.GetFileName(l.Texture)} alpha {l.Alpha:0.##} colour {l.Color:0.00}")) + "]" : "";
+        string drawn = clouds ? $"{w.Clouds.Count} cloud layer(s){layers}" : $"no clouds (--clouds on draws the weather's {w.Clouds.Count} layer(s){layers})";
+        return $"drawn: {drawn}, " + (w.Slot == "night"
             ? $"stars, moons {(sky.Masser ? "Masser " : "")}{(sky.Secunda ? "Secunda" : "")}(at stand-in places)"
             : $"sun {(sky.Sun ?? "(no climate texture)")}");
     }
 }
-#endif

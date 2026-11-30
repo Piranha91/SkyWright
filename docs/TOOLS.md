@@ -7875,7 +7875,7 @@ Source: [_geometry-harness/viewprobe/Program.cs](../_geometry-harness/viewprobe/
 
 **Does the retained scene look a resident texture up under the key this SkyRender package stores it by, under each texture policy?**
 
-Check ResidentKey.cs after a SkyRender package change, or when a --reuse-cell render refuses a texture as evicted: a real texture is uploaded through GlTextureManager under the decoded and the compressed policy and must be found through the helper.
+Check the retained scene's resident-texture lookup after a SkyRender package change, or when a --reuse-cell render refuses a texture as evicted: a real texture is uploaded through GlTextureManager under the decoded and the compressed policy and must be found under SkyRender's ResidentTextureCache.KeyFor.
 
 Selector: `--resident-key-selftest`
 
@@ -8086,6 +8086,7 @@ Modifiers (do not select a separate mode):
 - `--cells` — Set cells for this invocation; consult the linked parser for accepted values.
 - `--clear-bounds` — Set clear bounds for this invocation; consult the linked parser for accepted values.
 - `--clear-reach` — Set clear reach for this invocation; consult the linked parser for accepted values.
+- `--clouds` — Draw the weather's cloud layers in the sky: on or off (default off; the dome, sun, moons and stars stay).
 - `--conflicts` — Set conflicts for this invocation; consult the linked parser for accepted values.
 - `--depth-measurement` — With --planes-report: the same depth measurement without appearance work (only alpha-tested diffuses load; masks only for shapes with visible pixels).
 - `--depth-measurement-selftest` — Known answers for the depth-measurement mode's texture keep rule and mask rule; needs no instance or GL context.
@@ -8137,7 +8138,7 @@ Modifiers (do not select a separate mode):
 - `--no-terrain` — Set no terrain for this invocation; consult the linked parser for accepted values.
 - `--no-terrain-layers` — Set no terrain layers for this invocation; consult the linked parser for accepted values.
 - `--no-water` — Set no water for this invocation; consult the linked parser for accepted values.
-- `--no-weather` — Exteriors keep the fixed studio lights instead of their region's weather (sky, sun, ambient, fog, image space, sun shadows).
+- `--no-weather` — Exteriors keep the fixed studio lights instead of a weather (sky, sun, ambient, fog, image space, sun shadows).
 - `--npc-no-outfit` — Set npc no outfit for this invocation; consult the linked parser for accepted values.
 - `--npc-puck` — Actor marker mode on, off or auto: controls the yellow disc and rim; auto enables it for steep overhead views.
 - `--occlusion-band-counts` — With --depth-measurement and a 1200-square frame: include per-shape visible counts in the frozen central rows [262,938), using the same depth comparison as the full visibility count; every worklist shot must remain square.
@@ -8175,7 +8176,7 @@ Modifiers (do not select a separate mode):
 - `--tex` — Set tex for this invocation; consult the linked parser for accepted values.
 - `--visibility-budget` — Set visibility budget for this invocation; consult the linked parser for accepted values.
 - `--water-arm` — Set water arm for this invocation; consult the linked parser for accepted values.
-- `--weather` — Light an exterior from this WTHR (EditorID or FormKey) instead of its region's most likely weather.
+- `--weather` — Light from this WTHR (EditorID or FormKey), or area for the exterior's own (its region's most likely weather); without it an exterior takes the clear SkyrimClear_A.
 - `--weather-slot` — The weather's time of day: day (default), sunrise, sunset or night.
 - `--worklist-readiness-sha256` — Set worklist readiness sha256 for this invocation; consult the linked parser for accepted values.
 - `--worklist-selection` — Set worklist selection for this invocation; consult the linked parser for accepted values.

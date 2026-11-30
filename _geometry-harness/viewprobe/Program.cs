@@ -136,8 +136,8 @@ if (args.Length >= 1 && args[0] == "--depth-measurement-selftest")
 // synthetic depth with ties, uncovered pixels and hidden pixels. Needs a GL context, no MO2 instance and no game.
 if (args.Length >= 1 && args[0] == "--occlusion-query-selftest")
     return ViewProbe.OcclusionQuerySelfTest.Run();
-// Known answers for ResidentKey.cs against this SkyRender package: a real texture uploaded through GlTextureManager under
-// each texture policy is found in the resident cache under the key the retained scene looks it up by. Needs a GL context,
+// Known answers for the retained scene's resident-texture lookup against this SkyRender package: a real texture uploaded
+// through GlTextureManager under each texture policy is found in the resident cache under ResidentTextureCache.KeyFor. Needs a GL context,
 // no MO2 instance and no game.
 if (args.Length >= 1 && args[0] == "--resident-key-selftest")
     return ViewProbe.ResidentKeySelfTest.Run();
@@ -677,7 +677,15 @@ for (int i = argStart; i < args.Length; i++)
     else if (args[i] == "--no-water") drawWater = false;
     else if (args[i] == "--no-coverings") drawCoverings = false;
     else if (args[i] == "--no-terrain-layers") drawTerrainLayers = false;
-    else if (args[i] == "--weather" && i + 1 < args.Length) ViewProbe.SceneWeather.Requested = args[++i];
+    // --weather NAME|FormKey|area (SceneWeather.cs): without it an exterior takes the clear SkyrimClear_A; area is its own
+    else if (args[i] == "--weather" && i + 1 < args.Length) { ViewProbe.SceneWeather.Requested = args[++i]; ViewProbe.SceneWeather.Auto = true; }
+    else if (args[i] == "--clouds")
+    {
+        // --clouds on|off (SceneWeather.CloudsOn): the weather's cloud layers in the sky; off by default
+        string c = i + 1 < args.Length ? args[++i].ToLowerInvariant() : "";
+        if (c is not ("on" or "off")) { Console.Error.WriteLine("--clouds takes on or off (off, the default, draws the sky without the weather's clouds)."); return 2; }
+        ViewProbe.SceneWeather.CloudsOn = c == "on";
+    }
     else if (args[i] == "--weather-slot" && i + 1 < args.Length) ViewProbe.SceneWeather.RequestedSlot = args[++i].ToLowerInvariant();
     else if (args[i] == "--no-imagespace") ViewProbe.SceneWeather.ImageSpaceOff = true;
     else if (args[i] == "--no-weather") { ViewProbe.SceneWeather.Auto = false; ViewProbe.SceneWeather.Requested = null; }
@@ -4791,6 +4799,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 View = new { navPlugin, navCellSpecs, navVersionSpecs, comparePlugins = compare is { } pair ? new[] { pair.A, pair.B } : null,
                              cullAbove, bosMode, stateView, replayArgs = shotReplay,
                              texturePolicy = ViewProbe.TexturePolicy.Current.Label,   // changes texture pixels (TexturePolicy.cs)
+                             weather = ViewProbe.SceneWeather.Token,   // lights the frame (SceneWeather.cs)
                              worldRead = ViewProbe.WorldReadChoice.ShotToken },   // which read the walk came from (WorldReadFeed.cs)
                 Note = "Input configuration before diagnostic view transformations; inspect PNG pose and view settings before media qualification."
             };

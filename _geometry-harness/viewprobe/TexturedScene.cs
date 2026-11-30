@@ -502,6 +502,92 @@ static class TexturedScene
         return folders;
     }
 
+    /// <summary>The scene's lights, sky and fog: the fixed studio lights, replaced by <see cref="SceneWeather.Current"/>'s
+    /// sky, sun, ambient, fog and image space when a weather lights the frame. A shot sets them on its renderer; the app sets
+    /// them again on its live renderer when its Weather choice changes, with no cell rebuilt (nothing here touches a mesh).
+    /// <paramref name="skyColor"/>: the studio background (the --sky colour).</summary>
+    internal static void ApplyLighting(GlRenderer renderer, Vector3 skyColor, GlTextureManager textures)
+    {
+        SceneWeather.StudioSky = skyColor;
+        // The sky. GlRenderer.Render() clears the frame AGAIN with its own ClearColor, so this
+        // is the setting that decides the background — the GL.ClearColor in Draw() below only
+        // matters for the instant before the library's clear lands on top of it.
+        renderer.ClearColor = new GlVec3(skyColor.X, skyColor.Y, skyColor.Z);
+        renderer.SetAmbientIntensity(0.55f);
+        renderer.SetKeyLight(azimuthDeg: 135f, elevationDeg: 55f, intensity01: 0.85f, new GlVec3(1f, 0.98f, 0.92f));
+        renderer.SetFillLight(azimuthDeg: 315f, elevationDeg: 20f, intensity01: 0.35f, new GlVec3(0.85f, 0.9f, 1f));
+        // --weather (SceneWeather.cs): the WTHR's sky, sun, ambient and fog replace the fixed studio
+        // lights. The sun is placed from the worldspace's climate (below); there is no fill light in the engine.
+        renderer.Fog = null;
+        renderer.ImageSpace = null;
+        renderer.SkyColor = null;
+        renderer.SkyGradient = null;
+        renderer.Sky = null;                                // a reused renderer may carry a weather's sky
+        renderer.Lights[0].Color = new GlVec3(1f, 1f, 1f);   // a reused renderer may carry a weather's ambient
+        if (SceneWeather.Requested is not null && !SceneWeather.IsArea(SceneWeather.Requested) && SceneWeather.Current is null)
+            Console.WriteLine($"   weather: no WTHR '{SceneWeather.Requested}' in the load order (or this walk was retained) - studio lights kept");
+        if (SceneWeather.Current is { } sw)
+        {
+            if (!SceneWeather.SkyGiven) renderer.ClearColor = new GlVec3(sw.SkyUpper.X, sw.SkyUpper.Y, sw.SkyUpper.Z);
+            renderer.SkyColor = new GlVec3(sw.SkyUpper.X, sw.SkyUpper.Y, sw.SkyUpper.Z);
+            renderer.Lights[0].Color = new GlVec3(sw.AmbientUp.X, sw.AmbientUp.Y, sw.AmbientUp.Z);
+            renderer.SetAmbientIntensity(1f);
+            // The image space: the engine scales the sun's colour by its HDR sunlight scale and
+            // finishes the frame with its tone map and cinematic grade (SkyRender ImageSpaceFinish).
+            var isd = SceneWeather.ImageSpaceOff ? null : SceneWeather.ImageSpaceData;
+            // The sun's direction from the worldspace's climate at --game-hour (SceneWeather.SunPath);
+            // the fixed studio direction when there is no climate. VP_SUN_FIXED=1 keeps the fixed one.
+            var sunPath = Environment.GetEnvironmentVariable("VP_SUN_FIXED") == "1" ? null : SceneWeather.SunPath();
+            renderer.SetKeyLight(azimuthDeg: sunPath?.Azimuth ?? 135f, elevationDeg: sunPath?.Elevation ?? 55f,
+                                 intensity01: isd?.SunlightScale ?? 1f,
+                                 new GlVec3(sw.Sunlight.X, sw.Sunlight.Y, sw.Sunlight.Z));
+            Console.WriteLine(sunPath is { } spx ? $"   weather sun: {spx.Text}"
+                                                 : "   weather sun: fixed studio direction (azimuth 135, elevation 55) - no climate read");
+            if (isd is not null)
+                renderer.ImageSpace = new ImageSpaceFinish(isd.White, isd.Saturation, isd.Brightness, isd.Contrast,
+                    new GlVec3(isd.TintColor.X, isd.TintColor.Y, isd.TintColor.Z), isd.TintAmount, SceneWeather.AdaptedLuminance);
+            renderer.SetFillLight(azimuthDeg: 315f, elevationDeg: 20f, intensity01: 0f, new GlVec3(1f, 1f, 1f));
+            // The sky by elevation (SceneWeather.SkyKeys): what sky-reflecting water reflects, per pixel,
+            // and the frame's background (the dome at 20 degrees; the fogged sky is nearly flat).
+            // VP_SKY_FLAT=1 keeps the single sky-upper colour; VP_SKY_NO_FOG=1 drops the fog over the sky.
+            if (Environment.GetEnvironmentVariable("VP_SKY_FLAT") != "1")
+            {
+                var skyKeys = sw.SkyKeys(isd?.SkyScale ?? 0f, fog: Environment.GetEnvironmentVariable("VP_SKY_NO_FOG") != "1");
+                renderer.SkyGradient = new SkyGradient(skyKeys.Select(k => new SkyGradientKey(k.El, new GlVec3(k.Color.X, k.Color.Y, k.Color.Z))).ToArray());
+                if (!SceneWeather.SkyGiven) renderer.ClearColor = renderer.SkyGradient.At(20f);
+                Console.WriteLine($"   weather sky: gradient of {skyKeys.Length} keys, horizon {skyKeys[0].Color:0.000}, 20 deg {renderer.SkyGradient.At(20f):0.000}, zenith {skyKeys[^1].Color:0.000}");
+                // The sky itself (SceneSky.cs): the dome by the gradient, the weather's cloud layers (--clouds on; off by
+                // default), the climate's sun, and the moons and stars at night. VP_SKY_OFF=1 keeps the plain background.
+                if (Environment.GetEnvironmentVariable("VP_SKY_OFF") != "1")
+                {
+                    renderer.Sky = SceneSky.Settings(sw, renderer.SkyGradient, GlWorldFactory.LoaderFor(textures), SceneWeather.CloudsOn);
+                    Console.WriteLine($"   weather sky: {SceneSky.Describe(sw, SceneWeather.CloudsOn)}");
+                }
+            }
+            // Diagnostics for the colour balance (README, VP_WEATHER_*): drop the fog, or scale the ambient.
+            if (float.TryParse(Environment.GetEnvironmentVariable("VP_WEATHER_AMBIENT_SCALE"),
+                               System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ambScale))
+                renderer.SetAmbientIntensity(ambScale);
+            // VP_WEATHER_AMBIENT_FROM=0..5: take the ambient from another of the six directional
+            // ambient colours (+X, -X, +Y, -Y, +Z, -Z) instead of -Z, or 6 = their mean.
+            if (int.TryParse(Environment.GetEnvironmentVariable("VP_WEATHER_AMBIENT_FROM"), out var ambFrom)
+                && sw.Ambient6.Length == 6 && ambFrom >= 0 && ambFrom <= 6)
+            {
+                var ac = ambFrom == 6 ? (sw.Ambient6[0] + sw.Ambient6[1] + sw.Ambient6[2] + sw.Ambient6[3] + sw.Ambient6[4] + sw.Ambient6[5]) / 6f
+                                      : sw.Ambient6[ambFrom];
+                renderer.Lights[0].Color = new GlVec3(ac.X, ac.Y, ac.Z);
+            }
+            renderer.Fog = Environment.GetEnvironmentVariable("VP_WEATHER_NO_FOG") == "1" ? null : sw.FogFar > sw.FogNear
+                ? new DistanceFog(new GlVec3(sw.FogNearColor.X, sw.FogNearColor.Y, sw.FogNearColor.Z),
+                                  new GlVec3(sw.FogFarColor.X, sw.FogFarColor.Y, sw.FogFarColor.Z),
+                                  sw.FogNear, sw.FogFar, sw.FogPower, sw.FogMax)
+                : null;
+            Console.WriteLine($"   weather: {sw}" + (SceneWeather.CurrentWhy is { } why ? $"  [{why}; --no-weather for the studio lights]" : ""));
+            if (SceneWeather.ImageSpaceText is { } ist)
+                Console.WriteLine($"   weather image space ({(isd is null ? "not applied" : $"applied, adapted luminance {SceneWeather.AdaptedLuminance:0.###}; bloom and eye adaptation not modelled; sky scale on the sky gradient only")}): {ist}");
+        }
+    }
+
     internal static string StaticInputKey(string preparedIdentity, IReadOnlyList<SceneRef> refs,
         IReadOnlyDictionary<string, List<(Vector3 A, Vector3 B, Vector3 C)>> terrainPatches,
         IReadOnlyList<(string Diffuse, List<(Vector3 A, Vector3 B, Vector3 C, float Oa, float Ob, float Oc)> Tris)> terrainLayers,
@@ -726,84 +812,7 @@ static class TexturedScene
             renderer.ShadowBounds = null;
             renderer.PointLights.Clear();
             renderer.EnableAmbientOcclusion = false;
-            // The sky. GlRenderer.Render() clears the frame AGAIN with its own ClearColor, so this
-            // is the setting that decides the background — the GL.ClearColor in Draw() below only
-            // matters for the instant before the library's clear lands on top of it.
-            renderer.ClearColor = new GlVec3(skyColor.X, skyColor.Y, skyColor.Z);
-            renderer.SetAmbientIntensity(0.55f);
-            renderer.SetKeyLight(azimuthDeg: 135f, elevationDeg: 55f, intensity01: 0.85f, new GlVec3(1f, 0.98f, 0.92f));
-            renderer.SetFillLight(azimuthDeg: 315f, elevationDeg: 20f, intensity01: 0.35f, new GlVec3(0.85f, 0.9f, 1f));
-            // --weather (SceneWeather.cs): the WTHR's sky, sun, ambient and fog replace the fixed studio
-            // lights. The sun is placed from the worldspace's climate (below); there is no fill light in the engine.
-            renderer.Fog = null;
-            renderer.ImageSpace = null;
-            renderer.SkyColor = null;
-            renderer.SkyGradient = null;
-            renderer.Lights[0].Color = new GlVec3(1f, 1f, 1f);   // a reused renderer may carry a weather's ambient
-            if (SceneWeather.Requested is not null && SceneWeather.Current is null)
-                Console.WriteLine($"   weather: no WTHR '{SceneWeather.Requested}' in the load order (or this walk was retained) - studio lights kept");
-            if (SceneWeather.Current is { } sw)
-            {
-                if (!SceneWeather.SkyGiven) renderer.ClearColor = new GlVec3(sw.SkyUpper.X, sw.SkyUpper.Y, sw.SkyUpper.Z);
-                renderer.SkyColor = new GlVec3(sw.SkyUpper.X, sw.SkyUpper.Y, sw.SkyUpper.Z);
-                renderer.Lights[0].Color = new GlVec3(sw.AmbientUp.X, sw.AmbientUp.Y, sw.AmbientUp.Z);
-                renderer.SetAmbientIntensity(1f);
-                // The image space: the engine scales the sun's colour by its HDR sunlight scale and
-                // finishes the frame with its tone map and cinematic grade (SkyRender ImageSpaceFinish).
-                var isd = SceneWeather.ImageSpaceOff ? null : SceneWeather.ImageSpaceData;
-                // The sun's direction from the worldspace's climate at --game-hour (SceneWeather.SunPath);
-                // the fixed studio direction when there is no climate. VP_SUN_FIXED=1 keeps the fixed one.
-                var sunPath = Environment.GetEnvironmentVariable("VP_SUN_FIXED") == "1" ? null : SceneWeather.SunPath();
-                renderer.SetKeyLight(azimuthDeg: sunPath?.Azimuth ?? 135f, elevationDeg: sunPath?.Elevation ?? 55f,
-                                     intensity01: isd?.SunlightScale ?? 1f,
-                                     new GlVec3(sw.Sunlight.X, sw.Sunlight.Y, sw.Sunlight.Z));
-                Console.WriteLine(sunPath is { } spx ? $"   weather sun: {spx.Text}"
-                                                     : "   weather sun: fixed studio direction (azimuth 135, elevation 55) - no climate read");
-                if (isd is not null)
-                    renderer.ImageSpace = new ImageSpaceFinish(isd.White, isd.Saturation, isd.Brightness, isd.Contrast,
-                        new GlVec3(isd.TintColor.X, isd.TintColor.Y, isd.TintColor.Z), isd.TintAmount, SceneWeather.AdaptedLuminance);
-                renderer.SetFillLight(azimuthDeg: 315f, elevationDeg: 20f, intensity01: 0f, new GlVec3(1f, 1f, 1f));
-                // The sky by elevation (SceneWeather.SkyKeys): what sky-reflecting water reflects, per pixel,
-                // and the frame's background (the dome at 20 degrees; the fogged sky is nearly flat).
-                // VP_SKY_FLAT=1 keeps the single sky-upper colour; VP_SKY_NO_FOG=1 drops the fog over the sky.
-                if (Environment.GetEnvironmentVariable("VP_SKY_FLAT") != "1")
-                {
-                    var skyKeys = sw.SkyKeys(isd?.SkyScale ?? 0f, fog: Environment.GetEnvironmentVariable("VP_SKY_NO_FOG") != "1");
-                    renderer.SkyGradient = new SkyGradient(skyKeys.Select(k => new SkyGradientKey(k.El, new GlVec3(k.Color.X, k.Color.Y, k.Color.Z))).ToArray());
-                    if (!SceneWeather.SkyGiven) renderer.ClearColor = renderer.SkyGradient.At(20f);
-                    Console.WriteLine($"   weather sky: gradient of {skyKeys.Length} keys, horizon {skyKeys[0].Color:0.000}, 20 deg {renderer.SkyGradient.At(20f):0.000}, zenith {skyKeys[^1].Color:0.000}");
-#if SKYRENDER_SKY
-                    // The sky itself (SceneSky.cs): the dome by the gradient, the weather's cloud layers, the climate's sun, and
-                    // the moons and stars at night. VP_SKY_OFF=1 keeps the plain background.
-                    if (Environment.GetEnvironmentVariable("VP_SKY_OFF") != "1")
-                    {
-                        renderer.Sky = SceneSky.Settings(sw, renderer.SkyGradient, GlWorldFactory.LoaderFor(textures));
-                        Console.WriteLine($"   weather sky: {SceneSky.Describe(sw)}");
-                    }
-#endif
-                }
-                // Diagnostics for the colour balance (README, VP_WEATHER_*): drop the fog, or scale the ambient.
-                if (float.TryParse(Environment.GetEnvironmentVariable("VP_WEATHER_AMBIENT_SCALE"),
-                                   System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ambScale))
-                    renderer.SetAmbientIntensity(ambScale);
-                // VP_WEATHER_AMBIENT_FROM=0..5: take the ambient from another of the six directional
-                // ambient colours (+X, -X, +Y, -Y, +Z, -Z) instead of -Z, or 6 = their mean.
-                if (int.TryParse(Environment.GetEnvironmentVariable("VP_WEATHER_AMBIENT_FROM"), out var ambFrom)
-                    && sw.Ambient6.Length == 6 && ambFrom >= 0 && ambFrom <= 6)
-                {
-                    var ac = ambFrom == 6 ? (sw.Ambient6[0] + sw.Ambient6[1] + sw.Ambient6[2] + sw.Ambient6[3] + sw.Ambient6[4] + sw.Ambient6[5]) / 6f
-                                          : sw.Ambient6[ambFrom];
-                    renderer.Lights[0].Color = new GlVec3(ac.X, ac.Y, ac.Z);
-                }
-                renderer.Fog = Environment.GetEnvironmentVariable("VP_WEATHER_NO_FOG") == "1" ? null : sw.FogFar > sw.FogNear
-                    ? new DistanceFog(new GlVec3(sw.FogNearColor.X, sw.FogNearColor.Y, sw.FogNearColor.Z),
-                                      new GlVec3(sw.FogFarColor.X, sw.FogFarColor.Y, sw.FogFarColor.Z),
-                                      sw.FogNear, sw.FogFar, sw.FogPower, sw.FogMax)
-                    : null;
-                Console.WriteLine($"   weather: {sw}" + (SceneWeather.CurrentWhy is { } why ? $"  [{why}; --no-weather for the studio lights]" : ""));
-                if (SceneWeather.ImageSpaceText is { } ist)
-                    Console.WriteLine($"   weather image space ({(isd is null ? "not applied" : $"applied, adapted luminance {SceneWeather.AdaptedLuminance:0.###}; bloom and eye adaptation not modelled; sky scale on the sky gradient only")}): {ist}");
-            }
+            ApplyLighting(renderer, skyColor, textures);
         }
         var meshes = new List<GlMesh>();
         var borrowedNpcMeshes = new List<GlMesh>();
@@ -849,7 +858,7 @@ static class TexturedScene
                 return new(loaded, missing ? [gamePath] : []);
             }
             var lease = isStatic && builtScene is not null
-                ? builtScene.Texture(category, gamePath, diskPath, ResidentKey.For(cache, diskPath), LoadAndCaptureMissing, manager.WhiteTexture)
+                ? builtScene.Texture(category, gamePath, diskPath, ResidentTextureCache.KeyFor(cache, diskPath), LoadAndCaptureMissing, manager.WhiteTexture)
                 : LoadAndCaptureMissing();
             int handle = lease.Handle;
             retainedMissingTexturePaths.UnionWith(lease.MissingPaths);
@@ -4089,6 +4098,9 @@ static class TexturedScene
         // the texture policy the frame was drawn under (TexturePolicy.cs): it changes texture pixels, so a frame says it
         img.Metadata.GetPngMetadata().TextData.Add(new SixLabors.ImageSharp.Formats.Png.Chunks.PngTextData(
             "viewprobe-textures", TexturePolicy.Current.Token, string.Empty, string.Empty));
+        // the weather that lit it (SceneWeather.Token: the record and slot, or none): it sets the sky, sun, ambient and fog
+        img.Metadata.GetPngMetadata().TextData.Add(new SixLabors.ImageSharp.Formats.Png.Chunks.PngTextData(
+            "viewprobe-weather", SceneWeather.Token, string.Empty, string.Empty));
         // which read the frame's walk came from (WorldReadFeed.cs): recorded, not a reuse key (it draws the same records)
         img.Metadata.GetPngMetadata().TextData.Add(new SixLabors.ImageSharp.Formats.Png.Chunks.PngTextData(
             "viewprobe-world-read", WorldReadChoice.ShotToken, string.Empty, string.Empty));

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Runs viewprobe's resident-key known answers (ResidentKey.cs: a real texture uploaded through SkyRender's
-GlTextureManager under each texture policy is found under the key the retained scene looks it up by) against the built
+"""Runs viewprobe's resident-key known answers (a real texture uploaded through SkyRender's
+GlTextureManager under each texture policy is found under ResidentTextureCache.KeyFor, the key the retained scene looks it up by) against the built
 viewprobe. Needs a GL context. Fails, named, when viewprobe is not built.
 
     python -B _geometry-harness/viewprobe/tools/test_resident_key.py
