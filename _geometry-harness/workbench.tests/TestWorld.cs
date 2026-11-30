@@ -63,7 +63,7 @@ public static class TestCorpus
     static readonly Lazy<string> Generated = new(() =>
     {
         var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "hc-wb-corpus-" + Guid.NewGuid().ToString("N"));
-        HousecarlGenerator.CorpusGenerator.GenerateAll(System.IO.Path.Combine(dir, "gen"), System.IO.Path.Combine(dir, "ref"));
+        SkyWright.Rulebook.CorpusGenerator.GenerateAll(System.IO.Path.Combine(dir, "gen"), System.IO.Path.Combine(dir, "ref"));
         AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { Directory.Delete(dir, true); } catch { } };
         return System.IO.Path.Combine(dir, "gen", "corpus.json");
     });

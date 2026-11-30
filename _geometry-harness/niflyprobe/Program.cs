@@ -4,7 +4,7 @@ using System.Linq;
 using System.Reflection;
 using SkyWright.RunLog;
 
-// Reflection probe over Nifly 1.1.0 — the version houseCARL pins.
+// Reflection probe over Nifly — the build every SkyWright program reads meshes with (1.1.0-housecarl.4, packages/local).
 //   niflyprobe             round 2: the TRANSFORM surface (a shape's own T/R/S is local to its parent;
 //                          a world-space AABB needs the accumulated chain — what does the library offer?)
 //   niflyprobe collision   round 3: the HAVOK SHAPE surface — every bhk shape the collision decoder must read

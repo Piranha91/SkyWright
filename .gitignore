@@ -17,6 +17,8 @@ x86/
 
 ## NuGet and test results
 *.nupkg
+# ...except the vendored package source nuget.config names (packages/local: the Nifly build SkyWright ships)
+!/packages/local/*.nupkg
 *.snupkg
 .nuget/
 [Tt]est[Rr]esult*/

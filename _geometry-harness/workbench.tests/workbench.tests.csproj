@@ -29,6 +29,6 @@
     <ProjectReference Include="..\viewprobe\viewprobe.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
-    <ProjectReference Include="$(HousecarlSrc)housecarl-generator\housecarl-generator.csproj" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Rulebook\SkyWright.Rulebook.csproj" />
   </ItemGroup>
 </Project>

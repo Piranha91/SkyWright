@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SkyWright's test kit: helpers that write test inputs, owned once for every test program (decoupling stage 2d).
+       PexWriter writes byte-valid Skyrim .pex scripts (from houseCARL's server tests, a linked copy until now);
+       BsaBuilder writes uncompressed BSA archives (from houseCARL's generator). Test programs reference this project:
+       SkyWright.Engine.Tests and the houseCARL integration module's tests. No program in the app's folder or the
+       module's references it; the two probes whose self-tests write a script at run time compile PexWriter.cs in by a
+       link instead, so the test kit never ships beside a probe. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SkyWright.TestKit</RootNamespace>
+    <AssemblyName>SkyWright.TestKit</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Mutagen's .pex model, at the version SkyWright.Core reads with -->
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
+  </ItemGroup>
+
+</Project>

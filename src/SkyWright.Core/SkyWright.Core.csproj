@@ -15,7 +15,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The reflection target the engines bind against, and the NIF reader (the NiflySharp fork build houseCARL vendors);
+    <!-- The reflection target the engines bind against, and the NIF reader (the NiflySharp fork build vendored in packages/local);
          the same versions as the engine and the pin. -->
     <PackageReference Include="Mutagen.Bethesda.Skyrim" Version="0.54.4" />
     <PackageReference Include="Nifly" Version="1.1.0-housecarl.4" />
