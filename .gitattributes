@@ -11,3 +11,5 @@ data/occlusion-rule-held.json -text
 _geometry-harness/workbench.tests/fixtures/binder/** -text
 # the tier-2 control and allow-list are hashed and compared byte for byte: never converted
 _geometry-harness/tier2/*.json -text
+# the pinned run log's recorded bytes, compared byte for byte by RunLogMoveTests: never converted
+src/SkyWright.Engine.Tests/fixtures/runlog-oracle/** -text

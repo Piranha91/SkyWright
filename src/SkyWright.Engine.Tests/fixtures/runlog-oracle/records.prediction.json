@@ -1,0 +1,1 @@
+{"seconds":14.423076923076922,"lowSeconds":12.946153846153845,"highSeconds":21.55384615384616,"basis":"median","samples":7,"extrapolated":false,"madeUtc":"2026-11-30T00:00:00+00:00","limitations":["basis: the median duration scaled by cells across 7 comparable completed run(s) (cells 10-16; this run 15)","cache state unknown and not recorded on the comparable runs either"]}
