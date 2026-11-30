@@ -1,17 +1,14 @@
 using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
-using ModelContextProtocol.Server;
 
 namespace SkyWright.Patch;
 
 /// <summary>Read-only asset resolution: which mod or BSA provides a Data-relative path, and which copy wins in
 /// game. Precedence, archive discovery and the zero-handles rule are in docs/architecture/assets.md.</summary>
-[McpServerToolType]
 public static class AssetTools
 {
-    [McpServerTool(Name = ToolNames.AssetStatus, ReadOnly = true, Title = "Asset status — which mod/BSA wins for a Data-relative path"),
-     Description(
+    [Description(
          "Resolve Data-relative asset paths through Mod Organizer 2's virtual file system and report, for each, which " +
          "copy the game uses: the winner, every source that provides it (loose mods, the overwrite folder, the game " +
          "Data folder, active BSAs), whether more than one contends, and whether the asset is absent. Precedence: loose " +

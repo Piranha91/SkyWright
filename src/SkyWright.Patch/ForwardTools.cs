@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using ModelContextProtocol.Server;
 
 namespace SkyWright.Patch;
 
@@ -7,14 +6,12 @@ namespace SkyWright.Patch;
 /// <see cref="LoadOrderService.ForwardRecords"/>. <c>source=</c> resolves a plugin wherever it lives: an active one
 /// through the load-order index, one only on disk (a disabled mod, an unticked plugin, an unregistered folder, or a
 /// direct path) off its own overlay via <c>LoadOrderService.ResolveOffOrderForwardSource</c>.</summary>
-[McpServerToolType]
 public static class ForwardTools
 {
     /// <summary>into= and in_place=: what happens to a record the destination already carries.</summary>
     const string ForwardReplaces = "A record it already carries is replaced by source's version, keeping the records nested under it, and flagged per record. ";
 
-    [McpServerTool(Name = ToolNames.Forward, Title = "Forward a plugin's version of records as an override"),
-     Description(
+    [Description(
          "Forward one plugin's version of records as an override: xEdit's \"copy as override into\". " +
          ToolNames.Apply + " edits the load-order winner's fields; this copies source='s whole record unchanged, so " +
          "that plugin's version, not the winner's, becomes the patch's content. Use it to re-assert an earlier mod's " +

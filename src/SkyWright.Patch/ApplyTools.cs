@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using ModelContextProtocol.Server;
 using SkyWright.Core;
 
 namespace SkyWright.Patch;
@@ -10,11 +9,9 @@ namespace SkyWright.Patch;
 /// <summary>housecarl_apply — the field-write surface: the write verbs × the lane × transport, over
 /// <see cref="LoadOrderService.ApplyEdits"/>, plus the <c>bundle=</c> × <c>assignments=</c> cross-record copy, whose
 /// paths are caller data so the tool stays generic (the second cornerstone).</summary>
-[McpServerToolType]
 public static class ApplyTools
 {
-    [McpServerTool(Name = ToolNames.Apply, Title = "Edit record fields"),
-     Description(
+    [Description(
          "Edit fields on one or many existing records and write the result to a new patch plugin; originals are " +
          "untouched by default.\n\n" +
          "What to change: ops=, or a copy with bundle= and assignments=; both can go in one call. Where it lands: " +

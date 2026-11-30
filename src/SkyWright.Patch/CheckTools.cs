@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using SkyWright.Core;
-using ModelContextProtocol.Server;
 
 namespace SkyWright.Patch;
 
@@ -9,11 +8,9 @@ namespace SkyWright.Patch;
 /// out of. The families do not share one scope: <c>plugins=</c> and friends narrow the sweep families, the dialogue
 /// family takes seeds. No response carries deprecation prose — see
 /// docs/decisions/0005-the-1x-tools-are-deleted-not-deprecated.md.</summary>
-[McpServerToolType]
 public static class CheckTools
 {
-    [McpServerTool(Name = ToolNames.Check, ReadOnly = true, Title = "Sweep the load order for derived findings"),
-     Description(
+    [Description(
          // Only what belongs to no single parameter; each family's grammar and boundary lives on the parameter it
          // is about, because this description is cut at 2,048 characters.
          "Sweeps the load order for derived findings: several finding families in one call, selected by findings=. " +

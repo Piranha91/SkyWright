@@ -1,13 +1,11 @@
 ﻿using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
-using ModelContextProtocol.Server;
 using Mutagen.Bethesda.Plugins;
 
 namespace SkyWright.Patch;
 
 /// <summary>housecarl_records — the read surface: SELECT, SOURCE, PROJECT and TRANSPORT compose in one call over ten form-scoped project forms; contracts in docs/architecture/records-tool-front.md.</summary>
-[McpServerToolType]
 public static partial class RecordsTools
 {
     /// <summary>The rows a lane renders when the caller names no limit=, spelled once so the row lanes and the
@@ -91,8 +89,7 @@ public static partial class RecordsTools
         public string? severity { get; set; }
     }
 
-    [McpServerTool(Name = ToolNames.Records, ReadOnly = true, Title = "Read records"),
-     Description(
+    [Description(
          "Read Bethesda records from the load order. One read surface: which records (SELECT) x whose version " +
          "(SOURCE) x what shape of answer (PROJECT) compose in one call.\n\n" +
          "A FormID is 'XXXXXX:Plugin.esp': 6 hex digits, a colon, the defining master's filename. The runtime " +

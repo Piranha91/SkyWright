@@ -2,7 +2,6 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using ModelContextProtocol.Server;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Core;
 
@@ -12,11 +11,9 @@ namespace SkyWright.Patch;
 /// overrides in ONE houseCARL-owned MO2 mod folder, the write counterpart to housecarl_asset_status. It writes the
 /// source it is handed and auto-resolves only when exactly one copy exists; which copy is correct is the caller's
 /// judgement. A placement never wins on write (docs/architecture/assets.md).</summary>
-[McpServerToolType]
 public static class PlaceTools
 {
-    [McpServerTool(Name = ToolNames.Place, Title = "Place chosen file copies so they win MO2's VFS"),
-     Description(
+    [Description(
          "Place chosen copies of any Data-relative files (meshes, textures, scripts, sounds, interface files) into " +
          "one new houseCARL-owned MO2 mod folder, so the copy you pick wins the virtual file system. The write " +
          "counterpart to " + ToolNames.AssetStatus + ", which reports which copy wins now. One file is a set of " +

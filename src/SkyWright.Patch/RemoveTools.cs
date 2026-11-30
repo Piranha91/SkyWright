@@ -1,16 +1,13 @@
 using System.ComponentModel;
-using ModelContextProtocol.Server;
 
 namespace SkyWright.Patch;
 
 /// <summary>housecarl_remove — the whole-record removal surface, over <see cref="LoadOrderService.RemoveRecords"/>.
 /// <c>formids=</c> is set-valued because the engine re-serializes every target in one all-or-nothing pass, and the
 /// lane is <c>into=</c> rather than <c>patch=</c> because a removal edits an artifact instead of creating one.</summary>
-[McpServerToolType]
 public static class RemoveTools
 {
-    [McpServerTool(Name = ToolNames.Remove, Title = "Remove whole records"),
-     Description(
+    [Description(
          "Remove whole records from a plugin: a literal drop, not a deleted-flag stub; the counterpart to " +
          ToolNames.Apply + ", which adds overrides. A record a master or another mod defines cannot be removed; " +
          "only this file's override of it is dropped, and the record falls back to the next plugin's version only " +

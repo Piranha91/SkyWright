@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
-using ModelContextProtocol.Server;
 using SkyWright.Core;
 
 namespace SkyWright.Patch;
@@ -9,11 +8,9 @@ namespace SkyWright.Patch;
 /// one — each taking a whole plugin FILE as its subject, riding its own core builder rather than the record-edit path,
 /// and writing a NEW plugin except on compact's <c>in_place=</c> lane.
 /// <para>The RENDER helpers every write tool calls are the other half of this class, in WriteTextRender.cs.</para></summary>
-[McpServerToolType]
 public static partial class WriteTools
 {
-    [McpServerTool(Name = ToolNames.CreatePlugin, Title = "Create an empty header-only (trigger) plugin"),
-     Description(
+    [Description(
          "Create an empty, header-only plugin (no records, no masters) in a new mod folder, so that a plugin of that name " +
          "exists: a trigger an SKSE config binds to by basename (e.g. 'Foo.esp' so 'Foo.json' loads), a dummy plugin " +
          "another mod lists as a master, a same-named plugin to load a <name>.bsa, or a placeholder ESL reserving a FormID " +
@@ -37,8 +34,7 @@ public static partial class WriteTools
         return RenderCreatePlugin(svc.CreatePlugin(patch, esl, author, description));
     });
 
-    [McpServerTool(Name = ToolNames.CompactPlugin, Title = "Compact / ESL-renumber a plugin's FormIDs"),
-     Description(
+    [Description(
          "Compact a plugin's FormIDs, the data-layer twin of xEdit's \"Compact FormIDs for ESL\". Renumbers every record " +
          "the plugin defines (flat and nested: cells, placed references, dialogue lines, navmesh, landscape), repoints every " +
          "reference within the plugin, and leaves its overrides of other mods at their masters' FormIDs. When anything is renumbered " +
@@ -68,8 +64,7 @@ public static partial class WriteTools
         return RenderCompact(svc.CompactPlugin(source, esl, in_place, repoint_externals, acknowledge, patch));
     });
 
-    [McpServerTool(Name = ToolNames.MergePlugins, Title = "Merge plugins into one new plugin"),
-     Description(
+    [Description(
          "Merge one or more active plugins into one new plugin (the zMerge / Merge Plugins job): the donors' records combine " +
          "under a new filename in a new mod folder. The donor files and their mods are never touched; there is no in-place " +
          "lane.\n\n" +
