@@ -319,6 +319,13 @@ internal sealed class Script
                 if (a.Length != 2 || ViewLayers.OnOff(a[1]) is not { } on) { WorkbenchHost.Say("step refused: the lod step is 'lod on|off'."); _wait = 2; break; }
                 _h.SetLod(on); _wait = 3; break;
             }
+            case "weather":
+            {
+                // 'weather clear|area|FORMKEY': picks that entry in the view's Weather list, as a click would
+                if (a.Length != 2) { WorkbenchHost.Say("step refused: the weather step is 'weather clear|area|FORMKEY'."); _wait = 2; break; }
+                WorkbenchHost.Say(_h.ChooseWeather(a[1].Equals("clear", StringComparison.OrdinalIgnoreCase) ? null : a[1]));
+                _wait = 3; break;
+            }
             case "lodkind":
             {
                 if (a.Length != 3 || ViewLayers.LodKindNamed(a[1]) is not { } k || ViewLayers.OnOff(a[2]) is not { } on)

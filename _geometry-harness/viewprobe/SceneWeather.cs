@@ -79,6 +79,11 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
     internal static bool IsArea(string? choice) => string.Equals(choice, AreaChoice, StringComparison.OrdinalIgnoreCase);
     /// <summary>The target the last <see cref="Resolve"/> chose for, so a host can choose again for the same scene.</summary>
     internal static (bool Interior, FormKey? Cell) LastTarget;
+    /// <summary>A host's choice applies to exteriors only (the app's Weather control): an interior keeps its own cell
+    /// lighting whatever weather is chosen. Off for the command line, where --weather NAME lights an interior too.</summary>
+    internal static bool ExteriorOnly;
+    /// <summary>The studio background the last <see cref="TexturedScene.ApplyLighting"/> was given (the --sky colour).</summary>
+    internal static V3 StudioSky = new(0.70f, 0.82f, 0.92f);
 
     /// <summary>The weather this frame is lit by, as it joins every identity a picture is reused or compared by: the
     /// record's FormKey and slot (and the image space and sky when they are switched off), or <c>none</c> for the studio
@@ -139,7 +144,7 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
         Current = null; CurrentWhy = null; ImageSpaceData = null; ImageSpaceText = null;
         LastTarget = (interior, cell);
         FormKey? pick = null;
-        if (Requested is { } rq && !IsArea(rq))
+        if (Requested is { } rq && !IsArea(rq) && !(interior && ExteriorOnly))
         {
             if (WeatherIds.TryGetValue(rq, out var byId)) pick = byId;
             else if (FormKey.TryFactory(rq, out var fk) && Weathers.ContainsKey(fk)) pick = fk;

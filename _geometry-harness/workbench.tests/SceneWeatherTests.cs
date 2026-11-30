@@ -42,7 +42,7 @@ public class SceneWeatherTests : IDisposable
         SceneWeather.Weathers.Clear(); SceneWeather.WeatherIds.Clear(); SceneWeather.RegionWeathers.Clear();
         SceneWeather.CellRegions.Clear(); SceneWeather.ClimateWeathers.Clear();
         SceneWeather.Requested = null; SceneWeather.Auto = true; SceneWeather.WorldClimate = null;
-        SceneWeather.Current = null; SceneWeather.ImageSpaceOff = false;
+        SceneWeather.Current = null; SceneWeather.ImageSpaceOff = false; SceneWeather.ExteriorOnly = false;
     }
 
     public void Dispose() => Reset();
@@ -125,5 +125,60 @@ public class SceneWeatherTests : IDisposable
         SceneWeather.Resolve(interior: false, Cell);
         Assert.Equal(Cloudy, SceneWeather.Current?.Key);
         Assert.Contains("SkyrimClear_A", SceneWeather.CurrentWhy);
+    }
+
+    // ---- the app's Weather choice (WeatherChoice.cs) -----------------------------------------------------------------------
+
+    [Fact]
+    public void The_weather_list_offers_clear_then_the_area_then_the_orders_weathers_by_name()
+    {
+        Order();
+        var items = Workbench.WeatherChoice.Items();
+        Assert.Equal(new[] { "Clear", "This area's weather", "SkyrimClear_A", "SkyrimCloudyTU", "SkyrimSnow" }, items.Select(i => i.Label));
+        Assert.Null(items[0].Choice);
+        Assert.Equal("area", items[1].Choice);
+        Assert.Equal(Snow.ToString(), items[4].Choice);
+    }
+
+    [Fact]
+    public void A_chosen_weather_lights_exteriors_only_in_the_app()
+    {
+        Order();
+        Workbench.WeatherChoice.Set(Snow.ToString());
+        SceneWeather.Resolve(interior: false, Cell);
+        Assert.Equal(Snow, SceneWeather.Current?.Key);
+        SceneWeather.Resolve(interior: true, Cell);
+        Assert.True(SceneWeather.Current is null, "the app's weather choice lit an interior, which keeps its own cell lighting");
+        Workbench.WeatherChoice.Set(null);
+        SceneWeather.Resolve(interior: false, Cell);
+        Assert.Equal(Clear, SceneWeather.Current?.Key);
+        Assert.Throws<InvalidOperationException>(() => Workbench.WeatherChoice.Set("not a weather"));
+    }
+
+    [Fact]
+    public void A_remembered_weather_the_order_lacks_is_found_missing()
+    {
+        Order();
+        Assert.False(Workbench.WeatherChoice.Missing(null));
+        Assert.False(Workbench.WeatherChoice.Missing("area"));
+        Assert.False(Workbench.WeatherChoice.Missing(Cloudy.ToString()));
+        Assert.True(Workbench.WeatherChoice.Missing("123456:Other.esp"));
+    }
+
+    [Fact]
+    public void The_weather_choice_is_remembered_in_the_settings_file()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "sw-weather-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, Workbench.LauncherSettings.FileName);
+            var s = new Workbench.LauncherSettings("X:/Lab", "Default", "C:/Game", "X:/Out", null, Weather: "area");
+            Assert.Null(Workbench.LauncherSettings.Save(path, s));
+            Assert.Equal("area", Workbench.LauncherSettings.Load(path).Settings!.Weather);
+            Assert.Null(Workbench.LauncherSettings.Save(path, s with { Weather = null }));
+            Assert.DoesNotContain("weather", File.ReadAllText(path));        // Clear, the default, writes nothing
+        }
+        finally { Directory.Delete(dir, recursive: true); }
     }
 }

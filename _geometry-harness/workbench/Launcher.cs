@@ -168,8 +168,12 @@ internal sealed class Launcher : IAsyncDisposable
     void Remember()
     {
         if (Mode != "free" || Instance is null) return;
-        SettingsNote = LauncherSettings.Save(SettingsPath, new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null));
+        SettingsNote = LauncherSettings.Save(SettingsPath, new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null,
+            Weather: WeatherChoice.Current));
     }
+
+    /// <summary>The view's Weather choice changed: written with the rest (free mode only, as the rest is).</summary>
+    internal void RememberWeather() => Remember();
 
     /// <summary>Open what the settings file remembers: the instance and profile, then the Output Folder and a chosen Work
     /// Folder. Each refusal is said; nothing is restored silently in part.</summary>
@@ -184,6 +188,12 @@ internal sealed class Launcher : IAsyncDisposable
         var gone = GoneEngineNote(s);                                 // read before anything is written back
         if (s?.Instance is null) { SettingsNote ??= gone; return gone ?? NothingToRestore; }
         var said = new List<string>();
+        // the view's Weather choice, before any scene opens (a weather this order lacks is said when the scene opens)
+        if (s.Weather is not null)
+        {
+            try { WeatherChoice.Set(s.Weather); said.Add($"weather {s.Weather}"); }
+            catch (InvalidOperationException ex) { said.Add("the saved weather was not set: " + ex.Message.TrimEnd('.')); }
+        }
         try { said.Add(await OpenProfileAsync("free", s.Instance, s.Profile, s.Game)); }
         catch (InvalidOperationException ex) { SettingsNote ??= gone; return "the saved instance could not be opened: " + ex.Message + (gone is null ? "" : " " + gone); }
         if (s.Output is not null) { try { said.Add(SetOutput(s.Output)); } catch (InvalidOperationException ex) { said.Add("the saved Output Folder was not set: " + ex.Message.TrimEnd('.')); } }
