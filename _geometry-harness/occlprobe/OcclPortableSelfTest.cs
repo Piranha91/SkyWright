@@ -62,13 +62,27 @@ static class OcclPortableSelfTest
         OcclAudit.WriteDocument(search, new { schema = "occlprobe/directed-measured/2", binding, configuration, checkpoint,
             stop = "finite search completed", phase = "views",
             measurement = new { views = new[] { new OcclMeasuredView(view.Id, pair.Id, view.Cell, measured.ReportPath,
-                measured.ReportSha256, score, "fixture-depth", null, false) } },
+                measured.ReportSha256, score, "fixture-depth", null, false, "000FFF:Camera.esp") } },
             coverage = new { recordInventoryKnown = true, potentialPairs = 1, completedPairs = 1, notAttempted = 0,
                 geometrySearchFinished = true, candidateViews = 1, pendingViews = 0, counts = new Dictionary<string, int> { ["render-candidate"] = 1 },
                 unknownRecords = Array.Empty<string>(), missingDependencies = Array.Empty<string>() } });
         var report = OcclCheck.FromSearch(output, search, new[] { "Selected.esp" }, Array.Empty<string>(), new(), true,
             System.Diagnostics.Stopwatch.StartNew());
         report.Validate(output);
+        var refusedSearch = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(search))!;
+        refusedSearch["measurement"]!["views"] = System.Text.Json.JsonSerializer.SerializeToNode(new[] {
+            OcclDirectedRenderer.PlanRefusal(pair, view, "no unique camera cell") });
+        string refusedPath = Path.Combine(dir, "projection-refused.search.json");
+        File.WriteAllText(refusedPath, refusedSearch.ToJsonString());
+        bool refusalKept = false;
+        try
+        {
+            var refusal = OcclCheck.FromSearch(Path.Combine(dir, "projection-refused.json"), refusedPath,
+                new[] { "Selected.esp" }, Array.Empty<string>(), new(), true, System.Diagnostics.Stopwatch.StartNew());
+            refusalKept = refusal.Witnesses.Count == 0 && refusal.UnassessedViews.Any(v => v.ViewId == view.Id);
+        }
+        catch (InvalidDataException) { }
+        check("PC9 a refused camera preserves the full check and its unassessed view", refusalKept, "same completed pair identity");
         string changedSearch = Path.Combine(dir, "projection-changed.search.json");
         File.WriteAllText(changedSearch, File.ReadAllText(search).Replace("\"completedPairs\": 1", "\"completedPairs\": 2"));
         bool badSummary = false;
@@ -81,7 +95,7 @@ static class OcclPortableSelfTest
         check("OC14 one positive pixel and the exact observer camera survive result projection", witness is not null && witness.InBandPixels == 1
             && witness.NativePixels == 10 && witness.PixelPolicy == SkyWright.Engine.OcclusionPixelScore.Policy
             && witness.Plane == pair.Plane && witness.Content == pair.Content && witness.ViewId == view.Id
-            && witness.Cell == view.Cell && witness.Worldspace == view.Worldspace && witness.Eye.SequenceEqual(view.Eye!)
+            && witness.Cell == "000FFF:Camera.esp" && witness.Worldspace == view.Worldspace && witness.Eye.SequenceEqual(view.Eye!)
             && witness.LookAt.SequenceEqual(view.LookAt!) && witness.Fov == view.Fov && witness.PlaneMod == view.PlaneMod
             && witness.ContentMod == view.ContentMod && report.Artifacts.Any(a => a.Kind == "report" && a.Path == witness.Report),
             "projection does not threshold, move or re-score a measurement");

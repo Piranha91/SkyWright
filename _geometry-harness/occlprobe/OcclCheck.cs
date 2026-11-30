@@ -128,7 +128,7 @@ static class OcclCheck
             {
                 if (value.ReportSha256 is null || !reportFiles.TryGetValue(value.ReportSha256, out var report))
                     throw new InvalidDataException("A visible witness has no portable report; restore the completed measurement.");
-                witnesses.Add(new(view.Id, pair.Plane, pair.Content, view.Worldspace, view.Cell, view.Eye!, view.LookAt!, view.Fov,
+                witnesses.Add(new(view.Id, pair.Plane, pair.Content, view.Worldspace, value.CameraCell ?? view.Cell, view.Eye!, view.LookAt!, view.Fov,
                     view.PlaneMod!, view.ContentMod!, value.Score.InBandPixels, value.Score.NativePixels, OcclusionPixelScore.Policy, report));
             }
             else if (value.Score?.Assessed != true) issues.Add(new(value.ViewId,

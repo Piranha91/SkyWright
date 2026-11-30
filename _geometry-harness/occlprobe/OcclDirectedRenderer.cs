@@ -9,7 +9,7 @@ using SkyWright.Engine;
 
 sealed record OcclRenderOptions(string Instance, string Game, string Profile, string? Order);
 sealed record OcclMeasuredView(string ViewId, string PairId, string Cell, string? Report, string? ReportSha256,
-    OcclusionPixelResult? Score, string? SceneDepthSha256, string? Refusal, bool Reused);
+    OcclusionPixelResult? Score, string? SceneDepthSha256, string? Refusal, bool Reused, string? CameraCell = null);
 
 /// <summary>The directed search's child renderer, using the existing worklist, process runner, package identity,
 /// report join and pixel owners. It imports only complete immutable reports, even when a later shot is interrupted.</summary>
@@ -113,7 +113,7 @@ sealed class OcclDirectedRenderer
                     plans.Add(view.Id, OcclRenderPlan.Create(pair, view, cells));
                     owners.Add(view.Id, (pair, expected, selectionBytes));
                 }
-                catch (InvalidDataException ex) { results.Add(view.Id, new(view.Id, pair.Id, "", null, null, null, null, ex.Message, false)); }
+                catch (InvalidDataException ex) { results.Add(view.Id, PlanRefusal(pair, view, ex.Message)); }
             }
         }
         void Import(OcclRenderPlan plan, string path, string? wantedHash, bool reused)
@@ -122,8 +122,8 @@ sealed class OcclDirectedRenderer
             var (doc, hash) = OcclRenderEvidence.ReadFile(path, wantedHash);
             var evidence = OcclRenderEvidence.Read(doc, plan, owner.Expected, inputs => assets.Restore(inputs));
             checkpoint.Measurement(new(plan.ViewId, Path.GetFullPath(path), hash));
-            results.Add(plan.ViewId, new(plan.ViewId, owner.Pair.Id, plan.Cell, Path.GetFullPath(path), hash, evidence.Score,
-                evidence.SceneDepthSha256, null, reused));
+            results.Add(plan.ViewId, new(plan.ViewId, owner.Pair.Id, plan.AnchorCell, Path.GetFullPath(path), hash, evidence.Score,
+                evidence.SceneDepthSha256, null, reused, plan.Cell));
             if (evidence.Score.VisibleHiding && FirstVisibleSeconds is null) FirstVisibleSeconds = elapsed.Elapsed.TotalSeconds;
         }
         foreach (var plan in plans.Values.ToArray())
@@ -174,11 +174,14 @@ sealed class OcclDirectedRenderer
             catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidOperationException or KeyNotFoundException)
             {
                 if (id is null || !plans.TryGetValue(id, out var plan) || results.ContainsKey(id)) throw;
-                results.Add(id, new(id, owners[id].Pair.Id, plan.Cell, path, null, null, null, ex.Message, false));
+                results.Add(id, new(id, owners[id].Pair.Id, plan.AnchorCell, path, null, null, null, ex.Message, false, plan.Cell));
             }
         }
         Failure ??= ChildFailure(result, plans.Keys.All(results.ContainsKey));
     }
+
+    internal static OcclMeasuredView PlanRefusal(OcclDirectedPairResult pair, OcclDirectedViewResult view, string reason)
+        => new(view.Id, pair.Id, view.Cell, null, null, null, null, reason, false);
 
     internal static string? ChildFailure(ChildResult result, bool reportsComplete)
     {
