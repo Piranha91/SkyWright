@@ -36,9 +36,6 @@ internal sealed class ComparisonMeter
 
     ComparisonMeter() { _form = _lever = ""; _clock = () => 0; _unmetered = true; }
 
-    /// <summary>A meter that never refuses, for a caller that is not a tool call.</summary>
-    internal static ComparisonMeter Unmetered() => new();
-
     /// <summary>Marks the first chunk's start, after each pole's one-time work.</summary>
     internal void Start() => _start = _clock();
 

@@ -331,27 +331,6 @@ internal sealed partial class RecordReads
     /// a claim about providers never looked at.</summary>
     internal sealed record TreeFill(string? Type, string? EditorId, IReadOnlyList<ChildDeclarers> ChildDeclarers);
 
-    /// <summary>The conflict-tree fill off a pinned build, so the tree's membership and the response's epoch stamp
-    /// name the same build.</summary>
-    internal TreeFill? FoldTreePinned(LoadOrderService.ViewPin p, FormKey fk, IReadOnlyList<string>? fields,
-                                      Func<string, RecordFields, bool, bool> onNode)
-    {
-        using var session = p.Resolver.OpenSession();
-        return FoldTreeChunkPinned(p, session, new[] { fk }, fields,
-                                   (_, _, plugin, read, isWinner) => onNode(plugin, read, isWinner))[0];
-    }
-
-    /// <summary>The whole tree materialised — every provider's fields at once, in priority order with the winner
-    /// last. For a caller that genuinely needs the providers side by side; the render does not.</summary>
-    internal ConflictTreeView? ResolveTreePinned(LoadOrderService.ViewPin p, FormKey fk, IReadOnlyList<string>? fields)
-    {
-        var nodes = new List<ConflictNodeView>();
-        var fill = FoldTreePinned(p, fk, fields, (plugin, read, _) => { nodes.Add(new ConflictNodeView(plugin, read)); return true; });
-        if (fill is null) return null;
-        nodes.Reverse();                                        // the fold reads winner first; the tree reads winner last
-        return new ConflictTreeView(nodes, fill.ChildDeclarers);
-    }
-
     /// <summary>The best-effort display Name of a record body, reflection-generic via Mutagen's
     /// <c>INamedGetter</c> aspect, so it inherits coverage from the model; null for a type with no Name.</summary>
     static string? ReadDisplayName(IMajorRecordGetter body) =>

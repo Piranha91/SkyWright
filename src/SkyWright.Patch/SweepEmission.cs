@@ -166,9 +166,6 @@ internal sealed class BoundedBody
     /// <summary>The reserve half of that, held to <see cref="ReserveDeclared"/> by RESERVE-DECLARED-IS-RESERVE-DEMANDED.</summary>
     internal int ReserveDemanded { get; }
 
-    /// <summary>The row budget: the room the allocation divided, and the room the units may spend together.</summary>
-    internal int RowBudget => Math.Max(0, _budget - _reservedForRows);
-
     /// <summary>The high-water mark of what was owed outside the units; CheckShapeMatrix's one-budget arm bounds
     /// it by <see cref="ReservedForRows"/>.</summary>
     internal int OutstandingHigh { get; private set; }

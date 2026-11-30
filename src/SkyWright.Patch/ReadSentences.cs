@@ -27,10 +27,6 @@ internal static class ReadSentences
         // This string is a string.Format TEMPLATE ({0} is the field list), so every literal brace is doubled.
         "declares what: " + ToolNames.Records + " with project={{\"form\": \"tree\"}}.";
 
-    /// <summary>The response-level clause over the fields <paramref name="fields"/> the response actually emitted
-    /// an annotation for.</summary>
-    internal static string UnionClause(IReadOnlyCollection<string> fields) => string.Format(UnionFraming, FieldList(fields));
-
     // ---- the index-only tier: what the SCAN lanes state, where a union per row is not affordable ----
 
     [MustState("were not read")]
@@ -65,9 +61,6 @@ internal static class ReadSentences
     /// <summary>The fields a map of field → tier holds on one side of it.</summary>
     internal static IReadOnlyCollection<string> Tier(IEnumerable<KeyValuePair<string, bool>> fields, bool unioned) =>
         fields.Where(kv => kv.Value == unioned).Select(kv => kv.Key).ToList();
-
-    /// <summary>The clause framing a tier uses, for the reserve and for a test that has to find the clause line.</summary>
-    internal static string ClauseFraming(bool unioned) => unioned ? UnionFraming : NotReadFraming;
 
     /// <summary>How many contributing plugins a union names before it summarises the rest as a count.</summary>
     internal const int UnionDeclarerCap = 3;
