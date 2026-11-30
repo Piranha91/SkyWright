@@ -299,6 +299,87 @@ public sealed class ExcludedPluginTouchTests : IDisposable
         Assert.ThrowsAny<Exception>(() => RecordHeaderKeys.Read(path));
     }
 
+    void SelectOrder(params string[] names) => File.WriteAllText(
+        Path.Combine(_root, "inst", "profiles", "Default", "plugins.txt"),
+        string.Join("", names.Select(n => "*" + n + "\r\n")));
+
+    string ModPath(string mod, string plugin) => Path.Combine(_root, "inst", "mods", mod, plugin);
+
+    static void SetCellFlags(string path, FormKey cell, uint flags)
+    {
+        var bytes = File.ReadAllBytes(path);
+        for (int p = 0; p + 24 <= bytes.Length; p++)
+            if (bytes.AsSpan(p, 4).SequenceEqual("CELL"u8)
+                && (BitConverter.ToUInt32(bytes, p + 12) & 0xFFFFFF) == cell.ID)
+            {
+                BitConverter.GetBytes(flags).CopyTo(bytes, p + 8);
+                File.WriteAllBytes(path, bytes);
+                return;
+            }
+        Assert.Fail("fixture CELL not found");
+    }
+
+    [Fact]
+    public void AnExcludedFullDefinerBelowOnlyReadablePartialStillRefusesTheWrite()
+    {
+        var path = ModPath("MasterMod", "HcExMaster.esm");
+        var master = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+        master.Packages.AddNew();
+        master.BeginWrite.ToPath(path).WithNoLoadOrder().Write();
+        OverstatePkcuLength(path);
+        SelectOrder("HcExMaster.esm", LateName);
+        Warm();
+        var before = Snapshot();
+        var result = Apply(_cell);
+        Assert.Contains(Fid(_cell), result);
+        Assert.Contains("HcExMaster.esm", result);
+        Assert.Contains("excluded", result);
+        Assert.Contains("this write could undo", result);
+        Assert.Equal(before, Snapshot());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExcludedPartialAndFullCopiesKeepReadableWinnerPositions(bool excludedPartial)
+    {
+        SetCellFlags(ModPath("BadMod", BadName), _cell, excludedPartial ? 0x4000u : 0u);
+        SelectOrder("HcExMaster.esm", BadName, LateName);
+        using (var resolver = LoadOrderResolver.Build(new[] {
+            ModPath("MasterMod", "HcExMaster.esm"), ModPath("BadMod", BadName), ModPath("LateMod", LateName) }))
+        {
+            var view = resolver.Capture();
+            Assert.Equal("HcExMaster.esm", view.ResolveWinner(_cell)!.Value.WinnerPlugin);
+            Assert.Equal(0, view.WinnerAt(_cell));
+            Assert.Equal(excludedPartial ? Array.Empty<string>() : new[] { BadName }, view.ExcludedTouchers(_cell));
+        }
+        if (!excludedPartial) RefusedWithoutChangingFiles(() => Apply(_cell), _cell);
+        else
+        {
+            var result = Apply(_cell);
+            Assert.DoesNotContain("error:", result);
+            var path = Directory.GetFiles(Path.Combine(_root, "inst", "mods"), "ExGuard*.esp", SearchOption.AllDirectories).Single();
+            using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
+            var cell = written.EnumerateMajorRecords().OfType<ICellGetter>().Single(c => c.FormKey == _cell);
+            Assert.Equal("HcExEdited", cell.EditorID);
+            Assert.Equal(0, cell.MajorRecordFlagsRaw & 0x4000);
+        }
+    }
+
+    [Fact]
+    public void AReadableFullCellAfterTheExcludedFullCopyRemainsWritable()
+    {
+        SetCellFlags(ModPath("LateMod", LateName), _cell, 0);
+        SelectOrder("HcExMaster.esm", BadName, LateName);
+        using var resolver = LoadOrderResolver.Build(new[] {
+            ModPath("MasterMod", "HcExMaster.esm"), ModPath("BadMod", BadName), ModPath("LateMod", LateName) });
+        var view = resolver.Capture();
+        Assert.Equal(LateName, view.ResolveWinner(_cell)!.Value.WinnerPlugin);
+        Assert.Equal(1, view.WinnerAt(_cell));
+        Assert.Empty(view.ExcludedTouchers(_cell));
+        Assert.DoesNotContain("error:", Apply(_cell));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

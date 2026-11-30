@@ -93,7 +93,8 @@ public sealed class LoadOrderResolver : IDisposable
         /// <summary>The SUBSET of <see cref="Excluded"/> whose file could not be OPENED at all; its own set, not derived from the reason string — prose can be reworded, membership is a fact.</summary>
         public readonly HashSet<int> Unopenable;
         public readonly Dictionary<string, string> ExcludedPlugins;           // excluded plugin name → reason
-        public readonly Dictionary<FormKey, int[]> ExcludedTouches;           // header keys from parse-excluded plugins
+        public readonly Dictionary<FormKey, (int Plugin, bool Partial)[]> ExcludedTouches;           // header keys from parse-excluded plugins
+        public readonly HashSet<FormKey> PartialWinners;
         public readonly int MaxDepth;
         public readonly string Epoch;                                         // this build's fingerprint — immutable with the snapshot
 
@@ -118,13 +119,13 @@ public sealed class LoadOrderResolver : IDisposable
                              Dictionary<string, string> excludedPlugins, int maxDepth, string epoch,
                              bool[] light, int firstUnknownKind, string? firstUnknownKindName,
                              ContainmentIndex containment, bool[] masterBlock, Dictionary<FormKey, int> displaced,
-                             Dictionary<FormKey, int[]> excludedTouches)
+                             Dictionary<FormKey, (int Plugin, bool Partial)[]> excludedTouches, HashSet<FormKey> partialWinners)
         {
             Index = index; Overriders = overriders; LoadFailures = loadFailures; Excluded = excluded; Unopenable = unopenable;
             ExcludedPlugins = excludedPlugins; MaxDepth = maxDepth; Epoch = epoch; Light = light; Containment = containment;
             MasterBlock = masterBlock;
             Displaced = displaced;
-            ExcludedTouches = excludedTouches;
+            ExcludedTouches = excludedTouches; PartialWinners = partialWinners;
             FirstUnknownKind = firstUnknownKind; FirstUnknownKindName = firstUnknownKindName;
             Slots = new Lazy<RuntimeSlots>(() => RuntimeSlots.Build(light));
             Stamp = OrderStamp.For(epoch, excludedPlugins.Keys);
@@ -382,7 +383,7 @@ public sealed class LoadOrderResolver : IDisposable
         var excluded = new HashSet<int>();
         var unopenable = new HashSet<int>();                          // the could-not-be-OPENED subset
         var excludedPlugins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var excludedTouches = new Dictionary<FormKey, List<int>>();
+        var excludedTouches = new Dictionary<FormKey, List<(int Plugin, bool Partial)>>();
         var light = new bool[_paths.Length];
         var masterBlock = new bool[_paths.Length];
         var containment = new ContainmentIndex();                     // child → parent, off the same walk
@@ -431,12 +432,12 @@ public sealed class LoadOrderResolver : IDisposable
                 try
                 {
                     // Read must finish before any key is merged: a broken frame invalidates the whole list.
-                    foreach (var fk in RecordHeaderKeys.Read(_paths[i]).Distinct())
+                    foreach (var (fk, partial) in RecordHeaderKeys.Read(_paths[i]).Distinct())
                     {
-                        if (!excludedTouches.TryGetValue(fk, out var by)) excludedTouches[fk] = by = new List<int>();
-                        by.Add(i);
+                        if (!excludedTouches.TryGetValue(fk, out var by)) excludedTouches[fk] = by = new List<(int, bool)>();
+                        by.Add((i, partial));
                     }
-                    touched = "default apply and forward refuse its overrides above a readable winner; winner CopyFrom refuses its source, " +
+                    touched = "default apply and forward refuse its effective overrides and full copies hidden by readable partials; winner CopyFrom refuses its source, " +
                               "and an in-place compaction or merge refuses an unreadable dependent";
                 }
                 catch (Exception walk)
@@ -483,7 +484,7 @@ public sealed class LoadOrderResolver : IDisposable
             overriders.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()),  // trim List overhead → int[]
             failures, excluded, unopenable, excludedPlugins, maxDepth, ComputeEpoch(_names, _paths, _stamps, excludedPlugins),
             light, firstUnknownKind, firstUnknownKindName, containment, masterBlock, displaced,
-            excludedTouches.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()));
+            excludedTouches.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()), partialWinner);
     }
 
     // A temporary exterior CELL never acts as a partial form. Like the selected upstream fix, this reads
@@ -668,13 +669,16 @@ public sealed class LoadOrderResolver : IDisposable
         public IReadOnlyList<string> LoadFailures => _s.LoadFailures;
         public IReadOnlyDictionary<string, string> ExcludedPlugins => _s.ExcludedPlugins;
 
-        /// <summary>Header-known excluded copies above the actual readable winner, or all copies when none is readable.</summary>
+        /// <summary>Excluded copies that can supersede the readable winner. An excluded full copy also supersedes an all-partial readable fallback below or above it.</summary>
         public IReadOnlyList<string> ExcludedTouchers(FormKey fk)
         {
             if (!_s.ExcludedTouches.TryGetValue(fk, out var by)) return Array.Empty<string>();
             int winner = _s.Index.TryGetValue(fk, out var e) ? e.winner : -1;
             var names = new List<string>();
-            foreach (int i in by) if (i > winner) names.Add(_r._names[i]);
+            bool onlyPartial = _s.PartialWinners.Contains(fk);
+            foreach (var (i, partial) in by)
+                if (winner < 0 || (!partial && (onlyPartial || i > winner)) || (partial && onlyPartial && i > winner))
+                    if (!names.Contains(_r._names[i], StringComparer.OrdinalIgnoreCase)) names.Add(_r._names[i]);
             return names;
         }
 

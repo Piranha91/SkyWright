@@ -165,6 +165,16 @@ public sealed class PartialFormWinnerTests : IDisposable
         blk.Items.Add(sub); ws.SubCells.Add(blk);
     }
 
+    [Fact]
+    public void HeaderOnlyPartialFactsAgreeWithTheReadableContextRule()
+    {
+        var headers = RecordHeaderKeys.Read(Path.Combine(_mods, "PartialMod", PartialName));
+        foreach (var (key, partial) in new[] {
+            (_cell, true), (_plainCell, false), (_gridCell, false), (_persistCell, true), (_world, true), (_topic, true) })
+            Assert.Equal(partial, headers.Single(h => h.Key == key).Partial);
+        Assert.All(RecordHeaderKeys.Read(Path.Combine(_mods, "MasterMod", MasterName)), h => Assert.False(h.Partial));
+    }
+
     static string Fid(FormKey fk) => FormIdToken.Of(fk);
 
     string Fields(FormKey fk, JsonElement? source, params string[] fields) =>
