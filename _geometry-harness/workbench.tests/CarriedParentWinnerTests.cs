@@ -181,6 +181,104 @@ public sealed class CarriedParentWinnerTests : IDisposable
     }
 
     [Fact]
+    public void ParentComparisonIncludesTheWholeBodyButNotOwnedChildGroups()
+    {
+        var a = SkyrimMod.CreateFromBinary(_a, SkyrimRelease.SkyrimSE).EnumerateMajorRecords<Cell>().Single();
+        var b = a.DeepCopy(); b.Temporary.Clear(); b.Timestamp = 42; b.TemporaryTimestamp = 73;
+        Assert.True(EqualParentBody(a, b));
+        b.WaterHeight++;
+        Assert.False(EqualParentBody(a, b));
+        b = a.DeepCopy(); b.VersionControl++;
+        Assert.False(EqualParentBody(a, b));
+
+        var world = new Worldspace(_cell, SkyrimRelease.SkyrimSE) { EditorID = "ParentWorld", TopCell = a };
+        var worldCopy = world.DeepCopy(); worldCopy.TopCell = null; worldCopy.SubCellsTimestamp = 13;
+        Assert.True(EqualParentBody(world, worldCopy));
+        worldCopy.LodWaterHeight = 42;
+        Assert.False(EqualParentBody(world, worldCopy));
+
+        var topic = new DialogTopic(_cell, SkyrimRelease.SkyrimSE) { EditorID = "ParentTopic" };
+        topic.Responses.Add(new DialogResponses(_child, SkyrimRelease.SkyrimSE));
+        var topicCopy = topic.DeepCopy(); topicCopy.Responses.Clear(); topicCopy.Timestamp = 19;
+        Assert.True(EqualParentBody(topic, topicCopy));
+        topicCopy.Priority++;
+        Assert.False(EqualParentBody(topic, topicCopy));
+    }
+
+    [Theory]
+    [InlineData(false, false, "apply")]
+    [InlineData(true, false, "apply")]
+    [InlineData(false, true, "apply")]
+    [InlineData(false, false, "forward")]
+    [InlineData(true, false, "forward")]
+    [InlineData(false, false, "create")]
+    public void APreviousDeliberateParentEditSurvivesAChildOnlyWrite(bool inPlace, bool activePatch, string lane)
+    {
+        Order(true);
+        string folder = Path.Combine(Mods, "houseCARL - CarriedOwn");
+        string path = inPlace ? _a : Path.Combine(folder, "CarriedOwn.esp");
+        if (!inPlace)
+        {
+            using var initial = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "seed-own"), TestCorpus.Path);
+            var seed = ApplyTools.Apply(initial, patch: "CarriedOwn", ops: JsonSerializer.SerializeToElement(new[]
+                { new { formid = _child.ToString(), field_path = "Placement.Position", value = "40,50,60" } }));
+            Assert.DoesNotContain("error:", seed);
+            path = Directory.GetFiles(Mods, "CarriedOwn.esp", SearchOption.AllDirectories).Single();
+            folder = Path.GetDirectoryName(path)!;
+        }
+        var own = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+        own.EnumerateMajorRecords<Cell>().Single().WaterHeight = 777;
+        var masters = own.ModHeader.MasterReferences.Select(m => m.Master).ToArray();
+        own.BeginWrite.ToPath(path).WithLoadOrder(masters)
+            .WithKnownMasters(masters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray())
+            .WithExtraIncludedMasters(masters).Write();
+        var before = CellBody(path);
+        if (activePatch)
+        {
+            var partial = new SkyrimMod(new ModKey("CarriedPartial", ModType.Plugin), SkyrimRelease.SkyrimSE);
+            var partialCell = new Cell(_cell, SkyrimRelease.SkyrimSE) { EditorID = "PartialParent", MajorRecordFlagsRaw = 0x4000 };
+            PutCell(partial, partialCell);
+            var partialFolder = Path.Combine(Mods, "CarriedPartial"); Directory.CreateDirectory(partialFolder);
+            var defining = ModKey.FromNameAndExtension("CarriedMaster.esm");
+            partial.BeginWrite.ToPath(Path.Combine(partialFolder, "CarriedPartial.esp")).WithLoadOrder(new[] { defining })
+                .WithKnownMasters(new[] { new KeyedMasterStyle(defining, MasterStyle.Full) }).Write();
+            File.AppendAllText(Path.Combine(Profile, "loadorder.txt"), "CarriedPartial.esp\n");
+            File.AppendAllText(Path.Combine(Profile, "plugins.txt"), "*CarriedPartial.esp\n");
+            File.AppendAllText(Path.Combine(Profile, "loadorder.txt"), "CarriedOwn.esp\n");
+            File.AppendAllText(Path.Combine(Profile, "plugins.txt"), "*CarriedOwn.esp\n");
+            File.WriteAllText(Path.Combine(Profile, "modlist.txt"), "+" + Path.GetFileName(folder) + "\n+CarriedPartial\n" + File.ReadAllText(Path.Combine(Profile, "modlist.txt")));
+        }
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "preserve-own"), TestCorpus.Path);
+        string result;
+        if (lane == "create")
+        {
+            var made = svc.CreateRecordsBatch(new[] { new CreateOp { RecordType = "PlacedObject", Editorid = "OwnNewChild", Parent = _cell.ToString(), Collection = "Temporary" } }, patchName: null, into: folder);
+            Assert.True(made.Success, made.Error);
+            result = made.Warning ?? "";
+            Assert.Contains("kept", made.Created.Single().ParentHost);
+        }
+        else if (lane == "forward")
+            result = ForwardTools.Forward(svc, into: inPlace ? null : folder,
+                in_place: inPlace ? "CarriedA.esp" : null, acknowledge: inPlace,
+                source: "CarriedMaster.esm", formids: new[] { _child.ToString() });
+        else
+            result = ApplyTools.Apply(svc, into: inPlace ? null : folder,
+                in_place: inPlace ? "CarriedA.esp" : null, acknowledge: inPlace,
+                ops: JsonSerializer.SerializeToElement(new[]
+                    { new { formid = _child.ToString(), field_path = "Placement.Position", value = "70,80,90" } }));
+        Assert.DoesNotContain("error:", result);
+        Assert.Equal(before, CellBody(path));
+        Assert.Contains("kept", result, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("CarriedB.esp", result);
+        Assert.Contains(_cell.ID.ToString("X6"), result, StringComparison.OrdinalIgnoreCase);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
+        if (lane != "create")
+            Assert.Equal(lane == "apply" ? new P3Float(70, 80, 90) : new P3Float(10, 20, 30),
+                written.EnumerateMajorRecords<IPlacedObjectGetter>().Single().Placement!.Position);
+        else Assert.Equal(2, written.EnumerateMajorRecords<IPlacedObjectGetter>().Count());
+    }
+
+    [Fact]
     public void AnUnrelatedExtensionKeepsTheExistingCarriedMaster()
     {
         Order(true);
@@ -230,6 +328,14 @@ public sealed class CarriedParentWinnerTests : IDisposable
         Assert.Equal(new[] { path }, Directory.GetFileSystemEntries(Output));
     }
 
+    static bool EqualParentBody(IMajorRecordGetter a, IMajorRecordGetter b)
+    {
+        var type = typeof(WriteEngine).Assembly.GetType("SkyWright.Core.CarriedParents", throwOnError: true)!;
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var body = type.GetMethod("BodyOnly", flags)!;
+        return (bool)type.GetMethod("SameBody", flags)!.Invoke(null,
+            new[] { body.Invoke(null, new object[] { a }), body.Invoke(null, new object[] { b }) })!;
+    }
     static byte[] CellBody(string path)
     {
         var bytes = File.ReadAllBytes(path);

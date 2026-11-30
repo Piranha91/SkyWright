@@ -12,7 +12,10 @@ namespace SkyWright.Core;
 // LoadOrderResolver — a held structural index over the active order plus on-demand targeted parse: no record bodies and
 // no plugin file handles at rest, the order injected. Contracts in docs/architecture/load-order-resolver.md.
 
-public sealed record ConflictNode(string Plugin, IMajorRecordGetter Record);
+public sealed record ConflictNode(string Plugin, IMajorRecordGetter Record)
+{
+    public bool IsPartial { get; init; }
+}
 
 public sealed record ConflictTree(FormKey FormKey, string RecordType, IReadOnlyList<ConflictNode> Nodes)
 {
@@ -95,6 +98,7 @@ public sealed class LoadOrderResolver : IDisposable
         public readonly Dictionary<string, string> ExcludedPlugins;           // excluded plugin name → reason
         public readonly Dictionary<FormKey, (int Plugin, bool Partial)[]> ExcludedTouches;           // header keys from parse-excluded plugins
         public readonly HashSet<FormKey> PartialWinners;
+        public readonly HashSet<(FormKey Key, int Position)> PartialCopies;
         public readonly int MaxDepth;
         public readonly string Epoch;                                         // this build's fingerprint — immutable with the snapshot
 
@@ -119,13 +123,15 @@ public sealed class LoadOrderResolver : IDisposable
                              Dictionary<string, string> excludedPlugins, int maxDepth, string epoch,
                              bool[] light, int firstUnknownKind, string? firstUnknownKindName,
                              ContainmentIndex containment, bool[] masterBlock, Dictionary<FormKey, int> displaced,
-                             Dictionary<FormKey, (int Plugin, bool Partial)[]> excludedTouches, HashSet<FormKey> partialWinners)
+                             Dictionary<FormKey, (int Plugin, bool Partial)[]> excludedTouches, HashSet<FormKey> partialWinners,
+                             HashSet<(FormKey Key, int Position)> partialCopies)
         {
             Index = index; Overriders = overriders; LoadFailures = loadFailures; Excluded = excluded; Unopenable = unopenable;
             ExcludedPlugins = excludedPlugins; MaxDepth = maxDepth; Epoch = epoch; Light = light; Containment = containment;
             MasterBlock = masterBlock;
             Displaced = displaced;
             ExcludedTouches = excludedTouches; PartialWinners = partialWinners;
+            PartialCopies = partialCopies;
             FirstUnknownKind = firstUnknownKind; FirstUnknownKindName = firstUnknownKindName;
             Slots = new Lazy<RuntimeSlots>(() => RuntimeSlots.Build(light));
             Stamp = OrderStamp.For(epoch, excludedPlugins.Keys);
@@ -379,6 +385,7 @@ public sealed class LoadOrderResolver : IDisposable
         var overriders = new Dictionary<FormKey, List<int>>();        // multi keys only
         var displaced = new Dictionary<FormKey, int>();
         var partialWinner = new HashSet<FormKey>();                   // build only: no full copy has been seen yet
+        var partialCopies = new HashSet<(FormKey Key, int Position)>(); // sparse, one fact per effective partial copy
         var failures = new List<string>();
         var excluded = new HashSet<int>();
         var unopenable = new HashSet<int>();                          // the could-not-be-OPENED subset
@@ -457,6 +464,7 @@ public sealed class LoadOrderResolver : IDisposable
             containment.Merge(edges);                                      // later plugin wins, like the winner index
             foreach (var (fk, partial) in keys)                            // merge the COMPLETE plugin into the index
             {
+                if (partial) partialCopies.Add((fk, index.TryGetValue(fk, out var prior) ? prior.count : 0));
                 if (!index.TryGetValue(fk, out var e))
                 {
                     index[fk] = (i, 1);                                    // first sighting — singleton so far, no list
@@ -484,7 +492,7 @@ public sealed class LoadOrderResolver : IDisposable
             overriders.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()),  // trim List overhead → int[]
             failures, excluded, unopenable, excludedPlugins, maxDepth, ComputeEpoch(_names, _paths, _stamps, excludedPlugins),
             light, firstUnknownKind, firstUnknownKindName, containment, masterBlock, displaced,
-            excludedTouches.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()), partialWinner);
+            excludedTouches.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()), partialWinner, partialCopies);
     }
 
     /// <summary>The epoch fingerprint: a deterministic identity for ONE build, over every plugin's filename, RESOLVED PATH and freshness stamp in priority order plus which plugins it
@@ -826,7 +834,7 @@ public sealed class LoadOrderResolver : IDisposable
             var rec = FetchBody(session, oi, fk, getterType);
             if (n == winnerAt) recType = RecordNaming.StripOverlay(rec.GetType().Name);
             getterType ??= WriteEngine.SeekTypeFor(rec);
-            nodes[n] = new ConflictNode(_names[oi], rec);
+            nodes[n] = new ConflictNode(_names[oi], rec) { IsPartial = s.PartialCopies.Contains((fk, n)) };
         }
         return new ConflictTree(fk, recType ?? "?", nodes) { WinnerAt = winnerAt };
     }
@@ -851,7 +859,7 @@ public sealed class LoadOrderResolver : IDisposable
                 int oi = overlayIdxs[n];
                 var rec = FetchBody(session, oi, fk, getterType);
                 getterType ??= WriteEngine.SeekTypeFor(rec);
-                yield return new ConflictNode(_names[oi], rec);
+                yield return new ConflictNode(_names[oi], rec) { IsPartial = s.PartialCopies.Contains((fk, n)) };
             }
         }
     }

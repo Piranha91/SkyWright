@@ -275,6 +275,7 @@ public static class WritePatchBuilder
         if (!string.Equals(patchMod.ModKey.FileName.String, fileName, StringComparison.OrdinalIgnoreCase))
             return PatchOutcome.Fail($"patch ModKey '{patchMod.ModKey.FileName}' must match output filename '{fileName}'.");
 
+        var existingParents = CarriedParents.ExistingIn(patchMod);
         // An EXTEND owes the same master-grow re-sort note the in-place and create lanes emit; a fresh patch has no before-state.
         var mastersBefore = extend
             ? patchMod.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToHashSet(StringComparer.OrdinalIgnoreCase)
@@ -457,26 +458,26 @@ public static class WritePatchBuilder
         if (SyncEditedTopicMarkers(patchMod, edits, ops) is { } syncErr)
             return PatchOutcome.Fail($"refused — {syncErr} (no patch written).");
 
-        if (CarriedParents.Refresh(patchMod, view, session, edits.Select(e => e.Target), out var carriedMasters) is { } parentError)
+        if (CarriedParents.Refresh(patchMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult) is { } parentError)
             return PatchOutcome.Fail(parentError);
 
         // --- DRY RUN: stop AT the point of no return, with the one Phase-4 hazard the halt skips re-checked by the same test. ---
         if (dryRun)
         {
-            if (DryRunMastersPreview(patchMod, resolver, patchLane: true, out var wouldMasters, carriedMasters) is { } dryErr)
+            if (DryRunMastersPreview(patchMod, resolver, patchLane: true, out var wouldMasters, parentResult.Masters) is { } dryErr)
                 return PatchOutcome.Fail(dryErr);
             IReadOnlyList<FullReadback>? dryBack = fullReadback
                 ? ReadBackInFull(patchMod, resolved.Select(r => r.edit.Target), inMemory: true) : null;
             return new PatchOutcome(true, null, outPath, extend, wouldMasters, ops, 0)
             {
-                DryRun = true, ReadBack = dryBack, Warning = forkWarning,
+                DryRun = true, ReadBack = dryBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
                 Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowWouldNote(fileName, mastersBefore, wouldMasters)),
             };
         }
 
         // --- Phase 4: serialize ONCE with the FULL known-master set, behind the two-part active-patch self-lock. ---
         session.ReleaseOverlay(patchMod.ModKey.FileName.String);
-        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view), carriedMasters: carriedMasters); }
+        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters); }
         catch (Exception ex)
             { return PatchOutcome.Fail(SerializeFailure("writing the patch failed (serialize or commit; the existing file is untouched): ", ex, session)); }
 
@@ -506,7 +507,7 @@ public static class WritePatchBuilder
         finally { (back as IDisposable)?.Dispose(); }
 
         return new PatchOutcome(true, null, outPath, extend, masters, reported, bytes)
-            { ReadBack = readBack, Warning = forkWarning,
+            { ReadBack = readBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
               Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters)) };
     }
 
@@ -787,6 +788,7 @@ public static class WritePatchBuilder
             { return PatchOutcome.Fail($"cannot open '{fileName}' to edit in place ({WriteEngine.Describe(ex)}) — a plugin Mutagen can't parse is refused, not re-emitted minus what it couldn't read (Q3). The file is UNTOUCHED."); }
         if (!string.Equals(targetMod.ModKey.FileName.String, fileName, StringComparison.OrdinalIgnoreCase))
             return PatchOutcome.Fail($"in-place ModKey '{targetMod.ModKey.FileName}' must match the target filename '{fileName}'.");
+        var existingParents = CarriedParents.ExistingIn(targetMod);
         // The author's DECLARED masters before any mutation, diffed against the re-opened header for the re-sort note.
         var mastersBefore = targetMod.ModHeader.MasterReferences
             .Select(m => m.Master.FileName.String).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -857,26 +859,26 @@ public static class WritePatchBuilder
         if (SyncEditedTopicMarkers(targetMod, edits, ops) is { } syncErr)
             return PatchOutcome.Fail($"refused — {syncErr} ('{fileName}' is UNTOUCHED).");
 
-        if (CarriedParents.Refresh(targetMod, view, session, edits.Select(e => e.Target), out var carriedMasters) is { } parentError)
+        if (CarriedParents.Refresh(targetMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult) is { } parentError)
             return PatchOutcome.Fail(parentError);
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin). patchLane:false — in-place adds no baseline masters. ---
         if (dryRun)
         {
-            if (DryRunMastersPreview(targetMod, resolver, patchLane: false, out var wouldMasters, carriedMasters) is { } dryErr)
+            if (DryRunMastersPreview(targetMod, resolver, patchLane: false, out var wouldMasters, parentResult.Masters) is { } dryErr)
                 return PatchOutcome.Fail(dryErr);
             IReadOnlyList<FullReadback>? dryBack = fullReadback
                 ? ReadBackInFull(targetMod, resolved.Select(r => r.edit.Target), inMemory: true) : null;
             return new PatchOutcome(true, null, targetPath, false, wouldMasters, ops, 0)
             {
-                DryRun = true, InPlace = true, ReadBack = dryBack, Warning = forkWarning,
+                DryRun = true, InPlace = true, ReadBack = dryBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
                 Note = JoinNotes(linkNote, MasterGrowWouldNote(fileName, mastersBefore, wouldMasters)),
             };
         }
 
         // --- Phase 4: re-serialize the WHOLE target over itself via WriteInPlace, self-lock first, against the WHOLE known-master set. ---
         session.ReleaseOverlay(fileName);
-        try { WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: carriedMasters); }
+        try { WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters); }
         catch (MissingModException ex)
         {
             // This arm fires FIRST, so an unopenable-but-ACTIVE master lands here and prefers the named cause over "NOT active".
@@ -917,7 +919,7 @@ public static class WritePatchBuilder
         finally { (back as IDisposable)?.Dispose(); }
 
         return new PatchOutcome(true, null, targetPath, false, masters, reported, bytes)
-            { ReadBack = readBack, InPlace = true, Warning = forkWarning,
+            { ReadBack = readBack, InPlace = true, Warning = JoinNotes(forkWarning, parentResult.Warning),
               Note = JoinNotes(linkNote, MasterGrowNote(fileName, mastersBefore, masters)) };
     }
 
@@ -1465,6 +1467,7 @@ public static class WritePatchBuilder
             { return ForwardOutcome.Fail($"cannot open '{fileName}' to forward into in place ({WriteEngine.Describe(ex)}) — a plugin Mutagen can't parse is refused, not re-emitted minus what it couldn't read (Q3). The file is UNTOUCHED."); }
         if (!string.Equals(targetMod.ModKey.FileName.String, fileName, StringComparison.OrdinalIgnoreCase))
             return ForwardOutcome.Fail($"in-place ModKey '{targetMod.ModKey.FileName}' must match the target filename '{fileName}'.");
+        var existingParents = CarriedParents.ExistingIn(targetMod);
         // Declared masters before any mutation — diffed against the re-opened header (see MasterGrowNote).
         var mastersBefore = targetMod.ModHeader.MasterReferences
             .Select(m => m.Master.FileName.String).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1512,26 +1515,26 @@ public static class WritePatchBuilder
             }
         }
 
-        if (CarriedParents.Refresh(targetMod, view, session, specs.Select(s => s.Target), out var carriedMasters) is { } parentError)
+        if (CarriedParents.Refresh(targetMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult) is { } parentError)
             return ForwardOutcome.Fail(parentError);
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin block); WriteInPlace adds no baseline masters. ---
         if (dryRun)
         {
-            if (DryRunMastersPreview(targetMod, resolver, patchLane: false, out var wouldMasters, carriedMasters) is { } dryErr)
+            if (DryRunMastersPreview(targetMod, resolver, patchLane: false, out var wouldMasters, parentResult.Masters) is { } dryErr)
                 return ForwardOutcome.Fail(dryErr);
             IReadOnlyList<FullReadback>? dryBack = fullReadback
                 ? ReadBackInFull(targetMod, resolved.Select(r => r.spec.Target), inMemory: true) : null;
             return new ForwardOutcome(true, null, targetPath, false, forwarded, wouldMasters, 0)
             {
-                DryRun = true, InPlace = true, ReadBack = dryBack, Warning = forkWarning,
+                DryRun = true, InPlace = true, ReadBack = dryBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
                 Note = MasterGrowWouldNote(fileName, mastersBefore, wouldMasters),
             };
         }
 
         // --- Phase 4: re-serialize over the original (WriteInPlace, whole known-master set; the self-lock first, atomic swap). ---
         session.ReleaseOverlay(fileName);
-        try { WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: carriedMasters); }
+        try { WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters); }
         catch (MissingModException ex)
         {
             // Same shadowing as the apply twin — see there.
@@ -1562,7 +1565,7 @@ public static class WritePatchBuilder
         finally { (back as IDisposable)?.Dispose(); }
 
         return new ForwardOutcome(true, null, targetPath, false, forwarded, masters, bytes)
-            { ReadBack = readBack, InPlace = true, Warning = forkWarning,
+            { ReadBack = readBack, InPlace = true, Warning = JoinNotes(forkWarning, parentResult.Warning),
               Note = MasterGrowNote(fileName, mastersBefore, masters) };
     }
 
@@ -1858,6 +1861,7 @@ public static class WritePatchBuilder
         if (!string.Equals(patchMod.ModKey.FileName.String, fileName, StringComparison.OrdinalIgnoreCase))
             return ForwardOutcome.Fail($"patch ModKey '{patchMod.ModKey.FileName}' must match output filename '{fileName}'.");
 
+        var existingParents = CarriedParents.ExistingIn(patchMod);
         // Same before-state, same reason as Apply's extend lane: a forwarded body's references can grow the header.
         var mastersBefore = extend
             ? patchMod.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToHashSet(StringComparer.OrdinalIgnoreCase)
@@ -1909,7 +1913,7 @@ public static class WritePatchBuilder
             }
         }
 
-        if (CarriedParents.Refresh(patchMod, view, session, specs.Select(s => s.Target), out var carriedMasters) is { } parentError)
+        if (CarriedParents.Refresh(patchMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult) is { } parentError)
             return ForwardOutcome.Fail(parentError);
 
         // Same fork question Apply asks, off the same captured view: a forwarded body lands as an override like any other.
@@ -1918,20 +1922,20 @@ public static class WritePatchBuilder
         // --- DRY RUN: stop AT the point of no return (see Apply's twin block) — report what WOULD be forwarded, write nothing. ---
         if (dryRun)
         {
-            if (DryRunMastersPreview(patchMod, resolver, patchLane: true, out var wouldMasters, carriedMasters) is { } dryErr)
+            if (DryRunMastersPreview(patchMod, resolver, patchLane: true, out var wouldMasters, parentResult.Masters) is { } dryErr)
                 return ForwardOutcome.Fail(dryErr);
             IReadOnlyList<FullReadback>? dryBack = fullReadback
                 ? ReadBackInFull(patchMod, resolved.Select(r => r.spec.Target), inMemory: true) : null;
             return new ForwardOutcome(true, null, outPath, extend, forwarded, wouldMasters, 0)
             {
-                DryRun = true, ReadBack = dryBack, Warning = forkWarning,
+                DryRun = true, ReadBack = dryBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
                 Note = mastersBefore is null ? null : MasterGrowWouldNote(fileName, mastersBefore, wouldMasters),
             };
         }
 
         // --- Phase 4: serialize ONCE with the FULL known-master set (Apply Phase 4's two-part self-lock). ---
         session.ReleaseOverlay(patchMod.ModKey.FileName.String);
-        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view), carriedMasters: carriedMasters); }
+        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters); }
         catch (MissingModException ex)
         {
             // Named, not just loud: the generic catch would render a disabled mod's missing master as a disk fault with no remedy.
@@ -1962,7 +1966,7 @@ public static class WritePatchBuilder
         finally { (back as IDisposable)?.Dispose(); }
 
         return new ForwardOutcome(true, null, outPath, extend, forwarded, masters, bytes)
-            { ReadBack = readBack, Warning = forkWarning,
+            { ReadBack = readBack, Warning = JoinNotes(forkWarning, parentResult.Warning),
               Note = mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters) };
     }
 
@@ -2406,6 +2410,7 @@ public static class WritePatchBuilder
         }
         if (!string.Equals(patchMod.ModKey.FileName.String, fileName, StringComparison.OrdinalIgnoreCase))
             return CreateOutcome.Fail($"{(inPlace ? "in-place" : "patch")} ModKey '{patchMod.ModKey.FileName}' must match {(inPlace ? "the target filename" : "output filename")} '{fileName}'.");
+        var existingParents = CarriedParents.ExistingIn(patchMod);
         // Every lane that OPENED AN EXISTING FILE captures the author's DECLARED masters first, so Phase 5 can diff for the re-sort note.
         var mastersBefore = inPlace || extend
             ? patchMod.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToHashSet(StringComparer.OrdinalIgnoreCase)
@@ -2796,10 +2801,10 @@ public static class WritePatchBuilder
             { ParentHost = parentHosts[i], ParentContested = parentContested[i], ParentKey = parentKey });
         }
 
-        if (CarriedParents.Refresh(patchMod, view, session, created.Select(c => c.FormKey), out var carriedMasters) is { } parentError)
+        if (CarriedParents.Refresh(patchMod, view, session, created.Select(c => c.FormKey), existingParents, out var parentResult) is { } parentError)
             return CreateOutcome.Fail(parentError);
-        created = created.Select(c => c.ParentKey is { } key && key.ModKey != patchMod.ModKey && view.ResolveWinner(key) is { } w
-            ? c with { ParentHost = $"parent {FormIdToken.Of(key)} carries its current winner '{w.WinnerPlugin}'", ParentContested = false } : c).ToList();
+        created = created.Select(c => c.ParentKey is { } key && parentResult.Hosts.TryGetValue(key, out var host)
+            ? c with { ParentHost = host, ParentContested = false } : c).ToList();
 
         // A nested create overrides its PARENT into the artifact, which forks it like any other override.
         var forkWarning = ForkWarning.For(
@@ -2811,9 +2816,9 @@ public static class WritePatchBuilder
         {
             if (inPlace)
                 // Re-emit the WHOLE target over itself, counter preserved and no baseline force-include, against the same whole-master set.
-                WriteEngine.WriteInPlace(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: carriedMasters);
+                WriteEngine.WriteInPlace(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters);
             else
-                WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view), carriedMasters: carriedMasters);
+                WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters);
         }
         catch (Exception ex) { return CreateOutcome.Fail(SerializeFailure($"writing {(inPlace ? $"'{fileName}' in place" : "the patch")} after create failed (serialize or commit; the existing file is untouched): ", ex, session)); }
 
@@ -2838,7 +2843,7 @@ public static class WritePatchBuilder
 
         return new CreateOutcome(true, null, outPath, extend, created, masters, bytes)
         {
-            ReadBack = readBack, InPlace = inPlace, Warning = forkWarning,
+            ReadBack = readBack, InPlace = inPlace, Warning = JoinNotes(forkWarning, parentResult.Warning),
             Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters)),
         };
     }

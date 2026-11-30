@@ -171,7 +171,12 @@ public sealed class PartialFormWinnerTests : IDisposable
         var headers = RecordHeaderKeys.Read(Path.Combine(_mods, "PartialMod", PartialName));
         foreach (var (key, partial) in new[] {
             (_cell, true), (_plainCell, false), (_gridCell, false), (_persistCell, true), (_world, true), (_topic, true) })
+        {
             Assert.Equal(partial, headers.Single(h => h.Key == key).Partial);
+            using var session = _resolver.OpenSession();
+            Assert.Equal(partial, _resolver.ResolveTree(session, key)!.Nodes.Single(n => n.Plugin == PartialName).IsPartial);
+            Assert.Equal(partial, _resolver.Capture().StreamTree(session, key, winnerFirst: true)!.Single(n => n.Plugin == PartialName).IsPartial);
+        }
         Assert.All(RecordHeaderKeys.Read(Path.Combine(_mods, "MasterMod", MasterName)), h => Assert.False(h.Partial));
     }
 
