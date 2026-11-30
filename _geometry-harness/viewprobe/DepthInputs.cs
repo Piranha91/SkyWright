@@ -13,9 +13,10 @@ sealed class DepthInputs(AssetResolver assets)
     readonly Dictionary<string, string?> decodedModels = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> shotTextures = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> issues = new(StringComparer.Ordinal);
+    readonly HashSet<string> modelIssues = new(StringComparer.Ordinal);
     bool verified;
-    internal bool Complete => verified && issues.Count == 0 && snapshot.Identities.All(i => i.Complete);
-    internal void BeginShot() { verified = false; shotTextures.Clear(); }
+    internal bool Complete => verified && issues.Count == 0 && modelIssues.Count == 0 && snapshot.Identities.All(i => i.Complete);
+    internal void BeginShot() { verified = false; shotTextures.Clear(); issues.Clear(); }
     static string? Hash(string? path)
     {
         if (path is null) return null;
@@ -34,7 +35,7 @@ sealed class DepthInputs(AssetResolver assets)
             return;
         }
         if (string.IsNullOrEmpty(decodedHash))
-        { snapshot.Read(path); issues.Add("a scene model has no consumed-byte identity"); }
+        { snapshot.Read(path); modelIssues.Add("a scene model has no consumed-byte identity"); }
         // Validate consumed hashes together before publishing the shot. Per-model validation would parse a
         // whole BSA table for each decoded model, even though all of them belong to one scene read.
         decodedModels[path] = decodedHash;
@@ -76,7 +77,7 @@ sealed class DepthInputs(AssetResolver assets)
     {
         schema = "occlusion-depth-inputs/1", verified, complete = Complete,
         assets = snapshot.Identities.OrderBy(i => i.RelativePath, StringComparer.Ordinal).ToArray(),
-        issues = issues.Order(StringComparer.Ordinal).ToArray(),
+        issues = issues.Concat(modelIssues).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
         scope = "rendered source model bytes and static alpha-tested diffuse bytes/providers; plugin and renderer identities are in the parent report"
     };
 }

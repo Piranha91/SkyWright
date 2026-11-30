@@ -44,6 +44,10 @@ static class DepthInputsSelfTest
                 check("DI6 unrecorded consumed model bytes remain incomplete", invalid.Complete, false);
                 var unknown = new DepthInputs(resolver); unknown.Unmodelled("fixture unmeasured dynamic inputs"); unknown.ConfirmUnchanged();
                 check("DI7 unmodelled depth inputs cannot become complete", unknown.Complete, false);
+                unknown.BeginShot(); unknown.ConfirmUnchanged();
+                check("DI13 a previous shot's unmodelled inputs do not taint a clean shot", unknown.Complete, true);
+                invalid.BeginShot(); invalid.ConfirmUnchanged();
+                check("DI14 cached models with unknown consumed bytes stay incomplete on later shots", invalid.Complete, false);
                 var stale = new DepthInputs(resolver); stale.Model("meshes/wall.nif", new string('0', 64));
                 check("DI8 deferred model verification refuses different consumed bytes", Refused(stale.ConfirmUnchanged), true);
                 var changed = new DepthInputs(resolver);
