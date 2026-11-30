@@ -212,6 +212,8 @@ def write_media(run: Path, root: Path) -> Path:
             # frame's viewprobe-textures metadata; these 4x4 stand-ins state it in the data, as
             # evalcontrol/known-answers/media.json does (MediaRule.PolicyRefusal refuses a render without one)
             it["texturePolicy"] = "compressed-final-mip-4"
+            # ...and the weather that lit it (viewprobe-weather; MediaRule.WeatherRefusal refuses a render without one)
+            it["weather"] = "10E1F2:Skyrim.esm@day+clouds-off"
         it.update(extra)
         return it
 
