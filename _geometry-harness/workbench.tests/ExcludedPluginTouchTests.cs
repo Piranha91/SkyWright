@@ -309,6 +309,7 @@ public sealed class ExcludedPluginTouchTests : IDisposable
         };
         Assert.DoesNotContain("error:", result);
         Assert.Contains("writes are not checked against", result);
+        Assert.Contains("Repair or disable", result);
         Assert.Contains(BrokenName, result);
         Assert.Contains(GarbageName, result);
         Assert.Contains("could undo", result);

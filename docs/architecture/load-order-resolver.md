@@ -15,3 +15,5 @@ S47 keeps excluded header facts separate from readable positions. An excluded fu
 An explicit forward or field CopyFrom refuses an effective partial source and names the full winner to use. Off-order sources are classified from their actual contexts during their existing read walk. Implicit containing records are handled by `CarriedParents`, including preservation of prior deliberate parent edits; see `write-path.md`.
 
 Evidence is in `PartialFormWinnerTests`, `ExcludedPluginTouchTests`, `CarriedParentWinnerTests` and `stage-2f/{S47,S48,CARRIED-PARENT}-RESULT.md` under the coordination run store. These tests use synthetic plugins and independent on-disk read-back.
+
+When a plugin's keys cannot be listed, the write warning is per captured order, not per target record: its unknown keys cannot prove whether this particular write is affected. The sentence names the plugins and suggests repairing or disabling them in MO2. Known affected records still refuse.

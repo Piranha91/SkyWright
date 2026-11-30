@@ -693,7 +693,7 @@ public sealed class LoadOrderResolver : IDisposable
                 if (_s.UnknownHeaderKeys.Count == 0) return null;
                 var allNames = _r._names;
                 var names = _s.UnknownHeaderKeys.Order().Select(i => allNames[i]);
-                return $"writes are not checked against {string.Join(", ", names)}, whose record headers could not be listed; this write could undo a change in those plugins.";
+                return $"writes are not checked against {string.Join(", ", names)}, whose record headers could not be listed; this write could undo a change in those plugins. Repair or disable those plugins in MO2 and retry.";
             }
         }
 

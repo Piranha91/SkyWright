@@ -495,6 +495,7 @@ public sealed class OwnerRankWriteTests : IDisposable
             Assert.NotNull(result);
             Assert.False(result.Success);
             Assert.Contains("owner lookup", result.Error);
+            Assert.Contains("Close the program holding the source file and retry", result.Error);
             Assert.Contains("Nothing was written", result.Error);
         }
         Assert.False(File.Exists(outPath));
