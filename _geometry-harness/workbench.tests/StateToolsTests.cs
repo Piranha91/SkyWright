@@ -520,11 +520,19 @@ public sealed class StateToolsTests : IAsyncLifetime
         // the probe list holds probes only (Piranha's note 3); every one is taken, and each check that is not a probe is
         // listed apart, refused in words saying why
         var probes = P(all, "launcher", "probes").EnumerateArray().ToList();
-        // "all" is every probe that can run here: one the list greys (its "selectable" false, with the sentence saying why: a
-        // check the registry holds back, a probe this profile cannot feed) is left unticked, by that field and not by its name
-        Assert.All(probes, p => Assert.True(P(p, "selected").GetBoolean() == P(p, "selectable").GetBoolean(), P(p, "checkId").GetString()));
+        // "all" takes available checks except those the registry requires choosing separately; the state exposes that
+        // distinction instead of claiming that an individually selectable check cannot run here.
+        Assert.All(probes, p => Assert.True(P(p, "selected").GetBoolean() ==
+            (P(p, "selectable").GetBoolean() && !P(p, "requiresExplicitSelection").GetBoolean()), P(p, "checkId").GetString()));
         Assert.All(probes.Where(p => !P(p, "selectable").GetBoolean()), p => Assert.False(string.IsNullOrWhiteSpace(P(p, "whyNot").GetString()), P(p, "checkId").GetString()));
         Assert.Contains(probes, p => P(p, "selected").GetBoolean());
+        var occlusion = Assert.Single(probes, p => P(p, "checkId").GetString() == OcclusionRows.CheckId);
+        Assert.True(P(occlusion, "selectable").GetBoolean());
+        Assert.True(P(occlusion, "requiresExplicitSelection").GetBoolean());
+        Assert.False(P(occlusion, "selected").GetBoolean());
+        var chosen = await Ok("workbench_act", A(("verb", "select_probes"), ("checks", new[] { OcclusionRows.CheckId })));
+        Assert.Equal(OcclusionRows.CheckId, Assert.Single(P(chosen, "launcher", "probes").EnumerateArray(),
+            p => P(p, "selected").GetBoolean()).GetProperty("checkId").GetString());
         var others = P(all, "launcher", "notProbes").EnumerateArray().ToList();
         Assert.Equal(3, others.Select(o => P(o, "why").GetString()).Distinct().Count());       // one plain reason per kind of non-probe check (derived, manual, unsupported)
         foreach (var o in others.GroupBy(o => P(o, "why").GetString()).Select(g => g.First()))

@@ -137,7 +137,7 @@ internal sealed class StateTools
                  "choose (`n`: stage that candidate like any edit). " +
                  "Manual mode (the launcher): open_profile (`mode` free with `instance`, `profile`, optional `game`), select_mods (`mods`, `how` " +
                  "set/add/remove), select_probes (`checks`: check ids, probe names or [\"all\"]), set_output (`path`, the Output Folder every " +
-                 "write goes under), set_work_folder (`path`, where a run keeps its files), run (the ticked probes, only `checks`, or [\"all\"]: every probe that can run here), " +
+                 "write goes under), set_work_folder (`path`, where a run keeps its files), run (the ticked probes, only `checks`, or [\"all\"]: every available probe except those requiring a separate selection), " +
                  "abort (one probe of the running run by `checks`, leaving the rest running; with no checks, the whole run), capture_window (`path`, a .png of the window), show_tab (`tab`, by its header), search_mods (`search`, filters the Start tab's mod list by name). " +
                  "results (the Results tab of an opened evaluation: `pair`, `groups`, `categories`, `setup` and `search` choose what is listed; `row` opens a row: its values, and its cell in the setup before or after the patch with the camera on its object). " +
                  "world (the World tab of an opened load order: `search` filters its cells; `cell` opens a cell; `ref` opens the cell a record is in and lands on it; read-only). " +
@@ -165,7 +165,7 @@ internal sealed class StateTools
         [Description("open_profile: the game's folder (the one holding Data), when the instance's ModOrganizer.ini names none.")] string? game = null,
         [Description("select_mods: mod folder names, as the launcher lists them.")] string[]? mods = null,
         [Description("select_mods: set (default), add or remove.")] string? how = null,
-        [Description("select_probes: check ids or probe names, or [\"all\"] for every probe check that can run here (a greyed one is left out).")] string[]? checks = null,
+        [Description("select_probes: check ids or probe names, or [\"all\"] for every available probe check (greyed checks and those requiring a separate selection are left out).")] string[]? checks = null,
         [Description("set_output or set_work_folder: the folder, by its full path. open: the folder or file to open. capture_window: the .png to write. frame_log: the .csv to write (absent: stop the log).")] string? path = null,
         [Description("show_tab: the view to bring to the front (Start, Conflicts, Findings, Results, Records or World; or a tab's header, as Explore or In the world).")] string? tab = null,
         [Description("search_mods: the text the Start tab's mod list is filtered by (any case; empty shows every mod). results: list only rows holding this text. world: part of a cell's EditorID or name, a FormKey, or a grid x,y.")] string? search = null,
