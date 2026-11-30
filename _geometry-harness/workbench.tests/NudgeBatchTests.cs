@@ -57,14 +57,36 @@ public sealed class NudgeBatchTests
     public void A_batch_starts_from_the_staged_moves_and_disables_outside_it()
     {
         var s = Session(A, Outside, Gone);
-        s.Stage(Outside, P(150, 20, 0));                      // a manual move outside the batch
+        s.Stage(Outside, P(150, 20, 0) with { Rotation = new Vec3(0, 0, 1) });                      // a manual move outside the batch
         s.StageDisable(Gone);                                 // a staged disable outside the batch
-        var (moved, removed) = NudgeBatchPlan.Seed(s, new HashSet<FormKey> { A });
+        var (moved, removed, placements) = NudgeBatchPlan.Seed(s, new HashSet<FormKey> { A });
         Assert.True(moved.TryGetValue(Outside.ToString(), out var at) && at.X == 150 && at.Y == 20,
             $"an object staged elsewhere outside the batch must be judged where it is staged (150, 20); the batch's places hold [{string.Join(", ", moved.Select(m => $"{m.Key} at {m.Value.X},{m.Value.Y}"))}]");
         Assert.True(removed.Contains(Gone.ToString()) && !moved.ContainsKey(Gone.ToString()),
             $"an object staged to be disabled must leave the neighbourhood; removed holds [{string.Join(", ", removed)}]");
+        Assert.Equal(new Vec3(0, 0, 1), placements[Outside.ToString()].Rotation);
         Assert.False(moved.ContainsKey(A.ToString()), "an object of the batch itself is not a place to start from");
+    }
+
+    [Fact]
+    public void A_proven_nudge_becomes_unproven_when_another_staged_pose_changes()
+    {
+        var s = Session(A, Outside); var at = P(-8, 0, 0);
+        s.Stage(A, at, Unproven);
+        Assert.True(s.UpdateNudge(A, at, "resolved; clear of the other object and still supported"));
+        s.Stage(Outside, P(30, 0, 0) with { Rotation = new Vec3(0, 0, 1) });
+        Assert.True(NudgeRule.Unproven(s.Net().Single(e => e.Ref == A).Nudge!));
+    }
+
+    [Fact]
+    public void A_staged_other_in_a_batch_row_remains_part_of_the_seed()
+    {
+        var s = Session(A, Outside);
+        s.Stage(Outside, P(30, 20, 0) with { Rotation = new Vec3(0, 0, 1) });
+        var (movers, _) = NudgeBatchPlan.Movers(new[] { new NudgeBatchRow("row", A, Outside, 0) }, k => NudgeRule.OneFix(s, k));
+        var seed = NudgeBatchPlan.Seed(s, movers.Select(m => m.Key).ToHashSet());
+        Assert.Single(movers); Assert.Equal(A, movers[0].Key);
+        Assert.Equal(new Vec3(0, 0, 1), seed.Placements[Outside.ToString()].Rotation);
     }
 
     // ---- one undo (GATE-1.md section 4) ---------------------------------------------------------------------------------

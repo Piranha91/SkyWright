@@ -51,17 +51,23 @@ internal static class NudgeBatchPlan
     /// where that object will stand after a commit, so it seeds the quick judge's <c>moved</c> places; every staged disable takes
     /// its object out of the neighbourhood (<c>removed</c>). Written edits are not: their patch is not enabled, so the load order
     /// still places them where it did.</summary>
-    internal static (IReadOnlyDictionary<string, Vec3> Moved, IReadOnlySet<string> Removed) Seed(EditSession s, IReadOnlySet<FormKey> batch)
+    internal static (IReadOnlyDictionary<string, Vec3> Moved, IReadOnlySet<string> Removed, IReadOnlyDictionary<string, NudgeTransform> Placements) Seed(EditSession s, IReadOnlySet<FormKey> batch)
     {
         var moved = new Dictionary<string, Vec3>(StringComparer.Ordinal);
+        var placements = new Dictionary<string, NudgeTransform>(StringComparer.Ordinal);
         var removed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var k in s.Pending.Select(e => e.Ref).Distinct())
         {
             if (batch.Contains(k)) continue;
             if (s.Pending.Any(e => e.Ref == k && e.Disable)) removed.Add(k.ToString());
-            else moved[k.ToString()] = s.Current(k).Position;
+            else
+            {
+                var pose = s.Current(k);
+                moved[k.ToString()] = pose.Position;
+                placements[k.ToString()] = new(pose.Position, pose.Rotation, pose.Scale);
+            }
         }
-        return (moved, removed);
+        return (moved, removed, placements);
     }
 }
 
@@ -368,7 +374,8 @@ internal sealed class NudgeBatchLane
     /// are what the batch starts from (<see cref="NudgeBatchPlan.Seed"/>).</summary>
     internal async Task<string> RunAsync(string label, NudgeScope scope, IReadOnlyList<NudgeMover> movers, IReadOnlyList<NudgeLeftAlone> leftAlone,
         IReadOnlyDictionary<FormKey, RefPlacementEdit.Pose> homes, Func<FormKey, string?> refusal, IReadOnlyList<PendingEdit> stagedBefore,
-        IReadOnlyDictionary<string, Vec3> outside, IReadOnlySet<string> removed, CancellationToken ct)
+        IReadOnlyDictionary<string, Vec3> outside, IReadOnlySet<string> removed, CancellationToken ct,
+        IReadOnlyDictionary<string, NudgeTransform>? placements = null)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         const float reach = NudgeRule.Cap + 30f;
@@ -390,7 +397,7 @@ internal sealed class NudgeBatchLane
         async Task<(RefPlacementEdit.Pose Pose, string Note)?> Place(FormKey key, IReadOnlySet<string> others, Action<string> why)
         {
             if (!homes.TryGetValue(key, out var home)) { why($"{_nameOf(key.ToString())} is not drawn in this scene, so it is not nudged here"); return null; }
-            var (q, no) = NudgeQuick.Prepare(scope, key.ToString(), others, home.Position, reach, Places(key), removed, ct);
+            var (q, no) = NudgeQuick.Prepare(scope, key.ToString(), others, home.Position, reach, Places(key), removed, ct, placements);
             if (q is null) { why(no!); return null; }
             // its clash may already be cleared by an earlier move of this nudge: then it stays where it stands
             var atHome = q.PlaceAt(home.Position, ct);
@@ -457,7 +464,7 @@ internal sealed class NudgeBatchLane
         // review finding 1: every object judged again at the places the whole batch stages, the cascade included
         var check = moved.Select(x => new NudgeBatchMove(x.Key.ToString(), x.Value.Others, x.Value.Pose.Position))
                          .Concat(stays.Select(s => new NudgeBatchMove(s.Key.ToString(), s.Others, homes[s.Key].Position, Stays: true))).ToList();
-        var (kept, held) = NudgeBatchRule.Recheck(scope, check, outside, removed, reach, ct);
+        var (kept, held) = NudgeBatchRule.Recheck(scope, check, outside, removed, reach, ct, placements);
         foreach (var h in held)
         {
             var hk = FormKey.Factory(h.Key);
@@ -477,7 +484,7 @@ internal sealed class NudgeBatchLane
                 // the rest judged again with those back where the load order places them
                 var check2 = moved.Select(x => new NudgeBatchMove(x.Key.ToString(), x.Value.Others, x.Value.Pose.Position))
                                   .Concat(stays.Select(s => new NudgeBatchMove(s.Key.ToString(), s.Others, homes[s.Key].Position, Stays: true))).ToList();
-                var (_, held2) = NudgeBatchRule.Recheck(scope, check2, outside, removed, reach, ct);
+                var (_, held2) = NudgeBatchRule.Recheck(scope, check2, outside, removed, reach, ct, placements);
                 foreach (var h in held2)
                 {
                     var hk = FormKey.Factory(h.Key);

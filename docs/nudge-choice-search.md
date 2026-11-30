@@ -28,7 +28,12 @@ Choice history belongs to the object, the neighbourhood's load-order generation
 and the other staged geometry. A changed context clears old evaluations, while
 the current choice remains excluded when asking to replace it. Single-object
 judging uses the same staged-neighbour seed owner as batch nudging. A changed
-context during the search refuses staging. Manual, disabled, written and batch
+context during the search refuses staging. Quick checks carry each staged
+neighbour's complete pose and disables; the proof writes that same combined
+layout, including edits outside the nudge. A change to those surroundings while
+the proof runs prevents accepting its result. Later geometry changes invalidate
+accepted proofs too, except where the existing drop-rejected dependency check
+explicitly proves a retained move unaffected. Manual, disabled, written and batch
 edits retain their existing gates. Single/batch preflight is serialized across
 awaits to prevent competing presses.
 

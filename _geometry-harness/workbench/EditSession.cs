@@ -22,9 +22,25 @@ internal sealed class EditSession
 {
     readonly Dictionary<FormKey, RefOcclusion> _refs = new();
     readonly List<PendingEdit> _pending = new();
+    readonly Dictionary<FormKey, IReadOnlyList<PendingEdit>> _proofLayouts = new();
+
+    void InvalidateChangedProofs()
+    {
+        if (_proofLayouts.Count == 0) return;
+        var layout = Net();
+        foreach (var key in _pending.Select(e => e.Ref).Distinct().ToArray())
+        {
+            int i = _pending.FindLastIndex(e => e.Ref == key);
+            var edit = _pending[i];
+            if (edit.Nudge is null || NudgeRule.Unproven(edit.Nudge) || NudgeRule.Rejected(edit.Nudge)
+                || !_proofLayouts.TryGetValue(key, out var proven) || NudgeProofLayout.Same(proven, layout)) continue;
+            _pending[i] = edit with { Nudge = $"moved {NudgeRule.Move(edit.Before, edit.After)}; {NudgeRule.QuickChosen} (the staged surroundings changed after its proof)" };
+        }
+    }
 
     internal EditSession(IEnumerable<RefOcclusion> refs)
     {
+        Changed += _ => InvalidateChangedProofs();
         foreach (var ro in refs)
             if (!ro.Ref.RefKey.IsNull && ro.Meshes.Count > 0) _refs[ro.Ref.RefKey] = ro;   // drawn refs only; first wins
     }
@@ -126,6 +142,7 @@ internal sealed class EditSession
         if (i < 0 || _pending[i].Nudge is null || _pending[i].After != pose
             || (expected is not null && !ReferenceEquals(_pending[i], expected))) return false;
         _pending[i] = _pending[i] with { Nudge = note };
+        _proofLayouts[key] = Net();
         Changed?.Invoke($"{key}'s nudge: {NudgeRule.WordsOf(note)}");
         return true;
     }
@@ -138,6 +155,8 @@ internal sealed class EditSession
         var idx = Enumerable.Range(0, _pending.Count).Where(i => _pending[i].Batch == batch && poses.ContainsKey(_pending[i].Ref)).ToList();
         if (idx.Count != poses.Count || idx.Any(i => _pending[i].After != poses[_pending[i].Ref] || _pending.FindLastIndex(e => e.Ref == _pending[i].Ref) != i)) return false;
         foreach (var i in idx) _pending[i] = _pending[i] with { Nudge = notes[_pending[i].Ref] };
+        var layout = Net();
+        foreach (var i in idx) _proofLayouts[_pending[i].Ref] = layout;
         Changed?.Invoke($"the nudge {NudgeRule.BatchLabel(batch)}: its proof's words replace the quick check's on {idx.Count} line(s)");
         return true;
     }
@@ -380,6 +399,9 @@ internal sealed class EditSession
         for (int i = 0; i < _pending.Count; i++)
             if (_pending[i].Batch == batch && !keep.Contains(_pending[i].Ref) && _pending[i].Nudge is { } note && !NudgeRule.Unproven(note))
                 _pending[i] = _pending[i] with { Nudge = NudgeRule.BatchChangedNote(_pending[i].Before, _pending[i].After) + (why.TryGetValue(_pending[i].Ref, out var w) ? $" ({w})" : "") };
+        // The dependency owner explicitly proved these retained moves unaffected by this return.
+        var retainedLayout = Net();
+        foreach (var key in keep) _proofLayouts[key] = retainedLayout;
         Changed?.Invoke($"took back {drop.Count} rejected object(s) of the nudge of {NudgeRule.BatchLabel(batch)}; {keep.Count} stay proven, {why.Count} must be proved again");
         return true;
     }
