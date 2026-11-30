@@ -11,8 +11,11 @@ choice before judging the next object and retains its final combined proof.
 The chosen place can differ from the nearest-search result. The app promises
 an acceptable proposal, not the shortest possible move. It still stages that
 proposal as unproven and requires the existing proof before commit.
-`WB_NUDGE_SEARCH=nearest` retains the previous candidate ordering and nearest
-selection for comparison and rollback.
+`WB_NUDGE_SEARCH=nearest` selects the nearest passing candidate instead of stopping
+at the first passing candidate. It is a search-order comparison switch, not a full
+behavior rollback: bounds-based proposals, staged-neighbour geometry, exclusion of
+previous choices, and keeping the current choice when a replacement fails remain
+in effect. Reverting the complete feature requires reverting its implementation.
 
 The **Try again** button and `nudge` operation `again` request another choice.
 They stop and await this object's running proof first. The current staged
