@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
+using SkyWright.Patch;
 using SkyWright.RunLog;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
@@ -107,7 +108,7 @@ File.WriteAllLines(Path.Combine(view, "modlist.txt"), cfg.EnabledMods.Select(m =
 foreach (var ini in Directory.Exists(profileDir) ? Directory.EnumerateFiles(profileDir, "*.ini") : Array.Empty<string>())
     File.Copy(ini, Path.Combine(view, Path.GetFileName(ini)), overwrite: true);
 
-if (HousecarlRulebook.Require("recordprobe", "no record can be read") is { } noRulebook) { Console.Error.WriteLine(noRulebook); return 2; }
+if (RulebookCheck.Require("recordprobe", "no record can be read") is { } noRulebook) { Console.Error.WriteLine(noRulebook); return 2; }
 CheckResult result;
 // the missing-assets check's reads: each winning plugin's records (Mutagen, opened once each) and houseCARL's file tool over
 // the same order with only some mod folders enabled (one view and store per set of mods, beside the emit)
@@ -189,7 +190,7 @@ Console.WriteLine($"wrote {result.Rows.Count:N0} row(s) -> {emitPath}; elapsed {
 return 0;
 
 /// <summary>An own-view houseCARL service and its store, released together (its spilled results deleted).</summary>
-sealed record LoadOrderServiceHandle(HousecarlMcp.LoadOrderService Service, string Store) : IDisposable
+sealed record LoadOrderServiceHandle(SkyWright.Patch.LoadOrderService Service, string Store) : IDisposable
 {
     public void Dispose()
     {

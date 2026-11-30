@@ -114,7 +114,7 @@ def selftest(name):
 # staging are COPIED from WriteEngine.WritePatchStaged, and the rest goes through the core's public pieces. This fingerprint
 # of that code (and of those pieces' signatures) fails when a pin move changes any of it: then review AddMasters against the
 # new core (or switch to the core's own extra-masters option if it has gained one), and record the new fingerprint here.
-CORE = HARNESS.parent / "external" / "houseCARL" / "src" / "housecarl-core"
+CORE = HARNESS.parent / "src" / "SkyWright.Core"
 CORE_WRITE_FINGERPRINT = "a736548dc819b8e590a743891aba27d344e1bd07198b8c9e19dcd18110974b0f"   # pin 461681f7
 
 
@@ -141,7 +141,7 @@ MCP_COMPOSE_FINGERPRINT = "8eae05ec0081e6656222661b763582a3d2c9342ed6158167db051
 def mcp_compose_fingerprint():
     import hashlib
     import re
-    t = (HARNESS.parent / "external" / "houseCARL" / "src" / "housecarl-mcp" / "WriteMappers.cs").read_text(encoding="utf-8").replace("\r\n", "\n")
+    t = (HARNESS.parent / "src" / "SkyWright.Patch" / "WriteMappers.cs").read_text(encoding="utf-8").replace("\r\n", "\n")
 
     def block(text, start):
         i = text.index(start)

@@ -1,5 +1,4 @@
-using HousecarlCore;
-using HousecarlGenerator;
+using SkyWright.Core;
 using Xunit;
 
 namespace SkyWright.Engine.Tests;

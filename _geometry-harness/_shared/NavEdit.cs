@@ -1,5 +1,5 @@
 using System.Globalization;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 

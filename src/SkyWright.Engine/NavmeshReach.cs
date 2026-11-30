@@ -2,7 +2,6 @@ using System.Numerics;
 using Mutagen.Bethesda.Skyrim;
 using static SkyWright.Engine.ExactDist;
 
-using HousecarlCore;
 
 namespace SkyWright.Engine;
 

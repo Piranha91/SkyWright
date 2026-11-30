@@ -395,7 +395,7 @@ public static partial class SelfTest
             var id = ToolIdentity.Controller();
             var files = L(id["files"]).Select(f => S(D(f)["path"])).ToList();
             if (S(id["kind"]) != "package" || S(id["state"]) != "present" || !S(id["digest"]).StartsWith("folder:")) return "not a present package";
-            if (!files.Contains("runcontrol.dll") || !files.Contains("housecarl-core.dll")) return "runcontrol.dll or housecarl-core.dll is not in it";
+            if (!files.Contains("runcontrol.dll") || !files.Contains(PlanIdentity.CoreDll.ToLowerInvariant())) return $"runcontrol.dll or {PlanIdentity.CoreDll} is not in it";
             if (files.Any(f => f.EndsWith(".pdb"))) return "a .pdb is in it";
             return ToolIdentity.DriverSha256() == S(L(id["files"]).Select(D).First(f => S(f["path"]) == "runcontrol.dll")["sha256"])
                 ? null : "the driver hash is not runcontrol.dll's";

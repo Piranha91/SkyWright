@@ -1,11 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-#if PATCH_ALONE
-using SkyWright.Patch;   // the patch layer alone (SkyWright.Patch.Tests), no app around it
-#else
-using HarnessShared;
-using Workbench;
+using SkyWright.Patch;
+#if !PATCH_ALONE
+using Workbench;   // the app's library, for the one case that also goes through it (not in SkyWright.Patch.Tests)
 #endif
 using Xunit;
 

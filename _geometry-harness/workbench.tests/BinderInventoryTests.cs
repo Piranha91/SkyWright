@@ -1,11 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-#if PATCH_ALONE
 using SkyWright.Patch;
-#else
-using HarnessShared;
-#endif
 using Xunit;
 
 namespace WorkbenchTests;

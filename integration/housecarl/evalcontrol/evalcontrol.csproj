@@ -21,7 +21,7 @@
       <HintPath>$(SkyWrightLayoutRoot)$(SkyWrightTools)\runcontrol\runcontrol.dll</HintPath>
       <Private>true</Private>
     </Reference>
-    <ProjectReference Include="$(HousecarlSrc)housecarl-core\housecarl-core.csproj" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
     <!-- runcontrol's types use SkyWright.Engine's (its child runner, ChildJob), as the module's probes do -->
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
     <!-- runcontrol's own package, so the libraries it was built against (System.Text.Json and the rest) come along -->

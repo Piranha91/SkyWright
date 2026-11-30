@@ -2,7 +2,6 @@
 // 2026-10-07-overlap-scene-memory-fit). Exercises the actual Build and the unchanged public Pose, then the
 // anchor, contact, volume and box consumers on shared samples.
 using System.Numerics;
-using HousecarlCore;
 using SkyWright.Engine;
 using NiflySharp.Enums;
 

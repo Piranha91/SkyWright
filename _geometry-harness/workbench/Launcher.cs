@@ -1,5 +1,5 @@
 using System.Text.Json;
-using HousecarlCore;
+using SkyWright.Core;
 using ModelContextProtocol.Protocol;
 
 namespace Workbench;

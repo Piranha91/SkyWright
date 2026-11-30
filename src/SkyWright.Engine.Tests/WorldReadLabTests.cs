@@ -80,7 +80,7 @@ public sealed class WorldReadLabTests
         for (int p = 0; p < paths.Count; p++)
         {
             List<CellPlacements> want;
-            using (var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(paths[p], Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE, HousecarlCore.PluginTextEncoding.ReadFor(paths[p])))
+            using (var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(paths[p], Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE, SkyWright.Core.PluginTextEncoding.ReadFor(paths[p])))
                 want = HarnessShared.LastSighting.Cells(mod).ToList();
             var rows = read.PluginCells(p);
             if (!rows.Select(x => x.Cell).SequenceEqual(want.Select(x => x.Cell)))

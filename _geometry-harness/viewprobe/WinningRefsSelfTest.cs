@@ -1,4 +1,3 @@
-using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;

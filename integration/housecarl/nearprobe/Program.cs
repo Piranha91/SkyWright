@@ -3,7 +3,8 @@ using System.Reflection;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
+using SkyWright.Patch;
 using SkyWright.RunLog;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
@@ -281,9 +282,9 @@ namespace NearProbe
             { return (null, Pin($"would not run ({(ex.InnerException ?? ex).GetType().Name})")); }
         }
 
-        /// <summary>houseCARL's record type resolver: internal to housecarl-mcp (its friends are houseCARL's generator and
-        /// tests), so it is reached by name; the owner of "REFR" → IPlacedObjectGetter, called rather than copied.</summary>
-        public const string TypeLookupName = "HousecarlMcp.TypeLookup, housecarl-mcp";
+        /// <summary>houseCARL's record type resolver: internal to SkyWright.Patch (taken from houseCARL's server, where it
+        /// was internal too), so it is reached by name; the owner of "REFR" → IPlacedObjectGetter, called rather than copied.</summary>
+        public const string TypeLookupName = "SkyWright.Patch.TypeLookup, SkyWright.Patch";
 
         /// <summary>corpus.json beside the module's houseCARL server, where the module's layout marker says its tools are.</summary>
         static string? ModuleCorpus()

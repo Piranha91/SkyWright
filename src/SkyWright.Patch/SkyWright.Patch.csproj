@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- SkyWright's patch layer: the six tools the app, runcontrol and recordprobe call in process (records, check,
-       asset status, apply, forward, remove), the load-order service they run on, and the record-type lookup nearprobe
-       reaches. Taken in decoupling stages 2b + 2c from the pinned houseCARL server (external/houseCARL at 0ddd0592,
+       asset status, apply, forward, remove), the load-order service they run on, and the record-type lookup
+       (TypeLookup). Taken in decoupling stages 2b + 2c from the pinned houseCARL server (external/houseCARL at 0ddd0592,
        src/housecarl-mcp), grown from those entry points: a server file came along only when the compiler named a type
        in it, and from a file holding many types only the type named. Byte for byte apart from the namespace
        (HousecarlMcp becomes SkyWright.Patch). A library: no server program, transport or hosting. -->

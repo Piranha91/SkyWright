@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using HarnessShared;
-using HousecarlCore;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 

@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 using SkyWright.RunLog;
 using Mutagen.Bethesda.Plugins;

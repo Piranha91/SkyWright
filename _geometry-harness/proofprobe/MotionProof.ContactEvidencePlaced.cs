@@ -1,6 +1,5 @@
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
 using SkyWright.Engine;
 
 /// <summary>Known answers for contact evidence on placed members with zero-area triangles (2026-10-13, day lane 1 item 2).

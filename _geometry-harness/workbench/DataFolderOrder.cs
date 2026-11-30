@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using HousecarlCore;
+using SkyWright.Core;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins.Order;
 

@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
 using Mutagen.Bethesda.Plugins;
 
 /// <summary>contactprobe --empty-space: LEFT IN EMPTY SPACE over the moved hosts of this order (and --state, when given). Every

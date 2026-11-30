@@ -8,7 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using OpenTK.Graphics.OpenGL4;
@@ -939,7 +939,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         if (at?.Position is not { Length: >= 3 } pos) return false;
         // a place is only this scene's when the record is in this scene's worldspace (an interior: in this very cell)
         bool here = _opt.Interior ? string.Equals(at.Cell, SceneCell, StringComparison.OrdinalIgnoreCase)
-                                  : string.Equals(at.Worldspace, HousecarlCore.FormIdToken.Of(_opt.Worldspace), StringComparison.OrdinalIgnoreCase);
+                                  : string.Equals(at.Worldspace, SkyWright.Core.FormIdToken.Of(_opt.Worldspace), StringComparison.OrdinalIgnoreCase);
         if (!here)
         {
             Select(null);
@@ -3047,7 +3047,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
                 // proposal 03 R4: the written patch read back against what was staged, after the session owns the write (so Undo
                 // can take back a patch that fails it); a patch that is not the staged change is not re-checked
                 var file = Path.Combine(Recheck.PatchFolder(w.Target.PatchRoot, PluginName(patchName)), PluginName(patchName));
-                var order = HousecarlCore.Mo2LoadOrder.Build(w.Target.ProfileDir, w.Target.ModsDir, w.Target.DataDir).OrderedPaths;
+                var order = SkyWright.Core.Mo2LoadOrder.Build(w.Target.ProfileDir, w.Target.ModsDir, w.Target.DataDir).OrderedPaths;
                 var (off, said) = await Task.Run(() => Recheck.WrittenReadBack(file, order, net));
                 Say(said);
                 // the write replaces whatever the banner said before it (a proof's "nothing is written until you commit"): what was

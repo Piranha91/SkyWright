@@ -1,6 +1,6 @@
 using System.Numerics;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 
 // lightprobe --self-test: known answers for the light readings (src/SkyWright.Engine/LightReach.cs). Each case names the

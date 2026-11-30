@@ -1,7 +1,6 @@
 using System.Numerics;
 using NiflySharp.Blocks;
 
-using HousecarlCore;
 
 namespace SkyWright.Engine;
 

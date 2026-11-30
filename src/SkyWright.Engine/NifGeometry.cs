@@ -4,7 +4,6 @@ using NiflySharp;
 using NiflySharp.Blocks;
 using NiflySharp.Structs;
 
-using HousecarlCore;
 
 namespace SkyWright.Engine;
 

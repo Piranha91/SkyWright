@@ -92,7 +92,7 @@ public sealed class InProcessNamesTests
         Assert.Null(NamesStatus(served)["readerIdentity"]);
         Assert.Equal("houseCARL", ServerName(served));
         Assert.Equal("in-process", (string?)NamesStatus(inproc)["reader"]);
-        Assert.Equal(HarnessShared.HousecarlCalls.Identity, (string?)NamesStatus(inproc)["readerIdentity"]);
+        Assert.Equal(SkyWright.Patch.HousecarlCalls.Identity, (string?)NamesStatus(inproc)["readerIdentity"]);
         Assert.Equal("houseCARL, in process (no program started)", ServerName(inproc));
     }
 

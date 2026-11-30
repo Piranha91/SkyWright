@@ -26,7 +26,7 @@ public sealed class WorldReadOracle
         for (int p = 0; p < orderedPaths.Count; p++)
         {
             string name = Path.GetFileName(orderedPaths[p]);
-            using var mod = SkyrimMod.CreateFromBinaryOverlay(orderedPaths[p], SkyrimRelease.SkyrimSE, HousecarlCore.PluginTextEncoding.ReadFor(orderedPaths[p]));
+            using var mod = SkyrimMod.CreateFromBinaryOverlay(orderedPaths[p], SkyrimRelease.SkyrimSE, SkyWright.Core.PluginTextEncoding.ReadFor(orderedPaths[p]));
             foreach (var cp in PlacementExtract.FromMod(mod, includeEmpty: true, includeDeletions: true))
             {
                 foreach (var r in cp.Refs) o.Add(r.FormKey, new Sighting(p, name, cp.Cell, r, r.Persistent, r.Deleted));

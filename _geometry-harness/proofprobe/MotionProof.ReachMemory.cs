@@ -7,7 +7,6 @@
 // clips swept one at a time (the per-clip reference a field check relies on; green on the base).
 using System.Diagnostics;
 using System.Numerics;
-using HousecarlCore;
 using SkyWright.Engine;
 using NiflySharp;
 using NiflySharp.Blocks;

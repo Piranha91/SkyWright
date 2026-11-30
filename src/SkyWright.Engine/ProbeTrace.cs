@@ -1,6 +1,5 @@
 using Mutagen.Bethesda.Plugins;
 
-using HousecarlCore;
 
 namespace SkyWright.Engine;
 

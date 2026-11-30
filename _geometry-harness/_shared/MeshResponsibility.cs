@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using HousecarlCore;
+using SkyWright.Core;
 using Mutagen.Bethesda.Plugins;
 
 namespace HarnessShared;

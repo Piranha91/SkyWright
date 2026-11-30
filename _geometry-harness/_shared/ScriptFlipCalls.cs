@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using HousecarlCore;
+using SkyWright.Core;
 using Mutagen.Bethesda.Pex;
 
 namespace HarnessShared;

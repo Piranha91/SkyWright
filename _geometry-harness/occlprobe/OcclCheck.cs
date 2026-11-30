@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 
 /// <summary>One selected-mod command and allowance. The directed search, pixel scorer and checkpoint

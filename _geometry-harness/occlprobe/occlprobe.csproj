@@ -15,7 +15,7 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\data\occlusion-rule-held.json" LogicalName="occlprobe.held-rule.json" />
     <Compile Include="..\_shared\OcclusionCheck.cs" Link="OcclusionCheck.cs" />
-    <ProjectReference Include="$(HousecarlSrc)housecarl-core\housecarl-core.csproj" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
     <Compile Include="..\_shared\LastSighting.cs" Link="LastSighting.cs" />
     <Compile Include="..\_shared\EnablePopulation.cs" Link="EnablePopulation.cs" />

@@ -1,4 +1,3 @@
-using HousecarlCore;
 
 namespace HarnessShared;
 

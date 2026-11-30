@@ -1,6 +1,6 @@
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 
 /// <summary>recordprobe --self-test: the missing-assets check's known answers (MA1-MA8), each one assertion, over houseCARL

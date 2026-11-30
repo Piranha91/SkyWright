@@ -19,12 +19,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SkyWright.Engine\SkyWright.Engine.csproj" />
+    <!-- RunLogMoveTests' oracle only: the run log as the pinned core has it (HousecarlCore.Progress), compared with
+         SkyWright.RunLog. Nothing else here uses the pin's core, and nothing of SkyWright's passes it a value. -->
+    <ProjectReference Include="$(HousecarlSrc)housecarl-core\housecarl-core.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- ArchiveReadScopeTests builds its archives with houseCARL's BsaBuilder, compiled from the pin (a test helper of
-         houseCARL's generator; referencing that program would put houseCARL's server program in this folder). -->
-    <Compile Include="$(HousecarlSrc)housecarl-generator\BsaBuilder.cs" Link="BsaBuilder.cs" />
     <!-- WorldReadTests compares the world read with the probes' own walk (LastSighting.Cells) on the moved-reference
          fixture, both compiled from _geometry-harness/_shared the way the probes link them. -->
     <Compile Include="..\..\_geometry-harness\_shared\LastSighting.cs" Link="LastSighting.cs" />

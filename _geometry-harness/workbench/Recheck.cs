@@ -170,8 +170,8 @@ internal static class Recheck
     /// else its full path.</summary>
     internal static string ModsEntry(string patchFolder, string instance)
     {
-        var f = HousecarlCore.OutputFolderPolicy.Full(patchFolder);
-        var mods = HousecarlCore.OutputFolderPolicy.Full(Path.Combine(HousecarlCore.Mo2Instance.LayoutRoot(instance), "mods"));
+        var f = SkyWright.Core.OutputFolderPolicy.Full(patchFolder);
+        var mods = SkyWright.Core.OutputFolderPolicy.Full(Path.Combine(SkyWright.Core.Mo2Instance.LayoutRoot(instance), "mods"));
         return string.Equals(Path.GetDirectoryName(f), mods, StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(f) : f;
     }
 
@@ -182,7 +182,7 @@ internal static class Recheck
         var holders = Directory.Exists(patchRoot) ? Directory.EnumerateDirectories(patchRoot).Where(d => File.Exists(Path.Combine(d, plugin))).ToList() : new List<string>();
         if (holders.Count != 1)
             throw new InvalidOperationException($"{holders.Count} folders in '{patchRoot}' hold {plugin}, so the re-check cannot tell which one the write made; it needs exactly one.");
-        return HousecarlCore.OutputFolderPolicy.Full(holders[0]);
+        return SkyWright.Core.OutputFolderPolicy.Full(holders[0]);
     }
 
     /// <summary>The whole re-check, off the UI thread. <paramref name="say"/> gets one line per step.</summary>
@@ -520,7 +520,7 @@ internal static class Recheck
             run = RouteCutProof.Bind(run, current.Identity(actual.Population, actual.State), question);
             if (run.Refused is not null) return run;
             RouteCutInputs.ConfirmFiles(actual);
-            using var assets = HousecarlCore.AssetResolver.Build(overwrite, mods, data, current.EnabledMods, current.Archives.Archives);
+            using var assets = SkyWright.Core.AssetResolver.Build(overwrite, mods, data, current.EnabledMods, current.Archives.Archives);
             new SkyWright.Engine.AssetInputSnapshot(assets).Restore(run.Inputs!.Assets, ct);
             return run;
         }

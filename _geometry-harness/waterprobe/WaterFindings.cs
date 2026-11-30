@@ -1,5 +1,4 @@
 using HarnessShared;
-using HousecarlCore;
 using Mutagen.Bethesda.Plugins;
 
 // waterprobe's decisions, out of the top-level statements so --self-test calls the code the run calls: the seam pass and

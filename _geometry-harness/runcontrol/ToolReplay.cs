@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HarnessShared;
+using SkyWright.Patch;
 
 namespace RunControl;
 
@@ -121,7 +122,7 @@ public static class ToolReplay
             string prof = (string?)i["profile"] ?? throw new Refusal($"tool-replay: identity {name} names no profile.");
             string gameDir = (string?)i["game"] ?? throw new Refusal($"tool-replay: identity {name} names no game folder.");
             List<string>? List(string k) => i[k]?.AsArray().Select(x => (string)x!).ToList();
-            var root = HousecarlCore.Mo2Instance.LayoutRoot(instance);
+            var root = SkyWright.Core.Mo2Instance.LayoutRoot(instance);
             var cfg = HarnessOrderCli.Resolve(prof, Path.Combine(root, "profiles", prof), Path.Combine(root, "mods"), Path.Combine(gameDir, "Data"),
                                               Path.Combine(root, "overwrite"), gameDir, null, List("enable"), List("disable"));
             var row = new JsonObject { ["name"] = name, ["source"] = cfg.Source, ["refused"] = cfg.Refused };

@@ -181,15 +181,19 @@ def verify_identities(replay: dict, runcontrol_dir: Path, package: dict, corpus:
     return bad
 
 
+# the core assembly every program carries (runcontrol's PlanIdentity.CoreDll); houseCARL's housecarl-core.dll until stage 2c
+CORE_DLL = "SkyWright.Core.dll"
+
+
 def core_dll_hashes() -> dict[str, str]:
-    """coreDllSha256 as a plan records it for each probe: the SHA-256 of housecarl-core.dll beside the probe's exe."""
+    """coreDllSha256 as a plan records it for each probe: the SHA-256 of the core assembly (CORE_DLL) beside the probe's exe."""
     out = {}
     probes = buildlayout.root() / "Probes"
     for d in sorted(probes.iterdir()) if probes.is_dir() else []:
-        f = d / "housecarl-core.dll"
+        f = d / CORE_DLL
         if f.is_file():
             out[d.name] = sha_file(f)
-    rc = buildlayout.runcontrol().parent / "housecarl-core.dll"
+    rc = buildlayout.runcontrol().parent / CORE_DLL
     if rc.is_file():
         out["runcontrol"] = sha_file(rc)
     return out

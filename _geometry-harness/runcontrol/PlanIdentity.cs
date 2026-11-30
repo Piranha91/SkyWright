@@ -25,7 +25,14 @@ public static class PlanIdentity
         return File.Exists(path) ? [path] : null;
     }
 
-    /// <summary>The older record of a probe's build: its exe, its own assembly and the core assembly, each by hash.</summary>
+    /// <summary>The file coreDllSha256 is the hash of: the core assembly in every program's folder (SkyWright.Core.dll since
+    /// decoupling stage 2c, houseCARL's housecarl-core.dll before), named from the assembly itself. The field keeps its
+    /// name and its meaning (the core library this program loads); a record made before the switch hashed the older file,
+    /// so it reads as changed, as after any rebuild.</summary>
+    public static readonly string CoreDll = typeof(SkyWright.Core.WriteEngine).Assembly.GetName().Name + ".dll";
+
+    /// <summary>The older record of a probe's build: its exe, its own assembly and the core assembly (<see cref="CoreDll"/>),
+    /// each by hash.</summary>
     public static PyDict ToolRecord(string harness, string probe)
     {
         string exe = ProbeExe(harness, probe);
@@ -34,7 +41,7 @@ public static class PlanIdentity
         {
             ["exe"] = exe, ["exeSha256"] = Hashing.Sha256FileOrNull(exe),
             ["dllSha256"] = Hashing.Sha256FileOrNull(PyPath.Join(folder, probe + ".dll")),
-            ["coreDllSha256"] = Hashing.Sha256FileOrNull(PyPath.Join(folder, "housecarl-core.dll")),
+            ["coreDllSha256"] = Hashing.Sha256FileOrNull(PyPath.Join(folder, CoreDll)),
         };
         ident["present"] = ident["exeSha256"] != null;
         return ident;

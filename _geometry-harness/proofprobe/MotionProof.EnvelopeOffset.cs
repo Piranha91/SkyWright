@@ -1,5 +1,4 @@
 using System.Numerics;
-using HousecarlCore;
 using SkyWright.Engine;
 
 /// <summary>Known answers for the surface crossing envelope (2026-10-05, task surface-envelope-offset): EnvelopeMin / EnvelopeMax

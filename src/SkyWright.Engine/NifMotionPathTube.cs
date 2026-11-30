@@ -2,7 +2,6 @@ using System.Numerics;
 using NiflySharp.Blocks;
 using static SkyWright.Engine.ExactDist;
 
-using HousecarlCore;
 
 namespace SkyWright.Engine;
 

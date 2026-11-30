@@ -5,7 +5,6 @@
 // left leaf and the fan in the right. W1 gives the bottom the lower triangle indices (the orientation the old scan skipped);
 // W1c gives the fan the lower indices and must agree on any build.
 using System.Numerics;
-using HousecarlCore;
 using SkyWright.Engine;
 
 static class SolidScanConsumerProof

@@ -1,5 +1,7 @@
 <Project>
-  <!-- houseCARL, pinned as the submodule external/houseCARL: its core, nexus, generator and server are built from there. -->
+  <!-- houseCARL, pinned as the submodule external/houseCARL: its rulebook generator (and the core, nexus and server the
+       generator builds on) and the integration module's server program are built from there. SkyWright's own core and
+       patch layer, src/SkyWright.Core and src/SkyWright.Patch, were taken from it (decoupling stages 2b + 2c). -->
   <PropertyGroup>
     <HousecarlRoot>$(MSBuildThisFileDirectory)external\houseCARL\</HousecarlRoot>
     <HousecarlSrc>$(HousecarlRoot)src\</HousecarlSrc>
@@ -101,18 +103,6 @@
     </ItemGroup>
   </Target>
 
-  <!-- houseCARL's server code as a library, for a project that sets SkyWrightHousecarlLibrary: its built assembly is
-       referenced by the path houseCARL's project reports, so only housecarl-mcp.dll (and what it references) is copied,
-       never its program. The project also keeps a ProjectReference with ReferenceOutputAssembly="false" so it is built first. -->
-  <Target Name="SkyWrightHousecarlLibrary" BeforeTargets="ResolveAssemblyReferences" Condition="'$(SkyWrightHousecarlLibrary)' == 'true'">
-    <MSBuild Projects="$(HousecarlSrc)housecarl-mcp\housecarl-mcp.csproj" Targets="GetTargetPath" Properties="Configuration=$(SkyWrightConfiguration)">
-      <Output TaskParameter="TargetOutputs" PropertyName="_SwHousecarlLibrary" />
-    </MSBuild>
-    <ItemGroup>
-      <Reference Include="housecarl-mcp" HintPath="$(_SwHousecarlLibrary)" />
-    </ItemGroup>
-  </Target>
-
   <!-- For workbench.tests ONLY: houseCARL's server program where the pin's own project builds it, as the assembly
        metadata HousecarlServerProgram, for the tests that start houseCARL's server the way an AI client does (H5a,
        H5b). Nothing else in the build learns this path, and no build folder holds the program (BuildLayoutTests). -->
@@ -129,7 +119,7 @@
   </Target>
   <!-- ...and the tests' folder holds no copy of that program: the rulebook generator the tests reference references the
        server project, which would bring its exe, runtimeconfig and deps along as copy items. Its assembly stays (the
-       app's in-process houseCARL needs it); an older build's copy is cleaned away as an output no longer written. -->
+       generator needs it); an older build's copy is cleaned away as an output no longer written. -->
   <Target Name="SkyWrightTestsHoldNoServerProgram" AfterTargets="GetCopyToOutputDirectoryItems" Condition="'$(MSBuildProjectName)' == 'workbench.tests'">
     <ItemGroup>
       <_SourceItemsToCopyToOutputDirectory Remove="@(_SourceItemsToCopyToOutputDirectory)" Condition="'%(TargetPath)' == 'housecarl-mcp.exe' or '%(TargetPath)' == 'housecarl-mcp.runtimeconfig.json' or '%(TargetPath)' == 'housecarl-mcp.runtimeconfig.dev.json' or '%(TargetPath)' == 'housecarl-mcp.deps.json' or '%(TargetPath)' == 'housecarl-mcp.staticwebassets.endpoints.json'" />
@@ -139,9 +129,9 @@
     </ItemGroup>
   </Target>
 
-  <!-- After the app builds: the app data and the rulebook the app's in-process houseCARL reads (corpus.json) into Data\,
-       and the marker that names the layout. The build holds no houseCARL program: the app and runcontrol run
-       houseCARL's code in process (SkyWrightHousecarlLibrary above), and the server program is the integration module's
+  <!-- After the app builds: the app data and the rulebook the app's patch layer reads (corpus.json) into Data\,
+       and the marker that names the layout. The build holds no houseCARL program: the app and runcontrol run their own
+       patch layer (SkyWright.Patch) in process, and houseCARL's server program is the integration module's
        (SkyWrightIntegrationServer below). A Tools\housecarl-mcp\ left by an older build is removed. -->
   <Target Name="SkyWrightLayout" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'workbench'">
     <PropertyGroup>

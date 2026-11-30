@@ -1,9 +1,9 @@
-// HousecarlCore now has its own PluginUnreadableException (upstream 2.0); this probe means the harness one.
+// SkyWright.Core now has its own PluginUnreadableException (upstream 2.0); this probe means the harness one.
 using PluginUnreadableException = HarnessShared.PluginUnreadableException;
 using HarnessShared;
 using System.Diagnostics;
 using System.Numerics;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;

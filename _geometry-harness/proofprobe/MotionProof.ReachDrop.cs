@@ -1,5 +1,4 @@
 using System.Numerics;
-using HousecarlCore;
 using SkyWright.Engine;
 
 /// <summary>The reach reader keeps a refused loose item's drop (2026-10-14): a body whose first contact is a loose item that itself moves
