@@ -61,7 +61,67 @@ static class WaterSelfTest
         HeightlessWinner(t);
         GridlessCell(t);
         PartialWorldspace(t);
+        PartialCell(t);
     });
+
+    /// <summary>A CELL override flagged partial form (0x4000) by a plugin that does not define the cell does not win, and
+    /// its water is not read: the winner is the latest unflagged copy. Measured on SkyrimSE 1.7.104 (2026-11-30,
+    /// `C:/hc-runs/2026-11-30-partial-form-ingame/RESULT.md`) for an ordinary exterior, non-persistent cell whose
+    /// flagged override sets its water height to -13,600 over a cell that defers to the worldspace's -14,000: the water
+    /// stayed; the same bytes unflagged moved it. The fixture is that shape. Interior and persistent cells, and the
+    /// cell's other fields, follow by extension (not measured).</summary>
+    static void PartialCell(ProbeSelfTest t)
+    {
+        var dir = Path.Combine(t.Root, "pd2-partial-cell"); Directory.CreateDirectory(dir);
+        var rel = SkyrimRelease.SkyrimSE;
+        var sky = new ModKey("Skyrim", ModType.Master);
+        FormKey W = new(sky, 0x800), Top = new(sky, 0x801), C = new(sky, 0x900), Wtr = new(sky, 0x802);
+        SkyrimMod Mod(ModKey k, float cellHeight, int cellFlags)
+        {
+            var m = new SkyrimMod(k, rel);
+            if (k == sky) m.Waters.Add(new Water(Wtr, rel) { EditorID = "DefaultWater" });
+            // every copy carries the whole worldspace, as the measured plugins did (USSEP's winning copy)
+            var ws = new Worldspace(W, rel) { EditorID = "CellWorld" };
+            ws.Water = new FormLinkNullable<IWaterGetter>(Wtr);
+            ws.LandDefaults = new WorldspaceLandDefaults { DefaultLandHeight = -27000f, DefaultWaterHeight = -14000f };
+            ws.TopCell = new Cell(Top, rel) { Flags = default };
+            var cell = new Cell(C, rel) { EditorID = "Q00", Flags = Cell.Flag.HasWater, Grid = new CellGrid { Point = new P2Int(0, 0) }, WaterHeight = cellHeight };
+            cell.MajorRecordFlagsRaw = cellFlags;
+            var blk = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
+            var sub = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+            sub.Items.Add(cell); blk.Items.Add(sub); ws.SubCells.Add(blk); m.Worldspaces.Add(ws);
+            return m;
+        }
+        var skyPath = Path.Combine(dir, "Skyrim.esm");
+        Mod(sky, float.MaxValue, 0).BeginWrite.ToPath(skyPath).WithLoadOrder(Array.Empty<ISkyrimModGetter>()).Write();
+        string Over(string name, float height, int flags)
+        {
+            var path = Path.Combine(dir, name + ".esp");
+            using var skyOv = SkyrimMod.CreateFromBinaryOverlay(skyPath, rel);
+            Mod(new ModKey(name, ModType.Plugin), height, flags).BeginWrite.ToPath(path).WithLoadOrder(new[] { skyOv }).Write();
+            return path;
+        }
+        var flagged = Over("FlaggedCell", -13600f, 0x4000);
+        var full = Over("FullCell", -13600f, 0);
+        var earlier = Over("EarlierCell", -13500f, 0);
+        string Read(params string[] overs)
+        {
+            var (idx, _, byKey) = Judge(new[] { skyPath }.Concat(overs).ToList());
+            var c = idx.Cells[C];
+            var row = byKey.TryGetValue(C, out var r) ? r : null;
+            var stated = string.Join(" ", c.Water.Select(s => idx.PluginName(s.Plugin)));
+            return $"winner {idx.PluginName(c.Winner)}, water stated by {stated}; z {row?.J.RWin.Z?.ToString() ?? "?"}";
+        }
+        var gotOnly = Read(flagged);
+        t.Check("PD2-C1 a flagged cell override that is the only override (water height -13600) does not win: Skyrim.esm wins and the cell defers to -14000 (measured 2026-11-30)",
+                gotOnly == "winner Skyrim.esm, water stated by Skyrim.esm; z -14000", gotOnly);
+        var gotOver = Read(earlier, flagged);
+        t.Check("PD2-C2 a flagged cell override above an unflagged one: the unflagged copy wins with its -13500, the flagged -13600 is not read",
+                gotOver == "winner EarlierCell.esp, water stated by Skyrim.esm EarlierCell.esp; z -13500", gotOver);
+        var gotFull = Read(full);
+        t.Check("PD2-C3 control: the same override without the flag wins and moves the water to -13600 (measured 2026-11-30)",
+                gotFull == "winner FullCell.esp, water stated by Skyrim.esm FullCell.esp; z -13600", gotFull);
+    }
 
     /// <summary>A worldspace override flagged partial form (record flag 0x4000) by a plugin that does not define the
     /// record states none of its data: the effective worldspace is the latest unflagged copy's. Measured on SkyrimSE

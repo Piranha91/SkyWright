@@ -104,8 +104,11 @@ public sealed class CellInfo
     public string? Name { get; set; }
     /// <summary>The plugin that defined the record (its FormKey's mod, when loaded; else the first provider seen).</summary>
     public int Definer { get; set; } = -1;
-    /// <summary>The last plugin to PROVIDE the record — the load-order winner, whether or not it changed anything.</summary>
+    /// <summary>The last plugin to PROVIDE the record's data — the load-order winner, whether or not it changed anything.
+    /// A partial-form copy (SkyWright.Core.PartialForms) provides no data and does not win over a full copy.</summary>
     public int Winner { get; set; } = -1;
+    /// <summary>The winner's copy is a partial form: only when every copy so far is one (the resolver's fallback).</summary>
+    public bool WinnerPartial { get; set; }
     public List<WaterSnap> Water { get; } = new(1);
     public List<LandSnap> Land { get; } = new(1);
     /// <summary>Providers whose LAND could not be decoded (a truncated record, or a VHGT missing although the DATA flag
@@ -210,8 +213,11 @@ public sealed class CellBoundaryIndex
             // A partial form states none of the worldspace's data (SkyWright.Core.PartialForms decides which copy is one;
             // measured for the water fields 2026-11-30, C:/hc-runs/2026-11-30-partial-form-ingame/RESULT.md), so the
             // effective statement stays the latest full copy's. Its cells are records of their own and are still read.
-            if (Takes(_worldPartial, ws.FormKey, PartialInEffect(ws, mod.ModKey)))
+            bool partial = PartialInEffect(ws, mod.ModKey);
+            bool anyEarlier = _worldPartial.TryGetValue(ws.FormKey, out var earlierPartial);
+            if (Takes(anyEarlier, earlierPartial, partial))
             {
+                _worldPartial[ws.FormKey] = partial;
                 if (!string.IsNullOrEmpty(ws.EditorID)) _worldEdid[ws.FormKey] = ws.EditorID;
                 else _worldEdid.TryAdd(ws.FormKey, null);
                 var snap = new WorldWaterSnap(p,
@@ -249,14 +255,8 @@ public sealed class CellBoundaryIndex
     static IMajorRecord NoDuplicate(ISkyrimMod mod, IMajorRecordGetter record, string? edid, FormKey? key) => throw new NotSupportedException("the cell-boundary index never writes");
 
     /// <summary>Whether this copy becomes the record's effective statement, the resolver's stacking: a full copy always
-    /// does, a partial one only while every earlier copy was partial too (the first copy always does). Records the
-    /// answer's partial state for the next copy.</summary>
-    static bool Takes(Dictionary<FormKey, bool> winnerPartial, FormKey key, bool partial)
-    {
-        if (partial && winnerPartial.TryGetValue(key, out var wp) && !wp) return false;
-        winnerPartial[key] = partial;
-        return true;
-    }
+    /// does, a partial one only while every earlier copy was partial too (the first copy always does).</summary>
+    static bool Takes(bool anyEarlier, bool earlierPartial, bool partial) => !anyEarlier || !partial || earlierPartial;
 
     void IngestCell(int p, ISkyrimModGetter mod, ICellGetter c, FormKey worldspace, bool land, bool persistent = false)
     {
@@ -274,6 +274,18 @@ public sealed class CellBoundaryIndex
                 l.Add(c.FormKey);
             }
         }
+        // A partial form states none of the cell's data (SkyWright.Core.PartialForms decides; measured 2026-11-30 for the
+        // water height of an ordinary exterior, non-persistent cell, C:/hc-runs/2026-11-30-partial-form-ingame/RESULT.md;
+        // interior and persistent cells and the other fields by extension): it does not win and its water is not read.
+        // Its LAND is a record of its own and is still read below.
+        bool partial = PartialInEffect(c, mod.ModKey);
+        if (Takes(info.Winner >= 0, info.WinnerPartial, partial)) { info.WinnerPartial = partial; StateCell(p, mod, c, info); }
+        if (!land || info.Interior) return;
+        IngestLand(p, c, info);
+    }
+
+    void StateCell(int p, ISkyrimModGetter mod, ICellGetter c, CellInfo info)
+    {
         if (info.Definer < 0 && (c.FormKey.ModKey == mod.ModKey || info.Winner < 0)) info.Definer = p;
         info.Winner = p;
         if (!string.IsNullOrEmpty(c.EditorID)) info.EditorId = c.EditorID;
@@ -291,8 +303,10 @@ public sealed class CellBoundaryIndex
             string.IsNullOrEmpty(c.WaterEnvironmentMap) ? null : c.WaterEnvironmentMap);
         if (info.Water.Count == 0 || DetectorModel.WaterDiff(info.Water[^1].Tuple, tuple).Count > 0)
         { info.Water.Add(new WaterSnap(p, tuple)); WaterSnaps++; }
+    }
 
-        if (!land || info.Interior) return;
+    void IngestLand(int p, ICellGetter c, CellInfo info)
+    {
         ILandscapeGetter? ls;
         try { ls = c.Landscape; } catch (Exception ex) { info.LandUnreadable++; info.LandStatements.Add((p, LandHeight.LandKind.Unreadable, "LAND unreadable: " + ex.GetType().Name)); return; }
         if (ls is null) return;   // no LAND in this provision: the earlier statement stands
