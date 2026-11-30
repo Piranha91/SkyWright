@@ -121,9 +121,9 @@ public sealed partial class InProcessStrictTests
         Assert.Empty(Diff(first, Contents(folder)));
     }
 
-    /// <summary>The proof's outcomes at the commit gate the app applies (Gate F, <see cref="NudgeRule.CommitRefusal"/>,
-    /// then the writer): a blocked and an incomplete proof refuse the commit and nothing is written anywhere; a held
-    /// proof (every arm held, no walking route cut) writes the patch.</summary>
+    /// <summary>The proof's outcomes through the app's own commit (<see cref="PatchWriter.CommitStagedAsync"/>, which
+    /// <see cref="WorkbenchHost.CommitAsync"/> calls: Gate F, then the writer): a blocked and an incomplete proof refuse
+    /// the commit and nothing is written anywhere; a held proof (every arm held, no walking route cut) writes the patch.</summary>
     [Fact]
     public async Task A_blocked_or_incomplete_proof_refuses_the_commit_with_nothing_written_and_a_held_one_writes()
     {
@@ -141,15 +141,14 @@ public sealed partial class InProcessStrictTests
             var proof = Proof(word, r);
             Assert.False(proof.Confirmed);
             var net = new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after, Nudge: proof.Note) };
-            var refusal = NudgeRule.CommitRefusal(net, _ => false);
-            Assert.StartsWith("the probes rejected the staged nudge of ", refusal);
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CommitStagedAsync(net, "WbT1Blocked", dryRun: false, _ => false));
+            Assert.StartsWith("the probes rejected the staged nudge of ", refused.Message);
             Assert.Empty(Diff(before, Contents(w.Instance, game, o)));
         }
         var held = Proof("clear", rc);
         Assert.True(held.Confirmed);
         var ok = new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after, Nudge: held.Note) };
-        Assert.Null(NudgeRule.CommitRefusal(ok, _ => false));
-        await p.CommitAsync(ok, "WbT1Held", dryRun: false);
+        await p.CommitStagedAsync(ok, "WbT1Held", dryRun: false, _ => false);
         Assert.Empty(PatchFaults(Path.Combine(o, "houseCARL - WbT1Held", "WbT1Held.esp"), TiltedRefWorld.Ref, after));
     }
 
