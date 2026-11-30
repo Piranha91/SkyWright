@@ -222,7 +222,7 @@ public sealed class CellBoundaryIndex
                 else _worldEdid.TryAdd(ws.FormKey, null);
                 var snap = new WorldWaterSnap(p,
                     Key(ws.Water.FormKeyNullable), Key(ws.LodWater.FormKeyNullable),
-                    ws.LodWaterHeight, ws.LandDefaults?.DefaultWaterHeight,
+                    ws.LodWaterHeight, DefaultWaterHeight(ws),
                     ws.Flags.HasFlag(Worldspace.Flag.NoLodWater));
                 if (wh.Count == 0 || !wh[^1].SameAs(snap)) wh.Add(snap);
             }
@@ -244,6 +244,16 @@ public sealed class CellBoundaryIndex
     }
 
     static string? Key(FormKey? k) => k is { } f && !f.IsNull ? f.ToString() : null;
+
+    /// <summary>The default water height a worldspace copy gives its deferring cells. A copy without DNAM (no land
+    /// defaults) and without a parent worldspace gives the engine's own default, 0: measured on SkyrimSE 1.7.104
+    /// (2026-11-30, C:/hc-runs/2026-11-30-partial-form-ingame/RESULT.md) for an unflagged EDID-only Tamriel override,
+    /// where the sea rose to 0 and the body swam; a defining copy without DNAM is read the same by extension (no base-game
+    /// worldspace is one: every WRLD of the five base masters without DNAM has a parent). A copy with a parent keeps
+    /// "unset": what the parent supplies is not measured and not modelled here.</summary>
+    static float? DefaultWaterHeight(IWorldspaceGetter ws)
+        => ws.LandDefaults?.DefaultWaterHeight
+           ?? (ws.Parent?.Worldspace.FormKeyNullable is { IsNull: false } ? null : 0f);
 
     /// <summary>Whether this copy is a partial form in effect, asked of the rule's one owner,
     /// <see cref="SkyWright.Core.PartialForms"/>. Its public question takes a record context; this walk holds the record

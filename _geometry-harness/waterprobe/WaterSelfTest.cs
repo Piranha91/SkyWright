@@ -154,12 +154,13 @@ static class WaterSelfTest
             sub.Items.Add(cell); blk.Items.Add(sub); ws.SubCells.Add(blk); m.Worldspaces.Add(ws);
             m.BeginWrite.ToPath(skyPath).WithLoadOrder(Array.Empty<ISkyrimModGetter>()).Write();
         }
-        string Over(string name, int flags, float? carried = null)
+        string Over(string name, int flags, float? carried = null, bool parent = false)
         {
             var path = Path.Combine(dir, name + ".esp");
             var m = new SkyrimMod(new ModKey(name, ModType.Plugin), rel);
             var ws = World(W);
             ws.MajorRecordFlagsRaw = flags;
+            if (parent) ws.Parent = new WorldspaceParent { Worldspace = new FormLink<IWorldspaceGetter>(new FormKey(sky, 0x7FF)) };
             if (carried is { } h)
             {
                 // the measured plugins' shape: the whole water state carried, the default and LOD water heights changed
@@ -177,6 +178,7 @@ static class WaterSelfTest
         var full = Over("Full", 0);
         var partialCarried = Over("PartialCarried", 0x4000, -13800f);
         var fullCarried = Over("FullCarried", 0, -13800f);
+        var fullChild = Over("FullChild", 0, parent: true);
         string Read(string over)
         {
             var (idx, _, byKey) = Judge(new List<string> { skyPath, over });
@@ -194,8 +196,11 @@ static class WaterSelfTest
         t.Check("PD2-P3c control: the same override without the flag moves the water to -13800 (measured 2026-11-30)",
                 gotFullCarried == $"water {Wtr}, default -13800, lod -13800; cell P00 z -13800", gotFullCarried);
         var gotFull = Read(full);
-        t.Check("PD2-P4 a whole-record worldspace override (no flag) states what it carries: no water, no default height",
-                gotFull == "water none, default unset, lod unset; cell P00 z ?", gotFull);
+        t.Check("PD2-P4 a whole-record worldspace override (no flag) with no water fields gives the engine's default water height 0, and a deferring cell's sea at 0 (measured 2026-11-30); its water type is not named (not measured)",
+                gotFull == "water none, default 0, lod unset; cell P00 z 0", gotFull);
+        var gotChild = Read(fullChild);
+        t.Check("PD2-P4b the same override of a worldspace with a parent keeps no default height of its own (a parent's water is not modelled; not measured)",
+                gotChild == "water none, default unset, lod unset; cell P00 z ?", gotChild);
     }
 
     /// <summary>The held-out UME x SR Exterior Cities baseline: waterprobe died (exit 0xE0434352, OverflowException in Rank)
