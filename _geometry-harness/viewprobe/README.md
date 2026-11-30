@@ -393,7 +393,8 @@ A successful save or size check alone does not establish clean pixels.
   shadowed; the ambient is not. Against the Riverwood noon close-up the shadowed grass matches the
   game's tone (38,51,37 vs 33,45,34) but covers less of the frame (37% vs 59%: tree crowns cast
   thinner shadows here), and the sunlit grass stays about 13% bright. Costs one depth pass per frame.
-  The console also prints the slot's six directional ambient colours. Colour-balance diagnostics
+  The console also prints the slot's six directional ambient colours (and, with `VP_SKY_LAYERS=1`, each
+  cloud layer the sky draws: texture, alpha at the slot, colour; `VP_SKY_OFF=1` drops the sky pass). Colour-balance diagnostics
   (not engine behaviour): `VP_WEATHER_NO_FOG=1` drops the fog, `VP_WEATHER_AMBIENT_SCALE=X` scales
   the ambient, `VP_WEATHER_AMBIENT_FROM=0..5` takes the ambient from +X, -X, +Y, -Y, +Z or -Z instead
   of -Z (6 = their mean; 4 = the earlier +Z).

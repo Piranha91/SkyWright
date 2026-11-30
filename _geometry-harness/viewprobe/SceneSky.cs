@@ -48,7 +48,10 @@ internal static class SceneSky
     internal static string Describe(SceneWeather w)
     {
         var sky = SceneWeather.WorldClimate is { } k && SceneWeather.ClimateSkies.TryGetValue(k, out var c) ? c : default;
-        return $"drawn: {w.Clouds.Count} cloud layer(s), " + (w.Slot == "night"
+        // each layer as drawn (VP_SKY_LAYERS=1): its texture, alpha at the slot, and colour
+        string layers = Environment.GetEnvironmentVariable("VP_SKY_LAYERS") == "1"
+            ? " [" + string.Join("; ", w.Clouds.Select(l => $"{System.IO.Path.GetFileName(l.Texture)} alpha {l.Alpha:0.##} colour {l.Color:0.00}")) + "]" : "";
+        return $"drawn: {w.Clouds.Count} cloud layer(s){layers}, " + (w.Slot == "night"
             ? $"stars, moons {(sky.Masser ? "Masser " : "")}{(sky.Secunda ? "Secunda" : "")}(at stand-in places)"
             : $"sun {(sky.Sun ?? "(no climate texture)")}");
     }
