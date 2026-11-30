@@ -30,6 +30,3 @@ uncached and 1.048 seconds cached, with 43,687 hits, 1,141 misses and 631
 evictions. Peak charged data was 68,244,932 bytes. The whole test job peaked
 at 474.7 MiB; this does not isolate either mode's memory. These are compact
 judging measurements, not cold press, proof or production benchmark times.
-
-Evidence: `C:/hc-runs/2026-11-29-codex-combined/nudge-prepared-real/`,
-`nudge-prepared-faults/` and `nudge-prepared-restored/` in the same parent.

@@ -35,9 +35,7 @@ omitting the whole-move cap, omitting exclusions, continuing after the first
 accepted choice, reusing history from another generation, and replacing a
 different staged edit. The real quick-judge control rejects a bounds separation
 that clears its original peer but hits a third object. Exact source restoration
-preceded the final checks. Evidence is under
-`C:/hc-runs/2026-11-29-codex-combined/nudge-choice-faults/` and
-`nudge-choice-restored/`.
+preceded the final checks.
 
 Native app acceptance and complete production timing are separate gates; these
 compact tests do not establish first-press latency or proof performance.

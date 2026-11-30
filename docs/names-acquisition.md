@@ -28,7 +28,6 @@ enrichment took 13.9 seconds versus 153.7 seconds in the preceding production ru
 these timings were not collected as a controlled pair. The final full pipeline
 benchmark is the production latency evidence.
 
-Evidence: `C:/hc-runs/2026-11-29-codex-combined/names-real/`, `names-faults/` and
-`names-faults-completion/`. Both configurations pass 91 focused/integration checks;
+Both configurations pass 91 focused/integration checks;
 five deliberate faults are detected. The original fault-run reporting-label error
 is retained, and exact source restoration is recorded.
