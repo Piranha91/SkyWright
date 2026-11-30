@@ -2341,10 +2341,19 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             ? retainedToken : ViewProbe.WorldReadChoice.Token(false);
         cellKey = f.CellKey; cellLabel = f.CellLabel; interior = f.Interior;
         targetWorldspace = f.TargetWorldspace; targetGrid = f.TargetGrid;
+        visibleSet = f.LoadedCells;
         foreach (var x in f.WinningRefs) winRef[x.Key] = x.Value;
         foreach (var x in f.PersistentRefs) persistentWin[x.Key] = x.Value;
         winWalk.Reset(f.TakenOut);
-        if (!f.Interior && f.TargetGrid is { } edgeGridR) { winWalk.TrackEdge(f.TargetWorldspace, edgeGridR, ringRefs); winWalk.RestoreEdge(f.EdgeRefs); if (f.LargeState is { } ls) winWalk.RestoreLarge(ls); }
+        if (!f.Interior && f.TargetGrid is { } edgeGridR)
+        {
+            winWalk.TrackEdge(f.TargetWorldspace, edgeGridR, ringRefs);
+            winWalk.SetVisible(visibleSet);
+            winWalk.RestoreEdge(f.EdgeRefs);
+            if (f.LargeState is { } ls) winWalk.RestoreLarge(ls);
+        }
+        ViewProbe.DistantLodLayer.Target = !interior && targetGrid is not null ? targetWorldspace : FormKey.Null;
+        ViewProbe.DistantLodLayer.WalkCells = visibleSet;
         foreach (var x in f.DisabledFlags) refDisabledFlag.Add(x);
         foreach (var x in f.EnableParents) refEnableParent[x.Key] = x.Value;
         foreach (var x in f.RefEditorIds) refEditorIdAll[x.Key] = x.Value;
@@ -2394,6 +2403,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         {
             CellKey = cellKey!.Value, CellLabel = cellLabel, Interior = interior,
             TargetWorldspace = targetWorldspace, TargetGrid = targetGrid,
+            LoadedCells = visibleSet?.ToHashSet(),
             WinningRefs = winRef.ToDictionary(x => x.Key, x => ViewProbe.CellWalkFacts.Copy(x.Value)),
             TakenOut = winWalk.TakenOutSnapshot(),
             EdgeRefs = winWalk.EdgeSnapshot().ToDictionary(x => x.Key, x => (ViewProbe.CellWalkFacts.Copy(x.Value.Ref), x.Value.Cell)),
@@ -5302,18 +5312,26 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     schema = ViewProbe.DepthCoverage.Schema, issues = os.DepthIssues.ToArray(), unreadBase,
                     complete = os.DepthIssues.Count == 0 && unreadBase == 0,
                     policy = ViewProbe.DepthCoverage.Policy,
-                    scope = "same-camera unculled renderer population; ±2 edge and ±5 listed large references entering the 3x3; excludes runtime populations and does not certify general game visibility"
+                    requestedRing = interior ? null : ringMode,
+                    requestedCellCount = interior ? (int?)null : visibleSet?.Count ?? (ringRefs ? 9 : 1),
+                    scope = visibleSet is not null
+                        ? "same-camera unculled renderer population in the explicitly requested cells, with the existing bounds-reaching edge and listed-large-reference additions; excludes runtime populations and does not certify general game visibility"
+                        : "same-camera unculled renderer population; ±2 edge and ±5 listed large references entering the 3x3; excludes runtime populations and does not certify general game visibility"
                 } : null;
                 // The scene's scope, said where a reader of the verdicts looks (V1, lane V 2026-10-10): the ±2 game grid
                 // the ring edge is drawn to is the engine default by inference, not a reading.
-                if (!interior && ringRefs)
+                if (!interior && ringRefs && visibleSet is not null)
+                    os.SceneIssues.Add($"renderer explicitly requested {visibleSet.Count} cells (--ring {ringMode}), with existing bounds-reaching edge and listed-large-reference additions; this finite population does not certify live-game streaming or LOD");
+                else if (!interior && ringRefs)
                     os.SceneIssues.Add($"scene drawn to the game's loaded grid ±{ViewProbe.WinningRefWalk.EdgeRadius} by inference "
                                      + "(uGridsToLoad unset in the INIs, not read in game); large references the worldspace's lists name are drawn to "
                                      + $"±{ViewProbe.WinningRefWalk.LargeRadius} when their bounds enter the 3x3 (measured in game); content beyond the 3x3 is not drawn");
                 var sceneScope = interior ? null : new
                 {
-                    rule = ringRefs ? "target cell, its ±1 ring, and references anchored up to edgeRadius cells out whose placed bounds enter the 3x3"
+                    rule = visibleSet is not null ? "explicitly requested cells, with existing bounds-reaching edge and listed-large-reference additions"
+                        : ringRefs ? "target cell, its ±1 ring, and references anchored up to edgeRadius cells out whose placed bounds enter the 3x3"
                                     : "target cell only (--no-ring-refs)",
+                    requestedRing = ringMode, requestedCellCount = visibleSet?.Count ?? (ringRefs ? 9 : 1),
                     edgeRadius = ringRefs ? ViewProbe.WinningRefWalk.EdgeRadius : 0,
                     edgeRadiusBasis = "inferred",
                     edgeAdmitted = edgeAdmittedCount, edgePlanesAdmitted = edgePlanesAdmittedCount,

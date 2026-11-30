@@ -187,3 +187,12 @@ entering the cache or evicting its useful contents. Asset receipts and final
 byte/provider verification survive eviction. `WB_STATION_MODELS=count` retains
 the 512-entry comparison limit; the report exposes hits, evictions, oversized
 values and retained model count alongside charged bytes.
+
+
+### Outer-cell rendering
+
+Directed measurements explicitly request the shared `RingReach.EdgeRadius` square (`--ring 2` under the current inferred grid policy). The renderer's default diagnostic 3x3 omitted subjects in the second loaded cell, including Ultimate Markarth 00080A seen from MarkarthKeep. This previously failed an entire renderer child rather than measuring the requested subject. The selected report remains a projection of the full requested scene; it does not load only the subject or omit blockers. Renderer evidence now records the requested ring and cell count, and labels bounds-reaching edge/large-reference additions. This finite static population does not certify live streaming or LOD. Material, pose, population and missing-subject refusals are unchanged. The directed measurement identity advances to version2; earlier measurement evidence cannot silently join it.
+
+The compact driver checks exercise the actual renderer parser without graphics and refuse a regression to ring1. Cell record reuse also retains an owned copy of the loaded-cell boundary: every shot restores it for persistent, edge, water and LOD admission. Previously a repeated wide-ring shot silently returned to the default boundary while retaining wider raw records. Copy-isolation controls catch a deliberately shared mutable boundary. Native replay of both originally failed batches (four shots) matches fresh-process renders exactly in pixels, reports and artifact sets; both requested subjects are present. The repeated identical camera retains 25 cells and 3,611 references in each shot. These scenes remain incomplete for depth admission because of unsupported inputs. Earlier failures remain in the combined campaign evidence.
+
+The render comparator compares receipt `ArchivePath` and `LooseFilePath` fields as literal input identities. Unlike output paths, these must not be normalized away; changed-provider controls enforce that distinction.

@@ -236,6 +236,18 @@ public static class CellSceneSelfTest
         bool ownershipBoundaryRefusesGetterShape = CellFactsOwnership.SelfTest();
         bool changedRealInputAcrossOwnersRefuses = PreparedProcessIdentity.ChangedFileAcrossCellOwnersSelfTest();
 
+        // A wide-ring shot must retain its actual boundary across the record-facts lease.
+        // Mutating one shot cannot shrink the next shot or the retained snapshot.
+        var cells = new HashSet<(int X, int Y)> { (-44, 1), (-44, -1), (-46, 3) };
+        var wideFacts = CellWalkFacts.SelfTestFixture("Wide", cells);
+        var shot1 = wideFacts.CopyForShot();
+        bool loadedBoundaryCopied = shot1.LoadedCells is { } copied && copied.SetEquals(cells)
+            && !ReferenceEquals(copied, wideFacts.LoadedCells);
+        shot1.LoadedCells?.Clear();
+        var shot2 = wideFacts.CopyForShot();
+        bool loadedBoundarySurvives = shot2.LoadedCells is { } next && next.SetEquals(cells)
+            && CellWalkFacts.SelfTestFixture("Default").CopyForShot().LoadedCells is null;
+
         var factsLease = new CellScene("FactsSlot");
         var factsA = CellWalkFacts.SelfTestFixture("A");
         var probe = new CellFactsProbe("A", Array.Empty<KeyValuePair<Mutagen.Bethesda.Plugins.FormKey, Mutagen.Bethesda.Plugins.FormKey>>(),
@@ -264,6 +276,8 @@ public static class CellSceneSelfTest
             ["changedSelectionKeyMissesThenReplaces"] = changedSelectionMisses && replacementOwned,
             ["disposedFactsSlotRefuses"] = factsDisposedRefuses,
             ["changedRealInputAcrossCellOwnersRefuses"] = changedRealInputAcrossOwnersRefuses,
+            ["loadedBoundaryCopiedForEachShot"] = loadedBoundaryCopied,
+            ["loadedBoundarySurvivesPriorShotMutation"] = loadedBoundarySurvives,
         };
         var failed = verdicts.Where(kv => !kv.Value).Select(kv => kv.Key).ToArray();
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new

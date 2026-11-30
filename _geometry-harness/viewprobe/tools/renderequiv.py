@@ -97,6 +97,11 @@ _KEY_LINE = re.compile(r'^\s*"(%s)"\s*:' % "|".join(ABSOLUTE_PATH_FIELDS))
 # refused outright. Both mistakes are self-test cells.
 NORMALISED_COMMAND_FIELDS = ("replayArgs",)
 _COMMAND_LINE = re.compile(r'^\s*"(%s)"\s*:' % "|".join(NORMALISED_COMMAND_FIELDS))
+# Provider paths in depth-input receipts identify the consumed source, not the run's
+# output directory. Keep these bytes in the comparison: changing the provider must
+# differ even when the relative mesh name and geometry happen to agree.
+INPUT_PATH_FIELDS = ("ArchivePath", "LooseFilePath")
+_INPUT_PATH_LINE = re.compile(r'^\s*"(%s)"\s*:' % "|".join(INPUT_PATH_FIELDS))
 # A path QUOTED because it holds a space, inside a JSON string: `\"C:\\a dir\\list.json\"`. The bare
 # ABSOLUTE pattern stops at the space and would leave the rest of the path in the line, so this runs
 # first. Non-greedy to the closing escaped quote, over one line.
@@ -126,6 +131,9 @@ def canonical_report(path):
                 continue
             if _COMMAND_LINE.match(line):
                 h.update(normalise_command(line).encode("utf-8"))
+                continue
+            if _INPUT_PATH_LINE.match(line):
+                h.update(line.encode("utf-8"))
                 continue
             scrubbed = ABSOLUTE.sub("<path>", line)
             if scrubbed != line and len(unlisted) < 20:
@@ -343,6 +351,18 @@ def selftest(tmp_root):
     g = compare(a, b, con, con_b, 0, 0, waive=W)
     check("GREEN control: two runs of one command into different folders compare equal", g["equal"],
           json.dumps({k: v["status"] for k, v in g["parts"].items()}))
+
+    for field in INPUT_PATH_FIELDS:
+        pa = _synthetic(os.path.join(tmp_root, field + "-a"), (10, 20, 30, 255), r"C:\a\b-fp.png",
+                        extra={"provider": {field: r"X:\mods\one\input.nif"}})
+        pb = _synthetic(os.path.join(tmp_root, field + "-b"), (10, 20, 30, 255), r"D:\b\b-fp.png",
+                        extra={"provider": {field: r"X:\mods\one\input.nif"}})
+        pc = _synthetic(os.path.join(tmp_root, field + "-c"), (10, 20, 30, 255), r"D:\b\b-fp.png",
+                        extra={"provider": {field: r"X:\mods\other\input.nif"}})
+        check("INPUT PATH GREEN: identical " + field + " is compared", compare(pa, pb, con, con_b, 0, 0, waive=W)["equal"])
+        changed = compare(pa, pc, con, con_b, 0, 0, waive=W)["parts"]["reports"]
+        check("INPUT PATH RED: changed " + field + " is not normalized away",
+              changed["status"] == DIFFERENT and bool(changed["rows"]) and not changed["unlistedPathLines"])
 
     g2 = compare(a, b, con + "winning state: 5 refs  (8.7s)\n",
                  con_b + "winning state: 5 refs  (7.8s)\n", 0, 0, waive=W)

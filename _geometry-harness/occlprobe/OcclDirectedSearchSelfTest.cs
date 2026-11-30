@@ -234,6 +234,10 @@ static class OcclDirectedSearchSelfTest
         File.WriteAllBytes(parserRule, rule);
         var launch = OcclDirectedRenderer.Arguments(renderer, shots, Path.Combine(dir, "not rendered"), selection,
             parserRule, options, null).Concat(new[] { "--stations", "not read stations.json" }).ToArray();
+        int ring = Array.IndexOf(launch, "--ring");
+        check("DR11 directed rendering includes the outer loaded cells", ring >= 0 && ring + 1 < launch.Length
+            && launch[ring + 1] == RingReach.EdgeRadius.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "an eye in MarkarthKeep must not lose subjects in the second cell south to the diagnostic 3x3 default");
         string parserLogs = Path.Combine(dir, "parser logs");
         var parsed = new ChildRunner("occlprobe-render-parser-control", parserLogs, ChildRunner.Now() + 20)
             .Run(new ChildJob("parser", launch));
@@ -258,7 +262,7 @@ static class OcclDirectedSearchSelfTest
         check("DR1 the actual measured driver binds the package and preserves unknown geometry", result == 0
             && root.GetProperty("schema").GetString() == "occlprobe/directed-measured/2"
             && root.GetProperty("coverage").GetProperty("counts").GetProperty("unassessed").GetInt32() == 2
-            && root.GetProperty("measurement").GetProperty("Identity").GetString()!.StartsWith("occlprobe/directed-measurement/1:", StringComparison.Ordinal),
+            && root.GetProperty("measurement").GetProperty("Identity").GetString()!.StartsWith("occlprobe/directed-measurement/2:", StringComparison.Ordinal),
             "real ToolIdentity.Package JSON, synthetic configuration, no valid render candidates");
         check("DR2 the driver starts no renderer without a proven candidate", root.GetProperty("measurement").GetProperty("ChildJobs").GetInt32() == 0
             && !Directory.EnumerateFiles(output + ".renders", "*-planes.json", SearchOption.AllDirectories).Any(), "no GPU or game");

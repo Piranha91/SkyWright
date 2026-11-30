@@ -15,7 +15,7 @@ sealed record OcclMeasuredView(string ViewId, string PairId, string Cell, string
 /// report join and pixel owners. It imports only complete immutable reports, even when a later shot is interrupted.</summary>
 sealed class OcclDirectedRenderer
 {
-    const string Policy = "occlprobe/directed-measurement/1";
+    const string Policy = "occlprobe/directed-measurement/2";
     readonly OcclRenderOptions options;
     readonly ResolvedConfiguration configuration;
     readonly string folder, logs, renderer, controller, configurationId, packageDigest;
@@ -193,6 +193,10 @@ sealed class OcclDirectedRenderer
         var argv = new List<string> { renderer, "--worklist", shots, "--instance", options.Instance, "--game", options.Game,
             "--profile", options.Profile, "--config-identity", "--out", rendered, "--planes-report", "--occlusion-rule", rulePath,
             "--depth-measurement", "--occlusion-band-counts", selectionMap ? "--planes-report-selection-map" : "--planes-report-selection", selection, "--planes-measure-selection",
+            // A directed eye can look into the outer loaded cell. The renderer's diagnostic default
+            // is only 3x3, which omitted such requested subjects and failed the whole render batch.
+            // Use the shared inferred loaded-grid owner; this remains finite static-scene evidence.
+            "--ring", RingReach.EdgeRadius.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "--size", "1200", "--aspect", "1", "--msaa", "0", "--nav", "off", "--bos", "on", "--visibility-budget", "4096" };
         if (options.Order is not null) argv.AddRange(new[] { "--order", options.Order });
         if (cache is not null) argv.AddRange(new[] { "--world-read-cache", cache });
