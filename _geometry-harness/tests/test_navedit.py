@@ -105,7 +105,8 @@ def selftest(name):
         exe = buildlayout.program_under(PROBES, "navedit")
         SELF = subprocess.run([str(exe), "--selftest"], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=600)
-    lines = [l for l in SELF.stdout.splitlines() if l.startswith((f"ok {name} ", f"FAIL {name} "))]
+    lines = [l for l in SELF.stdout.splitlines()
+             if l == f"ok {name}" or l.startswith((f"ok {name} ", f"FAIL {name} ", f"FAIL {name}:"))]
     assert lines and lines[0].startswith("ok "), lines or f"no line for {name} (exit {SELF.returncode}): {SELF.stdout[-400:]} {SELF.stderr[-300:]}"
 
 
