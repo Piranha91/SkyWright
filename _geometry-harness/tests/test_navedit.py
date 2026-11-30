@@ -178,6 +178,7 @@ def c2669_vanilla_island_floor():
 
 
 CASES = [
+    ("owned write: memory failure returns a sentence and cleans staging", lambda: selftest("owned-write-memory-failure")),
     ("2513 interior move planned with its grid and ops", lambda: selftest("2513")),
     ("2514 a fold is refused", lambda: selftest("2514")),
     ("2515 a linked edge holds sideways, moves in height", lambda: selftest("2515")),

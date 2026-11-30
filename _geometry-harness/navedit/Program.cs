@@ -80,12 +80,22 @@ string[] known = args[0] switch
 foreach (var k in flags.Keys)
     if (!known.Contains(k)) { Console.Error.WriteLine($"navedit {args[0]}: '{k}' is not one of its flags ({string.Join(", ", known)})."); return 2; }
 
-try { return args[0] switch { "plan" => NavEditCli.Plan(flags), "marker" => NavEditCli.Marker(flags, enables), _ => flags.ContainsKey("--repair-plan") ? NavEditCli.WriteRepair(flags) : NavEditCli.Write(flags) }; }
-catch (NavEditCli.Refusal r) { Console.Error.WriteLine(r.Message); return 2; }
+return NavEditCli.Run(() => args[0] switch { "plan" => NavEditCli.Plan(flags), "marker" => NavEditCli.Marker(flags, enables), _ => flags.ContainsKey("--repair-plan") ? NavEditCli.WriteRepair(flags) : NavEditCli.Write(flags) });
 
 static class NavEditCli
 {
     public sealed class Refusal(string message) : Exception(message);
+
+    internal static int Run(Func<int> action, TextWriter? error = null)
+    {
+        try { return action(); }
+        catch (Refusal r) { (error ?? Console.Error).WriteLine(r.Message); return 2; }
+        catch (Exception ex) when (MemoryFailure.Find(ex) is not null)
+        {
+            (error ?? Console.Error).WriteLine("navedit: there is not enough memory to finish; close other programs and try again.");
+            return 1;
+        }
+    }
 
     static string Need(Dictionary<string, string> f, string k, string what) => f.TryGetValue(k, out var v) ? v : throw new Refusal($"navedit: give {k} {what}.");
 
@@ -641,7 +651,7 @@ static class NavEditCli
     /// <paramref name="outPath"/> (named for this process); only when it returns 0 are its files (the patch, and R1's read-back
     /// document) moved into the output folder. The staging folder is removed in every case, so a refused write leaves the
     /// output folder as it found it. NAVEDIT_FAIL_READBACK=1 counts the read-back as failed, for the suites' undo cases only.</summary>
-    static int Staged(string outPath, Func<string, int> write)
+    internal static int Staged(string outPath, Func<string, int> write)
     {
         var dir = Path.GetDirectoryName(outPath)!;
         bool made = !Directory.Exists(dir), moved = false;   // a folder made here goes again when nothing is moved into it

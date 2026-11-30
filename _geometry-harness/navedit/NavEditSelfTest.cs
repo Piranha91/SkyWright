@@ -44,6 +44,31 @@ static class NavEditSelfTest
         string? RefusedFor2(TriEditResult r, string word) => r.Status == "refused" && r.Why.Any(w => w.Contains(word)) ? null : $"want a refusal naming '{word}', got {r.Status}: {string.Join(" ", r.Why)}";
         string? RefusedFor(NavEditResult r, string word) => r.Status == "refused" && r.Why.Any(w => w.Contains(word)) ? null : $"want a refusal naming '{word}', got {r.Status}: {string.Join(" ", r.Why)}";
 
+        Case("owned-write-memory-failure", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "navedit-memory-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (var wrapped in new[] { false, true })
+                {
+                    using var error = new StringWriter();
+                    int rc = NavEditCli.Run(() => NavEditCli.Staged(Path.Combine(root, "Patch.esp"), stage =>
+                    {
+                        File.WriteAllText(stage, "partial staged bytes");
+                        Exception failure = new OutOfMemoryException("test only");
+                        if (wrapped) failure = new AggregateException(new InvalidOperationException("wrapper", failure));
+                        SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(failure);
+                        return 0;
+                    }), error);
+                    if (rc == 0 || Directory.Exists(root)) return "memory failure left output or reported success";
+                    if (error.ToString().Trim() != "navedit: there is not enough memory to finish; close other programs and try again.")
+                        return "memory failure did not return one plain remedy";
+                }
+                return null;
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        });
+
         // C2513: the interior vertex moves 20 u east and 10 u north; the box keeps, the grid is NavGrid's for the moved mesh,
         // and the ops set exactly that vertex, the box and the grid.
         Case("2513 interior-move-planned", () =>
