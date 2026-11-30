@@ -1253,6 +1253,24 @@ public static class WriteEngine
     /// <summary>Multi-master WritePatch: the FULL known-master set goes to the serializer so cross-plugin references
     /// resolve, while Mutagen keeps the header list lean; a referenced master absent from it still fails loud.</summary>
     internal static void WritePatch(SkyrimMod patchMod, IReadOnlyList<ISkyrimModGetter> knownMasters, string outputPath)
+        => WritePatch(patchMod, knownMasters, outputPath, extraMasters: null, preserveEncoding: false);
+
+    /// <summary>Rewrite an existing patch with explicit extra masters, in load-order order, preserving its text encoding.
+    /// Read the patch with <see cref="PluginTextEncoding.ReadFor"/> and release its overlay before calling. Unlike a new
+    /// patch write, this includes only the requested and reference-derived masters; it adds no baseline masters.</summary>
+    public static void RewriteWithMasters(SkyrimMod patchMod, IReadOnlyList<ISkyrimModGetter> knownMasters,
+                                          IReadOnlyList<ModKey> extraMasters, string outputPath)
+    {
+        if (!File.Exists(outputPath))
+            throw new FileNotFoundException("The patch to rewrite is missing; write the patch before adding its masters.", outputPath);
+        var missing = extraMasters.Where(m => !knownMasters.Any(k => k.ModKey == m)).Distinct().ToArray();
+        if (missing.Length > 0)
+            throw new InvalidOperationException($"The requested masters {string.Join(", ", missing.Select(m => m.FileName.String))} are absent from the supplied load order; include them before rewriting the patch.");
+        WritePatch(patchMod, knownMasters, outputPath, extraMasters, preserveEncoding: true);
+    }
+
+    static void WritePatch(SkyrimMod patchMod, IReadOnlyList<ISkyrimModGetter> knownMasters, string outputPath,
+                           IReadOnlyList<ModKey>? extraMasters, bool preserveEncoding)
     {
         var expected = patchMod.ModKey.FileName.String;
         var actual = Path.GetFileName(outputPath);
@@ -1271,10 +1289,11 @@ public static class WriteEngine
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         // Hand Mutagen the FULL load order so it can resolve + ORDER every referenced master; the header LIST stays
-        // lean, derived from the records' own links. BASELINE MASTERS are force-included on top, idempotently, and
-        // FILTERED to the ones the order carries, so a degenerate order cannot throw on an unresolvable extra.
+        // lean, derived from the records' own links. An explicit rewrite includes its requested masters; otherwise
+        // BASELINE MASTERS are force-included, filtered to the ones the order carries.
         var ordered = knownMasters as ISkyrimModGetter[] ?? knownMasters.ToArray();
-        var baseline = BaselineMasters.Where(bm => ordered.Any(km => km.ModKey == bm)).ToArray();
+        var baseline = extraMasters?.ToArray()
+            ?? BaselineMasters.Where(bm => ordered.Any(km => km.ModKey == bm)).ToArray();
         // FORMID FLOOR: NoNextFormIDProcessing persists our in-memory counter verbatim instead of re-deriving it by
         // iteration, and EnsureFormIdFloor is what makes that counter conventional. Every product write comes here.
         EnsureFormIdFloor(patchMod);
@@ -1283,7 +1302,7 @@ public static class WriteEngine
         // SERIALIZE-BOUNDARY NULL-ARM CATCH: a composed record missing a REQUIRED sub-arm is a bare, field-nameless
         // NRE in Mutagen's writer that pre-flight has no by-construction signal to gate on, so only that is named.
         string staged;
-        try { staged = WritePatchStaged(patchMod, ordered, baseline, outputPath); }
+        try { staged = WritePatchStaged(patchMod, ordered, baseline, outputPath, preserveEncoding); }
         catch (Exception ex) when (RootNullArm(ex) is { } nre) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); throw new NullArmSerializeException(nre); }
         CommitStagedPatch(staged, outputPath);
     }
@@ -1318,7 +1337,8 @@ public static class WriteEngine
     }
 
     /// <summary>Stage 1 of the atomic write: serialize into a temp SUBDIRECTORY beside the target, so the stage-2 rename is atomic; temp cleaned on failure.</summary>
-    static string WritePatchStaged(SkyrimMod patchMod, ISkyrimModGetter[] ordered, ModKey[] baseline, string outputPath)
+    static string WritePatchStaged(SkyrimMod patchMod, ISkyrimModGetter[] ordered, ModKey[] baseline, string outputPath,
+                                   bool preserveEncoding)
     {
         var tmpDir = Path.Combine(Path.GetDirectoryName(outputPath)!, ".housecarl-tmp");
         var tmpPath = Path.Combine(tmpDir, Path.GetFileName(outputPath));
@@ -1335,7 +1355,8 @@ public static class WriteEngine
 
         try
         {
-            if (PluginTextEncoding.NewFileIsUtf8(patchMod)) Serialize(PluginTextEncoding.Utf8Bundle);
+            if (preserveEncoding) Serialize(PluginTextEncoding.WriteInPlace(outputPath));
+            else if (PluginTextEncoding.NewFileIsUtf8(patchMod)) Serialize(PluginTextEncoding.Utf8Bundle);
             else
                 // The strict encoder is the CHECK: a value the language default cannot spell stops the write rather
                 // than landing as '?'. A new file has no bytes to preserve, so the whole thing goes out as UTF-8.

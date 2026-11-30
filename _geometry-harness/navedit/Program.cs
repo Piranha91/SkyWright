@@ -371,43 +371,25 @@ static class NavEditCli
     /// <summary>One door entry of a navmesh for the plan row: the door reference, the plugin whose version of it wins, the
     /// triangle before it, and where it leads (its teleport's door, that door's cell and the cell's editor ID); a field is
     /// null when the order does not provide it.</summary>
-    /// <summary>Re-write a written patch IN PLACE with <paramref name="masters"/> added to its master list. The core write
-    /// engine derives a patch's masters from what its records reference, and adds no others; a resolution patch must also
-    /// master what it supersedes. Through the core's public pieces: the plugin read and written back in its own text lane
-    /// (PluginTextEncoding.ReadFor / WriteInPlace, so text it did not change comes back byte-identical), the FormID floor
-    /// (WriteEngine.EnsureFormIdFloor), the atomic swap (AtomicFile.Commit). COPIED from the core, which keeps it internal:
-    /// the Mutagen write call of WriteEngine.WritePatchStaged (load order, extra masters, no FormID re-derivation, embedded
-    /// encodings) and its staging folder. tests/test_navedit.py's drift check fails when the pinned core's copy of that code
-    /// changes, so this copy is reviewed with it.</summary>
+    /// <summary>A resolution patch must master what it supersedes as well as what it references. The owned writer adds
+    /// those masters while preserving text encoding, maintaining the FormID floor and committing atomically.</summary>
     static string? AddMasters(string patchPath, IReadOnlyList<string> order, IReadOnlyList<string> masters)
     {
         SkyrimMod patch;
         try { patch = SkyrimMod.CreateFromBinary(patchPath, SkyrimRelease.SkyrimSE, PluginTextEncoding.ReadFor(patchPath)); }
-        catch (Exception ex) { return $"the written patch {patchPath} could not be read back to add its masters ({ex.Message}); do not enable it."; }
+        catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); return $"the written patch {patchPath} could not be read back to add its masters ({ex.Message}); do not enable it."; }
         if (patch.UsingLocalization) return $"the written patch {patchPath} is flagged localized, so its masters cannot be added in place; do not enable it.";
         var known = new List<ISkyrimModDisposableGetter>();
-        var tmpDir = Path.Combine(Path.GetDirectoryName(patchPath)!, ".navedit-tmp");
         try
         {
             foreach (var p in order) known.Add(SkyrimMod.CreateFromBinaryOverlay(p, SkyrimRelease.SkyrimSE));
-            WriteEngine.EnsureFormIdFloor(patch);
-            Directory.CreateDirectory(tmpDir);
-            var tmp = Path.Combine(tmpDir, Path.GetFileName(patchPath));
-            patch.BeginWrite
-                .ToPath(tmp)
-                .WithLoadOrder(known.ToArray())
-                .WithExtraIncludedMasters(masters.Select(m => ModKey.FromFileName(m)).ToArray())
-                .NoNextFormIDProcessing()
-                .WithEmbeddedEncodings(PluginTextEncoding.WriteInPlace(patchPath))
-                .Write();
-            SkyWright.RunLog.AtomicFile.Commit(tmp, patchPath);
+            WriteEngine.RewriteWithMasters(patch, known.ToArray(), masters.Select(m => ModKey.FromFileName(m)).ToArray(), patchPath);
             return null;
         }
-        catch (Exception ex) { return $"adding the masters {string.Join(", ", masters)} to {patchPath} failed ({ex.GetType().Name}: {ex.Message}); do not enable it."; }
+        catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); return $"adding the masters {string.Join(", ", masters)} to {patchPath} failed ({ex.GetType().Name}: {ex.Message}); do not enable it."; }
         finally
         {
             foreach (var k in known) k.Dispose();
-            try { if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true); } catch (IOException) { }
         }
     }
 
@@ -744,40 +726,16 @@ static class NavEditCli
         return null;
     }
 
-    // THE COMPOSE WIRE SHAPE, COPIED: a repair plan's op carries housecarl_apply's compose JSON ({type, fields, ctor_args,
-    // sets: [{path, verb, key, value, compose}]}, NAVI's NavigationMapInfo with its Parent arm among them). Its owner is the
-    // houseCARL server's WriteMappers.MapStruct and SplitPath (housecarl-mcp, which navedit does not reference); this is a
-    // faithful translation of them, and tests/test_navedit.py's drift case fingerprints both so a change there is reviewed.
-    static string[] SplitPath(string dotted) => dotted.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
     static StructSpec MapCompose(JsonObject c)
     {
-        var type = (string?)c["type"];
-        if (string.IsNullOrWhiteSpace(type)) throw new Refusal("navedit write: a compose in the repair plan names no type; write the plan again with navownprobe --repair-plan.");
-        List<WriteRequest>? sets = null;
-        if (c["sets"] is JsonArray ss && ss.Count > 0)
+        StructInput input;
+        try { input = c.Deserialize<StructInput>(HousecarlCalls.ArgumentOptions)!; }
+        catch (JsonException)
         {
-            sets = new List<WriteRequest>(ss.Count);
-            foreach (var n in ss)
-            {
-                var path = (string?)n!["path"];
-                if (string.IsNullOrWhiteSpace(path)) throw new Refusal("navedit write: a compose's nested set in the repair plan has no path; write the plan again.");
-                var verb = (string?)n["verb"];
-                sets.Add(new WriteRequest
-                {
-                    RecordType = type!, Path = SplitPath(path!), Verb = string.IsNullOrWhiteSpace(verb) ? "Set" : verb!,
-                    Key = (string?)n["key"], Value = (string?)n["value"],
-                    Struct = n["compose"] is JsonObject nc ? MapCompose(nc) : null,
-                });
-            }
+            throw new Refusal("navedit write: a compose in the repair plan is malformed; write the plan again with navownprobe --repair-plan.");
         }
-        return new StructSpec
-        {
-            Type = type!,
-            Fields = (c["fields"] as JsonObject)?.ToDictionary(kv => kv.Key, kv => (string)kv.Value!),
-            CtorArgs = (c["ctor_args"] as JsonArray)?.Select(x => (string)x!).ToArray(),
-            Sets = sets,
-        };
+        return input.ToSpec("navedit write", out var error)
+            ?? throw new Refusal($"{error!.TrimEnd('.')}; write the repair plan again with navownprobe --repair-plan.");
     }
 
     /// <summary>`navedit write --repair-plan` (R1): a navownprobe repair plan written in this process.</summary>
@@ -860,7 +818,7 @@ static class NavEditCli
         {
             var edits = ops.Select(o => new WritePatchBuilder.PatchEdit
             {
-                Target = FormKey.Factory((string)o["formid"]!), Path = SplitPath((string)o["field_path"]!), Verb = (string)o["op"]!,
+                Target = FormKey.Factory((string)o["formid"]!), Path = WriteTools.SplitFieldPath((string)o["field_path"]!), Verb = (string)o["op"]!,
                 Key = (string?)o["key"], Value = (string?)o["value"],
                 Struct = o["compose"] is JsonObject c ? MapCompose(c) : null,
             }).ToList();

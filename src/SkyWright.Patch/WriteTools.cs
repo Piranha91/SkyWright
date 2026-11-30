@@ -10,6 +10,9 @@ namespace SkyWright.Patch;
 /// <para>The RENDER helpers every write tool calls are the other half of this class, in WriteTextRender.cs.</para></summary>
 public static partial class WriteTools
 {
+    /// <summary>Split a dotted field path with the patch tools' whitespace and empty-segment rules.</summary>
+    public static string[] SplitFieldPath(string path) => RecordWrites.SplitPath(path);
+
     [Description(
          "Create an empty, header-only plugin (no records, no masters) in a new mod folder, so that a plugin of that name " +
          "exists: a trigger an SKSE config binds to by basename (e.g. 'Foo.esp' so 'Foo.json' loads), a dummy plugin " +
@@ -155,6 +158,9 @@ public sealed record CreateOp
 /// coercible sub-fields, positional ctor args, and nested edits applied to the built struct.</summary>
 public sealed record StructInput
 {
+    /// <summary>Validate and map this composition through the same owner the patch tools use.</summary>
+    public StructSpec? ToSpec(string where, out string? error) => RecordWrites.MapStruct(this, where, out error);
+
     [JsonPropertyName("type"), Description("The concrete catalog type to build (arm type for a polymorphic Set; the collection's element type for an Add, e.g. 'LeveledItemEntry'; or a polymorphic element's concrete ARM, e.g. 'ScriptObjectProperty' into VMAD Properties).")]
     public string? Type { get; init; }
 
