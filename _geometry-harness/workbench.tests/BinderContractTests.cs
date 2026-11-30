@@ -1,8 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+#if PATCH_ALONE
+using SkyWright.Patch;   // the patch layer alone (SkyWright.Patch.Tests), no app around it
+#else
 using HarnessShared;
 using Workbench;
+#endif
 using Xunit;
 
 namespace WorkbenchTests;
@@ -271,8 +275,12 @@ public sealed class BinderContractTests : IDisposable
         Assert.IsNotType<System.Reflection.TargetInvocationException>(thrown);
         Assert.Null(thrown.InnerException);
         Holds("cancelled-records", $"threw {thrown.GetType().FullName}: {thrown.Message}");
+#if !PATCH_ALONE
         using var lib = HousecarlLibrary.Open(new WriteTarget(_w.Instance, "Default", _w.DataDir, Mods), Path.Combine(_w.Root, "hcdata-lib"), TestCorpus.Path);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lib.CallAsync("housecarl_records", Placement(new[] { Ref }), cts.Token));
+#else
+        await Task.CompletedTask;   // the app's library is the workbench's; workbench.tests runs this half
+#endif
     }
 
     /// <summary>A failure inside the tool (a profile folder that does not exist) is the tool's own error answer, not an
