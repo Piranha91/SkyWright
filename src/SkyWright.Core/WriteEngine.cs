@@ -1900,10 +1900,6 @@ public static class WriteEngine
     static object Instantiate(ConstructorInfo ctor, string[] args) =>
         ctor.Invoke(ctor.GetParameters().Select((p, i) => Coerce(args[i], p.ParameterType)).ToArray());
 
-    /// <summary>Build a type from the constructor its own compose fields satisfy, or null when none does.</summary>
-    internal static object? BuildFromFieldConstructor(Type t, IReadOnlyDictionary<string, string>? fields) =>
-        CtorArgsFromFields(t, fields) is { } ff ? Instantiate(ff.Ctor, ff.Args) : null;
-
     /// <summary>The compose FIELDS a constructor carries, for a compose with no <c>ctor_args</c> — the names both apply and the gate then skip.</summary>
     internal static IReadOnlySet<string> CtorConsumedFields(string structTypeName, IReadOnlyDictionary<string, string>? fields)
     {
@@ -2445,9 +2441,6 @@ public static class WriteEngine
     /// <summary>Each (type, open generic) lookup, found once; bounded by the loaded types and the open generics the code names.</summary>
     static readonly CountedMemo<(Type, Type), Type?> ClosedInterfaces = new();
 
-    /// <summary>How many (type, open generic) pairs the memo holds, and how many types the gendered memo holds.</summary>
-    internal static (int Closed, int Gendered) InterfaceMemoCounts => (ClosedInterfaces.Count, GenderedInterfaces.Count);
-
     /// <summary>The closed form of <paramref name="openGeneric"/> that <paramref name="type"/> is or implements, else null.</summary>
     internal static Type? ClosedInterface(Type type, Type openGeneric) =>
         ClosedInterfaces.GetOrAdd((type, openGeneric), static k => FindClosedInterface(k.Item1, k.Item2));
@@ -2813,12 +2806,6 @@ public static class WriteEngine
     /// properties loaded types declare and a mistyped name never grows it.</summary>
     static readonly CountedMemo<(Type, string), PropertyInfo?> ResolvedProperties = new();
 
-    /// <summary>How many times <see cref="ResolveProperty"/> has computed (type, name).</summary>
-    internal static int ResolvePropertyComputationsOf(Type type, string name) => ResolvedProperties.ComputationsOf((type, name));
-
-    /// <summary>How many (type, name) pairs the memo holds.</summary>
-    internal static int ResolvedPropertyCount => ResolvedProperties.Count;
-
     /// <summary>The property <paramref name="name"/> names on <paramref name="type"/> or its interfaces, the settable one first.</summary>
     internal static PropertyInfo? ResolveProperty(Type type, string name) =>
         ResolvedProperties.GetOrAdd((type, name), static k => ResolvePropertyUncached(k.Item1, k.Item2), static p => p is not null);
@@ -2838,15 +2825,6 @@ public static class WriteEngine
             if (p is not null) candidates.Add(p);
         }
         return candidates.OrderByDescending(p => p.CanWrite).FirstOrDefault();
-    }
-
-    /// <summary>Set a member to null through the SAME settability resolution the engine writes through; false for a get-only property, which a caller can skip.</summary>
-    internal static bool TrySetMemberToNull(object parent, string member)
-    {
-        var prop = ResolveProperty(parent.GetType(), member);
-        if (prop is null || !prop.CanWrite) return false;
-        prop.SetValue(parent, null);
-        return true;
     }
 
     internal static Type? PrimaryGetter(Type recordRuntimeType) =>
