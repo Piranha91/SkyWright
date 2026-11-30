@@ -1,0 +1,53 @@
+== apply dry run
+reply:
+DRY RUN — validated only; NOTHING was written (no patch file, no mod folder, originals untouched).
+the real call would write a NEW patch WbBinder.esp (name preview — the real write re-picks a free name, so the auto-suffix can shift if another patch lands first).
+expected masters: HcWbWorld.esm  [derived from the would-be content; the real write derives its own lean header]
+1 edit would apply:
+  PlacedObject 000810:HcWbWorld.esm  Set Placement.Position = 512,-256,70  -> would become 512,-256,70
+every op passed resolve + pre-flight; to apply for real, repeat the call without dry_run. (A real write can still fail at serialize/commit — disk faults and data Mutagen refuses to serialize surface only there.)
+epoch=<epoch>
+== apply
+reply:
+wrote WbBinder.esp (new patch; 331 bytes)
+mod folder: houseCARL - WbBinder  — enable it in MO2 to use the patch; MO2 adds a newly activated plugin at the END of the load order, so it overrides what is already there
+masters: HcWbWorld.esm
+1 edit:
+  PlacedObject 000810:HcWbWorld.esm  Set Placement.Position = 512,-256,71  -> 512,-256,71
+to add more edits to THIS patch, pass into="WbBinder.esp".
+epoch=<epoch>
+== files
+WbBinder.esp 331 8b4c91f9c6cdedbf3017bb2bdff6e2a3af5671a40c2f82a6613e216d270576f6
+meta.ini 215 9f656a3bb6537714b8fa150bbb954e42948bef7511d18ee4af11a8fe91bc9de3
+== apply into
+reply:
+extended WbBinder.esp (existing patch grown; 331 bytes)
+mod folder: houseCARL - WbBinder
+masters: HcWbWorld.esm
+1 edit:
+  PlacedObject 000810:HcWbWorld.esm  Set Placement.Position = 512,-256,72  -> 512,-256,72
+to add more edits to THIS patch, pass into="WbBinder.esp".
+epoch=<epoch>
+== files
+WbBinder.esp 331 d1655711a881b209ba31139f4d5cde2680cf7894d58c2c8ed5bda583c26df4dd
+meta.ini 215 9f656a3bb6537714b8fa150bbb954e42948bef7511d18ee4af11a8fe91bc9de3
+== forward dry run
+reply:
+DRY RUN — validated only; NOTHING was written (no patch file, no mod folder, originals untouched).
+the real call would write a NEW patch WbBinderFwd.esp (name preview — the real write re-picks a free name, so the auto-suffix can shift if another patch lands first).
+expected masters: HcWbWorld.esm  [derived from the would-be content; the real write derives its own lean header]
+would forward 1 record:
+  PlacedObject 000810:HcWbWorld.esm  HcWbRef  — would be copied from HcWbWorld.esm  [NOTE: this source IS already the load-order winner — the override just re-asserts the content that already wins (a no-op in effect)]
+every record resolved from its source; to forward for real, repeat the call without dry_run. (A real write can still fail at serialize/commit — disk faults and data Mutagen refuses to serialize surface only there.)
+epoch=<epoch>
+== remove
+reply:
+removed 1 record from WbBinder.esp (205 bytes; 1 record remains)
+mod folder: houseCARL - WbBinder
+  - PlacedObject 000810:HcWbWorld.esm  HcWbRef
+masters: HcWbWorld.esm
+re-sort in MO2 if dropping this override changes a conflict winner.
+epoch=<epoch>
+== files
+WbBinder.esp 205 4432c1aa2b87e22afc7aa0391132bc6f9632fe3a36106badb4036a410e33b83e
+meta.ini 215 9f656a3bb6537714b8fa150bbb954e42948bef7511d18ee4af11a8fe91bc9de3

@@ -1,0 +1,83 @@
+reply:
+{
+  "families_ran": [
+    "errors"
+  ],
+  "findings_defaulted": false,
+  "families_refused": [],
+  "families_not_selected": [
+    {
+      "family": "scripts",
+      "describes": "unbound script properties",
+      "findings": "findings=[\u0022scripts\u0022]"
+    },
+    {
+      "family": "dialogue",
+      "describes": "broken dialogue wiring, silent lines and result scripts that will not fire",
+      "findings": "findings=[\u0022dialogue\u0022] seeds=[\u0022XXXXXX:Plugin.esp\u0022]"
+    },
+    {
+      "family": "facegen",
+      "describes": "dark-face desyncs between an NPC\u0027s baked files and its winning record",
+      "findings": "findings=[\u0022facegen\u0022]"
+    }
+  ],
+  "findings_scope": "findings= selected, and this response answers for: dangling references, missing masters and parse failures. It did NOT run: unbound script properties (findings=[\u0022scripts\u0022]), broken dialogue wiring, silent lines and result scripts that will not fire (findings=[\u0022dialogue\u0022] seeds=[\u0022XXXXXX:Plugin.esp\u0022]), dark-face desyncs between an NPC\u0027s baked files and its winning record (findings=[\u0022facegen\u0022]) — ask for it with the findings= spelling named beside each.",
+  "warnings": null,
+  "warnings_omitted": null,
+  "archive_read_failures": null,
+  "archive_read_failures_omitted": null,
+  "root_read_failures": null,
+  "root_read_failures_omitted": null,
+  "excluded_plugins": [],
+  "families": {
+    "errors": {
+      "scanned_plugins": 1,
+      "epoch": "<epoch>",
+      "epoch_covers_all_inputs": true,
+      "dangling": 0,
+      "engine_supplied_links": 0,
+      "unscannable_records": 0,
+      "missing_masters": null,
+      "injected": null,
+      "baseline_injected": null,
+      "classes_checked": [
+        "dangling"
+      ],
+      "filter_note": "NARROWED to findings=[dangling].",
+      "off_order_scanned": [],
+      "off_order_coverage": null,
+      "counts_only": false,
+      "baseline_dangling": 0,
+      "non_baseline_dangling": 0,
+      "base_masters_swept": [],
+      "base_masters": [
+        "Skyrim.esm",
+        "Update.esm",
+        "Dawnguard.esm",
+        "HearthFires.esm",
+        "Dragonborn.esm"
+      ],
+      "plugins": [],
+      "capped": false,
+      "plugins_with_findings": 0,
+      "rendered": 0,
+      "truncated": false,
+      "accounting": {
+        "listing": true,
+        "dangling_found": 0,
+        "dangling_visible": 0,
+        "dangling_missing": 0,
+        "dangling_missing_by_budget": 0,
+        "dangling_missing_by_response_cut": 0,
+        "limit": 1000,
+        "sections_with_findings": 0,
+        "sections_rendered": 0,
+        "max_chars": 80000,
+        "dangling_missing_by_source": [],
+        "dangling_missing_by_source_total": 0
+      },
+      "boundary": "checks FormLink resolution, missing masters, and parse failures. Does NOT verify navmesh/terrain spatial integrity (CRC/grid), flag required-but-null fields, list unused-master cleanup, or link-check an owned item\u0027s ownership \u0027variable\u0027 word (a rank/global Mutagen can\u0027t type on an override); a null FormLink is a legal optional."
+    }
+  }
+}

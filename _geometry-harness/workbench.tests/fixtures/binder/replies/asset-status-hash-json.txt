@@ -1,0 +1,43 @@
+reply:
+{
+  "profile": "Default",
+  "read_incomplete": false,
+  "bsa_failures": [],
+  "bsa_failures_omitted": 0,
+  "warnings": [
+    "could not read the [Archive] sResourceArchiveList from a Skyrim.ini (looked in the profile folder and the game dir) — the base-game BSAs (Skyrim - Textures*.bsa, etc.) are NOT in the asset scan, so an asset present ONLY in a vanilla archive may read as absent. If your MO2 uses profile-specific INIs, make sure the active profile has a Skyrim.ini."
+  ],
+  "warnings_omitted": 0,
+  "selector_notes": [],
+  "selector_notes_omitted": 0,
+  "results": [
+    {
+      "path": "meshes\\hcwb\\box.nif",
+      "error": null,
+      "exists": true,
+      "winner": {
+        "name": "WorldMod",
+        "kind": "loose"
+      },
+      "providers": [
+        {
+          "name": "WorldMod",
+          "kind": "loose"
+        }
+      ],
+      "ambiguous": false,
+      "winner_sha256": "df4477ee04084fcf579cdc59b3b864d61a3a2a1dfc8ea7405d9e73b1e0f2d17a"
+    }
+  ],
+  "accounting": {
+    "total": 1,
+    "rendered": 1,
+    "skipped": 0,
+    "capped": 0,
+    "truncated": 0,
+    "offset": 0,
+    "remaining": 0,
+    "notes": 0
+  },
+  "truncated": false
+}
