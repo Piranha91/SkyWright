@@ -2,7 +2,7 @@
 using HarnessShared;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // PATCH AVAILABILITY — "is there a patch for this anywhere on this machine?" (patchfind: the houseCARL integration
 // module's patch finder, patchprobe's discovery modes moved here in step 3 of the SkyWright / houseCARL boundary;

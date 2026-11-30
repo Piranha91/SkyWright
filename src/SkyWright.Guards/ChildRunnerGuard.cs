@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using SkyWright.Engine;
 
 namespace SkyWright.Guards;

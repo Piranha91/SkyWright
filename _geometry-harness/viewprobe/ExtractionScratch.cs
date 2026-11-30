@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 namespace ViewProbe;
 
@@ -64,7 +64,7 @@ static class ExtractionScratch
     // ----------------------------------------------------------------- where
 
     /// <summary>The parent every process's root is created under. Resolved the way the run store
-    /// resolves its own (<c>HousecarlCore.Progress.RunPaths</c>): an explicit data directory first,
+    /// resolves its own (<c>SkyWright.RunLog.RunPaths</c>): an explicit data directory first,
     /// then the platform's per-user state directory. Never beside the exe — the installed binaries
     /// are the one place this must not be.</summary>
     public static string BaseDir()

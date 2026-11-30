@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // Reflection probe over Nifly 1.1.0 — the version houseCARL pins.
 //   niflyprobe             round 2: the TRANSFORM surface (a shape's own T/R/S is local to its parent;

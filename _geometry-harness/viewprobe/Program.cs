@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Numerics;
 using HousecarlCore;
 using SkyWright.Engine;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 using Mutagen.Bethesda;                 // ToImmutableLinkCache over the --npc overlays
 using Mutagen.Bethesda.Plugins;

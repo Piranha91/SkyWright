@@ -2,7 +2,7 @@ using System.Diagnostics;
 using HarnessShared;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // DOWNLOADS NEVER INSTALLED — the patches you already own and have never unpacked.
 //

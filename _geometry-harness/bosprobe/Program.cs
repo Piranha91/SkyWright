@@ -7,7 +7,7 @@ using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // BOSPROBE — the Base Object Swapper reader, run over a load order and read back against the game.
 //

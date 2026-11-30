@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using HarnessShared;
 using HousecarlCore;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using SkyWright.Engine;
 
 // strandprobe — objects another mod's navmesh leaves out of reach (the geometry.stranded-object check).

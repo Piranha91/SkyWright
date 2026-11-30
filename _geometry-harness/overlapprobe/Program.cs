@@ -7,7 +7,7 @@ using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // MILESTONE 5 — CROSS-PLUGIN OBJECT OVERLAP, differential. The geometry charter's own motivating
 // example: two mods drop a wall and a tree into the same cubic metre, SSEEdit reports "no conflict",

@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Numerics;
 using HarnessShared;
 using HousecarlCore;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using SkyWright.Engine;

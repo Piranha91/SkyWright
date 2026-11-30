@@ -12,7 +12,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 
 namespace SkyWright.Engine;
@@ -96,7 +96,7 @@ public sealed class ChildRunner
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("ChildRunner runs on Windows only.");
         var results = new List<ChildResult>(jobs.Count);
-        var parent = RunLog.Begin(_op, new RunOptions
+        var parent = SkyWright.RunLog.RunLog.Begin(_op, new RunOptions
         {
             Mode = "runner", StageSource = StageSource.Counted, Heartbeat = true,
             PredictAtStart = false, Detached = true,

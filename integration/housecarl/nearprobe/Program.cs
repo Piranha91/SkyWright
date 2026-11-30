@@ -4,7 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using HarnessShared;
 using HousecarlCore;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
 

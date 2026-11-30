@@ -2,7 +2,6 @@ using System.Collections;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
-using HousecarlCore;
 
 namespace RunControl;
 
@@ -173,7 +172,7 @@ public static class PyJson
         if (nativeNewlines && Environment.NewLine != "\n") text = text.Replace("\n", Environment.NewLine);
         string full = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        AtomicFile.WriteAllBytes(full, Utf8(text));
+        SkyWright.RunLog.AtomicFile.WriteAllBytes(full, Utf8(text));
     }
 
     // ---- reading

@@ -7,7 +7,7 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(HousecarlSrc)housecarl-core/AtomicFile.cs" Link="AtomicFile.cs" />
-    <Compile Include="$(HousecarlSrc)housecarl-core/Progress/*.cs" Link="Progress/%(Filename)%(Extension)" />
+    <!-- the run contract: SkyWright.RunLog, BCL-only -->
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.RunLog\SkyWright.RunLog.csproj" />
   </ItemGroup>
 </Project>

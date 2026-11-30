@@ -5,7 +5,7 @@ using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // PLACEMENT CONTACT — the geometry half of stranded support and orphaned attachment (roadmap 4.5 / 4.6;
 // charter milestone 8 over milestone 6's object-object narrow phase, built here once for both).

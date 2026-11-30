@@ -75,7 +75,7 @@ internal sealed class Launcher : IAsyncDisposable
         return $"the saved run engine '{saved!.Controller}' is gone: runs use the built-in engine, and the setting is dropped the next time the settings are saved.";
     }
 
-    readonly Dictionary<string, HousecarlCore.Progress.RunEstimate> _first = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, SkyWright.RunLog.RunEstimate> _first = new(StringComparer.OrdinalIgnoreCase);
     (double Seconds, int Runs)? _prepGuess;
 
     /// <summary>The whole run's line while it goes: the pipeline's step from its own run record, and while it prepares,

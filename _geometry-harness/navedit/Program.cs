@@ -399,7 +399,7 @@ static class NavEditCli
                 .NoNextFormIDProcessing()
                 .WithEmbeddedEncodings(PluginTextEncoding.WriteInPlace(patchPath))
                 .Write();
-            AtomicFile.Commit(tmp, patchPath);
+            SkyWright.RunLog.AtomicFile.Commit(tmp, patchPath);
             return null;
         }
         catch (Exception ex) { return $"adding the masters {string.Join(", ", masters)} to {patchPath} failed ({ex.GetType().Name}: {ex.Message}); do not enable it."; }

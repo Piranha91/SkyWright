@@ -8,7 +8,7 @@ using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // floorgapprobe — the navmesh-to-floor offset δ (roadmap 4.7's band, Q24).
 //
