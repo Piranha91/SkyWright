@@ -4920,7 +4920,7 @@ Inputs: Pinned Nifly assembly.
 
 Outputs: Reflected transform and collision API members.
 
-Source: [_geometry-harness/niflyprobe/Program.cs](../_geometry-harness/niflyprobe/Program.cs) — `// Reflection probe over Nifly 1.1.0 — the version houseCARL pins.`
+Source: [_geometry-harness/niflyprobe/Program.cs](../_geometry-harness/niflyprobe/Program.cs) — `// Reflection probe over Nifly — the build every SkyWright program reads meshes with`
 
 
 <a id="tool-occlprobe"></a>

@@ -1143,7 +1143,7 @@
       "evidence": [
         {
           "path": "_geometry-harness/niflyprobe/Program.cs",
-          "anchor": "// Reflection probe over Nifly 1.1.0 — the version houseCARL pins."
+          "anchor": "// Reflection probe over Nifly — the build every SkyWright program reads meshes with"
         }
       ],
       "inputs": [
