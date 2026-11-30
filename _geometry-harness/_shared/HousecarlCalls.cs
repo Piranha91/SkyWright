@@ -27,7 +27,7 @@ public static class HousecarlCalls
     /// which hold every bound signature against a checked-in inventory.</summary>
     public static IReadOnlyDictionary<string, MethodInfo> BoundMethods => Tools;
 
-    static readonly Lazy<string> _identity = new(() => IdentityOf(typeof(LoadOrderService).Assembly.Location, typeof(WriteEngine).Assembly.Location));
+    static readonly Lazy<string> _identity = new(() => IdentityOf(AssemblyPaths.ToArray()));
 
     /// <summary>What answers the calls: houseCARL's server and core assemblies as this process loaded them, by content;
     /// one sentence when either is not a file this program can read.</summary>
@@ -35,6 +35,9 @@ public static class HousecarlCalls
 
     /// <summary>The houseCARL server assembly this process loaded.</summary>
     public static string AssemblyPath => typeof(LoadOrderService).Assembly.Location;
+
+    /// <summary>The assemblies <see cref="Identity"/> fingerprints, in its order, as this process loaded them.</summary>
+    public static IReadOnlyList<string> AssemblyPaths => [typeof(LoadOrderService).Assembly.Location, typeof(WriteEngine).Assembly.Location];
 
     /// <summary>A service over explicit Data, mods and profile folders (the server's explicit-paths mode, built as its own
     /// start-up builds it), its store and spilled results in <paramref name="dataDir"/>. The rulebook is one per

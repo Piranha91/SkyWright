@@ -34,6 +34,8 @@ using RunControl;
 //        runcontrol resume --run RUN [--budget-minutes N] [--rebuild-ledger]   re-check what is kept, redo the rest (evalrun resume)
 //        runcontrol status --run RUN     print the ledger as a table (evalrun status); `status --out` is the pipeline's
 //        runcontrol population --plugin PATH... [--mod NAME...] [--instance DIR] [--target NAME...] --out FILE   (evalrun population)
+//        runcontrol tool-replay --script FILE --out DIR   replay fixed houseCARL tool calls and configuration identities into DIR
+//                          (the decoupling recorder's instrument, ToolReplay.cs; writes only under DIR)
 //
 // EXIT CODES: 0 done, 2 refused (one sentence on standard error), 3 a result that awaits judgement.
 
@@ -70,6 +72,7 @@ try
         Console.WriteLine($"canonical   {Hashing.Sha256Text(PyJson.Canonical(doc))}");
         return Exit.Ok;
     }
+    if (command == "tool-replay") return ToolReplay.Run(args[1..]);
     if (command == "plan") return Plan.Run(PlanFlags(args));
     if (!pipeline)
         throw new Refusal(args.Length == 0
