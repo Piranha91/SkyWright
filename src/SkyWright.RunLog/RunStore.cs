@@ -217,7 +217,7 @@ public static class RunStore
             return fail;
         }
         try { File.Delete(RunPaths.ActivePath(r.RunId)); } catch { /* a stale snapshot is repaired later */ }
-        if (maintain)
+        if (maintain && RunPaths.IsBoundedStore)                           // a Work Folder's store is that work's whole record
         {
             CompactIfDue();
             MaintainIfDue(DateTimeOffset.UtcNow);

@@ -99,7 +99,15 @@ public static class RunPaths
 
             if (Env(RunLogDirVariable) is { } explicitDir) return explicitDir;
             if (Env(DataDirVariable) is { } dataDir) return Path.Combine(dataDir, "runs");
+            return UserStoreDir;
+        }
+    }
 
+    /// <summary>The per-user store: the process-wide fallback when no folder is chosen.</summary>
+    public static string UserStoreDir
+    {
+        get
+        {
             if (OperatingSystem.IsWindows())
             {
                 var local = LocalAppData();
@@ -116,6 +124,13 @@ public static class RunPaths
     /// <see cref="DataDirVariable"/>), false for the process-wide fallback, the per-user store a bare start writes.</summary>
     public static bool IsSelectedStore =>
         !string.IsNullOrWhiteSpace(Override) || Env(RunLogDirVariable) is not null || Env(DataDirVariable) is not null;
+
+    /// <summary>True when the store's bound applies (compaction, event pruning, daily repair): a user-level store — the
+    /// per-user store, a <see cref="DataDirVariable"/> store, or a test's <see cref="Override"/>. A run-log folder named by
+    /// <see cref="RunLogDirVariable"/> (a scan's Work Folder store, a guard's or a test's folder) is the record of that
+    /// work and lives and dies with its folder, so it is left whole, unless it is the per-user store itself.</summary>
+    public static bool IsBoundedStore =>
+        !string.IsNullOrWhiteSpace(Override) || Env(RunLogDirVariable) is null || SamePath(StoreDir, UserStoreDir);
 
     /// <summary>True for a name <see cref="NewRunId"/> makes (the op's safe characters, a UTC time, 8 hex digits). A run
     /// id read from a file is checked with this before a path is built from it.</summary>

@@ -193,6 +193,28 @@ public sealed class RunStoreBoundTests : IDisposable
         Assert.Equal(before + 1, SwRunLog.RunStore.Compactions);
     }
 
+    [Fact]
+    public void A_run_log_folder_a_caller_named_keeps_every_run_and_the_user_store_stays_bounded()
+    {
+        SwRunLog.RunStore.HighWaterBytes = 64 * 1024;
+        SwRunLog.RunStore.LowWaterBytes = 32 * 1024;
+        SwRunLog.RunPaths.Override = null;
+        var work = Path.Combine(_root, "work", "run", "runlog");                   // as the app and runcontrol name it
+        Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", work);
+        var before = SwRunLog.RunStore.Compactions;
+        for (int i = 0; i < 200; i++) Assert.Null(SwRunLog.RunStore.WriteHistory(Rec("k", i, pad: new string('x', 400))));
+        Assert.Equal(before, SwRunLog.RunStore.Compactions);
+        Assert.Equal(200, File.ReadAllLines(Path.Combine(work, "history.jsonl")).Length);
+        Assert.False(File.Exists(Path.Combine(work, "maintenance.stamp")), "no daily upkeep in a scan's own store");
+
+        // the same variable naming the per-user store: that store is bounded whoever names it
+        var user = Path.Combine(_root, "LocalAppData", "SkyWright", "runs");
+        Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", user);
+        for (int i = 0; i < 200; i++) Assert.Null(SwRunLog.RunStore.WriteHistory(Rec("k", i, pad: new string('x', 400))));
+        Assert.True(SwRunLog.RunStore.Compactions > before);
+        Assert.True(new FileInfo(Path.Combine(user, "history.jsonl")).Length <= SwRunLog.RunStore.HighWaterBytes);
+    }
+
     // ---------------------------------------------------------------- one lock, interrupted and blocked replaces
 
     [Fact]
