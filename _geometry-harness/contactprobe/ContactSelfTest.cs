@@ -155,6 +155,8 @@ static class ContactSelfTest
         finally { Directory.Delete(dir, recursive: true); }
 
         MemoryRouteCases(Check);
+        ContactDependencyCases.Run(Check);
+        ContactLocalOrderCases.Run(Check);
 
         Console.WriteLine($"contactprobe --self-test: {pass} passed, {fail} failed");
         return fail == 0 ? 0 : 1;

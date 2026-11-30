@@ -47,6 +47,8 @@ internal static class LauncherView
     static readonly TextBlock NotProbes = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 8, 4, 4), Foreground = Theme.Brush(Theme.Dim) };
     static readonly Button RunAll = new() { Content = "Run selected", Margin = new Thickness(4), FontWeight = FontWeights.SemiBold };
     static readonly Button AbortAll = new() { Content = "Abort run", Margin = new Thickness(4) };
+    internal static readonly Button ContinueRun = new() { Content = "Continue scan", Margin = new Thickness(4),
+        ToolTip = "Check the saved inputs and continue unfinished checks, with one more occlusion allowance; earlier results are retained." };
     // the one check a modder runs: always shown once a profile is loaded, greyed out with the reason in its tooltip
     static readonly Button FullCheck = new()
     {
@@ -103,6 +105,7 @@ internal static class LauncherView
         RunEvery.Click += (_, _) => Try(() => L.RunAll());
         FullCheck.Click += (_, _) => Try(() => L.RunAll());
         AbortAll.Click += (_, _) => Try(() => L.AbortRun());
+        ContinueRun.Click += (_, _) => Try(() => L.Continue());
         StackPanel Row(string label, params UIElement[] els)
         {
             var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 2, 4, 2) };
@@ -139,7 +142,7 @@ internal static class LauncherView
         // everything else the launcher does, for whoever needs it
         var head = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        buttons.Children.Add(RunEvery); buttons.Children.Add(RunAll); buttons.Children.Add(AbortAll);
+        buttons.Children.Add(RunEvery); buttons.Children.Add(RunAll); buttons.Children.Add(ContinueRun); buttons.Children.Add(AbortAll);
         DockPanel.SetDock(buttons, Dock.Right);
         head.Children.Add(buttons);
         head.Children.Add(new TextBlock { Text = "Checks", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
@@ -203,7 +206,7 @@ internal static class LauncherView
         var line = new TextBlock { Foreground = Theme.Brush(Theme.Dim), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
         var bar = new ProgressBar { Height = 6, Minimum = 0, Maximum = 100, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 4, 8, 0) };
         var eta = new TextBlock { Foreground = Theme.Brush(Theme.Dim), FontSize = 11, Margin = new Thickness(0, 2, 0, 0) };
-        var run = new Button { Content = "Run", Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+        var run = new Button { Content = id == OcclusionRows.CheckId ? "Try search" : "Run", Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
         var abort = new Button { Content = "Abort", Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
         var sw = new ToggleButton { Style = (Style)Theme.Dark["Pill"], Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, ToolTip = "include in Run selected" };
         System.Windows.Automation.AutomationProperties.SetName(sw, "include " + ProbeNames.Of(id) + " in Run selected");
@@ -339,12 +342,13 @@ internal static class LauncherView
                 : ticked.Count > 1 ? $"tick one mod to check ({ticked.Count} are ticked); Advanced runs checks on several"
                 : $"checks {ticked[0].Name}{(ticked[0].Enabled ? "" : " (disabled in MO2, checked as if enabled)")} against every mod enabled in this profile, with every check that can run here";
             AbortAll.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+            ContinueRun.Visibility = L.CanContinue ? Visibility.Visible : Visibility.Collapsed;
             RunLine.Text = L.RunState switch
             {
                 "running" => (L.PipelineLine() ?? "running: " + (L.RunLine ?? "started")) + (L.PrepNote is { } pn ? Environment.NewLine + pn : "") + (L.ScopeNote is { } sn ? Environment.NewLine + sn : ""),
                 "refused" => L.RunRefusal ?? "",
                 "aborted" => L.RunRefusal ?? "aborted",
-                "done" => "done: " + (L.RunTally is { } tl ? tl + "; " : "") + "the results are open in the Conflicts tab" + (L.RunBundle is { } b ? $" ({b})" : "") + (L.PrepNote is { } pd ? Environment.NewLine + pd : "") + (L.ScopeNote is { } sd ? Environment.NewLine + sd : ""),
+                "done" => (L.CanContinue ? "partial results: " : "done: ") + (L.RunTally is { } tl ? tl + "; " : "") + "the results are open in the Conflicts tab" + (L.RunBundle is { } b ? $" ({b})" : "") + (L.PrepNote is { } pd ? Environment.NewLine + pd : "") + (L.ScopeNote is { } sd ? Environment.NewLine + sd : ""),
                 _ => "",
             };
             RunLine.Visibility = RunLine.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -362,6 +366,7 @@ internal static class LauncherView
                 t.Line.Text = p.State == "idle"
                     ? (why ?? (L.AddedFor.TryGetValue(c.Id, out var f) ? $"added: {f}" : ProbeNames.Says(c.Id) is { Length: > 0 } says ? says : c.Title))
                     : p.Line;
+                if (c.Id == OcclusionRows.CheckId && p.State != "idle") t.Line.Text += "; experimental — possible witnesses only; game behavior is not confirmed";
                 t.Bar.Visibility = p.Fraction is not null && p.State is "running" or "done" ? Visibility.Visible : Visibility.Collapsed;
                 t.Bar.Value = (p.Fraction ?? 0) * 100;
                 t.Eta.Text = p.Eta ?? "";

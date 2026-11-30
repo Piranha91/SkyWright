@@ -680,8 +680,7 @@ sealed class PlacedWalk
             if (r.Placement is null) _persistentRefsWithoutPlacement++; else _persistentRefsMapped++;
         }
         rec.Refs++; _total++; Bucket(kind);
-        if (r is IPlacedObjectGetter { TeleportDestination: { } dest } && !dest.Door.FormKey.IsNull)
-            doors.Add((r.FormKey, dest.Door.FormKey));
+        if (LoadDoors.LinkOf(r) is { Door.IsNull: false } dest) doors.Add((r.FormKey, dest.Door));
     }
 
     void Bucket(string kind)

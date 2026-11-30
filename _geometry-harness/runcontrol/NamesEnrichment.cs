@@ -159,46 +159,8 @@ public static class NamesEnrichment
         try
         {
             var reader = opened = new ReaderClient(readerCmd, PyValue.Truthy(readerEnv) ? readerEnv! : PrivateInstance.Create(temp!));
-            // One plugin's version of the wanted records, a hundred a call; a short or redirected answer is refused.
-            List<object?> Read(PyDict x, IEnumerable<string> wantedIn, string[] fields)
-            {
-                var got = new List<object?>();
-                var wanted = PyOrder.SortedByCodePoint(wantedIn);
-                for (int i = 0; i < wanted.Count; i += 100)
-                {
-                    var part = wanted.Skip(i).Take(100).Cast<object?>().ToList();
-                    var r = reader.Call("tools/call", new PyDict
-                    {
-                        ["name"] = "housecarl_records",
-                        ["arguments"] = new PyDict
-                        {
-                            ["formids"] = part, ["source"] = x["path"], ["format"] = "json", ["limit"] = (long)part.Count, ["max_chars"] = 4000000L,
-                            ["project"] = new PyDict { ["form"] = "fields", ["fields"] = fields.Cast<object?>().ToList() },
-                        },
-                    });
-                    string text = string.Concat(Ev.Items(Ev.OrEmpty(r.Get("result")).Get("content"))
-                        .Select(c => Ev.G(c, "text", "") as string ?? throw new PyError("sequence item: expected str instance")));
-                    PyDict body;
-                    if (PyValue.Strip(text).StartsWith('{'))
-                    {
-                        try { body = PyValue.Dict(PyJson.Loads(text)); }
-                        catch (FormatException ex) { throw new PyValueError(ex.Message); }
-                    }
-                    else body = new PyDict();
-                    string src = PyValue.Truthy(body.Get("source")) ? Ev.Str(body["source"]) : "";
-                    if (body.Count == 0 || body.Get("ok") is false)
-                        throw new EnrichRefused($"the reader could not read {Ev.Str(x["name"])}: {HeadPoints(PyValue.Truthy(body.Get("error")) ? Ev.Str(body["error"]) : text, 300)}");
-                    if (PyText.Lower(src).Contains("active in the load order", StringComparison.Ordinal) && !PyText.Lower(src).Contains("not active", StringComparison.Ordinal))
-                        throw new EnrichRefused($"the reader answered {Ev.Str(x["name"])} from its active load order ({src}), not from the "
-                            + $"file at {Ev.Str(x["path"])}; start it on an instance in which no plugin of this setup is active");
-                    int count = PyValue.Len(Ev.OrList(body.Get("records")));
-                    if (PyValue.Truthy(body.Get("truncated")) || PyValue.Truthy(body.Get("spilled")) || count != part.Count)
-                        throw new EnrichRefused($"the reader's answer for {Ev.Str(x["name"])} was cut short ({count} of "
-                            + $"{part.Count} records), so its names are not used");
-                    got.AddRange(Ev.Items(body.Get("records")));
-                }
-                return got;
-            }
+            var records = new NamesRecords(reader, NamesRecords.Legacy);
+            List<object?> Read(PyDict x, IEnumerable<string> wanted, string[] fields) => records.Read(x, wanted, fields);
 
             // A later plugin's version wins, field by field, where it has a value (load order). Null: the plugin has no version.
             Dictionary<string, object?>? Keep(object? recRaw, PyDict x)
@@ -259,36 +221,7 @@ public static class NamesEnrichment
                     foreach (var rec in Read(x, baseFks, ["Name", "Model.File", "ObjectBounds.First", "ObjectBounds.Second"]))
                         Keep(rec, x);
             }
-            // a quest's in-game name: the defining plugin is the one whose own file holds that FormID under that
-            // editor id; then the last version in the order with a name wins
-            foreach (var (edid, low) in questEdids.OrderBy(kv => kv.Key, PyOrder.CodePoint))
-            {
-                string? owner = null;
-                foreach (var x in plugins.Select(PyValue.Dict))
-                {
-                    var got = Read(x, [$"{low}:{Ev.Str(x["name"])}"], ["Name"]);
-                    if (got.Count > 0 && !PyValue.Truthy(Ev.G(got[0], "error")) && Ev.Eq(Ev.G(got[0], "editorid"), edid))
-                    {
-                        owner = $"{low}:{Ev.Str(x["name"])}";
-                        break;
-                    }
-                }
-                if (owner == null) continue;
-                var entry = new PyDict { ["name"] = null, ["formKey"] = owner, ["from"] = null };
-                foreach (var x in plugins.Select(PyValue.Dict))
-                    foreach (var rec in Read(x, [owner], ["Name"]))
-                    {
-                        if (PyValue.Truthy(Ev.G(rec, "error")) || !PyValue.Truthy(Ev.G(rec, "formid"))) continue;
-                        object? name = Ev.Items(Ev.G(rec, "fields")).LastOrDefault(f => Ev.Eq(Ev.G(f, "path"), "Name") && Ev.G(f, "value") != null) is { } f0
-                            ? Ev.G(f0, "value") : null;
-                        if (PyValue.Truthy(name))
-                        {
-                            entry["name"] = name;
-                            entry["from"] = x["name"];
-                        }
-                    }
-                quests[edid] = entry;
-            }
+            quests = records.Quests(plugins.Select(PyValue.Dict).ToList(), questEdids);
         }
         finally
         {
@@ -450,11 +383,4 @@ public static class NamesEnrichment
         return items.Where(x => seen.Add(PyValue.Hash(x))).ToList();
     }
 
-    // text[:n], counted in code points as Python counts.
-    static string HeadPoints(string s, int n)
-    {
-        int i = 0;
-        for (int points = 0; i < s.Length && points < n; points++) i += char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]) ? 2 : 1;
-        return s[..i];
-    }
 }

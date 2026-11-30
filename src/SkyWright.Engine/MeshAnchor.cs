@@ -40,6 +40,60 @@ public static class MeshAnchor
     public const string PolicyVersion = "anchor_body_v1";
     const double Eps = 1e-9;
 
+    /// <summary>Prepare one immutable placed partner for repeated anchors. Geometry, material tags and the
+    /// placement are captured now; each query supplies its own anchor, body and optional support half-space.</summary>
+    public static Prepared PreparePlaced(TriangleSoup partnerModel, string[]? tags, Vec3 position, Vec3 rotation, float scale,
+                                          CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var world = SpatialOverlap.TransformSoup(partnerModel, position, rotation, scale);
+        // TransformSoup already owns its vertices, but shares the source's indices and metadata.
+        return new Prepared(world with { Indices = world.Indices.ToArray(), TriangleMaterials = world.TriangleMaterials?.ToArray(),
+            TriangleRadii = world.TriangleRadii?.ToArray() }, tags?.ToArray(), cancellationToken);
+    }
+
+    /// <summary>Prepare an immutable snapshot of geometry already in the query's world coordinates.</summary>
+    public static Prepared Prepare(TriangleSoup world, string[]? tags = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return new Prepared(world with { Vertices = world.Vertices.ToArray(), Indices = world.Indices.ToArray(),
+            TriangleMaterials = world.TriangleMaterials?.ToArray(), TriangleRadii = world.TriangleRadii?.ToArray() },
+            tags?.ToArray(), cancellationToken);
+    }
+
+    /// <summary>Query-independent geometry and solid validation. No mutable source arrays are exposed.</summary>
+    public sealed class Prepared
+    {
+        internal readonly TriangleSoup World;
+        internal readonly string[]? Tags;
+        internal readonly List<object> Closed = new();
+        internal readonly List<(Aabb Box, string Reason)> Invalid = new();
+        public int TriangleCount => World.TriangleCount;
+        public int ValidatedComponents => Closed.Count;
+        public int UnvalidatedComponents => Invalid.Count;
+
+        internal Prepared(TriangleSoup world, string[]? tags, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // The existing not-drawn projection precedes every point, line and body reading.
+            if (tags is not null && tags.Length == world.TriangleCount && tags.Contains(SurfaceMaterial.NotDrawn))
+                (world, tags, _, _) = MeshSurface.DropNotDrawn(world, tags);
+            World = world; Tags = tags;
+            foreach (var component in Components(world))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var prep = MeshIntersection.PrepareVolumeSolid(component, 50_000_000, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (prep.Solid is { } solid) Closed.Add(solid.Handle);
+                else Invalid.Add((SpatialOverlap.SoupBounds(component), prep.Reason ?? "invalid component"));
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        public AnchorResult Test(Vector3 anchor, BodyExtent body, HalfSpace? exclude = null)
+            => TestPrepared(this, anchor, body, exclude);
+    }
+
     /// <summary>Test an anchor against a partner model placed by its reference transform.</summary>
     public static AnchorResult TestPlaced(TriangleSoup partnerModel, string[]? tags, Vec3 position, Vec3 rotation, float scale,
                                           Vector3 anchor, BodyExtent body, HalfSpace? exclude = null)
@@ -49,10 +103,11 @@ public static class MeshAnchor
     }
 
     internal static AnchorResult Test(TriangleSoup world, string[]? tags, Vector3 anchor, BodyExtent body, HalfSpace? exclude)
+        => new Prepared(world, tags, CancellationToken.None).Test(anchor, body, exclude);
+
+    static AnchorResult TestPrepared(Prepared prepared, Vector3 anchor, BodyExtent body, HalfSpace? exclude)
     {
-        // usage-week M4 (2026-10-14): triangles of a shape the game does not draw take no part in any reading
-        if (tags is not null && tags.Length == world.TriangleCount && tags.Contains(SurfaceMaterial.NotDrawn))
-            (world, tags, _, _) = MeshSurface.DropNotDrawn(world, tags);
+        var world = prepared.World; var tags = prepared.Tags;
         var v = world.Vertices; var ix = world.Indices; int nt = world.TriangleCount;
         bool Opaque(int t) => tags is null || t >= tags.Length || tags[t] == SurfaceMaterial.Opaque;
         (DV A, DV B, DV C) Tri(int t) => (D(v[ix[3 * t]]), D(v[ix[3 * t + 1]]), D(v[ix[3 * t + 2]]));
@@ -60,22 +115,14 @@ public static class MeshAnchor
         double tol = Eps * scaleRef;
 
         // ---- components ----
-        var comps = Components(world);
-        var closed = new List<(TriangleSoup Soup, object Handle)>();
-        var invalid = new List<(Aabb Box, string Reason)>();
-        foreach (var c in comps)
-        {
-            var prep = MeshIntersection.PrepareVolumeSolid(c, 50_000_000, CancellationToken.None);
-            if (prep.Solid is { } s) closed.Add((c, s.Handle)); else invalid.Add((SpatialOverlap.SoupBounds(c), prep.Reason ?? "invalid component"));
-        }
-        string? openReason = invalid.Count > 0 ? invalid[0].Reason : null;
+        var closed = prepared.Closed; var invalid = prepared.Invalid;
         // 1 inside a closed component, 0 outside all, -1 undecided. An open or invalid component (an inward-wound cavity
         // among them) whose box holds the point could change the answer, so its presence there makes it undecided.
         int Inside(DV p)
         {
             foreach (var (b, _) in invalid)
                 if (p.X >= b.Min.X && p.X <= b.Max.X && p.Y >= b.Min.Y && p.Y <= b.Max.Y && p.Z >= b.Min.Z && p.Z <= b.Max.Z) return -1;
-            foreach (var (_, h) in closed)
+            foreach (var h in closed)
             {
                 int r = MeshIntersection.PointInSolid(h, p.X, p.Y, p.Z);
                 if (r == 1) return 1;

@@ -132,7 +132,7 @@ internal sealed record TrialRecheck(RecheckResult Result, IReadOnlyList<RowVerdi
 /// net edit (load-order pose to candidate pose), never through the edit session, and judged by the re-check, one at a time.</summary>
 internal sealed class TrialLane
 {
-    internal delegate Task<string> WriteTrial(PendingEdit edit, string patch, string outPath);
+    internal delegate Task<string> WriteTrial(IReadOnlyList<PendingEdit> edits, string patch, string outPath);
     internal delegate Task<TrialRecheck> RecheckTrial(string patch, string patchFolder, string workDir, bool contact, CancellationToken ct);
 
     /// <summary>The measured cost of one candidate (both runs), in seconds: the low and high of the Gate A probe.</summary>
@@ -163,6 +163,7 @@ internal sealed class TrialLane
     internal string? WorkFolder => _work;
     /// <summary>The edit the running proof is of (Gate E: the route arm judges the object at both its places).</summary>
     internal PendingEdit? Proving { get; private set; }
+    internal IReadOnlyList<PendingEdit>? ProvingEdits { get; private set; }
 
     /// <summary>Start the trials of <paramref name="key"/> from its load-order pose; returns the cost sentence at once. Each
     /// candidate is snapped to the grid on the axes it moved and settled by the drop on the calling thread; the writes and
@@ -189,7 +190,7 @@ internal sealed class TrialLane
                 NotCheckedFor(probe, "read when the re-check runs"), Path.Combine(ask, c.N.ToString(CultureInfo.InvariantCulture))));
         }
         lock (_lock) _placements = made;
-        _cell = cell; _home = loadOrder;
+        _cell = cell; _home = loadOrder; Proving = null; ProvingEdits = null;
         int kept = Directory.Exists(trials) ? Directory.GetDirectories(trials).Length : 0;
         var said = CostSentence(made.Count) + $" Trial patches are kept in {trials} ({kept + 1} ask(s) there, {made.Count} patch(es) in this one); the tool never deletes them.";
         if (otherStaged > 0) said += $" {otherStaged} other staged edits are not in the trials: each trial holds only {key}'s move from its load-order place.";
@@ -209,7 +210,7 @@ internal sealed class TrialLane
                 var patch = $"WbTrial{_ask}c{p.N}";
                 var outPath = p.PatchFolder!;
                 Directory.CreateDirectory(outPath);
-                await _write(new PendingEdit(key, loadOrder, p.Pose), patch, outPath).ConfigureAwait(false);
+                await _write(new[] { new PendingEdit(key, loadOrder, p.Pose) }, patch, outPath).ConfigureAwait(false);
                 var rc = await _recheck(patch, outPath, outPath + "-recheck", false, CancellationToken.None).ConfigureAwait(false);
                 var verdict = ClearRule.Judge(rc.Result.Row, rc.OthersOfRef, rc.Result.New, rc.StillHolding);
                 if (verdict.Word == "clear" && Crossings(p) is { Count: > 0 } crossed) verdict = verdict with { Sentence = verdict.Sentence + ClearRule.CrossingNote(crossed) };
@@ -232,7 +233,7 @@ internal sealed class TrialLane
     /// <summary>A nudge's proof (Gate C): one candidate written as its own trial patch under the Work Folder's trials folder (never
     /// the Output Folder, never enabled) from a made-up net edit, then re-checked by the open row's probe, with contactprobe when
     /// <paramref name="contact"/>. The one path find_clear's trials take too.</summary>
-    internal async Task<TrialRecheck> ProveAsync(PendingEdit edit, int n, bool contact, CancellationToken ct)
+    internal async Task<TrialRecheck> ProveAsync(PendingEdit edit, int n, bool contact, CancellationToken ct, IReadOnlyList<PendingEdit>? staged = null)
     {
         if (_work is null)
             throw new InvalidOperationException("with the Output Folder at the instance's mods folder there is no default Work Folder, so trial patches have nowhere to go; choose one outside the instance and the game folder (workbench_act verb set_work_folder).");
@@ -243,7 +244,8 @@ internal sealed class TrialLane
         var patch = $"WbNudge{ask}c{n}";
         ct.ThrowIfCancellationRequested();
         Proving = edit;
-        await _write(edit with { Nudge = null }, patch, folder).ConfigureAwait(false);
+        ProvingEdits = NudgeProofLayout.Compose(staged ?? Array.Empty<PendingEdit>(), new[] { edit });
+        await _write(ProvingEdits, patch, folder).ConfigureAwait(false);
         return await _recheck(patch, folder, folder + "-recheck", contact, ct).ConfigureAwait(false);
     }
 

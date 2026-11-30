@@ -372,7 +372,7 @@ public static class MovedRefFixture
     }
 
     /// <summary>Set a record-header flag bit on one record.</summary>
-    static byte[] SetRecordFlag(byte[] b, string recSig, uint idLow, uint flag)
+    public static byte[] SetRecordFlag(byte[] b, string recSig, uint idLow, uint flag)
     {
         var r = Records(b).Single(x => x.Sig == recSig && (x.FormId & 0xFFFFFF) == idLow);
         var outp = (byte[])b.Clone();

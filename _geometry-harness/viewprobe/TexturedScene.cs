@@ -757,7 +757,13 @@ static class TexturedScene
             Console.WriteLine($"   texture policy: {TexturePolicy.Current.Label} ({TexturePolicy.Current.Source})");
             return new CellAssets(made, madeCache);
         }
-        var (resolver, cache) = live is not null ? live.Assets : cellScene is null ? MakeAssets() : cellScene.Assets(MakeAssets);
+        var scopedAssets = live is not null ? live.Assets : cellScene is null ? MakeAssets() : cellScene.Assets(MakeAssets);
+        var (resolver, cache) = scopedAssets;
+        if (depthMeasurement?.VisibleBand == true)
+        {
+            depthMeasurement.Inputs = scopedAssets.MeasuredInputs ??= new DepthInputs(assets);
+            depthMeasurement.Inputs.BeginShot();
+        }
 
         MeshState MakeMeshState()
         {
@@ -868,7 +874,9 @@ static class TexturedScene
         {
             if (depthMeasurement is null) return LoadObservedTexture(category, gamePath);
             if (!DepthMeasurement.KeepsDiffuse(hasAlphaTest)) return staticWhite;
+            depthMeasurement.Inputs?.Texture(gamePath, cache.ResolveAssetPath(gamePath));
             int handle = LoadObservedTexture(category, gamePath);
+            if (handle == staticWhite) depthMeasurement.Inputs?.Unmodelled("an alpha-tested diffuse did not decode");
             depthMeasurement.NoteKept(gamePath, cache.ResolveAssetPath(gamePath));
             return handle;
         }
@@ -890,6 +898,7 @@ static class TexturedScene
         else if (live is null) { graphicsShot?.TrackOwnedTexture("diagnostic-orange", orange); shotResources.TrackTexture(orange); }
 
         var builtCache = new Dictionary<string, List<NifMeshBuilder.BuiltMesh>?>(StringComparer.OrdinalIgnoreCase);
+        var depthCoverageRead = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // A MATO names a MODEL, not a texture, so the covering's diffuse is whatever that model's
         // first drawable shape carries in slot 0 (vanilla snow: landscape/snowmatshader.nif). Built
@@ -1034,6 +1043,7 @@ static class TexturedScene
             }
             ro.Issue = source.Issue;
             ro.AssetHash = source.Hash;
+            depthMeasurement?.Inputs?.Model(rel, source.Hash);
             string rendererInputHash = "";
             if (!builtCache.TryGetValue(rel, out var built))
             {
@@ -1097,6 +1107,12 @@ static class TexturedScene
                 geometryInputIssues.TryGetValue(rel, out var observedIssue) ? observedIssue : null,
                 source.Issue, source.Hash, rendererInputHash);
             if (geometryInputIssues.TryGetValue(rel, out var geometryInputIssue)) ro.Issue ??= geometryInputIssue;
+            if (depthMeasurement is not null && depthCoverageRead.Add(rel))
+            {
+                if (source.Issue is not null) occl.DepthIssues.Add($"{rel}: {source.Issue}");
+                if (geometryInputIssue is not null) occl.DepthIssues.Add($"{rel}: {geometryInputIssue}");
+                foreach (var issue in DepthCoverage.Model(source.Model, built)) occl.DepthIssues.Add($"{rel}: {issue}");
+            }
             if (built is null || built.Count == 0)
             {
                 missingMesh++; ro.Issue ??= "renderer produced no geometry"; noGeometry.Add(rel);
@@ -2532,6 +2548,9 @@ static class TexturedScene
             if (stateView.BuiltMode == "diff") occl.SceneIssues.Add("state diff combines two populations and is not a gameplay state");
             if (npcActors.Count > 0) occl.SceneIssues.Add("posed NPCs are rendered but their engine culling bounds are unsupported");
             if (occl.Refs.Any(r => r.Ref.BosRandom)) occl.SceneIssues.Add("random BOS state is not pinned to a measured game state");
+            if (cullAbove is not null) occl.DepthIssues.Add("height clipping changes occluding geometry");
+            if (stateView.BuiltMode == "diff") occl.DepthIssues.Add("state diff combines two populations and is not a gameplay state");
+            if (occl.Refs.Any(r => r.Ref.BosRandom)) occl.DepthIssues.Add("random BOS state is not pinned to a measured game state");
             // Both depth passes use the same single-sample FBO. Resolving MSAA depth can select
             // different covered samples when the rest of the scene is removed. Off-mode colour
             // rendering still uses its original MSAA path after every saved visibility flag is restored.
@@ -2575,6 +2594,7 @@ static class TexturedScene
                 // remembers to clear it. `plainDepth` is per view, so a key from another view would
                 // not mean the same mask.
                 var maskCache = new ViewProbe.MaskEvidenceCache(ViewProbe.MaskEvidence.VerifyRequested);
+                var measurementSelection = depthMeasurement?.SelectMeasurements(occl);
                 occl.MarkVisible(part =>
                 {
                     if (occl.VisibilityDraws >= occl.VisibilityBudget)
@@ -2596,6 +2616,7 @@ static class TexturedScene
                                 // No visible pixel: no read-back, no hash, no mask (the report says so in measurementMode).
                                 part.IsolatedDepthHash = null;
                                 var queried = new ShapeVisibility(counted.Value.Raster, 0, counted.Value.Raster, null);
+                                if (depthMeasurement.VisibleBand) queried = queried with { Band = OcclusionPixelScore.Zero(queried, sizeW, sizeH) };
                                 graphicsShot?.IsolationDraw(occl.VisibilityDraws, isolated, renderer, null,
                                     queried.RasterPixels, queried.VisiblePixels, queried.HiddenPixels);   // G3 RED, measurement only
                                 return queried;
@@ -2605,6 +2626,8 @@ static class TexturedScene
                         }
                         part.IsolatedDepthHash = DepthHash(ownDepth);
                         var measured = ShapeVisibility.Compare(ownDepth, plainDepth);
+                        if (depthMeasurement?.VisibleBand == true)
+                            measured = measured with { Band = OcclusionPixelScore.FromDepth(ownDepth, plainDepth, sizeW, sizeH, measured) };
                         if (counted is { } c)
                         {
                             depthMeasurement!.CpuCheckedShapes++;
@@ -2627,7 +2650,7 @@ static class TexturedScene
                         return measured;
                     }
                     finally { foreach (var (m, visible) in savedVisibility) m.IsRendering = visible; }
-                });
+                }, measurementSelection);
                 // Only when verification was asked for: a healthy run's console says exactly what
                 // it said before. A mismatch has already been reported on stderr, per mask.
                 if (maskCache.Verifying)
@@ -2639,11 +2662,27 @@ static class TexturedScene
                             + "cache hit(s) re-encoded to different bytes");
                 }
             }
-            else occl.SceneIssues.Add("interactive view has no captured shape visibility measurement");
+            else
+            {
+                occl.SceneIssues.Add("interactive view has no captured shape visibility measurement");
+                occl.DepthIssues.Add("interactive view has no captured shape visibility measurement");
+            }
             // BEFORE the sink, because the sink WRITES the report and the report carries the
             // unreadable-asset block. Classifying only at the census - which prints after this -
             // left every report's block empty, which is how this ordering was found.
             ClassifyUnreadable();
+            if (depthMeasurement?.Inputs is { } measuredInputs)
+            {
+                if (npcActors.Count > 0) measuredInputs.Unmodelled("posed NPC asset inputs are not fingerprinted by this measurement");
+                if (DistantLodLayer.Requested) measuredInputs.Unmodelled("distant LOD inputs are not fingerprinted by this measurement");
+                measuredInputs.ConfirmUnchanged();
+                if (!measuredInputs.Complete)
+                {
+                    occl.SceneIssues.Add("depth-affecting asset inputs are incomplete");
+                    occl.DepthIssues.Add("depth-affecting asset inputs are incomplete");
+                }
+            }
+            else occl.DepthIssues.Add("depth-affecting asset inputs were not measured");
             planeReport(occl);
             ViewProbe.RenderStages.Progress(occl.VisibilityDraws);
         }

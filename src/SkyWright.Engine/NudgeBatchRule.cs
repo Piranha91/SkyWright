@@ -44,7 +44,8 @@ public static class NudgeBatchRule
     /// Every object sent home is judged again with the rest (review 2, finding 1): its home may stand on a later object's kept
     /// place, which is then held back in turn.</summary>
     public static (IReadOnlyList<NudgeBatchMove> Kept, IReadOnlyList<NudgeBatchHeld> HeldBack) Recheck(NudgeScope scope, IReadOnlyList<NudgeBatchMove> moves,
-        IReadOnlyDictionary<string, Vec3>? outside, IReadOnlySet<string>? removed, float reach, CancellationToken ct = default)
+        IReadOnlyDictionary<string, Vec3>? outside, IReadOnlySet<string>? removed, float reach, CancellationToken ct = default,
+        IReadOnlyDictionary<string, NudgeTransform>? placements = null)
     {
         var kept = moves.ToList();
         var held = new List<NudgeBatchHeld>();
@@ -61,7 +62,7 @@ public static class NudgeBatchRule
             {
                 ct.ThrowIfCancellationRequested();
                 var others = final.Where(kv => kv.Key != m.Key).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
-                var (q, no) = NudgeQuick.Prepare(scope, m.Key, m.Others, null, reach, others, removed, ct);
+                var (q, no) = NudgeQuick.Prepare(scope, m.Key, m.Others, null, reach, others, removed, ct, placements);
                 bool sentHome = held.Any(h => h.Key == m.Key);
                 if (q is null)
                 {

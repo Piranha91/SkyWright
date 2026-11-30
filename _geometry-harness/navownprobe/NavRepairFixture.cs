@@ -433,7 +433,7 @@ static class NavRepairFixture
         SX = S(0xB26), SW = S(0xB27), SDn = S(0xB28), DZ = S(0xD40), SQ = S(0xB29), SK = S(0xB2A), SLn = S(0xB2B),
         SNn = S(0xB2C), SUn = S(0xB2D), SVn = S(0xB2E);
     public static readonly string[] SetOrder = { "Skyrim.esm", "SetP.esp", "Revert.esp", "Touch.esp" };
-    public static readonly string[] SetVariants = { "set", "set-ground", "set-relink" };
+    public static readonly string[] SetVariants = { "set", "set-ground", "set-relink", "set-inbound" };
 
     static (float, float, float)[] SqV(float x0, float y0, float z, bool recut)
     {
@@ -460,20 +460,23 @@ static class NavRepairFixture
         Directory.CreateDirectory(dir);
         string sp = Path.Combine(dir, "Skyrim.esm");
         // vanilla triangle facing each side: 0 south and east, 1 north and west; re-cut: 0 north, 1 east, 2 south, 3 west
-        if (variant is "set-ground" or "set-relink")
+        if (variant is "set-ground" or "set-relink" or "set-inbound")
         {
             bool relink = variant == "set-relink";
+            bool inboundOnly = variant == "set-inbound", hasNeighbour = relink || inboundOnly;
             var gs = new SkyrimMod(SkyKey, Rel);
             var g3 = GridCell(3, Flat(LandK(3), 0));
             g3.NavigationMeshes.Add(Square(SA, 12600, 500, false)); g3.NavigationMeshes.Add(Square(SB, 12900, 500, false));
             var g4 = GridCell(4, Flat(LandK(4), 0));
-            if (relink)
+            if (hasNeighbour)
             {
-                g3.NavigationMeshes.Add(Square(SNn, 12300, 500, false));
+                // SN points into SA, but neither winning nor carried SA points back to SN. Only the complete incoming
+                // directory can discover that raising SA would strand this border; no local outgoing walk can find it.
+                g3.NavigationMeshes.Add(inboundOnly ? Square(SNn, 12300, 500, false, e: (SA, 1)) : Square(SNn, 12300, 500, false));
                 g4.NavigationMeshes.Add(Square(SUn, 16800, 500, false, grid: 4)); g4.NavigationMeshes.Add(Square(SVn, 17100, 500, false, grid: 4));
             }
-            gs.Worldspaces.Add(relink ? World(g3, g4) : World(g3));
-            gs.NavigationMeshInfoMaps.Add(relink ? Navi(Info(SA, 3, 12600, 500), Info(SB, 3, 12900, 500), Info(SNn, 3, 12300, 500), Info(SUn, 4, 16800, 500), Info(SVn, 4, 17100, 500))
+            gs.Worldspaces.Add(hasNeighbour ? World(g3, g4) : World(g3));
+            gs.NavigationMeshInfoMaps.Add(hasNeighbour ? Navi(Info(SA, 3, 12600, 500), Info(SB, 3, 12900, 500), Info(SNn, 3, 12300, 500), Info(SUn, 4, 16800, 500), Info(SVn, 4, 17100, 500))
                                                  : Navi(Info(SA, 3, 12600, 500), Info(SB, 3, 12900, 500)));
             gs.BeginWrite.ToPath(sp).WithLoadOrder(Array.Empty<ISkyrimModGetter>()).Write();
             using var gsr = SkyrimMod.CreateFromBinaryOverlay(sp, Rel);

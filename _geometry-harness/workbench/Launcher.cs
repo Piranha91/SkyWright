@@ -99,8 +99,8 @@ internal sealed class Launcher : IAsyncDisposable
     internal string RunAll()
     {
         var reg = Registry().Where(c => ProbeKinds.Contains(c.Kind)).ToList();
-        var can = reg.Where(c => WhyNotHere(c) is null).Select(c => c.Id).ToList();
-        var cannot = reg.Where(c => WhyNotHere(c) is not null).Select(c => ProbeNames.Of(c.Id)).ToList();
+        var can = reg.Where(c => !c.Held && WhyNotHere(c) is null).Select(c => c.Id).ToList();
+        var cannot = reg.Where(c => c.Held || WhyNotHere(c) is not null).Select(c => ProbeNames.Of(c.Id)).ToList();
         if (can.Count == 0) throw new InvalidOperationException("no probe can run on this profile and selection.");
         return Run(can) + (cannot.Count > 0 ? $"; left out because they cannot run here: {string.Join(", ", cannot)}." : "");
     }
@@ -278,7 +278,7 @@ internal sealed class Launcher : IAsyncDisposable
         var picked = new List<string>();
         foreach (var w in want)
         {
-            if (string.Equals(w, "all", StringComparison.OrdinalIgnoreCase)) { picked.AddRange(reg.Where(c => WhyNotHere(c) is null).Select(c => c.Id)); continue; }
+            if (string.Equals(w, "all", StringComparison.OrdinalIgnoreCase)) { picked.AddRange(reg.Where(c => !c.Held && WhyNotHere(c) is null).Select(c => c.Id)); continue; }
             var hits = reg.Where(c => string.Equals(c.Id, w, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Exe, w, StringComparison.OrdinalIgnoreCase)).ToList();
             if (hits.Count == 0) throw new InvalidOperationException($"'{w}' is not a check of the registry; read workbench_state project launcher for the probes.");
             foreach (var c in hits)
@@ -349,7 +349,7 @@ internal sealed class Launcher : IAsyncDisposable
     internal string? WhyNotHere(RegistryCheck c)
     {
         if (!ProbeKinds.Contains(c.Kind)) return $"it is not a probe; it {ProbeNames.NotAProbe(c.Kind)}";
-        if (c.Held) return c.HeldReason ?? HeldWhy;
+        if (c.Held && c.Id != OcclusionRows.CheckId) return c.HeldReason ?? HeldWhy;
         if (Instance is null) return null;
         var mods = Path.Combine(Mo2Instance.LayoutRoot(Instance), "mods");
         if (c.Id == "geometry.bos-overlay")
@@ -364,6 +364,31 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>Start a run of the selection through the chosen run engine (<see cref="RunEngine"/>): an in-place entry
     /// under the Work Folder, its <c>run --through bundle</c>, and the bundle it verifies. Returns at once.</summary>
     internal string Run() => Run(null);
+
+    internal bool CanContinue => RunTask is not { IsCompleted: false } && RunFolder is not null && RunBundle is not null
+        && Shell.Bundle is { OcclusionPending: true } b && string.Equals(Path.GetFullPath(b.Dir), Path.GetFullPath(RunBundle), StringComparison.OrdinalIgnoreCase);
+
+    internal string Continue()
+    {
+        if (!CanContinue) throw new InvalidOperationException("There is no unfinished occlusion result from this launcher's run; open its latest results or start a new scan.");
+        if (RunBlocker?.Invoke() is { } blocked) throw new InvalidOperationException(blocked);
+        string dir = RunFolder!, run = Path.Combine(dir, "run"), id = Guid.NewGuid().ToString("N");
+        string bundle = Path.Combine(run, "bundle", "continuation-" + id);
+        var steps = Engine.Continuation(Path.Combine(run, "evaluation"), bundle, Path.Combine(run, "runlog"));
+        lock (_gate)
+        {
+            RunState = "running"; RunRefusal = null; RunLine = "Continuing the saved scan for one further allowance";
+            AbortedChecks.Clear(); _groupAborted = false;
+        }
+        StartCommands(dir, RunChecks.ToList(), steps, bundle, Path.Combine(dir, "continue-" + id + ".log"));
+        return "continuing the original scan after checking its saved inputs; earlier results are retained";
+    }
+
+    internal static object EvaluationSelection(IReadOnlyCollection<string> checks, string depth) => new
+    {
+        select = checks.ToArray(), depth,
+        optIn = Registry().Where(c => c.Held && checks.Contains(c.Id)).Select(c => c.Id).ToArray(),
+    };
 
     /// <summary>The checks a run of <paramref name="only"/> needs: each must be a probe that can run here; the switch census
     /// is added for conditional geometry, which also makes the run deep.</summary>
@@ -388,10 +413,10 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>Stop the whole run: the pipeline and every probe it started.</summary>
     internal string AbortRun()
     {
-        if (RunTask is not { IsCompleted: false } || _pipeline is null) throw new InvalidOperationException("no run is going, so there is nothing to abort.");
+        if (RunTask is not { IsCompleted: false }) throw new InvalidOperationException("no run is going, so there is nothing to abort.");
         _groupAborted = true;
-        try { _pipeline.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-        lock (_gate) { RunState = "aborted"; RunRefusal = "the run was aborted; no results were made."; }
+        try { _pipeline?.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+        lock (_gate) { RunState = "aborted"; RunRefusal = "this run segment was aborted; any earlier results are retained."; }
         return "aborted the whole run: every probe it started was stopped.";
     }
 
@@ -452,7 +477,7 @@ internal sealed class Launcher : IAsyncDisposable
         File.WriteAllText(entry, JsonSerializer.Serialize(new
         {
             schema = 1, id = "wb-" + stamp, inPlace = new { instance = Instance, profile = Profile, game = Game },
-            selection = new { mods = sel }, evaluation = new { select = checks.ToArray(), depth },
+            selection = new { mods = sel }, evaluation = EvaluationSelection(checks, depth),
         }, new JsonSerializerOptions { WriteIndented = true }));
         // the machine file: WB_MACHINE's (heavy-stage prefix and the rest); with no readerCmd in it, the run reads the names
         // with houseCARL's code compiled into runcontrol, starting no reader program
@@ -474,6 +499,13 @@ internal sealed class Launcher : IAsyncDisposable
                 _first[exe] = ProbeRuns.First(histories, exe, DateTimeOffset.UtcNow);
             _prepGuess = ProbeRuns.PreparationGuess(histories);
         }
+        StartCommands(dir, checks, new[] { (psi, new[] { 0 }) }, Path.Combine(run, "bundle", "evidence"), Path.Combine(dir, "pipeline.log"));
+        return $"running {(checks.Count == 1 ? ProbeNames.Of(checks[0]) : $"{checks.Count} probes")} on {sel.Count} mod(s){(depth == "deep" ? ", thorough" : "")} in profile '{Profile}'; its files go under '{dir}'";
+    }
+
+    void StartCommands(string dir, IReadOnlyList<string> checks,
+        IReadOnlyList<(System.Diagnostics.ProcessStartInfo Start, int[] Accepted)> steps, string bundle, string log)
+    {
         // an aborted probe stays stopped: any later pass of it in this run is stopped as it starts
         _enforce?.Dispose();
         _enforce = new System.Threading.Timer(_ =>
@@ -483,37 +515,43 @@ internal sealed class Launcher : IAsyncDisposable
         }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
         RunTask = Task.Run(() =>
         {
-            var log = Path.Combine(dir, "pipeline.log");
             try
             {
-                using var p = System.Diagnostics.Process.Start(psi)!;
-                _pipeline = p;
                 using var w = new StreamWriter(log) { AutoFlush = true };
-                p.OutputDataReceived += (_, e) =>
+                foreach (var step in steps)
                 {
-                    if (e.Data is null) return;
-                    lock (w) w.WriteLine(e.Data);
-                    RunLine = e.Data;
-                    if (e.Data.StartsWith("preparation: ", StringComparison.Ordinal)) PrepNote = PrepWords(e.Data["preparation: ".Length..]);
-                    if (e.Data.StartsWith("scope: ", StringComparison.Ordinal)) ScopeNote = e.Data["scope: ".Length..];
-                };
-                p.ErrorDataReceived += (_, e) => { if (e.Data is null) return; lock (w) w.WriteLine(e.Data); if (e.Data.Trim().Length > 0) RunLine = e.Data; };
-                p.BeginOutputReadLine(); p.BeginErrorReadLine();
-                p.WaitForExit();
-                _enforce?.Dispose(); _pipeline = null;
-                var bundle = Path.Combine(run, "bundle", "evidence");
+                    if (_groupAborted) return;
+                    using var p = System.Diagnostics.Process.Start(step.Start)!;
+                    _pipeline = p;
+                    if (_groupAborted) { try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } return; }
+                    p.OutputDataReceived += (_, e) =>
+                    {
+                        if (e.Data is null) return;
+                        lock (w) w.WriteLine(e.Data);
+                        RunLine = e.Data;
+                        if (e.Data.StartsWith("preparation: ", StringComparison.Ordinal)) PrepNote = PrepWords(e.Data["preparation: ".Length..]);
+                        if (e.Data.StartsWith("scope: ", StringComparison.Ordinal)) ScopeNote = e.Data["scope: ".Length..];
+                    };
+                    p.ErrorDataReceived += (_, e) => { if (e.Data is null) return; lock (w) w.WriteLine(e.Data); if (e.Data.Trim().Length > 0) RunLine = e.Data; };
+                    p.BeginOutputReadLine(); p.BeginErrorReadLine();
+                    p.WaitForExit();
+                    _pipeline = null;
+                    if (_groupAborted) return;
+                    if (!step.Accepted.Contains(p.ExitCode))
+                        throw new InvalidOperationException($"{step.Start.ArgumentList[0]} stopped with exit {p.ExitCode}: {RunLine?.Trim()} (log: {log})");
+                }
                 if (_groupAborted) { }                                                     // AbortRun said so already
-                else if (p.ExitCode == 0 && File.Exists(Path.Combine(bundle, "manifest.json")))
+                else if (File.Exists(Path.Combine(bundle, "manifest.json")))
                 {
                     var tally = Tally(Path.Combine(bundle, "disposition.json"), checks);
                     lock (_gate) { RunState = "done"; RunBundle = bundle; RunTally = tally; }
                     BundleReady?.Invoke(bundle);
                 }
-                else lock (_gate) { RunState = "refused"; RunRefusal = $"the run stopped (exit code {p.ExitCode}) without making results: {RunLine?.Trim()} (its log: {log})"; }
+                else lock (_gate) { RunState = "refused"; RunRefusal = $"the run made no result bundle: {RunLine?.Trim()} (its log: {log})"; }
             }
-            catch (Exception ex) { lock (_gate) { RunState = "refused"; RunRefusal = $"the run could not be started: {ex.Message}"; } }
+            catch (Exception ex) { lock (_gate) { if (!_groupAborted) { RunState = "refused"; RunRefusal = $"the run stopped: {ex.Message}"; } } }
+            finally { _enforce?.Dispose(); _pipeline = null; }
         });
-        return $"running {(checks.Count == 1 ? ProbeNames.Of(checks[0]) : $"{checks.Count} probes")} on {sel.Count} mod(s){(depth == "deep" ? ", thorough" : "")} in profile '{Profile}'; its files go under '{dir}'";
     }
 
     /// <summary>One sentence on the ticked checks from a disposition (FOLD-REVIEW finding 2). A check with any finding found
@@ -595,7 +633,7 @@ internal sealed class Launcher : IAsyncDisposable
                 settings = new { path = SettingsPath, note = SettingsNote },
                 output = Output, outputVerdict = verdict, workFolder = WorkFolder,
                 depth = Depth,
-                run = new { state = RunState, refusal = RunRefusal, line = RunLine, folder = RunFolder, bundle = RunBundle, preparation = PrepNote, scope = ScopeNote, tally = RunTally },
+                run = new { state = RunState, refusal = RunRefusal, line = RunLine, folder = RunFolder, bundle = RunBundle, preparation = PrepNote, scope = ScopeNote, tally = RunTally, canContinue = CanContinue },
             };
         }
     }

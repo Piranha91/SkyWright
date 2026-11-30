@@ -114,7 +114,7 @@ internal static class NudgeRule
                 return $"{what} is not yet proven ({BatchChanged}), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
             return unproven.Any(e => proving(e.Ref))
                 ? $"{what} is not yet proven (its proof is running), so none of it is written; wait for the proof, or undo it, then commit."
-                : $"{what} is not yet proven (its proof has not run), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
+                : $"{what} is not yet proven (its proof has not confirmed these places), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
         }
         foreach (var e in all)
         {
@@ -124,7 +124,7 @@ internal static class NudgeRule
             if (Unproven(note))
                 return proving(e.Ref)
                     ? $"the staged nudge of {e.Ref} is not yet proven (its proof is running), so it is not written; wait for the proof, or undo it, then commit."
-                    : $"the staged nudge of {e.Ref} is not yet proven (its proof has not run), so it is not written; press Nudge to prove it, or undo it, then commit.";
+                    : $"the staged nudge of {e.Ref} is not yet proven (its proof has not confirmed this place), so it is not written; press Nudge to prove it, or undo it, then commit.";
         }
         return null;
     }
@@ -207,15 +207,17 @@ internal static class NudgeRule
     /// written), "next" (its staged nudge was rejected by the probes: the next place is tried), "prove" (its staged nudge is not
     /// yet proven and no proof runs, as after a session restore), or "refused" with Gate B's one-fix sentence, or because its
     /// proof is running now.</summary>
-    internal static (string Action, string? Refusal) Press(EditSession s, FormKey key)
+    internal static (string Action, string? Refusal) Press(EditSession s, FormKey key, bool again = false)
     {
         var mine = s.Pending.Where(e => e.Ref == key).ToList();
         // Gate D: an object of a staged batch takes the batch's fix; it is nudged alone only after it leaves the batch
         if (mine.FirstOrDefault(e => e.Batch is not null) is { Batch: { } batch })
             return ("refused", $"{key} is part of the staged nudge of {BatchLabel(batch)}; revert {key} to nudge it alone, or undo that nudge.");
-        if (mine.Count == 1 && mine[0].Nudge is { } note && !mine[0].Disable && !s.Written.ContainsKey(key))
+        if (mine.Count > 0 && mine.All(e => e.Nudge is not null && !e.Disable) && !s.Written.ContainsKey(key))
         {
+            var note = mine[^1].Nudge!;
             if (s.Proving(key)) return ("refused", $"the staged nudge of {key} is being proved now; wait for its proof, or abort it.");
+            if (again) return ("next", null);
             if (Rejected(note)) return ("next", null);
             if (Unproven(note)) return ("prove", null);
         }
@@ -225,12 +227,27 @@ internal static class NudgeRule
     /// <summary>The fast path's one gate before any work (Gate F): what depends on where the object stands
     /// (<see cref="Refusal"/>), then the press rule (<see cref="Press"/>: one fix per object, a nudge being proved). Returns the
     /// action, or "refused" and its one sentence; and the note to say when the object is moved.</summary>
-    internal static (string Action, string? Refusal, string? Note) Gate(EditSession s, FormKey key, DisableFacts facts, NudgeKinds kinds)
+    internal static (string Action, string? Refusal, string? Note) Gate(EditSession s, FormKey key, DisableFacts facts, NudgeKinds kinds, bool again = false)
     {
         var (refusal, note) = Refusal(facts, kinds);
         if (refusal is not null) return ("refused", refusal, null);
-        var (action, r) = Press(s, key);
+        var (action, r) = Press(s, key, again);
         return (action, r, note);
+    }
+
+    /// <summary>Keep the previous choice until a replacement passes. Append the
+    /// replacement to the existing edit history so Undo restores that choice.</summary>
+    internal static (PendingEdit? Edit, string? Refusal) StageChoice(EditSession s, FormKey key,
+        RefPlacementEdit.Pose pose, string note, PendingEdit? replacing)
+    {
+        if (replacing is null)
+        {
+            if (OneFix(s, key) is { } why) return (null, why);
+        }
+        else if (!ReferenceEquals(s.Pending.LastOrDefault(e => e.Ref == key), replacing)
+            || Press(s, key, again: true).Action != "next")
+            return (null, "the staged choice changed during the search; try again.");
+        return (s.Stage(key, pose, note), null);
     }
 
     static string N(float v) => v.ToString("0.#", CultureInfo.InvariantCulture);
@@ -248,6 +265,30 @@ internal static class NudgeRule
 
 /// <summary>One candidate move: its number, the horizontal move from the load-order place, the rule that made it.</summary>
 internal sealed record NudgeCandidate(int N, Vector2 Move, string Rule);
+
+/// <summary>User choices belong to one load-order generation and the other staged
+/// geometry. A changed context invalidates their evaluations; the current choice
+/// is always excluded when requesting its replacement.</summary>
+internal sealed class NudgeChoices
+{
+    internal static (FormKey Key, RefPlacementEdit.Pose Pose, bool Disabled)[] Context(EditSession session, FormKey subject)
+        => session.Net().Where(e => e.Ref != subject).OrderBy(e => e.Ref.ToString(), StringComparer.Ordinal)
+            .Select(e => (e.Ref, e.After, e.Disable)).ToArray();
+    sealed record History(int Generation, (FormKey, RefPlacementEdit.Pose, bool)[] Context, List<Vec3> Places);
+    readonly Dictionary<FormKey, History> _history = new();
+    internal IReadOnlyList<Vec3> Excluding(FormKey key, int generation,
+        (FormKey, RefPlacementEdit.Pose, bool)[] context, Vec3? current)
+    {
+        if (!_history.TryGetValue(key, out var h) || h.Generation != generation || !h.Context.SequenceEqual(context))
+            _history[key] = h = new(generation, context.ToArray(), new());
+        if (current is { } p && !h.Places.Contains(p)) h.Places.Add(p);
+        return h.Places.ToArray();
+    }
+    internal void Remember(FormKey key, Vec3 pose)
+    {
+        if (_history.TryGetValue(key, out var h) && !h.Places.Contains(pose)) h.Places.Add(pose);
+    }
+}
 
 /// <summary>A candidate after its drop, within the cap.</summary>
 internal sealed record NudgeSettled(NudgeCandidate Candidate, RefPlacementEdit.Pose Pose, string Drop);
@@ -283,6 +324,46 @@ internal static class NudgeSearch
         return gen.OrderBy(x => x.D).ThenBy(x => x.Rank).Select((x, i) => new NudgeCandidate(i + 1, x.Move, x.Rule)).ToList();
     }
 
+    /// <summary>Bounds suggest four lateral separations; they never certify a place.
+    /// The existing radial sequence remains the bounded fallback.</summary>
+    internal static IReadOnlyList<NudgeCandidate> Promising(Aabb subject, Aabb other, float cap = NudgeRule.Cap)
+    {
+        const float margin = 1;
+        var direct = new[]
+        {
+            new Vector2(other.Min.X - subject.Max.X - margin, 0),
+            new Vector2(other.Max.X - subject.Min.X + margin, 0),
+            new Vector2(0, other.Min.Y - subject.Max.Y - margin),
+            new Vector2(0, other.Max.Y - subject.Min.Y + margin),
+        };
+        var result = new List<NudgeCandidate>();
+        void Add(Vector2 move, string rule)
+        {
+            if (!float.IsFinite(move.X) || !float.IsFinite(move.Y) || move.Length() < 1e-3f || move.Length() > cap + 1e-3f) return;
+            if (result.Any(c => Vector2.Distance(c.Move, move) < 1e-3f)) return;
+            result.Add(new(result.Count + 1, move, rule));
+        }
+        foreach (var v in direct.OrderBy(v => v.LengthSquared())) Add(v, "a lateral separation suggested by the objects' bounds");
+        foreach (var c in Candidates(subject, other, cap)) Add(c.Move, c.Rule);
+        return result;
+    }
+
+    internal static bool UseNearest => Environment.GetEnvironmentVariable("WB_NUDGE_SEARCH") == "nearest";
+    internal static string ChoiceWords => UseNearest ? "the nearest clear place" : "the first acceptable place";
+    internal static Task<(NudgeSettled? Best, int Settled, int Judged, int Clear)> FindAsync(RefPlacementEdit.Pose home,
+        Aabb subject, Aabb other, Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> settle,
+        Func<IReadOnlyList<NudgeSettled>, CancellationToken, Task<IReadOnlyDictionary<int, bool>>> judge,
+        IReadOnlyList<Vec3>? exclude, CancellationToken ct)
+        => UseNearest
+            ? NearestAsync(home, Candidates(subject, other), settle, judge, exclude, NudgeRule.Cap, NudgeLane.Batch, ct)
+            : FirstAsync(home, Promising(subject, other), settle, judge, exclude, NudgeRule.Cap, ct);
+
+    internal static Task<(NudgeSettled? Best, int Settled, int Judged, int Clear)> FirstAsync(RefPlacementEdit.Pose home,
+        IReadOnlyList<NudgeCandidate> candidates, Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> settle,
+        Func<IReadOnlyList<NudgeSettled>, CancellationToken, Task<IReadOnlyDictionary<int, bool>>> judge, IReadOnlyList<Vec3>? exclude,
+        float cap, CancellationToken ct)
+        => SearchAsync(home, candidates, settle, judge, exclude, cap, 1, ct, first: true);
+
     static float Dist(RefPlacementEdit.Pose a, RefPlacementEdit.Pose b)
         => new Vector3(a.Position.X - b.Position.X, a.Position.Y - b.Position.Y, a.Position.Z - b.Position.Z).Length();
 
@@ -292,10 +373,16 @@ internal static class NudgeSearch
     /// horizontal part, so once the nearest clear place so far is no farther than the next candidate's horizontal move, no later
     /// candidate can be nearer and the walk stops: the answer is the one judging every candidate gives (nearest by the whole
     /// move, then by the search's order).</summary>
-    internal static async Task<(NudgeSettled? Best, int Settled, int Judged, int Clear)> NearestAsync(RefPlacementEdit.Pose home,
+    internal static Task<(NudgeSettled? Best, int Settled, int Judged, int Clear)> NearestAsync(RefPlacementEdit.Pose home,
         IReadOnlyList<NudgeCandidate> candidates, Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> settle,
         Func<IReadOnlyList<NudgeSettled>, CancellationToken, Task<IReadOnlyDictionary<int, bool>>> judge, IReadOnlyList<Vec3>? exclude,
         float cap, int batch, CancellationToken ct)
+        => SearchAsync(home, candidates, settle, judge, exclude, cap, batch, ct, first: false);
+
+    static async Task<(NudgeSettled? Best, int Settled, int Judged, int Clear)> SearchAsync(RefPlacementEdit.Pose home,
+        IReadOnlyList<NudgeCandidate> candidates, Func<RefPlacementEdit.Pose, (RefPlacementEdit.Pose Pose, string Drop)> settle,
+        Func<IReadOnlyList<NudgeSettled>, CancellationToken, Task<IReadOnlyDictionary<int, bool>>> judge, IReadOnlyList<Vec3>? exclude,
+        float cap, int batch, CancellationToken ct, bool first)
     {
         NudgeSettled? best = null; float bestD = float.MaxValue;
         int settled = 0, judged = 0, clear = 0;
@@ -322,7 +409,7 @@ internal static class NudgeSearch
             ct.ThrowIfCancellationRequested();
             // nothing from here on can be nearer; the margin covers float rounding at the world's coordinates (a position near
             // 170,000 units is held to about 0.016), so a whole move read back from positions is never trusted closer than that
-            if (candidates[i].Move.Length() > bestD + StopMargin) break;
+            if (!first && candidates[i].Move.Length() > bestD + StopMargin) break;
             var take = candidates.Skip(i).Take(batch).ToList();
             i += take.Count;
             var done = new (RefPlacementEdit.Pose Pose, string Drop)[take.Count];
@@ -335,6 +422,7 @@ internal static class NudgeSearch
             for (int k = 0; k < take.Count; k++)
                 if (Dist(home, done[k].Pose) <= cap + 1e-3f && !Excluded(done[k].Pose)) pending.Add(new NudgeSettled(take[k], done[k].Pose, done[k].Drop));
             await Flush().ConfigureAwait(false);
+            if (first && best is not null) break;
         }
         return (best, settled, judged, clear);
     }
@@ -469,7 +557,7 @@ internal sealed record NudgeProofRun(int N, string Word, string Sentence, double
 internal sealed record NudgeProved(FormKey Key, RefPlacementEdit.Pose Pose, bool Confirmed, string Word, string Note, string Banner);
 
 /// <summary>The nudge for one object (Gate F: stage first, prove after). Off the UI thread: the search, settled by the scene's
-/// drop and judged by the quick judge (in the app's process, on the shapes overlapprobe judges on), stops at the nearest clear
+/// drop and judged by the quick judge (in the app's process, on the shapes overlapprobe judges on), stops at the first acceptable
 /// place; that place is handed to <c>stage</c> at once, worded "chosen by the app's quick check, not yet proven", and the real
 /// probes (the row's probe, placement contact and route cut) prove it in the background (<see cref="Proof"/>), whose words then
 /// replace those. A proof that rejects the place says so and what to try; the place is never kept as proven and never silently
@@ -513,19 +601,20 @@ internal sealed class NudgeLane
 
     void Say(string phase, string s) { Phase = phase; _say?.Invoke(s); }
 
-    /// <summary>Runs the search and the quick judge and stages the nearest clear place, then starts its proof; returns two or
+    /// <summary>Runs the search and the quick judge and stages an acceptable place, then starts its proof; returns two or
     /// three plain sentences for the banner (what moved and how far, that the quick check chose it and it is not yet proven;
     /// or why nothing is staged). <paramref name="exclude"/>: places a proof already rejected (the next press tries the next
     /// place). The detail goes to <c>say</c> (the Log).</summary>
     internal async Task<string> RunAsync(FormKey key, string? name, RefPlacementEdit.Pose home, Aabb subject, Aabb other, CancellationToken ct,
-                                         FormKey? otherKey = null, IReadOnlyList<Vec3>? exclude = null)
+                                         FormKey? otherKey = null, IReadOnlyList<Vec3>? exclude = null, bool retaining = false)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         string what = name is { Length: > 0 } ? $"{name} ({key})" : key.ToString();
         string me = _nameOf(key.ToString()), them = otherKey is { } ok ? _nameOf(ok.ToString()) : "the other object";
         string cap = FormattableString.Invariant($"{NudgeRule.Cap:0} units");
-        const string Then = " Nothing is staged; try disabling it, or move the other object.";
-        Say("searching", $"nudge {what}: looking for the nearest clear place within {cap}, settled by the drop and checked by the app's quick check");
+        string Then = retaining ? " The previous choice stays staged; move it by hand, or keep it."
+            : " Nothing is staged; try disabling it, or move the other object.";
+        Say("searching", $"nudge {what}: looking for {NudgeSearch.ChoiceWords} within {cap}, settled by the drop and checked by the app's quick check");
         string? refused = null;
         int neighbours = 0, noGeometry = 0;
         async Task<IReadOnlyDictionary<int, bool>> JudgeBatch(IReadOnlyList<NudgeSettled> batch, CancellationToken t)
@@ -536,20 +625,20 @@ internal sealed class NudgeLane
             return ans.Candidates.ToDictionary(c => c.N, c => c.Clear);
         }
         (NudgeSettled? Best, int Settled, int Judged, int Clear) search;
-        try { search = await NudgeSearch.NearestAsync(home, NudgeSearch.Candidates(subject, other), _settle, JudgeBatch, exclude, NudgeRule.Cap, Batch, ct).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (refused is not null && !ct.IsCancellationRequested) { return Done(refused, "nudge quick check refused: " + refused); }
+        try { search = await NudgeSearch.FindAsync(home, subject, other, _settle, JudgeBatch, exclude, ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (refused is not null && !ct.IsCancellationRequested) { return Done(refused + (retaining ? " The previous choice stays staged." : ""), "nudge quick check refused: " + refused); }
         Settled = search.Settled; Judged = search.Judged; ClearCount = search.Clear;
         if (search.Best is not { } best)
             return Done(search.Judged == 0
-                    ? $"No clear position within {cap} was found for {me}: wherever it was set down, the drop took it past {cap}{(exclude is { Count: > 0 } ? ", or the probes had already rejected the place" : "")}." + Then
-                    : $"No clear position within {cap} was found for {me}: each of the {search.Judged} places checked still touches {them} or touches something new{(exclude is { Count: > 0 } ? ", besides the place the probes rejected" : "")}." + Then,
+                    ? $"No clear position within {cap} was found for {me}: wherever it was set down, the drop took it past {cap}{(exclude is { Count: > 0 } ? ", or that place was already tried" : "")}." + Then
+                    : $"No clear position within {cap} was found for {me}: each of the {search.Judged} places checked still touches {them} or touches something new{(exclude is { Count: > 0 } ? ", besides the places already tried" : "")}." + Then,
                 FormattableString.Invariant($"nudge {what}: no clear place: {search.Settled} settled, {search.Judged} judged by the quick check ({neighbours} objects near it, {noGeometry} with no readable shape), {clock.Elapsed.TotalSeconds:0.00} s"));
         var move = NudgeRule.Move(home, best.Pose);
-        var note = FormattableString.Invariant($"moved {move} from where the load order places it, {best.Candidate.Rule}; {best.Drop}; the nearest clear place by the app's quick check ({search.Judged} place(s) checked against {neighbours} object(s) near it, {noGeometry} with no readable shape); {NudgeRule.QuickChosen}");
+        var note = FormattableString.Invariant($"moved {move} from where the load order places it, {best.Candidate.Rule}; {best.Drop}; {NudgeSearch.ChoiceWords} by the app's quick check ({search.Judged} place(s) checked against {neighbours} object(s) near it, {noGeometry} with no readable shape); {NudgeRule.QuickChosen}");
         var staged = _stage(best.Pose, note);
         if (staged.StartsWith("nothing is staged", StringComparison.Ordinal)) return Done(staged, staged);
         StagedSeconds = clock.Elapsed.TotalSeconds;
-        _log?.Invoke(FormattableString.Invariant($"nudge {what}: staged {StagedSeconds:0.00} s after the press ({search.Settled} place(s) settled, {search.Judged} judged, the nearest clear of {search.Clear}): {staged}"));
+        _log?.Invoke(FormattableString.Invariant($"nudge {what}: staged {StagedSeconds:0.00} s after the press ({search.Settled} place(s) settled, {search.Judged} judged, {search.Clear} acceptable): {staged}"));
         Proof = Task.Run(() => ProveAsync(key, name, home, best.Pose, best.Candidate.N, otherKey, ct), CancellationToken.None);
         Phase = "proving";
         return Done($"Staged a nudge of {me}: {move} from where the load order places it. The app's quick check chose this place, and it is not yet proven: the probes are checking it now (the conflict's own probe, placement contact and walking routes, about {ProofSecondsLow}-{ProofSecondsHigh} s). Nothing is written until you commit.",
@@ -627,18 +716,35 @@ internal sealed class NudgeLane
 /// changes what a patch holds (a commit, a revert of a written edit), then dropped and read again. A press whose object a held
 /// neighbourhood covers starts no probe; a press during a read waits for it and says so; an object no neighbourhood covers
 /// (one of a cell added later) has its own read. Other objects' staged places are not in it (Gate D's).</summary>
-internal sealed class NudgeScopes
+internal sealed class NudgeScopes : IDisposable
 {
     internal delegate Task<NudgeScope> Read(IReadOnlyList<string> seeds, CancellationToken ct);
 
     readonly Read _read;
     readonly object _lock = new();
     readonly List<NudgeScope> _held = new();
+    readonly SemaphoreSlim _worker = new(1, 1);
+    CancellationTokenSource _generationStop = new();
+    bool _closed;
+    EditSession? _attached;
     (Task<NudgeScope> Task, IReadOnlyList<string> Seeds, System.Diagnostics.Stopwatch Clock, int Generation)? _reading;
     Func<IReadOnlyList<string>>? _seeds;
     int _generation;
 
     internal NudgeScopes(Read read) { _read = read; }
+
+    internal int Generation { get { lock (_lock) return _generation; } }
+    /// <summary>Recheck at the UI's staging boundary, after any awaited work.</summary>
+    internal bool IsCurrent(NudgeScope scope) { lock (_lock) return !_closed && _held.Contains(scope); }
+    internal string StageIfCurrent(NudgeScope? scope, Func<string> stage)
+    {
+        lock (_lock)
+        {
+            if (_closed || scope is null || !_held.Contains(scope))
+                return "nothing is staged: the neighbourhood changed; nudge again.";
+            return stage();
+        }
+    }
 
     /// <summary>How many reads were started (a probe run each).</summary>
     internal int Reads { get; private set; }
@@ -667,9 +773,12 @@ internal sealed class NudgeScopes
         if (pending is { } p)
         {
             var w = System.Diagnostics.Stopwatch.StartNew();
-            var got = await p.Task.WaitAsync(ct).ConfigureAwait(false);
-            // a write since the read started (a commit, a revert of a written edit) made it stale: it is not handed to the press
-            if (Current(p.Generation) && keys.All(got.Covers)) return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read; the nudge waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+            try
+            {
+                var got = await p.Task.WaitAsync(ct).ConfigureAwait(false);
+                if (Current(p.Generation) && keys.All(got.Covers)) return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read; the nudge waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+            }
+            catch (Exception) when (!ct.IsCancellationRequested && !Current(p.Generation)) { }
         }
         var own = await CurrentRead(seeds, ct).ConfigureAwait(false);
         var missing = keys.Where(k => !own.Covers(k)).ToList();
@@ -681,7 +790,13 @@ internal sealed class NudgeScopes
     internal string? Dropped { get; private set; }
 
     /// <summary>Drop the held neighbourhoods when what a patch holds changes, and read again in the background.</summary>
-    internal void Attach(EditSession session) => session.WrittenChanged += () => Drop("a written edit changed what a patch holds");
+    internal void Attach(EditSession session)
+    {
+        if (_attached is not null) _attached.WrittenChanged -= WrittenChanged;
+        _attached = session;
+        session.WrittenChanged += WrittenChanged;
+    }
+    void WrittenChanged() => Drop("a written edit changed what a patch holds");
 
     /// <summary>Start a read in the background for the scene's seeds (and remember them, to read again after a drop).</summary>
     internal Task<NudgeScope> Start(Func<IReadOnlyList<string>> seeds)
@@ -692,7 +807,7 @@ internal sealed class NudgeScopes
 
     /// <summary>Codex review: no read started before the last drop is handed to a press. <paramref name="generation"/> is the
     /// read's; a drop since makes it stale.</summary>
-    bool Current(int generation) { lock (_lock) return generation == _generation; }
+    bool Current(int generation) { lock (_lock) return !_closed && generation == _generation; }
 
     /// <summary>A read of <paramref name="seeds"/> that no write has invalidated by the time it ends: a read that a drop made
     /// stale while the press waited is read again (each round needs another write, so this ends when the writes stop).</summary>
@@ -700,9 +815,14 @@ internal sealed class NudgeScopes
     {
         while (true)
         {
+            ct.ThrowIfCancellationRequested();
             var (task, gen) = BeginRead(seeds);
-            var got = await task.WaitAsync(ct).ConfigureAwait(false);
-            if (Current(gen)) return got;
+            try
+            {
+                var got = await task.WaitAsync(ct).ConfigureAwait(false);
+                if (Current(gen)) return got;
+            }
+            catch (Exception) when (!ct.IsCancellationRequested && !Current(gen)) { }
         }
     }
 
@@ -712,16 +832,35 @@ internal sealed class NudgeScopes
     {
         lock (_lock)
         {
-            if (_reading is { Task.IsCompleted: false } r && seeds.All(r.Seeds.Contains)) return (r.Task, r.Generation);
+            if (_closed) throw new OperationCanceledException("The scene closed, so its neighbourhood read was stopped.");
+            // A replacement may finish before another obsolete waiter reaches this lock. Keep
+            // sharing its successful result; faults/cancellation and a new generation still retry.
+            if (_reading is { } r && r.Generation == _generation && !r.Task.IsFaulted && !r.Task.IsCanceled
+                && seeds.All(r.Seeds.Contains)) return (r.Task, r.Generation);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Reads++;
             int gen = _generation;
+            var token = _generationStop.Token;
             var t = Task.Run(async () =>
             {
-                var scope = await _read(seeds, CancellationToken.None).ConfigureAwait(false);
-                // a read started before a drop is not held: it read what the patches held then
-                lock (_lock) { if (gen == _generation) _held.Add(scope); Last = (clock.Elapsed.TotalSeconds, scope.Entries.Count, scope.Models.Count, seeds.Count); }
-                return scope;
+                // One reader owns the slot, including while cancellation drains its
+                // child process. Incompatible or superseded requests cannot overlap it.
+                await _worker.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    var scope = await _read(seeds, token).ConfigureAwait(false);
+                    lock (_lock)
+                    {
+                        if (!_closed && gen == _generation)
+                        {
+                            _held.Add(scope);
+                            Last = (clock.Elapsed.TotalSeconds, scope.Entries.Count, scope.Models.Count, seeds.Count);
+                        }
+                    }
+                    return scope;
+                }
+                finally { _worker.Release(); }
             });
             _reading = (t, seeds, clock, gen);
             return (t, gen);
@@ -731,8 +870,29 @@ internal sealed class NudgeScopes
     /// <summary>Drop every held neighbourhood (and forget a read in flight), then read the scene's seeds again in the background.</summary>
     internal void Drop(string why)
     {
-        lock (_lock) { _held.Clear(); _reading = null; Dropped = why; _generation++; }
+        CancellationTokenSource old;
+        lock (_lock)
+        {
+            if (_closed) return;
+            old = _generationStop; _generationStop = new();
+            _held.Clear(); _reading = null; Dropped = why; _generation++;
+        }
+        old.Cancel(); old.Dispose();
         if (_seeds is { } s) Begin(s());
+    }
+
+    public void Dispose()
+    {
+        CancellationTokenSource stop;
+        lock (_lock)
+        {
+            if (_closed) return;
+            _closed = true; _generation++; _held.Clear(); _reading = null;
+            stop = _generationStop;
+        }
+        if (_attached is not null) _attached.WrittenChanged -= WrittenChanged;
+        stop.Cancel(); stop.Dispose();
+        // A draining read still owns _worker; its finally releases it.
     }
 
     /// <summary>The neighbourhood to judge <paramref name="key"/> on: a held one that covers it (no probe); the read in flight
@@ -752,10 +912,13 @@ internal sealed class NudgeScopes
         if (pending is { } p)
         {
             var w = System.Diagnostics.Stopwatch.StartNew();
-            var got = await p.Task.WaitAsync(ct).ConfigureAwait(false);
-            // a write since the read started made it stale: it is not handed to the press
-            if (Current(p.Generation) && got.Covers(key))
-                return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read ({since?.Elapsed.TotalSeconds - w.Elapsed.TotalSeconds:0} s in when pressed); the press waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+            try
+            {
+                var got = await p.Task.WaitAsync(ct).ConfigureAwait(false);
+                if (Current(p.Generation) && got.Covers(key))
+                    return (got, FormattableString.Invariant($"the scene's neighbourhood was still being read ({since?.Elapsed.TotalSeconds - w.Elapsed.TotalSeconds:0} s in when pressed); the press waited {w.Elapsed.TotalSeconds:0.0} s for it"));
+            }
+            catch (Exception) when (!ct.IsCancellationRequested && !Current(p.Generation)) { }
         }
         var own = await CurrentRead(seeds, ct).ConfigureAwait(false);
         return (own, "no neighbourhood held covered this object, so one was read for it");

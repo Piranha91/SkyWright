@@ -170,6 +170,8 @@ public static class VerifyBundle
                         $"receipt {rid} names its {x.Role} {x.Program} at {ToolIdentity.Short(x.Found)}; the plan recorded {ToolIdentity.Short(x.Recorded)}");
                 }
                 // its outputs and the run-internal emits it was compared against
+                if (OcclusionRun.ReceiptClosure(At("evidence"), rec) is { } closure)
+                    Defect("receipt-artifact-mismatch", $"receipts/{k}.json", closure);
                 var chain = new List<(object? path, object? recorded, bool isOutput)>();
                 foreach (var o in Ev.Items(rec.Get("outputs"))) chain.Add((Ev.G(o, "path"), Ev.G(o, "sha256"), true));
                 var consumed = Ev.OrEmpty(rec.Get("consumed"));

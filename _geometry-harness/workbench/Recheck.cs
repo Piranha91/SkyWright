@@ -191,9 +191,14 @@ internal static class Recheck
         IEnumerable<string> buildDirs, string? localProbesRoot, Action<string> say, IReadOnlyList<string>? disabled = null,
         IReadOnlyList<string>? moved = null, CancellationToken ct = default,
         IReadOnlyList<(string Key, SkyWright.Engine.Vec3 Home, SkyWright.Engine.Vec3 At)>? routeAt = null, Action<string>? armReported = null,
-        bool batch = false, IReadOnlyList<RequestedEdit>? asked = null)
+        bool batch = false, IReadOnlyList<RequestedEdit>? asked = null, RecheckPairReuse? pairReuse = null,
+        IReadOnlyList<RecheckPairReuse.Receipt>? scanPairs = null)
     {
         var clock = Stopwatch.StartNew();
+        pairReuse ??= new RecheckPairReuse();
+        bool reusePairs = Environment.GetEnvironmentVariable("WB_RECHECK_PAIR_REUSE") != "0";
+        if (reusePairs && scanPairs is not null) foreach (var receipt in scanPairs) pairReuse.Offer(receipt);
+        var pairJobs = new List<RecheckPairReuse.Job>();
         Directory.CreateDirectory(workDir);
         if (!ProbeOfCheck.TryGetValue(row.CheckId, out var probe)) throw new InvalidOperationException($"a {row.CheckId} row has no probe re-run here.");
         var (adapter, candidate) = FromBundle(bundleDir, row.CheckId, arm);
@@ -223,6 +228,12 @@ internal static class Recheck
             {
                 var emit = Path.Combine(workDir, $"{prefix}{label}.json");
                 var args = Args(adapter, order, emit, baseEmit, workDir, label, population, instance, profile, game);
+                var pairJob = reusePairs ? pairReuse.Prepare(probe, folder, local, digest ?? "", workDir, args) : null;
+                if (pairJob is not null)
+                {
+                    pairJobs.Add(pairJob);
+                    say($"geometry reuse for {probe} {label}: {pairJob.Inputs.Count} verified pair-result file(s); the current population and attribution are still evaluated");
+                }
                 var sw = Stopwatch.StartNew();
                 var (x, _) = Run(exe, args, Path.Combine(workDir, $"{prefix}{label}.log"), ct);
                 sw.Stop();
@@ -230,6 +241,8 @@ internal static class Recheck
                 if (x != 0 || !File.Exists(emit)) throw new InvalidOperationException($"{probe} {label} exited {x} without an emit; see {Path.Combine(workDir, prefix + label + ".log")}.");
                 // The build that made it, read again after the run: a folder rebuilt mid-run is not the build chosen.
                 var after = engine.PackageDigest(folder, workDir) ?? "";
+                RecheckPairReuse.VerifyInputs(pairJob);
+                pairReuse.Complete(pairJob, x, after);
                 return new ProbeRun(label, emit, after, sw.Elapsed.TotalSeconds, x, Path.Combine(workDir, $"{prefix}{label}.log"));
             }
             var u = Go("unpatched", unOrder, null);
@@ -260,6 +273,7 @@ internal static class Recheck
         // R1: the patch is the bytes every arm measured until the proof's end, and the receipt says what was measured
         RecheckResult Finish(RecheckResult r, string? routeNote)
         {
+            foreach (var job in pairJobs) RecheckPairReuse.VerifyInputs(job);
             var now = RecheckDelta.Sha256Of(pluginPath);
             if (!string.Equals(now, delta.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"{patchPlugin} changed while it was proved (content {delta.Sha256[..12]} read back, {now[..12]} now), so the proof is not of the patch on disk; prove again.");
@@ -269,7 +283,9 @@ internal static class Recheck
             // R3: an arm that judged less under the patch measured only part of what the patch changed. A proof a nudge words
             // (asked) is refused; a re-check after a commit keeps its rows and its words withhold "resolved" (LostWords)
             if (LostRefusal(asked is not null, coverage, workDir) is { } no) throw new InvalidOperationException(no);
-            var path = RecheckSnapshot.WriteReceipt(workDir, delta, unFile, receipts, routeNote, coverage);
+            var routeReceipts = (r.Route?.Receipts ?? Array.Empty<ArmReceipt>()).Concat(
+                r.RouteEach?.Values.SelectMany(v => v.Receipts) ?? Enumerable.Empty<ArmReceipt>()).DistinctBy(a => a.Emit).ToArray();
+            var path = RecheckSnapshot.WriteReceipt(workDir, delta, unFile, receipts, routeNote, coverage, routeReceipts);
             return r with { Delta = delta, Receipt = path, Coverage = coverage };
         }
         if (disabled is null && moved is { Count: > 0 } && probe != "contactprobe")
@@ -300,8 +316,8 @@ internal static class Recheck
             // the third arm (Gate E): blockprobe --near on each nudged object, unpatched and patched
             // Gate D: a batch's route arm is one blockprobe --near-file pair over every moved object, read per object
             IReadOnlyDictionary<string, RouteArmResult>? routeEach = batch
-                ? RouteArmBatch(bundleDir, arm, moved, routeAt, unOrder, paOrder, instance, profile, game, workDir, engine, localProbesRoot, say, ct) : null;
-            var route = routeEach is null ? RouteArmAll(bundleDir, arm, moved, routeAt, unOrder, paOrder, instance, profile, game, workDir, engine, buildDirs, localProbesRoot, say, ct)
+                ? RouteArmBatch(bundleDir, arm, moved, routeAt, unOrder, paOrder, instance, profile, game, workDir, engine, localProbesRoot, say, ct, unFile.Configuration!, paFile.Configuration!) : null;
+            var route = routeEach is null ? RouteArmAll(bundleDir, arm, moved, routeAt, unOrder, paOrder, instance, profile, game, workDir, engine, buildDirs, localProbesRoot, say, ct, unFile.Configuration!, paFile.Configuration!)
                 : routeEach.Values.FirstOrDefault(r => r.Word != "held") ?? new RouteArmResult("held", $"no walking route cut by the nudge's {routeEach.Count} moves", routeEach.Values.SelectMany(r => r.Remains).Distinct().ToList(), routeEach.Values.Select(r => r.Seconds).DefaultIfEmpty(0).Max());
             if (route.Word != "not run") buildSentence += " blockprobe: one build for both arms.";
             say(FormattableString.Invariant($"route cut: {route.Word}: {route.Sentence} ({route.Seconds:0.0} s)"));
@@ -318,7 +334,9 @@ internal static class Recheck
             clock.Stop();
             return Finish(new RecheckResult(rv, news, verdict, lines, buildSentence, clock.Elapsed.TotalSeconds, null, null, mwhy, string.Join(", ", moved), cnew ?? Array.Empty<RowVerdict>(),
                                      route, touches, touchesWhy, routeEach),
-                          route.Word == "not run" ? null : "blockprobe's rows record no configuration; the route arm is bound by its two order files and one build only");
+                          route.Word == "not run" ? null : route.Word == "not confirmed"
+                              ? "route inputs or verdicts were not fully confirmed; see the route result and available routeArms receipts"
+                              : "route receipts bind configuration, requested positions, consumed assets and one build; route verdict comparison judges lost coverage per reference");
         }
         if (disabled is null)
         {
@@ -369,7 +387,7 @@ internal static class Recheck
     internal static RouteArmResult RouteArmAll(string bundleDir, string arm, IReadOnlyList<string> moved,
         IReadOnlyList<(string Key, SkyWright.Engine.Vec3 Home, SkyWright.Engine.Vec3 At)>? at, string unOrder, string paOrder,
         string instance, string profile, string game, string workDir, RunEngine engine, IEnumerable<string> buildDirs, string? localProbesRoot,
-        Action<string> say, CancellationToken ct)
+        Action<string> say, CancellationToken ct, ConfigurationIdentity expectedUn, ConfigurationIdentity expectedPa)
     {
         if (RouteArmMissing(bundleDir, arm) is { } missing) return new("not run", missing, Array.Empty<string>());
         var clock = Stopwatch.StartNew();
@@ -384,6 +402,7 @@ internal static class Recheck
         var exe = Path.Combine(folder, "blockprobe.exe");
         var remains = new List<string>();
         var sentences = new List<string>();
+        var routeReceipts = new List<ArmReceipt>();
         foreach (var key in moved)
         {
             ct.ThrowIfCancellationRequested();
@@ -413,11 +432,17 @@ internal static class Recheck
                     return new("not confirmed", $"walking routes could not be checked: blockprobe exited {x} without its rows; see {log}", Array.Empty<string>(), clock.Elapsed.TotalSeconds);
             if (engine.PackageDigest(folder, workDir) is not { } after || after != digest)
                 return new("not confirmed", "walking routes could not be checked: the blockprobe build changed between its two runs", Array.Empty<string>(), clock.Elapsed.TotalSeconds);
-            var r = RouteCutProof.Judge(RouteCutProof.Read(u.Rows), RouteCutProof.Read(p.Rows), key);
-            if (r.Word != "held") return r with { Seconds = clock.Elapsed.TotalSeconds };
+            RouteCutQuestion Question(SkyWright.Engine.Vec3 pos) => RouteCutQuestion.ForProof(new[] { origin },
+                new[] { new RouteCutNear(key, new[] { new[] { pos.X, pos.Y, pos.Z } }) }, false);
+            var ur = ReadBoundRoute(u.Rows, unOrder, Question(place.At), expectedUn, instance, profile, game, ct);
+            var pr = ReadBoundRoute(p.Rows, paOrder, Question(place.Home), expectedPa, instance, profile, game, ct);
+            if (ur.Refused is null) routeReceipts.Add(RouteCutProof.Receipt(ur, tag + "-unpatched", digest));
+            if (pr.Refused is null) routeReceipts.Add(RouteCutProof.Receipt(pr, tag + "-patched", digest));
+            var r = RouteCutProof.Judge(ur, pr, key);
+            if (r.Word != "held") return r with { Seconds = clock.Elapsed.TotalSeconds, Receipts = routeReceipts.ToArray() };
             remains.AddRange(r.Remains); sentences.Add(r.Sentence);
         }
-        return new("held", string.Join("; ", sentences), remains, clock.Elapsed.TotalSeconds);
+        return new("held", string.Join("; ", sentences), remains, clock.Elapsed.TotalSeconds) { Receipts = routeReceipts.ToArray() };
     }
 
     /// <summary>Gate D: the route arm of a batch: one blockprobe <c>--near-file</c> run on the unpatched order (each moved object also
@@ -426,7 +451,8 @@ internal static class Recheck
     /// A run that fails gives every object "not confirmed".</summary>
     internal static IReadOnlyDictionary<string, RouteArmResult> RouteArmBatch(string bundleDir, string arm, IReadOnlyList<string> moved,
         IReadOnlyList<(string Key, SkyWright.Engine.Vec3 Home, SkyWright.Engine.Vec3 At)>? at, string unOrder, string paOrder,
-        string instance, string profile, string game, string workDir, RunEngine engine, string? localProbesRoot, Action<string> say, CancellationToken ct)
+        string instance, string profile, string game, string workDir, RunEngine engine, string? localProbesRoot, Action<string> say, CancellationToken ct,
+        ConfigurationIdentity expectedUn, ConfigurationIdentity expectedPa)
     {
         Dictionary<string, RouteArmResult> All(RouteArmResult r) => moved.ToDictionary(k => k, _ => r, StringComparer.OrdinalIgnoreCase);
         if (RouteArmMissing(bundleDir, arm) is { } missing) return All(new("not run", missing, Array.Empty<string>()));
@@ -464,9 +490,42 @@ internal static class Recheck
                 return All(new("not confirmed", $"walking routes could not be checked: blockprobe exited {x} without its rows; see {log}", Array.Empty<string>(), clock.Elapsed.TotalSeconds));
         if (engine.PackageDigest(local, workDir) is not { } after || after != digest)
             return All(new("not confirmed", "walking routes could not be checked: the blockprobe build changed between its two runs", Array.Empty<string>(), clock.Elapsed.TotalSeconds));
-        var ur = RouteCutProof.Read(u.Rows); var pr = RouteCutProof.Read(p.Rows);
+        RouteCutQuestion Question(bool atBatch) => RouteCutQuestion.ForProof(targets, places.Select(p =>
+        {
+            var pos = atBatch ? p.At : p.Home;
+            return new RouteCutNear(p.Key, new[] { new[] { pos.X, pos.Y, pos.Z } });
+        }).ToArray(), true);
+        var ur = ReadBoundRoute(u.Rows, unOrder, Question(true), expectedUn, instance, profile, game, ct);
+        var pr = ReadBoundRoute(p.Rows, paOrder, Question(false), expectedPa, instance, profile, game, ct);
+        var routeReceipts = new List<ArmReceipt>();
+        if (ur.Refused is null) routeReceipts.Add(RouteCutProof.Receipt(ur, "batch-unpatched", digest));
+        if (pr.Refused is null) routeReceipts.Add(RouteCutProof.Receipt(pr, "batch-patched", digest));
         var all = moved.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return moved.ToDictionary(k => k, k => RouteCutProof.JudgeOf(ur, pr, k, all) with { Seconds = clock.Elapsed.TotalSeconds }, StringComparer.OrdinalIgnoreCase);
+        return moved.ToDictionary(k => k, k => RouteCutProof.JudgeOf(ur, pr, k, all) with
+            { Seconds = clock.Elapsed.TotalSeconds, Receipts = routeReceipts.ToArray() }, StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal static RouteRun ReadBoundRoute(string rows, string order, RouteCutQuestion question, ConfigurationIdentity expected,
+        string instance, string profile, string game, CancellationToken ct)
+    {
+        var run = RouteCutProof.Bind(RouteCutProof.Read(rows), expected, question);
+        if (run.Refused is not null) return run;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            string mods = Path.Combine(instance, "mods"), data = Path.Combine(game, "Data"), overwrite = Path.Combine(instance, "overwrite");
+            var current = HarnessOrderCli.Resolve(profile, Path.Combine(instance, "profiles", profile), mods, data, overwrite, game, order, null, null);
+            if (current.Refused) return run with { Refused = current.RefusedReason };
+            var actual = run.Inputs!.Configuration;
+            run = RouteCutProof.Bind(run, current.Identity(actual.Population, actual.State), question);
+            if (run.Refused is not null) return run;
+            RouteCutInputs.ConfirmFiles(actual);
+            using var assets = HousecarlCore.AssetResolver.Build(overwrite, mods, data, current.EnabledMods, current.Archives.Archives);
+            new SkyWright.Engine.AssetInputSnapshot(assets).Restore(run.Inputs!.Assets, ct);
+            return run;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        { return run with { Refused = "the route inputs could not be revalidated: " + ex.Message }; }
     }
 
     /// <summary>The placement-contact arm a disable's re-check adds: the bundle's receipt for that check, or, when the scan

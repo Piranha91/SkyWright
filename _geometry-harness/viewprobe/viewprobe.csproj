@@ -57,6 +57,8 @@
     <Compile Include="..\_shared\StationRule.cs" Link="StationRule.cs" />
     <Compile Include="..\_shared\StationLookup.cs" Link="StationLookup.cs" />
     <Compile Include="..\_shared\StationGround.cs" Link="StationGround.cs" />
+    <Compile Include="..\_shared\StationEnvironmentReader.cs" Link="StationEnvironmentReader.cs" />
+    <Compile Include="..\_shared\StationFloorGeometry.cs" Link="StationFloorGeometry.cs" />
     <Compile Include="..\_shared\StationPoseFile.cs" Link="StationPoseFile.cs" />
     <Compile Include="..\_shared\NavCover.cs" Link="NavCover.cs" />
     <Compile Include="..\_shared\RouteStations.cs" Link="RouteStations.cs" />

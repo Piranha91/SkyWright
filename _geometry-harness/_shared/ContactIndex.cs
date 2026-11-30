@@ -88,6 +88,13 @@ public enum HostChange { Moved, Relocated, Removed, Reshaped }
 public sealed record MovedHost(FormKey Key, Snap Previous, int PrevIndex, Snap Winner, HostChange Change, int Mover, FormKey PrevBase, FormKey WinBase,
                                bool RemovedViaParent = false);
 
+/// <summary>Changed geometry can affect a remote dependent even when its old moved host is unchanged by the patch.
+/// Unknown bounds or an unbounded asset counterfactual enlarge the affected space; they never certify separation.</summary>
+public sealed record ContactDependencyDomain(IReadOnlySet<FormKey> Dependents, IReadOnlySet<FormKey> WholeSpaces, bool WholeOrder, int Queries)
+{
+    public const string Policy = "contact/geometry-dependency-closure/1";
+}
+
 /// <summary>One arm's contact: the primitive's result, what it was against, and the geometry sources on both sides.
 /// <paramref name="AgainstExtent"/>: how wide the against-ref's surface is along the contact normal (its largest box
 /// dimension when the normal cannot be read) — the bound a penetration has to respect (R4); NaN when unknown.
@@ -266,6 +273,18 @@ public sealed class BoxHash<T>
     readonly float _tile;
     public BoxHash(float tile = 256f) => _tile = tile;
     public int Count { get; private set; }
+
+    /// <summary>Whether inserting/querying this envelope fits a caller's tile-work allowance and integer grid.
+    /// A false answer requires a conservative fallback, never an empty geometric answer.</summary>
+    public bool WithinWorkBudget(Aabb box, float reach, long maxTiles)
+    {
+        if (box.IsEmpty || !float.IsFinite(reach) || reach < 0 || _tile <= 0 || maxTiles <= 0) return false;
+        double x0 = Math.Floor(((double)box.Min.X - reach) / _tile), x1 = Math.Floor(((double)box.Max.X + reach) / _tile);
+        double y0 = Math.Floor(((double)box.Min.Y - reach) / _tile), y1 = Math.Floor(((double)box.Max.Y + reach) / _tile);
+        return double.IsFinite(x0) && double.IsFinite(x1) && double.IsFinite(y0) && double.IsFinite(y1)
+            && x0 >= int.MinValue && y0 >= int.MinValue && x1 < int.MaxValue && y1 < int.MaxValue
+            && x1 >= x0 && y1 >= y0 && (x1 - x0 + 1) * (y1 - y0 + 1) <= maxTiles;
+    }
 
     public void Add(FormKey space, Aabb box, T item)
     {
@@ -644,19 +663,37 @@ public sealed class ContactIndex
     /// Chosen over reading everything on the grown soups (whose summed normal tilts and whose depth reads crossings at open faces) and
     /// over a lower ε, by the in-game placement-contact acceptance set; ε is unchanged.</summary>
     public bool ReadRadius { get; init; }
+    /// <summary>Experimental comparison policy: query results have a stable host order, and dependency radii
+    /// are local to their coordinate space. The probe records this explicit policy; the legacy comparison leaves it off.</summary>
+    public bool LocalQueryOrder { get; init; }
+    public const string LocalQueryPolicy = "contact/local-query-order/1";
+    public IEnumerable<(FormKey Item, Aabb Box, float Distance)> Neighbours(BoxHash<FormKey> hash, FormKey space, Aabb box, float reach)
+    {
+        var neighbours = hash.Near(space, box, reach);
+        return LocalQueryOrder ? neighbours.OrderBy(n => n.Item.ToString(), StringComparer.Ordinal) : neighbours;
+    }
     float _maxHostRadiusW;                                                     // the largest host radius x scale hashed so far
+    float _maxDependentRadiusW;
+    readonly Dictionary<FormKey, float> _dependentRadiusBySpace = new();
     float HostPadOf(FormKey baseKey, Snap s) => Summary(baseKey) is { } g ? g.HostRadiusMax * s.Scale : 0f;
     float HostPadW(FormKey baseKey, Snap s)
     {
         if (!ReadRadius) return 0f;
         float r = HostPadOf(baseKey, s);
-        for (float seen = Volatile.Read(ref _maxHostRadiusW); r > seen;)
+        RetainHostReach(r);
+        return r;
+    }
+    /// <summary>Carry the full host prefix into subsequent passes when scoped judging skipped some hosts.
+    /// The supplied floor comes from <see cref="HostReachFloors"/>; it only widens the existing radius window.</summary>
+    public void RetainHostReach(float floor)
+    {
+        if (!ReadRadius) return;
+        for (float seen = Volatile.Read(ref _maxHostRadiusW); floor > seen;)
         {
-            float was = Interlocked.CompareExchange(ref _maxHostRadiusW, r, seen);
+            float was = Interlocked.CompareExchange(ref _maxHostRadiusW, floor, seen);
             if (was == seen) break;
             seen = was;
         }
-        return r;
     }
     float HostReachNow => _thread.Value!.HostReachFloor ?? Volatile.Read(ref _maxHostRadiusW);
 
@@ -1297,6 +1334,8 @@ public sealed class ContactIndex
     public BoxHash<(FormKey Key, int Snap)> DependentSnaps(ContactSkips skips)
     {
         var h = new BoxHash<(FormKey, int)>();
+        _maxDependentRadiusW = 0;
+        _dependentRadiusBySpace.Clear();
         int seenRefs = 0;
         foreach (var (key, snaps) in Index.History.Refs)
         {
@@ -1325,11 +1364,62 @@ public sealed class ContactIndex
                     continue;
                 }
                 h.Add(s.Space, box, (key, i));
+                float pad = DepPadW(b, s);
+                _maxDependentRadiusW = MathF.Max(_maxDependentRadiusW, pad);
+                _dependentRadiusBySpace[s.Space] = MathF.Max(_dependentRadiusBySpace.GetValueOrDefault(s.Space), pad);
                 hashed++;
             }
             if (tw) Te(key, TraceRole.Dependent, lastOutcome, lastRule, values: lastValues, detail: $"{hashed} of {snaps.Count} snap(s) hashed");
         }
         return h;
+    }
+
+    /// <summary>Query the already complete dependent index with the actual old/new seed bodies. This discovers
+    /// replacement-support questions, not just observed contacts. Every affected dependent is later judged with
+    /// every relevant moved host and the existing complete winner-host index. No falling-body simulation is implied.</summary>
+    public ContactDependencyDomain AffectedDependents(IEnumerable<(FormKey Base, Snap Pose)> seedPoses,
+        BoxHash<(FormKey Key, int Snap)> dependents, Func<FormKey, bool>? assetCounterfactualUnknown = null)
+    {
+        var affected = new HashSet<FormKey>(); var wide = new HashSet<FormKey>(); bool whole = false; int queries = 0;
+        var poses = seedPoses.Distinct().ToList();
+        var seedSpaces = LocalQueryOrder && poses.All(p => !p.Pose.Space.IsNull) ? poses.Select(p => p.Pose.Space).ToHashSet() : null;
+        void Enlarge(Snap pose) { if (pose.Space.IsNull) whole = true; else wide.Add(pose.Space); }
+        // A base-only override adds no placement step. The author's dependent hash can therefore carry
+        // the old body while Judge measures the winning body elsewhere. Index only those changed bodies
+        // for discovery; do not alter the authoring hash or the full rule's candidate population.
+        var changedBodies = new BoxHash<FormKey>();
+        float dependentRadius = _maxDependentRadiusW;
+        var localRadius = new Dictionary<FormKey, float>(_dependentRadiusBySpace);
+        foreach (var (key, changes) in Index.BaseChanges)
+        {
+            if (changes.Count < 2 || Index.History.Of(key) is not { Count: > 0 } snaps) continue;
+            var pose = snaps[^1]; var body = WinnerBase(key);
+            if (seedSpaces is not null && !seedSpaces.Contains(pose.Space)) continue;
+            if (body == BaseAt(key, pose.Plugin)) continue;
+            var box = WorldBox(body, pose); float radius = DepPadW(body, pose);
+            if (box.IsEmpty || !Finite(box) || !float.IsFinite(radius)
+                || !changedBodies.WithinWorkBudget(box, 0, 4_096)) { affected.Add(key); continue; }
+            changedBodies.Add(pose.Space, box, key);
+            dependentRadius = MathF.Max(dependentRadius, radius);
+            localRadius[pose.Space] = MathF.Max(localRadius.GetValueOrDefault(pose.Space), radius);
+        }
+        static bool Finite(Aabb box) => float.IsFinite(box.Min.X) && float.IsFinite(box.Min.Y) && float.IsFinite(box.Min.Z)
+            && float.IsFinite(box.Max.X) && float.IsFinite(box.Max.Y) && float.IsFinite(box.Max.Z);
+        foreach (var (body, pose) in poses)
+        {
+            if (!Index.BaseInfo.ContainsKey(body)) { Enlarge(pose); continue; }
+            if (!IsPhysicalType(body)) continue;
+            if (assetCounterfactualUnknown?.Invoke(body) == true) { Enlarge(pose); continue; }
+            var box = WorldBox(body, pose);
+            float radius = LocalQueryOrder ? localRadius.GetValueOrDefault(pose.Space) : dependentRadius;
+            float reach = MathF.Max(Reach, BoxBand + (ReadRadius ? HostPadOf(body, pose) + radius : 0));
+            if (box.IsEmpty || !float.IsFinite(reach) || !Finite(box) || !dependents.WithinWorkBudget(box, reach, 65_536))
+            { Enlarge(pose); continue; }
+            queries++;
+            foreach (var d in dependents.Near(pose.Space, box, reach)) affected.Add(d.Item.Key);
+            foreach (var d in changedBodies.Near(pose.Space, box, reach)) affected.Add(d.Item);
+        }
+        return new(affected, wide, whole, queries);
     }
 
     /// <summary>Every physical reference (host- or dependent-typed, ANY size — R3) that CAN HOLD something — solid
@@ -1447,7 +1537,7 @@ public sealed class ContactIndex
         float bestRaw = float.PositiveInfinity; FormKey rawAgainst = default;
         float depPad = DepPadW(depBase, depSnap);
         if (e is not null) e.Lap(ref e.OtherTicks);
-        foreach (var (nKey, nBox, _) in hash.Near(depSnap.Space, depBox, BoxBand + depPad + (ReadRadius ? HostReachNow : 0f)))
+        foreach (var (nKey, nBox, _) in Neighbours(hash, depSnap.Space, depBox, BoxBand + depPad + (ReadRadius ? HostReachNow : 0f)))
         {
             if (e is not null) { e.Lap(ref e.BroadTicks); e.Neighbours++; }
             if (nKey == depKey) { if (e is not null) e.SelfSkips++; continue; }

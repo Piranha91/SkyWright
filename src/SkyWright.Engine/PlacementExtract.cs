@@ -76,6 +76,8 @@ public readonly record struct Vec3(float X, float Y, float Z)
 /// (a PROJ). Equal to <paramref name="Base"/> on PlacedObject and PlacedNpc. Null for an unset or null link. Whether a placed
 /// hazard or projectile has a body in game is not measured, so a consumer reads this only where it opts in.</param>
 /// <param name="ArmBaseLink">The Mutagen property <paramref name="ArmBase"/> was read from ("Base", "Hazard", "Projectile").</param>
+/// <param name="Teleport">XTEL: a load door's far door and arrival point (<see cref="LoadDoors.LinkOf"/>); null when the
+/// record carries none.</param>
 public sealed record PlacedRef(
     FormKey FormKey,
     string RecordType,
@@ -98,7 +100,8 @@ public sealed record PlacedRef(
     uint RecordFlags = 0,
     IReadOnlyList<string>? Scripts = null,
     FormKey? ArmBase = null,
-    string? ArmBaseLink = null);
+    string? ArmBaseLink = null,
+    PlacedTeleport? Teleport = null);
 
 /// <summary>One XPRM: the primitive's kind by the record's own enum name ("Box", "Sphere", "PortalBox", "None") and its
 /// bounds as stored. <paramref name="Bounds"/> are FULL extents, centred on the reference's position: the vanilla
@@ -239,29 +242,40 @@ public static class PlacementExtract
     /// existed.</summary>
     public static IEnumerable<CellPlacements> FromMod(ISkyrimModGetter mod, bool includeEmpty = false, bool includeDeletions = false)
     {
+        foreach (var (cell, world) in CellRecords(mod))
+        {
+            var cp = FromCell(cell, world);
+            if (includeEmpty || cp.Refs.Count > 0 || cp.Navmeshes.Count > 0 || (includeDeletions && HasDeletions(cp))) yield return cp;
+        }
+    }
+
+    // Keep the structural order in one place, including persistent cells and duplicate records.
+    static IEnumerable<(ICellGetter Cell, FormKey World)> CellRecords(ISkyrimModGetter mod)
+    {
         foreach (var block in mod.Cells.Records)
             foreach (var sub in block.SubBlocks)
                 foreach (var cell in sub.Cells)
-                {
-                    var cp = FromCell(cell, FormKey.Null);
-                    if (includeEmpty || cp.Refs.Count > 0 || cp.Navmeshes.Count > 0 || (includeDeletions && HasDeletions(cp))) yield return cp;
-                }
+                    yield return (cell, FormKey.Null);
 
         foreach (var wrld in mod.Worldspaces.Records)
         {
             if (wrld.TopCell is { } top)
-            {
-                var cp = FromCell(top, wrld.FormKey);
-                if (includeEmpty || cp.Refs.Count > 0 || cp.Navmeshes.Count > 0 || (includeDeletions && HasDeletions(cp))) yield return cp;
-            }
+                yield return (top, wrld.FormKey);
             foreach (var block in wrld.SubCells)
                 foreach (var sub in block.Items)
                     foreach (var cell in sub.Items)
-                    {
-                        var cp = FromCell(cell, wrld.FormKey);
-                        if (includeEmpty || cp.Refs.Count > 0 || cp.Navmeshes.Count > 0 || (includeDeletions && HasDeletions(cp))) yield return cp;
-                    }
+                        yield return (cell, wrld.FormKey);
         }
+    }
+
+    /// <summary>The first decodable occurrence of one NAVM, in the same structural order as <see cref="FromMod"/>.
+    /// Reads no placed references, LAND or unrelated navmesh payloads. Deletion remains a fact for the caller to interpret.</summary>
+    public static NavmeshGeometry? ReadNavmesh(ISkyrimModGetter mod, FormKey key)
+    {
+        foreach (var (cell, _) in CellRecords(mod))
+            foreach (var nav in cell.NavigationMeshes)
+                if (nav.FormKey == key && ToNav(nav) is { } geometry) return geometry;
+        return null;
     }
 
     static bool HasDeletions(CellPlacements cp) => cp.DeletedRefs!.Count > 0 || cp.DeletedNavmeshes!.Count > 0;
@@ -369,7 +383,8 @@ public static class PlacementExtract
             unchecked((uint)placed.MajorRecordFlagsRaw),
             placed is IPlacedObjectGetter pv && pv.VirtualMachineAdapter is { } vm && vm.Scripts.Count > 0 ? vm.Scripts.Select(x => x.Name).ToList() : null,
             ReadArmBase(placed, out var armLink),
-            armLink);
+            armLink,
+            LoadDoors.LinkOf(placed));
     }
 
     // concrete getter type -> its CollisionLayer property. Declared on the PlacedObject arm, read like Base.

@@ -27,13 +27,14 @@ public sealed class NavSetWorld : IDisposable
     public string DataDir => Path.Combine(Game, "Data");
     public string Candidate => Path.Combine(Root, "candidate.json");
 
-    public NavSetWorld()
+    public NavSetWorld() : this("set-relink") { }
+    internal NavSetWorld(string variant)
     {
         Root = Path.Combine(Path.GetTempPath(), "hc-wb-navset-" + Guid.NewGuid().ToString("N"));
         var probe = NavRepairWorld.Probe;
         if (!File.Exists(probe)) throw new InvalidOperationException($"navownprobe is not in the build at {probe}; build the solution first.");
         Directory.CreateDirectory(Root);
-        var (exit, text) = Recheck.Run(probe, new[] { "--write-mover-fixture", Fixture, "set-relink" }, Path.Combine(Root, "fixture-write.log"));
+        var (exit, text) = Recheck.Run(probe, new[] { "--write-mover-fixture", Fixture, variant }, Path.Combine(Root, "fixture-write.log"));
         if (exit != 0 || !Plugins.All(p => File.Exists(Path.Combine(Fixture, p)))) throw new InvalidOperationException($"the fixture was not written (exit {exit}): {text}");
         var profile = Path.Combine(Instance, "profiles", "P");
         Directory.CreateDirectory(profile); Directory.CreateDirectory(Path.Combine(Instance, "overwrite")); Directory.CreateDirectory(DataDir);
@@ -70,6 +71,21 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
     const string SA = NavSetWorld.SA, SB = NavSetWorld.SB, SN = NavSetWorld.SN;
     readonly NavSetWorld _w;
     public NavSetLaneTests(NavSetWorld w) => _w = w;
+
+    [Fact]
+    public async Task Incoming_only_neighbour_refuses_a_carried_set_that_would_leave_its_border()
+    {
+        using var w = new NavSetWorld("set-inbound");
+        var desk = new RepairDesk(() => (w.Candidate, new WriteTarget(w.Instance, "P", w.DataDir, Path.Combine(w.Root, "out")),
+            NavRepairWorld.Probe, Path.Combine(w.Root, "incoming-proof")), _ => throw new InvalidOperationException("a preview started a writer"));
+        var preview = await desk.PreviewAsync(Row());
+        var plan = JsonNode.Parse(File.ReadAllText(preview.Plan))!;
+        var carried = plan["plans"]!.AsArray().Where(p => (string?)p!["class"] == "use_version").ToArray();
+        Assert.NotEmpty(carried);
+        Assert.All(carried, p => Assert.Equal("refused", (string?)p!["status"]));
+        Assert.Contains(SN, string.Join(" ", carried.Select(p => p!.ToJsonString())));
+        Assert.Null(preview.Set);
+    }
 
     /// <summary>The window's surface with no scene shown (a navmesh row opens none): one Findings row, SA's NAV-GROUND.</summary>
     sealed class Surface : IWorkbenchSurface

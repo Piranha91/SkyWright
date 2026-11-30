@@ -7,7 +7,7 @@ namespace SkyWright.Engine;
 //  WorldRead — the SHARED, CACHED WORLD READ for given cells (shared world read, unit 1).
 //
 //  One prepared file per plugin (WorldReadFile), keyed by the plugin file's content hash, the file's schema and the
-//  Engine's module version id, holds a directory of every placed record the plugin holds, those records filed by
+//  reader source/parser identity, holds a directory of every placed record the plugin holds, those records filed by
 //  cell, the cells it holds and the facts of its modeled base records. A read of some cells replays the wanted cell
 //  sections in load order and asks the directories which plugin's record of each reference wins: the last plugin in
 //  the order that holds a record of it at all, with or without placement data. Record headers carry no position, so
@@ -80,8 +80,8 @@ public sealed record WorldPlacedRecord(FormKey Reference, PlacedRef? Ref, bool P
 public sealed record WorldReadTimings(double HashSeconds, double PrepareSeconds, double LoadSeconds);
 
 /// <summary>One plugin's record of a reference or a navmesh: the plugin, the cell it files the record under, and whether
-/// the record is flagged deleted. <paramref name="Duplicate"/>: the plugin holds more than one record of the reference
-/// (schema 5), so <paramref name="Cell"/> names only the last one walked.</summary>
+/// the record is flagged deleted. <paramref name="Duplicate"/>: the plugin holds more than one record of the key
+/// (references from schema 5, navmeshes from schema 6), so <paramref name="Cell"/> names only the last one walked.</summary>
 public sealed record WorldHolder(int Plugin, FormKey Cell, bool Deleted, bool Duplicate = false);
 
 /// <summary>One cell one plugin holds, with the facts <see cref="PlacementExtract.FromCell"/> gives it: the Interior flag as
@@ -91,18 +91,25 @@ public sealed record WorldHolder(int Plugin, FormKey Cell, bool Deleted, bool Du
 /// <param name="Location">Where the cell record sits in the plugin (schema 3; <see cref="WorldRead.CellRecords"/>).</param>
 /// <param name="PlacedSquares">The grid squares (<see cref="WorldGrid.Of"/>) its placed records with placement data stand
 /// in, as a box: their least and greatest X and Y (schema 5); null when it holds none.</param>
+/// <param name="NavmeshSquares">The box of grid squares touched by actual undeleted navmesh vertices (schema 6),
+/// independent of the cell's filed grid and the navmesh's declared Min/Max. Null when no known vertices exist.</param>
+/// <param name="NavmeshBoundsComplete">Every undeleted navmesh has finite, supported vertices; false means this cell
+/// cannot be excluded by its bounds. Deleted headers do not supply geometry; unread undeleted headers remain unknown.</param>
 public sealed record WorldPluginCell(FormKey Cell, string? EditorId, bool Interior, FormKey Worldspace, (int X, int Y)? Grid, bool IsPersistentCell,
-                                     bool HoldsPersistent, WorldCellLocation Location, (int MinX, int MinY, int MaxX, int MaxY)? PlacedSquares = null);
+                                     bool HoldsPersistent, WorldCellLocation Location, (int MinX, int MinY, int MaxX, int MaxY)? PlacedSquares = null,
+                                     (int MinX, int MinY, int MaxX, int MaxY)? NavmeshSquares = null, bool NavmeshBoundsComplete = false);
 
 /// <summary>The shared world read over one load order. Thread-safe for reads once open.</summary>
 public sealed class WorldRead
 {
     /// <summary>The prepared file's layout version. A change to what the file holds bumps it.</summary>
-    public const int Schema = 5;
+    public const int Schema = 8;
 
-    /// <summary>The Engine build the prepared files are made by: any change to the Engine's code prepares every plugin
-    /// once more, so a reader never reads a file an older reader wrote.</summary>
-    public static Guid EngineVersion => typeof(WorldRead).Module.ModuleVersionId;
+    /// <summary>The reader/writer source and parser dependencies that determine prepared facts. Unrelated Engine
+    /// edits and Debug/Release builds share this identity; changes to a preparation source or parser invalidate it.</summary>
+    public static Guid ReaderVersion => WorldReadSourceIdentity.Version;
+    /// <summary>Compatibility alias for existing callers and the prepared header's 16-byte reader identity.</summary>
+    public static Guid EngineVersion => ReaderVersion;
 
     /// <summary>Plugins whose prepared file was made by this <see cref="Open"/>.</summary>
     public int Prepared { get; private set; }
@@ -125,12 +132,12 @@ public sealed class WorldRead
     internal static TimeSpan PrepareWaitLimit = TimeSpan.FromSeconds(120);
     /// <summary>Prepared files rebuilt during a read because a cell's data failed its hash on disk after the open.</summary>
     public int Rebuilt { get; private set; }
-    /// <summary>Schema, Engine version and the ordered plugin names with their content hashes, for receipts.</summary>
+    /// <summary>Schema, reader version and the ordered plugin names with their content hashes, for receipts.</summary>
     public string Identity { get; private set; } = "";
     public WorldReadTimings Timings { get; private set; } = new(0, 0, 0);
-    /// <summary>The folder this read's prepared files are in: one per schema and Engine build under the cache folder.</summary>
+    /// <summary>The folder this read's prepared files are in: one per schema and reader version under the cache folder.</summary>
     public string Folder => WorldReadFile.BuildFolder(_cache, Schema, _engine);
-    /// <summary>The folder this Engine build's prepared files go in under <paramref name="cacheFolder"/>.</summary>
+    /// <summary>The folder this reader version's prepared files go in under <paramref name="cacheFolder"/>.</summary>
     public static string FolderFor(string cacheFolder) => WorldReadFile.BuildFolder(cacheFolder, Schema, EngineVersion);
     /// <summary>The plugins' file names, in load order.</summary>
     public IReadOnlyList<string> PluginNames { get; private set; } = Array.Empty<string>();
@@ -150,7 +157,7 @@ public sealed class WorldRead
     {
         _paths = paths; _shas = shas; _cache = cache; _engine = engine; _files = files;
         PluginNames = paths.Select(Path.GetFileName).ToArray()!;
-        Identity = $"world read schema {Schema}; engine {engine:D}; plugins: " + string.Join("; ", PluginNames.Select((n, i) => $"{n} {shas[i]}"));
+        Identity = $"world read schema {Schema}; reader {engine:D}; plugins: " + string.Join("; ", PluginNames.Select((n, i) => $"{n} {shas[i]}"));
         for (int p = 0; p < files.Length; p++)
             for (int r = 0; r < files[p].Cells.Length; r++)
             {
@@ -499,6 +506,36 @@ public sealed class WorldRead
         return list;
     }
 
+    /// <summary>Per-plugin cells containing a placement whose raw base is <paramref name="baseKey"/>. Membership
+    /// includes every historical version, disabled/deleted placements and duplicate records. Read the cell payload
+    /// and apply the caller's existing winner/population rules; membership alone is not a current reference.</summary>
+    public IEnumerable<(int Plugin, int Row)> PlacementCellsUsingBase(FormKey baseKey)
+    {
+        for (int p = 0; p < _files.Length; p++)
+            foreach (int row in _files[p].PlacementCells(baseKey, parent: false)) yield return (p, row);
+    }
+
+    /// <summary>Per-plugin cells containing a placement whose raw enable parent is <paramref name="parent"/>.
+    /// Locates historical children without reading unrelated cell payloads. Missing parents still have memberships;
+    /// resolution, cycles and opposite-of-parent semantics remain the enable-state owner's job.</summary>
+    public IEnumerable<(int Plugin, int Row)> PlacementCellsNamingParent(FormKey parent)
+    {
+        for (int p = 0; p < _files.Length; p++)
+            foreach (int row in _files[p].PlacementCells(parent, parent: true)) yield return (p, row);
+    }
+
+    /// <summary>Modeled base keys held anywhere in this order, once each. Ask <see cref="Base"/> for winning facts.</summary>
+    public IEnumerable<FormKey> ModeledBaseKeys()
+    {
+        var seen = new HashSet<FormKey>();
+        foreach (var f in _files)
+            foreach (ulong packed in f.BaseKeys)
+            {
+                var key = new FormKey(f.Keys[checked((int)(packed >> 32))], (uint)packed);
+                if (seen.Add(key)) yield return key;
+            }
+    }
+
     /// <summary>Every plugin's record of a navmesh, in load order, with the cell each files it under.</summary>
     public IReadOnlyList<WorldHolder> NavmeshHolders(FormKey navmesh)
     {
@@ -506,7 +543,8 @@ public sealed class WorldRead
         for (int p = 0; p < _files.Length; p++)
         {
             var f = _files[p]; int i = f.FindNav(navmesh);
-            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.NavCell[i]].Cell, (f.NavFlags[i] & WorldFile.FlagDeleted) != 0));
+            if (i >= 0) list.Add(new WorldHolder(p, f.Cells[f.NavCell[i]].Cell, (f.NavFlags[i] & WorldFile.FlagDeleted) != 0,
+                (f.NavFlags[i] & WorldFile.FlagDuplicate) != 0));
         }
         return list;
     }
@@ -515,7 +553,7 @@ public sealed class WorldRead
     /// includeEmpty and includeDeletions (every cell record): keys and facts only, no cell data read.</summary>
     public IReadOnlyList<WorldPluginCell> PluginCells(int plugin)
         => _files[plugin].Cells.Select(c => new WorldPluginCell(c.Cell, c.EditorId, c.FcInterior, c.FcWorldspace, c.FcGrid, c.IsPersistentCell,
-                                                                c.HoldsPersistent, c.Location, c.PlacedSquares)).ToList();
+                                                                c.HoldsPersistent, c.Location, c.PlacedSquares, c.NavmeshSquares, c.NavmeshBoundsComplete)).ToList();
 
     // Every top-level record group of a plugin (ISkyrimModGetter's IGroupGetter properties). The cell groups are not one
     // (a list group), and the worldspace group's records come without their cells.

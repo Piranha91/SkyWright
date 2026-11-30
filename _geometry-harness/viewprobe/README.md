@@ -11,6 +11,13 @@ This file is the **generalizable** reference — CLI, conventions, feature state
 Instance-specific material (a particular load order's reference scenes, lab profiles, and the
 findings they demonstrate) lives with that instance, not here.
 
+The base-record tables distinguish a known base with no world model from an
+unread base. A winning record that clears its model, marker flag or editor ID
+replaces the earlier value. World-model selection uses `BaseModel`, including
+armor ground models. These facts also travel in the cached cell walk; the depth
+report counts genuinely unknown bases without treating model-less lights as
+missing geometry. Shape/culling and depth-input limitations are still reported.
+
 ---
 
 ## Code and build
@@ -2536,8 +2543,23 @@ meshes. Other shapes on that reference remain drawn. Interactive `O` reevaluates
 at the current eye, but does not supply a captured visibility measurement. The preview-only
 `VP_OCCL_TINT_ALL` canary never participates in report judgments.
 
+`--planes-report-selection FILE` limits the **candidate rows in the completed report** to the
+requested planes and subjects. Its JSON is `{"schema":"occlusion-report-selection/1",
+"planes":["000A01:Skyrim.esm"],"subjects":["000B01:Example.esp"]}`. Omit either array (or use
+null) to select all of that kind; an empty array selects none. Keys are deduplicated and rows
+retain scene order. A requested plane or subject absent from the measured scene refuses the
+report; missing measurements are not empty successful answers. This flag requires a
+non-interactive `--planes-report` run.
+
+Selection does not change scene population, blockers, depth/pixel measurement, masks, input
+identity, or a selected shape's complete `allCullingPlanes` list. Full-scene counts, population,
+coverage and per-plane summaries remain full-scene facts; `reportSelection` records the selected
+scope, counts and SHA-256 of the exact selection-file bytes. Omitted rows are not negative results.
+Without this option the full report is unchanged. This reduces report construction and output;
+it does not claim to reduce the renderer's visibility work.
+
 `--planes-report` writes one `<render-stem>-planes.json` per rendered view and refuses to replace
-existing reports or their evidence directory. Every candidate shape is retained in JSON; console
+existing reports or their evidence directory. Every selected candidate shape is retained in JSON; console
 shortlists are not the candidate population.
 
 **Schema `occlusion-view-research-v2`: each candidate written once.** A shape's description does not
@@ -2667,6 +2689,54 @@ What a reader of the output sees differently, and must allow for:
   default run). Readers that open masks only for visible shapes, or OR their green channel, are unaffected.
 - `tools/planes_report_rows.py`'s `masked_rows_text` skips rows whose mask is null, so it skips invisible shapes in
   this mode; `rows_by_plane` does not.
+
+#### `--occlusion-band-counts`: scalar counts for the established scorer
+
+`--planes-measure-selection` separately opts into selected isolated draws. It requires
+`--depth-measurement` and `--planes-report-selection FILE`. Only shapes of the requested subjects
+culled by requested planes are measured; every renderer reference and mesh remains available as
+a blocker in the unculled scene. The report records request identity and selected/omitted shape
+counts in `measurementMode.measurementSelection`. Omitted measurements are explicitly unassessed,
+old masks/depth hashes are cleared, and visibility counters cover measured shapes only. Geometry
+and population counters still describe the full renderer scene. Without this additional flag,
+report selection continues to project a fully measured report. No render or game claim is admitted
+merely by requesting a compact measurement.
+
+`--planes-report-selection-map FILE` replaces a global selection when batching a non-interactive
+measured worklist. Schema `occlusion-report-selection-map/1` has `views`, each with a unique `view`
+label, `selection` file path (relative to the map or absolute), and the file's `sha256`. The map must
+cover exactly the worklist labels. Each shot uses that file through the existing selection owner;
+missing, repeated or mismatched entries refuse before scene loading. Selectors do not change the
+blocker population or scene reuse. Replay retains the worklist and map because both are required.
+Use `--planes-measure-selection --depth-measurement --planes-report`; do not combine a map with
+`--planes-report-selection`. The ordinary single-selection path is unchanged.
+
+`--occlusion-band-counts` (with `--depth-measurement`, `--size 1200`, square canvas for every shot)
+adds `visibility.Band` and the `measurementMode.visibleBand` identity. The C# owner
+`OcclusionPixelScore` counts the same green samples as the frozen development scorer's PNG rows
+`[262,938)`, including equal-depth samples and excluding samples behind the unculled scene.
+It retains the existing per-shape sum and native multiplier 10.24; every positive in-band count
+qualifies, with no new minimum threshold. A validated GPU zero proves a zero band without a readback.
+Missing counts, incompatible dimensions or incomplete blocker inputs remain unassessed. This option
+does not remove blockers, change shape isolation, skip masks or alter report selection. Its synthetic
+PNG parity control runs with `--depth-measurement-selftest`; real-render parity is a separate check.
+
+This mode also writes `measurementMode.depthInputs`: consumed source model hashes and winning
+providers, plus the static alpha-tested diffuse hashes/providers. Their receipts follow the
+cell's decoded texture cache; a later shot cannot re-label stale cached pixels with changed bytes.
+The renderer revalidates provider precedence and bytes before publishing each report. Missing
+or unrecorded inputs, failed alpha decoding, posed NPCs and requested distant LOD keep this input
+qualification incomplete. The plugin/camera/renderer identities and scene coverage must still be
+validated by the consumer; this asset receipt alone does not certify a complete game scene.
+
+`depthScene` schema `occlusion-depth-scene/2`, policy `authored-static-loaded-grid/2`, separates
+blocker coverage from culling-prediction limitations. A bad stored sphere or alpha-test flag does
+not imply missing uploaded geometry. Missing/unread source shapes, ambiguous joins, unequal
+geometry counts, invalid uploaded vertices/indices, omitted non-effect materials and unresolved
+runtime poses still refuse coverage. The existing static hidden/effect/editor-marker exclusions
+remain explicit. Coverage is checked once per model per shot, using existing source and renderer
+facts without another NIF decode. Subject culling, scene population, alpha-input verification and
+pixel thresholds are unchanged; a complete finite static scene is not a complete live-game scene.
 
 #### `--occlusion-query`: count the isolated draws on the GPU
 

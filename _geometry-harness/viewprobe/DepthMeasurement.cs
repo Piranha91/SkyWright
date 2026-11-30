@@ -15,9 +15,37 @@ public sealed class DepthMeasurement
 {
     public const string Flag = "--depth-measurement";
     public const string KeepAllMasksFlag = "--keep-all-masks";
+    public const string VisibleBandFlag = "--occlusion-band-counts";
+    public const string MeasureSelectionFlag = "--planes-measure-selection";
     public const string Name = "depth-measurement";
 
     public bool KeepAllMasks { get; init; }
+    public bool VisibleBand { get; init; }
+    internal PlanesReportSelection? MeasurementSelection { get; init; }
+    internal DepthInputs? Inputs { get; set; }
+    object? measurementScope;
+
+    /// <summary>Select isolated measurements only. The state's references, planes, meshes and full-scene depth
+    /// are not narrowed. Missing requested identities fail through the report-selection owner.</summary>
+    internal IReadOnlySet<ShapeOcclusion>? SelectMeasurements(OcclusionState scene)
+    {
+        if (MeasurementSelection is null) return null;
+        var projection = MeasurementSelection.Apply(scene.Refs, scene.Planes, measurementLimited: true);
+        if (projection.Refusal is { } refusal) Inputs?.Unmodelled(refusal);
+        var planes = projection.Planes.ToHashSet();
+        var selected = projection.Refs.SelectMany(r => r.Parts)
+            .Where(s => s.Issue is null && s.CulledBy.Any(planes.Contains)).ToHashSet();
+        int eligible = scene.Refs.Sum(r => r.Parts.Count(s => s.Culled && s.Issue is null));
+        measurementScope = new
+        {
+            refusal = projection.Refusal, schema = "occlusion-measurement-selection/1", selectionSha256 = MeasurementSelection.Sha256,
+            planes = projection.Planes.Select(p => p.Key.ToString()).ToArray(),
+            subjects = projection.Refs.Select(r => r.Ref.RefKey.ToString()).ToArray(),
+            sceneEligibleShapes = eligible, selectedShapes = selected.Count, omittedShapes = eligible - selected.Count,
+            scope = "only named subjects culled by named planes receive isolated draws; the complete renderer scene remains the blocker population; omitted measurements are unassessed and visible counters cover measured shapes only"
+        };
+        return selected;
+    }
 
     /// <summary>--occlusion-query: shapes are counted on the GPU (OcclusionQuery.cs); only shapes with visible pixels,
     /// or every shape under --keep-all-masks, are read back, hashed and compared on the CPU as well.</summary>
@@ -53,8 +81,9 @@ public sealed class DepthMeasurement
         KeptDiffuse[gamePath] = bytes;
     }
 
-    public object ReportEntry() => OcclusionQuery
-        ? new
+    public object ReportEntry()
+    {
+        object entry = OcclusionQuery ? new
         {
             name = Name,
             masks = KeepAllMasks ? "all" : "visible-only",
@@ -75,6 +104,17 @@ public sealed class DepthMeasurement
             keptDiffuse = "alpha-tested shapes only",
             alphaTestedDiffuse = new { textures = KeptDiffuse.Count, fileBytes = KeptDiffuse.Values.Sum() },
         };
+        if (!VisibleBand && measurementScope is null) return entry;
+        var fields = entry.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(entry), StringComparer.Ordinal);
+        if (VisibleBand) fields["visibleBand"] = new { policy = SkyWright.Engine.OcclusionPixelScore.Policy,
+            width = SkyWright.Engine.OcclusionPixelScore.Width, height = SkyWright.Engine.OcclusionPixelScore.Height,
+            firstRow = SkyWright.Engine.OcclusionPixelScore.FirstRow, endRow = SkyWright.Engine.OcclusionPixelScore.EndRow,
+            nativePerRaster = SkyWright.Engine.OcclusionPixelScore.NativePerRaster,
+            coordinates = "top-origin rows, first inclusive and end exclusive; identical to the frozen green-mask scorer" };
+        if (measurementScope is not null) fields["measurementSelection"] = measurementScope;
+        if (VisibleBand) fields["depthInputs"] = Inputs?.Report();
+        return fields;
+    }
 
     /// <summary>The report's `appearance` block under the mode; it carries the mode's identity (`measurementMode`).</summary>
     public object Appearance() => new
@@ -114,6 +154,28 @@ public sealed class DepthMeasurement
         Check("query: a shape the query finds invisible is not read back", ReadsBack(query, 0), false);
         Check("query: a shape the query finds visible is read back", ReadsBack(query, 1), true);
         Check("query with --keep-all-masks: every shape read back", ReadsBack(queryAll, 0), true);
+        // Exercise the actual PNG evidence owner, including its vertical flip, against the scalar band.
+        // This is a synthetic instrument control, not evidence that a game scene is complete.
+        var own = Enumerable.Repeat(1f, 1200 * 1200).ToArray();
+        var scene = Enumerable.Repeat(.5f, own.Length).ToArray();
+        foreach (int row in new[] { 0, 261, 262, 400, 937, 938, 1199 }) own[row * 1200 + 8] = .4f;
+        own[500 * 1200 + 8] = .6f; // A real foreground blocker keeps this pixel red.
+        own[600 * 1200 + 8] = .5f; // Equal depth is green.
+        var whole = SkyWright.Engine.ShapeVisibility.Compare(own, scene);
+        var band = SkyWright.Engine.OcclusionPixelScore.FromDepth(own, scene, 1200, 1200, whole);
+        var png = MaskEvidence.EncodePng(MaskEvidence.BuildMask(own, scene), 1200, 1200);
+        using var decoded = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(png);
+        int green = 0;
+        for (int y = 262; y < 938; y++) for (int x = 0; x < 1200; x++)
+            if (decoded[x, y].G > 0) green++;
+        Check("frozen PNG green band has four visible samples", green == 4, true);
+        Check("scalar band equals the encoded PNG green count", band.Assessed && band.InBandPixels == green, true);
+        Check("foreground blocker remains red", decoded[8, 1199 - 500].G == 0 && decoded[8, 1199 - 500].R > 0, true);
+        Check("legacy mode report has no band declaration", !System.Text.Json.JsonSerializer.Serialize(mode.ReportEntry()).Contains("visibleBand"), true);
+        Check("requested band identifies its frozen policy", System.Text.Json.JsonSerializer.Serialize(new DepthMeasurement { VisibleBand = true }.ReportEntry()).Contains(SkyWright.Engine.OcclusionPixelScore.Policy), true);
+        DepthInputsSelfTest.Run(Check);
+        RenderBaseFacts.SelfTest(Check);
+        DepthCoverageSelfTest.Run(Check);
         Console.WriteLine($"depth-measurement selftest: {n} cases, {failed} failed");
         return failed == 0 ? 0 : 1;
     }

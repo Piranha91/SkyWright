@@ -323,9 +323,13 @@ bool configIdentity = false;
 string stateView = "on";
 string occlusionMode = "off";
 bool planesReport = false;
+string? planesSelectionPath = null;
+ViewProbe.PlanesReportSelection? planesSelection = null;
+string? planesSelectionMapPath = null;
+IReadOnlyDictionary<string, ViewProbe.PlanesReportSelection>? planesSelectionMap = null;
 // --depth-measurement: a --planes-report run without the appearance work (DepthMeasurement.cs); --keep-all-masks
 // keeps every evidence mask under it.
-bool depthMeasurement = false, keepAllMasks = false;
+bool depthMeasurement = false, keepAllMasks = false, visibleBandCounts = false, measureSelection = false;
 // --occlusion-query: with --depth-measurement, count each shape's pixels on the GPU (OcclusionQuery.cs).
 bool occlusionQuery = false;
 int visibilityBudget = ViewProbe.OcclusionState.DefaultVisibilityBudget;
@@ -894,8 +898,22 @@ for (int i = argStart; i < args.Length; i++)
     else if (args[i] == "--planes") { showPlanes = true; textured = true; }
     else if (args[i] == "--occlusion" && i + 1 < args.Length) { occlusionMode = args[++i].ToLowerInvariant(); textured = true; }
     else if (args[i] == "--planes-report") { planesReport = true; textured = true; }
+    else if (args[i] == ViewProbe.PlanesReportSelection.Flag)
+    {
+        if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) || planesSelectionPath is not null)
+        { Console.Error.WriteLine("--planes-report-selection needs one file; supply a single selection file after the flag."); return 2; }
+        planesSelectionPath = args[++i];
+    }
+    else if (args[i] == ViewProbe.PlanesReportSelection.MapFlag)
+    {
+        if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal) || planesSelectionMapPath is not null)
+        { Console.Error.WriteLine("--planes-report-selection-map needs one file; supply a single map after the flag."); return 2; }
+        planesSelectionMapPath = args[++i];
+    }
     else if (args[i] == ViewProbe.DepthMeasurement.Flag) depthMeasurement = true;
     else if (args[i] == ViewProbe.DepthMeasurement.KeepAllMasksFlag) keepAllMasks = true;
+    else if (args[i] == ViewProbe.DepthMeasurement.VisibleBandFlag) visibleBandCounts = true;
+    else if (args[i] == ViewProbe.DepthMeasurement.MeasureSelectionFlag) measureSelection = true;
     else if (args[i] == ViewProbe.OcclusionQueryPass.Flag) occlusionQuery = true;
     // The deliberate opt-out from failing on an asset that was found and could not be read. It is
     // also honoured as an environment variable so an existing caller can pass it through without
@@ -1069,6 +1087,14 @@ if (!textured && worklistPaths.Count == 0 && navAt.Count + clearAt.Count + insid
 }
 if (!planesReport && Array.IndexOf(args, "--planes-reach") >= 0)
 { Console.Error.WriteLine("--planes-reach only means anything with --planes-report: it is how far behind each plane the report looks for solid collision."); return 1; }
+if (planesSelectionPath is not null)
+{
+    if (!planesReport || interactiveMode)
+    { Console.Error.WriteLine("--planes-report-selection requires a non-interactive planes report; add --planes-report and remove --interactive."); return 2; }
+    try { planesSelection = ViewProbe.PlanesReportSelection.Read(planesSelectionPath); }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+    { Console.Error.WriteLine("The report selection could not be read; correct the path and selection JSON: " + ex.Message); return 2; }
+}
 if (Array.IndexOf(args, "--visibility-budget") >= 0 && (!planesReport || interactiveMode))
 { Console.Error.WriteLine("--visibility-budget requires --planes-report in a non-interactive view."); return 1; }
 if (planesReach <= 0f)
@@ -1248,6 +1274,18 @@ if (guiLaunch && worklist is not null && !interactiveMode && batchProgress is nu
 }
 if (keepAllMasks && !depthMeasurement)
 { Console.Error.WriteLine("--keep-all-masks only means anything with --depth-measurement, since without it every mask is already written; add --depth-measurement or drop it."); return 1; }
+if (visibleBandCounts && (!depthMeasurement || size != OcclusionPixelScore.Width || MathF.Abs(canvasAspect - 1f) > 1e-6f))
+{ Console.Error.WriteLine("--occlusion-band-counts requires --depth-measurement --size 1200 --aspect 1:1; use the frozen scorer's raster or drop the flag."); return 2; }
+if (planesSelectionMapPath is not null)
+{
+    if (worklist is null || planesSelection is not null || !measureSelection || !depthMeasurement || !planesReport || interactiveMode)
+    { Console.Error.WriteLine("A selection map requires a non-interactive measured worklist and cannot be combined with a global selection."); return 2; }
+    try { planesSelectionMap = ViewProbe.PlanesReportSelection.ReadMap(planesSelectionMapPath, worklist.Cells.SelectMany(c => c.Shots).Select(s => s.Label)); }
+    catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or InvalidOperationException or ArgumentException)
+    { Console.Error.WriteLine("Selection map refused: " + ex.Message); return 2; }
+}
+if (measureSelection && (!depthMeasurement || (planesSelection is null && planesSelectionMap is null)))
+{ Console.Error.WriteLine("--planes-measure-selection requires --depth-measurement and --planes-report-selection; name the subjects and planes to measure."); return 2; }
 if (occlusionQuery && !depthMeasurement)
 { Console.Error.WriteLine("--occlusion-query only applies with --depth-measurement, whose isolated draws it counts; add --depth-measurement or drop the flag."); return 1; }
 if (depthMeasurement && !planesReport)
@@ -1695,22 +1733,8 @@ var floorGeo = new Dictionary<string, (Aabb Box, TriangleSoup Soup)?>(StringComp
     if (res.Sources.Count > 0)
     {
         var (bytes, _) = AssetResolver.ReadPlacementSource(res.Sources[0]);
-        if (bytes is not null && NifGeometry.Measure(bytes, includeTriangles: true).Model is { } m)
-        {
-            bool anySolid = m.CollisionBodies is not null
-                && m.CollisionBodies.Any(b => b.Solid && CollisionLayers.IsActorSolid(b.Layer));
-            var solid = m.HasCollision && anySolid
-                ? m.CollisionSoupFor(b => b.Solid && CollisionLayers.IsActorSolid(b.Layer)) : null;
-            if (m.HasCollision && anySolid && m.CollisionComplete && solid is { TriangleCount: > 0 })
-            {
-                var box = Aabb.Empty;
-                foreach (var v in solid.Vertices) box = box.Add(v);
-                if (!box.IsEmpty) got = (box, solid);
-            }
-            else if (m.HasCollision && anySolid && m.Soup is { TriangleCount: > 0 and <= 300_000 } rs
-                     && !m.Bounds.IsEmpty)
-                got = (m.Bounds, rs);          // fallback: an incomplete decode, labelled by this branch
-        }
+        if (bytes is not null)
+            got = HarnessShared.StationFloorGeometry.Select(NifGeometry.Measure(bytes, includeTriangles: true).Model).Geometry;
     }
     floorGeo[rel] = got;
     return got;
@@ -1867,6 +1891,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     string routeLabel = "";
     float? shotFloorZ = null;
     HarnessShared.WorklistShot? shotSpec = null;   // the shot's own props, routes and NPCs, each applied where it belongs below
+    var shotPlanesSelection = planesSelectionMap is null ? planesSelection : planesSelectionMap[worklist!.Cells[wlCell].Shots[wlShot].Label];
     // The camera INPUTS this shot renders from, kept so the frame can name the command that
     // reproduces IT rather than the whole worklist's. Null outside a worklist, where the process's
     // own command line already is that command.
@@ -1896,6 +1921,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         // so a legacy worklist renders exactly as it always did (Piranha, 2026-09-15).
         canvasAspect = cliCanvasAspect;
         if (wshot.Aspect is { } shotAspect) canvasAspect = shotAspect;
+        if (visibleBandCounts && MathF.Abs(canvasAspect - 1f) > 1e-6f)
+            throw new InvalidOperationException("Occlusion band counts require every worklist shot to use a square frame; remove its aspect override.");
         if (wshot.Nav is { } shotNav) navMode = shotNav;
         if (wshot.CullAbove is { } shotCull) cullAbove = shotCull;
         if (wshot.Planes is { } shotPlanes) showPlanes = shotPlanes;
@@ -2235,34 +2262,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                                              mato.Model?.File.GivenPath, mato.NoiseUvScale);
                     // NOT continue: MATO is modeled, and the block below wants its model path too.
                 }
-                bool collectedModel = false;
-                if (rec is IModeledGetter mo && mo.Model?.File is { } f && !string.IsNullOrWhiteSpace(f.GivenPath))
-                {
-                    var smr = (ISkyrimMajorRecordGetter)rec;
-                    baseMesh[smr.FormKey] = f.GivenPath;
-                    collectedModel = true;
-                    // Editor-marker classification: the Is-Marker header flag (0x00800000) ONLY —
-                    // that is the engine's own rule for not rendering a base. The old name
-                    // heuristics (*marker* EditorID or model path) over-matched real drawn
-                    // geometry: Markers\BlackPlane01.nif is the VANILLA gap-sealing black plane
-                    // (record flags 0, nine lit BSTriShapes, the same job as Lux's shadow planes)
-                    // and dropping it as a marker opened sky-blue holes in every Grand Solitude
-                    // floor seam (2026-08-28). The cases the heuristics were added for need no
-                    // rule at all: furniture-marker and dummy NIFs contain zero drawable shapes,
-                    // and MarkerX/Teleport-style meshes are single effect-shader shapes the
-                    // per-shape unshadeable filter already drops.
-                    bool marker = (smr.MajorRecordFlagsRaw & 0x00800000) != 0;
-                    if (marker) baseIsMarker.Add(smr.FormKey);
-                    if (!string.IsNullOrWhiteSpace(smr.EditorID)) baseEditorId[smr.FormKey] = smr.EditorID!;
-                    baseType[smr.FormKey] = rec.GetType().Name.Replace("BinaryOverlay", "");
-                    // OBND as the record states it — its own offset kept, not centred on the
-                    // origin — so the world box lands where the engine's bounds do.
-                    if (rec is IObjectBoundedGetter ob && ob.ObjectBounds is { } bnd)
-                        baseObnd[smr.FormKey] = (
-                            new Vec3(Math.Min(bnd.First.X, bnd.Second.X), Math.Min(bnd.First.Y, bnd.Second.Y), Math.Min(bnd.First.Z, bnd.Second.Z)),
-                            new Vec3(Math.Max(bnd.First.X, bnd.Second.X), Math.Max(bnd.First.Y, bnd.Second.Y), Math.Max(bnd.First.Z, bnd.Second.Z)));
-                    else baseObnd.Remove(smr.FormKey);
-                }
+                // Preserve known model-less bases and winning removals; BaseModel owns the
+                // world-model choice and the header flag alone identifies editor markers.
+                ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd);
                 // STAT.Material -> MATO, with STAT.MaxAngle beside it. This is the ONLY path a
                 // covering reaches the world by (Static is the only modeled record type carrying
                 // a FormLink<IMaterialObjectGetter>), so this one line is the whole wiring.
@@ -2274,7 +2276,6 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                         baseMato[stat.FormKey] = (mk, stat.MaxAngle);
                     else baseMato.Remove(stat.FormKey);
                 }
-                _ = collectedModel;
             }
 
             walkRecordsSw.Stop();
@@ -2348,10 +2349,19 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             ? retainedToken : ViewProbe.WorldReadChoice.Token(false);
         cellKey = f.CellKey; cellLabel = f.CellLabel; interior = f.Interior;
         targetWorldspace = f.TargetWorldspace; targetGrid = f.TargetGrid;
+        visibleSet = f.LoadedCells;
         foreach (var x in f.WinningRefs) winRef[x.Key] = x.Value;
         foreach (var x in f.PersistentRefs) persistentWin[x.Key] = x.Value;
         winWalk.Reset(f.TakenOut);
-        if (!f.Interior && f.TargetGrid is { } edgeGridR) { winWalk.TrackEdge(f.TargetWorldspace, edgeGridR, ringRefs); winWalk.RestoreEdge(f.EdgeRefs); if (f.LargeState is { } ls) winWalk.RestoreLarge(ls); }
+        if (!f.Interior && f.TargetGrid is { } edgeGridR)
+        {
+            winWalk.TrackEdge(f.TargetWorldspace, edgeGridR, ringRefs);
+            winWalk.SetVisible(visibleSet);
+            winWalk.RestoreEdge(f.EdgeRefs);
+            if (f.LargeState is { } ls) winWalk.RestoreLarge(ls);
+        }
+        ViewProbe.DistantLodLayer.Target = !interior && targetGrid is not null ? targetWorldspace : FormKey.Null;
+        ViewProbe.DistantLodLayer.WalkCells = visibleSet;
         foreach (var x in f.DisabledFlags) refDisabledFlag.Add(x);
         foreach (var x in f.EnableParents) refEnableParent[x.Key] = x.Value;
         foreach (var x in f.RefEditorIds) refEditorIdAll[x.Key] = x.Value;
@@ -2401,6 +2411,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         {
             CellKey = cellKey!.Value, CellLabel = cellLabel, Interior = interior,
             TargetWorldspace = targetWorldspace, TargetGrid = targetGrid,
+            LoadedCells = visibleSet?.ToHashSet(),
             WinningRefs = winRef.ToDictionary(x => x.Key, x => ViewProbe.CellWalkFacts.Copy(x.Value)),
             TakenOut = winWalk.TakenOutSnapshot(),
             EdgeRefs = winWalk.EdgeSnapshot().ToDictionary(x => x.Key, x => (ViewProbe.CellWalkFacts.Copy(x.Value.Ref), x.Value.Cell)),
@@ -2710,10 +2721,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         System.Numerics.Vector3? lookPos = look ?? (lookRef is not null ? RefPos(lookRef, 96f) : null);
         if (lookPos is null)
         {
-            float yawDeg = yaw ?? 0f;                       // game convention: 0 = north (+Y), clockwise
-            float yr = float.DegreesToRadians(yawDeg), pr = float.DegreesToRadians(pitch);
-            var dir = new System.Numerics.Vector3(MathF.Sin(yr) * MathF.Cos(pr), MathF.Cos(yr) * MathF.Cos(pr), -MathF.Sin(pr));
-            lookPos = eyePos.Value + dir * 512f;
+            lookPos = HarnessShared.WorklistIo.LookFromAngles(eyePos.Value, yaw ?? 0f, pitch);
         }
 
         // Measurement only (G5 RED, Gate B8): the camera this shot resolved.
@@ -2781,7 +2789,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
         ViewProbe.CellLighting.TargetCell = interior ? cellKey : null;
         ViewProbe.SceneWeather.Resolve(interior, cellKey);
         int fxSkipped = 0, markerSkipped = 0;
-        int deletedSkipped = 0, disabledFlagSkipped = 0, disabledParentSkipped = 0, enabledByParentDrawn = 0, noModel = 0;
+        int deletedSkipped = 0, disabledFlagSkipped = 0, disabledParentSkipped = 0, enabledByParentDrawn = 0, noModel = 0, unreadBase = 0;
         int bosSwapped = 0, bosRandomCount = 0, bosTransformed = 0, bosReflagged = 0;
         var bosByIni = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         // The hover's one-line account of what BOS did to a ref: record base -> effective base, the ini line, the
@@ -2830,7 +2838,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             // ENABLED at runtime — the standard way a mod swaps a whole set in. These used to be
             // silently dropped (a third of the Temple's content).
             if (r.InitiallyDisabled) enabledByParentDrawn++;
-            if (r.Base is not { } bk0) { noModel++; refOutcome[r.FormKey] = ("no-base", null); continue; }
+            if (r.Base is not { } bk0) { noModel++; unreadBase++; refOutcome[r.FormKey] = ("no-base", null); continue; }
             // The Base Object Swapper layer: the base the game LOADS for this ref, at the transform its overrides
             // give it. A ref the layer flags initially-disabled at init is not drawn, and counted.
             var bk = bk0; var rPos = r.Position; var rRot = r.Rotation; var rScale = r.Scale;
@@ -2860,7 +2868,12 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             }
             // --cell-lighting: every drawn LIGH reference is a point light (CellLighting.cs), model or not.
             if (ViewProbe.CellLighting.Requested && ViewProbe.CellLighting.Bases.ContainsKey(bk)) ViewProbe.CellLighting.Placed.Add((rPos, bk, r.FormKey));
-            if (!baseMesh.TryGetValue(bk, out var rel)) { noModel++; refOutcome[r.FormKey] = ("no-model", BaseEd(r)); refUndrawnAt[r.FormKey] = (rPos, rRot); continue; }
+            if (!baseMesh.TryGetValue(bk, out var rel))
+            {
+                noModel++;
+                if (!baseType.ContainsKey(bk)) unreadBase++;
+                refOutcome[r.FormKey] = ("no-model", BaseEd(r)); refUndrawnAt[r.FormKey] = (rPos, rRot); continue;
+            }
             // Effect meshes (beams, mists, glows) are translucent volumes that drown a first-person
             // shot; the game draws them subtly, this flat-lit pass cannot. Skipped by default,
             // counted, and --fx puts them back. This is the WHOLE-FILE rule only — a solid mesh that
@@ -4704,8 +4717,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             ? ViewProbe.ReplayCommand.ForShot(args, worklist.Cells[wlCell].Cell, shotCam,
                   new ViewProbe.ReplayCommand.ShotView(navMode, cullAbove, showPlanes,
                                                        occlusionMode, stateSpec, canvasAspect),
-                  ViewProbe.ReplayCommand.Requires(shotSpec), worklistPaths.Count == 1 ? worklistPaths[0] : null,
-                  shotPlan?.ReplayWorklistPath)
+                  planesSelectionMap is null ? ViewProbe.ReplayCommand.Requires(shotSpec) : "per-view report selections",
+                  worklistPaths.Count == 1 ? worklistPaths[0] : null,
+                  planesSelectionMap is null ? shotPlan?.ReplayWorklistPath : null)
             : replayArgs;
         if (collectArtifacts) completedArtifacts.SetReplay(shotReplay);
         string camMeta = $"args: {shotReplay} | pose: {camPose}"
@@ -5160,12 +5174,16 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             {
                 var eyeS = eyePos.Value;
                 var rows = new List<object>();
+                // Output projection does not narrow blockers; an explicit measurement mode separately limits isolation.
+                var projection = shotPlanesSelection?.Apply(os.Refs, planes, measurementLimited: measureSelection);
+                IReadOnlyList<ViewProbe.PlaneRender> reportPlanes = projection?.Planes ?? planes;
+                IReadOnlyList<ViewProbe.RefOcclusion> reportRefs = projection?.Refs ?? os.Refs;
                 // Each candidate body once; every plane below carries only its overlays (schema v2).
-                var candidateBodies = ViewProbe.PlanesReportCandidates.Bodies(os.Refs, planes.Count);
-                Console.WriteLine($"   ---- occlusion planes report: {planes.Count} plane(s) in {cellLabel}{(interior || !ringRefs ? "" : " + ring")}, "
+                var candidateBodies = ViewProbe.PlanesReportCandidates.Bodies(reportRefs, reportPlanes.Count);
+                Console.WriteLine($"   ---- occlusion planes report: {reportPlanes.Count} of {planes.Count} plane(s) in {cellLabel}{(interior || !ringRefs ? "" : " + ring")}, "
                                 + $"from eye {eyeS.X:0},{eyeS.Y:0},{eyeS.Z:0}; collision reach {planesReach:0} u behind each ----");
                 int noCollisionCandidates = 0, noneWithinReach = 0, touching = 0, cullNothing = 0, cullsVisible = 0;
-                foreach (var p in planes)
+                foreach (var p in reportPlanes)
                 {
                     string rot = $"{float.RadiansToDegrees(p.Rotation.X):0.#},{float.RadiansToDegrees(p.Rotation.Y):0.#},{float.RadiansToDegrees(p.Rotation.Z):0.#}°";
                     Console.WriteLine($"   PLANE {p.Key} = FormID {p.RuntimeId}  {p.KindLabel} {p.ExtentLabel}"
@@ -5245,7 +5263,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                         rotationDeg = new[] { float.RadiansToDegrees(p.Rotation.X), float.RadiansToDegrees(p.Rotation.Y), float.RadiansToDegrees(p.Rotation.Z) },
                         scale = p.Scale, provenance = p.ProvenanceLabel, definedBy = p.DefinedBy, changedBy = p.ChangedBy, chain = p.Chain,
                         cullCount = culled.Count, straddling, visibleCulled = visible,
-                        candidates = ViewProbe.PlanesReportCandidates.Overlays(os.Refs, p, candidateBodies.Count),
+                        candidates = ViewProbe.PlanesReportCandidates.Overlays(reportRefs, p, candidateBodies.Count),
                         largestCulled = largest.Select(r => new { formKey = r.Ref.RefKey.ToString(), editorId = r.Ref.BaseEditorId, size = new[] { r.Size.X, r.Size.Y, r.Size.Z }, visible = r.Visible }).ToList(),
                         visibleLargest = visibleLargest.Select(r => new { formKey = r.Ref.RefKey.ToString(), editorId = r.Ref.BaseEditorId, size = new[] { r.Size.X, r.Size.Y, r.Size.Z } }).ToList(),
                         behind = bestRef is { } br2
@@ -5254,7 +5272,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                         reach = planesReach, collisionMethod = "supporting 5x5 ray sample; legacy record-OBND broad phase; not an exhaustive architecture or visibility test",
                     });
                 }
-                Console.WriteLine($"   ---- research report: {cullNothing} of {planes.Count} plane(s) have no predicted culling; "
+                Console.WriteLine($"   ---- research report: {cullNothing} of {reportPlanes.Count} reported plane(s) have no predicted culling; "
                                 + $"{cullsVisible} predict culling of shapes with visible rendered samples ({os.VisibleCulledCount} unique ref(s)); inspect coverage; "
                                 + $"{touching} touching solid collision behind, {noneWithinReach} with none within {planesReach:0} u, "
                                 + $"{noCollisionCandidates} with no collision-bearing candidate behind at all ----");
@@ -5282,6 +5300,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                             .OrderBy(r => r.subject, StringComparer.Ordinal).ToList(),
                     });
                 var inputJson = System.Text.Json.JsonSerializer.Serialize(new { plugins, stateSpec, bosMode, keepFx, cullAbove, size,
+                    occlusionBandPolicy = visibleBandCounts ? OcclusionPixelScore.Policy : null,
+                    measurementSelectionSha256 = measureSelection ? shotPlanesSelection?.Sha256 : null,
                     texturePolicy = ViewProbe.TexturePolicy.Current.Token,
                     worldRead = ViewProbe.WorldReadChoice.ShotToken,   // which read the walk came from (WorldReadFeed.cs)
                     visibilityBudget = os.VisibilityBudget,
@@ -5294,16 +5314,33 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                         position = new[] {p.Position.X,p.Position.Y,p.Position.Z}, bounds = new[] {p.Bounds.X,p.Bounds.Y,p.Bounds.Z} }).ToArray(),
                     assets = os.Refs.Select(r => new { mesh = r.Ref.MeshRelPath, sha256 = r.AssetHash,
                         issue = r.Issue }).Distinct().ToArray() });
+                // Measurement failures are distinct from the population policy's inference below. A consumer may
+                // qualify this finite renderer population; this never asserts a complete live-game population.
+                var depthScene = visibleBandCounts ? new
+                {
+                    schema = ViewProbe.DepthCoverage.Schema, issues = os.DepthIssues.ToArray(), unreadBase,
+                    complete = os.DepthIssues.Count == 0 && unreadBase == 0,
+                    policy = ViewProbe.DepthCoverage.Policy,
+                    requestedRing = interior ? null : ringMode,
+                    requestedCellCount = interior ? (int?)null : visibleSet?.Count ?? (ringRefs ? 9 : 1),
+                    scope = visibleSet is not null
+                        ? "same-camera unculled renderer population in the explicitly requested cells, with the existing bounds-reaching edge and listed-large-reference additions; excludes runtime populations and does not certify general game visibility"
+                        : "same-camera unculled renderer population; ±2 edge and ±5 listed large references entering the 3x3; excludes runtime populations and does not certify general game visibility"
+                } : null;
                 // The scene's scope, said where a reader of the verdicts looks (V1, lane V 2026-10-10): the ±2 game grid
                 // the ring edge is drawn to is the engine default by inference, not a reading.
-                if (!interior && ringRefs)
+                if (!interior && ringRefs && visibleSet is not null)
+                    os.SceneIssues.Add($"renderer explicitly requested {visibleSet.Count} cells (--ring {ringMode}), with existing bounds-reaching edge and listed-large-reference additions; this finite population does not certify live-game streaming or LOD");
+                else if (!interior && ringRefs)
                     os.SceneIssues.Add($"scene drawn to the game's loaded grid ±{ViewProbe.WinningRefWalk.EdgeRadius} by inference "
                                      + "(uGridsToLoad unset in the INIs, not read in game); large references the worldspace's lists name are drawn to "
                                      + $"±{ViewProbe.WinningRefWalk.LargeRadius} when their bounds enter the 3x3 (measured in game); content beyond the 3x3 is not drawn");
                 var sceneScope = interior ? null : new
                 {
-                    rule = ringRefs ? "target cell, its ±1 ring, and references anchored up to edgeRadius cells out whose placed bounds enter the 3x3"
+                    rule = visibleSet is not null ? "explicitly requested cells, with existing bounds-reaching edge and listed-large-reference additions"
+                        : ringRefs ? "target cell, its ±1 ring, and references anchored up to edgeRadius cells out whose placed bounds enter the 3x3"
                                     : "target cell only (--no-ring-refs)",
+                    requestedRing = ringMode, requestedCellCount = visibleSet?.Count ?? (ringRefs ? 9 : 1),
                     edgeRadius = ringRefs ? ViewProbe.WinningRefWalk.EdgeRadius : 0,
                     edgeRadiusBasis = "inferred",
                     edgeAdmitted = edgeAdmittedCount, edgePlanesAdmitted = edgePlanesAdmittedCount,
@@ -5320,7 +5357,11 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     rule = ViewProbe.ShapeCullPolicy.Identity, scope = ViewProbe.ShapeCullPolicy.Scope,
                     ruleSha256 = ViewProbe.ShapeCullPolicy.Sha256, ruleConfiguration = ViewProbe.ShapeCullPolicy.Configuration,
                     inputSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(inputJson))),
-                    inputIdentityScope = "record files, source mesh bytes, effective scene placements, planes, camera, state, visibility budget and texture policy; texture/material assets not yet fingerprinted",
+                    inputIdentityScope = visibleBandCounts
+                        ? "record files, source mesh bytes, effective scene placements, planes, camera, state, visibility budget, renderer and static alpha-tested diffuse bytes/providers; inspect depthInputs and depthScene completeness"
+                        : "record files, source mesh bytes, effective scene placements, planes, camera, state, visibility budget and texture policy; texture/material assets not yet fingerprinted",
+                    configurationFingerprint = reportedConfiguration?.Identity("load-time", stateSpec ?? "baseline").Fingerprint,
+                    depthScene,
                     appearance = shotDepthMeasurement?.Appearance() ?? (object)new { status = "unassessed", reasonCode = "appearance_inputs_not_fingerprinted",
                         reason = "Texture/material inputs and renderer fallbacks are not qualified; geometry visibility is not a claim of matching game appearance." },
                     plugins, assemblies = new[] { typeof(ViewProbe.ShapeOcclusion).Assembly.Location, typeof(SphereBound).Assembly.Location,
@@ -5361,7 +5402,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 // Straight to the file rather than to a string first: this document is ~600 MB of
                 // indented JSON and the string was a gigabyte of UTF-16 on top of it. The bytes are
                 // the same bytes, and the file only takes its own name once it is complete.
-                ViewProbe.ReportSink.Write(jsonPath, doc);
+                ViewProbe.ReportSink.Write(jsonPath, projection?.Attach(doc) ?? doc);
                 if (collectArtifacts)
                 {
                     completedArtifacts.AddClosed(jsonPath, "report");
@@ -5380,7 +5421,9 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                    IReadOnlyList<System.Numerics.Vector3>? diffs = null)
         {
             reportRenderPath = outFile;
-            shotDepthMeasurement = depthMeasurement ? new ViewProbe.DepthMeasurement { KeepAllMasks = keepAllMasks, OcclusionQuery = occlusionQuery } : null;
+            shotDepthMeasurement = depthMeasurement ? new ViewProbe.DepthMeasurement { KeepAllMasks = keepAllMasks,
+                OcclusionQuery = occlusionQuery, VisibleBand = visibleBandCounts,
+                MeasurementSelection = measureSelection ? shotPlanesSelection : null } : null;
             int rendered = ViewProbe.TexturedScene.RenderToPng(
                    scene, assets, dataDir, modFolders, overwriteDir,
                    (eyePos.Value, lookPos.Value, fov), g, r, terrainPatches, terrainLayers, navMode, navColor,

@@ -66,6 +66,13 @@ public static class EvidenceIntegrity
                 continue;
             }
             // its own outputs and the run-internal inputs it was measured against
+            if (OcclusionRun.ReceiptClosure(run, r) is { } closure)
+            {
+                defects.Add(new PyDict { ["key"] = k, ["kind"] = "receipt-mismatch", ["path"] = PyPath.RelTo(run, rpath),
+                    ["recorded"] = "complete occlusion artifact chain", ["found"] = closure,
+                    ["nextAction"] = "restore the complete receipt and its artifacts, or rerun the check" });
+                bad[k] = "receipt-mismatch"; continue;
+            }
             var rows = new List<(object? rel, object? recorded, string label)>();
             foreach (var o in Ev.Items(r.Get("outputs"))) rows.Add((Ev.G(o, "path"), Ev.G(o, "sha256"), "output"));
             var c = Ev.OrEmpty(r.Get("consumed"));

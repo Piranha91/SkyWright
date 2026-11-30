@@ -719,6 +719,99 @@
       }
     },
     {
+      "id": "occlprobe",
+      "kind": "csharp-exe",
+      "path": "_geometry-harness/occlprobe/occlprobe.csproj",
+      "adapter": "csharp",
+      "stageSource": "counted",
+      "answers": [
+        "Which occlusion planes hide an object of another mod from a standing place, and does the hiding need both mods?"
+      ],
+      "useWhen": "A held exterior occlusion search for selected mods: --check derives the relevant source/holder worlds, proposes finite observing cameras, and renders exact proven candidates under one allowance. It preserves possible witnesses, partial and unassessed coverage, and a portable continuation checkpoint; it is not game admission or a clear-world conclusion. Explicit --directed, recorded --stations and bounded audit modes remain available as instruments. Attribution and pixel scoring keep their Engine owners. Controller and UI integration are separate from the normal command.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/occlprobe/Program.cs",
+          "anchor": "// occlprobe — which occlusion planes hide another mod's content, and from where"
+        }
+      ],
+      "inputs": [
+        "A load order (profile or --order candidate) and --check --target PLUGIN, using the packaged held research rule; alternatively an explicit occlusion rule with --directed REQUEST.json or viewprobe --stations files, or a bounded record/view audit request."
+      ],
+      "outputs": [
+        "A skywright.occlusion-check/1 result with hashed portable scope/request/rule/search/checkpoint/report artifacts; or a directed measured/geometry result, recorded geometry result, record audit or view audit. Geometry candidates require rendered visibility evidence; all current visibility claims remain held."
+      ],
+      "flagCoverage": {
+        "parser": "csharp-args",
+        "path": "_geometry-harness/occlprobe/Program.cs"
+      },
+      "modifiers": {
+        "--instance": "MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config).",
+        "--game": "Game directory (else the harness config, only for its own instance).",
+        "--profile": "MO2 profile name (else the harness config, only for its own instance).",
+        "--order": "Walk this candidate configuration (CandidateFile) instead of the profile's order.",
+        "--occlusion-rule": "The occlusion rule file the renders use (A10); required.",
+        "--stations": "A viewprobe --stations file; its accepted stations are the standing places (repeatable; at least one).",
+        "--target": "A selected plugin: a candidate is kept only when one of its two mods is a target's mod (repeatable; none lists every candidate).",
+        "--official-files-as-mods": "An instrument flag: each of the game's own files is a mod of its own (Bethesda's files against each other).",
+        "--only-planes": "An instrument flag: test only the planes a file names (plane FormKeys, one a line).",
+        "--check": "Automatically scope selected mods' source/holder worlds and measure proven candidates under one allowance; emit a portable held result with possible witnesses, partial coverage and a continuation checkpoint.",
+        "--audit-records": "Export the requested record version chains and enable-parent closure, bounded to 256 keys, using a file of FormKeys; no stations, rule, models or render required, and no hiding verdict inferred.",
+        "--audit-views": "Replay one to 128 explicit plane/content/eye requests through the attribution owner, with bounded record closure, model hashes and diagnostic counterfactual steps; no station survey or render, and no legal-station or visible-loss claim.",
+        "--directed": "Read an occlprobe/directed-request/1 request naming plane cells, relevant worlds and explicit child footprints; search finite live viewpoints with lazy model reads and no route survey. Results are geometry candidates, not rendered findings.",
+        "--measure-directed": "Measure exact proven candidates during directed search under the same allowance; use the existing renderer, full blocker population and explicit subject selection, retain completed immutable reports for continuation, and keep game admission held.",
+        "--render-driver-selftest": "Run synthetic directed checks plus the real controller package lookup and measured-mode continuation; needs built viewprobe/runcontrol siblings, starts no GPU renderer or game.",
+        "--allowance-seconds": "Directed cooperative allowance including setup, default 120 seconds; mandatory input verification and in-flight operations may extend elapsed time and are reported. Budget expiry preserves partial scope with exit 3.",
+        "--resume": "Continue a directed .work.jsonl checkpoint under identical configuration, scope, state, rule, camera policy and build; revalidate all consumed model providers and bytes first.",
+        "--world-read-cache": "Prepared world-read folder for recorded and directed modes, else SKYWRIGHT_WORLD_READ_CACHE or the shared default; cold preparation cost is included.",
+        "--out": "Write the geometry result here (required).",
+        "--self-test": "Run the probe's known answers (plane recognition, mod labels, station files) and exit."
+      }
+    },
+    {
+      "id": "doorprobe",
+      "kind": "csharp-exe",
+      "path": "_geometry-harness/doorprobe/doorprobe.csproj",
+      "adapter": "csharp",
+      "stageSource": "counted",
+      "answers": [
+        "Which load-door return links changed, and which authored support surfaces and local navigation facts surround the declared arrival?"
+      ],
+      "useWhen": "The held geometry.load-door check. Prepared source/far/enable histories compare return links in the door's own view and the combination. A changed return link is a record fact, not proof that an intentional one-way door is broken. Nearest-navmesh distance has no admitted unusable-arrival threshold. Optional --arrival-facts acquires all support storeys, local navigation and optional caller-specified capsule contact facts under one allowance; physical completeness is separate from unknown landing, movement, transition and fall behavior. No game launch or behavioral admission is supplied by this probe.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/doorprobe/Program.cs",
+          "anchor": "// doorprobe — load doors another mod broke on the far side"
+        }
+      ],
+      "inputs": [
+        "A load order (profile or --order candidate); optionally an earlier emit (--base)."
+      ],
+      "outputs": [
+        "A conflict file of held DOOR-PAIR record rows and explicit unjudged arrival behavior, with separate support/navigation coverage when requested; historical --base rows are re-asked under the current held rules.",
+        "Beside it OUT.json.doors.json: every door's readings in both views, its far door and its verdicts."
+      ],
+      "flagCoverage": {
+        "parser": "csharp-args",
+        "path": "_geometry-harness/doorprobe/Program.cs"
+      },
+      "modifiers": {
+        "--instance": "MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config: refused instance-not-explicit).",
+        "--game": "Game directory (else the harness config, only for its own instance).",
+        "--profile": "MO2 profile name (else the harness config, only for its own instance).",
+        "--order": "Walk this candidate configuration (CandidateFile) instead of the profile's order.",
+        "--emit": "Write the conflict file here (required); OUT.json.doors.json beside it.",
+        "--base": "An earlier doorprobe emit: each of its rows re-asked under this order (Predicates).",
+        "--cells": "Only the doors in these cells (editor ids or FormKeys, comma-separated): an instrument run.",
+        "--world-read": "on (default) reads compact prepared source/far/enable histories with no geometry; off retains the whole-order comparison and descriptive navmesh diagnostics.",
+        "--world-read-cache": "Folder for the shared prepared world files (else SKYWRIGHT_WORLD_READ_CACHE).",
+        "--arrival-facts": "With prepared world reads, acquire shared physical support and local navigation facts at declared arrivals; unvisited or incomplete views remain explicit, with no landing or behavioral verdict.",
+        "--arrival-body": "With --arrival-facts, BOTTOM,TOP,RADIUS specifies a caller-supplied capsule hypothesis; no default body or calibrated movement claim is inferred.",
+        "--arrival-allowance-seconds": "One allowance for the entire arrival-fact phase, default 120 seconds; final input verification is mandatory and can extend wall time.",
+        "--self-test": "Run the known answers on a synthetic order and exit.",
+        "--write-kd-emits": "Write the self-test's KD22 emits (baseline, arm, reverse) and the wording fixture kd-full.json into a folder, and exit."
+      }
+    },
+    {
       "id": "recordprobe",
       "kind": "csharp-exe",
       "path": "_geometry-harness/recordprobe/recordprobe.csproj",
@@ -1333,7 +1426,7 @@
       "answers": [
         "Do the load-order and geometry rules pass their constructed known-answer cases?"
       ],
-      "useWhen": "Qualify detector and precedence-rule changes against synthetic controls with predetermined outcomes.",
+      "useWhen": "Qualify detector and precedence-rule changes against synthetic controls with predetermined outcomes; --only stations runs the existing station proof and frozen default-camera hashes alone, and --only route-stations runs the existing route survey proof.",
       "evidence": [
         {
           "path": "_geometry-harness/proofprobe/Program.cs",
@@ -3676,7 +3769,11 @@
         "--switch-map": "Set switch map for this invocation; consult the linked parser for accepted values.",
         "--tex": "Set tex for this invocation; consult the linked parser for accepted values.",
         "--visibility-budget": "Set visibility budget for this invocation; consult the linked parser for accepted values.",
+        "--planes-report-selection": "Limit completed report rows to the planes and subjects in an occlusion-report-selection/1 file; preserve the full measured scene, refuse missing requested keys, and disclose selected scope and file identity.",
+        "--planes-report-selection-map": "Use an occlusion-report-selection-map/1 file to bind each view to its own hashed plane/subject selection, preserving the full blocker scene while batching exact cameras.",
+        "--planes-measure-selection": "With --depth-measurement and --planes-report-selection: isolate only requested subjects culled by requested planes; preserve the full blocker scene, mark omitted measurements unassessed, and report partial measurement counts and identity.",
         "--depth-measurement": "With --planes-report: the same depth measurement without appearance work (only alpha-tested diffuses load; masks only for shapes with visible pixels).",
+        "--occlusion-band-counts": "With --depth-measurement and a 1200-square frame: include per-shape visible counts in the frozen central rows [262,938), using the same depth comparison as the full visibility count; every worklist shot must remain square.",
         "--keep-all-masks": "With --depth-measurement: write every assessed shape's evidence mask, as the default path does.",
         "--depth-measurement-selftest": "Known answers for the depth-measurement mode's texture keep rule and mask rule; needs no instance or GL context.",
         "--occlusion-query": "With --depth-measurement: count each isolated draw's covered and visible pixels with a GPU occlusion query; only shapes with visible pixels are read back, hashed and checked on the CPU.",
@@ -3714,7 +3811,7 @@
         }
       ],
       "inputs": [
-        "With no arguments: the launcher (Start tab; workbench_act open_profile, select_mods, select_probes, set_output, set_work_folder, run), in free mode on any MO2 instance or houseCARL mode (WB_HOUSECARL_LAUNCH or the housecarl entry of ~/.claude.json); WB_MACHINE for the pipeline's machine file. Or --bundle DIR [--arm A] (a verified evaluation bundle; WB_OUTPUT names the Output Folder writes go under), then viewprobe's command line; optionally WB_SCRIPT steps for a headless run, and WB_MCP_PORT for the MCP state tools on 127.0.0.1."
+        "With no arguments: the launcher (Start tab; workbench_act open_profile, select_mods, select_probes, set_output, set_work_folder, run, continue), in free mode on any MO2 instance or houseCARL mode (WB_HOUSECARL_LAUNCH or the housecarl entry of ~/.claude.json); WB_MACHINE for the pipeline's machine file. Continue resumes the original plan of the latest unfinished occlusion result and retains earlier bundles. Or --bundle DIR [--arm A] (a verified evaluation bundle; WB_OUTPUT names the Output Folder writes go under), then viewprobe's command line; optionally WB_SCRIPT steps for a headless run, and WB_MCP_PORT for the MCP state tools on 127.0.0.1."
       ],
       "outputs": [
         "A window with the launcher, the run's ranked Conflicts and Findings tabs, a Records tree and the built scene; staged edits; a new patch plugin under the Output Folder, or a one-sentence refusal; with WB_MCP_PORT (or --mcp-port N), the two MCP tools workbench_state and workbench_act over Streamable HTTP on 127.0.0.1."
@@ -7176,6 +7273,8 @@
       },
       "modifiers": {
         "--self-test": "Run every known answer; exit 0 when all pass. The live cases with the Python tools that remain are skipped, visibly, when python is not on PATH.",
+        "--doors-self-test": "Run only the held-door registry and real differential integration controls; missing required probe builds fail instead of passing by omission.",
+        "--occlusion-self-test": "Run the held occlusion registry, partial-result validation, portable artifact closure and executor receipt controls without a render or game.",
         "--entry": "the mod's selection entry (JSON), for run and arms",
         "--out": "the run folder, for run and status (arms takes it and reads nothing from it); for plan, the new evaluation folder; for bundle, the bundle folder (default RUN/bundle); for verify-bundle and population, the file to write",
         "--machine": "the machine file: lab, game, heavy-stage prefix, lock folder, disk figures",

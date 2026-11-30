@@ -89,7 +89,7 @@ internal static class ActorBand
 
     /// <summary>Resolve the census from the winning skeleton assets, per sex, after collecting the winning races.
     /// Cache by path within this order only; an overridden skeleton can change a race's controller without a RACE edit.</summary>
-    public static void ResolveControllers(Dictionary<FormKey, RaceFacts> races, AssetResolver assets)
+    public static void ResolveControllers(Dictionary<FormKey, RaceFacts> races, AssetResolver assets, Action<string, string?>? consumed = null)
     {
         var cache = new Dictionary<string, ControllerShapeFact>(StringComparer.OrdinalIgnoreCase);
         ControllerShapeFact Read(string? path)
@@ -100,10 +100,11 @@ internal static class ActorBand
             if (cache.TryGetValue(path, out var hit)) return hit;
             var resolved = assets.ResolveForPlacement(path);
             ControllerShapeFact fact;
-            if (resolved.Sources.Count == 0) fact = new(null, $"skeleton not resolved: {path}");
+            if (resolved.Sources.Count == 0) { consumed?.Invoke(path, null); fact = new(null, $"skeleton not resolved: {path}"); }
             else
             {
                 var (bytes, error) = AssetResolver.ReadPlacementSource(resolved.Sources[0]);
+                if (consumed is not null) consumed(path, bytes is null ? null : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
                 fact = bytes is null ? new(null, $"skeleton unreadable: {path}: {error}") : SkeletonController.Inspect(bytes);
             }
             return cache[path] = fact;

@@ -99,6 +99,7 @@ internal interface IWorkbenchScene
     /// <summary>Gate C: nudge one object of the open conflict in the background (refused in one sentence before any work); the
     /// sentence says it started. <see cref="NudgeRunning"/> holds the run, <see cref="NudgeState"/> what it has done.</summary>
     Task<string> NudgeAsync(FormKey key) => throw new InvalidOperationException("this scene cannot nudge: it has no write target or no bundle to prove a position with.");
+    Task<string> TryNudgeAgainAsync(FormKey key) => throw new InvalidOperationException("this scene cannot try another nudge; open an editable conflict scene.");
     /// <summary>Gate C: stop a running nudge; one sentence.</summary>
     string AbortNudge() => "no nudge is running.";
     /// <summary>Gate D: nudge a cell's (<paramref name="scope"/> "cell") or a plugin's ("plugin") overlap rows as one batch.</summary>

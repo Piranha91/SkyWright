@@ -1,0 +1,80 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace Workbench;
+
+/// <summary>A geometry.load-door row as a modder reads it. Read from the summary doorprobe wrote (DoorEmit.Summary):
+/// "door {door} from {plugin} in {cell}; to {far door} in {arrival}; characters: {reading} from {plugin}'s navmesh; own:
+/// {reading}; {across|above|below}", "...; the far door {leads to X|leads nowhere|was removed} with {plugin}; it led back
+/// with its own plugin's records", or "...; not judged: {reason}". A row claims only what the check measured (Gate A review
+/// ruling 5): where characters can walk on from, never that the player falls; the player's part is said not checked yet.</summary>
+internal static partial class DoorWords
+{
+    internal const string CheckId = "geometry.load-door";
+    internal const string PlayerNotChecked = "Whether the player arrives safely there is not checked yet.";
+
+    [GeneratedRegex(@"^door (?<door>.+?) from (?<a>.+?) in (?<cell>[^;]+); to (?<far>\S+) in (?<arr>[^;]+); (?<rest>.+)$")]
+    private static partial Regex Head();
+
+    [GeneratedRegex(@"^characters: (?<w>.+?) from (?<b>.+?)'s navmesh; own: (?<o>.+?); (?<side>across|above|below)$")]
+    private static partial Regex Arrival();
+
+    [GeneratedRegex(@"^the far door (?<state>leads to \S+|leads nowhere|was removed) with (?<b>.+?); it led back with its own plugin's records$")]
+    private static partial Regex Pair();
+
+    [GeneratedRegex(@"^not judged: (?<why>.+)$")]
+    private static partial Regex NotJudged();
+
+    [GeneratedRegex(@"^(?<h>[\d.]+) u across and (?<v>[-+]?[\d.]+) u up$")]
+    private static partial Regex Measured();
+
+    [GeneratedRegex(@"^more than (?<n>[\d.]+) u across$")]
+    private static partial Regex Beyond();
+
+    static string Units(string d) => double.TryParse(d, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? $"{Math.Abs(v):0} units" : d + " units";
+
+    static string Door(string door) => door.Contains('(') ? $"the door {door[..door.IndexOf(" (", StringComparison.Ordinal)]}" : $"the door {door}";
+
+    /// <summary>How far the floor characters walk on is from where they arrive, in words, for the side the row fails on.</summary>
+    static string Where(string reading, string side)
+    {
+        if (Beyond().Match(reading) is { Success: true } b) return $"more than {Units(b.Groups["n"].Value)} away";
+        if (Measured().Match(reading) is not { Success: true } m) return reading;
+        return side switch
+        {
+            "above" => $"{Units(m.Groups["v"].Value)} below where they arrive",
+            "below" => $"{Units(m.Groups["v"].Value)} above where they arrive",
+            _ => $"{Units(m.Groups["h"].Value)} to the side",
+        };
+    }
+
+    /// <summary>The row in a sentence, or null for a row of another check or a summary of another shape.</summary>
+    internal static string? Sentence(string checkId, string summary)
+    {
+        if (checkId != CheckId) return null;
+        string s = Regex.Replace(summary, @"\s+", " ").Trim();
+        if (Head().Match(s) is not { Success: true } h) return null;
+        string door = Door(h.Groups["door"].Value), a = h.Groups["a"].Value, cell = h.Groups["cell"].Value, arr = h.Groups["arr"].Value, rest = h.Groups["rest"].Value;
+        if (Arrival().Match(rest) is { Success: true } x)
+        {
+            string side = x.Groups["side"].Value, b = x.Groups["b"].Value;
+            return $"An older check measured the arrival from {door} in {cell} from {a}: in {arr}, {b}'s navigation surface is "
+                   + $"{Where(x.Groups["w"].Value, side)}, and with the navmesh {a} was made for it is {Where(x.Groups["o"].Value, "across")}. "
+                   + "That distance does not establish whether characters can walk on after using the door. "
+                   + PlayerNotChecked;
+        }
+        if (Pair().Match(rest) is { Success: true } p)
+        {
+            string state = p.Groups["state"].Value, b = p.Groups["b"].Value;
+            string now = state.StartsWith("leads to ", StringComparison.Ordinal) ? $"now leads to another door ({state["leads to ".Length..]})"
+                : state == "leads nowhere" ? "now leads nowhere" : "has been removed";
+            return $"{char.ToUpperInvariant(door[0])}{door[1..]} in {cell} from {a} leads to a door in {arr} that {now} because of {b}. With {a}'s own records the two doors led to each other.";
+        }
+        if (NotJudged().Match(rest) is { Success: true } n)
+        {
+            string why = n.Groups["why"].Value;
+            return $"{char.ToUpperInvariant(door[0])}{door[1..]} in {cell} from {a}: not judged. {char.ToUpperInvariant(why[0])}{why[1..]}{(why.EndsWith('.') ? "" : ".")}";
+        }
+        return null;
+    }
+}

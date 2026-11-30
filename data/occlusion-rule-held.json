@@ -1,0 +1,19 @@
+{
+ "identity": "stored-shape-sphere-vertical-portalbox-and-upright-box-silhouette-and-horizontal-portalbox-normal-down-eye-above-eye-to-plane-130u-research-v1-tested-1-site-2-launches",
+ "minimumEyeDistance": 42,
+ "maximumAbsNormalZ": 0.001,
+ "frozen": false,
+ "boxSilhouette": true,
+ "evidence": [
+  "six-21 opposite-side distance observations; side-boundary replication outstanding",
+  "six-28 file-authored isolated shapes and half-size wall",
+  "six-29 matched reference and node scale",
+  "six-32 east-side distance, near-eye and side-boundary observations; visual review pending",
+  "q1 (2026-09-20, runs/2026-09-19-occlusion-compat-eval/q1/GATE-Q1.md): one upright Box, one orientation, one station, one exterior cell \u2014 a bound outside the box's volume and inside its silhouette is culled, a bound inside its volume is culled, a bound in front is drawn; VOLUME refuted",
+  "q1 named-region guard: a standing actor whose bound crosses the silhouette's side plane is drawn under that Box and hidden under a wider PortalBox at the same place",
+  "UNTESTED by all of the above: a union of per-face shadows is not separated from the silhouette; non-upright boxes; a second station, cell or orientation",
+  "Part C (runs/2026-09-25-occlusion-arming-miss-tilted/GATE-C.md): horizontal PortalBox, normal -Z, eye above, eye-to-plane 130 u; ONE site (Whiterun exterior fixture, 00963B), ONE station; 2 scored launches (partC/live-10, live-11), each matching all five sealed labels: a bound below and inside the panel's shadow is culled, a bound above, below-outside, or straddling is drawn; known-answer upright panel H1 in both",
+  "UNTESTED: other eye-to-plane distances (the College -Z stations: 39 at 122.6-141.2 u above the plane, one 709.3 u BELOW it, partC/tilted-geometry.json), a second site or station, a panel tilted from horizontal, a normal-up (+Z) panel, an eye below the plane - the last three stay refused by the rule (proof H3-H6)"
+ ],
+ "horizontalPortalBoxNormalDownEyeAbove": true
+}

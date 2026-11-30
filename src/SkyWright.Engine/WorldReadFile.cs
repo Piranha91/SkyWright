@@ -13,11 +13,13 @@ namespace SkyWright.Engine;
 //  WorldReadFile — ONE PLUGIN'S PREPARED FILE for the shared world read.
 //
 //  Layout (little-endian):
-//    header   magic "SWWORLD1", schema (int32), Engine module version id (16 bytes), the plugin's content sha256 (32 bytes),
+//    header   magic "SWWORLD1", schema (int32), reader source/parser identity (16 bytes), the plugin's content sha256 (32 bytes),
 //             total file length (int64), section count (int32), then per section: kind (int32), offset (int64),
 //             length (int64), sha256 of its bytes (32 bytes)
 //    sections Placements (every cell's placed records, one blob per cell), Meta (plugin name, key table), Cells,
-//             Directory, Bases; a later schema adds kinds (navmesh, land, more base facts) to the table. Schema 5 gives each cell row
+//             Directory, Bases; later schemas add kinds to the table. Schema 8 adds raw base/enable-parent -> cell memberships.
+//             Schema 6 adds conservative
+//             navmesh vertex-grid bounds and completeness to cell rows, and duplicate bits to the navmesh directory. Schema 5 gives each cell row
 //             the box of the grid squares its placed records stand in, and each directory row a duplicate bit. Schema 3 gives each
 //             cell row where its record sits in the plugin (WorldCellLocation) and whether it holds a persistent reference.
 //    end      "SWWEND!!"
@@ -37,7 +39,8 @@ readonly record struct WorldEntry(FormKey Key, PlacedRef? Ref, bool Persistent, 
 sealed record WorldFileCell(FormKey Cell, string? EditorId, bool Interior, FormKey? Worldspace, (int X, int Y)? Grid, bool IsPersistentCell,
                             long Offset, int Length, ulong Check,
                             bool FcInterior, FormKey FcWorldspace, (int X, int Y)? FcGrid, long DataOffset, int DataLength, ulong DataCheck,
-                            bool HoldsPersistent, WorldCellLocation Location, (int MinX, int MinY, int MaxX, int MaxY)? PlacedSquares = null);
+                            bool HoldsPersistent, WorldCellLocation Location, (int MinX, int MinY, int MaxX, int MaxY)? PlacedSquares = null,
+                            (int MinX, int MinY, int MaxX, int MaxY)? NavmeshSquares = null, bool NavmeshBoundsComplete = false);
 
 /// <summary>Where a cell record sits in its plugin, as <see cref="PlacementExtract.FromMod"/> walks it: an interior by its
 /// block, sub-block and place in the sub-block; a worldspace's persistent cell by the worldspace's place in the
@@ -76,6 +79,8 @@ sealed class WorldFile
     public required byte[] DirFlags { get; init; }
     public required ulong[] BaseKeys { get; init; }
     public required WorldFileBase[] Bases { get; init; }
+    public required Dictionary<ulong, int[]> BaseCells { get; init; }
+    public required Dictionary<ulong, int[]> ParentCells { get; init; }
     public required ulong[] NavKeys { get; init; }
     public required int[] NavCell { get; init; }
     public required byte[] NavFlags { get; init; }
@@ -106,7 +111,7 @@ sealed class WorldFile
     /// one): its temporary copy is then deleted at once, so none is left behind.</summary>
     public byte[]? Bytes { get; set; }
 
-    /// <summary><see cref="FlagDuplicate"/> (schema 5): the plugin holds more than one record of the reference; the row is the
+    /// <summary><see cref="FlagDuplicate"/> (references from schema 5, navmeshes from schema 6): the plugin holds more than one record; the row is the
     /// last one walked.</summary>
     public const byte FlagPersistent = 1, FlagDeleted = 2, FlagPlacement = 4, FlagDuplicate = 8;
 
@@ -115,6 +120,10 @@ sealed class WorldFile
     public int FindBase(FormKey key) => Search(BaseKeys, key);
     /// <summary>The navmesh directory row of a navmesh, or -1 when this plugin holds no record of it.</summary>
     public int FindNav(FormKey key) => Search(NavKeys, key);
+
+    public IReadOnlyList<int> PlacementCells(FormKey key, bool parent)
+        => KeyIndex.TryGetValue(key.ModKey, out var li)
+            && (parent ? ParentCells : BaseCells).TryGetValue(((ulong)li << 32) | key.ID, out var rows) ? rows : Array.Empty<int>();
 
     int Search(ulong[] keys, FormKey key)
     {
@@ -164,9 +173,9 @@ sealed class WorldFileUnreadable(string why) : Exception(why);
 static class WorldReadFile
 {
     static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWWORLD1"), EndMarker = Encoding.ASCII.GetBytes("SWWEND!!");
-    const int KindPlacements = 1, KindMeta = 2, KindCells = 3, KindDirectory = 4, KindBases = 5, KindNavDirectory = 6, KindBos = 7;
+    const int KindPlacements = 1, KindMeta = 2, KindCells = 3, KindDirectory = 4, KindBases = 5, KindNavDirectory = 6, KindBos = 7, KindPlacementLinks = 8;
     const int FixedHeader = 8 + 4 + 16 + 32 + 8 + 4, SectionRow = 4 + 8 + 8 + 32;
-    static readonly int[] Kinds = { KindPlacements, KindMeta, KindCells, KindDirectory, KindBases, KindNavDirectory, KindBos };
+    static readonly int[] Kinds = { KindPlacements, KindMeta, KindCells, KindDirectory, KindBases, KindNavDirectory, KindBos, KindPlacementLinks };
     /// <summary>The header's length; the first cell's data starts here.</summary>
     internal static int HeaderLength => FixedHeader + Kinds.Length * SectionRow;
 
@@ -261,6 +270,29 @@ static class WorldReadFile
         return SkyrimMod.CreateFromBinaryOverlay(new MemoryStream(content, writable: false), SkyrimRelease.SkyrimSE, ModKey.FromFileName(Path.GetFileName(pluginPath)), p);
     }
 
+    static ((int MinX, int MinY, int MaxX, int MaxY)? Squares, bool Complete) NavBounds(CellPlacements cell)
+    {
+        bool complete = cell.DeletedNavmeshes?.All(n => n.FlaggedDeleted) ?? false;
+        (int MinX, int MinY, int MaxX, int MaxY)? bounds = null;
+        foreach (var mesh in cell.Navmeshes)
+        {
+            if (mesh.Deleted) continue;
+            if (mesh.Vertices.Count == 0 || mesh.Triangles.Any(t => t.A < 0 || t.B < 0 || t.C < 0
+                || t.A >= mesh.Vertices.Count || t.B >= mesh.Vertices.Count || t.C >= mesh.Vertices.Count)) complete = false;
+            foreach (var v in mesh.Vertices)
+            {
+                if (!float.IsFinite(v.X) || !float.IsFinite(v.Y) || !float.IsFinite(v.Z)
+                    || Math.Abs((double)v.X / WorldGrid.Size) >= int.MaxValue - 1
+                    || Math.Abs((double)v.Y / WorldGrid.Size) >= int.MaxValue - 1)
+                { complete = false; continue; }
+                var g = WorldGrid.Of(v);
+                bounds = bounds is { } b ? (Math.Min(b.MinX, g.X), Math.Min(b.MinY, g.Y),
+                    Math.Max(b.MaxX, g.X), Math.Max(b.MaxY, g.Y)) : (g.X, g.Y, g.X, g.Y);
+            }
+        }
+        return (bounds, complete);
+    }
+
     static void Write(FileStream fs, string pluginPath, byte[]? content, string contentSha, int schema, Guid engine)
     {
         var keys = new KeyTable();
@@ -345,6 +377,11 @@ static class WorldReadFile
                 var squares = c.Entries.Where(e => e.Ref is not null).Select(e => WorldGrid.Of(e.Ref!.Position)).ToList();
                 bw.Write(squares.Count > 0);
                 if (squares.Count > 0) { bw.Write(squares.Min(q => q.X)); bw.Write(squares.Min(q => q.Y)); bw.Write(squares.Max(q => q.X)); bw.Write(squares.Max(q => q.Y)); }
+                // Conservative vertex bounds, not the filed cell or untrusted authored Min/Max. This is computed
+                // during the existing preparation walk; callers can select cell blobs without loading their meshes.
+                var navBounds = NavBounds(c.Cp);
+                bw.Write(navBounds.Complete); bw.Write(navBounds.Squares is not null);
+                if (navBounds.Squares is { } nb) { bw.Write(nb.MinX); bw.Write(nb.MinY); bw.Write(nb.MaxX); bw.Write(nb.MaxY); }
             }
         }
 
@@ -385,10 +422,17 @@ static class WorldReadFile
             }
         });
         var nav = new Dictionary<ulong, (int Cell, byte Flags)>();
+        void NoteNav(FormKey key, int cell, bool deleted)
+        {
+            var packed = keys.Packed(key);
+            byte flags = (byte)(deleted ? WorldFile.FlagDeleted : 0);
+            if (nav.ContainsKey(packed)) flags |= WorldFile.FlagDuplicate;
+            nav[packed] = (cell, flags);
+        }
         for (int i = 0; i < cells.Count; i++)
         {
-            foreach (var n in cells[i].Cp.Navmeshes) nav[keys.Packed(n.FormKey)] = (i, (byte)(n.Deleted ? WorldFile.FlagDeleted : 0));
-            foreach (var d in cells[i].Cp.DeletedNavmeshes!) nav[keys.Packed(d.FormKey)] = (i, (byte)(d.FlaggedDeleted ? WorldFile.FlagDeleted : 0));
+            foreach (var n in cells[i].Cp.Navmeshes) NoteNav(n.FormKey, i, n.Deleted);
+            foreach (var d in cells[i].Cp.DeletedNavmeshes!) NoteNav(d.FormKey, i, d.FlaggedDeleted);
         }
         var navKeys = nav.Keys.ToArray(); Array.Sort(navKeys);
         Section(KindNavDirectory, bw =>
@@ -421,6 +465,30 @@ static class WorldReadFile
             foreach (var c in noted) { WriteKey(bw, c.Cp.Cell, keys); WriteKey(bw, c.Cp.Worldspace.IsNull ? null : c.Cp.Worldspace, keys); }
             bw.Write(cells.Sum(c => c.Cp.Refs.Count));
             foreach (var c in cells) foreach (var r in c.Cp.Refs) { WriteKey(bw, r.FormKey, keys); bw.Write(r.Persistent); }
+        });
+        Section(KindPlacementLinks, bw =>
+        {
+            // Raw per-plugin memberships, including old/disabled/deleted placements and duplicates. These locate
+            // cell payloads; they are not a winning-reference or an enable-state judgment.
+            foreach (bool parent in new[] { false, true })
+            {
+                var links = new Dictionary<ulong, SortedSet<int>>();
+                for (int row = 0; row < cells.Count; row++)
+                    foreach (var e in cells[row].Entries)
+                    {
+                        var link = parent ? e.Ref?.EnableParent : e.Ref?.Base;
+                        if (link is not { } key || key.IsNull) continue;
+                        var packed = keys.Packed(key);
+                        if (!links.TryGetValue(packed, out var found)) links[packed] = found = new();
+                        found.Add(row);
+                    }
+                bw.Write(links.Count);
+                foreach (var (key, found) in links.OrderBy(v => v.Key))
+                {
+                    bw.Write(key); bw.Write(found.Count);
+                    foreach (int row in found) bw.Write(row);
+                }
+            }
         });
         Section(KindMeta, bw =>
         {
@@ -607,6 +675,12 @@ static class WorldReadFile
             w.Write(r.Scripts?.Count ?? -1);
             foreach (var s in r.Scripts ?? Array.Empty<string>()) w.Write(s);
             WriteKey(w, r.ArmBase, t); WriteStr(w, r.ArmBaseLink);
+            w.Write(r.Teleport is not null);
+            if (r.Teleport is { } teleport)
+            {
+                WriteKey(w, teleport.Door.IsNull ? (FormKey?)null : teleport.Door, t);
+                WriteVec(w, teleport.Arrival); WriteVec(w, teleport.Rotation); w.Write(teleport.NoAlarm);
+            }
         }
     }
 
@@ -636,8 +710,10 @@ static class WorldReadFile
             int ns = rd.ReadInt32(); List<string>? scripts = ns < 0 ? null : new List<string>(ns);
             for (int k = 0; k < ns; k++) scripts!.Add(rd.ReadString());
             var armBase = ReadNKey(rd, keys); var armLink = ReadStr(rd);
+            PlacedTeleport? teleport = rd.ReadBoolean()
+                ? new PlacedTeleport(ReadNKey(rd, keys) ?? FormKey.Null, ReadVec(rd), ReadVec(rd), rd.ReadBoolean()) : null;
             var r = new PlacedRef(key, type, edid, pos, rot, scale, baseKey, (b & 1) != 0, (b & 2) != 0, (b & 4) != 0, ep, (b & 8) != 0,
-                                  links, aps, prim, ez, cl, (b & 16) != 0, rf, scripts, armBase, armLink);
+                                  links, aps, prim, ez, cl, (b & 16) != 0, rf, scripts, armBase, armLink, teleport);
             list.Add(new WorldEntry(key, r, (f & 1) != 0, (f & 2) != 0));
         }
         return list;
@@ -756,8 +832,10 @@ static class WorldReadFile
             long doff = cr.ReadInt64(); int dlen = cr.ReadInt32(); ulong dchk = cr.ReadUInt64();
             var loc = new WorldCellLocation((WorldCellKind)cr.ReadByte(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32());
             (int, int, int, int)? squares = cr.ReadBoolean() ? (cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32()) : null;
+            bool navComplete = cr.ReadBoolean();
+            (int, int, int, int)? navSquares = cr.ReadBoolean() ? (cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32(), cr.ReadInt32()) : null;
             cells[i] = new WorldFileCell(key, edid, (f & 1) != 0, ws, grid, (f & 8) != 0, off, len, chk,
-                                         (ff & 1) != 0, fws, fgrid, doff, dlen, dchk, (f & 16) != 0, loc, squares);
+                                         (ff & 1) != 0, fws, fgrid, doff, dlen, dchk, (f & 16) != 0, loc, squares, navSquares, navComplete);
         }
 
         var dirBytes = Sec(KindDirectory);
@@ -784,10 +862,38 @@ static class WorldReadFile
             bases[i] = new WorldFileBase(type, edid, model, female, obnd, (f & 2) != 0, (f & 4) != 0);
         }
 
+        using var linksReader = new BinaryReader(new MemoryStream(Sec(KindPlacementLinks)));
+        Dictionary<ulong, int[]> LinkCells()
+        {
+            int count = linksReader.ReadInt32();
+            if (count < 0 || count > (linksReader.BaseStream.Length - linksReader.BaseStream.Position) / 12)
+                throw new WorldFileUnreadable("placement link count out of range");
+            var found = new Dictionary<ulong, int[]>(count);
+            ulong previous = 0;
+            for (int i = 0; i < count; i++)
+            {
+                ulong key = linksReader.ReadUInt64(); int n = linksReader.ReadInt32();
+                if ((key >> 32) >= (ulong)keys.Length || (i > 0 && key <= previous) || n <= 0 || n > cells.Length
+                    || n > (linksReader.BaseStream.Length - linksReader.BaseStream.Position) / 4)
+                    throw new WorldFileUnreadable("placement link row out of range");
+                var at = new int[n];
+                for (int r = 0; r < n; r++)
+                {
+                    at[r] = linksReader.ReadInt32();
+                    if (at[r] < 0 || at[r] >= cells.Length || (r > 0 && at[r] <= at[r - 1]))
+                        throw new WorldFileUnreadable("placement link cell out of range");
+                }
+                found.Add(key, at); previous = key;
+            }
+            return found;
+        }
+        var baseCells = LinkCells(); var parentCells = LinkCells();
+        if (linksReader.BaseStream.Position != linksReader.BaseStream.Length) throw new WorldFileUnreadable("placement link trailing bytes");
         return new WorldFile
         {
             FilePath = path, PluginName = pluginName, Keys = keys, KeyIndex = keyIndex, Cells = cells,
             DirKeys = dirKeys, DirCell = dirCell, DirFlags = dirFlags, BaseKeys = baseKeys, Bases = bases,
+            BaseCells = baseCells, ParentCells = parentCells,
             NavKeys = navKeys, NavCell = navCell, NavFlags = navFlags, BosAt = sections.TryGetValue(KindBos, out var bs) ? bs : throw new WorldFileUnreadable("section missing"),
         };
     }

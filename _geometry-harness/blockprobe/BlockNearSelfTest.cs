@@ -44,6 +44,7 @@ static class BlockNearSelfTest
 
         var nearOf = new Dictionary<string, Dictionary<string, List<string>>>(StringComparer.Ordinal);   // label -> judged key -> NearOf
         var floorFrom = new Dictionary<string, Dictionary<string, List<string>?>>(StringComparer.Ordinal);   // label -> judged key -> FloorFrom
+        string readMode = "on";
         (int Exit, string Out, Dictionary<string, string>? Judged, JsonElement? Near) Probe(string profile, string label, params string[] args)
         {
             var rows = Path.Combine(t.Root, label + ".route-cut-rows.json");
@@ -51,6 +52,8 @@ static class BlockNearSelfTest
             foreach (var a in args.Concat(new[] { "--rows", rows })) psi.ArgumentList.Add(a);
             psi.Environment["HOUSECARL_MO2_INSTANCE"] = inst; psi.Environment["HOUSECARL_MO2_PROFILE"] = profile; psi.Environment["HOUSECARL_GAME_PATH"] = game;
             psi.Environment["HOUSECARL_RUNLOG_DIR"] = Path.Combine(t.Root, "runlog");
+            psi.Environment[WorldReadSwitch.SwitchVariable] = readMode;
+            psi.Environment[WorldReadSwitch.CacheVariable] = Path.Combine(t.Root, "near-world-read");
             using var p = Process.Start(psi)!;
             var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
             p.WaitForExit();
@@ -148,6 +151,44 @@ static class BlockNearSelfTest
                 && batch.Judged?.GetValueOrDefault(Fk(F.G)) == "NotMeasured" && ffG.GetValueOrDefault(Fk(F.G)) is { Count: 0 }
                 && floorRun.Judged?.GetValueOrDefault(Fk(F.S)) == "NotMeasured" && ffS.GetValueOrDefault(Fk(F.S)) is { Count: 0 },
                 $"with G: FloorFrom {ShowFf(ffG)}; verdicts {Show(batch.Judged)} / with S: FloorFrom {ShowFf(ffS)}; verdicts {(floorRun.Exit == 0 ? Show(floorRun.Judged) : $"exit {floorRun.Exit}: {Last(floorRun.Out)}")}");
+        string candidate = Path.Combine(t.Root, "nr-order.json");
+        File.WriteAllText(candidate, JsonSerializer.Serialize(new CandidateFile(1, "route receipt", "P", new[] { "RnMaster.esm" },
+            null, Array.Empty<string>(), null), CandidateFile.Json));
+        var bound = Probe("P", "nr-bound", "--order", candidate, "RnMaster.esm", "--near", Fk(F.K), "--also-at", "-400,0,0");
+        var cfg = HarnessOrderCli.Resolve("P", Path.Combine(inst, "profiles", "P"), Path.Combine(inst, "mods"), Path.Combine(game, "Data"),
+            Path.Combine(inst, "overwrite"), game, candidate, null, null);
+        RouteCutInputs? receipt = null;
+        if (bound.Exit == 0)
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(t.Root, "nr-bound.route-cut-rows.json")));
+            receipt = document.RootElement.GetProperty("Inputs").Deserialize<RouteCutInputs>();
+        }
+        var question = RouteCutQuestion.ForProof(new[] { "RnMaster.esm" }, new[] { new RouteCutNear(Fk(F.K), new[] { new[] { -400f, 0, 0 } }) }, false);
+        t.Check("NR-9 actual ordered route rows bind configuration, question and model bytes", receipt is not null
+            && receipt.Unbound(cfg.Identity("load-time", "baseline"), question) is null && receipt.Assets.Count > 0
+            && receipt.Assets.All(a => a.Complete) && bound.Judged is { } boundJudged && also.Judged is { } alsoJudged
+            && boundJudged.Count == alsoJudged.Count && boundJudged.All(p => alsoJudged.GetValueOrDefault(p.Key) == p.Value),
+            "same route verdicts as the profile run; " + Last(bound.Out));
+        using var assets = HousecarlCore.AssetResolver.Build(Path.Combine(inst, "overwrite"), Path.Combine(inst, "mods"), Path.Combine(game, "Data"), cfg.EnabledMods, cfg.Archives.Archives);
+        var tracked = new SkyWright.Engine.AssetInputSnapshot(assets);
+        var races = new Dictionary<Mutagen.Bethesda.Plugins.FormKey, ActorBand.RaceFacts>
+        { [F.K] = new(1, 1, true, "receipt", "missing-skeleton.nif", "missing-skeleton.nif") };
+        ActorBand.ResolveControllers(races, assets, (path, hash) => tracked.MatchDecoded(path, hash));
+        t.Check("NR-10 skeleton reads include the missing input once", tracked.Identities.SingleOrDefault() is
+            { Source: null, Sha256: null } missing && missing.RelativePath == SkyWright.Engine.AssetInputSnapshot.PathOf("meshes/missing-skeleton.nif"),
+            "controller input cannot disappear from the receipt");
+        readMode = "off";
+        var fullBound = Probe("P", "nr-full-bound", "--order", candidate, "RnMaster.esm", "--near", Fk(F.K), "--also-at", "-400,0,0");
+        var fullFloor = Probe("P", "nr-full-floor", "RnMaster.esm", "--near-file", slab);
+        bool Same(string a, string b) => System.Text.Json.Nodes.JsonNode.DeepEquals(
+            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(t.Root, a + ".route-cut-rows.json"))),
+            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(t.Root, b + ".route-cut-rows.json"))));
+        t.Check("NR-11 prepared single reads preserve the entire ordered proof including asset receipts", fullBound.Exit == 0
+            && bound.Out.Contains("world read: route spaces and complete holders:", StringComparison.Ordinal)
+            && Same("nr-bound", "nr-full-bound"), Last(fullBound.Out));
+        t.Check("NR-12 prepared batch reads preserve every row and floor dependency", fullFloor.Exit == 0
+            && floorRun.Out.Contains("world read: route spaces and complete holders:", StringComparison.Ordinal)
+            && Same("nr-floor", "nr-full-floor"), Last(fullFloor.Out));
     }
 
     static void CopyDir(string from, string to)

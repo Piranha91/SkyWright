@@ -6,7 +6,7 @@ public static class Revalidate
 {
     /// <summary>Per entry, first match: the receipt gone, another plan's receipt, an input that cannot be re-checked
     /// (reuse refused), a changed input (invalidated), a dependency invalidated; a survivor is reused.</summary>
-    public static void Run(string run, PyDict plan, Ledger ledger)
+    public static void Run(string run, PyDict plan, Ledger ledger, bool continueOcclusion = true)
     {
         var receipts = Receipts.ReadReceipts(run);
         var memo = new HashMemo();
@@ -70,16 +70,28 @@ public static class Revalidate
                 nextAction: "restore the named file and resume, or re-run this check to measure the inputs as they are now");
         }
         var kept = ledger.Entries.Where(kv => EvalStore.IsTerminalOk(Ev.G(kv.Value, "status"))).Select(kv => kv.Key).ToList();
+        int continued = 0;
         foreach (string k in kept)
         {
             var e = PyValue.Dict(ledger.Entries[k]);
+            if (continueOcclusion && OcclusionRun.Pending(PyValue.Dict(receipts[k])))
+            {
+                continued++;
+                ledger.Transition((string)e["checkId"]!, (string)e["armId"]!, e.Get("part") as string, "planned",
+                    receiptId: e.Get("receiptId") as string, detector: "inconclusive", cause: "occlusion-partial",
+                    detail: "continue the previous occlusion search for one further allowance",
+                    nextAction: "resume runs one new segment and preserves the earlier evidence",
+                    extra: new PyDict { [OcclusionRun.ContinuationKey] = PyValue.Dict(receipts[k]).Get(OcclusionRun.ContinuationKey) });
+                continue;
+            }
             if (Ev.Eq(e.Get("status"), "completed"))
                 ledger.Transition((string)e["checkId"]!, (string)e["armId"]!, e.Get("part") as string, "reused",
                     receiptId: e.Get("receiptId") as string, detector: e.Get("detector") as string,
                     detail: "every stated input still hashes to its recorded value", nextAction: "nothing: this measurement stands",
                     extra: new PyDict { ["reusedFromRunId"] = e.Get("runId") });
         }
-        Console.Out.WriteLine($"   resume: {kept.Count} receipt(s) reused, {invalidated.Count} invalidated, {refused.Count} refused-reuse");
+        Console.Out.WriteLine($"   resume: {kept.Count - continued} receipt(s) reused, {invalidated.Count} invalidated, {refused.Count} refused-reuse"
+            + (continued > 0 ? $", {continued} occlusion search(es) continuing for one allowance" : ""));
     }
 
     /// <summary>Every input of an accepted receipt that cannot be re-checked at all, named; null when there is none.
@@ -123,6 +135,7 @@ public static class Revalidate
     {
         memo ??= new HashMemo();
         var changes = new List<string>();
+        if (OcclusionRun.ReceiptClosure(run, receipt) is { } closure) changes.Add(closure);
         void Verify(string p, object? recorded, string what)
         {
             if (!Ev.Exists(p)) changes.Add($"{what} is gone at {p}");

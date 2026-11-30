@@ -673,8 +673,14 @@ public static class SweepRows
             bool reused = Ev.Eq(rec.Get("outcome"), "reused");
             string? jobLog = PathOf(rec.Get("log"));
             string? srcLog = reused && PyValue.Truthy(rec.Get("reusedFrom")) ? PyPath.Join(Parent(PathOf(rec["reusedFrom"])!), "logs", $"{job}.txt") : null;
+            var (outputs, pairsChanged) = SweepPairResults.Outputs(emit, rec);
             var v = ex.Validator.Validate(check, arm, part, adapter, rec.Get("exitCode") == null ? null : (long)PyValue.Int(rec["exitCode"]),
-                TextOf(reused ? srcLog : jobLog), [emit], new Dictionary<string, string?>(), reused ? null : startedMono);
+                TextOf(reused ? srcLog : jobLog), outputs, new Dictionary<string, string?>(), reused ? null : startedMono);
+            if (pairsChanged is not null)
+            {
+                v["accepted"] = false;
+                ((List<object?>)v["rejections"]!).Add(new PyDict { ["cause"] = "pair-results-changed", ["detail"] = pairsChanged });
+            }
             if (part == "reverse" && PyValue.Truthy(v["accepted"]) && v["detector"] == null && v["findings"] != null)
                 v["detector"] = Py.Float(v["findings"]) > 0 ? "finding" : "no-finding";
             if (gate != null && PyValue.Truthy(v["accepted"]))
@@ -686,7 +692,7 @@ public static class SweepRows
             // the reverse is measured on the baseline order with the candidate as --base, so it is validated against
             // the baseline arm's frozen request (the validator's reference arm)
             string? receiptLog = reused ? PyPath.Join(inv, "cache-log.txt") : jobLog;
-            var receipt = ex.Finish(check, arm, part, adapter, null, JobRes(rec), startedIso, endedIso, [emit],
+            var receipt = ex.Finish(check, arm, part, adapter, null, JobRes(rec), startedIso, endedIso, outputs,
                 receiptLog != null && Ev.Exists(receiptLog) ? receiptLog : log, v, baseEmit: basePath, extra: SweepBlock(job, rec));
             return PyValue.Truthy(v["accepted"]) ? (emit, OutputSha(receipt)) : null;
         }

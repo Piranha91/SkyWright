@@ -1,3 +1,5 @@
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Skyrim;
 using System.Text.Json.Nodes;
 using HarnessShared;
 using Mutagen.Bethesda.Plugins;
@@ -414,7 +416,7 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         var s = new EditSession(new[] { ro });
         s.Select(Subject);
         var before = (Pose: s.Current(Subject), Pending: s.Pending.Count, Written: s.Written.Count, Selected: s.Selected);
-        var trials = new TrialLane(work, async (edit, patch, outPath) => await w.CommitAsync(new[] { edit }, patch, dryRun: false, outPath: outPath),
+        var trials = new TrialLane(work, async (edits, patch, outPath) => await w.CommitAsync(edits, patch, dryRun: false, outPath: outPath),
             (patch, folder, dir, contact, ct) => Task.FromResult(Proof("resolved")), p => (p, "keeps its height"), _ => Array.Empty<string>());
         var lane = new NudgeLane(p => (p, "the drop found nothing below, so it keeps its height"),
             (req, ct) => Task.FromResult(new NudgeJudgeAnswer(req.Candidates.Select(c => new NudgeJudged(c.N, true, false, Array.Empty<string>(), Array.Empty<string>())).ToList(),
@@ -435,4 +437,35 @@ public sealed class NudgeTests : IClassFixture<DisableWorld>
         Assert.True(before == after, $"undo did not restore the state before the nudge: before {before}, after {after}");
         Assert.False(ro.Meshes[0].IsHiddenByHost);
     }
+    [Fact]
+    public async Task A_nudge_trial_writes_staged_neighbour_rotations_and_disables()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        string output = Path.Combine(_w.Root, "layout-out-" + id), work = Path.Combine(_w.Root, "layout-work-" + id);
+        Directory.CreateDirectory(output); Directory.CreateDirectory(work);
+        await using var writer = PatchWriter.OpenInProcess(new WriteTarget(_w.Instance, "Default", _w.DataDir, output),
+            Path.Combine(_w.Root, "layout-hc-" + id), TestCorpus.Path, _ => { });
+        var subject = new PendingEdit(Subject, P(1200, 0, 0), P(1192, 0, 0));
+        using var source = SkyrimMod.CreateFromBinaryOverlay(_w.LaterPath, SkyrimRelease.SkyrimSE);
+        var original = source.EnumerateMajorRecords<IPlacedObjectGetter>().Single(e => e.FormKey == DisableWorld.Persistent);
+        var pos = original.Placement!.Position; var rot = original.Placement.Rotation;
+        var before = new RefPlacementEdit.Pose(new Vec3(pos.X, pos.Y, pos.Z), new Vec3(rot.X, rot.Y, rot.Z), original.Scale ?? 1);
+        var rotated = new PendingEdit(DisableWorld.Persistent, before, before with { Position = new Vec3(30, 20, 0), Rotation = new Vec3(0, 0, 1) });
+        var disabled = new PendingEdit(DisableWorld.Plain, P(0, 0, 0), P(0, 0, 0), Disable: true);
+        bool readBack = false;
+        var trials = new TrialLane(work, (edits, patch, folder) => writer.CommitAsync(edits, patch, dryRun: false, outPath: folder),
+            (patch, folder, dir, contact, ct) =>
+            {
+                using var written = SkyrimMod.CreateFromBinaryOverlay(Directory.GetFiles(folder, "*.esp", SearchOption.AllDirectories).Single(), SkyrimRelease.SkyrimSE);
+                var rows = written.EnumerateMajorRecords<IPlacedObjectGetter>().ToDictionary(e => e.FormKey);
+                Assert.Equal(3, rows.Count);
+                Assert.Equal(1f, rows[rotated.Ref].Placement!.Rotation.Z);
+                Assert.Equal(30f, rows[rotated.Ref].Placement!.Position.X);
+                Assert.NotEqual(0, rows[disabled.Ref].MajorRecordFlagsRaw & 0x800);
+                readBack = true; return Task.FromResult(Proof("resolved"));
+            }, p => (p, "keeps its height"), _ => Array.Empty<string>());
+        await trials.ProveAsync(subject, 1, true, CancellationToken.None, new[] { rotated, disabled });
+        Assert.True(readBack); Assert.Empty(Directory.GetFiles(output, "*.esp", SearchOption.AllDirectories));
+    }
+
 }

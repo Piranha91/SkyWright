@@ -1156,9 +1156,15 @@ public static class NavUseVersionPlan
         var fromPath = order.FirstOrDefault(p => string.Equals(Path.GetFileName(p), from, StringComparison.OrdinalIgnoreCase));
         if (fromPath is null) return Refused($"{from} is not in this load order, so its version of {keys[0]} (and its masters) cannot be read; enable it, or name a plugin of the order.");
         string PathOf(string plugin) => order.First(p => string.Equals(Path.GetFileName(p), plugin, StringComparison.OrdinalIgnoreCase));
+        var takenMemo = new Dictionary<FormKey, (NavmeshGeometry Geom, string Plugin, string Path)?>();
         // the navmesh the game takes now, and its plugin
         (NavmeshGeometry Geom, string Plugin, string Path)? Taken(FormKey m)
-            => view.ResolveWinner(m) is { } w && order.FirstOrDefault(p => string.Equals(Path.GetFileName(p), w.WinnerPlugin, StringComparison.OrdinalIgnoreCase)) is { } wp && Winning(wp, m) is { } g ? (g, w.WinnerPlugin, wp) : null;
+        {
+            if (takenMemo.TryGetValue(m, out var known)) return known;
+            return takenMemo[m] = view.ResolveWinner(m) is { } w
+                && order.FirstOrDefault(p => string.Equals(Path.GetFileName(p), w.WinnerPlugin, StringComparison.OrdinalIgnoreCase)) is { } wp
+                && Winning(wp, m) is { } g ? (g, w.WinnerPlugin, wp) : null;
+        }
         // what a border to a navmesh outside the set is matched against: the navmesh the game takes
         NavmeshGeometry? Game(FormKey m) => Taken(m)?.Geom;
         bool PWins(FormKey m) => string.Equals(view.ResolveWinner(m)?.WinnerPlugin, from, StringComparison.OrdinalIgnoreCase);
@@ -1188,6 +1194,7 @@ public static class NavUseVersionPlan
 
         // planned, and grown, until nothing more can join
         var inboundIndex = inbound();
+        var incoming = InboundSources(inboundIndex);
         UseVersionSetResult r;
         var asked = members.ToList();
         while (true)
@@ -1197,8 +1204,9 @@ public static class NavUseVersionPlan
             {
                 foreach (var m in (VersionOf(k)!.EdgeLinks ?? Array.Empty<NavEdgeLink>()).Select(l => l.Mesh).Distinct())
                     if (!members.Contains(m) && !near.ContainsKey(m) && Game(m) is { } g) near[m] = g;
-                foreach (var (fk, (p, links)) in inboundIndex)
-                    if (!members.Contains(fk) && !near.ContainsKey(fk) && links.Any(l => l.Mesh == k) && Game(fk) is { } g) near[fk] = g;
+                if (incoming.TryGetValue(k, out var sources))
+                    foreach (var fk in sources)
+                        if (!members.Contains(fk) && !near.ContainsKey(fk) && Game(fk) is { } g) near[fk] = g;
             }
             r = NavEdit.UseVersionSet(members.Select(k => new SetMember(winners[k].Geom, VersionOf(k)!)).ToList(), Path.GetFileName(fromPath), near,
                                       NavRuleDefaults.Edge, m => view.ResolveWinner(m)?.WinnerPlugin, PWins, Ending);
@@ -1305,12 +1313,12 @@ public static class NavUseVersionPlan
         var w = view.ResolveWinner(d.Door);
         var rec = w is null ? null : view.GetRecord(session, w.Value.WinnerPlugin, d.Door, typeof(Mutagen.Bethesda.Skyrim.IPlacedObjectGetter)) as Mutagen.Bethesda.Skyrim.IPlacedObjectGetter;
         System.Text.Json.Nodes.JsonObject? to = null;
-        if (rec is { TeleportDestination: { } dest } && !dest.Door.FormKey.IsNull)
+        if (rec is not null && SkyWright.Engine.LoadDoors.LinkOf(rec) is { Door.IsNull: false } dest)
         {
-            var cell = view.ParentOf(dest.Door.FormKey);
+            var cell = view.ParentOf(dest.Door);
             var cw = cell is { } c ? view.ResolveWinner(c) : null;
             var crec = cw is null ? null : view.GetRecord(session, cw.Value.WinnerPlugin, cell!.Value, typeof(Mutagen.Bethesda.Skyrim.ICellGetter)) as Mutagen.Bethesda.Skyrim.ICellGetter;
-            to = new System.Text.Json.Nodes.JsonObject { ["door"] = dest.Door.FormKey.ToString(), ["cell"] = cell?.ToString(), ["cellEditorId"] = crec?.EditorID };
+            to = new System.Text.Json.Nodes.JsonObject { ["door"] = dest.Door.ToString(), ["cell"] = cell?.ToString(), ["cellEditorId"] = crec?.EditorID };
         }
         return new System.Text.Json.Nodes.JsonObject
         {
@@ -1359,13 +1367,24 @@ public static class NavUseVersionPlan
         return win;
     }
 
+    /// <summary>Reverse the complete winning link directory once. There is no cell/radius cutoff; source order matches
+    /// the directory scan, so planning and refusal order stay stable. Multiple links from one source need one payload.</summary>
+    public static Dictionary<FormKey, List<FormKey>> InboundSources(IReadOnlyDictionary<FormKey, (string Path, List<NavEdgeLink> Links)> directory)
+    {
+        var result = new Dictionary<FormKey, List<FormKey>>();
+        foreach (var (source, (_, links)) in directory)
+            foreach (var target in links.Select(l => l.Mesh).Distinct())
+            {
+                if (!result.TryGetValue(target, out var sources)) result[target] = sources = new();
+                sources.Add(source);
+            }
+        return result;
+    }
+
     /// <summary>The navmesh as one plugin has it, through the one NAVM reader (PlacementExtract); null when absent or deleted.</summary>
     public static NavmeshGeometry? Winning(string pluginPath, FormKey key)
     {
         using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(pluginPath, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
-        foreach (var cp in PlacementExtract.FromMod(mod))
-            foreach (var n in cp.Navmeshes)
-                if (n.FormKey == key) return n.Deleted ? null : n;
-        return null;
+        return PlacementExtract.ReadNavmesh(mod, key) is { Deleted: false } nav ? nav : null;
     }
 }

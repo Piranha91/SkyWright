@@ -367,6 +367,7 @@ sealed class OcclusionState
     public readonly List<RefOcclusion> Refs = new();
     public readonly IReadOnlyList<PlaneRender> Planes;
     public readonly List<string> SceneIssues = new();
+    public readonly List<string> DepthIssues = new();
     public string? SceneDepthHash;
     public string? SceneDepthPath;
     public const int DefaultVisibilityBudget = 256;
@@ -385,13 +386,19 @@ sealed class OcclusionState
 
     /// <summary>Join culling and otherwise-visible pixels of the SAME shape. The renderer owns
     /// the full scene and isolated shape depth passes; reference centres are never sampled.</summary>
-    public void MarkVisible(Func<ShapeOcclusion, ShapeVisibility> visibility)
+    public void MarkVisible(Func<ShapeOcclusion, ShapeVisibility> visibility, IReadOnlySet<ShapeOcclusion>? selected = null)
     {
         VisibleCulledCount = 0;
         foreach (var r in Refs)
         {
             foreach (var shape in r.Parts)
-                shape.Visibility = shape.Culled && shape.Issue is null ? visibility(shape) : null;
+            {
+                shape.VisibilityMask = null; shape.IsolatedDepthHash = null;
+                shape.Visibility = !shape.Culled || shape.Issue is not null ? null
+                    : selected is not null && !selected.Contains(shape)
+                        ? new ShapeVisibility(0, 0, 0, "shape omitted by explicit measurement selection")
+                        : visibility(shape);
+            }
             if (r.Visible) VisibleCulledCount++;
         }
     }

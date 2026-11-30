@@ -187,12 +187,12 @@ static class RouteStationMode
         }
 
         // ---- sample ---------------------------------------------------------------------------------------
-        var reader = new StationMode.EnvironmentReader(p => area.MeshesNear(p.X, p.Y, 1f), walk.RefsByGrid, walk.LandByGrid,
+        var reader = new StationEnvironmentReader(p => area.MeshesNear(p.X, p.Y, 1f), walk.RefsByGrid, walk.LandByGrid,
             input.Geometry, input.Enabled,
             g => walk.Cells.TryGetValue(g, out var c)
                 ? new GridCellFacts(c.Cell, input.Worldspace.ToString(), c.Water) : null,
             name => walk.WorldChain.TryGetValue(name, out var wc) ? new WorldFacts(wc.Default, wc.Parent) : null,
-            input.Worldspace.ToString(), walk.UnreadableLandWhy, walk.Floor.ReachOf(input.Worldspace));
+            input.Worldspace.ToString(), walk.UnreadableLandWhy, walk.Floor.ReachOf(input.Worldspace), floorRefusal: FloorLandUnreadable.Create);
         RouteEnv Env(float x, float y, float? storeyZ) { var (e, t) = reader.Read(x, y, storeyZ); return new RouteEnv(e, t); }
         sw.Restart();
         var result = RouteStations.Sample(area, Env);

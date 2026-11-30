@@ -12,6 +12,42 @@ public static partial class SelfTest
 {
     static int _green, _red, _skipped;
 
+    public static int RunNames()
+    {
+        _green = _red = _skipped = 0;
+        SelfTestNames.Run(Case);
+        SelfTestFinalize.RunBundle(Case);
+        Console.WriteLine($"names and bundle integration: {_green} passed, {_red} failed");
+        return _red == 0 ? 0 : 1;
+    }
+
+    public static int RunPairs()
+    {
+        _green = _red = _skipped = 0;
+        SelfTestPairs.Run(Case);
+        SelfTestSweep.Run(Case);
+        SelfTestFinalize.RunRows(Case);
+        Console.WriteLine($"pair and sweep integration: {_green} passed, {_red} failed");
+        return _red == 0 ? 0 : 1;
+    }
+
+    public static int RunOcclusion()
+    {
+        _green = _red = _skipped = 0;
+        SelfTestOcclusion.Run(Case);
+        Console.WriteLine($"occlusion integration: {_green} passed, {_red} failed");
+        return _red == 0 ? 0 : 1;
+    }
+
+    /// <summary>Focused door integration, including the real differential owner; a missing build is a failure.</summary>
+    public static int RunDoors()
+    {
+        _green = _red = _skipped = 0;
+        SelfTestDoors.Run(Case, Skip);
+        Console.WriteLine($"door integration: {_green} passed, {_red} failed, {_skipped} skipped");
+        return _red == 0 && _skipped == 0 ? 0 : 1;
+    }
+
     // One case: null from the body is a pass, a sentence is the reason it failed.
     static void Case(string name, Func<string?> body)
     {
@@ -153,9 +189,11 @@ public static partial class SelfTest
         IdentityCases();
         SelfTestSweep.Run(Case);
         SelfTestFinalize.Run(Case);
+        SelfTestPairs.Run(Case);
         SelfTestFinalize.RunEvaluate(Case);
         EvaluateStageCases();
         SelfTestFinalize.RunBundle(Case);
+        SelfTestNames.Run(Case);
         SelfTestFinalize.RunRows(Case);
         EntryCopyCases();
         SelfTestFinalize.RunOwnCases(Case);
@@ -163,6 +201,8 @@ public static partial class SelfTest
         BoundaryCases(Skip);
         LiveCases();
         SelfTestStranded.Run(Case, Skip);
+        SelfTestOcclusion.Run(Case);
+        SelfTestDoors.Run(Case, Skip);
         SelfTestDangling.Run(Case, Skip);
         SelfTestLostEdits.Run(Case, Skip);
         SelfTestMissingAssets.Run(Case, Skip);

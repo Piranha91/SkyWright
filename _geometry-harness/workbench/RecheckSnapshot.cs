@@ -118,7 +118,7 @@ internal static class RecheckSnapshot
     /// <summary>Write the proof's receipt beside its emits: the delta read back, the snapshot and every arm. Versioned, so an older
     /// reader cannot take it for a complete emit.</summary>
     internal static string WriteReceipt(string workDir, PatchDelta delta, ConflictFile unpatched, IReadOnlyList<ArmReceipt> arms, string? routeNote,
-                                        ProofCoverage coverage)
+                                        ProofCoverage coverage, IReadOnlyList<ArmReceipt>? routeArms = null)
     {
         var path = Path.Combine(workDir, "proof-receipt.json");
         var doc = new
@@ -138,6 +138,7 @@ internal static class RecheckSnapshot
             },
             arms,
             route = routeNote,
+            routeArms,
             coverage,
         };
         File.WriteAllText(path, JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));

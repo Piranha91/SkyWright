@@ -91,7 +91,7 @@ def run(argv, **kw):
 class Lab:
     """StateLaneFixture laid out as an MO2 instance; one stateprobe run per state, with the table and without, shared by the checks."""
 
-    def __init__(self, tmp: Path):
+    def __init__(self, tmp: Path, prepare_only=False):
         self.tmp = tmp
         keep = tmp / "fixture"
         st = run([exe(PROBES, "stateprobe"), "--write-state-lane-fixture", keep])
@@ -122,7 +122,10 @@ class Lab:
         self.table.write_text(json.dumps(TABLE), encoding="utf-8")
         self.table_sha12 = hashlib.sha256(self.table.read_bytes()).hexdigest()[:12]
         tail = ["--order", self.cand, "--instance", self.inst, "--game", self.game, "--profile", "P"]
+        self.tail = tail
         self.logs, self.out = {}, {}
+        if prepare_only:
+            return
 
         def go(key, *extra):
             self.out[key] = tmp / f"{key}.json"

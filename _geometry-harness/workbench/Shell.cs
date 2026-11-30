@@ -112,7 +112,8 @@ internal static class Shell
         $"{r.Rank}. {r.Row.Kind}  {r.Row.A} / {r.Row.B}{(r.Row.Mesh is not null ? " (its mesh)" : "")}  ref {r.Row.RefKey}{(r.Row.RefBaseEditorId is { } e ? " " + e : "")}"
         + $"  [physical {r.PhysicalLabel}; check's evidence grade {r.EvidenceLabel}; {r.NewLabel}; severity {r.Severity} ({r.SeverityLabel})]"
         + (r.Row.MeshSentence is { } ms ? "\n      " + ms : "")
-        + (StrandedWords.Sentence(r.Row.CheckId, r.Row.Summary) is { } st ? "\n      " + st : "");
+        + (StrandedWords.Sentence(r.Row.CheckId, r.Row.Summary) is { } st ? "\n      " + st : "")
+        + (DoorWords.Sentence(r.Row.CheckId, r.Row.Summary) is { } dw ? "\n      " + dw : "");
 
     /// <summary>A row as the list shows it: rank, what clashes, the two mods and the object; the grades are in its tooltip.</summary>
     internal static string RowLabel(RankedRow r) =>
@@ -600,6 +601,18 @@ internal static class Shell
     internal static void OpenRow(RankedRow r)
     {
         WorkbenchHost.Say($"open conflict {r.Rank}: {r.Row.Identity}"); CurrentRow = r;
+        if (r.Row.Occlusion is { } witness)
+        {
+            if (BundleOrder is not { } order)
+            { SetBanner("The bundle's load order is unavailable; reopen the bundle with its instance and game folders."); return; }
+            try
+            {
+                SceneDirector.Request(OcclusionRows.Request(witness, order,
+                    () => { CurrentRow = r; SetBanner("Saved observer camera: a scene preview of a possible witness; game behavior is not confirmed."); }));
+            }
+            catch (InvalidOperationException ex) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
+            return;
+        }
         if (r.Row.Light is not null)
         {
             // a lighting row: land on the light (or fixture) in its cell, and mark where a gone fixture stood (LightRows.Target)

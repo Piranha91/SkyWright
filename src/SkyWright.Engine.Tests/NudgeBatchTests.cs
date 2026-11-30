@@ -30,6 +30,23 @@ public sealed class NudgeBatchTests
                               at.Select(a => a.Key).ToList(), "fixture", new[] { Cell });
     }
 
+    [Fact]
+    public void Staged_rotation_is_judged_at_the_same_pose_as_the_patch()
+    {
+        var basic = Scope(("S", 0, 0), ("O", 15, 0), ("B", -40, 35));
+        var box = Box(10);
+        var longBox = new TriangleSoup(box.Vertices.Select(v => new Vector3(v.X * 3.5f, v.Y * 0.4f, v.Z)).ToArray(), box.Indices);
+        var entries = basic.Entries.Select(e => e.Key == "B" ? e with { Model = 1 } : e).ToArray();
+        var scope = new NudgeScope(basic.Plugins, basic.BaseGame, new[] { box, longBox }, entries, basic.NoGeometry, basic.Seeds, basic.Order, basic.Squares);
+        var at = new Vec3(-40, 0, 0);
+        Assert.True(Word(Judge(scope, "S", Set("O")), at).Clear);
+        var poses = new Dictionary<string, NudgeTransform> { ["B"] = new(new Vec3(-40, 35, 0), new Vec3(0, 0, MathF.PI / 2), 1) };
+        var (judge, refused) = NudgeQuick.Prepare(scope, "S", Set("O"), null, Reach,
+            poses.ToDictionary(p => p.Key, p => p.Value.Position), null, placements: poses);
+        Assert.Null(refused);
+        Assert.Contains(Word(judge!, at).NewCrossings, c => c.Key == "B");
+    }
+
     static NudgeQuick Judge(NudgeScope scope, string subject, IReadOnlySet<string> others, IReadOnlyDictionary<string, Vec3>? moved = null, IReadOnlySet<string>? removed = null)
     {
         var (q, no) = NudgeQuick.Prepare(scope, subject, others, null, Reach, moved, removed);

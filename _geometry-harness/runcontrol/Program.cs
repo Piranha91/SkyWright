@@ -50,6 +50,10 @@ using var __run = command is "run" or "plan" ? null
     : pipeline ? RunLog.BeginProcess("runcontrol-run", args, new RunOptions { Mode = command }) : RunLog.BeginProcess("runcontrol", args);
 try
 {
+    if (args.Length == 1 && args[0] == "--names-self-test") return SelfTest.RunNames();
+    if (args.Length == 1 && args[0] == "--doors-self-test") return SelfTest.RunDoors();
+    if (args.Length == 1 && args[0] == "--occlusion-self-test") return SelfTest.RunOcclusion();
+    if (args.Length == 1 && args[0] == "--pairs-self-test") return SelfTest.RunPairs();
     if (args.Length >= 1 && args[0] == "--self-test") return SelfTest.Run();
     if (args.Length == 2 && command == "identity")
     {

@@ -5,6 +5,8 @@ using HousecarlCore;
 
 namespace SkyWright.Engine;
 
+public readonly record struct NudgeTransform(Vec3 Position, Vec3 Rotation, float Scale);
+
 /// <summary>A nudge's neighbourhood as overlapprobe judges it (Gate F): every candidate the probe's own rules admit around one
 /// or more objects (its population, its state gates, its strict render soups), and the objects near them with no shape it can
 /// read. overlapprobe <c>--nudge-scope</c> writes it once per neighbourhood; the app reads it and judges a nudge's places in
@@ -38,6 +40,12 @@ public sealed class NudgeScope
     readonly Dictionary<string, NudgeShape> _shapes = new(StringComparer.Ordinal);
     readonly object _sync = new();
 
+    // Scope ownership shares unchanged neighbours across subjects and candidate
+    // positions. The existing cache evicts by estimated bytes, retaining at most
+    // one oversize entry. Pair-frame and invalid-geometry rules remain QueryPlaced's.
+    internal PreparedMeshCache? Prepared { get; set; } = Environment.GetEnvironmentVariable("WB_NUDGE_PREPARED") != "0"
+        ? new PreparedMeshCache(64L * 1024 * 1024) : null;
+
     public NudgeScope(IReadOnlyList<string> plugins, IReadOnlyList<bool> baseGame, IReadOnlyList<TriangleSoup> models, IReadOnlyList<Entry> entries,
                       IReadOnlyList<(string Key, string Space, Vec3 Pos)> noGeometry, IReadOnlyList<string> seeds, string order,
                       IReadOnlyList<string>? squares = null)
@@ -65,18 +73,18 @@ public sealed class NudgeScope
         }
     }
 
-    /// <summary>Gate D: the entry's shape at another place <paramref name="at"/> (its rotation and scale kept: a nudge never turns),
+    /// <summary>The entry's shape at a staged pose, including a neighbour's manual rotation or scale,
     /// for a batch's places already chosen; it never touches the load-order shape <see cref="ShapeOf(Entry)"/> caches.
-    /// Made once per (key, place), in a cache of its own (review finding 3).</summary>
-    public NudgeShape ShapeOf(Entry e, Vec3 at)
+    /// Made once per full pose in a cache separate from load-order geometry.</summary>
+    public NudgeShape ShapeOf(Entry e, Vec3 at, Vec3? rotation = null, float? scale = null)
     {
         lock (_sync)
         {
-            if (_atPlaces.TryGetValue((e.Key, at), out var s)) return s;
-            return _atPlaces[(e.Key, at)] = new NudgeShape(e.Key, Models[e.Model], at, e.Rot, e.Scale);
+            if (_atPlaces.TryGetValue((e.Key, at, rotation ?? e.Rot, scale ?? e.Scale), out var s)) return s;
+            return _atPlaces[(e.Key, at, rotation ?? e.Rot, scale ?? e.Scale)] = new NudgeShape(e.Key, Models[e.Model], at, rotation ?? e.Rot, scale ?? e.Scale);
         }
     }
-    readonly Dictionary<(string Key, Vec3 At), NudgeShape> _atPlaces = new();
+    readonly Dictionary<(string Key, Vec3 At, Vec3 Rotation, float Scale), NudgeShape> _atPlaces = new();
 
     /// <summary>The world bounds of an entry without making its world soup twice.</summary>
     public Aabb BoundsOf(Entry e) => ShapeOf(e).Bounds;
@@ -90,14 +98,14 @@ public sealed class NudgeScope
     /// the composition <see cref="SpatialOverlap.TransformSoup"/> applies to every vertex), grown by <see cref="ReachSlack"/>. A
     /// place whose box is apart from this one is apart from the shape; it can only rule a neighbour out, never in
     /// (proposal 04 N3: the quick judge's neighbourhood builds only the shapes it may need).</summary>
-    public Aabb ReachOf(Entry e, Vec3? at = null)
+    public Aabb ReachOf(Entry e, Vec3? at = null, Vec3? rotation = null, float? scale = null)
     {
         Aabb model;
         lock (_sync)
         {
             if (!_modelBounds.TryGetValue(e.Model, out model)) _modelBounds[e.Model] = model = SpatialOverlap.SoupBounds(Models[e.Model]);
         }
-        var w = SpatialOverlap.ToWorld(model, at ?? e.Pos, e.Rot, e.Scale);
+        var w = SpatialOverlap.ToWorld(model, at ?? e.Pos, rotation ?? e.Rot, scale ?? e.Scale);
         return w.IsEmpty ? w : new Aabb(new Vec3(w.Min.X - ReachSlack, w.Min.Y - ReachSlack, w.Min.Z - ReachSlack),
                                         new Vec3(w.Max.X + ReachSlack, w.Max.Y + ReachSlack, w.Max.Z + ReachSlack), false);
     }
@@ -257,7 +265,8 @@ public sealed class NudgeQuick
     /// load order's (as the proof's unpatched run). <paramref name="removed"/>: entries a staged disable takes out of the game,
     /// left out of the places' neighbourhood.</summary>
     public static (NudgeQuick? Judge, string? Refused) Prepare(NudgeScope scope, string subject, IReadOnlySet<string> others, Vec3? home, float reach,
-                                                                IReadOnlyDictionary<string, Vec3>? moved, IReadOnlySet<string>? removed, CancellationToken ct = default)
+                                                                IReadOnlyDictionary<string, Vec3>? moved, IReadOnlySet<string>? removed, CancellationToken ct = default,
+                                                                IReadOnlyDictionary<string, NudgeTransform>? placements = null)
     {
         var clock = Stopwatch.StartNew();
         if (others.Count == 0) throw new ArgumentException("a nudge clears at least one other object", nameof(others));
@@ -274,37 +283,40 @@ public sealed class NudgeQuick
         var hb = me.Bounds;
         var box = new Aabb(new Vec3(hb.Min.X - reach, hb.Min.Y - reach, hb.Min.Z - reach), new Vec3(hb.Max.X + reach, hb.Max.Y + reach, hb.Max.Z + reach), false);
         var near = new List<NudgeShape>();
-        bool batch = moved is { Count: > 0 } || removed is { Count: > 0 };
+        bool batch = moved is { Count: > 0 } || removed is { Count: > 0 } || placements is { Count: > 0 };
         var nearMoved = batch ? new List<NudgeShape>() : near;
         foreach (var e in scope.Entries)
         {
             ct.ThrowIfCancellationRequested();
-            // the subject's own neighbourhood only: a scope written for several objects holds more than one (chosen by the
-            // load-order origin: a move within the cap cannot bring an object from outside the 3x3 squares into reach)
-            if (e.Key == subject || !InNeighbourhood(se.Interior, se.Space, se.Pos, e.Interior, e.Space, e.Pos)) continue;
+            if (e.Key == subject) continue;
+            var pose = placements is not null && placements.TryGetValue(e.Key, out var staged) ? staged : new NudgeTransform(e.Pos, e.Rot, e.Scale);
+            if (moved is not null && moved.TryGetValue(e.Key, out var chosen)) pose = pose with { Position = chosen };
+            bool homeNear = InNeighbourhood(se.Interior, se.Space, se.Pos, e.Interior, e.Space, e.Pos);
+            bool stagedNear = InNeighbourhood(se.Interior, se.Space, se.Pos, e.Interior, e.Space, pose.Position);
+            if (!homeNear && !stagedNear) continue;
             // N3: a neighbour whose placed model box is apart from the reach box is apart by its exact bounds too, so its world
             // soup is never made; every other is tested on its exact bounds, as before
-            NudgeShape? s = Exact || SpatialOverlap.BoxDistance(box, scope.ReachOf(e)) <= 0 ? scope.ShapeOf(e) : null;
+            NudgeShape? s = homeNear && (Exact || SpatialOverlap.BoxDistance(box, scope.ReachOf(e)) <= 0) ? scope.ShapeOf(e) : null;
             if (s is not null && SpatialOverlap.BoxDistance(box, s.Bounds) <= 0) near.Add(s);
             if (!batch || removed?.Contains(e.Key) == true) continue;
             // Gate D: the entry where the batch (or a staged move) puts it, its bounds tested there
-            NudgeShape? m = moved is not null && moved.TryGetValue(e.Key, out var at)
-                ? (Exact || SpatialOverlap.BoxDistance(box, scope.ReachOf(e, at)) <= 0 ? scope.ShapeOf(e, at) : null)
-                : s;
+            NudgeShape? m = pose == new NudgeTransform(e.Pos, e.Rot, e.Scale) ? s
+                : stagedNear && (Exact || SpatialOverlap.BoxDistance(box, scope.ReachOf(e, pose.Position, pose.Rotation, pose.Scale)) <= 0)
+                ? scope.ShapeOf(e, pose.Position, pose.Rotation, pose.Scale) : null;
             if (m is not null && SpatialOverlap.BoxDistance(box, m.Bounds) <= 0) nearMoved.Add(m);
         }
         int noGeometry = scope.NoGeometry.Count(n => n.Key != subject && n.Space == se.Space
                                                      && MathF.Abs(n.Pos.X - se.Pos.X) <= reach + 512 && MathF.Abs(n.Pos.Y - se.Pos.Y) <= reach + 512);
-        var homePlace = NudgeJudgeRule.At(me, se.Pos, near, others, ct: ct);
+        var homePlace = NudgeJudgeRule.At(me, se.Pos, near, others, ct: ct, prepared: scope.Prepared);
         return (new NudgeQuick(scope, me, others, near, nearMoved, homePlace, noGeometry, clock.Elapsed.TotalSeconds), null);
     }
 
     /// <summary>The place's crossings at one position (Gate D's re-judge reads which objects it crosses).</summary>
-    public NudgePlace PlaceAt(Vec3 pos, CancellationToken ct = default) => NudgeJudgeRule.At(Subject, pos, NearMoved, Others, ct: ct);
+    public NudgePlace PlaceAt(Vec3 pos, CancellationToken ct = default) => NudgeJudgeRule.At(Subject, pos, NearMoved, Others, ct: ct, prepared: _scope.Prepared);
 
     /// <summary>The word for each place.</summary>
     public IReadOnlyList<(int N, NudgeWord Word)> Judge(IReadOnlyList<(int N, Vec3 Pos)> places, CancellationToken ct = default)
-        => places.Select(p => (p.N, NudgeJudgeRule.Word(Home, NudgeJudgeRule.At(Subject, p.Pos, NearMoved, Others, ct: ct)))).ToList();
+        => places.Select(p => (p.N, NudgeJudgeRule.Word(Home, NudgeJudgeRule.At(Subject, p.Pos, NearMoved, Others, ct: ct, prepared: _scope.Prepared)))).ToList();
 
     /// <summary>"same mod", "other mod" or "base game" for a neighbour, against the subject's responsible plugin.</summary>
     public string Who(string key)

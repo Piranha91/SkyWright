@@ -9,7 +9,7 @@ using F = HarnessShared.MovedRefFixture;
 // fixture's E00 and E10 as the target's cells. Expectations are worked out by hand from MovedRefFixture's table.
 static class BlockSelfTest
 {
-    public static int Run() => MovedRefSelfTest.Run("blockprobe", t =>
+    public static int Run(bool prepared = false) => MovedRefSelfTest.Run("blockprobe", t =>
     {
         var targets = new Dictionary<FormKey, CellPlacements>();
         using (var m0 = SkyrimMod.CreateFromBinaryOverlay(t.Paths[0], F.Rel))
@@ -18,11 +18,17 @@ static class BlockSelfTest
         t.Check("precondition: the target cells are E00 and E10", targets.Count == 2, string.Join(", ", targets.Keys));
 
         var walk = new BlockWalk(targets);
+        var feed = prepared ? BlockReadFeed.Open(t.Paths, Path.Combine(t.Root, "world-read"), targets.Values) : null;
+        if (feed is not null) Console.WriteLine(feed.Describe());
         var winNavTakenEarly = walk.WinNav;   // Program.cs takes the table before the walk and reads it after (B3-live)
-        foreach (var (_, mod, path) in t.Plugins())
+        foreach (var (p, mod, path) in t.Plugins())
         {
             if (BlockWalk.Open(path) is not { } m) { t.Check($"open {Path.GetFileName(path)}", false, "not readable"); continue; }
-            using (m as IDisposable) walk.Plugin(m, Path.GetFileName(path), _ => { });
+            using (m as IDisposable)
+            {
+                if (feed is null) walk.Plugin(m, Path.GetFileName(path), _ => { });
+                else walk.Prepared(m, Path.GetFileName(path), feed.Cells(p), _ => { });
+            }
         }
 
         // The winning state of the target cells: the last sighting of each reference, where it is admitted.
@@ -96,8 +102,14 @@ static class BlockSelfTest
                     if (cp.Cell == FloorReachFixture.R00 || cp.Cell == FloorReachFixture.RC00) tg[cp.Cell] = cp;
             t.Check("B-R precondition: the reach fixture's target cells are R00 and RC00", tg.Count == 2, string.Join(", ", tg.Keys));
             var w = new BlockWalk(tg);
-            foreach (var p in paths)
-                if (BlockWalk.Open(p) is { } m) { using (m as IDisposable) w.Plugin(m, Path.GetFileName(p), _ => { }); }
+            var reachFeed = prepared ? BlockReadFeed.Open(paths, Path.Combine(t.Root, "reach-read"), tg.Values) : null;
+            for (int i = 0; i < paths.Count; i++)
+                if (BlockWalk.Open(paths[i]) is { } m)
+                {
+                    using (m as IDisposable)
+                        if (reachFeed is null) w.Plugin(m, Path.GetFileName(paths[i]), _ => { });
+                        else w.Prepared(m, Path.GetFileName(paths[i]), reachFeed.Cells(i), _ => { });
+                }
             return w.Floor;
         });
 

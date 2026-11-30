@@ -116,6 +116,7 @@ internal static class EnableTables
 internal sealed class FloorLandUnreadable : ReadRefusal
 {
     internal FloorLandUnreadable(int gx, int gy, string why)
-        : base($"the station floor needs the LAND of grid square {gx},{gy}, which gives no heights ({why}). Refusing: an "
-             + "earlier plugin's heights, or none, would be read in its place.", null) { }
+        : base(StationFloorUnreadable.Describe(gx, gy, why), null) { }
+
+    internal static Exception Create(int gx, int gy, string why) => new FloorLandUnreadable(gx, gy, why);
 }

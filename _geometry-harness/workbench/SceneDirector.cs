@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows.Threading;
 using ViewProbe;
+using HarnessShared;
 
 namespace Workbench;
 
@@ -40,6 +41,8 @@ internal sealed record SceneRequest(LoadOrderSpec Order, string Cell, string? La
     internal Action? Shown { get; init; }
     /// <summary>Build the cell again even when it is the scene shown (a layer it was built without was asked for).</summary>
     internal bool Reload { get; init; }
+    /// <summary>A saved observer camera, applied without centring on a reference or changing its field of view.</summary>
+    internal WorklistShot? Camera { get; init; }
 }
 
 /// <summary>The one place a scene is asked for. A request reaches viewprobe in one of three ways: the idle loop in
@@ -103,6 +106,7 @@ internal static class SceneDirector
                 Showing = req; Reused++; LastRebuildWhy = null;
                 var moved = h.Recentre(req.Cell, null, grid);
                 if (req.LandOn is { } k0 && Mutagen.Bethesda.Plugins.FormKey.TryFactory(k0, out var key0)) h.Land(key0);
+                if (req.Camera is { } camera0) h.SetPose(camera0);
                 req.Shown?.Invoke();
                 return moved + (req.LandOn is null ? "" : $"; {Shell.BannerText}");
             }
@@ -110,6 +114,7 @@ internal static class SceneDirector
             {
                 Showing = req; Reused++;
                 if (req.LandOn is { } k && Mutagen.Bethesda.Plugins.FormKey.TryFactory(k, out var key)) h.Land(key);
+                if (req.Camera is { } camera) h.SetPose(camera);
                 req.Shown?.Invoke();
                 return (shown ? $"cell {req.Cell} is the scene shown" : $"cell {req.Cell} is already drawn beside cell {h.SceneLabel} on this load order, so the scene is not rebuilt")
                        + (req.LandOn is null ? "" : $"; {Shell.BannerText}");

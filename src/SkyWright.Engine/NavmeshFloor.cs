@@ -361,6 +361,32 @@ public sealed class FloorField
 
     public FloorReading Read(float x, float y, float navZ) => Read(x, y, navZ, out _);
 
+    /// <summary>A surface beneath/above the queried XY, without an assumed landing storey.
+    /// Reference identifies placed geometry; terrain instead identifies its grid and interpolation error.</summary>
+    public sealed record Surface(FormKey? Reference, (int X, int Y)? TerrainGrid, float Z, bool Up, float Error);
+
+    /// <summary>All indexed surfaces at XY, retaining orientation and supplier. Unlike Read this
+    /// applies no navmesh-height window or fallback and chooses no supporting floor. Completeness
+    /// is the caller's scene-input contract; an empty list alone does not establish missing support.</summary>
+    public IReadOnlyList<Surface> SurfacesAt(float x, float y, FormKey? exclude = null)
+    {
+        var result = new List<Surface>(); var surfaces = new List<(float Z, bool Up)>();
+        if (_grid.TryGetValue(((int)MathF.Floor(x / Bucket), (int)MathF.Floor(y / Bucket)), out var candidates))
+            foreach (int idx in candidates)
+            {
+                var candidate = _cands[idx];
+                if (exclude is { } key && key == candidate.Id) continue;
+                if (x < candidate.World.Min.X || x > candidate.World.Max.X || y < candidate.World.Min.Y || y > candidate.World.Max.Y) continue;
+                surfaces.Clear(); candidate.Columns?.SurfacesAt(x, y, surfaces);
+                foreach (var (z, up) in surfaces.Distinct()) result.Add(new(candidate.Id, null, z, up, 0));
+            }
+        var grid = ((int)MathF.Floor(x / 4096f), (int)MathF.Floor(y / 4096f));
+        if (_land.TryGetValue(grid, out var heights)
+            && NavmeshFloor.LandHeightAt(heights, grid.Item1, grid.Item2, x, y, out float error) is { } land)
+            result.Add(new(null, grid, land, true, error));
+        return result.OrderBy(s => s.Z).ThenBy(s => s.Reference?.ToString(), StringComparer.Ordinal).ThenBy(s => s.Up).ToArray();
+    }
+
     /// <summary>The physical floor height the band is measured from at a navmesh point — the reading's floor, or the
     /// navmesh minus <see cref="FallbackOffset"/> where none is within reach (counted). The delegate
     /// <c>RouteConnectivity.Measure</c> takes as <c>floorAt</c>.</summary>

@@ -58,13 +58,32 @@ internal static class MovedRefSelfTestVp
         // The station reader refuses a floor whose neighbourhood holds an unreadable LAND (grid 0,0 by L1), and builds one
         // whose neighbourhood does not (grid 5,0: B's readable LAND).
         var unreadable = (sf.Unreadable ?? new HashSet<(int X, int Y)>()).ToDictionary(g => (g.X, g.Y), g => "fixture");
-        var reader = new StationMode.EnvironmentReader(_ => Array.Empty<NavmeshGeometry>(), sf.Refs, sf.Land, _ => null, _ => true,
-                                                       _ => null, _ => null, F.W.ToString(), unreadable);
+        var reader = new StationEnvironmentReader(_ => Array.Empty<NavmeshGeometry>(), sf.Refs, sf.Land, _ => null, _ => true,
+                                                       _ => null, _ => null, F.W.ToString(), unreadable, floorRefusal: FloorLandUnreadable.Create);
         string Try((int, int) g) { try { reader.FieldFor(g); return "built"; } catch (ReadRefusal ex) { return "refused: " + ex.GetType().Name; } }
         t.Check("V1-refuse the station reader refuses a floor over an unreadable LAND (grid 0,0)", Try((0, 0)).StartsWith("refused"), Try((0, 0)));
         t.Check("V1-build and builds one whose neighbourhood's LAND is sound (grid 5,0; control)", Try((5, 0)) == "built", Try((5, 0)));
         t.Check("V1-declared and builds one whose only heightless grid DECLARES no heights (grid 2,1, over the declared 1,1: no terrain there, no refusal)",
                 Try((2, 1)) == "built", Try((2, 1)));
+
+        StationEnvironmentReader Bounded(int limit) => new(_ => Array.Empty<NavmeshGeometry>(), sf.Refs, sf.Land,
+            _ => null, _ => true, _ => null, _ => null, F.W.ToString(), unreadable, maxFields: limit, floorRefusal: FloorLandUnreadable.Create);
+        var bounded = Bounded(2);
+        var firstField = bounded.FieldFor((2, 0));
+        var floorAnchor = NavmeshFloor.LandHeightAt(sf.Land[(2, 0)], 2, 0, 2 * 4096 + 1, 1, out _)
+            ?? throw new InvalidOperationException("The station floor-cache fixture has no terrain height at its control point.");
+        var firstReading = firstField.Read(2 * 4096 + 1, 1, floorAnchor);
+        t.Check("VF1 resident station floor is reused", firstReading.Found && ReferenceEquals(firstField, bounded.FieldFor((2, 0))) && bounded.FieldsBuilt == 1, "same snapshot and grid, physical floor found");
+        bounded.FieldFor((8, 0)); bounded.FieldFor((11, 0));
+        t.Check("VF2 station floor cache retains its declared bound", bounded.Fields.Count == 2 && !bounded.Fields.ContainsKey((2, 0))
+            && bounded.FieldsBuilt == 3 && bounded.FieldsEvicted == 1, $"resident {bounded.Fields.Count}; built {bounded.FieldsBuilt}; evicted {bounded.FieldsEvicted}");
+        var rebuilt = bounded.FieldFor((2, 0));
+        t.Check("VF3 an evicted floor rebuilds with the same measurement", !ReferenceEquals(firstField, rebuilt)
+            && firstReading.Equals(rebuilt.Read(2 * 4096 + 1, 1, floorAnchor)) && bounded.Fields.Count == 2 && bounded.FieldsEvicted == 2,
+            "rebuild uses the unchanged floor owner and input snapshot");
+        bool invalidLimitRefused = false;
+        try { Bounded(0); } catch (ArgumentOutOfRangeException) { invalidLimitRefused = true; }
+        t.Check("VF4 a nonpositive floor cache limit refuses", invalidLimitRefused, "zero is not an unbounded-cache alias");
 
         // ---- T1: the render's terrain walk, one cell copy's LAND at a time (TerrainLand.Step), over W in load order ----
         var terrain = new Dictionary<(int X, int Y), float>();

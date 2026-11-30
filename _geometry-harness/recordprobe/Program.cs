@@ -25,6 +25,7 @@ using Mutagen.Bethesda.Skyrim;
 //   --emit        the conflict file; beside it OUT.json.view\ (the order as houseCARL reads it), OUT.json.housecarl\ and, for
 //                 a check that has them, OUT.json.rows.json (each row's values in full); the missing-assets check also
 //                 OUT.json.own-N\ (the order with only one plugin's own mods enabled) and its store
+//                 OUT.json.costs.json records exclusive acquisition/classification phases; WB_RECORD_COSTS=0 disables it.
 
 using var __run = RunLog.BeginProcess("recordprobe", args);
 if (args.Length == 1 && args[0] == "--self-test") return RecordSelfTest.Run();
@@ -67,7 +68,8 @@ string profileDir = Path.Combine(Instance, "profiles", profileName), modsDir = P
 string overwriteDir = Path.Combine(Instance, "overwrite"), dataDir = Path.Combine(GamePath, "Data");
 
 var sw = Stopwatch.StartNew();
-var cfg = HarnessOrderCli.Resolve(profileName, profileDir, modsDir, dataDir, overwriteDir, GamePath, orderFile, null, null);
+var costs = new RecordCosts();
+var cfg = costs.Measure("configuration", () => HarnessOrderCli.Resolve(profileName, profileDir, modsDir, dataDir, overwriteDir, GamePath, orderFile, null, null));
 if (cfg.Refused) { Console.Error.WriteLine(cfg.RefusedReason); return 2; }
 HarnessOrderCli.Print(cfg);
 
@@ -115,45 +117,50 @@ var ownServices = new List<LoadOrderServiceHandle>();
 var ownViews = new Dictionary<string, Func<string, IReadOnlyDictionary<string, object?>, string>>(StringComparer.OrdinalIgnoreCase);
 IReadOnlyList<string>? AssetLinks(string formid, string plugin)
 {
+    using var lookup = costs.Phase("asset-links"); costs.Count("assetLinkRequests");
     if (!opened.TryGetValue(plugin, out var o))
     {
         o = (null, null);
         if (pathOf.TryGetValue(plugin, out var pp))
             try
             {
+                using var enumerate = costs.Phase("asset-record-inventory");
                 var mod = SkyrimMod.CreateFromBinaryOverlay(pp, SkyrimRelease.SkyrimSE);
                 var recs = new Dictionary<FormKey, IMajorRecordGetter>();
-                foreach (var r in mod.EnumerateMajorRecords()) recs.TryAdd(r.FormKey, r);
+                long visited = 0;
+                foreach (var r in mod.EnumerateMajorRecords()) { visited++; recs.TryAdd(r.FormKey, r); }
+                costs.Count("assetPluginsOpened"); costs.Count("assetRecordsEnumerated", visited);
                 o = (mod, recs);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { Console.WriteLine($"recordprobe: {plugin} could not be read ({ex.Message}); its records' files are not judged"); }
         opened[plugin] = o;
     }
     if (o.Records is null || !FormKey.TryFactory(formid, out var fk) || !o.Records.TryGetValue(fk, out var rec)) return null;
-    try { return AssetLinkHarvest.HarvestAssetPaths(new[] { rec }); }
+    try { return costs.Measure("asset-link-harvest", () => AssetLinkHarvest.HarvestAssetPaths(new[] { rec })); }
     catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
 }
 try
 {
-    using var svc = HousecarlCalls.Open(dataDir, modsDir, view, hcData, CorpusRulebook.CorpusPath);
+    using var svc = costs.Measure("source-initialization", () => HousecarlCalls.Open(dataDir, modsDir, view, hcData, CorpusRulebook.CorpusPath));
     Func<string, IReadOnlyDictionary<string, object?>, string> OwnView(IReadOnlyList<string> mods)
     {
         string key = string.Join("|", mods);
-        if (ownViews.TryGetValue(key, out var have)) return have;
+        if (ownViews.TryGetValue(key, out var have)) { costs.Count("ownViewHits"); return have; }
+        using var ownSetup = costs.Phase("own-view-setup"); costs.Count("ownViewsOpened");
         string dir = $"{emitPath}.own-{ownViews.Count + 1}";
         Directory.CreateDirectory(dir);
         File.WriteAllLines(Path.Combine(dir, "plugins.txt"), order.Select(p => "*" + p.Name));
         File.WriteAllLines(Path.Combine(dir, "loadorder.txt"), order.Select(p => p.Name));
         File.WriteAllLines(Path.Combine(dir, "modlist.txt"), mods.Select(m => "+" + m));
         foreach (var ini in Directory.EnumerateFiles(view, "*.ini")) File.Copy(ini, Path.Combine(dir, Path.GetFileName(ini)), overwrite: true);
-        var own = HousecarlCalls.Open(dataDir, modsDir, dir, dir + ".housecarl", CorpusRulebook.CorpusPath);
+        var own = costs.Measure("source-initialization", () => HousecarlCalls.Open(dataDir, modsDir, dir, dir + ".housecarl", CorpusRulebook.CorpusPath));
         ownServices.Add(new LoadOrderServiceHandle(own, dir + ".housecarl"));
         Console.WriteLine($"recordprobe: asked again with only {(mods.Count == 0 ? "the game's Data folder" : string.Join(", ", mods))} enabled ({Path.GetFileName(dir)})");
-        return ownViews[key] = (tool, a) => HousecarlCalls.Invoke(own, tool, a);
+        return ownViews[key] = (tool, a) => costs.Measure("own-tool:" + tool, () => HousecarlCalls.Invoke(own, tool, a));
     }
-    result = run(new RecordContext((tool, a) => HousecarlCalls.Invoke(svc, tool, a), order, instrument,
+    result = costs.Measure("classification", () => run(new RecordContext((tool, a) => costs.Measure("tool:" + tool, () => HousecarlCalls.Invoke(svc, tool, a)), order, instrument,
         selPlugins is null ? null : new Selection(selPlugins, selMods ?? new HashSet<string>()))
-    { AssetLinks = AssetLinks, OwnView = OwnView, EnabledMods = cfg.EnabledMods });
+    { AssetLinks = AssetLinks, OwnView = OwnView, EnabledMods = cfg.EnabledMods }));
 }
 catch (CheckRefused ex) { Console.Error.WriteLine($"recordprobe: {ex.Message}"); return 2; }
 finally
@@ -169,10 +176,14 @@ foreach (var c in result.Coverage)
     foreach (var (why, n) in c.SetAside ?? new Dictionary<string, long>()) Console.WriteLine($"   {n,8:N0}  no row: {why}");
     foreach (var (why, n) in c.Unjudgeable ?? new Dictionary<string, long>()) Console.WriteLine($"   {n,8:N0}  not judged: {why}");
 }
-ConflictIo.Write(emitPath, new ConflictFile("recordprobe", Instance, DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), result.Rows, result.Coverage,
-    null, null, population, "baseline", cfg.Identity(population, "baseline")));
-if (result.Detail is not null)
-    File.WriteAllText(emitPath + ".rows.json", JsonSerializer.Serialize(result.Detail, new JsonSerializerOptions { WriteIndented = true }));
+using (costs.Phase("serialization"))
+{
+    ConflictIo.Write(emitPath, new ConflictFile("recordprobe", Instance, DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ssZ"), result.Rows, result.Coverage,
+        null, null, population, "baseline", cfg.Identity(population, "baseline")));
+    if (result.Detail is not null)
+        File.WriteAllText(emitPath + ".rows.json", JsonSerializer.Serialize(result.Detail, new JsonSerializerOptions { WriteIndented = true }));
+}
+costs.Write(emitPath, check, cfg.Identity(population, "baseline").Fingerprint, sw.Elapsed.TotalSeconds);
 Console.WriteLine($"recordprobe: peak working set {Process.GetCurrentProcess().PeakWorkingSet64 / (1024 * 1024):N0} MB");
 Console.WriteLine($"wrote {result.Rows.Count:N0} row(s) -> {emitPath}; elapsed {sw.Elapsed.TotalSeconds:0.0} s");
 return 0;

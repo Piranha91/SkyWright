@@ -57,7 +57,8 @@ public sealed class RecheckProofTests
                                           TiltedRefWorld.Ref.ToString(), null, null, "000802:HcWbWorld.esm", null, null, null, null, "calibrated-inference", null);
 
     /// <summary>Recheck.RunAll as the app calls it after a write, with <paramref name="say"/> seeing every progress line.</summary>
-    static RecheckResult Prove(Bed b, Action<string> say, IReadOnlyList<RequestedEdit>? asked = null, bool batch = false)
+    static RecheckResult Prove(Bed b, Action<string> say, IReadOnlyList<RequestedEdit>? asked = null, bool batch = false,
+        IReadOnlyList<RecheckPairReuse.Receipt>? scanPairs = null)
     {
         var m = typeof(Recheck).GetMethod("RunAll", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
         var args = m.GetParameters().Select(p => p.Name switch
@@ -67,7 +68,7 @@ public sealed class RecheckProofTests
             "engine" => RunEngine.OfBuiltIn(TestBuild.Runcontrol), "conflictdiffExe" => TestBuild.Program("conflictdiff"),
             "buildDirs" => Array.Empty<string>(), "localProbesRoot" => TestBuild.Layout.Root, "say" => say,
             "disabled" => null, "moved" => null, "ct" => CancellationToken.None, "routeAt" => null, "armReported" => null,
-            "batch" => batch, "asked" => asked,
+            "batch" => batch, "asked" => asked, "pairReuse" => null, "scanPairs" => scanPairs,
             _ => throw new Xunit.Sdk.XunitException($"Recheck.RunAll has a parameter {p.Name} this test does not know"),
         }).ToArray();
         try { return (RecheckResult)m.Invoke(null, args)!; }
@@ -85,6 +86,33 @@ public sealed class RecheckProofTests
     }
 
     static readonly RequestedEdit Staged = new(TiltedRefWorld.Ref.ToString(), TiltedRefWorld.Pos, At, TiltedRefWorld.Rot, false);
+
+    [Fact]
+    public async Task Original_scan_answers_reach_the_first_proof_without_reusing_its_findings()
+    {
+        using var b = await Make();
+        var scan = Path.Combine(b.W.Root, "original-scan.json");
+        var pairs = Path.Combine(b.W.Root, "original-scan" + PairResultCache.FileSuffix);
+        var exe = TestBuild.Program("overlapprobe");
+        var (exit, said) = Recheck.Run(exe, new[] { "--order", Path.Combine(b.Bundle, "candidates", "candidate-01.json"),
+            "--emit", scan, "--instance", b.W.Instance, "--profile", "Default", "--game", b.Game, "--pair-cache-write", pairs }, scan + ".log");
+        Assert.True(exit == 0, said); Assert.True(File.Exists(pairs));
+        Directory.CreateDirectory(b.Work);
+        var digest = RunEngine.OfBuiltIn(TestBuild.Runcontrol).PackageDigest(Path.GetDirectoryName(exe)!, b.Work)!;
+        var frozen = new RecheckPairReuse.Receipt(digest, pairs, RecheckDelta.Sha256Of(pairs), new FileInfo(pairs).Length);
+        var cached = Prove(b, _ => { }, asked: new[] { Staged }, scanPairs: new[] { frozen });
+        var log = File.ReadAllText(Path.Combine(b.Work, "unpatched.log"));
+        Assert.Contains("--pair-cache-read", log); Assert.Contains(pairs, log);
+        var first = RecheckSnapshot.Emit(Path.Combine(b.Work, "unpatched.json"));
+        var second = RecheckSnapshot.Emit(Path.Combine(b.Work, "patched.json"));
+        b.Work += "-comparison";
+        var full = Prove(b, _ => { }, asked: new[] { Staged });
+        Assert.Equal(full.Row, cached.Row); Assert.Equal(full.New, cached.New);
+        Assert.Equal(JsonSerializer.Serialize(full.Coverage), JsonSerializer.Serialize(cached.Coverage));
+        Assert.Equal(JsonSerializer.Serialize(first.Conflicts), JsonSerializer.Serialize(RecheckSnapshot.Emit(Path.Combine(b.Work, "unpatched.json")).Conflicts));
+        Assert.Equal(JsonSerializer.Serialize(second.Conflicts), JsonSerializer.Serialize(RecheckSnapshot.Emit(Path.Combine(b.Work, "patched.json")).Conflicts));
+        Assert.Equal(2, cached.Coverage!.Measured); Assert.Equal(0, cached.Coverage.Reused);
+    }
 
     [Fact]
     public async Task A_proof_reads_the_patch_back_binds_both_runs_to_its_bytes_and_writes_its_receipt()
@@ -109,6 +137,23 @@ public sealed class RecheckProofTests
             Assert.Equal(RecheckDelta.Sha256Of(a.GetProperty("Emit").GetString()!), a.GetProperty("EmitSha256").GetString());
         Assert.Equal(2, r.Coverage!.Measured);
         Assert.Equal(0, r.Coverage.Reused);
+        Assert.Equal(2, Directory.GetFiles(b.Work, "pairs-*.jsonl.gz").Length);
+        Assert.DoesNotContain("--pair-cache-read", File.ReadAllText(Path.Combine(b.Work, "unpatched.log")));
+        Assert.Contains("--pair-cache-read", File.ReadAllText(Path.Combine(b.Work, "patched.log")));
+    }
+
+    [Fact]
+    public async Task Changed_pair_answers_after_the_patched_run_refuse_the_proof()
+    {
+        using var b = await Make();
+        string? baseline = null;
+        var ex = Assert.Throws<InvalidOperationException>(() => Prove(b, line =>
+        {
+            if (line.StartsWith("overlapprobe unpatched:")) baseline = Assert.Single(Directory.GetFiles(b.Work, "pairs-*.jsonl.gz"));
+            if (line.StartsWith("overlapprobe patched:")) File.AppendAllText(Assert.IsType<string>(baseline), "changed");
+        }, asked: new[] { Staged }));
+        Assert.Contains("geometry answers changed", ex.Message);
+        Assert.False(File.Exists(Path.Combine(b.Work, "proof-receipt.json")));
     }
 
     /// <summary>The patch changed after runcontrol wrote the population and before the patched run: the population names other
@@ -171,7 +216,7 @@ public sealed class RecheckProofTests
             "engine" => RunEngine.OfBuiltIn(TestBuild.Runcontrol), "conflictdiffExe" => TestBuild.Program("conflictdiff"),
             "buildDirs" => Array.Empty<string>(), "localProbesRoot" => TestBuild.Layout.Root, "say" => (Action<string>)said.Add,
             "disabled" => null, "moved" => new[] { other }, "ct" => CancellationToken.None, "routeAt" => null, "armReported" => null,
-            "batch" => false, "asked" => null,
+            "batch" => false, "asked" => null, "pairReuse" => null, "scanPairs" => null,
             _ => throw new Xunit.Sdk.XunitException($"Recheck.RunAll has a parameter {p.Name} this test does not know"),
         }).ToArray();
         RecheckResult r;
@@ -195,7 +240,7 @@ public sealed class RecheckProofTests
             "engine" => RunEngine.OfBuiltIn(TestBuild.Runcontrol), "conflictdiffExe" => TestBuild.Program("conflictdiff"),
             "buildDirs" => Array.Empty<string>(), "localProbesRoot" => TestBuild.Layout.Root,
             "say" => (Action<string>)(s => { if (s.StartsWith("overlapprobe unpatched:")) stop.Cancel(); }),
-            "disabled" => null, "moved" => null, "ct" => stop.Token, "routeAt" => null, "armReported" => null, "batch" => false, "asked" => new[] { Staged },
+            "disabled" => null, "moved" => null, "ct" => stop.Token, "routeAt" => null, "armReported" => null, "batch" => false, "asked" => new[] { Staged }, "pairReuse" => null, "scanPairs" => null,
             _ => throw new Xunit.Sdk.XunitException($"Recheck.RunAll has a parameter {p.Name} this test does not know"),
         }).ToArray();
         var ex = Assert.Throws<TargetInvocationException>(() => m.Invoke(null, args));

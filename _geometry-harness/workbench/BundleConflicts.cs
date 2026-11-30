@@ -27,6 +27,7 @@ internal sealed record ConflictRow(
 {
     /// <summary>A lighting row's own facts (class, verdict, scene, where the view opens); null on every other check's row.</summary>
     internal LightDetail? Light { get; init; }
+    internal OcclusionWitness? Occlusion { get; init; }
     /// <summary>For a row a mod folder's mesh alone creates (<see cref="Mesh"/> set): what happens, in a modder's words.</summary>
     internal string? MeshSentence => Mesh is not { } m ? null
         : Kind == "CONTACT"
@@ -85,7 +86,7 @@ internal sealed class BundleConflicts
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return false; }
     }
 
-    internal static readonly string[] PlacedChecks = { "geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.stranded-object", LightRows.CheckId };
+    internal static readonly string[] PlacedChecks = { "geometry.object-overlap", "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.stranded-object", "geometry.load-door", LightRows.CheckId, OcclusionRows.CheckId };
 
     internal required string Dir { get; init; }
     internal required string PlanId { get; init; }
@@ -98,6 +99,8 @@ internal sealed class BundleConflicts
     internal IReadOnlyList<FindingRow> Findings { get; init; } = Array.Empty<FindingRow>();
     /// <summary>Each ticked check on the arm: ran with its row count, or why it did not (rejected, blocked, not applicable).</summary>
     internal IReadOnlyList<CheckStatus> Checks { get; init; } = Array.Empty<CheckStatus>();
+    internal bool OcclusionPending { get; init; }
+    internal IReadOnlyList<RecheckPairReuse.Receipt> PairResults { get; init; } = Array.Empty<RecheckPairReuse.Receipt>();
     /// <summary>A manual run's bundle opened on its review arm: rows the setup without the selected mods has too are
     /// conflicts of the rest of the load order, not of the selection, so they are counted and not reported.</summary>
     internal bool Manual { get; init; }
@@ -203,8 +206,9 @@ internal sealed class BundleConflicts
         var names = Names.Load(Path.Combine(dir, "enrichment", "names", "names.json"));
         var baselineArm = plan.GetProperty("arms").EnumerateArray().Where(a => a.TryGetProperty("kind", out var k) && k.GetString() == "baseline")
                               .Select(a => a.GetProperty("armId").GetString()!).FirstOrDefault() ?? "baseline";
+        var verifiedHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         // a receipt's outputs, read only through verify-bundle's resolution and re-hashed before reading (the rule below)
-        List<(string Recorded, string Full)> Outputs(string receiptKey)
+        List<(string Recorded, string Full)> Outputs(string receiptKey, string suffix = ".json")
         {
             var list = new List<(string, string)>();
             var rp = Path.Combine(dir, "receipts", receiptKey + ".json");
@@ -214,7 +218,7 @@ internal sealed class BundleConflicts
             foreach (var o in rd.RootElement.GetProperty("outputs").EnumerateArray())
             {
                 var recorded = o.GetProperty("path").GetString()!;
-                if (!recorded.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!recorded.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!resolved.TryGetValue(receiptKey, out var byPath) || !byPath.TryGetValue(recorded, out var entry))
                     throw new InvalidOperationException($"receipt {receiptKey} names output '{recorded}', which verify-bundle did not resolve; the bundle cannot say which file that is.");
                 var rel = entry.GetProperty("path").GetString()!;
@@ -222,12 +226,23 @@ internal sealed class BundleConflicts
                 if (!entry.GetProperty("present").GetBoolean() || !entry.GetProperty("matches").GetBoolean() || entry.GetProperty("sha256").GetString() is not { } want || Sha(full) != want)
                     throw new InvalidOperationException($"receipt {receiptKey}'s output '{rel}' is missing or does not hash to the receipt; re-verify the bundle.");
                 list.Add((rel, full));
+                verifiedHashes[full] = want;
             }
             return list;
         }
         string? ReceiptKey(string check, string a) => new[] { $"{check}__{a}__arm", $"{check}__{a}" }.FirstOrDefault(k => File.Exists(Path.Combine(dir, "receipts", k + ".json")));
         string? BaselineEmit(string check) => ReceiptKey(check, baselineArm) is { } k ? Outputs(k).Select(x => x.Full).FirstOrDefault() : null;
         string? ArmEmit(string k) => Outputs(k).Select(x => x.Full).FirstOrDefault();
+        var pairResults = new List<RecheckPairReuse.Receipt>();
+        if (plan.TryGetProperty("toolIdentity", out var pti) && pti.TryGetProperty("programs", out var programs)
+            && programs.TryGetProperty("probe:overlapprobe", out var package) && package.TryGetProperty("digest", out var pd)
+            && pd.ValueKind == JsonValueKind.String && pd.GetString() is { Length: > 0 } digest)
+        {
+            foreach (var side in new[] { baselineArm, arm }.Distinct(StringComparer.Ordinal))
+                if (ReceiptKey("geometry.object-overlap", side) is { } key)
+                    foreach (var (_, full) in Outputs(key, SkyWright.Engine.PairResultCache.FileSuffix))
+                        pairResults.Add(new(digest, full, verifiedHashes[full], new FileInfo(full).Length));
+        }
         var notes = new List<string>();
         if (names is null) notes.Add("the bundle carries no names enrichment, so no base type is known and every row's severity reads 'unread'");
         var rows = new List<ConflictRow>();
@@ -235,6 +250,7 @@ internal sealed class BundleConflicts
         var checkLines = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var lightCounted = new List<FindingRow>();
         var read = new List<(string, string)>();
+        bool occlusionPending = false;
 
         foreach (var check in PlacedChecks)
         {
@@ -247,6 +263,15 @@ internal sealed class BundleConflicts
             var rec = rdoc.RootElement;
             if (!(rec.TryGetProperty("validation", out var val) && val.TryGetProperty("accepted", out var acc) && acc.GetBoolean()))
             { notes.Add($"{key} was not accepted, so its rows are not shown"); continue; }
+            if (check == OcclusionRows.CheckId)
+            {
+                var (relative, full) = Outputs(key).FirstOrDefault();
+                if (full is null) throw new InvalidOperationException("The occlusion receipt has no result; restore the complete bundle.");
+                var (possible, lines, pending) = OcclusionRows.Read(full, strength.GetValueOrDefault(check, "unknown"));
+                foreach (var row in possible) if (seen.Add(row.Identity)) rows.Add(row);
+                checkLines[check] = lines; occlusionPending = pending; read.Add((key, relative));
+                continue;
+            }
             if (check == LightRows.CheckId)
             {
                 // the lighting check's rows are its probe's json (the first output; the rest are the order files it read), and which
@@ -397,7 +422,7 @@ internal sealed class BundleConflicts
         {
             Manual = manual, RowsBefore = rowsBefore, FindingsBefore = findingsBefore,
             Dir = dir, PlanId = planId, Arm = arm, Targets = targets, VerifyPath = verifyPath, VerifySummary = verifySummary,
-            Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Checks = checks,
+            Rows = rows, Notes = notes, EmitsRead = read, Findings = findings, Checks = checks, OcclusionPending = occlusionPending, PairResults = pairResults,
         };
     }
 

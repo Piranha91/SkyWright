@@ -159,6 +159,8 @@ public sealed class ConvexShadow
 /// No reference box or centre pixel participates. Counts describe this finite raster only.</summary>
 public sealed record ShapeVisibility(int RasterPixels, int VisiblePixels, int HiddenPixels, string? Issue)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OcclusionBandCount? Band { get; init; }
     public bool Assessed => Issue is null;
     public static ShapeVisibility Compare(ReadOnlySpan<float> shapeDepth, ReadOnlySpan<float> sceneDepth,
                                            float depthTolerance = 0)

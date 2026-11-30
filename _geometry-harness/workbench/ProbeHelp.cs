@@ -126,6 +126,26 @@ internal static class ProbeHelp
             It does not report objects when the mod that changed the walkable ground was made with the object's mod loaded, or when both are the game's own files. Editor markers are left out. No result of this probe has yet been confirmed in the game, so a scan does not run it until one has.
             """),
 
+        ["geometry.load-door"] = new(
+            "Reports load doors whose partner no longer leads back as it did with the door's own mod; arrival safety and characters walking on remain unconfirmed.",
+            """
+            A load door records an arrival point and a partner door. The normal comparison checks whether the partner still leads back, leads somewhere else, has no return link, or was removed. It compares your load order with the door's own mod and the files that mod needs. A changed return link is a record fact; it does not show whether a character can arrive or leave safely.
+
+            Experimental arrival measurements collect physical surfaces on every storey, nearby walking triangles, and their local connections. A chosen body shape can also be checked for nearby surfaces. Missing geometry and unfinished work remain unassessed.
+
+            Distance from the navmesh alone does not establish whether characters can walk on, and these measurements do not establish a safe landing, a harmful fall or a usable route. The check stays held in the app while those behavioral questions remain unconfirmed.
+            """),
+
+        ["environment.occlusion"] = new(
+            "An experimental search for objects that occlusion planes may hide while they should be visible; every result remains a possible witness until confirmed in the game.",
+            """
+            The search starts with the selected mods' exterior cells and follows where their objects were moved. It considers relevant planes and objects before rendering a finite set of observer views. It keeps every positive pixel measurement under its stated visibility rule, including a one-pixel result.
+
+            One search has a two-minute allowance, including preparation and rendering. It reports what it visited, what it could not judge, and what remains. Continue adds one further allowance using the same saved inputs. An unfinished inventory is unknown, and finishing the sampled views does not establish that the world is clear.
+
+            Opening a possible witness shows its saved observer camera in a read-only scene preview. That preview is not an in-game confirmation. Interiors, changing objects and saved-game state are outside this search; its static scene and culling assumptions remain experimental. Run all leaves this check out; select it explicitly to try it.
+            """),
+
         ["environment.lighting"] = new(
             "Finds lights and light fixtures that the selected mods and the rest of your load order leave broken together: a light left glowing where its candle or fire is gone, a light shut behind another mod's wall, a light that no longer reaches any surface.",
             """

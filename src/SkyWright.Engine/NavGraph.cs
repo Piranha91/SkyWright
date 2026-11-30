@@ -226,29 +226,66 @@ public static class NavGraph
         // Counted over the links taken in EITHER direction: a walked Ledge Down is a one-way step, and a search that
         // followed links one way only would split or join pieces depending on which triangle it started from. A
         // ledge you can drop from but not climb therefore joins two pieces here, as the route stations' own count does.
-        var undirected = new Dictionary<TriRef, List<TriRef>>(nodes.Count);
-        foreach (var key in nodes.Keys) undirected[key] = new List<TriRef>();
-        foreach (var (key, node) in nodes)
-            foreach (var (to, _, _) in node.Links) { undirected[key].Add(to); undirected[to].Add(key); }
-        var comps = new List<(int Size, Vector3 Where)>();
-        var seen = new HashSet<TriRef>();
-        foreach (var key in nodes.Keys)
+        var comps = WeakComponents(nodes).GroupBy(kv => kv.Value).Select(group =>
         {
-            if (!seen.Add(key)) continue;
-            var members = new List<TriRef> { key };
-            var stack = new Stack<TriRef>();
-            stack.Push(key);
-            while (stack.Count > 0)
-                foreach (var to in undirected[stack.Pop()])
-                    if (seen.Add(to)) { members.Add(to); stack.Push(to); }
-            var mid = Vector3.Zero;
-            foreach (var m in members) mid += nodes[m].Centroid;
-            comps.Add((members.Count, mid / members.Count));
-        }
+            var mid = Vector3.Zero; int count = 0;
+            foreach (var (key, _) in group) { mid += nodes[key].Centroid; count++; }
+            return (Size: count, Where: mid / count);
+        }).ToList();
         comps.Sort((x, y) => y.Size.CompareTo(x.Size));
 
         return (nodes, new BuildReport(nodes.Count, intra, cross, external, dangling, doors, comps.Count, anyLinkTable, comps,
                                        ledgeUp, ledgeDown, toggle, unknownType, held, policy));
+    }
+
+    /// <summary>Membership over wired links in either direction. Sharing a component does not prove
+    /// a directed path: a drop may be traversable only one way. IDs are local to this graph.</summary>
+    public static IReadOnlyDictionary<TriRef, int> WeakComponents(IReadOnlyDictionary<TriRef, Node> nodes)
+    {
+        var undirected = new Dictionary<TriRef, List<TriRef>>(nodes.Count);
+        foreach (var key in nodes.Keys) undirected[key] = new List<TriRef>();
+        foreach (var (key, node) in nodes)
+            foreach (var (to, _, _) in node.Links) { undirected[key].Add(to); undirected[to].Add(key); }
+        var membership = new Dictionary<TriRef, int>();
+        int component = 0;
+        foreach (var key in nodes.Keys)
+        {
+            if (!membership.TryAdd(key, component)) continue;
+            var stack = new Stack<TriRef>();
+            stack.Push(key);
+            while (stack.Count > 0)
+                foreach (var to in undirected[stack.Pop()])
+                    if (membership.TryAdd(to, component)) stack.Push(to);
+            component++;
+        }
+        return membership;
+    }
+
+    static float? HeightAt(Node n, float x, float y, float edgeTolerance)
+    {
+        var a = n.A; var b = n.B; var c = n.C;
+        float d = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
+        if (MathF.Abs(d) < 1e-6f) return null;
+        float u = ((b.Y - c.Y) * (x - c.X) + (c.X - b.X) * (y - c.Y)) / d;
+        float v = ((c.Y - a.Y) * (x - c.X) + (a.X - c.X) * (y - c.Y)) / d;
+        float w = 1f - u - v;
+        return u < -edgeTolerance || v < -edgeTolerance || w < -edgeTolerance ? null : u * a.Z + v * b.Z + w * c.Z;
+    }
+
+    /// <summary>Every live graph triangle covering the point, without choosing a storey or
+    /// predicting a landing. The index and nodes must be built from the same mesh snapshot.
+    /// Candidate pruning uses the index; exact containment uses TriangleAt's predicate.</summary>
+    public static IEnumerable<(TriRef Tri, float Z)> TrianglesAt(NavmeshIndex index,
+        IReadOnlyDictionary<TriRef, Node> nodes, float x, float y)
+    {
+        if (index.Bounds.IsEmpty) yield break;
+        var column = new Aabb(new(x, y, index.Bounds.Min.Z), new(x, y, index.Bounds.Max.Z), false);
+        foreach (var hit in index.Query(column))
+        {
+            var key = new TriRef(index.NavAt(hit.NavIndex).FormKey, hit.TriangleIndex);
+            if (nodes.TryGetValue(key, out var node) && HeightAt(node, x, y, 0) is { } z)
+                yield return (key, z);
+        }
     }
 
     /// <summary>The drawable triangle covering (x,y) whose height is nearest <paramref name="nearZ"/>,
@@ -264,14 +301,7 @@ public static class NavGraph
         float bestDz = float.MaxValue;
         foreach (var (key, n) in nodes)
         {
-            var a = n.A; var b = n.B; var c = n.C;
-            float d = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
-            if (MathF.Abs(d) < 1e-6f) continue;
-            float u = ((b.Y - c.Y) * (x - c.X) + (c.X - b.X) * (y - c.Y)) / d;
-            float v = ((c.Y - a.Y) * (x - c.X) + (a.X - c.X) * (y - c.Y)) / d;
-            float w = 1f - u - v;
-            if (u < -edgeTolerance || v < -edgeTolerance || w < -edgeTolerance) continue;
-            float z = u * a.Z + v * b.Z + w * c.Z;
+            if (HeightAt(n, x, y, edgeTolerance) is not { } z) continue;
             float dz = MathF.Abs(z - nearZ);
             if (dz < bestDz) { bestDz = dz; best = (key, z); }
         }

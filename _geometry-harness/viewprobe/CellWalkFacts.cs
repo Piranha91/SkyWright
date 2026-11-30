@@ -28,6 +28,9 @@ internal sealed class CellWalkFacts
     internal required bool Interior { get; init; }
     internal required FormKey TargetWorldspace { get; init; }
     internal required (int X, int Y)? TargetGrid { get; init; }
+    /// <summary>The explicit loaded-cell boundary used by the walk; null is the default ring.
+    /// Retained with the records because persistent, edge and water admission also consume it.</summary>
+    internal required HashSet<(int X, int Y)>? LoadedCells { get; init; }
 
     internal required Dictionary<FormKey, PlacedRef> WinningRefs { get; init; }
     internal required Dictionary<FormKey, (FormKey Ws, PlacedRef Ref)> PersistentRefs { get; init; }
@@ -97,6 +100,7 @@ internal sealed class CellWalkFacts
         {
             CellKey = CellKey, CellLabel = CellLabel, Interior = Interior,
             TargetWorldspace = TargetWorldspace, TargetGrid = TargetGrid,
+            LoadedCells = LoadedCells?.ToHashSet(),
             WinningRefs = WinningRefs.ToDictionary(x => x.Key, x => Copy(x.Value)),
             PersistentRefs = PersistentRefs.ToDictionary(x => x.Key, x => (x.Value.Ws, Copy(x.Value.Ref))),
             TakenOut = TakenOut.ToHashSet(),
@@ -140,7 +144,7 @@ internal sealed class CellWalkFacts
         ActivateParents = r.ActivateParents?.ToArray(),
     };
 
-    internal static CellWalkFacts SelfTestFixture(string label)
+    internal static CellWalkFacts SelfTestFixture(string label, HashSet<(int X, int Y)>? loadedCells = null)
     {
         var nav = new NavmeshSelection(FormKey.Null, Array.Empty<string>(), Array.Empty<string>());
         var graph = nav.CopyGraph(new Dictionary<FormKey, NavmeshGeometry>(),
@@ -149,6 +153,7 @@ internal sealed class CellWalkFacts
         {
             CellKey = FormKey.Null, CellLabel = label, Interior = true,
             TargetWorldspace = FormKey.Null, TargetGrid = null,
+            LoadedCells = loadedCells?.ToHashSet(),
             WinningRefs = new(), PersistentRefs = new(), DisabledFlags = new(), EnableParents = new(),
             RefEditorIds = new(), RefCells = new(), PlaneHistories = new(), CellContestedBy = Array.Empty<string>(),
             NpcRefs = new(), NpcBases = new(), Doors = new(), Navigation = graph,

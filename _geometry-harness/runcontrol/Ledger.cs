@@ -87,6 +87,8 @@ public sealed class Ledger
                     ["receiptId"] = Ev.G(ev, "receiptId"), ["runId"] = Ev.G(ev, "runId"),
                     ["receiptPath"] = $"receipts/{k}.json", ["updatedUtc"] = Ev.G(ev, "t"),
                 };
+                if (ev is PyDict item && item.ContainsKey(OcclusionRun.ContinuationKey))
+                    PyValue.Dict(entries[k])[OcclusionRun.ContinuationKey] = Ev.G(ev, OcclusionRun.ContinuationKey);
             }
         }
         foreach (var (k, e) in entries) PyValue.Dict(e).Update(ReceiptFacts(k, PyValue.Dict(e)));
@@ -111,6 +113,8 @@ public sealed class Ledger
         }
         if (r.Get("validation") is PyDict v)
             o["validation"] = new PyDict { ["accepted"] = PyValue.Truthy(v.Get("accepted")), ["rejections"] = Ev.OrList(v.Get("rejections")) };
+        if (OcclusionRun.Applies(r, Ev.OrEmpty(r.Get("adapter"))) && r.ContainsKey(OcclusionRun.ContinuationKey))
+            o[OcclusionRun.ContinuationKey] = r.Get(OcclusionRun.ContinuationKey);
         if (MoreReceiptFacts?.Invoke(r) is { } more) o.Update(more);
         return o;
     }
@@ -148,16 +152,18 @@ public sealed class Ledger
             ["receiptPath"] = $"receipts/{k}.json", ["runId"] = RunId, ["updatedUtc"] = EvalStore.UtcNow(),
         };
         if (prev != null)
-            foreach (string keep in new[] { "reusedFromRunId", "derivedFrom" }.Concat(MoreCarried))
+            foreach (string keep in new[] { "reusedFromRunId", "derivedFrom", OcclusionRun.ContinuationKey }.Concat(MoreCarried))
                 if (prev.ContainsKey(keep) && extra?.Get(keep) == null) rec[keep] = prev[keep];
         if (extra != null) rec.Update(extra);
         Entries[k] = rec;
-        string line = PyJson.Canonical(new PyDict
+        var journalEntry = new PyDict
         {
             ["t"] = EvalStore.UtcNow(), ["checkId"] = checkId, ["armId"] = armId, ["part"] = part,
             ["from"] = frm, ["to"] = to, ["cause"] = cause, ["receiptId"] = receiptId,
             ["detail"] = detail, ["nextAction"] = nextAction, ["runId"] = RunId,
-        }) + "\n";
+        };
+        if (rec.ContainsKey(OcclusionRun.ContinuationKey)) journalEntry[OcclusionRun.ContinuationKey] = rec.Get(OcclusionRun.ContinuationKey);
+        string line = PyJson.Canonical(journalEntry) + "\n";
         // Python appends in text mode: "\n" becomes the platform's line end.
         if (Environment.NewLine != "\n") line = line.Replace("\n", Environment.NewLine);
         using (var f = new FileStream(Journal, FileMode.Append, FileAccess.Write, FileShare.Read))

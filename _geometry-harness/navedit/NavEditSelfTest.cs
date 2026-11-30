@@ -1371,6 +1371,28 @@ static class NavEditSelfTest
             return bad.Count == 0 ? null : string.Join(" | ", bad);
         });
 
+        Case("repair-inbound-complete-stable", () =>
+        {
+            var far = new FormKey(new ModKey("Remote", ModType.Plugin), 0x900);
+            var second = new FormKey(K.ModKey, 0xE02);
+            var absent = new FormKey(K.ModKey, 0xE03);
+            var directory = new Dictionary<FormKey, (string Path, List<NavEdgeLink> Links)>
+            {
+                [far] = ("remote.esp", new() { new(K, 0, 0), new(K, 1, 2), new(absent, 3, 0) }),
+                [second] = ("local.esp", new() { new(K, 0, 0) }),
+                [K] = ("local.esp", new() { new(second, 0, 0) })
+            };
+            var incoming = NavUseVersionPlan.InboundSources(directory);
+            if (!incoming[K].SequenceEqual(new[] { far, second })) return "remote incoming source lost, duplicated, or reordered";
+            if (!incoming[absent].SequenceEqual(new[] { far })) return "link to an absent target was dropped";
+            foreach (var target in new[] { K, second, absent, far })
+            {
+                var oracle = directory.Where(p => p.Value.Links.Any(l => l.Mesh == target)).Select(p => p.Key);
+                if (!oracle.SequenceEqual(incoming.GetValueOrDefault(target) ?? new())) return "reverse directory differs from complete scan";
+            }
+            return null;
+        });
+
         Console.WriteLine(fail == 0 ? "navedit self-test: all cases ok" : $"navedit self-test: {fail} failed");
         return fail == 0 ? 0 : 1;
     }

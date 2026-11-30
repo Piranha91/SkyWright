@@ -185,8 +185,12 @@ public sealed class PreparedMeshCache(long maxBytes)
     readonly object _sync = new();
     readonly Dictionary<TriangleSoup, LinkedListNode<MeshIntersection.PreparedMesh>> _map = new(ReferenceEqualityComparer.Instance);
     readonly LinkedList<MeshIntersection.PreparedMesh> _lru = new();
-    readonly System.Collections.Concurrent.ConcurrentDictionary<TriangleSoup, bool> _zero = new(ReferenceEqualityComparer.Instance);
-    readonly HashSet<TriangleSoup> _evicted = new(ReferenceEqualityComparer.Instance);
+    // Metadata must not keep evicted candidate soups alive. A nudge makes a fresh
+    // world soup at every proposed position; only the bounded LRU owns those soups.
+    sealed record ZeroAreaReading(bool Value);
+    sealed class EvictedMarker { }
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<TriangleSoup, ZeroAreaReading> _zero = new();
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<TriangleSoup, EvictedMarker> _evicted = new();
     public long Bytes, PeakBytes, Hits, Misses, Evictions, Reprepared;
     public long MaxBytes => maxBytes;
 
@@ -198,7 +202,7 @@ public sealed class PreparedMeshCache(long maxBytes)
         {
             if (TryHit(soup, out held)) return held;
             bool repeat;
-            lock (_sync) { Misses++; repeat = _evicted.Contains(soup); if (repeat) Reprepared++; }
+            lock (_sync) { Misses++; repeat = _evicted.TryGetValue(soup, out _); if (repeat) Reprepared++; }
             var prepared = MeshIntersection.PreparedMesh.Create(soup, timer);
             if (repeat) prepared.MarkRepeat();
             lock (_sync)
@@ -210,7 +214,7 @@ public sealed class PreparedMeshCache(long maxBytes)
                 {
                     var last = _lru.Last!;
                     _lru.RemoveLast(); _map.Remove(last.Value.Source);
-                    _evicted.Add(last.Value.Source);
+                    _evicted.GetValue(last.Value.Source, static _ => new EvictedMarker());
                     Bytes -= last.Value.EstimatedBytes; Evictions++;
                 }
             }
@@ -237,7 +241,7 @@ public sealed class PreparedMeshCache(long maxBytes)
     /// <summary>Whether a prepared mesh for this soup object is held.</summary>
     public bool Holds(TriangleSoup soup) { lock (_sync) return _map.ContainsKey(soup); }
 
-    public bool AnyZeroArea(TriangleSoup soup) => _zero.TryGetValue(soup, out var z) ? z : _zero[soup] = PairFrame.AnyZeroArea(soup);
+    public bool AnyZeroArea(TriangleSoup soup) => _zero.GetValue(soup, static s => new ZeroAreaReading(PairFrame.AnyZeroArea(s))).Value;
 }
 
 /// <summary>Placed-pair results across runs (overlap acceleration P3). A result is kept under a key over EVERY argument of
@@ -250,6 +254,7 @@ public sealed class PreparedMeshCache(long maxBytes)
 /// Put are thread-safe; Read and Write run with no query in flight.</summary>
 public sealed class PairResultCache
 {
+    public const string FileSuffix = ".pair-results.jsonl.gz";
     /// <summary>QueryPlaced's parameters the key covers.</summary>
     public static readonly string[] KeyedParameters = { "worldA", "a", "worldB", "b", "tolerance", "maxTrianglePairs" };
     /// <summary>Constant per run: recorded in the file header; a file whose header differs is not read.</summary>
@@ -264,6 +269,8 @@ public sealed class PairResultCache
         ["path"] = "an output: the call's path, stored with the result",
     };
     public const string Format = "overlapprobe-pair-results-1";
+    public const int DefaultMaxEntries = 100_000;
+    readonly int _maxEntries;
 
     readonly object _sync = new();
     readonly string _probeSha, _coreSha, _header;
@@ -274,8 +281,10 @@ public sealed class PairResultCache
     public long Hits, Misses, NotStored, ReadEntries;
     public readonly List<string> FilesRead = new(), FilesSkipped = new();
 
-    public PairResultCache(string probeSha, string coreSha, double pairSeconds)
+    public PairResultCache(string probeSha, string coreSha, double pairSeconds, int maxEntries = DefaultMaxEntries)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxEntries, 1);
+        _maxEntries = maxEntries;
         _probeSha = probeSha; _coreSha = coreSha; _pairSeconds = pairSeconds;
         _header = System.Text.Json.JsonSerializer.Serialize(new Header(Format, probeSha, coreSha, MeshIntersection.PolicyVersion, pairSeconds));
     }
@@ -350,6 +359,8 @@ public sealed class PairResultCache
         {
             if (outcome.Reason is "cancelled" or "pair time budget exhausted" || (outcome.Reason?.StartsWith("mesh query failed", StringComparison.Ordinal) ?? false))
             { NotStored++; return; }
+            if (_read.Count + _mine.Count >= _maxEntries && !_mine.ContainsKey(key) && !_read.ContainsKey(key))
+            { NotStored++; return; }
             _mine[key] = (outcome, path);
         }
     }
@@ -379,6 +390,12 @@ public sealed class PairResultCache
             string? line;
             while ((line = r.ReadLine()) is not null)
             {
+                // Read is atomic. A file beyond this run's remaining capacity is a miss, never a partial receipt.
+                if (entries.Count >= _maxEntries - _read.Count - _mine.Count)
+                {
+                    FilesSkipped.Add($"{Path.GetFileName(path)}: pair-result capacity reached");
+                    return "capacity";
+                }
                 var l = System.Text.Json.JsonSerializer.Deserialize<Line>(line) ?? throw new InvalidDataException("an empty line");
                 var v = l.V;
                 entries.Add((l.K, (new SurfaceQueryOutcome(v.Status, v.Reason, v.SurfaceRelation, v.Containment, v.Intersects, v.TrianglePairsTested)

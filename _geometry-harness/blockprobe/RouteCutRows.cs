@@ -58,7 +58,7 @@ static class RouteCutRows
 
     public static void Write(string path, IReadOnlyList<string> targets, string population,
                              IReadOnlyDictionary<RouteCutVerdict, int> tally, IReadOnlyList<Row> rows,
-                             IReadOnlyList<Judged> judged, Near? near)
+                             IReadOnlyList<Judged> judged, Near? near, RouteCutInputs? inputs = null)
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -69,6 +69,7 @@ static class RouteCutRows
             Rows = rows,
             Near = near,
             Judged = judged,
+            Inputs = inputs,
         };
         File.WriteAllText(path, JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
     }

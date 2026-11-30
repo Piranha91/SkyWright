@@ -74,6 +74,7 @@ using HousecarlCore.Progress;
 using var __run = RunLog.BeginProcess("blockprobe", args);
 // Known answers for which version of a moved or deleted reference this probe's walk keeps (_shared/MovedRefFixture.cs).
 if (args.Length >= 1 && args[0] == "--moved-ref-selftest") return BlockSelfTest.Run();
+if (args.Length >= 1 && args[0] == "--space-read-selftest") return BlockSelfTest.Run(prepared: true);
 // Known answers for the per-reference decisions over a synthetic two-room order (_shared/BlockFixture.cs).
 if (args.Length >= 1 && args[0] == "--self-test") return BlockRouteSelfTest.Run();
 // The route-cut fixture: written for tests/test_route_cut_rows.py, which runs the real probe on it.
@@ -197,6 +198,7 @@ else
     orderedPaths = cfg.OrderedPaths;
 }
 using var assets = assetsBuilt;
+var consumedAssets = cfg is null ? null : new AssetInputSnapshot(assets);
 
 var paths = orderedPaths.Where(p => !exclude.Contains(Path.GetFileName(p))).ToList();
 var targetPaths = new List<string>();
@@ -268,6 +270,20 @@ Console.WriteLine($"target touches {targetCells.Count:N0} cells: "
 // about the neighbours is loaded; the diff-based charter stands.
 // The walk's accumulation lives in BlockWalk.cs (so --moved-ref-selftest runs the same code); these are its maps.
 var walk = new BlockWalk(targetCells, nearGrids);
+BlockReadFeed? preparedWalk = null;
+if (nears.Count > 0)
+{
+    string? whole = !WorldReadSwitch.On(out var refusal) ? (refusal ?? "the world read is off")
+        : stateSpec is not null ? "the named state needs the whole switch index"
+        : bosOn && BosDiscovery.Discover(assets.LooseRoots).Count > 0 ? "the active swapper layer needs the whole form index"
+        : null;
+    if (whole is null)
+    {
+        try { preparedWalk = BlockReadFeed.Open(paths, WorldReadSwitch.CacheFolder, targetCells.Values); }
+        catch (WorldReadException ex) { whole = ex.Message; }
+    }
+    Console.WriteLine(preparedWalk?.Describe() ?? "world read: full route walk because " + whole);
+}
 var floorRefsByWorld = walk.FloorRefsByWorld;
 var floorLandByWorld = walk.FloorLandByWorld;
 var floorTally = new FloorFeed.Tally();
@@ -299,8 +315,9 @@ var definedBy = walk.DefinedBy;     // ref -> the first plugin that placed it, f
 __run.Feature("plugins", paths.Count, "plugins").Stage("scan", "reading plugins", paths.Count, "plugins");
 
 
-foreach (var p in paths)
+for (int plugin = 0; plugin < paths.Count; plugin++)
 {
+    var p = paths[plugin];
     __run.Advance();
     ISkyrimModGetter m;
     try { m = BlockWalk.Open(p)!; }
@@ -311,7 +328,7 @@ foreach (var p in paths)
         {
             bos.Plugin(m);
             string name = Path.GetFileName(p);
-            foreach (var rec in m.EnumerateMajorRecords())
+            foreach (var rec in preparedWalk is null ? m.EnumerateMajorRecords() : WorldRead.TopLevelRecords(m))
             {
                 bos.Record(rec);
                 if (rec is IPlacedGetter pg) { if (pg.IsDeleted) enableFacts.NoteDeleted(pg.FormKey); continue; }
@@ -322,11 +339,15 @@ foreach (var p in paths)
                 ActorBand.CollectRecord(rec, npcFacts, raceFacts);
             }
 
-            walk.Plugin(m, name, cp =>
+            void PerCell(CellPlacements cp)
             {
                 bos.Cell(cp);
+                if (preparedWalk is not null)
+                    foreach (var d in cp.DeletedRefs ?? []) enableFacts.NoteDeleted(d.FormKey);
                 foreach (var r in cp.Refs) enableFacts.Note(r);
-            });
+            }
+            if (preparedWalk is null) walk.Plugin(m, name, PerCell);
+            else walk.Prepared(m, name, preparedWalk.Cells(plugin), PerCell);
         }
     }
     // A plugin opens lazily: one whose groups fail while this walk reads them is refused, named (_shared/PluginOpen.cs).
@@ -448,9 +469,14 @@ Geo Geometry(string rel)
 {
     if (geoCache.TryGetValue(rel, out var hit)) return hit;
     var full = rel.StartsWith("meshes", StringComparison.OrdinalIgnoreCase) ? rel : Path.Combine("meshes", rel);
-    var res = assets.ResolveForPlacement(full);
-    if (res.Sources.Count == 0) return geoCache[rel] = new Geo(Aabb.Empty, false, false, null, "unresolved");
-    var (bytes, _) = AssetResolver.ReadPlacementSource(res.Sources[0]);
+    byte[]? bytes;
+    if (consumedAssets is not null) bytes = consumedAssets.Read(full).Bytes;
+    else
+    {
+        var res = assets.ResolveForPlacement(full);
+        if (res.Sources.Count == 0) return geoCache[rel] = new Geo(Aabb.Empty, false, false, null, "unresolved");
+        (bytes, _) = AssetResolver.ReadPlacementSource(res.Sources[0]);
+    }
     if (bytes is null) return geoCache[rel] = new Geo(Aabb.Empty, false, false, null, "unresolved");
     var o = NifGeometry.Measure(bytes, includeTriangles: true);
     if (o.Model is null) return geoCache[rel] = new Geo(Aabb.Empty, false, false, null, "unreadable");
@@ -480,7 +506,7 @@ Geo Geometry(string rel)
 float ActorHeight = ActorBand.ScaleOneHeight;
 const float Clearance = ActorBand.StepHeight;
 const float TriInset = 12f;       // navprobe's edge-graze forgiveness
-ActorBand.ResolveControllers(raceFacts, assets);
+ActorBand.ResolveControllers(raceFacts, assets, consumedAssets is null ? null : (path, hash) => consumedAssets.MatchDecoded(path, hash));
 var (fallbackTop, fallbackSrc) = ActorBand.TallestPlayable(raceFacts);
 Console.WriteLine(FloorFeed.BandLine(controllerBand) + $"; top fallback {fallbackSrc}; the surface rules keep the navmesh-relative band {Clearance:0}..top");
 Console.WriteLine($"   population: {(pop.Mode == PopulationMode.Flags ? "FLAGS (the record's own initially-disabled flag; the pre-Q27 default)" : $"LOAD-TIME state '{pop.StateName}' (the XESP enable chain) — obstacles, floors, the band and the navcuts all judged on it")}");
@@ -999,7 +1025,20 @@ if (rowsPath is not null)
                                                      targetCells.Values.Select(c => c.CellEditorId ?? c.Cell.ToString()).ToList(), RouteMargin) { References = nears.Select(n => n.Key.ToString()).ToList() }
         : near is { } nk3 ? new RouteCutRows.Near(nk3.ToString(), alsoAt.Select(a => new[] { a.X, a.Y, a.Z }).ToList(),
                                                           targetCells.Values.Select(c => c.CellEditorId ?? c.Cell.ToString()).ToList(), RouteMargin) : null;
-    RouteCutRows.Write(rowsPath, targets, pop.StateName, cutTally, cutRows, judgedRows, nearInfo);
+    RouteCutInputs? inputs = null;
+    if (cfg is not null)
+    {
+        // Re-resolve provider priority and overlays, then hash plugin/overlay bytes without the resolver's mtime cache.
+        var identity = cfg.Identity(pop.Identity, pop.StateName);
+        var current = HarnessOrderCli.Resolve(profileName, profileDir, modsDir, dataDir, overwriteDir, GamePath, orderFile, null, null);
+        if (current.Refused || current.Identity(pop.Identity, pop.StateName).Fingerprint != identity.Fingerprint)
+            throw new IOException("The route configuration changed during measurement; retry with a stable load order.");
+        RouteCutInputs.ConfirmFiles(identity); consumedAssets!.ConfirmUnchanged();
+        inputs = new(RouteCutInputs.CurrentPolicy, identity,
+            new(targets, nears.Select(n => new RouteCutNear(n.Key.ToString(), n.AlsoAt.Select(p => new[] { p.X, p.Y, p.Z }).ToArray())).ToArray(),
+                multiNear, geometrySource, controllerBand, bosOn, exclude.ToArray()), consumedAssets.Identities.ToArray());
+    }
+    RouteCutRows.Write(rowsPath, targets, pop.StateName, cutTally, cutRows, judgedRows, nearInfo, inputs);
     Console.WriteLine($"\n   wrote {cutRows.Count:N0} route-cut rows and {judgedRows.Count:N0} judged reference(s) -> {rowsPath}");
 }
 

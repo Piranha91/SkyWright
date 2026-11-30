@@ -531,6 +531,55 @@
       "manualDecisionAllowed": false
     },
     {
+      "id": "geometry.load-door",
+      "family": "geometry",
+      "title": "Load door return links and arrival evidence",
+      "required": false,
+      "optIn": true,
+      "heldWhy": "the arrival rules still need confirmation in the game",
+      "applicability": {
+        "trigger": {
+          "anyOf": [
+            {
+              "navmesh": true
+            },
+            {
+              "placed": true
+            }
+          ]
+        },
+        "note": "A target that places or changes doors can change a return link or an arrival. Changes to surrounding geometry and navigation also need arrival evidence; navigation distance alone does not establish whether an arrival is usable."
+      },
+      "prerequisites": [
+        "loadability.masters-and-order"
+      ],
+      "inputs": {
+        "arms": "all",
+        "states": "baseline"
+      },
+      "adapter": {
+        "kind": "ordersweep-probe",
+        "exe": "doorprobe",
+        "args": [
+          "--order",
+          "{order}",
+          "--emit",
+          "{emit}",
+          "--base",
+          "{base}"
+        ],
+        "reverse": true,
+        "output": "conflict-file",
+        "commonFlags": true
+      },
+      "evidence": {
+        "strength": "calibrated-inference",
+        "claim": "LOAD DOOR RETURN LINK CHANGED BY ANOTHER MOD",
+        "limits": "Held from ordinary scans until confirmation in the game. Return links are compared with the door's own plugin and its masters: a row is reported when the far door led back with those records and now leads elsewhere, leads nowhere, or was removed. Intentional one-way doors, changes already present with the door's own records, the game's files shipped together, and declared master relationships remain exempt. Missing or unread records are not treated as healthy links. Character continuation, player support and collision, and harmful falls remain separate claims that are not judged. Navigation distance alone was contradicted by recorded outcomes and supplies no failure threshold. Optional static arrival measurements retain physical floors, collision, navigation candidates and unread inputs; they do not establish the actual landing, route usability or fall damage. Doors switched off for good are left out."
+      },
+      "manualDecisionAllowed": false
+    },
+    {
       "id": "geometry.terrain-support",
       "family": "geometry",
       "title": "Placed references left floating or buried after another mod reshaped the terrain under them",
@@ -1023,13 +1072,15 @@
     {
       "id": "environment.occlusion",
       "family": "environment",
-      "title": "Occlusion planes and room/portal evidence at supported scope",
+      "title": "Possible visible objects hidden by occlusion planes",
       "required": false,
+      "optIn": true,
+      "heldWhy": "the finite exterior search still needs held-out and in-game admission evidence",
       "applicability": {
         "trigger": {
           "placed": true
         },
-        "note": "Occlusion planes are placed references (base 000017 PlaneMarker); a target that places nothing cannot move one."
+        "note": "Selected mods can change occlusion planes or the objects they hide; the search derives source and holder worlds from all plugins owned by those mods."
       },
       "prerequisites": [
         "loadability.masters-and-order"
@@ -1039,19 +1090,23 @@
         "states": "baseline"
       },
       "adapter": {
-        "kind": "unsupported",
-        "exe": null,
-        "args": [],
+        "kind": "probe-json",
+        "exe": "occlprobe",
+        "commonFlags": true,
+        "args": ["--check", "--target", "{target}", "--out", "{json}"],
         "reverse": false,
-        "output": null
+        "output": "json",
+        "result": {
+          "kind": "detector", "findings": null, "judged": null, "unjudgeable": null,
+          "note": "The shared skywright.occlusion-check/1 contract validates identity, partial coverage and portable artifacts; held results remain inconclusive, including a finished finite search."
+        }
       },
       "evidence": {
-        "strength": "engine-observation",
-        "claim": "OCCLUSION PLANES",
-        "limits": "Part D is ACCEPTED at its bounded scope with a constructed positive; no qualifying natural positive was established in the sampled views, and there is no natural-defect detector to run. Optional, because requiring a check nothing can perform would make every evaluation incomplete for a reason no run can resolve. The gap is recorded in `unassessed`, not hidden."
+        "strength": "calibrated-inference",
+        "claim": "Possible visible hiding at the recorded observer cameras",
+        "limits": "Held finite exterior search in selected source/holder worlds, using the declared static blocker population and research culling rule. Exact positive pixel facts are possible witnesses, not admitted game defects. Unattempted pairs, unassessed geometry/views and unknown scope remain explicit. No clear-world conclusion, room/portal claim, dynamic/save-state coverage or global reverse-dependency survey. Continuation requires matching inputs, assets, code, rule and renderer."
       },
-      "manualDecisionAllowed": false,
-      "unsupportedReason": "SkyWright has no check yet for occlusion that hides another mod's objects in a real load order; it has only been shown on a made-up test."
+      "manualDecisionAllowed": false
     },
     {
       "id": "environment.lighting",

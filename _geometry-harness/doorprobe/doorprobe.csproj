@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- doorprobe: directed record pairing under SkyWright.Engine.LoadDoorRule, plus optional
+       static arrival facts. Player/character behavior remains held from admission. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>doorprobe</AssemblyName>
+    <NoWarn>CA1416</NoWarn>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\_shared\PluginOpen.cs" Link="PluginOpen.cs" />
+    <Compile Include="..\_shared\LastSighting.cs" Link="LastSighting.cs" />
+    <Compile Include="..\_shared\HarnessTarget.cs" Link="HarnessTarget.cs" />
+    <Compile Include="..\_shared\DetectorModel.cs" Link="DetectorModel.cs" />
+    <Compile Include="..\_shared\ConflictReport.cs" Link="ConflictReport.cs" />
+    <Compile Include="..\_shared\SyntheticOrder.cs" Link="SyntheticOrder.cs" />
+    <Compile Include="..\_shared\OrderMasters.cs" Link="OrderMasters.cs" />
+    <Compile Include="..\_shared\HarnessOrderCli.cs" Link="HarnessOrderCli.cs" />
+    <Compile Include="..\_shared\Configuration.cs" Link="Configuration.cs" />
+    <Compile Include="..\_shared\BaseGamePlugins.cs" Link="BaseGamePlugins.cs" />
+    <Compile Include="..\_shared\NavViews.cs" Link="NavViews.cs" />
+    <Compile Include="..\_shared\WorldReadSwitch.cs" Link="WorldReadSwitch.cs" />
+    <Compile Include="..\_shared\StationSceneFacts.cs" Link="StationSceneFacts.cs" />
+    <Compile Include="..\_shared\StationFloorModels.cs" Link="StationFloorModels.cs" />
+    <Compile Include="..\_shared\StationFloorGeometry.cs" Link="StationFloorGeometry.cs" />
+    <Compile Include="..\_shared\StationEnvironmentReader.cs" Link="StationEnvironmentReader.cs" />
+    <Compile Include="..\_shared\StationGround.cs" Link="StationGround.cs" />
+    <Compile Include="..\_shared\StationLookup.cs" Link="StationLookup.cs" />
+    <Compile Include="..\_shared\StationRule.cs" Link="StationRule.cs" />
+    <Compile Include="..\_shared\NavCover.cs" Link="NavCover.cs" />
+    <Compile Include="..\_shared\ActorBand.cs" Link="ActorBand.cs" />
+    <Compile Include="..\_shared\CollisionLayers.cs" Link="CollisionLayers.cs" />
+    <Compile Include="..\_shared\EnablePopulation.cs" Link="EnablePopulation.cs" />
+    <Compile Include="..\_shared\FloorFeed.cs" Link="FloorFeed.cs" />
+    <Compile Include="..\_shared\RingReach.cs" Link="RingReach.cs" />
+    <Compile Include="..\_shared\LargeReferenceLists.cs" Link="LargeReferenceLists.cs" />
+    <Compile Include="..\_shared\CellBoundaryIndex.cs" Link="CellBoundaryIndex.cs" />
+    <ProjectReference Include="$(HousecarlSrc)housecarl-core\housecarl-core.csproj" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
+  </ItemGroup>
+</Project>

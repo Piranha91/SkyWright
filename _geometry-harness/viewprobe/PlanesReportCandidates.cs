@@ -21,8 +21,8 @@ namespace ViewProbe;
 /// </summary>
 static class PlanesReportCandidates
 {
-    public const string SchemaV1 = "occlusion-view-research-v1";
-    public const string Schema = "occlusion-view-research-v2";
+    public const string SchemaV1 = SkyWright.Engine.OcclusionReport.SchemaV1;
+    public const string Schema = SkyWright.Engine.OcclusionReport.Schema;
 
     /// <summary>The values that can differ by plane. Nothing else may sit in an overlay.</summary>
     public static readonly string[] PlaneKeys = { "relation", "predictedCulled", "visibility", "visibilityMask", "isolatedDepthSha256" };
@@ -128,45 +128,7 @@ static class PlanesReportCandidates
     /// both a body and its overlay. The reference materialiser the Python readers mirror.
     /// </summary>
     public static List<List<JsonObject>> Materialise(JsonObject doc)
-    {
-        string? schema = doc["schema"]?.GetValue<string>();
-        var planes = doc["planes"] as JsonArray ?? throw new InvalidDataException("report has no planes array");
-        var result = new List<List<JsonObject>>();
-        if (schema == SchemaV1)
-        {
-            foreach (var p in planes)
-                result.Add(((JsonArray)p!["candidates"]!).Select(c => (JsonObject)c!.DeepClone()).ToList());
-            return result;
-        }
-        if (schema != Schema) throw new InvalidDataException($"unknown planes-report schema '{schema}'; this reader knows {SchemaV1} and {Schema}");
-        var bodies = doc["candidateBodies"] as JsonArray ?? throw new InvalidDataException("v2 report has no candidateBodies array");
-        for (int i = 0; i < bodies.Count; i++)
-        {
-            int id = bodies[i]?["id"]?.GetValue<int>() ?? throw new InvalidDataException($"candidate body {i} has no id");
-            if (id != i) throw new InvalidDataException($"candidate body at index {i} has id {id}; ids must be unique, contiguous and equal to their index");
-        }
-        foreach (var p in planes)
-        {
-            var rows = new List<JsonObject>();
-            foreach (var o in (JsonArray)p!["candidates"]!)
-            {
-                var overlay = (JsonObject)o!;
-                int id = overlay["candidate"]?.GetValue<int>() ?? throw new InvalidDataException("overlay has no candidate id");
-                if (id < 0 || id >= bodies.Count) throw new InvalidDataException($"overlay references candidate {id}; there are {bodies.Count} bodies");
-                var row = (JsonObject)bodies[id]!.DeepClone();
-                row.Remove("id");
-                foreach (var kv in overlay)
-                {
-                    if (kv.Key == "candidate") continue;
-                    if (row.ContainsKey(kv.Key)) throw new InvalidDataException($"key '{kv.Key}' is in both candidate body {id} and its overlay");
-                    row[kv.Key] = kv.Value?.DeepClone();
-                }
-                rows.Add(row);
-            }
-            result.Add(rows);
-        }
-        return result;
-    }
+        => SkyWright.Engine.OcclusionReport.Materialise(doc);
 
     /// <summary>Object keys sorted at every depth, so two rows compare as JSON values, not as key order.</summary>
     public static string Canonical(JsonNode? n) => n switch
@@ -285,6 +247,47 @@ static class PlanesReportCandidatesSelfTest
         int t1 = m1.Sum(Tally), t2 = m2.Sum(Tally);
         Check(t1 == 2 && t2 == t1, $"Box refusal tally ('unassessed: ' relations) equal: v1 {t1}, v2 {t2}");
 
+        // Projection uses the completed, full-scene measurement. The other plane is a deliberate
+        // owner of the selected visible shape; dropping it from allCullingPlanes would corrupt blame.
+        PlanesReportSelection Selection(string fields) => PlanesReportSelection.Parse(System.Text.Encoding.UTF8.GetBytes(
+            "{\"schema\":\"occlusion-report-selection/1\"" + fields + "}"));
+        JsonObject Project(PlanesReportSelection.Projection projection)
+        {
+            var bodies = PlanesReportCandidates.Bodies(projection.Refs, projection.Planes.Count);
+            return Doc(PlanesReportCandidates.Schema, bodies, projection.Planes.Select(p => (object)new
+            { formKey = p.Key.ToString(), candidates = PlanesReportCandidates.Overlays(projection.Refs, p, bodies.Count) }));
+        }
+        var selection = Selection(",\"planes\":[\"000A02:Skyrim.esm\"],\"subjects\":[\"000B04:Mod.esp\",\"000B01:Mod.esp\",\"000B04:mod.esp\"]");
+        var projection = selection.Apply(refs, planes);
+        var compact = Project(projection);
+        var compactRows = PlanesReportCandidates.Materialise(compact).Single();
+        var expectedRows = m2[1].Where(r => r["subject"]!.GetValue<string>() is "000B01:Mod.esp" or "000B04:Mod.esp").ToList();
+        Check(compactRows.Count == 3 && compactRows.Select(PlanesReportCandidates.Canonical).SequenceEqual(expectedRows.Select(PlanesReportCandidates.Canonical)),
+            "PR1 compact selected rows equal full measured rows including nulls, masks, depth and unreadable reasons");
+        Check(projection.Refs.Count == 2 && ReferenceEquals(projection.Refs[0], refs[0]) && ReferenceEquals(projection.Refs[1], refs[3])
+              && refs.Count == 4 && planes.Count == 2 && refs[0].Parts[0].CulledBy.Count == 2
+              && compactRows[0]["allCullingPlanes"]!.AsArray().Count == 2,
+            "PR2 scene and unselected culling owners survive projection; duplicates coalesce in source order");
+        var all = PlanesReportCandidates.Materialise(Project(Selection("").Apply(refs, planes)));
+        Check(all.SelectMany(x => x).Select(PlanesReportCandidates.Canonical).SequenceEqual(m2.SelectMany(x => x).Select(PlanesReportCandidates.Canonical)),
+            "PR3 omitted selectors retain every full-report row");
+        Check(PlanesReportCandidates.Materialise(Project(Selection(",\"planes\":[]").Apply(refs, planes))).Count == 0
+              && PlanesReportCandidates.Materialise(Project(Selection(",\"subjects\":[]").Apply(refs, planes))).All(p => p.Count == 0),
+            "PR4 explicit empty selection writes no selected rows");
+        var attached = JsonNode.Parse(JsonSerializer.Serialize(projection.Attach(new { inputSha256 = "full-scene", counts = new { planes = 2 } })))!;
+        Check(attached["inputSha256"]!.GetValue<string>() == "full-scene" && attached["counts"]!["planes"]!.GetValue<int>() == 2
+              && attached["reportSelection"]!["reportedBodies"]!.GetValue<int>() == 3
+              && attached["reportSelection"]!["sceneRefs"]!.GetValue<int>() == 4
+              && attached["reportSelection"]!["sha256"]!.GetValue<string>() == selection.Sha256
+              && selection.Sha256 != Selection(", \"planes\":[\"000A02:Skyrim.esm\"],\"subjects\":[\"000B04:Mod.esp\",\"000B01:Mod.esp\",\"000B04:mod.esp\"]").Sha256,
+            "PR5 selection identity hashes the exact supplied bytes and metadata distinguishes reported scope from the full scene");
+        Refuses("PR6 missing plane is not an empty successful report", () => Selection(",\"planes\":[\"000FFF:Skyrim.esm\"]").Apply(refs, planes));
+        Refuses("PR7 missing subject is not an empty successful report", () => Selection(",\"subjects\":[\"000FFF:Mod.esp\"]").Apply(refs, planes));
+        Refuses("PR8 misspelled selector refuses rather than broadens", () => Selection(",\"subject\":[]"));
+        Refuses("PR9 invalid FormKey refuses", () => Selection(",\"subjects\":[\"not-a-form\"]"));
+        Refuses("PR10 non-array selector refuses", () => Selection(",\"planes\":false"));
+        Refuses("PR11 duplicate selector refuses", () => Selection(",\"planes\":[],\"planes\":null"));
+
         // A view with no planes: v1 wrote no candidate rows, so v2 writes no bodies either.
         var none = new List<PlaneRender>();
         var v2None = Doc(PlanesReportCandidates.Schema, PlanesReportCandidates.Bodies(refs, none.Count), Array.Empty<object>());
@@ -299,6 +302,50 @@ static class PlanesReportCandidatesSelfTest
         Refuses("dangling reference", () => { var d = (JsonObject)v2.DeepClone(); d["planes"]![0]!["candidates"]![0]!["candidate"] = 99; PlanesReportCandidates.Materialise(d); });
         Refuses("body/overlay duplicate key", () => { var d = (JsonObject)v2.DeepClone(); d["candidateBodies"]![0]!["relation"] = "Inside"; PlanesReportCandidates.Materialise(d); });
 
+        // The explicit isolated-measurement mode keeps every blocker and every geometric owner.
+        var (measureRefs, measurePlanes) = Scene();
+        var state = new OcclusionState(measurePlanes); state.Refs.AddRange(measureRefs);
+        var depth = new DepthMeasurement { MeasurementSelection = selection };
+        var isolated = depth.SelectMeasurements(state)!;
+        int calls = 0;
+        var expectedVisibility = new SkyWright.Engine.ShapeVisibility(100, 12, 88, null);
+        state.MarkVisible(s => { calls++; return expectedVisibility; }, isolated);
+        Check(calls == 1 && isolated.Count == 1 && state.Refs.Count == 4 && state.Planes.Count == 2
+              && ReferenceEquals(state.Refs[0], measureRefs[0]) && measureRefs[0].Parts[0].CulledBy.Count == 2,
+            "PM1 selected isolation leaves complete scene and all culling owners intact");
+        Check(measureRefs[0].Parts[0].Visibility == expectedVisibility
+              && measureRefs[0].Parts[1].Visibility is { Assessed: false, Issue: "shape omitted by explicit measurement selection" },
+            "PM2 selected visibility is unchanged and omitted measurement stays unassessed");
+        Check(measureRefs.SelectMany(r => r.Parts).All(s => s.VisibilityMask is null && s.IsolatedDepthHash is null),
+            "PM3 stale evidence from a previous shot is cleared before new measurements");
+        var scope = JsonNode.Parse(JsonSerializer.Serialize(depth.ReportEntry()))!["measurementSelection"]!;
+        Check(scope["sceneEligibleShapes"]!.GetValue<int>() == 2 && scope["selectedShapes"]!.GetValue<int>() == 1
+              && scope["omittedShapes"]!.GetValue<int>() == 1 && scope["selectionSha256"]!.GetValue<string>() == selection.Sha256,
+            "PM4 selection metadata accounts for every eligible shape and identifies the request");
+        calls = 0; state.MarkVisible(s => { calls++; return expectedVisibility; });
+        Check(calls == 2 && measureRefs[0].Parts.All(s => s.Visibility == expectedVisibility),
+            "PM5 legacy measurement without a selector still measures every eligible shape");
+        Check(new DepthMeasurement().SelectMeasurements(state) is null,
+            "PM6 report projection alone never selects measurements");
+        var emptyDepth = new DepthMeasurement { MeasurementSelection = Selection(",\"subjects\":[]") };
+        calls = 0; state.MarkVisible(s => { calls++; return expectedVisibility; }, emptyDepth.SelectMeasurements(state));
+        Check(calls == 0 && measureRefs[0].Parts.All(s => s.Visibility is { Assessed: false }),
+            "PM7 explicit empty selection has no measurements rather than zero-valued clear results");
+
+        try
+        {
+            var absent = Selection(",\"subjects\":[\"000FFF:Mod.esp\"]");
+            var absentDepth = new DepthMeasurement { MeasurementSelection = absent };
+            var absentShapes = absentDepth.SelectMeasurements(state);
+            var refusedReport = absent.Apply(state.Refs, state.Planes, measurementLimited: true);
+            var refusedMetadata = JsonNode.Parse(JsonSerializer.Serialize(refusedReport.Metadata))!;
+            Check(absentShapes is { Count: 0 } && refusedMetadata["refusal"]!.GetValue<string>().Contains("000FFF:Mod.esp")
+                && depth.SelectMeasurements(state)!.Count == 1,
+                "PM8 a missing subject is reported unassessed without stopping the next selected view");
+        }
+        catch (InvalidDataException) { Check(false, "PM8 a missing subject must not abort the measurement batch"); }
+
+        PlanesSelectionMapSelfTest.Run(Check);
         Console.WriteLine(fails == 0 ? "planes-report selftest: all checks passed" : $"planes-report selftest: {fails} check(s) FAILED");
         return fails == 0 ? 0 : 1;
     }

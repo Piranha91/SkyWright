@@ -68,6 +68,26 @@ public class BundleTests : IClassFixture<R3Bundle>
     readonly R3Bundle _b;
     public BundleTests(R3Bundle b) => _b = b;
 
+    [Fact]
+    public void Pair_answers_use_verified_evidence_paths_and_freeze_the_receipt_hash()
+    {
+        var dir = _b.Copy(); var verify = Path.Combine(dir + "-work", "verify.json");
+        var said = BundleConflicts.Verify(dir, verify, RunEngine.OfBuiltIn(R3Bundle.Runcontrol));
+        var first = BundleConflicts.Read(dir, "baseline", verify, said);
+        var pair = Assert.Single(first.PairResults);
+        var rel = Path.GetRelativePath(Path.Combine(dir, "evidence"), pair.Path);
+        Assert.False(rel.StartsWith(".."));
+        // The fixture's real sweep sidecar has passed receipt/manifest verification. Damage only the parallel
+        // sweep copy after that verdict: the reader must still use the evidence copy the verifier resolved.
+        File.WriteAllText(Path.Combine(dir, rel), "decoy");
+        Assert.Equal(pair, Assert.Single(BundleConflicts.Read(dir, "baseline", verify, said).PairResults));
+        Assert.Equal(Sha(pair.Path), pair.Sha256);
+        Assert.Equal(Recheck.BundleDigest(dir, "overlapprobe"), pair.Package);
+        File.WriteAllText(pair.Path, "CHANGED pair answers!");
+        Assert.False(new RecheckPairReuse().Offer(pair));
+        Assert.Throws<InvalidOperationException>(() => BundleConflicts.Read(dir, "baseline", verify, said));
+    }
+
     static string Sha(string p) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p))).ToLowerInvariant();
 
     /// <summary>Put a different file of the same name at the bundle root (the wrong root for a receipt's output) and

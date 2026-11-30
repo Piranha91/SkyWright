@@ -105,9 +105,12 @@ WANT = {
     ("overlapprobe", "without", "whole"): {"O1", "O2", "O4b", "O5b", "O6", "O9", "M3"},
     ("overlapprobe", "without", "scoped"): {"O1", "O6", "M3"},
     ("contactprobe", "with", "whole"): {"K1", "K3", "K4", "K5"},
-    ("contactprobe", "with", "scoped"): {"K1", "K4", "K5"},
+    # The selected folders change exterior bodies (m8, hs4, c5, ...). Their removed/new
+    # mesh extents are not certified by the winning-body index, so contact closure
+    # retains PpWorld, including K3, in both arms. Full row facts remain the oracle.
+    ("contactprobe", "with", "scoped"): {"K1", "K3", "K4", "K5"},
     ("contactprobe", "without", "whole"): {"K2", "K3"},
-    ("contactprobe", "without", "scoped"): {"K2"},
+    ("contactprobe", "without", "scoped"): {"K2", "K3"},
 }
 
 
@@ -454,9 +457,9 @@ TESTS = [
     ("C409 overlap, arm without: scoped = whole restricted to the probe's audit, every field", scoped_is_whole_in_scope("overlapprobe", "without")),
     ("C410 contact, arm with, whole-order rows", expect_rows("contactprobe", "with", "whole")),
     ("C410 contact, arm without, whole-order rows", expect_rows("contactprobe", "without", "whole")),
-    ("C408 contact, arm with, scoped: the delta's stranded cup on a non-delta host is kept; the far one is not",
+    ("C408 contact, arm with, scoped: delta cup and the whole affected world for uncertain replacement-mesh bounds",
      expect_rows("contactprobe", "with", "scoped")),
-    ("C407 contact, arm without, scoped: the cup the delta's slab re-supports is kept where the slab does not exist",
+    ("C407 contact, arm without, scoped: re-supported cup and whole-world fallback for uncertain new mesh bounds",
      expect_rows("contactprobe", "without", "scoped")),
     ("C410 contact, arm with: scoped = whole restricted to the probe's audit", scoped_is_whole_in_scope("contactprobe", "with")),
     ("C410 contact, arm without: scoped = whole restricted to the probe's audit", scoped_is_whole_in_scope("contactprobe", "without")),
@@ -678,6 +681,79 @@ TESTS += [
     ("C427 state, arm without: scoped = whole restricted to the probe's audit", sc_scoped_is_whole_in_scope("stateprobe", "without")),
     ("C426 stateprobe refuses a RACE-carrying delta; --population with --empty-space refuses --base", sc_race_refused),
 ]
+
+
+def prepared_overlap_controls():
+    """Full ingestion is the independent oracle; acquisition may change censuses but no row, predicate or query coverage."""
+    L = lab()
+    for arm in ("with", "without"):
+        docs = {}
+        other = "without" if arm == "with" else "with"
+        for reader in ("off", "on"):
+            for threads in (1, 2):
+                dest = L.tmp / f"read-{arm}-{reader}-{threads}.json"
+                result = L.probe("overlapprobe", arm, ["--population", L.population, "--world-read", reader,
+                    "--world-read-cache", L.tmp / "world-read", "--threads", str(threads), "--emit", dest,
+                    "--base", L.out[("overlapprobe", other)][0]])
+                assert result.returncode == 0, result.stdout[-1500:] + result.stderr[-1500:]
+                if reader == "on":
+                    assert "world read: population spaces and complete holders:" in result.stdout, result.stdout[:1500]
+                doc = L.load(dest)
+                assert doc is not None
+                assert doc["MeasurementPolicy"].endswith("+population-spaces-v1") == (reader == "on")
+                docs[(reader, threads)] = doc
+        oracle = docs[("off", 1)]
+        for key, doc in docs.items():
+            assert rows_of(doc) == rows_of(oracle), (arm, key, "changed rows")
+            assert doc.get("Predicates") == oracle.get("Predicates"), (arm, key, "changed base predicates")
+            for line in ("cross-responsible actual-shape queries", "actual-surface intersection counterfactuals"):
+                assert coverage(doc, line) == coverage(oracle, line), (arm, key, line)
+
+
+TESTS.append(("C428 prepared/full overlap inputs and workers1/2 preserve rows, out-of-scope predicates and query coverage", prepared_overlap_controls))
+
+
+def prepared_contact_controls():
+    """The local-query policy must give identical complete relationship facts with full and prepared inputs."""
+    L = lab()
+    variables = ("WB_CONTACT_LOCAL_ORDER", "SKYWRIGHT_WORLD_READ", "SKYWRIGHT_WORLD_READ_CACHE")
+    previous = {k: os.environ.get(k) for k in variables}
+    try:
+        os.environ["WB_CONTACT_LOCAL_ORDER"] = "1"
+        os.environ["SKYWRIGHT_WORLD_READ_CACHE"] = str(L.tmp / "world-read")
+        for arm in ("with", "without"):
+            docs, details = {}, {}
+            other = "without" if arm == "with" else "with"
+            for reader in ("off", "on"):
+                os.environ["SKYWRIGHT_WORLD_READ"] = reader
+                for threads in (1, 2):
+                    dest = L.tmp / f"contact-read-{arm}-{reader}-{threads}.json"
+                    detail = dest.with_suffix(".rows.json")
+                    result = L.probe("contactprobe", arm, ["--population", L.population, "--threads", str(threads),
+                        "--emit", dest, "--json", detail, "--base", L.out[("contactprobe", other)][0]])
+                    assert result.returncode == 0, result.stdout[-1500:] + result.stderr[-1500:]
+                    if reader == "on":
+                        assert "world read: population spaces and complete holders:" in result.stdout, result.stdout[:1500]
+                    doc = L.load(dest)
+                    assert "contact/local-query-order/1" in doc["MeasurementPolicy"]
+                    assert doc["MeasurementPolicy"].endswith("+population-spaces-v1") == (reader == "on")
+                    docs[(reader, threads)], details[(reader, threads)] = doc, L.load(detail)
+            oracle = docs[("off", 1)]
+            for key, doc in docs.items():
+                assert rows_of(doc) == rows_of(oracle), (arm, key, "changed findings")
+                assert doc.get("Predicates") == oracle.get("Predicates"), (arm, key, "changed predicates")
+                assert details[key] == details[("off", 1)], (arm, key, "changed complete relationships")
+                for line in ("dependent-host pairs", "mesh responsibility"):
+                    assert coverage(doc, line) == coverage(oracle, line), (arm, key, line)
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+TESTS.append(("C429 canonical contact full/prepared inputs and workers1/2 preserve every relationship and predicate", prepared_contact_controls))
 
 
 def main():
