@@ -254,7 +254,7 @@ internal static class NavRepairLane
 
     /// <summary>Write the previewed repair into the new patch <paramref name="patchName"/> under the writer's Output Folder,
     /// read it back, and re-check it on the order with the patch added. <paramref name="placed"/> is told the patch as soon as
-    /// it is in the Output Folder and again after each forward changes it (see <see cref="WriteSetAsync"/>).</summary>
+    /// it is in the Output Folder (see <see cref="WriteSetAsync"/>).</summary>
     internal static async Task<RepairWritten> WriteAsync(PatchWriter writer, RepairPreview p, string patchName, string probe,
                                                          string instance, string profile, string game, string work,
                                                          Action<string>? placed = null, CancellationToken ct = default)
@@ -281,30 +281,18 @@ internal static class NavRepairLane
             return (exit, JsonNode.Parse(File.ReadAllText(path))!);
         }
         var (rbExit, rb) = ReadBack("-applied");
-        // the write path copies a navmesh's CELL and WRLD from the navmesh's own plugin; each the read-back finds is not its
-        // winner's is forwarded from that winner into the patch (the navmeshes under it kept), then read back again
+        // The core owns carried parents. A mismatch here is evidence of a failed write, not permission to repair it silently.
+        // Keep the empty forwarded field for existing receipt readers.
         var forwarded = new List<string>();
-        var navHolds = rb["records"]!.AsArray().All(r => (bool)r!["holds"]!) && rb["unplannedNavmeshes"]!.AsArray().Count == 0;
-        if (rbExit != 0 && navHolds && rb["carriedFixes"]!.AsArray().Count > 0)
-        {
-            foreach (var f in rb["carriedFixes"]!.AsArray())
-            {
-                var ids = f!["formids"]!.AsArray().Select(x => (string)x!).ToList();
-                await writer.CallAsync("housecarl_forward", new Dictionary<string, object?> { ["formids"] = ids, ["source"] = (string)f["source"]!, ["into"] = folder }, ct);
-                placed?.Invoke(esp);                         // the forward changed the patch: the record follows it
-                forwarded.AddRange(ids.Select(i => $"{i} from {(string)f["source"]!}"));
-            }
-            (rbExit, rb) = ReadBack("");
-        }
         bool holds = rbExit == 0 && (bool)rb["holds"]!;
         var carried = rb["carried"]!.AsArray();
         var checkedRecords = rb["records"]!.AsArray().Select(r => ((string)r!["navmesh"]!, (bool)r["holds"]!))
             .Concat(carried.Select(c => ($"{(string)c!["type"]!} {(string)c["record"]!}", (bool)c["holds"]!))).ToList();
         string rbSentence = holds ? $"every navmesh in the patch is its winner with exactly the planned change, and the {carried.Count} record(s) it carries are their winners'"
-                                    + (forwarded.Count > 0 ? $" ({forwarded.Count} forwarded from their winner: {string.Join(", ", forwarded)})" : "")
             : "the read-back FAILS: " + string.Join("; ", rb["records"]!.AsArray().Where(r => !(bool)r!["holds"]!).Select(r => $"{(string)r!["navmesh"]!}: {string.Join(", ", r["differences"]!.AsArray().Select(d => (string)d!))}")
                                                  .Concat(carried.Where(c => !(bool)c!["holds"]!).Select(c => $"carried {(string)c!["type"]!} {(string)c["record"]!} is not its winner {(string?)c["winner"]}'s: {string.Join(", ", c["differences"]!.AsArray().Select(d => (string)d!))}")))
-              + (rb["unplannedNavmeshes"]!.AsArray().Count > 0 ? "; navmeshes in the patch the plan does not name: " + string.Join(", ", rb["unplannedNavmeshes"]!.AsArray().Select(x => (string)x!)) : "");
+              + (rb["unplannedNavmeshes"]!.AsArray().Count > 0 ? "; navmeshes in the patch the plan does not name: " + string.Join(", ", rb["unplannedNavmeshes"]!.AsArray().Select(x => (string)x!)) : "")
+              + ". Take back this repair and inspect the named records before retrying.";
         // the read-back's detail goes to the Log and the state's repair part; the sentence says only whether it holds
         WorkbenchHost.Say($"repair read-back of {esp}: {rbSentence}");
         var (verdicts, created, said, _) = RecheckPatch(p, plugin, folder, probe, instance, profile, game, work);
