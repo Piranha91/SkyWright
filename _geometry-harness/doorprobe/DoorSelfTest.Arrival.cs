@@ -82,6 +82,18 @@ static partial class DoorSelfTest
             && report.Facts.All(f => f.GeometryComplete) ? null : JsonSerializer.Serialize(report.Facts.Select(f => new { f.Door, f.View, f.BodyStatus, f.Unassessed })));
         line("DA5", "unrelated missing models never enter destination geometry or input receipts",
             report.Assets.Count == 2 && report.Assets.All(a => !a.RelativePath.Contains("never-read", StringComparison.Ordinal)) ? null : "unrelated asset read");
+        var savedRow = doors.Rows[0];
+        doors.Rows[0] = savedRow with { Win = savedRow.Win with { ArrivalInterior = false, World = null, AreaCells = Array.Empty<FormKey>() } };
+        try
+        {
+            var refused = DoorArrivalRead.Run(input, doors, new(resolver), options, decoder: Decode);
+            var fact = refused.Facts.Single(f => f.Door == savedRow.Door.ToString() && f.View == "combined");
+            line("DA16", "arrival geometry honors the scan's unread destination instead of rediscovering it",
+                !fact.GeometryComplete && fact.Domain is null && fact.Unassessed.Any(s => s.Contains("destination cell"))
+                && refused.Facts.Single(f => f.Door == savedRow.Door.ToString() && f.View == "own").GeometryComplete
+                    ? null : "arrival geometry replaced the scan's destination decision");
+        }
+        finally { doors.Rows[0] = savedRow; }
         var noBody = DoorArrivalRead.Run(input, doors, new(resolver), new(), decoder: Decode);
         line("DA6", "omitting a body hypothesis preserves support and nav facts without inventing a clearance verdict",
             noBody.Facts.All(f => f.BodyHypothesis is null && f.BodyStatus.StartsWith("unmeasured", StringComparison.Ordinal)

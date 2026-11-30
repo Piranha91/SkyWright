@@ -73,7 +73,6 @@ static class DoorArrivalRead
                     : StationSceneSource.Open(included.Select(i => input.Paths[i]), input.CacheFolder ?? WorldReadSwitch.CacheFolder);
                 active = source;
                 views++;
-                var locations = source.Read.AllCells.ToDictionary(c => c.Cell);
                 var plans = new Dictionary<SceneKey, List<Request>>();
                 var recordCells = new HashSet<FormKey>();
                 foreach (var r in group)
@@ -83,15 +82,15 @@ static class DoorArrivalRead
                     { facts[r.Key] = Refused(r, "the declared arrival position is not finite"); continue; }
                     if (r.Facts.Far is not { Deleted: false, Complete: true } far)
                     { facts[r.Key] = Refused(r, "the far door is deleted, missing or unread in this view"); continue; }
-                    if (!locations.TryGetValue(far.Cell, out var location)
-                        || (!location.Interior && location.Worldspace is not { IsNull: false }))
+                    if (!r.Facts.AreaCells.Contains(far.Cell)
+                        || (!r.Facts.ArrivalInterior && r.Facts.World is not { IsNull: false }))
                     { facts[r.Key] = Refused(r, "the destination cell or worldspace is unread in this view"); continue; }
-                    var grid = location.Interior ? (X: 0, Y: 0) : StationLookup.GridOf(r.Arrival.X, r.Arrival.Y);
-                    var world = location.Worldspace ?? FormKey.Null;
-                    var key = new SceneKey(location.Interior ? far.Cell : FormKey.Null, world, location.Interior, grid.X, grid.Y);
+                    var grid = r.Facts.ArrivalInterior ? (X: 0, Y: 0) : StationLookup.GridOf(r.Arrival.X, r.Arrival.Y);
+                    var world = r.Facts.World ?? FormKey.Null;
+                    var key = new SceneKey(r.Facts.ArrivalInterior ? far.Cell : FormKey.Null, world, r.Facts.ArrivalInterior, grid.X, grid.Y);
                     if (!plans.TryGetValue(key, out var planned)) plans[key] = planned = new();
                     planned.Add(r);
-                    if (location.Interior) recordCells.Add(far.Cell);
+                    if (r.Facts.ArrivalInterior) recordCells.Add(far.Cell);
                     else recordCells.UnionWith(StationSceneFacts.RequiredCells(source.Read, world, new HashSet<(int, int)> { grid }));
                 }
                 if (plans.Count == 0) { metadata += source.MetadataPluginReads; active = null; continue; }
