@@ -274,18 +274,19 @@ def self_test(real: Path | None) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if argv and argv[0] == "--self-test":
-        return self_test(Path(argv[1]) if len(argv) > 1 else None)
-    allow_path = ALLOW
-    if "--allow" in argv:
-        i = argv.index("--allow")
-        allow_path = Path(argv[i + 1])
-        argv = argv[:i] + argv[i + 2:]
-    if len(argv) != 2:
-        print("usage: compare.py A B [--allow FILE] | --self-test [RECORDING]", file=sys.stderr)
+    import argparse
+    ap = argparse.ArgumentParser(prog="compare.py", description="Compare two tier-2 recordings, or test the comparer.")
+    ap.add_argument("recordings", nargs="*", type=Path, help="the two recordings A and B")
+    ap.add_argument("--allow", type=Path, default=ALLOW, help="the allow-list file (default tier2/allow.json)")
+    ap.add_argument("--self-test", nargs="?", const="", metavar="RECORDING", help="the comparer's own checks, synthetic and on RECORDING when given")
+    a = ap.parse_args(argv)
+    if a.self_test is not None:
+        return self_test(Path(a.self_test) if a.self_test else None)
+    if len(a.recordings) != 2:
+        print("compare.py needs two recordings, A and B (or --self-test).", file=sys.stderr)
         return 2
     try:
-        diff, allowed = compare(Path(argv[0]), Path(argv[1]), load_allow(allow_path))
+        diff, allowed = compare(a.recordings[0], a.recordings[1], load_allow(a.allow))
     except Refused as r:
         print(str(r), file=sys.stderr)
         return 2

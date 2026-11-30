@@ -268,31 +268,23 @@ def self_test(rec: Path) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if argv[:1] == ["--self-test"] and len(argv) == 2:
-        return self_test(Path(argv[1]))
-    control, out, do_pin = CONTROL, None, False
-    i = 0
-    while i < len(argv):
-        a = argv[i]
-        if a == "--pin":
-            do_pin = True
-        elif a in ("--control", "--out", "--config") and i + 1 < len(argv):
-            i += 1
-            if a == "--control":
-                control = Path(argv[i])
-            elif a == "--out":
-                out = Path(argv[i])
-            else:
-                os.environ["SKYWRIGHT_CONFIG"] = argv[i]
-        else:
-            print(f"record.py does not take {a}; see the usage at the top of record.py.", file=sys.stderr)
-            return 2
-        i += 1
-    if out is None:
+    import argparse
+    ap = argparse.ArgumentParser(prog="record.py", description="Record one tier-2 recording on the pinned lab control.")
+    ap.add_argument("--out", type=Path, help="a new folder for the recording (or, with --pin, for the pinning read)")
+    ap.add_argument("--control", type=Path, default=CONTROL, help="the control file (default tier2/lab-control.json)")
+    ap.add_argument("--config", choices=["Release", "Debug"], help="the build configuration to run (default SKYWRIGHT_CONFIG, else Release)")
+    ap.add_argument("--pin", action="store_true", help="read the lab once and write the control's pinned hashes")
+    ap.add_argument("--self-test", type=Path, metavar="RECORDING", help="show the identity checks detect tampering, on a recording of this build")
+    a = ap.parse_args(argv)
+    if a.config:
+        os.environ["SKYWRIGHT_CONFIG"] = a.config
+    if a.self_test:
+        return self_test(a.self_test)
+    if a.out is None:
         print("record.py needs --out DIR, a new folder for the recording.", file=sys.stderr)
         return 2
     try:
-        return pin(out, control) if do_pin else record(out, control)
+        return pin(a.out, a.control) if a.pin else record(a.out, a.control)
     except Refused as r:
         print(str(r), file=sys.stderr)
         return 2
