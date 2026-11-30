@@ -8063,7 +8063,7 @@ Modifiers (do not select a separate mode):
 - `--no-terrain` — Set no terrain for this invocation; consult the linked parser for accepted values.
 - `--no-terrain-layers` — Set no terrain layers for this invocation; consult the linked parser for accepted values.
 - `--no-water` — Set no water for this invocation; consult the linked parser for accepted values.
-- `--no-weather` — Exteriors keep the fixed studio lights instead of their region's weather (sky, sun, ambient, fog, image space, sun shadows).
+- `--no-weather` — Exteriors keep the fixed studio lights instead of a weather (sky, sun, ambient, fog, image space, sun shadows).
 - `--npc-no-outfit` — Set npc no outfit for this invocation; consult the linked parser for accepted values.
 - `--npc-puck` — Actor marker mode on, off or auto: controls the yellow disc and rim; auto enables it for steep overhead views.
 - `--occlusion-query` — With --depth-measurement: count each isolated draw's covered and visible pixels with a GPU occlusion query; only shapes with visible pixels are read back, hashed and checked on the CPU.
@@ -8097,7 +8097,7 @@ Modifiers (do not select a separate mode):
 - `--tex` — Set tex for this invocation; consult the linked parser for accepted values.
 - `--visibility-budget` — Set visibility budget for this invocation; consult the linked parser for accepted values.
 - `--water-arm` — Set water arm for this invocation; consult the linked parser for accepted values.
-- `--weather` — Light an exterior from this WTHR (EditorID or FormKey) instead of its region's most likely weather.
+- `--weather` — Light from this WTHR (EditorID or FormKey), or area for the exterior's own (its region's most likely weather); without it an exterior takes the clear SkyrimClear_A.
 - `--weather-slot` — The weather's time of day: day (default), sunrise, sunset or night.
 - `--worklist-readiness-sha256` — Set worklist readiness sha256 for this invocation; consult the linked parser for accepted values.
 - `--worklist-selection` — Set worklist selection for this invocation; consult the linked parser for accepted values.
