@@ -383,7 +383,7 @@ static class NavEditCli
     /// null when the order does not provide it.</summary>
     /// <summary>A resolution patch must master what it supersedes as well as what it references. The owned writer adds
     /// those masters while preserving text encoding, maintaining the FormID floor and committing atomically.</summary>
-    static string? AddMasters(string patchPath, IReadOnlyList<string> order, IReadOnlyList<string> masters)
+    internal static string? AddMasters(string patchPath, IReadOnlyList<string> order, IReadOnlyList<string> masters)
     {
         SkyrimMod patch;
         try { patch = SkyrimMod.CreateFromBinary(patchPath, SkyrimRelease.SkyrimSE, PluginTextEncoding.ReadFor(patchPath)); }
@@ -395,6 +395,10 @@ static class NavEditCli
             foreach (var p in order) known.Add(SkyrimMod.CreateFromBinaryOverlay(p, SkyrimRelease.SkyrimSE));
             WriteEngine.RewriteWithMasters(patch, known.ToArray(), masters.Select(m => ModKey.FromFileName(m)).ToArray(), patchPath);
             return null;
+        }
+        catch (WriteEngine.MissingRewriteMastersException ex)
+        {
+            return $"the plan names a master that is not in its load order ({string.Join(", ", ex.Masters.Select(m => m.FileName.String))}); plan again on the current order.";
         }
         catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); return $"adding the masters {string.Join(", ", masters)} to {patchPath} failed ({ex.GetType().Name}: {ex.Message}); do not enable it."; }
         finally

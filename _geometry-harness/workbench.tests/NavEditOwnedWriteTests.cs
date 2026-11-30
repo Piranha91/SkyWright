@@ -97,9 +97,10 @@ public sealed class NavEditOwnedWriteTests : IDisposable
     {
         var path = Write(Item("unchanged"));
         var before = File.ReadAllBytes(path);
-        var error = Assert.Throws<InvalidOperationException>(() => WriteEngine.RewriteWithMasters(Read(path), Array.Empty<ISkyrimModGetter>(),
+        var error = Assert.Throws<WriteEngine.MissingRewriteMastersException>(() => WriteEngine.RewriteWithMasters(Read(path), Array.Empty<ISkyrimModGetter>(),
             new[] { new ModKey("Missing", ModType.Master) }, path));
         Assert.Contains("Missing.esm", error.Message);
+        Assert.Equal(new[] { new ModKey("Missing", ModType.Master) }, error.Masters);
         Assert.Equal(before, File.ReadAllBytes(path));
         NoStage();
     }

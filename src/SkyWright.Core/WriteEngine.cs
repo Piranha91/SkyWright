@@ -1255,6 +1255,13 @@ public static class WriteEngine
     internal static void WritePatch(SkyrimMod patchMod, IReadOnlyList<ISkyrimModGetter> knownMasters, string outputPath)
         => WritePatch(patchMod, knownMasters, outputPath, extraMasters: null, preserveEncoding: false);
 
+    /// <summary>Requested rewrite masters are absent from the caller's supplied load order; no output was changed.</summary>
+    public sealed class MissingRewriteMastersException(IReadOnlyList<ModKey> masters)
+        : InvalidOperationException($"The requested masters {string.Join(", ", masters.Select(m => m.FileName.String))} are absent from the supplied load order; include them before rewriting the patch.")
+    {
+        public IReadOnlyList<ModKey> Masters { get; } = masters.ToArray();
+    }
+
     /// <summary>Rewrite an existing patch with explicit extra masters, in load-order order, preserving its text encoding.
     /// Read the patch with <see cref="PluginTextEncoding.ReadFor"/> and release its overlay before calling. Unlike a new
     /// patch write, this includes only the requested and reference-derived masters; it adds no baseline masters.</summary>
@@ -1265,7 +1272,7 @@ public static class WriteEngine
             throw new FileNotFoundException("The patch to rewrite is missing; write the patch before adding its masters.", outputPath);
         var missing = extraMasters.Where(m => !knownMasters.Any(k => k.ModKey == m)).Distinct().ToArray();
         if (missing.Length > 0)
-            throw new InvalidOperationException($"The requested masters {string.Join(", ", missing.Select(m => m.FileName.String))} are absent from the supplied load order; include them before rewriting the patch.");
+            throw new MissingRewriteMastersException(missing);
         WritePatch(patchMod, knownMasters, outputPath, extraMasters, preserveEncoding: true);
     }
 
