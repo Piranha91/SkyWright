@@ -90,6 +90,21 @@ public sealed class NudgeScopeLifetimeTests
     }
 
     [Fact]
+    public async Task A_completed_current_read_is_shared_with_a_late_replacement_waiter()
+    {
+        int reads = 0;
+        using var scopes = new NudgeScopes((_, _) => { Interlocked.Increment(ref reads); return Task.FromResult(Scope()); });
+        var first = await scopes.Start(() => Keys);
+        var second = await scopes.Start(() => Keys);
+        Assert.Same(first, second);
+        Assert.Equal(1, reads);
+        scopes.Drop("new configuration");
+        var fresh = await scopes.Start(() => Keys);
+        Assert.NotSame(first, fresh);
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
     public async Task Closing_cancels_work_and_refuses_later_reads_and_staging()
     {
         var entered = Signal<CancellationToken>();

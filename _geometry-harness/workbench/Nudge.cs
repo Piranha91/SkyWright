@@ -833,7 +833,10 @@ internal sealed class NudgeScopes : IDisposable
         lock (_lock)
         {
             if (_closed) throw new OperationCanceledException("The scene closed, so its neighbourhood read was stopped.");
-            if (_reading is { Task.IsCompleted: false } r && seeds.All(r.Seeds.Contains)) return (r.Task, r.Generation);
+            // A replacement may finish before another obsolete waiter reaches this lock. Keep
+            // sharing its successful result; faults/cancellation and a new generation still retry.
+            if (_reading is { } r && r.Generation == _generation && !r.Task.IsFaulted && !r.Task.IsCanceled
+                && seeds.All(r.Seeds.Contains)) return (r.Task, r.Generation);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Reads++;
             int gen = _generation;
