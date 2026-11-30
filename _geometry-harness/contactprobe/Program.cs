@@ -693,7 +693,7 @@ var pluginKey = new ModKey[paths.Count];
 var masterIdx = new HashSet<int>[paths.Count + (bosOn ? 1 : 0)];
 var lightness = new List<(ModKey, bool)>();
 var unreadable = new List<string>();
-var landIndex = terrain ? new CellBoundaryIndex() : null;   // --terrain: every plugin's LAND, in the same pass
+CellBoundaryIndex? landIndex = null;   // rebuilt with every pass, including a fallback
 __run.Feature("plugins", paths.Count, "plugins").Stage("scan", "reading plugins", paths.Count, "plugins");
 
 PopulationReadFeed? populationFeed = null;
@@ -710,6 +710,7 @@ if (population is not null && localQueryOrder)
 }
 void Pass1()
 {
+landIndex = terrain ? new CellBoundaryIndex() : null;
 lightness.Clear(); unreadable.Clear();
 for (int p = 0; p < paths.Count; p++)
 {
