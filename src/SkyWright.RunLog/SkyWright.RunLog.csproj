@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SkyWright's run log: the run contract every probe and tool records its runs with (events while it runs, one
+       history line when it ends), the store, the time estimator, and AtomicFile, the one crash-atomic file swap in
+       SkyWright's own code. Moved from the pinned houseCARL core (Progress/*.cs, AtomicFile.cs) in decoupling stage
+       2a; the Python writer is scripts/runlog.py. Library only, no package references. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SkyWright.RunLog</RootNamespace>
+    <AssemblyName>SkyWright.RunLog</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SkyWright.Engine.Tests" />
+  </ItemGroup>
+
+</Project>
