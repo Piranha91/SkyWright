@@ -1,5 +1,4 @@
 using System.Numerics;
-using HousecarlCore;
 using SkyWright.Engine;
 
 // Column clearance (2026-10-15): the shared reader of how far the nearest surface stands from a standing body's column

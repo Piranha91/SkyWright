@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using HousecarlCore;
+using SkyWright.Core;
 using Mutagen.Bethesda.Plugins;
 using nearprobe::NearProbe;
 using Xunit;
@@ -516,7 +516,7 @@ public sealed class NearprobeSelectionTests : IClassFixture<NearprobeSelectionWo
     [Fact]
     public void Mt3_in_process_a_resolver_the_pin_no_longer_has_is_one_sentence()
     {
-        var (types, why) = NearProbeMain.ResolveTypes(new[] { "REFR" }, "HousecarlMcp.NoSuchTypeLookup, housecarl-mcp");
+        var (types, why) = NearProbeMain.ResolveTypes(new[] { "REFR" }, "SkyWright.Patch.NoSuchTypeLookup, SkyWright.Patch");
         Assert.Null(types);
         Assert.NotNull(why);
         Assert.Contains("houseCARL", why);

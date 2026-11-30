@@ -660,7 +660,7 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
 
     static List<CellPlacements> PluginRead(string path)
     {
-        using var mod = SkyrimMod.CreateFromBinaryOverlay(path, WrPlugins.Rel, HousecarlCore.PluginTextEncoding.ReadFor(path));
+        using var mod = SkyrimMod.CreateFromBinaryOverlay(path, WrPlugins.Rel, SkyWright.Core.PluginTextEncoding.ReadFor(path));
         return HarnessShared.LastSighting.Cells(mod).ToList();
     }
 
@@ -762,7 +762,7 @@ public sealed class WorldReadTests : IClassFixture<WorldReadWorld>, IDisposable
             {
                 var want = PluginRead(paths[p]);
                 var cells = read.PluginCells(p);
-                using var mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], WrPlugins.Rel, HousecarlCore.PluginTextEncoding.ReadFor(paths[p]));
+                using var mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], WrPlugins.Rel, SkyWright.Core.PluginTextEncoding.ReadFor(paths[p]));
                 var rows = Enumerable.Range(0, cells.Count).Reverse().ToList();   // out of walk order on purpose
                 var got = read.CellRecords(mod, p, rows).ToList();
                 Assert.True(got.Select(g => g.Row).SequenceEqual(rows), $"[rule 19] {name}, plugin {p}: CellRecords must answer the rows asked for, in that order");

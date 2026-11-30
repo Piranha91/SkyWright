@@ -1,4 +1,4 @@
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 
 /// <summary>Shared bounds/floor input identity, including absent and unread assets. Geometry eviction does not

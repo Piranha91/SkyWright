@@ -9,11 +9,12 @@
     <NoWarn>CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="$(HousecarlSrc)housecarl-core\housecarl-core.csproj" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
+    <!-- the rulebook setter (HousecarlRulebook.Use): the core's own reads in a write take their rulebook from it -->
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Patch\SkyWright.Patch.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
     <Compile Include="..\_shared\HarnessTarget.cs" Link="HarnessTarget.cs" />
     <Compile Include="..\_shared\CheckoutLayout.cs" Link="CheckoutLayout.cs" />
-    <Compile Include="..\_shared\HousecarlRulebook.cs" Link="HousecarlRulebook.cs" />
     <Compile Include="..\_shared\NavGrid.cs" Link="NavGrid.cs" />
     <Compile Include="..\_shared\NavEdit.cs" Link="NavEdit.cs" />
     <Compile Include="..\_shared\NavMarker.cs" Link="NavMarker.cs" />

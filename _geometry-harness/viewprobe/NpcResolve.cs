@@ -1,6 +1,6 @@
 using SkyRender;
 using SkyRender.Character;
-using HousecarlCore;
+using SkyWright.Core;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Cache;
 using Mutagen.Bethesda.Plugins.Records;
@@ -24,7 +24,7 @@ namespace ViewProbe;
 //    of its own — the game renders the terminus's face) → WornArmor (or
 //    Race.Skin) → per-slot ARMA race-filtered by Race/ArmorRace →
 //    sex-appropriate WorldModel, SkinTexture TXST, AlternateTextures →
-//    FaceGen mesh+tint from the FormKey (HousecarlCore.FaceGenPath — the
+//    FaceGen mesh+tint from the FormKey (SkyWright.Core.FaceGenPath — the
 //    defining-master keystone) → RACE skeleton → QNAM / HCLR / weight /
 //    height. Outfit expansion honors LVLI Use-All vs first-yielding-entry.
 // ======================================================================

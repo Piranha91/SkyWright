@@ -2,8 +2,9 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
+using SkyWright.Patch;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 

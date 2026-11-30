@@ -637,7 +637,7 @@ def stations_step(g, viewprobe, work, copy_to, instance, game, only=None, exempt
                 "--instance", instance, "--profile", profile, "--game", game, "--order", str(g["orders"]["u"])]
         jobs.append({"id": "%s-stations-%s" % (g["name"], w["name"]), "argv": argv, "cwd": str(out)})
         outs.append((w["name"], out))
-    summary = {"viewprobeDll": sha(exe.parent / "viewprobe.dll"), "coreDll": sha(exe.parent / "housecarl-core.dll"),
+    summary = {"viewprobeDll": sha(exe.parent / "viewprobe.dll"), "coreDll": sha(exe.parent / "SkyWright.Core.dll"),
                "engineDll": sha(exe.parent / "SkyWright.Engine.dll"), "orderU": str(g["orders"]["u"]), "orderSha256": sha(g["orders"]["u"]), "profile": profile, "runs": []}
     t0 = time.time()
     res = runlog.Runner("planeassess-stations", out_dir=str(Path(work) / "logs")).run(jobs)
@@ -1047,7 +1047,7 @@ def render_step(g, arm, shots_file, out, viewprobe, instance, game, caps, need_f
     order = g["orders"][arm]
     profile = json.loads(Path(order).read_text(encoding="utf-8")).get("BaseProfile") or "Manual"
     exe = Path(viewprobe)
-    ident = with_mode({"viewprobeDll": sha(exe.parent / "viewprobe.dll"), "coreDll": sha(exe.parent / "housecarl-core.dll"),
+    ident = with_mode({"viewprobeDll": sha(exe.parent / "viewprobe.dll"), "coreDll": sha(exe.parent / "SkyWright.Core.dll"),
                        "engineDll": sha(exe.parent / "SkyWright.Engine.dll"), "rule": sha(g["_rel"](g["rule"])), "order": sha(order), "arm": arm, "reuseCell": not no_reuse},
                       depth_measurement, occlusion_query)
     out = Path(out)

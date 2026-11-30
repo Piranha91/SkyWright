@@ -1,6 +1,5 @@
-using HousecarlCore;
 using SkyWright.Engine;
-using HousecarlMcpTests;   // PexWriter, linked from houseCARL's tests
+using HarnessShared;   // PexWriter, linked from houseCARL's tests
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Pex;
 using Mutagen.Bethesda.Plugins;

@@ -11,8 +11,8 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     /// <summary>The folder new patches' houseCARL folders are made in.</summary>
     internal string PatchRoot => Output ?? ModsDir;
     internal string Game => Path.GetDirectoryName(Path.GetFullPath(DataDir.TrimEnd('\\', '/')))!;
-    internal string ModsDir => Path.Combine(HousecarlCore.Mo2Instance.LayoutRoot(Instance), "mods");
-    internal string ProfileDir => Path.Combine(HousecarlCore.Mo2Instance.LayoutRoot(Instance), "profiles", Profile);
+    internal string ModsDir => Path.Combine(SkyWright.Core.Mo2Instance.LayoutRoot(Instance), "mods");
+    internal string ProfileDir => Path.Combine(SkyWright.Core.Mo2Instance.LayoutRoot(Instance), "profiles", Profile);
     public override string ToString() => $"instance '{Instance}', profile '{Profile}'" + (Output is null ? "" : $", output '{Output}'");
 }
 
@@ -159,7 +159,7 @@ internal sealed class PatchWriter : IAsyncDisposable
             var plugin = patchName.EndsWith(".esp", StringComparison.OrdinalIgnoreCase) ? patchName : patchName + ".esp";
             var folder = into ?? Recheck.PatchFolder(outPath ?? Target.PatchRoot, plugin);
             var file = into is not null ? Directory.EnumerateFiles(into, "*.esp").FirstOrDefault() ?? Path.Combine(into, plugin) : Path.Combine(folder, plugin);
-            var order = HousecarlCore.Mo2LoadOrder.Build(Target.ProfileDir, Target.ModsDir, Target.DataDir).OrderedPaths;
+            var order = SkyWright.Core.Mo2LoadOrder.Build(Target.ProfileDir, Target.ModsDir, Target.DataDir).OrderedPaths;
             foreach (var e in net.Where(e => e.Disable)) DisableReadBack.Check(order, file, e.Ref);
             answer += $"\nread back by Mutagen from {file}: {net.Count(e => e.Disable)} disable(s), each the winner's flags with 0x800 added, in the winner's group, every other field equal.";
         }

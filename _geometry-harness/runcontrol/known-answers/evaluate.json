@@ -11590,7 +11590,7 @@
     "mtime": 1767225600.0
    },
    {
-    "path": "tool/housecarl-core.dll",
+    "path": "tool/SkyWright.Core.dll",
     "text": "bytes of tool/housecarl-core.dll",
     "mtime": 1767225600.0
    },
@@ -12651,7 +12651,63 @@
      }
     },
     "gap": null,
-    "changed": "the managed assembly x.dll changed on disk at <ROOT\\>\\tool\\x.dll; the core assembly housecarl-core.dll changed on disk at <ROOT\\>\\tool\\housecarl-core.dll"
+    "changed": "the managed assembly x.dll changed on disk at <ROOT\\>\\tool\\x.dll; the core assembly SkyWright.Core.dll changed on disk at <ROOT\\>\\tool\\SkyWright.Core.dll"
+   },
+   {
+    "name": "a recorded core value that is not a SHA-256 is checked, not skipped",
+    "receipt": {
+     "validation": {
+      "accepted": true
+     },
+     "outputs": [
+      {
+       "path": "outputs/c/a.json",
+       "sha256": "aeb0b1c373ae3bc474d198c6352d662b0e40e7152bc39b7d9ac5cd0f605242b7"
+      }
+     ],
+     "consumed": {
+      "candidatePath": "<ROOT\\>\\candidates\\c.json",
+      "candidateSha256": "91017f247066d06274d3ae42e9ef42bc7ba0efded6b92d0a9b0bdcc604384df0",
+      "configuration": {
+       "plugins": [
+        {
+         "name": "A.esp",
+         "path": "<ROOT\\>\\plugins\\A.esp",
+         "sha256": "87f9839fb39d38938da3c1e441d7c1cd4ad399dd72287a5b1112a07f67d587b9"
+        },
+        {
+         "name": "B.esp",
+         "path": "<ROOT\\>\\plugins\\B.esp",
+         "sha256": "7f63bfcd71f61a05d3d6f13cb9935d28f1f86a186a5d479332a915f4fe21536a"
+        }
+       ],
+       "overlays": [
+        {
+         "kind": "bos-ini",
+         "path": "<ROOT\\>\\overlay\\_swap.ini",
+         "sha256": "9923e826ed82f82c29faa907a7d7d50ba6f49733b943fef97b93f29c1669cd34"
+        }
+       ]
+      },
+      "tool": {
+       "present": true,
+       "exe": "<ROOT\\>\\tool\\x.exe",
+       "dllSha256": "5b9896216cde1c8bb9d446835e62da20055a6f79bb0b1031aa7cbce0c8436a06",
+       "coreDllSha256": "housecarl-core 0.0.0"
+      },
+      "baseEmitPath": "sweep/base.json",
+      "baseEmitSha256": "582dd56ef3854ba5ac755be83cd3e180ffdec4253655b08deda139de9eb61f03",
+      "inputs": [
+       {
+        "part": "reverse",
+        "path": "sweep/base.json",
+        "sha256": "582dd56ef3854ba5ac755be83cd3e180ffdec4253655b08deda139de9eb61f03"
+       }
+      ]
+     }
+    },
+    "gap": null,
+    "changed": "the core assembly SkyWright.Core.dll changed on disk at <ROOT\\>\\tool\\SkyWright.Core.dll"
    },
    {
     "name": "the probe's folder is gone",
@@ -12707,7 +12763,7 @@
      }
     },
     "gap": null,
-    "changed": "the managed assembly x.dll is gone at <ROOT\\>\\nowhere\\x.dll; the core assembly housecarl-core.dll is gone at <ROOT\\>\\nowhere\\housecarl-core.dll"
+    "changed": "the managed assembly x.dll is gone at <ROOT\\>\\nowhere\\x.dll; the core assembly SkyWright.Core.dll is gone at <ROOT\\>\\nowhere\\SkyWright.Core.dll"
    },
    {
     "name": "a base emit and an input that changed",

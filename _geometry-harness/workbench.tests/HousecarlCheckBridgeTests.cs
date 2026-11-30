@@ -1,6 +1,7 @@
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
+using SkyWright.Patch;
 using Xunit;
 
 namespace WorkbenchTests;

@@ -1,5 +1,4 @@
 using System.Numerics;
-using HousecarlCore;
 using SkyWright.Engine;
 
 /// <summary>Rest rule implementation (2026-10-13; plan runs/2026-10-13-rest-rule-implementation/GATE-A.md): held embedded items read

@@ -2,7 +2,6 @@ using System.Numerics;
 using NiflySharp.Enums;
 using NiflySharp.Structs;
 
-using HousecarlCore;
 
 namespace SkyWright.Engine;
 

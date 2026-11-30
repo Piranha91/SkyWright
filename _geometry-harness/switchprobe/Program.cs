@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Pex;

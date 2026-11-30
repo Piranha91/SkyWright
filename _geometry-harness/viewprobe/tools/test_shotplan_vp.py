@@ -80,7 +80,8 @@ def fabricate(base, *, exe=True, newer=None):
     files = {
         "viewprobe": os.path.join(root, "Program.cs"),
         "shared": os.path.join(base, "_geometry-harness", "_shared", "Worklist.cs"),
-        "core": os.path.join(base, "external", "houseCARL", "src", "housecarl-core", "Progress", "RunLog.cs"),
+        "core": os.path.join(base, "src", "SkyWright.Core", "WriteEngine.cs"),
+        "runlog": os.path.join(base, "src", "SkyWright.RunLog", "RunLog.cs"),
         "engine": os.path.join(base, "src", "SkyWright.Engine", "MeshIntersection.cs"),
     }
     for key, path in files.items():
@@ -151,7 +152,12 @@ def test_stale_against_the_shared_sources():
 
 
 def test_stale_against_the_core_library():
-    stale_case("core", "RunLog.cs")
+    stale_case("core", "WriteEngine.cs")
+
+
+def test_stale_against_the_run_log():
+    """SkyWright.RunLog (src/SkyWright.RunLog) is built into the renderer like the core: a newer run-log source is stale."""
+    stale_case("runlog", "RunLog.cs")
 
 
 def test_stale_against_the_engine():
@@ -267,19 +273,19 @@ T0 = time.time() - 9000                          # an old executable, from the f
 
 def deployed(base, *, exe=T0, dll=None, core=None, sources=None):
     """A repository whose built viewprobe was later DEPLOYED: the managed viewprobe.dll (and the core library's
-    housecarl-core.dll) replaced in place, the apphost viewprobe.exe left with its first build's time.
+    SkyWright.Core.dll) replaced in place, the apphost viewprobe.exe left with its first build's time.
     sources: {"viewprobe" | "shared" | "core": mtime}."""
     root = os.path.join(base, "_geometry-harness", "viewprobe")
     files = {"viewprobe": os.path.join(root, "Program.cs"),
              "shared": os.path.join(base, "_geometry-harness", "_shared", "CellBoundaryIndex.cs"),
-             "core": os.path.join(base, "external", "houseCARL", "src", "housecarl-core", "Progress", "RunLog.cs")}
+             "core": os.path.join(base, "src", "SkyWright.Core", "WriteEngine.cs")}
     for key, path in files.items():
         write(path, "// %s\n" % key, (sources or {}).get(key, T0 - 1000))
     buildlayout.plant_marker(build_of(root))
     out = str(buildlayout.program_dir_under(build_of(root), "viewprobe"))
     os.makedirs(out, exist_ok=True)
     made = {}
-    for name, when in (("viewprobe.exe", exe), ("viewprobe.dll", dll), ("housecarl-core.dll", core)):
+    for name, when in (("viewprobe.exe", exe), ("viewprobe.dll", dll), ("SkyWright.Core.dll", core)):
         if when is None:
             continue
         path = os.path.join(out, name)
@@ -315,7 +321,7 @@ def test_c591_stale_renderer_still_refused():
 
 
 def test_c592_core_library_judged_against_its_dll():
-    """C592. The core library's sources are judged against the newest of the renderer's build and housecarl-core.dll:
+    """C592. The core library's sources are judged against the newest of the renderer's build and SkyWright.Core.dll:
     a core source older than a deployed core dll is current; one newer than every built file is refused. A renderer
     source is never excused by a newer core dll alone."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -326,7 +332,7 @@ def test_c592_core_library_judged_against_its_dll():
     with tempfile.TemporaryDirectory() as tmp:
         root, made = deployed(tmp, exe=T0, dll=T0 + 1000, core=T0 + 3000, sources={"core": T0 + 6000})
         cmd, _out, err = call_vp_command(None, root=root)
-        check("C592 a core source newer than every built file is refused", cmd is None and "RunLog.cs" in err,
+        check("C592 a core source newer than every built file is refused", cmd is None and "WriteEngine.cs" in err,
               repr(cmd) + " " + repr(err[:200]))
     with tempfile.TemporaryDirectory() as tmp:
         root, made = deployed(tmp, exe=T0, dll=T0 + 1000, core=T0 + 6000, sources={"viewprobe": T0 + 3000})
@@ -342,6 +348,7 @@ def main():
                test_stale_against_the_probe_itself,
                test_stale_against_the_shared_sources,
                test_stale_against_the_core_library,
+               test_stale_against_the_run_log,
                test_stale_against_the_engine,
                test_the_fallback_says_what_it_could_not_check,
                test_a_build_output_is_not_a_source,

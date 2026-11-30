@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
 using ViewProbe;
@@ -204,7 +204,7 @@ internal sealed class ServerContextSource : IContextSource
         var t = (await _writer.ConfigureAwait(false)).Target;
         return await Task.Run(() =>
         {
-            var paths = HousecarlCore.Mo2LoadOrder.Build(t.ProfileDir, t.ModsDir, t.DataDir).OrderedPaths;
+            var paths = SkyWright.Core.Mo2LoadOrder.Build(t.ProfileDir, t.ModsDir, t.DataDir).OrderedPaths;
             var stamps = paths.Select(p => (p, File.GetLastWriteTimeUtc(p))).ToList();
             Dictionary<FormKey, LargeReferenceLists> lists;
             lock (this)

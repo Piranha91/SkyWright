@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
@@ -173,7 +172,7 @@ public sealed partial class InProcessStrictTests
     {
         using var w = new TiltedRefWorld();
         await using var p = Open(w, NewOut(w.Root));
-        Assert.Equal(HarnessShared.HousecarlCalls.Identity, p.ReaderBuild);
+        Assert.Equal(SkyWright.Patch.HousecarlCalls.Identity, p.ReaderBuild);
         var objects = await p.ReadObjectsAsync(new[] { (TiltedRefWorld.Ref, Drawn) });
         var row = new RowState("Holds", "s", "b");
         var stored = new Decision(w.Instance, "Default", "geometry.object-overlap", "k", "intentional", "r", DateTimeOffset.UtcNow, row, objects, p.ReaderBuild);

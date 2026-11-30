@@ -1,6 +1,6 @@
 using System.Text;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 
 namespace RunControl;
 
@@ -330,7 +330,7 @@ public static partial class SelfTest
             // a stand-in probe package and field schema, and a disabled mod's plugin the scope stage would also read
             Directory.CreateDirectory(t.At("pkg"));
             File.WriteAllBytes(t.At("pkg/scopeprobe.exe"), "exe"u8.ToArray());
-            File.WriteAllBytes(t.At("pkg/housecarl-core.dll"), "core"u8.ToArray());
+            File.WriteAllBytes(t.At("pkg/SkyWright.Core.dll"), "core"u8.ToArray());
             File.WriteAllText(t.At("corpus.json"), "{}");
             string offplug = t.At("offmod/Off.esp");
             WritePlugin(offplug, ["Base.esm"]);
@@ -397,10 +397,10 @@ public static partial class SelfTest
             if (Found(fresh, "Sel").run == null) return "restoring the disabled mod's plugin did not match again";
 
             // another file of the probe's package changed (not the exe): refused
-            File.WriteAllBytes(t.At("pkg/housecarl-core.dll"), "core2"u8.ToArray());
+            File.WriteAllBytes(t.At("pkg/SkyWright.Core.dll"), "core2"u8.ToArray());
             (found, why) = Found(fresh, "Sel");
             if (found != null || !why.Contains("scopeprobe build")) return $"a changed probe package: {why}";
-            File.WriteAllBytes(t.At("pkg/housecarl-core.dll"), "core"u8.ToArray());
+            File.WriteAllBytes(t.At("pkg/SkyWright.Core.dll"), "core"u8.ToArray());
 
             // a plugin replaced keeping its size and time: refused (plugins are hashed)
             byte[] data = File.ReadAllBytes(plug);

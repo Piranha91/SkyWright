@@ -1,6 +1,5 @@
 using Mutagen.Bethesda.Pex;
 
-using HousecarlCore;
 
 namespace SkyWright.Engine;
 

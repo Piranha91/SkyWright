@@ -193,12 +193,12 @@ def _stamped(data: bytes) -> list:
 
 
 def case_102_the_built_programs_carry_no_commit_stamp():
-    """F2: the programs' own dlls AND those built from the pin carry no '+<commit>' informational suffix, nor does the
+    """F2: the programs' own dlls AND the core and patch layer taken from the pin carry no '+<commit>' informational suffix, nor does the
     apphost's version resource; the same code from another commit is then the same bytes."""
     vp, rc = buildlayout.program_dir("viewprobe"), buildlayout.program_dir("runcontrol")
     ev = SW.tool("evalcontrol").parent
-    files = [vp / "viewprobe.dll", vp / "viewprobe.exe", vp / "SkyWright.Engine.dll", vp / "housecarl-core.dll",
-             rc / "runcontrol.dll", rc / "runcontrol.exe", rc / "housecarl-mcp.dll", rc / "housecarl-nexus.dll",
+    files = [vp / "viewprobe.dll", vp / "viewprobe.exe", vp / "SkyWright.Engine.dll", vp / "SkyWright.Core.dll",
+             rc / "runcontrol.dll", rc / "runcontrol.exe", rc / "SkyWright.Patch.dll", rc / "SkyWright.Core.dll",
              ev / "evalcontrol.dll", ev / "evalcontrol.exe"]
     missing = [str(f) for f in files if not f.is_file()]
     assert not missing, f"not built (scripts/build.ps1): {missing}"

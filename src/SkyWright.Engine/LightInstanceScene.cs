@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Numerics;
-using HousecarlCore;
 using V = SkyWright.Engine.LightScene.Vector3D;
 
 namespace SkyWright.Engine;

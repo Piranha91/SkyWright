@@ -1,7 +1,7 @@
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
-using HousecarlMcp;
+using SkyWright.Core;
+using SkyWright.Patch;
 using SkyWright.Engine;
 
 /// <summary>One plugin of the order as the record checks see it: its name, its mod (RecordClashRule.ModOf), whether it is

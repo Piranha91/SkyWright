@@ -1,5 +1,4 @@
 using System.Reflection;
-using HousecarlCore;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;

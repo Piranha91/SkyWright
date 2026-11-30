@@ -1,6 +1,5 @@
 using System.Numerics;
 using HarnessShared;
-using HousecarlCore;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;
 

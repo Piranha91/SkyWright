@@ -1,13 +1,13 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
-using HousecarlCore;
-using HousecarlMcp;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
-namespace HarnessShared;
+namespace SkyWright.Patch;
 
-/// <summary>houseCARL's own tool code, compiled in from the pin (the app's writes and reads, runcontrol's names read, recordprobe's checks):
-/// the server project's public tool methods called on a <see cref="LoadOrderService"/>, with no houseCARL program
+/// <summary>The in-process binder (the app's writes and reads, runcontrol's names read, recordprobe's checks): the patch
+/// layer's public tool methods, taken from houseCARL's server, called on a <see cref="LoadOrderService"/>, with no program
 /// started. Nothing here decides a record, a lane or a refusal; each answer is the tool method's own text, as the
 /// server would have sent it.</summary>
 public static class HousecarlCalls
@@ -29,15 +29,17 @@ public static class HousecarlCalls
 
     static readonly Lazy<string> _identity = new(() => IdentityOf(AssemblyPaths.ToArray()));
 
-    /// <summary>What answers the calls: houseCARL's server and core assemblies as this process loaded them, by content;
-    /// one sentence when either is not a file this program can read.</summary>
+    /// <summary>What answers the calls: the patch layer, core and run-log assemblies as this process loaded them, by
+    /// content; one sentence when one is not a file this program can read.</summary>
     public static string Identity => _identity.Value;
 
     /// <summary>The houseCARL server assembly this process loaded.</summary>
     public static string AssemblyPath => typeof(LoadOrderService).Assembly.Location;
 
-    /// <summary>The assemblies <see cref="Identity"/> fingerprints, in its order, as this process loaded them.</summary>
-    public static IReadOnlyList<string> AssemblyPaths => [typeof(LoadOrderService).Assembly.Location, typeof(WriteEngine).Assembly.Location];
+    /// <summary>The assemblies <see cref="Identity"/> fingerprints, in its order, as this process loaded them: the patch
+    /// layer, the core, and the run log, whose AtomicFile commits every patch write (at the pin it was part of the core).</summary>
+    public static IReadOnlyList<string> AssemblyPaths => [typeof(LoadOrderService).Assembly.Location, typeof(WriteEngine).Assembly.Location,
+                                                          typeof(SkyWright.RunLog.AtomicFile).Assembly.Location];
 
     /// <summary>A service over explicit Data, mods and profile folders (the server's explicit-paths mode, built as its own
     /// start-up builds it), its store and spilled results in <paramref name="dataDir"/>. The rulebook is one per
@@ -68,7 +70,7 @@ public static class HousecarlCalls
                                     && (!args.TryGetValue(p.Name!, out var v) || v is null || v is JsonElement { ValueKind: JsonValueKind.Null })).Select(p => p.Name).ToList();
         if (missing.Count > 0)
             throw new InvalidOperationException($"houseCARL's {tool} needs {string.Join(", ", missing)}, which the call did not give; this is a fault in SkyWright.");
-        var options = ModelContextProtocol.McpJsonUtilities.DefaultOptions;
+        var options = ArgumentOptions;
         var values = ps.Select(p =>
         {
             if (p.ParameterType == typeof(LoadOrderService)) return svc;
@@ -93,6 +95,26 @@ public static class HousecarlCalls
         var hashes = assemblies.Select(a => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(a))).ToLowerInvariant()).ToList();
         var whole = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", hashes)))).ToLowerInvariant();
         return $"in-process houseCARL {whole[..16]} ({string.Join(", ", assemblies.Select((a, i) => $"{Path.GetFileName(a)} {hashes[i][..12]}"))})";
+    }
+
+    /// <summary>The JSON options each argument is converted with (JSON to the parameter's type). Until stage 2c the binder
+    /// used the MCP SDK's McpJsonUtilities.DefaultOptions (ModelContextProtocol.Core 2.2.0), as houseCARL's server binds a
+    /// call; these are its settings as that assembly holds them: the web defaults (camelCase names, names matched without
+    /// case, numbers read from strings), nulls left out when writing, enums as their names (JsonStringEnumConverter with no
+    /// naming policy) and reflection metadata. The SDK's resolver chain put its own and Microsoft.Extensions.AI's generated
+    /// contexts first; neither describes a tool's parameter types. BinderOptionsTests holds every setting against the SDK's.</summary>
+    public static readonly JsonSerializerOptions ArgumentOptions = MakeArgumentOptions();
+
+    static JsonSerializerOptions MakeArgumentOptions()
+    {
+        var o = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        };
+        o.Converters.Add(new JsonStringEnumConverter());
+        o.MakeReadOnly();
+        return o;
     }
 
     static string OneLine(string s) => s.Replace("\r", "").Replace("\n", " ").Trim().TrimEnd('.');

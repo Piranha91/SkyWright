@@ -3,7 +3,6 @@ using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HarnessShared;
-using HousecarlCore;
 using SkyWright.RunLog;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Engine;

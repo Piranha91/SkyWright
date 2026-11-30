@@ -3,7 +3,7 @@ using Mutagen.Bethesda.Archives;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Skyrim;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 
 // ViewMeshGaps: the meshes a scene arm's plugins name that its asset view lacks while an installed folder outside the
 // view has them (a bare-plugin variant listed without its parent mod). Runs inside the scene preflight, so `evalrun plan`

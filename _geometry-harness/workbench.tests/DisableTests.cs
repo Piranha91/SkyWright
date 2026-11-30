@@ -166,7 +166,7 @@ public sealed class DisableTests : IClassFixture<DisableWorld>
             ["ops"] = new[] { new Dictionary<string, object?> { ["formid"] = DisableWorld.Persistent.ToString(), ["field_path"] = "SkyrimMajorRecordFlags", ["value"] = "InitiallyDisabled" } },
             ["patch"] = "WbDisBadSet", ["out_path"] = Out, ["dry_run"] = false,
         });
-        var order = HousecarlCore.Mo2LoadOrder.Build(Path.Combine(_w.Instance, "profiles", "Default"), _w.Mods, _w.DataDir).OrderedPaths;
+        var order = SkyWright.Core.Mo2LoadOrder.Build(Path.Combine(_w.Instance, "profiles", "Default"), _w.Mods, _w.DataDir).OrderedPaths;
         var ex = Record.Exception(() => DisableReadBack.Check(order, WrittenPatch("WbDisBadSet"), DisableWorld.Persistent));
         Assert.True(ex is InvalidOperationException, $"the read-back did not refuse a patch that lost the persistent bit ({ex?.GetType().Name ?? "no error"})");
         Assert.Contains("0x400", ex!.Message);

@@ -1,4 +1,4 @@
-using HousecarlCore;
+using SkyWright.Core;
 
 // lightprobe's model cache (2026-11-26, Gate B): one cache for every arrangement a --check run reads (the Gate A review's finding 2).
 // Entries are keyed by the RESOLVED SOURCE (the loose file, or the archive and its entry), never by the mesh path: two arrangements that

@@ -1,5 +1,4 @@
 using HarnessShared;
-using HousecarlCore;
 
 // THE CLASS DECISIONS over the judged rows (Program.cs): which actual-surface intersections have an assessed provenance, and
 // of those which are the class (Introduced + Blind, the Bethesda floor withheld), the floor, the knowing and the inherited.

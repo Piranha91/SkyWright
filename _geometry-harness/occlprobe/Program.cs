@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.RunLog;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;

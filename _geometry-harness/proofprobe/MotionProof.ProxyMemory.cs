@@ -6,7 +6,6 @@
 // converged, not converged and refused (green; guards the manifest).
 using System.Diagnostics;
 using System.Numerics;
-using HousecarlCore;
 using SkyWright.Engine;
 using NiflySharp.Enums;
 

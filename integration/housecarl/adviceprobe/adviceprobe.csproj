@@ -9,7 +9,7 @@
     <NoWarn>CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="$(HousecarlSrc)housecarl-core\housecarl-core.csproj" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
     <!-- The shared Nexus transport and the persistent page catalogue (roadmap 4.21). This reference is why the
          probe no longer carries a copy of the ModDetail POST, and why a page the MCP server read is a page this

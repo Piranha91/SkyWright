@@ -1,4 +1,4 @@
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Skyrim;
 using ViewProbe;
@@ -87,10 +87,10 @@ public sealed class HousecarlLibraryTests : IClassFixture<TiltedRefWorld>
     public void What_the_servers_argument_shim_did_is_refused_in_one_sentence_in_process()
     {
         using var lib = HousecarlLibrary.Open(Target(Output()), Path.Combine(_w.Root, "hcdata-shim"), TestCorpus.Path);
-        foreach (var t in new[] { typeof(HousecarlMcp.RecordsTools).GetMethod("Records")!, typeof(HousecarlMcp.ApplyTools).GetMethod("Apply")!,
-                                  typeof(HousecarlMcp.RemoveTools).GetMethod("Remove")!, typeof(HousecarlMcp.ForwardTools).GetMethod("Forward")!,
-                                  typeof(HousecarlMcp.AssetTools).GetMethod("AssetStatus")! })
-            Assert.All(t.GetParameters().Where(p => p.ParameterType != typeof(HousecarlMcp.LoadOrderService) && p.ParameterType != typeof(CancellationToken)),
+        foreach (var t in new[] { typeof(SkyWright.Patch.RecordsTools).GetMethod("Records")!, typeof(SkyWright.Patch.ApplyTools).GetMethod("Apply")!,
+                                  typeof(SkyWright.Patch.RemoveTools).GetMethod("Remove")!, typeof(SkyWright.Patch.ForwardTools).GetMethod("Forward")!,
+                                  typeof(SkyWright.Patch.AssetTools).GetMethod("AssetStatus")! })
+            Assert.All(t.GetParameters().Where(p => p.ParameterType != typeof(SkyWright.Patch.LoadOrderService) && p.ParameterType != typeof(CancellationToken)),
                        p => Assert.True(p.HasDefaultValue, $"{t.Name}'s {p.Name} has no default, so a call that leaves it out must be refused"));
         var inPlace = Assert.Throws<InvalidOperationException>(() => lib.Invoke(ToolNames.Apply, new Dictionary<string, object?> { ["ops"] = Array.Empty<object>(), ["in_place"] = "HcWbWorld.esm" }));
         Assert.Equal("houseCARL's housecarl_apply was asked to edit a plugin in place, which SkyWright never does; this is a fault in SkyWright.", inPlace.Message);
@@ -107,7 +107,7 @@ public sealed class HousecarlLibraryTests : IClassFixture<TiltedRefWorld>
     {
         var ex = Assert.Throws<InvalidOperationException>(() => HousecarlLibrary.IdentityOf(""));
         Assert.Equal("houseCARL's code is not a file this program can read (''), so what reads and writes cannot be named; reinstall SkyWright.", ex.Message);
-        Assert.True(File.Exists(typeof(HousecarlMcp.LoadOrderService).Assembly.Location) && File.Exists(typeof(HousecarlCore.WriteEngine).Assembly.Location),
+        Assert.True(File.Exists(typeof(SkyWright.Patch.LoadOrderService).Assembly.Location) && File.Exists(typeof(SkyWright.Core.WriteEngine).Assembly.Location),
                     "the build's houseCARL assemblies are not files beside it");
     }
 

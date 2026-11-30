@@ -4,7 +4,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.RunLog;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
@@ -150,7 +150,7 @@ var cfg = HarnessOrderCli.Resolve(profileName, profileDir, modsDir, dataDir, ove
 if (cfg.Refused) return ScopeOutcome.Refuse(cfg.RefusedReason);
 // houseCARL's rulebook, from this build (or WB_CORPUS), loaded before any walk: the contributor walk reads every
 // worldspace record's fields through it. Without it the scope would look complete and miss who else edits the places.
-if (HousecarlRulebook.Require("scopeprobe", "it cannot tell which other plugins change the same places as the mod you are checking") is { } noRulebook)
+if (RulebookCheck.Require("scopeprobe", "it cannot tell which other plugins change the same places as the mod you are checking") is { } noRulebook)
     return ScopeOutcome.Fail(noRulebook, jsonPath, __run);
 HarnessOrderCli.Print(cfg);
 

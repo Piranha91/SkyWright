@@ -9,7 +9,9 @@
     <NoWarn>CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="$(HousecarlSrc)housecarl-core\housecarl-core.csproj" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
+    <!-- the rulebook setter (HousecarlRulebook.Use), which RulebookCheck calls -->
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Patch\SkyWright.Patch.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
     <Compile Include="..\_shared\HarnessTarget.cs" Link="HarnessTarget.cs" />
     <Compile Include="..\_shared\Configuration.cs" Link="Configuration.cs" />
@@ -22,6 +24,6 @@
     <Compile Include="..\_shared\MovedRefFixture.cs" Link="MovedRefFixture.cs" />
     <Compile Include="..\_shared\ProbeSelfTest.cs" Link="ProbeSelfTest.cs" />
     <Compile Include="..\_shared\CheckoutLayout.cs" Link="CheckoutLayout.cs" />
-    <Compile Include="..\_shared\HousecarlRulebook.cs" Link="HousecarlRulebook.cs" />
+    <Compile Include="..\_shared\RulebookCheck.cs" Link="RulebookCheck.cs" />
   </ItemGroup>
 </Project>

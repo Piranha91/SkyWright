@@ -1,6 +1,6 @@
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 
 /// <summary>recordprobe --self-test: the lost-edit checks' known answers (LE1-LE24), each one assertion, over houseCARL

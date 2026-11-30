@@ -11,7 +11,7 @@ internal static class StationFloorGeometry
 {
     internal static string PathOf(string mesh)
     {
-        string path = HousecarlCore.AssetResolver.ValidateRelPath(mesh);
+        string path = SkyWright.Core.AssetResolver.ValidateRelPath(mesh);
         return (path.StartsWith("meshes\\", StringComparison.OrdinalIgnoreCase) ? path : "meshes\\" + path).ToLowerInvariant();
     }
 

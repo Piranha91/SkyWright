@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SkyWright's core: the record, load-order, asset and write engines it reads and patches with. Taken in decoupling
+       stages 2b + 2c from the pinned houseCARL core (external/houseCARL at 0ddd0592, src/housecarl-core): the files the
+       app, the probes and the in-process tools reach, byte for byte apart from the namespace (HousecarlCore becomes
+       SkyWright.Core). The run log and AtomicFile are SkyWright.RunLog's (stage 2a), imported below where the pin had
+       them in its own namespace. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SkyWright.Core</RootNamespace>
+    <AssemblyName>SkyWright.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The reflection target the engines bind against, and the NIF reader (the NiflySharp fork build houseCARL vendors);
+         the same versions as the engine and the pin. -->
+    <PackageReference Include="Mutagen.Bethesda.Skyrim" Version="0.54.4" />
+    <PackageReference Include="Nifly" Version="1.1.0-housecarl.4" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.RunLog\SkyWright.RunLog.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the pin's core had the run log and AtomicFile in its own namespace; they are SkyWright.RunLog's now -->
+    <Using Include="SkyWright.RunLog" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Read by EmbeddedJson from this assembly, by a name ending in the file name. The logical names are the pin's,
+         kept as they were. -->
+    <EmbeddedResource Include="engine-supplied-forms.json" LogicalName="HousecarlCore.engine-supplied-forms.json" />
+    <EmbeddedResource Include="skypatcher-catalog.json" LogicalName="HousecarlCore.skypatcher-catalog.json" />
+    <EmbeddedResource Include="skypatcher-fieldmap.json" LogicalName="HousecarlCore.skypatcher-fieldmap.json" />
+  </ItemGroup>
+
+</Project>

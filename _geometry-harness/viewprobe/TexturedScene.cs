@@ -2,7 +2,7 @@
 using SkyRender;
 using SkyRender.Character;
 using SkyRender.World;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using OpenTK.Graphics.OpenGL4;

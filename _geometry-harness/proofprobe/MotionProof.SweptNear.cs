@@ -2,7 +2,6 @@
 // test stores a triangle whose vertices are bit-equal in every sample once, keeps each sample's moving triangles in its own
 // compact tree, and gives the combined mesh's answer on every cell.
 using System.Numerics;
-using HousecarlCore;
 using SkyWright.Engine;
 using NiflySharp;
 using NiflySharp.Blocks;

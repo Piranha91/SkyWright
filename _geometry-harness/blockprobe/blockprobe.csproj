@@ -39,7 +39,7 @@
     <Compile Include="..\_shared\Configuration.cs" Link="Configuration.cs" />
     <Compile Include="..\_shared\RouteCutInputs.cs" Link="RouteCutInputs.cs" />
     <Compile Include="..\_shared\WorldReadSwitch.cs" Link="WorldReadSwitch.cs" />
-    <ProjectReference Include="$(HousecarlSrc)housecarl-core\housecarl-core.csproj" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
     <Compile Include="..\_shared\ContactIndex.cs" Link="ContactIndex.cs" />
     <Compile Include="..\_shared\PlacementCache.cs" Link="PlacementCache.cs" />

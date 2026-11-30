@@ -6,7 +6,6 @@ using Mutagen.Bethesda.Plugins.Aspects;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Skyrim;
 
-using HousecarlCore;
 
 namespace SkyWright.Engine;
 

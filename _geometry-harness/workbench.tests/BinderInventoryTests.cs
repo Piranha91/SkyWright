@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using HarnessShared;
+using SkyWright.Patch;
 using Xunit;
 
 namespace WorkbenchTests;

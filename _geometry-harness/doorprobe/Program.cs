@@ -1,10 +1,10 @@
-// HousecarlCore has its own PluginUnreadableException; this probe means the harness one (_shared/PluginOpen.cs).
+// SkyWright.Core has its own PluginUnreadableException; this probe means the harness one (_shared/PluginOpen.cs).
 using PluginUnreadableException = HarnessShared.PluginUnreadableException;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.RunLog;
 using SkyWright.Engine;
 

@@ -169,7 +169,7 @@ static class BlockNearSelfTest
             && receipt.Assets.All(a => a.Complete) && bound.Judged is { } boundJudged && also.Judged is { } alsoJudged
             && boundJudged.Count == alsoJudged.Count && boundJudged.All(p => alsoJudged.GetValueOrDefault(p.Key) == p.Value),
             "same route verdicts as the profile run; " + Last(bound.Out));
-        using var assets = HousecarlCore.AssetResolver.Build(Path.Combine(inst, "overwrite"), Path.Combine(inst, "mods"), Path.Combine(game, "Data"), cfg.EnabledMods, cfg.Archives.Archives);
+        using var assets = SkyWright.Core.AssetResolver.Build(Path.Combine(inst, "overwrite"), Path.Combine(inst, "mods"), Path.Combine(game, "Data"), cfg.EnabledMods, cfg.Archives.Archives);
         var tracked = new SkyWright.Engine.AssetInputSnapshot(assets);
         var races = new Dictionary<Mutagen.Bethesda.Plugins.FormKey, ActorBand.RaceFacts>
         { [F.K] = new(1, 1, true, "receipt", "missing-skeleton.nif", "missing-skeleton.nif") };

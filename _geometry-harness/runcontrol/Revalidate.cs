@@ -162,12 +162,12 @@ public static class Revalidate
         {
             string exe = PyPath.Str((string)tool["exe"]!);
             string folder = Path.GetDirectoryName(exe) ?? "", name = Ev.Stem(exe);
-            foreach (var (file, recorded, label) in new[]
-                     {
-                         ($"{name}.dll", tool.Get("dllSha256"), $"the managed assembly {name}.dll"),
-                         ("housecarl-core.dll", tool.Get("coreDllSha256"), "the core assembly housecarl-core.dll"),
-                     })
-                if (PlanArms.IsSha256(recorded)) Verify(PyPath.Join(folder, file), recorded, label);
+            if (PlanArms.IsSha256(tool.Get("dllSha256")))
+                Verify(PyPath.Join(folder, $"{name}.dll"), tool.Get("dllSha256"), $"the managed assembly {name}.dll");
+            // the core assembly this program loads now (PlanIdentity.CoreDll), whatever file a record names: any value
+            // recorded is checked, so one that is not a SHA-256 (or the hash of an older core's file) reads as changed
+            if (tool.Get("coreDllSha256") is { } core)
+                Verify(PyPath.Join(folder, PlanIdentity.CoreDll), core, $"the core assembly {PlanIdentity.CoreDll}");
         }
         if (PyValue.Truthy(c.Get("baseEmitPath")) && PyValue.Truthy(c.Get("baseEmitSha256")))
             Verify(PyPath.Join(run, (string)c["baseEmitPath"]!), c["baseEmitSha256"], $"the base emit {Ev.Str(c["baseEmitPath"])}");

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using HousecarlCore;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using SkyWright.RunLog;

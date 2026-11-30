@@ -1,5 +1,4 @@
 using System.Numerics;
-using HousecarlCore;
 using SkyWright.Engine;
 
 /// <summary>Drop-crossing redesign, lane 2 (2026-10-13): a body pushed off a support it overlapped at placement no longer carries a label.

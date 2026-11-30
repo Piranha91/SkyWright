@@ -1,0 +1,35 @@
+{
+  "description": "Forms the Skyrim SE engine supplies itself: real forms that a link may name, which no plugin defines as a record. A precise list, never a range; most ids below 0x800 in Skyrim.esm ARE records there. A plugin that does define a record at one of these ids is resolved like any record; the list only answers for an id the load order leaves unresolved.",
+  "sources": {
+    "xedit": "xEdit's own hardcoded plugin for Skyrim, embedded in the xEdit executable (TwbHardcodedContainer resource, container fcSkyrim; the same 22 records in SSEEdit 4.0.4 and 4.1.5f). Its zEdit predecessor Skyrim.Hardcoded.dat is titled 'Hardcoded Forms for Skyrim not found in Skyrim.ESM'.",
+    "mutagen-formkeys": "Mutagen.Bethesda.FormKeys.SkyrimSE 3.4.0: names each of these ids under the same editor id, and they are the only FormKeys it lists below 0x800 in Skyrim.esm that Skyrim.esm does not define.",
+    "engine-convention": "The engine's player reference: the console's 'player' and Papyrus Game.GetPlayer() are 000014.",
+    "kept": "Kept from houseCARL's earlier two-form set. Skyrim.esm defines this record, so in a real load order it resolves before this list is consulted; it stays so an order with a stub or absent Skyrim.esm still never reports the player as broken."
+  },
+  "forms": [
+    { "formid": "000007:Skyrim.esm", "type": "Npc", "editorid": "Player", "sources": ["kept"] },
+    { "formid": "000014:Skyrim.esm", "type": "PlacedNpc", "editorid": "PlayerRef", "sources": ["mutagen-formkeys", "engine-convention"] },
+    { "formid": "00001A:Skyrim.esm", "type": "Eyes", "editorid": "eyeReanimate", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "00001C:Skyrim.esm", "type": "BodyPartData", "editorid": "PlayerBodyPartData", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "000028:Skyrim.esm", "type": "TextureSet", "editorid": "NullTextureSet", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "000063:Skyrim.esm", "type": "Global", "editorid": "PlayCredits", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "000164:Skyrim.esm", "type": "ImageSpaceAdapter", "editorid": "ImageSpaceConcussion", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "000166:Skyrim.esm", "type": "ImageSpaceAdapter", "editorid": "ExplosionInFace", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "000276:Skyrim.esm", "type": "ImpactDataSet", "editorid": "DefaultImpactDataSet", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "0003F5:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVVoicePoints", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "0005E0:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVWaterBreathing", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "0005E1:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVWaterWalking", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "0005E6:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVWardPower", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "0005EA:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVWardDeflection", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "0005EE:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVVariable04", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "0005EF:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVVariable05", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "0005FC:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVWeaponSpeedMult", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "00060B:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVSmithingMod", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "00062F:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVTwoHandedPowerMod", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "00063C:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVDestructionPowerMod", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "000644:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVStaminaRateMult", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "000647:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVGrabActorOffset", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "000648:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVGrabbed", "sources": ["xedit", "mutagen-formkeys"] },
+    { "formid": "000649:Skyrim.esm", "type": "ActorValueInformation", "editorid": "AVDEPRECATED05", "sources": ["xedit", "mutagen-formkeys"] }
+  ]
+}

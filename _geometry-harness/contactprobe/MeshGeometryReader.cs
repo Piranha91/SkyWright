@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using HarnessShared;
-using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 

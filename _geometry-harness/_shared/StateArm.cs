@@ -1,5 +1,4 @@
 using System.IO;
-using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 

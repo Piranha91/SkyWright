@@ -1,6 +1,6 @@
 using System.Numerics;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.Engine;
 
 static class OcclAssetsSelfTest

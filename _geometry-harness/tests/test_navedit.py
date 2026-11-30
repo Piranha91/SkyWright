@@ -114,8 +114,10 @@ def selftest(name):
 # staging are COPIED from WriteEngine.WritePatchStaged, and the rest goes through the core's public pieces. This fingerprint
 # of that code (and of those pieces' signatures) fails when a pin move changes any of it: then review AddMasters against the
 # new core (or switch to the core's own extra-masters option if it has gained one), and record the new fingerprint here.
-CORE = HARNESS.parent / "external" / "houseCARL" / "src" / "housecarl-core"
-CORE_WRITE_FINGERPRINT = "a736548dc819b8e590a743891aba27d344e1bd07198b8c9e19dcd18110974b0f"   # pin 461681f7
+CORE = HARNESS.parent / "src" / "SkyWright.Core"   # taken from the pin's housecarl-core (AtomicFile: SkyWright.RunLog)
+# SkyWright.Core at stage 2c: the pin's a736548d (pin 461681f7) with only HousecarlCore.MemoryFailure spelled
+# SkyWright.Core.MemoryFailure in WritePatchStaged (stage-2bc tools/fp_check.py compares the two part by part)
+CORE_WRITE_FINGERPRINT = "60bc9651d7f27e49135857da2be954f0887bfa2469aa558250cf727b904c5d41"
 
 
 def core_write_fingerprint():
@@ -130,7 +132,7 @@ def core_write_fingerprint():
              block(we, "public static void EnsureFormIdFloor(")]
     pte = (CORE / "PluginTextEncoding.cs").read_text(encoding="utf-8")
     parts += [l.strip() for l in pte.splitlines() if re.search(r"public static .* (ReadFor|WriteInPlace|InPlaceIsUtf8)\(", l)]
-    parts.append(block((CORE / "AtomicFile.cs").read_text(encoding="utf-8").replace("\r\n", "\n"), "public static void Commit("))
+    parts.append(block((CORE.parent / "SkyWright.RunLog" / "AtomicFile.cs").read_text(encoding="utf-8").replace("\r\n", "\n"), "public static void Commit("))
     norm = "\n".join(re.sub(r"\s+", " ", x).strip() for x in parts)
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()
 
@@ -141,7 +143,7 @@ MCP_COMPOSE_FINGERPRINT = "8eae05ec0081e6656222661b763582a3d2c9342ed6158167db051
 def mcp_compose_fingerprint():
     import hashlib
     import re
-    t = (HARNESS.parent / "external" / "houseCARL" / "src" / "housecarl-mcp" / "WriteMappers.cs").read_text(encoding="utf-8").replace("\r\n", "\n")
+    t = (HARNESS.parent / "src" / "SkyWright.Patch" / "WriteMappers.cs").read_text(encoding="utf-8").replace("\r\n", "\n")
 
     def block(text, start):
         i = text.index(start)

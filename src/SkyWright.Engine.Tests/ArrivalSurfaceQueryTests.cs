@@ -1,5 +1,4 @@
 using System.Numerics;
-using HousecarlCore;
 using Mutagen.Bethesda.Plugins;
 using Xunit;
 

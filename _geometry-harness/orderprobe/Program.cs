@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using HarnessShared;
-using HousecarlCore;
+using SkyWright.Core;
 using SkyWright.RunLog;
 
 // ORDERPROBE — bounded, constrained alternatives to the user's load order (roadmap 4.20, 2026-09-11).
