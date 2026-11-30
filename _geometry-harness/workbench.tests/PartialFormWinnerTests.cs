@@ -67,7 +67,7 @@ public sealed class PartialFormWinnerTests : IDisposable
         FileInterior(master, cell, masterCell, plainCell, strayCell, dupCell, deepCell);
         var ws = new Worldspace(master.GetNextFormKey(), SkyrimRelease.SkyrimSE) { EditorID = "HcPfWorld", Name = "Full world name" };
         var grid = new Cell(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
-            { EditorID = "HcPfGridCell", Flags = Cell.Flag.HasWater, Grid = new CellGrid { Point = new P2Int(0, 0) } };
+            { EditorID = "HcPfGridCell", Flags = Cell.Flag.HasWater, WaterHeight = 123, Grid = new CellGrid { Point = new P2Int(0, 0) } };
         var persist = new Cell(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
             { EditorID = "HcPfPersistCell", Flags = Cell.Flag.HasWater, Grid = new CellGrid { Point = new P2Int(1, 0) } };
         FileExterior(ws, grid, persist);
@@ -107,7 +107,10 @@ public sealed class PartialFormWinnerTests : IDisposable
         // A persistent exterior partial loses though it carries a grid.
         var persistOver = Over(persist, Partial | (int)Cell.MajorFlag.Persistent, 0);
         persistOver.Grid = new CellGrid { Point = new P2Int(1, 0) };
-        FileExterior(espWs, Over(grid, Partial, 0), persistOver);
+        var gridPartial = Over(grid, Partial, Cell.Flag.HasWater);
+        gridPartial.Grid = new CellGrid { Point = new P2Int(0, 0) };
+        gridPartial.WaterHeight = 456;
+        FileExterior(espWs, gridPartial, persistOver);
         esp.Worldspaces.Add(espWs);
         esp.DialogTopics.Add(new DialogTopic(topic.FormKey, SkyrimRelease.SkyrimSE) { EditorID = topic.EditorID, MajorRecordFlagsRaw = Partial });
         // The mixed key's partial copy is another class than the full copy below it.
@@ -174,7 +177,7 @@ public sealed class PartialFormWinnerTests : IDisposable
     {
         var headers = RecordHeaderKeys.Read(Path.Combine(_mods, "PartialMod", PartialName));
         foreach (var (key, partial) in new[] {
-            (_cell, true), (_plainCell, false), (_gridCell, false), (_persistCell, true), (_world, true), (_topic, true) })
+            (_cell, true), (_plainCell, false), (_gridCell, true), (_persistCell, true), (_world, true), (_topic, true) })
         {
             Assert.Equal(partial, headers.Single(h => h.Key == key).Partial);
             using var session = _resolver.OpenSession();
@@ -269,8 +272,13 @@ public sealed class PartialFormWinnerTests : IDisposable
         Assert.Equal(MasterName, _resolver.Capture().ResolveWinner(_masterCell)!.Value.WinnerPlugin);
 
     [Fact]
-    public void AFlaggedTemporaryExteriorCellWinsAsANormalOverride() =>
-        Assert.Equal(PartialName, _resolver.Capture().ResolveWinner(_gridCell)!.Value.WinnerPlugin);
+    public void AFlaggedOrdinaryExteriorCellDoesNotReplaceTheFullWaterFields()
+    {
+        Assert.Equal(MasterName, _resolver.Capture().ResolveWinner(_gridCell)!.Value.WinnerPlugin);
+        using var session = _resolver.OpenSession();
+        var cell = Assert.IsAssignableFrom<ICellGetter>(_resolver.Capture().GetRecord(session, MasterName, _gridCell));
+        Assert.Equal(123, cell.WaterHeight);
+    }
 
     [Fact]
     public void AnInteriorPartialCarryingAGridStillLoses() =>
@@ -476,11 +484,13 @@ public sealed class PartialFormWinnerTests : IDisposable
         Assert.DoesNotContain("3. " + PartialName + "  (winner)", tree);
     }
 
-    [Fact]
-    public void ANamedPartialReferenceIsDistinctFromTheWinningNode()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANamedPartialReferenceIsDistinctFromTheWinningNode(bool exterior)
     {
-        var text = RecordsTools.Records(_svc, formids: new[] { Fid(_cell) }, versus: Pole(PartialName), format: "json",
-            project: new() { form = "tree", fields = new[] { "Location" } });
+        var text = RecordsTools.Records(_svc, formids: new[] { Fid(exterior ? _gridCell : _cell) }, versus: Pole(PartialName), format: "json",
+            project: new() { form = "tree", fields = new[] { "Location", "WaterHeight" } });
         using var doc = JsonDocument.Parse(text);
         var nodes = doc.RootElement.GetProperty("rows")[0].GetProperty("nodes").EnumerateArray().ToList();
         Assert.Equal(MasterName, nodes.Single(n => n.GetProperty("is_winner").GetBoolean()).GetProperty("plugin").GetString());
@@ -490,14 +500,21 @@ public sealed class PartialFormWinnerTests : IDisposable
         Assert.True(nodes[0].GetProperty("delta_count").GetInt32() > 0);
     }
     [Theory]
-    [InlineData("apply")]
-    [InlineData("apply-in-place")]
-    [InlineData("forward")]
-    [InlineData("forward-in-place")]
-    [InlineData("off-order-apply")]
-    [InlineData("off-order-forward")]
-    public void APartialCopyIsRefusedAsAnExplicitWriteSource(string lane)
+    [InlineData("apply", false)]
+    [InlineData("apply", true)]
+    [InlineData("apply-in-place", false)]
+    [InlineData("apply-in-place", true)]
+    [InlineData("forward", false)]
+    [InlineData("forward", true)]
+    [InlineData("forward-in-place", false)]
+    [InlineData("forward-in-place", true)]
+    [InlineData("off-order-apply", false)]
+    [InlineData("off-order-apply", true)]
+    [InlineData("off-order-forward", false)]
+    [InlineData("off-order-forward", true)]
+    public void APartialCopyIsRefusedAsAnExplicitWriteSource(string lane, bool exterior)
     {
+        var key = exterior ? _gridCell : _cell;
         string source = PartialName;
         if (lane.StartsWith("off-order"))
         {
@@ -505,7 +522,7 @@ public sealed class PartialFormWinnerTests : IDisposable
             source = Path.Combine(dir, PartialName);
             File.Copy(Path.Combine(_mods, "PartialMod", PartialName), source);
         }
-        RecordsTools.Records(_svc, formids: new[] { Fid(_cell) });
+        RecordsTools.Records(_svc, formids: new[] { Fid(key) });
         string[] Snapshot() => Directory.GetFiles(_root, "*", SearchOption.AllDirectories)
             .Select(p => Path.GetRelativePath(_root, p) + " " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))))
             .Concat(Directory.GetDirectories(_root, "*", SearchOption.AllDirectories).Select(p => "directory " + Path.GetRelativePath(_root, p)))
@@ -513,10 +530,10 @@ public sealed class PartialFormWinnerTests : IDisposable
         var before = Snapshot();
         bool inPlace = lane.EndsWith("in-place");
         string result = lane.Contains("forward")
-            ? ForwardTools.Forward(_svc, formids: new[] { Fid(_cell) }, source: source,
+            ? ForwardTools.Forward(_svc, formids: new[] { Fid(key) }, source: source,
                 patch: inPlace ? null : "PartialForward", in_place: inPlace ? MasterName : null, acknowledge: inPlace)
             : ApplyTools.Apply(_svc, patch: inPlace ? null : "PartialCopy", in_place: inPlace ? MasterName : null, acknowledge: inPlace,
-                ops: JsonSerializer.SerializeToElement(new[] { new { formid = Fid(_cell), field_path = "Flags", op = "CopyFrom", from_source = source } }));
+                ops: JsonSerializer.SerializeToElement(new[] { new { formid = Fid(key), field_path = "Flags", op = "CopyFrom", from_source = source } }));
         Assert.Contains("partial-form copy", result);
         Assert.Contains(MasterName, result);
         Assert.Contains("full copy", result);
@@ -526,14 +543,41 @@ public sealed class PartialFormWinnerTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void FullAndTemporaryExteriorCopiesRemainValidWriteSources(bool exterior)
+    public void FullInteriorAndExteriorCopiesRemainValidWriteSources(bool exterior)
     {
         string result = ForwardTools.Forward(_svc, formids: new[] { Fid(exterior ? _gridCell : _cell) },
-            source: exterior ? PartialName : MasterName, patch: "FullSourceControl");
+            source: MasterName, patch: "FullSourceControl");
         Assert.DoesNotContain("error:", result);
         string path = Directory.GetFiles(_mods, "FullSourceControl.esp", SearchOption.AllDirectories).Single();
         using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
         Assert.Contains(written.EnumerateMajorRecords<ICellGetter>(), c => c.FormKey == (exterior ? _gridCell : _cell));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExcludedOrdinaryExteriorHeadersDistinguishPartialAndFull(bool partial)
+    {
+        var bad = new SkyrimMod(new ModKey("ExcludedExterior", ModType.Plugin), SkyrimRelease.SkyrimSE);
+        var world = new Worldspace(_world, SkyrimRelease.SkyrimSE);
+        FileExterior(world, new Cell(_gridCell, SkyrimRelease.SkyrimSE) {
+            MajorRecordFlagsRaw = partial ? Partial : 0, WaterHeight = 456,
+            Flags = Cell.Flag.HasWater, Grid = new CellGrid { Point = new P2Int(0, 0) } });
+        bad.Worldspaces.Add(world);
+        bad.Packages.AddNew().EditorID = "BrokenExteriorPackage";
+        var path = Path.Combine(_root, bad.ModKey.FileName);
+        var master = ModKey.FromNameAndExtension(MasterName);
+        bad.BeginWrite.ToPath(path).WithLoadOrder(new[] { master })
+            .WithKnownMasters(new[] { new KeyedMasterStyle(master, MasterStyle.Full) }).Write();
+        var bytes = File.ReadAllBytes(path);
+        int pos = bytes.AsSpan().IndexOf("PKCU"u8);
+        Assert.True(pos >= 0);
+        BitConverter.GetBytes((ushort)99).CopyTo(bytes, pos + 4);
+        File.WriteAllBytes(path, bytes);
+        using var resolver = LoadOrderResolver.Build(new[] { Path.Combine(_mods, "MasterMod", MasterName), path });
+        Assert.Equal(partial, RecordHeaderKeys.Read(path).Single(h => h.Key == _gridCell).Partial);
+        Assert.Equal(partial ? Array.Empty<string>() : new[] { bad.ModKey.FileName.String }, resolver.Capture().ExcludedTouchers(_gridCell));
+        Assert.Equal(MasterName, resolver.Capture().ResolveWinner(_gridCell)!.Value.WinnerPlugin);
     }
 
 }

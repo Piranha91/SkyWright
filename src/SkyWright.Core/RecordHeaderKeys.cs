@@ -26,11 +26,10 @@ public static class RecordHeaderKeys
                 masters.Add(ModKey.FromFileName(Encoding.Latin1.GetString(sub.Content.Span).TrimEnd('\0')));
 
         var keys = new List<Entry>();
-        var pending = new Stack<(ReadOnlyMemorySlice<byte> Bytes, bool InWorld)>();
-        pending.Push((all.Slice(checked((int)header.TotalLength)), false));
-        while (pending.TryPop(out var next))
+        var pending = new Stack<ReadOnlyMemorySlice<byte>>();
+        pending.Push(all.Slice(checked((int)header.TotalLength)));
+        while (pending.TryPop(out var range))
         {
-            var (range, inWorld) = next;
             for (long p = 0; p < range.Length;)
             {
                 var here = range.Slice(checked((int)p));
@@ -38,10 +37,7 @@ public static class RecordHeaderKeys
                 {
                     var group = new GroupFrame(meta, here);
                     CheckLength(group.TotalLength, group.HeaderLength, here.Length);
-                    // World-children groups establish the same ancestry used by the readable context walk.
-                    int kind = BinaryPrimitives.ReadInt32LittleEndian(here.Span.Slice(12, 4));
-                    pending.Push((here.Slice(group.HeaderLength, checked((int)(group.TotalLength - group.HeaderLength))),
-                        kind == 1 || (kind is not (2 or 3) && inWorld)));
+                    pending.Push(here.Slice(group.HeaderLength, checked((int)(group.TotalLength - group.HeaderLength))));
                     p += group.TotalLength;
                     continue;
                 }
@@ -51,7 +47,7 @@ public static class RecordHeaderKeys
                 int index = (int)(raw >> 24);
                 var key = new FormKey(index < masters.Count ? masters[index] : self, raw & 0xFFFFFF);
                 uint flags = BinaryPrimitives.ReadUInt32LittleEndian(here.Span.Slice(8, 4));
-                bool partial = PartialForms.InEffect(key, self, flags, rec.RecordType.Type, inWorld);
+                bool partial = PartialForms.InEffect(key, self, flags, rec.RecordType.Type);
                 keys.Add(new Entry(key, partial));
                 p += rec.TotalLength;
             }
