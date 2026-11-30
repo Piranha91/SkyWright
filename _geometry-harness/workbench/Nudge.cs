@@ -114,7 +114,7 @@ internal static class NudgeRule
                 return $"{what} is not yet proven ({BatchChanged}), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
             return unproven.Any(e => proving(e.Ref))
                 ? $"{what} is not yet proven (its proof is running), so none of it is written; wait for the proof, or undo it, then commit."
-                : $"{what} is not yet proven (its proof has not run), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
+                : $"{what} is not yet proven (its proof has not confirmed these places), so none of it is written; press Nudge again to prove it, or undo it, then commit.";
         }
         foreach (var e in all)
         {
@@ -124,7 +124,7 @@ internal static class NudgeRule
             if (Unproven(note))
                 return proving(e.Ref)
                     ? $"the staged nudge of {e.Ref} is not yet proven (its proof is running), so it is not written; wait for the proof, or undo it, then commit."
-                    : $"the staged nudge of {e.Ref} is not yet proven (its proof has not run), so it is not written; press Nudge to prove it, or undo it, then commit.";
+                    : $"the staged nudge of {e.Ref} is not yet proven (its proof has not confirmed this place), so it is not written; press Nudge to prove it, or undo it, then commit.";
         }
         return null;
     }

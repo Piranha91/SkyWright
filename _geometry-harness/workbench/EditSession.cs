@@ -32,6 +32,8 @@ internal sealed class EditSession
     internal FormKey? Selected { get; private set; }
     internal IReadOnlyList<PendingEdit> Pending => _pending;
     internal event Action<string>? Changed;
+    /// <summary>Undo's final words, also shown in the banner for window and state-tool callers.</summary>
+    internal event Action<string>? Undone;
 
     /// <summary>Raised when a written edit is made, read back or removed (a commit, a revert of a written edit): what a patch
     /// holds changed, so a nudge's held neighbourhood is dropped (<see cref="NudgeScopes.Attach"/>).</summary>
@@ -141,14 +143,14 @@ internal sealed class EditSession
     }
 
     /// <summary>An edit's line for the Edits list and the state tools: <see cref="Sentence"/>, and for a nudge not yet proven,
-    /// which of its proof's arms have reported, or that its proof has not run.</summary>
+    /// which of its proof's arms have reported, or that its proof has not confirmed the place.</summary>
     internal string Line(PendingEdit e, string? baseName)
     {
         var line = Sentence(e, baseName);
         if (e.Nudge is not { } n || !NudgeRule.Unproven(n)) return line;
         return line + (Proving(e.Ref) ? $" ({NudgeRule.ProofProgress(ArmsReported(e.Ref))})"
-                       : e.Batch is not null || _pending.LastOrDefault(x => x.Ref == e.Ref)?.Batch is not null ? " (its proof has not run: press Nudge cell or Nudge plugin again to prove the whole nudge)"
-                       : " (its proof has not run: press Nudge to prove it)");
+                       : e.Batch is not null || _pending.LastOrDefault(x => x.Ref == e.Ref)?.Batch is not null ? " (its proof has not confirmed this place: press Nudge cell or Nudge plugin again to prove the whole nudge)"
+                       : " (its proof has not confirmed this place: press Nudge to prove it)");
     }
 
     /// <summary>The written edits that are disables ("initially disabled" in their patch), not moves.</summary>
@@ -309,7 +311,8 @@ internal sealed class EditSession
     /// <summary>Undo the last staged edit, on screen and in the list. Returns null when there is nothing to undo.</summary>
     internal PendingEdit? Undo()
     {
-        if (_pending.Count == 0) { Changed?.Invoke(_written.Count > 0 ? "nothing staged to undo; a written edit is undone by removing it from its patch" : "nothing to undo"); return null; }
+        void Said(string words) { Changed?.Invoke(words); Undone?.Invoke(words); }
+        if (_pending.Count == 0) { Said(_written.Count > 0 ? "nothing staged to undo; a written edit is undone by removing it from its patch" : "nothing to undo"); return null; }
         Replacing?.Invoke();
         var last = _pending[^1];
         if (last.Batch is { } batch)
@@ -324,13 +327,13 @@ internal sealed class EditSession
                 RefPlacementEdit.Apply(RefOf(e.Ref), e.Before);
                 n++;
             }
-            Changed?.Invoke($"undid the nudge of {NudgeRule.BatchLabel(batch)}: {n} object(s) are back where they were");
+            Said($"undid the nudge of {NudgeRule.BatchLabel(batch)}: {n} object(s) are back where they were");
             return last;
         }
         _pending.RemoveAt(_pending.Count - 1);
         if (!_pending.Any(e => e.Ref == last.Ref)) _proving.Remove(last.Ref);
         RefPlacementEdit.Apply(RefOf(last.Ref), last.Before);
-        Changed?.Invoke(last.Disable ? $"undid the disable of {last.Ref}: it is shown again" : $"undid {(last.Nudge is null ? "" : "the nudge of ")}{last.Ref}: back at {Describe(last.Before)}");
+        Said(last.Disable ? $"undid the disable of {last.Ref}: it is shown again" : $"undid {(last.Nudge is null ? "" : "the nudge of ")}{last.Ref}: back at {Describe(last.Before)}");
         return last;
     }
 

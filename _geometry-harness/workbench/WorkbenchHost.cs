@@ -104,6 +104,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         // an edit of the object shown as another version: it is drawn as the scene has it again first, so the edit starts from what is drawn
         _session.Replacing += () => { if (_versionKey is not null) LoadOrderPanel.ForgetObjectSwitches(); };
         _session.Changed += s => { Say(s); UpdateMarks(); UpdateStatus(); if (_window is not null) Invalidate("edit"); if (!ReadOnly) SaveSession(); };
+        _session.Undone += s => Shell.SetBanner(s);
         _viewState = new ViewState(_session, () => DrawnRefs(), _gizmo);
         _viewState.Changed += s => { Say(s); UpdateStatus(); if (_window is not null) Invalidate("view"); };
         _tints.State = _viewState;
