@@ -86,7 +86,12 @@ internal static class CarriedParents
                 }
                 var body = winner.Record;
                 var carry = WriteEngine.CaptureChildGroup(existing);
-                ((IMajorRecordEnumerable)destination).Remove(key, WriteEngine.RemovalTypeFor(existing), throwIfUnknown: true);
+                // Mutagen's enumerable removal visits cell lists but does not clear Worldspace.TopCell,
+                // a single child slot. Detach that slot explicitly; the source context reconstructs it below.
+                var topWorld = existing is ICellGetter
+                    ? destination.Worldspaces.SingleOrDefault(w => w.TopCell?.FormKey == key) : null;
+                if (topWorld is not null) topWorld.TopCell = null;
+                else ((IMajorRecordEnumerable)destination).Remove(key, WriteEngine.RemovalTypeFor(existing), throwIfUnknown: true);
                 if (destination.EnumerateMajorRecords().Any(r => r.FormKey == key))
                     return $"cannot replace carried parent {FormIdToken.Of(key)}; check the plugin for duplicate records and retry, nothing was written.";
                 var fresh = WriteEngine.GenericGetOrAddAsOverride(destination, body,
