@@ -442,6 +442,58 @@ public sealed class CarriedParentWinnerTests : IDisposable
         Assert.Equal(new[] { path }, Directory.GetFileSystemEntries(Output));
     }
 
+    [Theory]
+    [InlineData(252, false)]
+    [InlineData(253, false)]
+    [InlineData(253, true)]
+    [InlineData(255, false)]
+    [InlineData(255, true)]
+    public void ARealBatchAndItsDryRunRespectTheCombinedMasterLimit(int providers, bool dryRun)
+    {
+        // A synthetic boundary order: each readable provider wins one parent but holds no child.
+        // The defining master is required by links in addition to these carried providers.
+        var masterPath = Path.Combine(Mods, "CarriedMaster", "CarriedMaster.esm");
+        var master = SkyrimMod.CreateFromBinary(masterPath, SkyrimRelease.SkyrimSE);
+        var obj = master.Statics.Records.Single();
+        var order = new List<string> { master.ModKey.FileName.String };
+        var edits = new List<object>();
+        for (int i = 0; i < providers; i++)
+        {
+            var cell = new Cell(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
+                { Flags = Cell.Flag.IsInteriorCell, WaterHeight = 1 };
+            var child = new PlacedObject(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
+                { Placement = new Placement { Position = new P3Float(1, 2, 3) } };
+            child.Base.SetTo(obj); cell.Temporary.Add(child); PutCell(master, cell);
+            var provider = new SkyrimMod(new ModKey("LimitParent" + i, ModType.Plugin), SkyrimRelease.SkyrimSE);
+            var copy = cell.DeepCopy(); copy.Temporary.Clear(); copy.WaterHeight = 100 + i;
+            PutCell(provider, copy);
+            var dir = Path.Combine(Mods, provider.ModKey.Name); Directory.CreateDirectory(dir);
+            provider.BeginWrite.ToPath(Path.Combine(dir, provider.ModKey.FileName)).WithLoadOrder(new[] { master.ModKey })
+                .WithKnownMasters(new[] { new KeyedMasterStyle(master.ModKey, MasterStyle.Full) }).Write();
+            order.Add(provider.ModKey.FileName.String);
+            edits.Add(new { formid = child.FormKey.ToString(), field_path = "Placement.Position", value = "40,50,60" });
+        }
+        master.BeginWrite.ToPath(masterPath).WithNoLoadOrder().Write();
+        File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), order);
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), order.Select(n => "*" + n));
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), order.Select(n => "+" + Path.GetFileNameWithoutExtension(n)));
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "limit-data"), TestCorpus.Path);
+        var answer = ApplyTools.Apply(svc, patch: "BatchLimit", out_path: Output, dry_run: dryRun,
+            ops: JsonSerializer.SerializeToElement(edits));
+        if (providers >= 253)
+        {
+            Assert.True(answer.Contains($"requires {providers + 1} masters; this Skyrim writer supports at most 253. Split the edits into smaller patches and retry; nothing was written."), answer);
+            Assert.Empty(Directory.GetFileSystemEntries(Output));
+        }
+        else
+        {
+            Assert.True(!answer.Contains("error:"), answer);
+            using var written = SkyrimMod.CreateFromBinaryOverlay(Directory.GetFiles(Output, "BatchLimit.esp", SearchOption.AllDirectories).Single(), SkyrimRelease.SkyrimSE);
+            Assert.Equal(253, written.ModHeader.MasterReferences.Count);
+            Assert.Equal(providers, written.EnumerateMajorRecords<IPlacedObjectGetter>().Count());
+        }
+    }
+
     static bool EqualParentBody(IMajorRecordGetter a, IMajorRecordGetter b)
     {
         var type = typeof(WriteEngine).Assembly.GetType("SkyWright.Core.CarriedParents", throwOnError: true)!;

@@ -997,6 +997,8 @@ public static class WritePatchBuilder
             foreach (var bm in WriteEngine.BaselineMasters)
                 if (priority.ContainsKey(bm.FileName.String)) set.Add(bm.FileName.String);
 
+        if (WriteEngine.MasterLimitRefusal(set.Count) is { } limit) return limit;
+
         // An UNOPENABLE referenced plugin is ACTIVE, so membership passes it; the BASELINE case is asked first, without the
         // threshold, and the threshold itself is the measured header rule in docs/architecture/write-path.md.
         foreach (var bm in WriteEngine.BaselineMasters)
@@ -1669,6 +1671,7 @@ public static class WritePatchBuilder
             if (b is LocalizedTargetUnsupportedException lt) return lt.Message;
             // And the same for a value the target's encoding cannot spell; the exception's message is the whole sentence.
             if (b is UnspellableTextException ut) return ut.Message;
+            if (b is WriteEngine.MasterLimitException ml) return ml.Message;
         }
         var body = lead + WriteEngine.Describe(ex) + UnopenableMasterClause(ex, session);
         if (trailer.Length == 0) return body;

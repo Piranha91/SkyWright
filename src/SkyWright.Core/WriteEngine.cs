@@ -1298,7 +1298,6 @@ public static class WriteEngine
                 + "the plugin. Write these edits into a fresh patch instead (drop into=), which carries its text inside "
                 + "the plugin.");
 
-        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         // Hand Mutagen the FULL load order so it can resolve + ORDER every referenced master; the header LIST stays
         // lean, derived from the records' own links. An explicit rewrite includes its requested masters; otherwise
         // BASELINE MASTERS are force-included, filtered to the ones the order carries.
@@ -1314,9 +1313,34 @@ public static class WriteEngine
         // NRE in Mutagen's writer that pre-flight has no by-construction signal to gate on, so only that is named.
         if (isFaction is not null) OwnerRanks.Settle(patchMod, isFaction);
         string staged;
-        try { staged = WritePatchStaged(patchMod, ordered, baseline, outputPath, preserveEncoding); }
+        try
+        {
+            CheckMasterLimit(patchMod, baseline);
+            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+            staged = WritePatchStaged(patchMod, ordered, baseline, outputPath, preserveEncoding);
+        }
         catch (Exception ex) when (RootNullArm(ex) is { } nre) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); throw new NullArmSerializeException(nre); }
         CommitStagedPatch(staged, outputPath);
+    }
+
+    // Skyrim's Mutagen writer refuses a master count >= 254. This is the writer's observed boundary,
+    // not a claim about other runtimes or another serializer. Count forced and linked masters together.
+    internal static string? MasterLimitRefusal(int count) => count >= 254
+        ? $"the patch requires {count} masters; this Skyrim writer supports at most 253. Split the edits into smaller patches and retry; nothing was written."
+        : null;
+
+    internal sealed class MasterLimitException(string sentence) : InvalidOperationException(sentence);
+
+    static void CheckMasterLimit(ISkyrimModGetter mod, IEnumerable<ModKey> extra)
+    {
+        var masters = new HashSet<ModKey>(extra.Where(m => m != mod.ModKey));
+        foreach (var record in mod.EnumerateMajorRecords())
+        {
+            if (record.FormKey.ModKey != mod.ModKey) masters.Add(record.FormKey.ModKey);
+            foreach (var link in record.EnumerateFormLinks())
+                if (!link.FormKey.IsNull && link.FormKey.ModKey != mod.ModKey) masters.Add(link.FormKey.ModKey);
+        }
+        if (MasterLimitRefusal(masters.Count) is { } refusal) throw new MasterLimitException(refusal);
     }
 
     /// <summary>Render an exception as <c>Type: message</c>, appending the inner's, so a re-stamp keeps its signal.</summary>
@@ -1428,12 +1452,16 @@ public static class WriteEngine
             throw LocalizedTargetUnsupportedException.FromSentence(
                 LocalizedTargetUnsupportedException.Shaped(expected, LocalizedStrings.Assess(outputPath, dataDir)));
 
-        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var ordered = ownMasters as ISkyrimModGetter[] ?? ownMasters.ToArray();
         // Same composed-null-arm serialize guard as WritePatch — an in-place edit can compose a record too.
         if (isFaction is not null) OwnerRanks.Settle(targetMod, isFaction);
         string staged;
-        try { staged = WriteInPlaceStaged(targetMod, ordered, outputPath, carriedMasters); }
+        try
+        {
+            CheckMasterLimit(targetMod, carriedMasters ?? Array.Empty<ModKey>());
+            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+            staged = WriteInPlaceStaged(targetMod, ordered, outputPath, carriedMasters);
+        }
         // A value this file's own encoding cannot spell: in place there is no second pass, so this is a refusal.
         catch (Exception ex) when (PluginTextEncoding.RootUnspellable(ex) is { } bad)
         {
