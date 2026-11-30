@@ -6,8 +6,8 @@
     <!-- SkyWright's own libraries: SkyWright.Engine (the geometry and reach code its probes share) and its tests. -->
     <SkyWrightSrc>$(MSBuildThisFileDirectory)src\</SkyWrightSrc>
     <!-- The SkyRender package version every program builds on. A build can override it (for example
-         -p:SkyRenderVersion=4.1.0-cutouttint.2 to test a prerelease from a local feed). -->
-    <SkyRenderVersion Condition="'$(SkyRenderVersion)' == ''">4.0.0</SkyRenderVersion>
+         -p:SkyRenderVersion=4.2.0-preview.1 to test a prerelease from a local feed). -->
+    <SkyRenderVersion Condition="'$(SkyRenderVersion)' == ''">4.1.0</SkyRenderVersion>
     <!-- The same code builds to the same bytes in one build folder: no '+<commit>' suffix on the informational version
          (the SDK's default), so a rebuild after a commit that changes no code keeps every program's package identity
          (toolidentity). Which commit built a program is recorded in its provenance\build.json instead (below). -->
