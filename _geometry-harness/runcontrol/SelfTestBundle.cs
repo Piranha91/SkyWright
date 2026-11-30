@@ -61,6 +61,7 @@ public static partial class SelfTestFinalize
             ka = D(PyJson.Loads(r.ReadToEnd()));
         var commands = D(ka["commands"]);
         foreach (var c in L(commands["cases"]).Select(D)) BundleCommandCase(c, commands);
+        DefaultBundleCase(commands);
         OrderChoiceCases(L(ka["order"]));
         FileVocabularyCases(D(ka["files"]));
         TextRuleCases(D(ka["text"]));
