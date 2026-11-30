@@ -5,7 +5,7 @@ using Xunit;
 namespace WorkbenchTests;
 
 /// <summary>The stranded check's rows in a modder's words (StrandedWords), every not-judged reason the rule gives, and the
-/// held tile: a check the registry marks opt-in is greyed with one sentence, read from the field.</summary>
+/// held tile: a check without the registry's permission for individual selection is greyed with its reason.</summary>
 [Trait("tier", "unit")]
 public sealed class StrandedWordsTests
 {
@@ -81,7 +81,7 @@ public sealed class StrandedWordsTests
     [Fact]
     public void A_check_the_registry_holds_is_greyed_with_one_plain_sentence_read_from_the_field()
     {
-        var held = Launcher.Registry().Where(c => c.Held).ToList();
+        var held = Launcher.Registry().Where(c => c.Held && !c.RequiresExplicitSelection).ToList();
         Assert.Contains(held, c => c.Id == StrandedWords.CheckId);
         var l = new Launcher();
         // each held check gives its own reason when the registry names one (heldWhy), else the general one
@@ -91,5 +91,18 @@ public sealed class StrandedWordsTests
         Assert.Null(l.WhyNotHere(held[0] with { Held = false }));
         Plain(Launcher.HeldWhy);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(Launcher.HeldWhy + ".", @"[.!?](\s|$)"));
+    }
+
+    [Fact]
+    public void Individual_selection_permission_comes_from_the_registry_not_the_check_id()
+    {
+        var c = Assert.Single(Launcher.Registry(), c => c.Id == OcclusionRows.CheckId);
+        var l = new Launcher();
+        Assert.True(c.Held);
+        Assert.True(c.RequiresExplicitSelection);
+        Assert.Null(l.WhyNotHere(c));
+        Assert.Null(l.WhyNotHere(c with { Id = "fixture.other-held-check" }));
+        Assert.Equal(c.HeldReason, l.WhyNotHere(c with { AllowExplicitSelection = false }));
+        Assert.False((c with { Held = false }).RequiresExplicitSelection);
     }
 }
