@@ -119,7 +119,15 @@ files and manifest were rehashed.
 Exhausting the available pair worklist is separate from establishing its record
 inventory. Exit 0 means that finite worklist finished; when records or dependencies
 are unknown the stop text says the inventory remains incomplete, and coverage
-retains those unknowns. It never means a complete visibility survey. A renderer
+retains those unknowns. It never means a complete visibility survey. Even if every
+pair is unassessed, exhausting the worklist produces `finished` and exit 0: these
+report completion of attempts, not successful assessment. The app disables
+Continue for such a result because the unchanged worklist has no remaining work.
+After supplying missing inputs or changing the assessment rules, start a new
+search; continuation must not silently reinterpret already completed attempts.
+The unassessed counts and held status remain visible.
+
+A renderer
 crash or a successful child missing requested reports is reported as a renderer
 failure, with completed reports retained for continuation, not as spent time.
 
