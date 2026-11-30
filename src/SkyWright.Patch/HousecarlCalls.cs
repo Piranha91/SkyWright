@@ -29,15 +29,17 @@ public static class HousecarlCalls
 
     static readonly Lazy<string> _identity = new(() => IdentityOf(AssemblyPaths.ToArray()));
 
-    /// <summary>What answers the calls: houseCARL's server and core assemblies as this process loaded them, by content;
-    /// one sentence when either is not a file this program can read.</summary>
+    /// <summary>What answers the calls: the patch layer, core and run-log assemblies as this process loaded them, by
+    /// content; one sentence when one is not a file this program can read.</summary>
     public static string Identity => _identity.Value;
 
     /// <summary>The houseCARL server assembly this process loaded.</summary>
     public static string AssemblyPath => typeof(LoadOrderService).Assembly.Location;
 
-    /// <summary>The assemblies <see cref="Identity"/> fingerprints, in its order, as this process loaded them.</summary>
-    public static IReadOnlyList<string> AssemblyPaths => [typeof(LoadOrderService).Assembly.Location, typeof(WriteEngine).Assembly.Location];
+    /// <summary>The assemblies <see cref="Identity"/> fingerprints, in its order, as this process loaded them: the patch
+    /// layer, the core, and the run log, whose AtomicFile commits every patch write (at the pin it was part of the core).</summary>
+    public static IReadOnlyList<string> AssemblyPaths => [typeof(LoadOrderService).Assembly.Location, typeof(WriteEngine).Assembly.Location,
+                                                          typeof(SkyWright.RunLog.AtomicFile).Assembly.Location];
 
     /// <summary>A service over explicit Data, mods and profile folders (the server's explicit-paths mode, built as its own
     /// start-up builds it), its store and spilled results in <paramref name="dataDir"/>. The rulebook is one per

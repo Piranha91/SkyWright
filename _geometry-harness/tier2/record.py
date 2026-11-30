@@ -285,9 +285,13 @@ def pin(out: Path, control: Path) -> int:
     return 0
 
 
+# the assemblies the binder's identity names, in its order (SkyWright.Patch's HousecarlCalls.AssemblyPaths)
+BINDER_ASSEMBLIES = ("SkyWright.Patch.dll", "SkyWright.Core.dll", "SkyWright.RunLog.dll")
+
+
 def self_test(rec: Path) -> int:
-    """The identity checks detect tampering, on a real recording made by this build: as recorded they hold; a copy of
-    each loaded assembly and of the rulebook with one byte changed, and a controller digest other than the folder's,
+    """The identity checks detect tampering, on a real recording made by this build: as recorded they hold, over the
+    binder's three assemblies; a copy of each loaded assembly and of the rulebook with one byte changed, and a controller digest other than the folder's,
     each fail."""
     import shutil
     import tempfile
@@ -301,6 +305,9 @@ def self_test(rec: Path) -> int:
         if not cond:
             failures.append(name)
     check("the recorded identities hold against the files the run loaded", verify_identities(replay, rc, package, corpus) == [])
+    # the binder's identity covers the patch layer, the core and the run log (AtomicFile commits every patch write)
+    names = [Path(x["path"]).name for x in replay["binder"]["assemblies"]]
+    check(f"the binder's identity covers {', '.join(BINDER_ASSEMBLIES)}", names == list(BINDER_ASSEMBLIES))
     with tempfile.TemporaryDirectory() as t:
         for a in [Path(x["path"]) for x in replay["binder"]["assemblies"]] + [corpus]:
             copy = Path(t) / a.name

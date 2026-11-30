@@ -634,6 +634,11 @@
       "item": "coreDllSha256.waterprobe",
       "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
       "why": "stages 2b + 2c: coreDllSha256 is the hash of the core assembly beside the program, SkyWright.Core.dll now (housecarl-core.dll before)"
+    },
+    {
+      "item": "binder.assembly.SkyWright.RunLog.dll",
+      "baseline": "4d8a40511ff809f36ecf4485384f30696177c14f",
+      "why": "stage 2c review M1: the binder's identity covers the run log too (AtomicFile commits every patch write; at the pin it was part of housecarl-core.dll)"
     }
   ]
 }
