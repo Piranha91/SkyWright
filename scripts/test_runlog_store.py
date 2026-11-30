@@ -157,7 +157,8 @@ def bound_checks(module_dir: str, local: Path, tmp: Path):
         snap = store / "active" / f"{rid}.json"
         kept = json.loads(snap.read_text(encoding="utf-8")) if snap.is_file() else {}
         check(held and r.returncode == 0 and lines(store / "history.jsonl") == n and kept.get("status") == "Completed"
-              and f"so this run's record is kept as {snap}" in r.stderr,
+              and f"so this run's record is kept as {snap} and the store's daily upkeep adds it to the history later "
+                  "(the operation itself is unaffected)." in r.stderr,
               f"the finished run is kept for the repair ({r.stderr.strip()[-200:]!r})")
 
 

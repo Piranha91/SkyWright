@@ -659,7 +659,7 @@ public sealed class Run : IDisposable
             Record.RunlogDegraded = true;
             Record.DegradedReason = reason;
         }
-        try { RunLog.DegradeSink($"[SkyWright run log] history unavailable for {Record.Op} ({RunId}): {reason}. The operation itself is unaffected."); }
+        try { RunLog.DegradeSink($"[SkyWright run log] {Record.Op} ({RunId}): {reason} (the operation itself is unaffected)."); }
         catch { /* the sink itself failing must not matter */ }
     }
 

@@ -491,8 +491,8 @@ class Run:
             self._degraded_reported = True
             self.record["runlogDegraded"] = True
             self.record["degradedReason"] = reason
-        print(f"[SkyWright run log] history unavailable for {self.record['op']} "
-              f"({self.run_id}): {reason}. The operation itself is unaffected.", file=sys.stderr)
+        print(f"[SkyWright run log] {self.record['op']} ({self.run_id}): {reason} "
+              "(the operation itself is unaffected).", file=sys.stderr)
 
     def _emit(self, kind, **kw):
         with self._lock:

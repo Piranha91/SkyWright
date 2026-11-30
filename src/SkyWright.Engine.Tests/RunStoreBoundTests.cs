@@ -231,6 +231,7 @@ public sealed class RunStoreBoundTests : IDisposable
         Assert.True(File.Exists(snapshot), "the finished run's record is kept in active/");
         Assert.Equal(SwRunLog.RunStatus.Completed, JsonSerializer.Deserialize<SwRunLog.RunRecord>(File.ReadAllText(snapshot), SwRunLog.RunContract.Json)!.Status);
         var said = Assert.Single(_said);
+        Assert.Equal($"[SkyWright run log] lockcheck ({run.RunId}): the history lock {History}.lock was held by another process for over 0.3 s, so this run's record is kept as {snapshot} and the store's daily upkeep adds it to the history later (the operation itself is unaffected).", said);
         Assert.Contains($"the history lock {History}.lock was held by another process for over 0.3 s, so this run's record is kept as {snapshot} and the store's daily upkeep adds it to the history later", said);
 
         SwRunLog.RunStore.Maintain(DateTimeOffset.UtcNow);                       // the daily repair
