@@ -407,6 +407,36 @@ public sealed class CarriedParentWinnerTests : IDisposable
     }
 
     [Fact]
+    public void ALocalizedProviderBecomesEmbeddedTextAndSurvivesExtension()
+    {
+        Order(true);
+        var provider = SkyrimMod.CreateFromBinary(_b, SkyrimRelease.SkyrimSE);
+        provider.UsingLocalization = true;
+        provider.EnumerateMajorRecords<Cell>().Single().Name = "Localized parent name";
+        var master = ModKey.FromNameAndExtension("CarriedMaster.esm");
+        provider.BeginWrite.ToPath(_b).WithLoadOrder(new[] { master })
+            .WithKnownMasters(new[] { new KeyedMasterStyle(master, MasterStyle.Full) }).Write();
+        Assert.NotEmpty(Directory.GetFiles(Path.Combine(Path.GetDirectoryName(_b)!, "Strings")));
+        using (var source = SkyrimMod.CreateFromBinaryOverlay(_b, SkyrimRelease.SkyrimSE))
+            Assert.Equal("Localized parent name", source.EnumerateMajorRecords<ICellGetter>().Single().Name?.String);
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "localized-data"), TestCorpus.Path);
+        var seed = ApplyTools.Apply(svc, patch: "LocalizedParent", out_path: Output,
+            ops: JsonSerializer.SerializeToElement(new[] { new { formid = _child.ToString(), field_path = "Placement.Position", value = "40,50,60" } }));
+        Assert.True(!seed.Contains("error:"), seed);
+        var path = Path.Combine(Output, "houseCARL - LocalizedParent", "LocalizedParent.esp");
+        var before = CellBody(path);
+        var result = ApplyTools.Apply(svc, into: Path.GetDirectoryName(path),
+            ops: JsonSerializer.SerializeToElement(new[] { new { formid = _child.ToString(), field_path = "Placement.Position", value = "70,80,90" } }));
+        Assert.True(!result.Contains("error:"), result);
+        Assert.DoesNotContain("own changes", result);
+        Assert.Equal(before, CellBody(path));
+        using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
+        Assert.False(written.UsingLocalization);
+        Assert.Equal("Localized parent name", written.EnumerateMajorRecords<ICellGetter>().Single().Name?.String);
+        Assert.Equal(new P3Float(70, 80, 90), written.EnumerateMajorRecords<IPlacedObjectGetter>().Single().Placement!.Position);
+    }
+
+    [Fact]
     public void RemovingTheChildKeepsItsParentButDropsTheUnreferencedCarriedMaster()
     {
         Order(true);

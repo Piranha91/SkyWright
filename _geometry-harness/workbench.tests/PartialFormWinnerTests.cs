@@ -340,6 +340,63 @@ public sealed class PartialFormWinnerTests : IDisposable
         else Assert.Equal("Full world name", Assert.IsAssignableFrom<IWorldspaceGetter>(record).Name?.String);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnExistingWorldOrTopicSurvivesAChildWriteThroughFiles(bool dialogue, bool compressed)
+    {
+        var key = dialogue ? _topic : _world;
+        var child = dialogue ? _info : _gridCell;
+        var seed = ApplyTools.Apply(_svc, patch: "KeptParent", ops: JsonSerializer.SerializeToElement(new[] {
+            new { formid = Fid(child), field_path = dialogue ? "Prompt" : "EditorID", value = "First child edit" }
+        }));
+        Assert.DoesNotContain("error:", seed);
+        string path = Directory.GetFiles(_mods, "KeptParent.esp", SearchOption.AllDirectories).Single();
+        var patch = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+        var parent = patch.EnumerateMajorRecords().Single(r => r.FormKey == key);
+        parent.EditorID = "DeliberateParent";
+        if (compressed) parent.MajorRecordFlagsRaw |= 0x40000;
+        var masters = patch.ModHeader.MasterReferences.Select(m => m.Master).ToArray();
+        patch.BeginWrite.ToPath(path).WithLoadOrder(masters)
+            .WithKnownMasters(masters.Select(m => new KeyedMasterStyle(m, MasterStyle.Full)).ToArray()).Write();
+        var before = ParentBytes(path, dialogue ? "DIAL" : "WRLD");
+        var answer = ApplyTools.Apply(_svc, into: Path.GetDirectoryName(path), ops: JsonSerializer.SerializeToElement(new[] {
+            new { formid = Fid(child), field_path = dialogue ? "Prompt" : "EditorID", value = "Second child edit" }
+        }));
+        Assert.True(!answer.Contains("error:"), answer);
+        Assert.Contains("kept existing parent", answer);
+        Assert.Contains("Forward that parent explicitly", answer);
+        Assert.DoesNotContain("own changes", answer);
+        Assert.Equal(before, ParentBytes(path, dialogue ? "DIAL" : "WRLD"));
+        using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
+        Assert.Equal("DeliberateParent", written.EnumerateMajorRecords().Single(r => r.FormKey == key).EditorID);
+        if (dialogue)
+        {
+            var topic = written.DialogTopics.Single(t => t.FormKey == key);
+            Assert.Single(topic.Responses); // Actual DIAL/INFO serialization, including its generated info count.
+            Assert.Equal("Second child edit", topic.Responses.Single().Prompt?.String);
+        }
+        else Assert.Equal("Second child edit", written.EnumerateMajorRecords<ICellGetter>().Single(c => c.FormKey == child).EditorID);
+    }
+
+    static byte[] ParentBytes(string path, string type)
+    {
+        var bytes = File.ReadAllBytes(path);
+        byte[]? Find(int start, int end)
+        {
+            for (int at = start; at < end;)
+            {
+                string sig = System.Text.Encoding.ASCII.GetString(bytes, at, 4);
+                int size = checked((int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at + 4, 4)));
+                if (sig == "GRUP") { if (Find(at + 24, at + size) is { } found) return found; at += size; }
+                else { if (sig == type) return bytes.AsSpan(at, 24 + size).ToArray(); at += 24 + size; }
+            }
+            return null;
+        }
+        return Find(0, bytes.Length) ?? throw new InvalidOperationException("missing fixture parent " + type);
+    }
+
     [Fact]
     public void APersistentExteriorPartialCarryingAGridLoses() =>
         Assert.Equal(MasterName, _resolver.Capture().ResolveWinner(_persistCell)!.Value.WinnerPlugin);
