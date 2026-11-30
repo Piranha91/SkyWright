@@ -171,6 +171,7 @@ public sealed class RunStoreLocationTests : IDisposable
     public void A_new_store_starts_empty_and_the_estimator_says_it_is_learning()
     {
         var run = SwRunLog.RunLog.Begin("emptycheck", new SwRunLog.RunOptions { Detached = true });
+        run.Predict();                    // a bare start predicts nothing by itself (series C); asked, the empty store says it is learning
         Assert.Equal("learning", run.Record.Prediction?.Basis);
         Assert.Null(run.Record.Prediction?.Seconds);
         run.Complete();

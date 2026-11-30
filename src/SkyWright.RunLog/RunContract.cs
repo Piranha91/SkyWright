@@ -302,9 +302,12 @@ public static class RunContract
     public static readonly TimeSpan ProgressThrottle = TimeSpan.FromSeconds(1);
     /// <summary>Maximum gap between liveness publications during an active long run (contract §6).</summary>
     public static readonly TimeSpan LivenessInterval = TimeSpan.FromSeconds(30);
-    /// <summary>A history line longer than this is refused and replaced by a truncation note, so a
-    /// partial line can never split an append.</summary>
-    public const int MaxHistoryLineBytes = 64 * 1024;
+    /// <summary>A history line is at most this long: a larger record is slimmed (RunStore.Slim) and refused only if it
+    /// still does not fit, so a partial line can never split an append. 16 KiB: the shared store's p99 line was 9.7 KB
+    /// (2026-11-30), and 0.4 % of lines were longer, nearly all a viewprobe's repeated arguments.</summary>
+    public const int MaxHistoryLineBytes = 16 * 1024;
+    /// <summary>An event line longer than this is refused (events are one writer's own file, and never kept long).</summary>
+    public const int MaxEventLineBytes = 64 * 1024;
 
     public static readonly JsonSerializerOptions Json = new()
     {

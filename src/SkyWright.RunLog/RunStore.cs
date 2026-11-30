@@ -16,16 +16,32 @@ namespace SkyWright.RunLog;
 
 /// <summary>
 /// The durable half of the contract: the event stream, the live snapshot, the history corpus, and
-/// the three jobs that keep them honest — repair after a crash, bounded compaction, and visible
-/// degradation when the store cannot be written.
+/// the jobs that keep them honest and bounded — repair after a crash, compaction, event retention,
+/// and visible degradation when the store cannot be written.
 ///
-/// Concurrency model (contract §7):
+/// Concurrency model:
 ///   * events/&lt;runId&gt;.jsonl and active/&lt;runId&gt;.json have exactly ONE writer, ever. Concurrent
-///     runs never contend for them.
+///     runs never contend for them, and they take no lock.
 ///   * history.jsonl is the only shared file. It is appended one line at a time with a single
-///     write under 64 KiB, opened FileShare.ReadWrite so a reader is never locked out, and a
-///     sharing violation is retried with bounded backoff. A line that would exceed the cap is
-///     REFUSED and replaced by a truncation note, so a partial line can never split an append.
+///     write, under the cross-process lock history.jsonl.lock, which Python takes too. An append that
+///     cannot take the lock within its wait is NOT made: it would race a compaction's replace.
+///   * Compaction reads, rewrites and replaces history.jsonl under that same lock, so no append can
+///     land between its read and its replace. One compactor at a time (history.compact.lock, taken
+///     without waiting). Readers open the file with delete sharing, so a replace does not fail on them.
+///
+/// The bound (decoupling stage 2a; numbers in the constants below, each with a test that failed first):
+///   * a history line is at most <see cref="RunContract.MaxHistoryLineBytes"/>: a larger record is slimmed
+///     (never the fields the estimator reads), and refused only if it is still too large;
+///   * after an append that leaves the file past <see cref="HighWaterBytes"/>, the file is compacted to,
+///     per comparable key, the newest <see cref="KeepCompletedPerKey"/> completed Ok/Partial runs and the
+///     newest <see cref="KeepOthersPerKey"/> others; if that is still past <see cref="LowWaterBytes"/>,
+///     whole keys go, the one whose newest run is oldest first. No archive files, no aggregates;
+///   * at most once a day per store (a stamp file), the finishing process repairs abandoned live
+///     snapshots and prunes event streams of finished runs: older than <see cref="EventMaxAge"/>, then
+///     the oldest past <see cref="EventMaxFiles"/> files or <see cref="EventMaxBytes"/> bytes. A live
+///     run's events and snapshot are never pruned.
+/// The Python writer (scripts/runlog.py) appends under the same lock and leaves compaction and
+/// retention to this one owner.
 ///
 /// Degradation model: NOTHING here throws into the caller's work. Every failure returns its reason,
 /// which the caller reports on stderr (the independent status channel) and stamps on the snapshot
@@ -34,8 +50,51 @@ namespace SkyWright.RunLog;
 /// </summary>
 public static class RunStore
 {
-    /// <summary>History lines before compaction folds the oldest generation into aggregates.</summary>
-    public const int CompactAtLines = 50_000;
+    // ------------------------------------------------------------------- the bound --
+
+    /// <summary>Compaction starts when an append leaves the history past this many bytes.</summary>
+    public const long DefaultHighWaterBytes = 16L * 1024 * 1024;
+    /// <summary>...and leaves it at most this many bytes, dropping whole stale keys if per-key retention is not enough.</summary>
+    public const long DefaultLowWaterBytes = 8L * 1024 * 1024;
+    /// <summary>Completed Ok/Partial runs kept per comparable key: the estimator's ladder tops out at 5 samples, and 20
+    /// gives it a spread and a held-out check.</summary>
+    public const int DefaultKeepCompletedPerKey = 20;
+    /// <summary>Other runs (failed, refused, cancelled, interrupted) kept per comparable key, for troubleshooting.</summary>
+    public const int DefaultKeepOthersPerKey = 5;
+
+    internal static long HighWaterBytes = DefaultHighWaterBytes;
+    internal static long LowWaterBytes = DefaultLowWaterBytes;
+    internal static int KeepCompletedPerKey = DefaultKeepCompletedPerKey;
+    internal static int KeepOthersPerKey = DefaultKeepOthersPerKey;
+
+    /// <summary>Event streams of finished runs are kept this long...</summary>
+    internal static TimeSpan EventMaxAge = TimeSpan.FromDays(14);
+    /// <summary>...and no more than this many files or bytes, the oldest going first.</summary>
+    internal static int EventMaxFiles = 2_000;
+    internal static long EventMaxBytes = 64L * 1024 * 1024;
+    /// <summary>Repair and event retention run at most once per this interval per store.</summary>
+    internal static TimeSpan MaintenanceInterval = TimeSpan.FromHours(24);
+    /// <summary>How long maintenance may spend in a finishing process before it stops for this time.</summary>
+    internal static TimeSpan MaintenanceBudget = TimeSpan.FromSeconds(1);
+    /// <summary>How long an append or a compaction waits for the shared history lock.</summary>
+    internal static TimeSpan LockWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>Test seams: a compaction's staged file just before it replaces the history, and counters.</summary>
+    internal static Action<string>? BeforeCompactionReplaceForTest;
+    internal static int Compactions;
+    internal static int HistoryReads;
+
+    static int _compactionReported;
+
+    /// <summary>Tests: say the next storage failure again.</summary>
+    internal static void ResetReports() { _compactionReported = 0; _maintenanceReported = 0; }
+
+    /// <summary>A storage failure outside any one run's record (a compaction, the daily maintenance), said once per process.</summary>
+    static void ReportOnce(ref int flag, string sentence)
+    {
+        if (Interlocked.Exchange(ref flag, 1) != 0) return;
+        try { RunLog.DegradeSink("[SkyWright run log] " + sentence); } catch { /* the sink itself failing must not matter */ }
+    }
 
     // ------------------------------------------------------------------ appending --
 
@@ -45,35 +104,38 @@ public static class RunStore
     /// for the Python adapter's. Windows gives Python no atomic append: the CRT emulates O_APPEND as
     /// seek-then-write, and a measured 16-way race dropped two lines with no error raised anywhere.
     /// Python therefore writes under this lock, and we take it too so an atomic .NET append cannot
-    /// land between Python's seek and its write and be overwritten. One open/close per FINISHED run
-    /// on one shared file; per-run event streams have a single writer and skip it entirely.</summary>
-    static IDisposable? SharedLock(string path)
+    /// land between Python's seek and its write and be overwritten. Compaction holds it across its read
+    /// and replace. Returns null when it could not be taken within <paramref name="wait"/>.</summary>
+    static FileStream? SharedLock(string path, TimeSpan wait) => ExclusiveFile(path + ".lock", wait);
+
+    static FileStream? ExclusiveFile(string lockPath, TimeSpan wait)
     {
-        var lockPath = path + ".lock";
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (DateTime.UtcNow < deadline)
+        var deadline = DateTime.UtcNow + wait;
+        while (true)
         {
             try
             {
                 return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite,
                                       FileShare.None, 1, FileOptions.None);
             }
-            catch (IOException) { Thread.Sleep(5); }
-            catch (UnauthorizedAccessException) { Thread.Sleep(5); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            if (DateTime.UtcNow >= deadline) return null;
+            Thread.Sleep(5);
         }
-        return null;   // could not take it: the append below still runs, and is still atomic on its own
     }
 
-    /// <summary>Append one JSONL line. Returns the failure reason, or null on success.</summary>
+    /// <summary>Append one JSONL line to a single-writer file (an event stream). Returns the failure reason, or null on success.</summary>
     public static string? AppendLine(string path, string line) => AppendLine(path, line, shared: false);
 
     /// <summary>As above; <paramref name="shared"/> takes the cross-process lock first, for a file
-    /// several processes and languages append to.</summary>
+    /// several processes and languages append to, and does not append at all without it.</summary>
     public static string? AppendLine(string path, string line, bool shared)
     {
         var bytes = Encoding.UTF8.GetBytes(line.Replace("\r", "").Replace("\n", " ") + "\n");
-        if (bytes.Length > RunContract.MaxHistoryLineBytes)
-            return $"line refused: {bytes.Length} bytes exceeds the {RunContract.MaxHistoryLineBytes}-byte cap";
+        var cap = shared ? RunContract.MaxHistoryLineBytes : RunContract.MaxEventLineBytes;
+        if (bytes.Length > cap)
+            return $"line refused: {bytes.Length} bytes exceeds the {cap}-byte cap";
 
         Exception? last = null;
         for (var attempt = 0; attempt < 6; attempt++)
@@ -82,9 +144,11 @@ public static class RunStore
             {
                 var dir = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                using var guard = shared ? SharedLock(path) : null;
+                using var guard = shared ? SharedLock(path, LockWait) : null;
+                if (shared && guard is null)
+                    return $"the history lock {path}.lock could not be taken within {LockWait.TotalSeconds:0.#} s, so this run's history line was not written (another process holds it; try again when it ends)";
                 using var fs = new FileStream(path, FileMode.Append, FileAccess.Write,
-                                              FileShare.ReadWrite, bufferSize: 0, FileOptions.None);
+                                              FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, FileOptions.None);
                 fs.Write(bytes, 0, bytes.Length);      // ONE write — never split across calls
                 fs.Flush(flushToDisk: false);
                 return null;
@@ -128,30 +192,42 @@ public static class RunStore
         catch (Exception ex) { return $"{ex.GetType().Name}: {ex.Message}"; }
     }
 
-    /// <summary>Retire a finished run: append it to history and drop its live snapshot.</summary>
-    public static string? WriteHistory(RunRecord r)
+    /// <summary>Retire a finished run: append it to history, drop its live snapshot, then keep the store bounded.</summary>
+    public static string? WriteHistory(RunRecord r) => WriteHistory(r, maintain: true);
+
+    static string? WriteHistory(RunRecord r, bool maintain)
     {
         if (RunPaths.Refusal is { } refused) return refused;
         var fail = TrySerialize(r, RunContract.Json, out var line);
-        if (fail is null) fail = AppendLine(RunPaths.HistoryPath, line, shared: true);
-        if (fail is not null && fail.StartsWith("line refused", StringComparison.Ordinal))
+        if (fail is null && Encoding.UTF8.GetByteCount(line) + 1 > RunContract.MaxHistoryLineBytes)
         {
-            // Too big to append atomically — keep the run's IDENTITY and TIMING (the parts the
-            // estimator needs) and drop the bulky detail rather than losing the observation.
-            var slim = Slim(r);
-            fail = TrySerialize(slim, RunContract.Json, out var slimLine)
-                   ?? AppendLine(RunPaths.HistoryPath, slimLine, shared: true);
+            // Too big for one history line — keep the run's IDENTITY and everything the estimator reads,
+            // and cut the bulky detail rather than losing the observation.
+            fail = TrySerialize(Slim(r), RunContract.Json, out line);
         }
+        if (fail is null) fail = AppendLine(RunPaths.HistoryPath, line, shared: true);
         try { File.Delete(RunPaths.ActivePath(r.RunId)); } catch { /* a stale snapshot is repaired later */ }
+        if (fail is null && maintain)
+        {
+            CompactIfDue();
+            MaintainIfDue(DateTimeOffset.UtcNow);
+        }
         return fail;
     }
 
-    static RunRecord Slim(RunRecord r)
+    /// <summary>The record cut to fit one history line: stages to the first and last 20, notes to 10 of at most 300
+    /// characters (one says it was cut), artifacts to 20, estimate limitations to 5. The identity, timing, counts,
+    /// features and resources (whose argument shape is already capped when it is recorded) are kept whole.</summary>
+    internal static RunRecord Slim(RunRecord r)
     {
         var slim = JsonSerializer.Deserialize<RunRecord>(JsonSerializer.Serialize(r, RunContract.Json), RunContract.Json)!;
-        slim.Stages = slim.Stages.Count > 40 ? slim.Stages.GetRange(0, 40) : slim.Stages;
-        slim.Notes = new List<string> { $"(detail truncated: the full record exceeded the {RunContract.MaxHistoryLineBytes}-byte line cap)" };
-        slim.Artifacts = slim.Artifacts.Count > 20 ? slim.Artifacts.GetRange(0, 20) : slim.Artifacts;
+        if (slim.Stages.Count > 40) slim.Stages = slim.Stages.Take(20).Concat(slim.Stages.Skip(slim.Stages.Count - 20)).ToList();
+        var notes = slim.Notes.Take(9).Select(n => n.Length > 300 ? n[..299] + "…" : n).ToList();
+        notes.Add($"(detail cut: the full record exceeded the {RunContract.MaxHistoryLineBytes}-byte history line cap)");
+        slim.Notes = notes;
+        if (slim.Artifacts.Count > 20) slim.Artifacts = slim.Artifacts.GetRange(0, 20);
+        foreach (var est in new[] { slim.Prediction, slim.Remaining })
+            if (est is not null && est.Limitations.Count > 5) est.Limitations = est.Limitations.GetRange(0, 5);
         return slim;
     }
 
@@ -160,24 +236,32 @@ public static class RunStore
     /// <summary>Every finished attempt in history, oldest first. Unparseable lines are skipped and
     /// counted in <paramref name="skipped"/> rather than throwing — a corrupt tail must not take
     /// the whole corpus down with it.</summary>
-    public static List<RunRecord> ReadHistory(out int skipped, out string? failure)
+    public static List<RunRecord> ReadHistory(out int skipped, out string? failure) => ReadHistory(null, out skipped, out failure);
+
+    /// <summary>As above, only the lines of one comparable key: a line is parsed only when it names that key, so an
+    /// estimate reads the store's bytes once and allocates only its own rows.</summary>
+    public static List<RunRecord> ReadHistory(string? compatKey, out int skipped, out string? failure)
     {
         skipped = 0; failure = RunPaths.Refusal;
         var rows = new List<RunRecord>();
         if (failure is not null) return rows;
+        Interlocked.Increment(ref HistoryReads);
         var path = RunPaths.HistoryPath;
         if (!File.Exists(path)) return rows;
+        var needle = compatKey is null ? null : "\"compatKey\":\"" + compatKey + "\"";
         try
         {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var sr = new StreamReader(fs, Encoding.UTF8);
             while (sr.ReadLine() is { } line)
             {
                 if (line.Length == 0) continue;
+                if (needle is not null && !line.Contains(needle, StringComparison.Ordinal)) continue;
                 try
                 {
                     var r = JsonSerializer.Deserialize<RunRecord>(line, RunContract.Json);
                     if (r is null || r.SchemaVersion != RunContract.SchemaVersion) { skipped++; continue; }
+                    if (compatKey is not null && r.CompatKey != compatKey) continue;
                     rows.Add(r);
                 }
                 catch (JsonException) { skipped++; }
@@ -187,8 +271,7 @@ public static class RunStore
         return rows;
     }
 
-    /// <summary>The live snapshots, newest first. Runs whose process is gone are repaired first, so
-    /// a caller never sees a dead run reported as running.</summary>
+    /// <summary>The live snapshots, newest first.</summary>
     public static List<RunRecord> ReadActive(out string? failure)
     {
         failure = RunPaths.Refusal;
@@ -215,8 +298,8 @@ public static class RunStore
     // -------------------------------------------------------------------- repair --
 
     /// <summary>Convert every live snapshot whose writer is gone into an <c>interrupted</c> history
-    /// line. Called before any status/history read. An unfinished attempt is NEVER allowed to look
-    /// like a fast success — it is retained for diagnosis and excluded from completion training.</summary>
+    /// line. An unfinished attempt is NEVER allowed to look like a fast success — it is retained
+    /// for diagnosis and excluded from completion training.</summary>
     public static int RepairAbandoned(DateTimeOffset now)
     {
         var repaired = 0;
@@ -224,7 +307,7 @@ public static class RunStore
         try { active = ReadActive(out _); } catch { return 0; }
         foreach (var r in active)
         {
-            if (r.IsTerminal) { WriteHistory(r); repaired++; continue; }
+            if (r.IsTerminal) { WriteHistory(r, maintain: false); repaired++; continue; }
             if (IsAlive(r)) continue;
             r.Status = RunStatus.Interrupted;
             r.Outcome = RunOutcome.Unknown;
@@ -236,23 +319,25 @@ public static class RunStore
             r.WallSeconds = Math.Max(r.WallSeconds, (lastSeen - r.StartedUtc).TotalSeconds);
             r.ActiveSeconds = Math.Max(0, r.WallSeconds - r.QueuedSeconds - r.WaitSeconds);
             r.Notes.Add("recovered by the store's repair step: the writing process was gone and the run had no terminal record");
-            WriteHistory(r);
+            WriteHistory(r, maintain: false);
             repaired++;
         }
         return repaired;
     }
 
-    static bool IsAlive(RunRecord r)
+    internal static bool IsAlive(RunRecord r)
     {
         if (r.Pid <= 0) return false;
         try
         {
             using var p = Process.GetProcessById(r.Pid);
             if (p.HasExited) return false;
-            // A pid alone is reused by the OS. Without the start time the check is a coin flip, so
-            // an unknown start time reads as NOT alive: repairing a live run is recoverable (its
-            // own terminal write lands later), believing a dead one is alive never is.
-            if (r.ProcessStartUtc is null) return false;
+            // A pid alone is reused by the OS, so the start time is part of the identity. The Python
+            // writer records no start time: such a run counts as alive while its pid exists and it
+            // gave a sign of life within a day, so the daily repair never retires a live Python run's
+            // progress (its own terminal line would follow as a second line for the same run).
+            if (r.ProcessStartUtc is null)
+                return DateTimeOffset.UtcNow - (r.LastLivenessUtc ?? r.LastProgressUtc ?? r.StartedUtc) < TimeSpan.FromDays(1);
             var started = new DateTimeOffset(p.StartTime.ToUniversalTime(), TimeSpan.Zero);
             return Math.Abs((started - r.ProcessStartUtc.Value).TotalSeconds) < 2.0;
         }
@@ -263,57 +348,173 @@ public static class RunStore
 
     // ---------------------------------------------------------------- compaction --
 
-    /// <summary>Fold the oldest generation of history into per-compatKey aggregates when the file
-    /// grows past <see cref="CompactAtLines"/>. Useful aggregates and provenance survive; raw
-    /// detail moves to history.&lt;n&gt;.jsonl. Returns the number of lines folded, or 0.</summary>
-    public static int Compact(DateTimeOffset now, int? keepLines = null)
+    /// <summary>Compact the history when it has passed the high-water mark; one stat otherwise. Returns the failure
+    /// sentence, or null when there was nothing to do or it worked. A failure is also said once on stderr.</summary>
+    public static string? CompactIfDue()
     {
-        var rows = ReadHistory(out _, out var failure);
-        if (failure is not null) return 0;
-        var keep = keepLines ?? CompactAtLines / 2;
-        if (rows.Count < CompactAtLines) return 0;
-
-        var fold = rows.GetRange(0, rows.Count - keep);
-        var tail = rows.GetRange(rows.Count - keep, keep);
-
-        var gen = 1;
-        while (File.Exists(Path.Combine(RunPaths.StoreDir, $"history.{gen}.jsonl"))) gen++;
-        var archive = Path.Combine(RunPaths.StoreDir, $"history.{gen}.jsonl");
-        foreach (var r in fold) AppendLine(archive, JsonSerializer.Serialize(r, RunContract.Json));
-
-        var aggregates = new List<RunRecord>();
-        foreach (var g in fold.GroupBy(r => (r.CompatKey, r.Op, r.Mode)))
-        {
-            var done = g.Where(r => r.Status == RunStatus.Completed).Select(r => r.ActiveSeconds).OrderBy(x => x).ToList();
-            var agg = new RunRecord
-            {
-                RunId = $"aggregate-{g.Key.CompatKey}-gen{gen}",
-                Op = g.Key.Op, Mode = g.Key.Mode, CompatKey = g.Key.CompatKey,
-                Status = RunStatus.Completed, Outcome = RunOutcome.Unknown,
-                StartedUtc = g.Min(r => r.StartedUtc), EndedUtc = g.Max(r => r.EndedUtc ?? r.StartedUtc),
-                ToolVersion = g.Last().ToolVersion, AlgoEpoch = g.Last().AlgoEpoch, Host = g.Last().Host,
-                Counts = new RunCounts { Processed = g.Sum(r => r.Counts.Processed), Ok = done.Count },
-            };
-            agg.Notes.Add($"aggregate of {g.Count()} runs folded at compaction generation {gen} on {now:yyyy-MM-dd}: "
-                        + (done.Count == 0 ? "no completed samples"
-                           : $"activeSeconds min {done[0]:N1} / median {Percentile(done, 0.5):N1} / p90 {Percentile(done, 0.9):N1} / max {done[^1]:N1}"));
-            agg.Notes.Add("aggregate");     // the marker readers filter on — an aggregate is provenance, not a training sample
-            aggregates.Add(agg);
-        }
-
-        var rebuilt = new StringBuilder();
-        foreach (var a in aggregates) rebuilt.Append(JsonSerializer.Serialize(a, RunContract.Json)).Append('\n');
-        foreach (var r in tail) rebuilt.Append(JsonSerializer.Serialize(r, RunContract.Json)).Append('\n');
         try
         {
-            AtomicFile.WriteAllBytes(RunPaths.HistoryPath, Encoding.UTF8.GetBytes(rebuilt.ToString()));
+            var info = new FileInfo(RunPaths.HistoryPath);
+            if (!info.Exists || info.Length <= HighWaterBytes) return null;
         }
-        catch (Exception) { return 0; }
-        return fold.Count;
+        catch { return null; }
+        return Compact();
     }
 
-    /// <summary>Linear-interpolated percentile of an already-ascending list. Public because the
-    /// CLI's coverage report needs the same median the estimator uses — one definition, not two.</summary>
+    /// <summary>One field set per history line, enough to choose what is kept.</summary>
+    readonly record struct Row(int Index, string Line, int Bytes, string Key, bool Sample, DateTimeOffset Started);
+
+    /// <summary>Rewrite the history to the bound, under the history lock from read to replace. Returns the failure
+    /// sentence, or null (also when another process is compacting the same store right now).</summary>
+    public static string? Compact()
+    {
+        if (RunPaths.Refusal is { } refused) return refused;
+        var path = RunPaths.HistoryPath;
+        var staged = path + ".new";
+        using var one = ExclusiveFile(Path.Combine(RunPaths.StoreDir, "history.compact.lock"), TimeSpan.Zero);
+        if (one is null) return null;                                     // another process is compacting this store
+        using var guard = SharedLock(path, LockWait);
+        if (guard is null)
+            return Said($"the history at {path} was not compacted because its lock could not be taken within {LockWait.TotalSeconds:0.#} s; it is tried again after a later run");
+        try
+        {
+            var rows = new List<Row>();
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var sr = new StreamReader(fs, Encoding.UTF8))
+            {
+                var i = 0;
+                while (sr.ReadLine() is { } line)
+                {
+                    if (line.Length == 0) continue;
+                    if (ParseRow(i, line) is { } row) rows.Add(row);          // an unreadable line is not kept
+                    i++;
+                }
+            }
+            var kept = Choose(rows, LowWaterBytes);
+            try { if (File.Exists(staged)) File.Delete(staged); } catch { /* the write below says what is wrong */ }
+            using (var outp = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                foreach (var r in kept)
+                {
+                    var bytes = Encoding.UTF8.GetBytes(r.Line + "\n");
+                    outp.Write(bytes, 0, bytes.Length);
+                }
+                outp.Flush(flushToDisk: true);
+            }
+            BeforeCompactionReplaceForTest?.Invoke(staged);
+            AtomicFile.Commit(staged, path);
+            Interlocked.Increment(ref Compactions);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            try { if (File.Exists(staged)) File.Delete(staged); } catch { /* best-effort; the next compaction replaces it */ }
+            return Said($"the history at {path} could not be compacted ({ex.GetType().Name}: {ex.Message}); it is unchanged and is tried again after a later run");
+        }
+    }
+
+    static string Said(string sentence)
+    {
+        ReportOnce(ref _compactionReported, sentence);
+        return sentence;
+    }
+
+    static Row? ParseRow(int index, string line)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(line);
+            var e = doc.RootElement;
+            string S(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            var started = e.TryGetProperty("startedUtc", out var t) && t.ValueKind == JsonValueKind.String && t.TryGetDateTimeOffset(out var dto) ? dto : DateTimeOffset.MinValue;
+            var aggregate = e.TryGetProperty("notes", out var n) && n.ValueKind == JsonValueKind.Array
+                            && n.EnumerateArray().Any(x => x.ValueKind == JsonValueKind.String && x.GetString() == "aggregate");
+            var sample = S("status") == nameof(RunStatus.Completed) && S("outcome") is nameof(RunOutcome.Ok) or nameof(RunOutcome.Partial) && !aggregate;
+            return new Row(index, line, Encoding.UTF8.GetByteCount(line) + 1, S("compatKey"), sample, started);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>The retention rule, in file order: per key the newest completed samples and the newest others; then,
+    /// while the result is past <paramref name="lowWater"/> bytes, whole keys go, the one whose newest run is oldest first.</summary>
+    static List<Row> Choose(List<Row> rows, long lowWater)
+    {
+        var keep = new List<Row>();
+        var byKey = new List<(DateTimeOffset Newest, List<Row> Rows)>();
+        foreach (var g in rows.GroupBy(r => r.Key))
+        {
+            var newestFirst = g.OrderByDescending(r => r.Started).ThenByDescending(r => r.Index).ToList();
+            var chosen = newestFirst.Where(r => r.Sample).Take(KeepCompletedPerKey)
+                         .Concat(newestFirst.Where(r => !r.Sample).Take(KeepOthersPerKey)).ToList();
+            byKey.Add((newestFirst[0].Started, chosen));
+        }
+        long total = byKey.Sum(k => k.Rows.Sum(r => (long)r.Bytes));
+        foreach (var (_, keyRows) in byKey.OrderBy(k => k.Newest))
+        {
+            if (total <= lowWater) { keep.AddRange(keyRows); continue; }
+            total -= keyRows.Sum(r => (long)r.Bytes);
+        }
+        keep.Sort((a, b) => a.Index.CompareTo(b.Index));
+        return keep;
+    }
+
+    // ----------------------------------------------------------------- maintenance --
+
+    static int _maintenanceReported;
+
+    /// <summary>At most once per <see cref="MaintenanceInterval"/> per store: repair abandoned snapshots and prune the
+    /// event streams of finished runs. Best effort within <see cref="MaintenanceBudget"/>; never throws.</summary>
+    internal static void MaintainIfDue(DateTimeOffset now)
+    {
+        try
+        {
+            var stamp = Path.Combine(RunPaths.StoreDir, "maintenance.stamp");
+            if (File.Exists(stamp) && now.UtcDateTime - File.GetLastWriteTimeUtc(stamp) < MaintenanceInterval) return;
+            File.WriteAllText(stamp, now.ToString("O"));                    // claimed first: one process does it
+            Maintain(now);
+        }
+        catch (Exception ex)
+        {
+            ReportOnce(ref _maintenanceReported, $"the run store's daily upkeep (repairing crashed runs, pruning old event files) failed ({ex.GetType().Name}: {ex.Message}); it is tried again tomorrow");
+        }
+    }
+
+    /// <summary>Repair abandoned runs, then prune event streams: never a live run's (its snapshot is in active/);
+    /// finished runs' older than <see cref="EventMaxAge"/>, then the oldest past the file and byte caps.</summary>
+    internal static void Maintain(DateTimeOffset now)
+    {
+        var sw = Stopwatch.StartNew();
+        RepairAbandoned(now);
+        if (!Directory.Exists(RunPaths.EventsDir)) return;
+        var live = Directory.Exists(RunPaths.ActiveDir)
+            ? new HashSet<string>(Directory.EnumerateFiles(RunPaths.ActiveDir, "*.json").Select(Path.GetFileNameWithoutExtension)!, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var finished = new DirectoryInfo(RunPaths.EventsDir).EnumerateFiles()
+            .Where(f => !live.Contains(RunIdOf(f.Name))).ToList();
+        // per-event lock files an older Python writer left: nothing takes them any more
+        foreach (var f in finished.Where(f => f.Name.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)))
+            try { f.Delete(); } catch { /* in use: left for next time */ }
+        var files = finished.Where(f => !f.Name.EndsWith(".lock", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(f => f.LastWriteTimeUtc).ToList();
+        var cutoff = now.UtcDateTime - EventMaxAge;
+        var count = files.Count;
+        var bytes = files.Sum(f => f.Length);
+        foreach (var f in files)
+        {
+            if (sw.Elapsed > MaintenanceBudget) return;
+            if (!(f.LastWriteTimeUtc < cutoff || count > EventMaxFiles || bytes > EventMaxBytes)) continue;
+            try { var len = f.Length; f.Delete(); count--; bytes -= len; } catch { /* in use: left for next time */ }
+        }
+    }
+
+    /// <summary>The run an events file belongs to: "&lt;runId&gt;.jsonl", or a leftover "&lt;runId&gt;.jsonl.lock".</summary>
+    static string RunIdOf(string name)
+    {
+        if (name.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)) name = name[..^5];
+        return name.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ? name[..^6] : name;
+    }
+
+    /// <summary>Linear-interpolated percentile of an already-ascending list.</summary>
     public static double Percentile(List<double> sortedAscending, double q)
     {
         if (sortedAscending.Count == 0) return double.NaN;
@@ -324,6 +525,6 @@ public static class RunStore
         return sortedAscending[lo] + (sortedAscending[hi] - sortedAscending[lo]) * (pos - lo);
     }
 
-    /// <summary>True for a folded aggregate line — provenance, never a training sample.</summary>
+    /// <summary>True for a folded aggregate line (an older store's compaction wrote them) — provenance, never a training sample.</summary>
     public static bool IsAggregate(RunRecord r) => r.Notes.Contains("aggregate");
 }

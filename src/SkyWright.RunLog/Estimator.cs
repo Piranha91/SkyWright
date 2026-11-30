@@ -60,7 +60,7 @@ public static class Estimator
     /// <summary>The preflight prediction for <paramref name="target"/>, read from the shared store.</summary>
     public static RunEstimate Predict(RunRecord target, DateTimeOffset now)
     {
-        var history = RunStore.ReadHistory(out _, out var failure);
+        var history = RunStore.ReadHistory(target.CompatKey, out _, out var failure);   // only this key's lines are parsed
         if (failure is not null)
             return RunEstimate.None("learning", $"timing history could not be read ({failure}); no estimate", now);
         return Predict(history, target, now);

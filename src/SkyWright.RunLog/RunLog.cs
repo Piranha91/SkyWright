@@ -531,8 +531,10 @@ public sealed class Run : IDisposable
         lock (_gate)
         {
             Record.Resources["argc"] = args.Length;
-            Record.Resources["args"] = string.Join(' ', _redactedArgs);
-            if (Record.Mode is null && args.Length > 0 && !args[0].StartsWith('-')) Record.Mode = args[0];
+            Record.Resources["args"] = string.Join(' ', _redactedArgs.Length <= MaxArgTokens
+                ? _redactedArgs
+                : _redactedArgs.Take(MaxArgTokens).Append($"(+{_redactedArgs.Length - MaxArgTokens} more)"));
+            if (Record.Mode is null && args.Length > 0 && IsVerb(args[0])) Record.Mode = args[0];
         }
         lock (_gate)
             Record.CompatKey = RunContract.ComputeCompatKey(Record.Op, Record.Mode, Record.AlgoEpoch, Record.Host, Record.Resources);
@@ -549,10 +551,22 @@ public sealed class Run : IDisposable
         {
             var a = args[i];
             if (a.StartsWith('-')) { outp[i] = a; expectValue = true; continue; }
-            outp[i] = expectValue || i > 0 ? "<v>" : a;   // the leading verb is kept; every value is not
+            outp[i] = expectValue || i > 0 || !IsVerb(a) ? "<v>" : a;   // a leading verb is kept; every value, and a leading path, is not
             expectValue = false;
         }
         return outp;
+    }
+
+    /// <summary>The argument shape keeps this many tokens and says how many more there were.</summary>
+    internal const int MaxArgTokens = 64;
+
+    /// <summary>A first argument is a mode only when it is a verb (lower-case letters, digits and hyphens, at most 32):
+    /// a path or a value there would make every run its own comparable key and carry the path into the store.</summary>
+    internal static bool IsVerb(string a)
+    {
+        if (a.Length is 0 or > 32 || a[0] is < 'a' or > 'z') return false;
+        foreach (var c in a) if (!(c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-')) return false;
+        return true;
     }
 
     internal void InstallProcessHooks()

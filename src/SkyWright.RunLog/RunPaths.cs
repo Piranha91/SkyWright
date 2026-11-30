@@ -112,6 +112,11 @@ public static class RunPaths
         }
     }
 
+    /// <summary>True when the store was chosen for this process (a test override, <see cref="RunLogDirVariable"/> or
+    /// <see cref="DataDirVariable"/>), false for the process-wide fallback, the per-user store a bare start writes.</summary>
+    public static bool IsSelectedStore =>
+        !string.IsNullOrWhiteSpace(Override) || Env(RunLogDirVariable) is not null || Env(DataDirVariable) is not null;
+
     /// <summary>The session id the caller's environment gives this process's runs, or null.</summary>
     public static string? SessionId => Env(SessionIdVariable);
 
