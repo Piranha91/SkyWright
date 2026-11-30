@@ -223,7 +223,7 @@ public static class Mo2LoadOrder
     /// <summary>UTF-8 that throws on invalid bytes; it decodes only bytes already found valid, or a whole file where the system page is UTF-8.</summary>
     static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    /// <summary>plugins.txt's lines: a UTF-16/32 BOM names the encoding; otherwise, past any UTF-8 BOM, valid UTF-8 stays UTF-8, so a file that read before still does, and anything else is read in the system ANSI code page. Bytes that decode in neither are refused in one sentence, never dropped or garbled.</summary>
+    /// <summary>plugins.txt's lines: a UTF-16/32 BOM names the encoding; otherwise, past any UTF-8 BOM, valid UTF-8 stays UTF-8, so a file that read before still does, and anything else is read in the system ANSI code page. Bytes that decode in neither, and an ANSI-read name holding a C1 control character, are refused in one sentence, never dropped or garbled.</summary>
     static string[] ReadPluginsLines(string path)
     {
         var bytes = ReadProfile(path, File.ReadAllBytes);
@@ -245,13 +245,25 @@ public static class Mo2LoadOrder
         using (var reader = new StringReader(text))
             while (reader.ReadLine() is { } line) lines.Add(line);
 
-        // A single-byte page's best fit turns the bytes it does not assign into C1 controls, which no plugin name holds.
+        // A name rule, not a decode failure: a single-byte page's best fit turns the bytes it does not assign into C1
+        // controls (U+0080-U+009F), so a plugin name read in the ANSI page that holds one was most likely written in
+        // another encoding, and is refused rather than read as a name nothing provides. Comment lines are ignored as
+        // the parse ignores them; a file read as UTF-8 is not checked, so a valid UTF-8 file reads as it did before.
         if (ReferenceEquals(encoding, SystemAnsi))
             for (int i = 0; i < lines.Count; i++)
-                if (lines[i].AsSpan().ContainsAnyInRange('\u0080', '\u009F'))
-                    throw Undecodable(path, i + 1);
+            {
+                var name = lines[i].AsSpan().Trim();
+                if (name.Length > 0 && name[0] != '#' && name.ContainsAnyInRange('\u0080', '\u009F'))
+                    throw ControlCharacterName(path, i + 1);
+            }
         return [.. lines];
     }
+
+    /// <summary>The one sentence for a plugin name, read in the system ANSI code page, that holds a C1 control character.</summary>
+    static InvalidDataException ControlCharacterName(string path, int line) => new(
+        $"'{path}' line {line} names a plugin with a control character (U+0080 to U+009F) that no plugin name has, so " +
+        $"the file was probably written in another encoding than this system's ANSI code page ({SystemAnsi?.CodePage}); " +
+        "let Mod Organizer 2 rewrite the file (tick and untick any plugin) and run this again.");
 
     /// <summary>The one sentence for a plugins.txt whose bytes decode in neither UTF-8 nor the system ANSI code page (nor in the encoding its UTF-16/32 BOM names: <paramref name="line"/> 0).</summary>
     static InvalidDataException Undecodable(string path, int line) => new(

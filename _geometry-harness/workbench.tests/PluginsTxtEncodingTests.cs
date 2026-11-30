@@ -133,31 +133,53 @@ public sealed class PluginsTxtEncodingTests : IDisposable
         AssertTicks(ticked, unticked);
     }
 
-    /// <summary>A byte that is not UTF-8 on its own and that the host's page does not assign (a C1 control after the
-    /// page's best fit, or no decode at all); 0x81 where the system page is UTF-8.</summary>
-    static byte UnassignedByte()
+    /// <summary>A byte that is not UTF-8 on its own and that the host's page does not assign: <c>C1</c> true when the
+    /// page's best fit turns it into a C1 control (Windows-1252: 0x81), false when it does not decode at all; 0x81,
+    /// undecodable, where the system page is UTF-8.</summary>
+    static (byte Byte, bool C1) UnassignedByte()
     {
-        if (HostAnsi is not { } page) return 0x81;
+        if (HostAnsi is not { } page) return (0x81, false);
         var strict = CodePagesEncodingProvider.Instance.GetEncoding(page.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
         for (int b = 0x80; b <= 0xFF; b++)
         {
-            try { if (strict.GetString([(byte)b]) is [var c] && c is >= '\u0080' and <= '\u009F') return (byte)b; }
-            catch (DecoderFallbackException) { return (byte)b; }
+            try { if (strict.GetString([(byte)b]) is [var c] && c is >= '\u0080' and <= '\u009F') return ((byte)b, true); }
+            catch (DecoderFallbackException) { return ((byte)b, false); }
         }
         throw new Xunit.Sdk.XunitException($"code page {page.CodePage} assigns every byte, so no name fails to decode in it");
     }
 
-    // Bytes that are neither UTF-8 nor the host's page: refused in one sentence naming plugins.txt, never a dropped name.
-    [Fact]
-    public void ANameThatDecodesInNeitherIsRefusedInOneSentence()
+    /// <summary>Both public reads refuse the staged profile with the same message: one sentence naming plugins.txt.</summary>
+    InvalidDataException Refused()
     {
-        Stage("Plain.esp", "Other.esp", [.. Encoding.ASCII.GetBytes("# header\r\n*Plain.esp\r\n*Caf"), UnassignedByte(), .. Encoding.ASCII.GetBytes(".esp\r\nOther.esp\r\n")]);
-
         var build = Assert.Throws<InvalidDataException>(() => Mo2LoadOrder.Build(Profile, Mods, Data));
         var read = Assert.Throws<InvalidDataException>(() => Mo2LoadOrder.ReadComposition(Profile));
         Assert.Equal(build.Message, read.Message);
         Assert.Contains(Path.Combine(Profile, "plugins.txt"), build.Message);
-        Assert.Contains("line 3", build.Message);
         Assert.Single(build.Message.Split(". ", StringSplitOptions.RemoveEmptyEntries));   // one sentence
+        return build;
+    }
+
+    // A name holding a byte the host's page does not assign: refused in one sentence naming plugins.txt and the line,
+    // never a dropped or garbled name. On a single-byte page the byte decodes to a C1 control and the sentence says the
+    // name holds a control character; where the byte does not decode at all, it says the file is in neither encoding.
+    [Fact]
+    public void ANameWithAnUnassignedByteIsRefusedInOneSentence()
+    {
+        var (b, c1) = UnassignedByte();
+        Stage("Plain.esp", "Other.esp", [.. Encoding.ASCII.GetBytes("# header\r\n*Plain.esp\r\n*Caf"), b, .. Encoding.ASCII.GetBytes(".esp\r\nOther.esp\r\n")]);
+
+        var message = Refused().Message;
+        Assert.Contains("line 3", message);
+        Assert.Contains(c1 ? "control character" : "neither UTF-8 nor", message);
+    }
+
+    // The control-character rule is about names: a comment line holding such a byte is ignored, as every comment is.
+    [Fact]
+    public void ACommentLineWithAControlCharacterDoesNotRefuseTheFile()
+    {
+        var (b, c1) = UnassignedByte();
+        Assert.True(c1, $"code page {HostAnsi?.CodePage ?? 65001} turns no byte into a C1 control, so this case does not arise on this host");
+        Stage("Plain.esp", "Other.esp", [.. Encoding.ASCII.GetBytes("# header "), b, .. Encoding.ASCII.GetBytes("\r\n*Plain.esp\r\nOther.esp\r\n")]);
+        AssertTicks("Plain.esp", "Other.esp");
     }
 }
