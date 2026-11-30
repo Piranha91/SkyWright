@@ -16,7 +16,9 @@ public sealed record ConflictNode(string Plugin, IMajorRecordGetter Record);
 
 public sealed record ConflictTree(FormKey FormKey, string RecordType, IReadOnlyList<ConflictNode> Nodes)
 {
-    public ConflictNode Winner => Nodes[^1];
+    /// <summary>The winning node in load order; -1 retains the last-node default for callers constructing a tree.</summary>
+    public int WinnerAt { get; init; } = -1;
+    public ConflictNode Winner => Nodes[WinnerAt < 0 ? Nodes.Count - 1 : WinnerAt];
     public bool IsConflict => Nodes.Count > 1;
 }
 
@@ -85,6 +87,7 @@ public sealed class LoadOrderResolver : IDisposable
     {
         public readonly Dictionary<FormKey, (int winner, int count)> Index;   // ALL keys — winner + depth, O(1)
         public readonly Dictionary<FormKey, int[]> Overriders;                // MULTI keys only — ordered touching overlay indices
+        public readonly Dictionary<FormKey, int> Displaced;                  // winner's position when partial copies follow it
         public readonly List<string> LoadFailures;                            // per-plugin index-build failures (open OR parse), always surfaced
         public readonly HashSet<int> Excluded;                                // overlay indices excluded this build — never re-touched by any path
         /// <summary>The SUBSET of <see cref="Excluded"/> whose file could not be OPENED at all; its own set, not derived from the reason string — prose can be reworded, membership is a fact.</summary>
@@ -113,11 +116,12 @@ public sealed class LoadOrderResolver : IDisposable
                              List<string> loadFailures, HashSet<int> excluded, HashSet<int> unopenable,
                              Dictionary<string, string> excludedPlugins, int maxDepth, string epoch,
                              bool[] light, int firstUnknownKind, string? firstUnknownKindName,
-                             ContainmentIndex containment, bool[] masterBlock)
+                             ContainmentIndex containment, bool[] masterBlock, Dictionary<FormKey, int> displaced)
         {
             Index = index; Overriders = overriders; LoadFailures = loadFailures; Excluded = excluded; Unopenable = unopenable;
             ExcludedPlugins = excludedPlugins; MaxDepth = maxDepth; Epoch = epoch; Light = light; Containment = containment;
             MasterBlock = masterBlock;
+            Displaced = displaced;
             FirstUnknownKind = firstUnknownKind; FirstUnknownKindName = firstUnknownKindName;
             Slots = new Lazy<RuntimeSlots>(() => RuntimeSlots.Build(light));
             Stamp = OrderStamp.For(epoch, excludedPlugins.Keys);
@@ -369,6 +373,8 @@ public sealed class LoadOrderResolver : IDisposable
     {
         var index = new Dictionary<FormKey, (int winner, int count)>();
         var overriders = new Dictionary<FormKey, List<int>>();        // multi keys only
+        var displaced = new Dictionary<FormKey, int>();
+        var partialWinner = new HashSet<FormKey>();                   // build only: no full copy has been seen yet
         var failures = new List<string>();
         var excluded = new HashSet<int>();
         var unopenable = new HashSet<int>();                          // the could-not-be-OPENED subset
@@ -404,13 +410,13 @@ public sealed class LoadOrderResolver : IDisposable
                           || ov.ModKey.Type is ModType.Master or ModType.Light;
 
             // Buffer the WHOLE plugin's keys first (plugin-atomic); the CONTEXT walk carries each record's containing parent.
-            var keys = new List<FormKey>();
+            var keys = new List<(FormKey Key, bool Partial)>();
             var edges = new List<(FormKey Child, FormKey Parent)>();
             try
             {
                 foreach (var ctx in ov.EnumerateMajorRecordContexts())
                 {
-                    keys.Add(ctx.Record.FormKey);
+                    keys.Add((ctx.Record.FormKey, PartialInEffect(ctx, ov.ModKey)));
                     ContainmentIndex.Stage(ctx, edges);
                 }
             }
@@ -427,16 +433,21 @@ public sealed class LoadOrderResolver : IDisposable
             finally { (ov as IDisposable)?.Dispose(); }                    // one plugin open at a time — never the whole floor
 
             containment.Merge(edges);                                      // later plugin wins, like the winner index
-            foreach (var fk in keys)                                       // merge the COMPLETE plugin into the index
+            foreach (var (fk, partial) in keys)                            // merge the COMPLETE plugin into the index
             {
                 if (!index.TryGetValue(fk, out var e))
                 {
                     index[fk] = (i, 1);                                    // first sighting — singleton so far, no list
+                    if (partial) partialWinner.Add(fk);
                 }
                 else
                 {
                     int newCount = e.count + 1;
-                    index[fk] = (i, newCount);                              // higher overlay = new winner
+                    bool wins = !partial || partialWinner.Contains(fk);
+                    index[fk] = (wins ? i : e.winner, newCount);
+                    if (!partial) partialWinner.Remove(fk);
+                    if (wins) displaced.Remove(fk);
+                    else displaced.TryAdd(fk, e.count - 1);
                     if (newCount == 2) overriders[fk] = new List<int> { e.winner, i };  // 2nd sighting promotes to multi
                     else overriders[fk].Add(i);                            // 3rd+ extends the list
                     if (newCount > maxDepth) maxDepth = newCount;
@@ -450,7 +461,28 @@ public sealed class LoadOrderResolver : IDisposable
             index,
             overriders.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray()),  // trim List overhead → int[]
             failures, excluded, unopenable, excludedPlugins, maxDepth, ComputeEpoch(_names, _paths, _stamps, excludedPlugins),
-            light, firstUnknownKind, firstUnknownKindName, containment, masterBlock);
+            light, firstUnknownKind, firstUnknownKindName, containment, masterBlock, displaced);
+    }
+
+    // A temporary exterior CELL never acts as a partial form. Like the selected upstream fix, this reads
+    // this copy's Persistent flag; xEdit consults the master's flag instead. No subrecord is needed here.
+    static bool PartialInEffect(IModContext ctx, ModKey plugin)
+    {
+        if (ctx.Record is not IMajorRecordGetter rec || (rec.MajorRecordFlagsRaw & 0x4000) == 0 || rec.FormKey.ModKey == plugin)
+            return false;
+        return rec switch
+        {
+            ICellGetter => (rec.MajorRecordFlagsRaw & (int)Cell.MajorFlag.Persistent) != 0 || !InWorldspace(ctx),
+            IWorldspaceGetter or IDialogTopicGetter => true,
+            _ => false,
+        };
+
+        static bool InWorldspace(IModContext ctx)
+        {
+            for (var up = ctx.Parent; up is not null; up = up.Parent)
+                if (up.Record is IMajorRecordGetter ancestor) return ancestor is IWorldspaceGetter;
+            return false;
+        }
     }
 
     /// <summary>The epoch fingerprint: a deterministic identity for ONE build, over every plugin's filename, RESOLVED PATH and freshness stamp in priority order plus which plugins it
@@ -703,6 +735,10 @@ public sealed class LoadOrderResolver : IDisposable
             return Array.ConvertAll(_s.Overriders[fk], i => names[i]);
         }
 
+        /// <summary>The winner's position in TouchingPlugins, or -1 when the key is absent.</summary>
+        public int WinnerAt(FormKey fk) => !_s.Index.TryGetValue(fk, out var e) ? -1
+            : _s.Displaced.TryGetValue(fk, out int at) ? at : e.count - 1;
+
         // The resolver's own streams and fetches, each judged against THIS view's build.
         public IEnumerable<(FormKey fk, int depth, IMajorRecordGetter body)> WinnerRecordsOfType(
             IReadOnlyList<Type> getterTypes, ICollection<PluginUnreadableException>? unreadable = null)
@@ -741,7 +777,7 @@ public sealed class LoadOrderResolver : IDisposable
 
     public IReadOnlyList<string>? TouchingPlugins(FormKey fk) => Capture(null).TouchingPlugins(fk);
 
-    /// <summary>The full conflict tree: every touching plugin's body, in priority order (winner last), fetched on demand into <paramref name="session"/>. null if the FormKey isn't in the order.</summary>
+    /// <summary>The full conflict tree: every touching plugin's body in load order, with its winner identified, fetched on demand into <paramref name="session"/>. null if the FormKey isn't in the order.</summary>
     public ConflictTree? ResolveTree(OverlaySession session, FormKey fk) => ResolveTree(session, fk, _snap);
 
     /// <summary>The snapshot-pinned body of <see cref="ResolveTree(OverlaySession, FormKey)"/>, so a caller that already pinned a build reads the tree off the build its epoch stamp names.</summary>
@@ -750,6 +786,7 @@ public sealed class LoadOrderResolver : IDisposable
         if (!s.Index.TryGetValue(fk, out var e)) return null;
         var overlayIdxs = e.count == 1 ? new[] { e.winner } : s.Overriders[fk];
         var nodes = new ConflictNode[overlayIdxs.Length];
+        int winnerAt = s.Displaced.TryGetValue(fk, out int at) ? at : e.count - 1;
         string? recType = null;
         // The FIRST body is fetched blind; every one after it seeks by the type that body turned out to be.
         Type? getterType = null;
@@ -757,15 +794,15 @@ public sealed class LoadOrderResolver : IDisposable
         {
             int oi = overlayIdxs[n];
             var rec = FetchBody(session, oi, fk, getterType);
-            recType ??= RecordNaming.StripOverlay(rec.GetType().Name);
+            if (n == winnerAt) recType = RecordNaming.StripOverlay(rec.GetType().Name);
             getterType ??= WriteEngine.SeekTypeFor(rec);
             nodes[n] = new ConflictNode(_names[oi], rec);
         }
-        return new ConflictTree(fk, recType ?? "?", nodes);
+        return new ConflictTree(fk, recType ?? "?", nodes) { WinnerAt = winnerAt };
     }
 
     /// <summary>The same walk as <see cref="ResolveTree(OverlaySession, FormKey, IndexSnapshot)"/>, yielding one provider's body at a time and holding none, so a tree over a much-touched
-    /// record pins one body rather than hundreds of GRUP byte arrays. <paramref name="winnerFirst"/> walks the same providers in reverse.</summary>
+    /// record pins one body rather than hundreds of GRUP byte arrays. <paramref name="winnerFirst"/> starts at the winner, then visits the other providers in reverse load order.</summary>
     internal IEnumerable<ConflictNode>? StreamTree(OverlaySession session, FormKey fk, IndexSnapshot s, bool winnerFirst = false)
     {
         if (!s.Index.TryGetValue(fk, out var e)) return null;
@@ -773,11 +810,15 @@ public sealed class LoadOrderResolver : IDisposable
 
         IEnumerable<ConflictNode> Walk(int[] overlayIdxs)
         {
+            int winnerAt = s.Displaced.TryGetValue(fk, out int at) ? at : overlayIdxs.Length - 1;
+            var positions = winnerFirst
+                ? new[] { winnerAt }.Concat(Enumerable.Range(0, overlayIdxs.Length).Reverse().Where(n => n != winnerAt))
+                : Enumerable.Range(0, overlayIdxs.Length);
             // The FIRST body is fetched blind; every one after it seeks by that type, the same as the eager walk.
             Type? getterType = null;
-            for (int n = 0; n < overlayIdxs.Length; n++)
+            foreach (int n in positions)
             {
-                int oi = overlayIdxs[winnerFirst ? overlayIdxs.Length - 1 - n : n];
+                int oi = overlayIdxs[n];
                 var rec = FetchBody(session, oi, fk, getterType);
                 getterType ??= WriteEngine.SeekTypeFor(rec);
                 yield return new ConflictNode(_names[oi], rec);

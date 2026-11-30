@@ -49,7 +49,8 @@ static partial class RecordsTools
             {
                 sb.Append("  error=").Append(row.Error).Append('\n');
                 if (row.StackAbove is { Count: > 0 })
-                    sb.Append("  stack above the subject (closer to winning, winner last): ").Append(string.Join(", ", row.StackAbove)).Append('\n');
+                    sb.Append(row.WinnerBelowTop ? "  stack above the subject (load order): "
+                        : "  stack above the subject (closer to winning, winner last): ").Append(string.Join(", ", row.StackAbove)).Append('\n');
                 if (Crossed(sb, mark, budget, Notice(rendered), ref truncated)) break;
                 rendered++;
                 continue;
@@ -59,7 +60,8 @@ static partial class RecordsTools
             sb.Append("  subject:   ").Append(s.Plugin).Append(" [").Append(s.Where).Append("]\n");
             sb.Append("  reference: ").Append(r.Plugin).Append(" [").Append(r.Where).Append("]\n");
             if (row.StackAbove is { Count: > 0 })
-                sb.Append("  stack above the subject (closer to winning, winner last): ").Append(string.Join(", ", row.StackAbove)).Append('\n');
+                sb.Append(row.WinnerBelowTop ? "  stack above the subject (load order): "
+                    : "  stack above the subject (closer to winning, winner last): ").Append(string.Join(", ", row.StackAbove)).Append('\n');
             if (row.Note is not null) sb.Append("  note: ").Append(row.Note).Append('\n');
             if (d.Deltas.Count == 0)
             {
@@ -187,10 +189,11 @@ static partial class RecordsTools
                 rendered++; continue;
             }
             sb.Append("  ").Append(row.Type ?? "?").Append("  ").Append(row.EditorId ?? "<no editorid>").Append('\n');
-            sb.Append("  ").Append(row.Touchers.Count).Append(" plugin(s) touch this record (load order, winner last):\n");
+            sb.Append("  ").Append(row.Touchers.Count).Append(" plugin(s) touch this record (load order, ")
+              .Append(row.Nodes.LastOrDefault()?.IsWinner == true ? "winner last" : "winner marked").Append("):\n");
             for (int i = 0; i < row.Touchers.Count; i++)
                 sb.Append("    ").Append(i + 1).Append(". ").Append(row.Touchers[i])
-                  .Append(i == row.Touchers.Count - 1 ? "  (winner)" : "").Append('\n');
+                  .Append(i < row.Nodes.Count && row.Nodes[i].IsWinner ? "  (winner)" : "").Append('\n');
             // The row ends at the block when the block was cut or ran the budget out, and a sole provider ends
             // there too, having nothing to diff against.
             bool ended = AppendChildDeclarers(sb, row, room, row.Nodes.Count > 1 ? nodesCut.Length : 0,
