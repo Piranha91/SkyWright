@@ -2,7 +2,7 @@ using System.Diagnostics;
 using HousecarlCore;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using SkyWright.Engine;
 
 // Milestone-1 proof harness: run PlacementExtract over a REAL plugin and report what came out.

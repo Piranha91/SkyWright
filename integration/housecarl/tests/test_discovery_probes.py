@@ -181,7 +181,7 @@ def machine(root: Path, sz: str) -> dict:
                          "opt/BPatch.esp": planted["BPatch.esp"]})
     env = {"HOUSECARL_SEARCH_ROOTS": str(roots), "HOUSECARL_MO2_INSTANCE": str(target), "HOUSECARL_MO2_PROFILE": "P",
            "HOUSECARL_DOWNLOAD_POOL": str(pool), "HOUSECARL_SEVENZIP": sz,
-           "HOUSECARL_RUNLOG_DIR": str(root / "runlog")}
+           "SKYWRIGHT_RUNLOG_DIR": str(root / "runlog")}
     return {"planted": planted, "env": env, "root": root, "roots": roots, "target": target, "other": other}
 
 

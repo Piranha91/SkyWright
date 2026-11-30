@@ -1,6 +1,6 @@
 using HousecarlCore;
 using SkyWright.Engine;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using RunControl;
 
 // RUNCONTROL: the evaluation run controller, the one owner of census to bundle.

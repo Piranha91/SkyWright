@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using HarnessShared;
 using HousecarlCore;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using HousecarlNexus;
 
 // ADVICEPROBE — turn a mod page's own words into ordering rules for orderprobe

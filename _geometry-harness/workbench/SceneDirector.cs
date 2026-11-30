@@ -207,7 +207,7 @@ internal static class SceneDirector
     /// stage's share done when the stage knows its total.</summary>
     static void ShowProgress()
     {
-        var stage = HousecarlCore.Progress.RunLog.Current?.Record.Stages.LastOrDefault();
+        var stage = SkyWright.RunLog.RunLog.Current?.Record.Stages.LastOrDefault();
         var cell = BuildingCell ?? Shell.SwitchCell;
         // the build's stages in a modder's words; a stage this list does not know keeps the build's own title
         var words = stage?.Id switch

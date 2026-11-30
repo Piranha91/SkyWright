@@ -236,7 +236,7 @@ def test_launch_job_is_accepted_by_the_runner():
     sys.path.insert(0, str(SW.SCRIPTS))
     from runlog import Runner
     with tempfile.TemporaryDirectory() as d:
-        os.environ["HOUSECARL_RUNLOG_DIR"] = d
+        os.environ["SKYWRIGHT_RUNLOG_DIR"] = d
         job = S.launch_job("R-1", [sys.executable, "-c", "pass"], GOOD["conditions"][0])
         res = Runner("switchflip-launch-test", out_dir=Path(d) / "runner").run([job], echo=False)[0]
         assert res.get("exitCode") == 0, res

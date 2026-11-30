@@ -9,7 +9,7 @@ using Mutagen.Bethesda.Pex;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // SWITCHPROBE — the world-state switch census and the trigger map (roadmap 4.11, handoff 2026-09-20 Parts A and B).
 //

@@ -2472,7 +2472,7 @@ CASES = {
 def main() -> int:
     want = sys.argv[1] if len(sys.argv) > 1 else ""
     tmp = Path(tempfile.mkdtemp(prefix="hc-evalreport-test-"))
-    os.environ.setdefault("HOUSECARL_RUNLOG_DIR", str(tmp / "runlog"))
+    os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(tmp / "runlog"))
     os.environ["PYTHONIOENCODING"] = "utf-8"
     common = load(EXPECTED / "common.json")
     try:

@@ -32,7 +32,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using HarnessShared;
 using HousecarlCore;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 if (args.Length > 0 && (args[0] == "--self-test" || args[0] == "--selftest")) return SelfTest.Run();
 

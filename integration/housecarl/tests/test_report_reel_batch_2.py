@@ -363,7 +363,7 @@ def c1812_recorder_never_records_unread_as_none():
         td = Path(td)
         stub = td / "stub.py"
         stub.write_text(PATCH_STUB, encoding="utf-8")
-        os.environ.setdefault("HOUSECARL_RUNLOG_DIR", str(td / "runlog"))
+        os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(td / "runlog"))
         sink = io.StringIO()
         with contextlib.redirect_stdout(sink):
             code = patchsearch.main(["--reader-cmd", f'"{sys.executable}" "{stub}"', "--out", str(td / "out"),

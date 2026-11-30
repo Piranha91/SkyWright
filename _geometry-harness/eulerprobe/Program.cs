@@ -4,7 +4,7 @@ using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // EULER ORDER — settling a question the charter has carried as "evidence, not proof" since day one.
 //

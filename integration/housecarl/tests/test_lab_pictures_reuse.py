@@ -126,11 +126,11 @@ def run_pipeline(t, machine, rounds, between=None, during=None, env=None):
         return body
 
     saved = EP.Context, dict(EP.STAGE_BODIES), EP.MEASURE
-    saved_env = {k: os.environ.get(k) for k in list((env or {}).keys()) + ["HOUSECARL_RUNLOG_DIR"]}
+    saved_env = {k: os.environ.get(k) for k in list((env or {}).keys()) + ["SKYWRIGHT_RUNLOG_DIR"]}
     out = Path(t) / "run"
     got = []
     try:
-        os.environ["HOUSECARL_RUNLOG_DIR"] = str(Path(t) / "runlog")
+        os.environ["SKYWRIGHT_RUNLOG_DIR"] = str(Path(t) / "runlog")
         for k, v in (env or {}).items():
             os.environ[k] = v
         EP.Context = FakeCtx

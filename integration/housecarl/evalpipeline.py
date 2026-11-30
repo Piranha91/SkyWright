@@ -1791,10 +1791,10 @@ def cmd_run(a) -> int:
         raise Refusal(f"the run folder path is {len(fwd(out.resolve()))} characters; probes write deeper files and "
                       f"Windows refuses past 260, so choose a shorter --out.")
     out.mkdir(parents=True, exist_ok=True)
-    os.environ.setdefault("HOUSECARL_RUNLOG_DIR", fwd(out / "runlog"))
+    os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", fwd(out / "runlog"))
     ctx = Context(a.entry, a.machine, out)
     if getattr(ctx, "in_place", None):
-        os.environ["HOUSECARL_RUNLOG_DIR"] = fwd(out / "runlog")     # a manual run's log stays in its work folder, set
+        os.environ["SKYWRIGHT_RUNLOG_DIR"] = fwd(out / "runlog")     # a manual run's log stays in its work folder, set
     through = a.through or STAGES[-1]
     if not getattr(ctx, "in_place", None):
         # a lab entry is measured here, from its measuring entry: runcontrol through evaluate, the record capture,
@@ -1951,7 +1951,7 @@ def cmd_capture_rounds(a) -> int:
     """The capture stage's rounds, run inside the one machine-slot hold the stage took; its outcome is written to
     RUN/capture/capture-rounds.json for the stage to read."""
     out = Path(a.out)
-    os.environ.setdefault("HOUSECARL_RUNLOG_DIR", fwd(out / "runlog"))
+    os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", fwd(out / "runlog"))
     ctx = Context(a.entry, a.machine, out)
     sdir = out / "capture"
     sdir.mkdir(exist_ok=True)

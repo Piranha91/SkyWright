@@ -41,16 +41,15 @@ internal static class HarnessSuitesGuard
 
     const int DefaultJobs = 4;
 
-    /// <summary>The run log (houseCARL's HOUSECARL_RUNLOG_DIR) of every runner this guard starts: a folder of this guard run's
-    /// own, never the user's shared store, which a probe started bare reads whole at start-up and appends to (316.5 MB,
-    /// 196,129 lines on 2026-11-27). runcontrol does the same for a scan's probes, under the run's folder. Runners side by
-    /// side share it as probes share the default store: one events file per run, history appended under the store's
-    /// cross-process lock (houseCARL RunStore.AppendLine shared).</summary>
+    /// <summary>The run log (SKYWRIGHT_RUNLOG_DIR) of every runner this guard starts: a folder of this guard run's own, never
+    /// the user's shared store, which a probe started bare appends to. runcontrol does the same for a scan's probes, under
+    /// the run's folder. Runners side by side share it as probes share the default store: one events file per run, history
+    /// appended under the store's cross-process lock (SkyWright.RunLog RunStore.AppendLine shared).</summary>
     internal static readonly string SuiteRunLog = Path.Combine(Path.GetTempPath(), $"skywright-harness-suites-runlog-{Environment.ProcessId}");
 
     internal static readonly Config SkyWright = new(
         PythonFolders: new[] { "_geometry-harness/tests", "_geometry-harness/viewprobe/tools", "_geometry-harness/planeassess", "integration/housecarl/tests" },
-        PythonSingles: Array.Empty<string>(),
+        PythonSingles: new[] { "scripts/test_runlog.py", "scripts/test_runlog_store.py" },
         SelfTestFlags: new[] { "--self-test", "--moved-ref-selftest" },
         SuiteProbes: new[] { "crossprobe", "proofprobe" },
         Excluded: new[]
@@ -128,6 +127,7 @@ internal static class HarnessSuitesGuard
         var chosen = InArea(runners, SkyWright, area);
         Console.WriteLine("  area      " + AreaSentence(area, runners, chosen, SkyWright));
         int toRun = chosen.Count(r => full || !r.FullOnly), finished = 0;
+        var userStoreBefore = UserStoreFingerprint();
         var wall = Stopwatch.StartNew();
         var results = Execute(chosen, jobs, full, r => Run(repo, r),
             (i, o) => Console.WriteLine($"  ..    [{++finished}/{toRun}] {chosen[i].Name}: exit {o.Code} in {o.Secs:0.0}s"));
@@ -135,6 +135,8 @@ internal static class HarnessSuitesGuard
 
         Console.WriteLine("\n  results, in plan order:");
         fail += Report(chosen, results, Console.Out);
+        Check(UserStoreFingerprint() == userStoreBefore,
+              $"no suite wrote the user's own run store ({UserStoreDir}); a suite that did dropped the run-log folder this guard gives it, so give it its own SKYWRIGHT_RUNLOG_DIR");
         Console.WriteLine($"\n  wall time {wall.Elapsed.TotalSeconds:0.0}s for {toRun} runners {(jobs == 1 ? "one at a time" : $"up to {jobs} at once")}; the runners' own times add up to {results.Sum(o => o?.Secs ?? 0):0.0}s");
         Console.WriteLine(fail == 0 ? "  harness suites: all passed" : $"  harness suites: {fail} failed");
         try { Directory.Delete(SuiteRunLog, true); } catch { /* temp cleanup best-effort */ }
@@ -343,7 +345,8 @@ internal static class HarnessSuitesGuard
         var psi = new ProcessStartInfo(r.Exe) { WorkingDirectory = repo, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in r.Args) psi.ArgumentList.Add(a);
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
-        psi.Environment["HOUSECARL_RUNLOG_DIR"] = SuiteRunLog;
+        psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = SuiteRunLog;
+        psi.Environment["SKYWRIGHT_DATA_DIR"] = SuiteRunLog + "-data";      // a suite that drops the folder still lands here
         foreach (var (k, v) in env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
         using var p = Process.Start(psi)!;
         p.OutputDataReceived += (_, e) => Keep(e.Data);
@@ -360,7 +363,23 @@ internal static class HarnessSuitesGuard
         return new Outcome(p.ExitCode, sw.Elapsed.TotalSeconds, Tail());
     }
 
-    /// <summary>The run log's known answer: a probe started here, with the user's store moved to a decoy (HOUSECARL_DATA_DIR),
+    /// <summary>The user's own run store as file names, sizes and write times: the guard checks it is the same after every
+    /// suite has run, so a suite that slips past the folder the guard gives it cannot write it unnoticed.</summary>
+    static string UserStoreDir => global::SkyWright.RunLog.RunPaths.UserStoreDir;
+
+    static string UserStoreFingerprint()
+    {
+        var dir = UserStoreDir;
+        if (!Directory.Exists(dir)) return "(absent)";
+        try
+        {
+            return string.Join("\n", Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal)
+                .Select(f => { var i = new FileInfo(f); return $"{Path.GetRelativePath(dir, f)}|{i.Length}|{i.LastWriteTimeUtc.Ticks}"; }));
+        }
+        catch (Exception ex) { return $"(unreadable: {ex.Message})"; }
+    }
+
+    /// <summary>The run log's known answer: a probe started here, with the user's store moved to a decoy (SKYWRIGHT_DATA_DIR),
     /// writes its run record to <see cref="SuiteRunLog"/> and nothing to the decoy.</summary>
     static IEnumerable<(bool Ok, string Label)> RunLogCheck(string repo, string build)
     {
@@ -372,7 +391,7 @@ internal static class HarnessSuitesGuard
             int before = Lines(ours);
             var probe = new Runner("contactprobe", ProbeExe(build, "contactprobe"),
                                    new[] { "--base", Path.Combine(decoy, "no-such-base.json"), "--emit", Path.Combine(decoy, "e.json") }, false);
-            var (code, _, tail) = Run(repo, probe, new Dictionary<string, string> { ["HOUSECARL_DATA_DIR"] = decoy });
+            var (code, _, tail) = Run(repo, probe, new Dictionary<string, string> { ["SKYWRIGHT_DATA_DIR"] = decoy });
             int added = Lines(ours) - before, leaked = Lines(shared);
             yield return (code == 2 && added >= 1 && leaked == 0,
                           $"a probe started by the guard (contactprobe refusing a missing --base, exit {code}) wrote {added} run record(s) to the guard's run log and {leaked} to the user's store (a decoy here)"

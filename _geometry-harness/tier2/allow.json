@@ -212,6 +212,212 @@
       "baseline": "f6c4ab8fbbe02b4a5f0b150cb0b69544c3d8e410",
       "field": "host.runtime",
       "why": "stage 1 (.NET 10): the controller runs on runtime 10.0.9 instead of 9.0.8"
+    },
+    {
+      "item": "binder.assembly.housecarl-core.dll",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "binder.assembly.housecarl-mcp.dll",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "binder.identity",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "call.00.initialize",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "field": "result.serverInfo.version",
+      "why": "stage 2a: the wire's initialize names the binder identity, whose houseCARL assembly hashes differ by checkout path only (see binder.identity)"
+    },
+    {
+      "item": "controller.package",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: runcontrol's folder holds the new SkyWright.RunLog.dll and runcontrol and the engine reference it; the houseCARL dlls in it differ by checkout path only"
+    },
+    {
+      "item": "coreDllSha256.blockprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.bosprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.collprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.contactprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.corridorprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.crossprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.depprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.doorprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.driftprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.eulerprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.floorgapprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.floorprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.geoprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.leftbehindprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.lightprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.motionprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.navedit",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.navownprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.navprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.occlprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.ordermap",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.orderprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.overlapprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.patchprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.placeprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.proofprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.recordprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.runcontrol",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.scopeprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.seamprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.selectprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.stateprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.strandprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.switchprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.viewprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
+    },
+    {
+      "item": "coreDllSha256.waterprobe",
+      "baseline": "11ba7464f2f8c792cfe69bed1f2525c1d1dd4207",
+      "why": "stage 2a: same pin 0ddd0592 and same source; built in another worktree, whose path is in the dll's pdb path, and the deterministic ids (PE timestamp, MVID, CodeView guid, pdb checksum) are hashed from it: 88 bytes in 6 ranges differ, all in the header and debug directory (stage-2a logs/dlldiff-core.txt, dlldiff-mcp.txt)"
     }
   ]
 }

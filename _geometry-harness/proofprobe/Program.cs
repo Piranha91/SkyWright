@@ -8,7 +8,7 @@ using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Skyrim;
 using Noggog;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // SYNTHETIC PROOF for the load-order-integrity probes.
 //

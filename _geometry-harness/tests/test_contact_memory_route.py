@@ -230,7 +230,7 @@ def cr21():
 def start_up_under_limit(runlog, missing):
     for gc in ("0", "1"):
         r = run([exe(tcr.PROBES, "contactprobe"), "--base", missing, "--emit", lab_free_tmp() / "emit.json"],
-                env=dict(os.environ, DOTNET_GCHeapHardLimit="0x20000000", DOTNET_gcServer=gc, HOUSECARL_RUNLOG_DIR=str(runlog)))
+                env=dict(os.environ, DOTNET_GCHeapHardLimit="0x20000000", DOTNET_gcServer=gc, SKYWRIGHT_RUNLOG_DIR=str(runlog)))
         assert "Out of memory." not in plain(r), f"gcServer={gc}: a bare out-of-memory at start-up: exit {r.returncode}: {plain(r)[-600:]}"
         no_stack(r)
         last = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else ""

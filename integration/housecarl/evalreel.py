@@ -773,8 +773,8 @@ def cmd_render(a) -> int:
     if a.ffmpeg is None and s.options["video.ffmpeg"]["source"] == "file":
         a.ffmpeg, a.ffmpeg_how = s.value("video.ffmpeg"), f"the evaluation settings ({s.path})"
     out = Path(a.out).resolve()
-    if not (os.environ.get("HOUSECARL_RUNLOG_DIR") or "").strip():
-        os.environ["HOUSECARL_RUNLOG_DIR"] = str(out / "runlog")
+    if not (os.environ.get("SKYWRIGHT_RUNLOG_DIR") or "").strip():
+        os.environ["SKYWRIGHT_RUNLOG_DIR"] = str(out / "runlog")
     with Run("evalreel-render", stage_source="counted") as run:
         run.stage("prepare", total=1, unit="presentations")
         result = render_reel(a, run)
@@ -799,8 +799,8 @@ def render_reel(a, run) -> int:
         err = apply_storyboard_answers(pres, Path(a.storyboard))
         if err: return refuse(err, out)
     out.mkdir(parents=True, exist_ok=True)
-    if not (os.environ.get("HOUSECARL_RUNLOG_DIR") or "").strip():
-        os.environ["HOUSECARL_RUNLOG_DIR"] = str((out / "runlog").resolve())
+    if not (os.environ.get("SKYWRIGHT_RUNLOG_DIR") or "").strip():
+        os.environ["SKYWRIGHT_RUNLOG_DIR"] = str((out / "runlog").resolve())
     found = ffmpeg_find(a.ffmpeg, getattr(a, "ffmpeg_how", "--ffmpeg"))
     if not found:
         return refuse("ffmpeg-missing: no ffmpeg via --ffmpeg, HOUSECARL_FFMPEG, DBH_FFMPEG, PATH or a bundled copy "

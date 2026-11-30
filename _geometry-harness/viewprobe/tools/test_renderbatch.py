@@ -119,8 +119,8 @@ def main():
     check(callable(getattr(rb,'main',None)),"public runnable campaign adapter exists")
     with tempfile.TemporaryDirectory(prefix="hc-renderbatch-test-") as td:
         root=Path(td); worklist=root/'original.json'
-        old_log=os.environ.get('HOUSECARL_RUNLOG_DIR')
-        os.environ['HOUSECARL_RUNLOG_DIR']=str(root/'runlog')
+        old_log=os.environ.get('SKYWRIGHT_RUNLOG_DIR')
+        os.environ['SKYWRIGHT_RUNLOG_DIR']=str(root/'runlog')
         worklist.write_text(json.dumps({'Cells':[{'Cell':'A','Shots':[
             {'Label':'one'},{'Label':'two'},{'Label':'three'}]}]}))
         wh=rb.sha256(worklist); ready='A'*64
@@ -463,8 +463,8 @@ def main():
         try: rb.finite_need(float('nan'),1); finite=False
         except ValueError: finite=True
         check(finite,"non-finite need cannot become zero or success")
-        if old_log is None: os.environ.pop('HOUSECARL_RUNLOG_DIR',None)
-        else: os.environ['HOUSECARL_RUNLOG_DIR']=old_log
+        if old_log is None: os.environ.pop('SKYWRIGHT_RUNLOG_DIR',None)
+        else: os.environ['SKYWRIGHT_RUNLOG_DIR']=old_log
     if FAIL: print(f"FAIL: {len(FAIL)} check(s)"); return 1
     print("GREEN: renderer-free renderbatch readiness"); return 0
 

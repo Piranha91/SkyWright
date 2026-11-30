@@ -8,7 +8,7 @@ using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // STATEPROBE — the state-conditional class (roadmap 4.11, handoff 2026-09-20 Part C.2): every switch (or the states
 // named) flipped, and the geometry detectors run across the flip on the switch's own sets. Contact and route retain

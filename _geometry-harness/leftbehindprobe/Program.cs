@@ -4,7 +4,7 @@ using System.Text.Json;
 using HarnessShared;
 using HousecarlCore;
 using SkyWright.Engine;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using LeftBehind;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;

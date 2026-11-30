@@ -4,7 +4,7 @@ using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // collprobe — roadmap 4.7 Part A: PRICE the Havok collision decoder over the vanilla mesh set, and MEASURE the
 // Havok→Skyrim unit scale against the render geometry of the same meshes instead of trusting the reputed 69.99.

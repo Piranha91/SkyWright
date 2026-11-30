@@ -79,7 +79,7 @@ def flow():
     args = [mcp, f"--HouseCarl:DataDir={L.game / 'Data'}", f"--HouseCarl:ModsDir={L.inst / 'mods'}",
             f"--HouseCarl:ProfileDir={L.inst / 'profiles' / 'P'}", f"--HouseCarl:CorpusPath={corpus}"]
     assert not any(" " in str(a) for a in args), f"a path holds a space, which this test's command line does not quote: {args}"
-    env = {"HOUSECARL_DATA_DIR": str(L.tmp / "hcdata"), "HOUSECARL_RUNLOG_DIR": str(L.tmp / "hcdata" / "runs")}
+    env = {"HOUSECARL_DATA_DIR": str(L.tmp / "hcdata"), "SKYWRIGHT_RUNLOG_DIR": str(L.tmp / "hcdata" / "runs")}
     v1 = (4097, 2500, 0)                                  # L5's vertex 1 is (4096, 2500, 0); the arm moves it 1 u
     arm_ops = L.plan["ops"] + [{"formid": N["L5"], "field_path": "Data.Vertices", "op": "SetAtIndex", "key": "1", "value": "%d,%d,%d" % v1}]
     navi_arm_ops = L.plan["ops"] + [{"formid": N["NV"], "field_path": "MapInfos[0].MergedTo", "op": "Add", "value": N["R6"]}]

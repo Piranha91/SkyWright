@@ -82,7 +82,7 @@ def main() -> int:
         L = cs.Lab(tmp)
         mp = cs.exe(PROBES, "motionprobe")
         base = [mp, "--loose-root", L.loose]
-        runlog = {"HOUSECARL_RUNLOG_DIR": str(tmp / "runlog")}
+        runlog = {"SKYWRIGHT_RUNLOG_DIR": str(tmp / "runlog")}
         out = {}
 
         def sweep(label, cap, *extra):

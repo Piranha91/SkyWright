@@ -147,7 +147,7 @@ def main(argv=None):
         return 2
     waive = tuple(w for w in a.waive.split(",") if w)
 
-    parent_id, session = None, os.environ.get("HOUSECARL_SESSION_ID")
+    parent_id, session = None, os.environ.get("SKYWRIGHT_SESSION_ID")
     doc = {"exe": a.exe, "n": a.n, "trials": a.trials, "waived": list(waive), "trialResults": []}
     n = a.n                                        # a ceiling until the memory plan says otherwise
     ctx = Run("renderagree", mode="runner", stage_source="counted", heartbeat=True,

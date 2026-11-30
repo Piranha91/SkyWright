@@ -5,7 +5,7 @@ using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // PLACEMENT DEPENDENCY — the records-layer pass for stranded support and orphaned attachment
 // (roadmap 4.5 / 4.6, the cheap half).

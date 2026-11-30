@@ -81,7 +81,7 @@ def main() -> int:
         if gen.returncode != 0:
             check("fixtures", False, (gen.stdout + gen.stderr)[-400:])
             return 1
-        os.environ.setdefault("HOUSECARL_RUNLOG_DIR", str(t / "runlog"))
+        os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(t / "runlog"))
         os.environ["HOUSECARL_RECORD_READER_CMD"] = f"{sys.executable} {E.FIXT / 'fake_records_mcp.py'}"
         E.use_conflictdiff(t)
         registry_with_app_row(t)

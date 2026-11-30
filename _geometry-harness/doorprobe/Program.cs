@@ -5,7 +5,7 @@ using System.Globalization;
 using System.Text.Json;
 using HarnessShared;
 using HousecarlCore;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using SkyWright.Engine;
 
 // doorprobe — load doors another mod broke on the far side (the geometry.load-door check).

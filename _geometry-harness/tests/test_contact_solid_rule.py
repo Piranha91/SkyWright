@@ -162,7 +162,7 @@ class Lab:
                 argv += [flag, outs[flag]]
             else:
                 argv.append(flag)
-        p = run(argv, env=dict(os.environ, HOUSECARL_RUNLOG_DIR=str(self.tmp / "runlog"), **(env or {})))
+        p = run(argv, env=dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(self.tmp / "runlog"), **(env or {})))
         self.logs[label] = p
         docs = {}
         for flag, path in outs.items():

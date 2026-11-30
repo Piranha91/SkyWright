@@ -4,7 +4,7 @@ using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // SCENARIO CONSISTENCY — does a quest still describe the world it is standing in?
 //

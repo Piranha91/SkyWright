@@ -96,7 +96,7 @@ class Lab:
         (inst / "profiles" / "P" / "loadorder.txt").write_text("RcMaster.esm\n", encoding="utf-8")
         (inst / "profiles" / "P" / "modlist.txt").write_text("+RcMaster\n", encoding="utf-8")
         self.env = dict(os.environ, HOUSECARL_MO2_INSTANCE=str(inst), HOUSECARL_MO2_PROFILE="P",
-                        HOUSECARL_GAME_PATH=str(game), HOUSECARL_RUNLOG_DIR=str(tmp / "runlog"))
+                        HOUSECARL_GAME_PATH=str(game), SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"))
         self.tmp = tmp
         self.plain = run([exe("blockprobe"), "RcMaster.esm"], self.env)
         if self.plain.returncode != 0:

@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using SkyWright.Engine;
 
 namespace SkyWright.Guards;
@@ -314,11 +314,11 @@ internal static class ChildRunnerGuard
             self.Add(NestedFlag);
             var nested = new ChildRunner("crg-nested", logs, ChildRunner.Now() + 60)
                 .Run(new ChildJob("crg-nested-job", self, null,
-                                  new Dictionary<string, string> { ["HOUSECARL_RUNLOG_DIR"] = Path.Combine(dir, "nested-store") }));
+                                  new Dictionary<string, string> { ["SKYWRIGHT_RUNLOG_DIR"] = Path.Combine(dir, "nested-store") }));
             Check(nested is { ExitCode: 0, Stopped: null } && Log("crg-nested-job").Contains("nested stop confirmed"),
                   "a runner that is itself inside a job still contains and stops its own child's tree");
             Check(File.Exists(Path.Combine(dir, "nested-store", "history.jsonl")),
-                  "a child inherits the job's HOUSECARL_RUNLOG_DIR and writes its own runs there");
+                  "a child inherits the job's SKYWRIGHT_RUNLOG_DIR and writes its own runs there");
 
             Check(!Directory.EnumerateFiles(RunPaths.ActiveDir).Any(), "no run is left active after its job returned");
             Console.WriteLine($"        (child runner cases took {sw.Elapsed.TotalSeconds:N1}s; this process "

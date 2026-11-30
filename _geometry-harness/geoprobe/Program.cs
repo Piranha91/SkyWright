@@ -4,7 +4,7 @@ using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // Milestone 2+3 proof: resolve every Model.File through the REAL MO2 VFS, measure the winning
 // NIF's geometry, and diff it against the plugin's OBND.

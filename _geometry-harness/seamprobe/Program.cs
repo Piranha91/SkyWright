@@ -4,7 +4,7 @@ using HarnessShared;
 using HousecarlCore;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using SkyWright.Engine;
 
 // LANDSCAPE SEAMS — mismatched heights and textures where two cells meet (roadmap 4.9, Part B; 2026-09-04).

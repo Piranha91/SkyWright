@@ -167,7 +167,7 @@ try:
             ARM["events"] = DIR / f"{ARM['id']}-{os.getpid()}.jsonl"
             (DIR / f"running-{os.getpid()}").write_text("1", encoding="utf-8")
             event("start", ppid=os.getppid(), profile=str(PROFILE), dataDir=os.environ.get("HOUSECARL_DATA_DIR"),
-                  runlogDir=os.environ.get("HOUSECARL_RUNLOG_DIR"), token=m["params"]["clientInfo"]["name"])
+                  runlogDir=os.environ.get("SKYWRIGHT_RUNLOG_DIR"), token=m["params"]["clientInfo"]["name"])
         if DIR is not None and "method" in m:
             event("request", method=m["method"])
         if "id" not in m:

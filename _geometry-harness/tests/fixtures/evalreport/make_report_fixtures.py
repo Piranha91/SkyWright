@@ -313,7 +313,7 @@ def generate(root: Path, only: str | None = None, ai_hook=None) -> dict:
     make_r5_case(gen)
     T.GEN = gen
     # EVALRUN_CONTROLLER_CMD (test_evalrun's) names another build of the controller to make the bundles with
-    os.environ.setdefault("HOUSECARL_RUNLOG_DIR", str(root / "runlog"))
+    os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(root / "runlog"))
     os.environ["PYTHONIOENCODING"] = "utf-8"
     # These bundles are load-time fixtures: plan them at Standard depth explicitly, whatever the evaluation's default
     # depth or the user's saved settings say.

@@ -209,7 +209,7 @@ def record(out: Path, control: Path) -> int:
     listing_before = lab_listing(c)
     rc = buildlayout.runcontrol()
     (raw / "script.json").write_text(json.dumps(script(c), indent=1), encoding="utf-8")
-    env = dict(os.environ, HOUSECARL_RUNLOG_DIR=str(raw / "runlog"))
+    env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(raw / "runlog"))
     r = run([rc, "tool-replay", "--script", raw / "script.json", "--out", raw / "replay"], env)
     (raw / "tool-replay.log").write_text(r.stdout + r.stderr, encoding="utf-8")
     if r.returncode != 0:
@@ -251,7 +251,7 @@ def pin(out: Path, control: Path) -> int:
     s = script(c)
     s["calls"] = [x for x in s["calls"] if x["name"] in ("records-placement", "records-base-model", "asset-status")]
     (out / "pin-script.json").write_text(json.dumps(s, indent=1), encoding="utf-8")
-    r = run([rc, "tool-replay", "--script", out / "pin-script.json", "--out", out / "pin-replay"], dict(os.environ, HOUSECARL_RUNLOG_DIR=str(out / "runlog")))
+    r = run([rc, "tool-replay", "--script", out / "pin-script.json", "--out", out / "pin-replay"], dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(out / "runlog")))
     if r.returncode != 0:
         raise Refused(f"runcontrol tool-replay exited {r.returncode}: {(r.stderr or r.stdout).strip()[-400:]}")
     replay = json.loads((out / "pin-replay" / "replay.json").read_text(encoding="utf-8"))

@@ -74,7 +74,7 @@ def main() -> int:
         t = Path(td)
         entry = world(t)
         (t / "entry.json").write_text(json.dumps(entry), encoding="utf-8")
-        env = {**os.environ, "HOUSECARL_RUNLOG_DIR": str(t / "runlog"), "PYTHONIOENCODING": "utf-8"}
+        env = {**os.environ, "SKYWRIGHT_RUNLOG_DIR": str(t / "runlog"), "PYTHONIOENCODING": "utf-8"}
         r = subprocess.run([str(rc), "run", "--entry", str(t / "entry.json"), "--out", str(t / "run"), "--through", "scope"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=600)
         check("S1", r.returncode == 0 and "scope: accepted" in r.stdout, f"runcontrol exit {r.returncode}: {(r.stdout + r.stderr).strip()[-400:]}")

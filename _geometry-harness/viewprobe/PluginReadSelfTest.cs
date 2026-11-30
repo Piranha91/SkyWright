@@ -223,7 +223,7 @@ internal static class PluginReadSelfTest
         if (dumpTo is not null) { psi.ArgumentList.Add("--winning-refs-dump"); psi.ArgumentList.Add(dumpTo); }
         foreach (var v in new[] { "HOUSECARL_HARNESS_CONFIG", "HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH" })
             psi.Environment.Remove(v);
-        psi.Environment["HOUSECARL_RUNLOG_DIR"] = Path.Combine(armDir, "runlog");
+        psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = Path.Combine(armDir, "runlog");
         if (env is not null) foreach (var (k, v) in env) psi.Environment[k] = v;
         using var p = Process.Start(psi)!;
         var so = p.StandardOutput.ReadToEndAsync();

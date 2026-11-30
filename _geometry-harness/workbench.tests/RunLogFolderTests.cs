@@ -6,8 +6,7 @@ using Xunit;
 namespace WorkbenchTests;
 
 /// <summary>Every program the app starts keeps its run records beside what it writes, never in the user's shared run history
-/// (%LOCALAPPDATA%\houseCARL\runs\history.jsonl), which a program started without a run log reads whole at start-up and
-/// appends to. The owner is <see cref="RunLogFolder"/>.</summary>
+/// (%LOCALAPPDATA%\SkyWright\runs\history.jsonl), which a program started without a run log appends to. The owner is <see cref="RunLogFolder"/>.</summary>
 public sealed class RunLogFolderTests
 {
     static string Contactprobe => CheckoutLayout.ProgramExe(TestBuild.Layout.Root, "contactprobe");
@@ -44,7 +43,7 @@ public sealed class RunLogFolderTests
         var d = NewFolder();
         try
         {
-            // the user's store moved to a planted one (HOUSECARL_DATA_DIR) for this start only, holding three records
+            // the user's store moved to a planted one (SKYWRIGHT_DATA_DIR) for this start only, holding three records
             var shared = Path.Combine(d, "user-data", "runs", "history.jsonl");
             Directory.CreateDirectory(Path.GetDirectoryName(shared)!);
             File.WriteAllLines(shared, new[] { "{}", "{}", "{}" });
@@ -55,7 +54,7 @@ public sealed class RunLogFolderTests
                 var psi = RunLogFolder.Start(Contactprobe, runlog);
                 psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
                 foreach (var a in Refused(d)) psi.ArgumentList.Add(a);
-                psi.Environment["HOUSECARL_DATA_DIR"] = Path.Combine(d, "user-data");
+                psi.Environment["SKYWRIGHT_DATA_DIR"] = Path.Combine(d, "user-data");
                 var (exit, text) = Recheck.Run(psi, null);
                 Assert.True(exit == 2, $"{label}: contactprobe exit {exit}: {text}");
                 Assert.True(Lines(shared) == 3, $"{label}: the planted shared store has {Lines(shared)} records, want the 3 planted");

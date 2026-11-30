@@ -760,7 +760,7 @@ public sealed class InPlaceRunTests
         var before = Listing(w.Root);                                 // the whole world root, not only instance and game
         var psi = new ProcessStartInfo(R3Bundle.Runcontrol) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in new[] { "run", "--entry", entry, "--machine", machine, "--out", work, "--through", "bundle" }) psi.ArgumentList.Add(a);
-        psi.Environment["HOUSECARL_RUNLOG_DIR"] = decoy;              // the run must set its own, under the work folder (not setdefault)
+        psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = decoy;              // the run must set its own, under the work folder (not setdefault)
         using var p = Process.Start(psi)!;
         var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
         p.WaitForExit();
@@ -831,7 +831,7 @@ public sealed class InPlaceRunTests
         psi.Environment["WB_MCP_PORT"] = port.ToString();
         psi.Environment["WB_SETTINGS"] = settings;
         psi.Environment["WB_RUNCONTROL"] = engine;
-        psi.Environment["HOUSECARL_RUNLOG_DIR"] = decoy;                 // the run must keep its own run log, not this one
+        psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = decoy;                 // the run must keep its own run log, not this one
         foreach (var k in new[] { "WB_CONTROLLER", "WB_PIPELINE_CMD", "WB_HARNESS", "WB_OUT", "WB_SCRIPT", "WB_MACHINE" }) psi.Environment.Remove(k);
         var before = Listing(watched);
         using var wb = Process.Start(psi)!;
@@ -889,7 +889,7 @@ public sealed class InPlaceRunTests
             // what the engine itself says of the run: every stage's standing, by its own status command
             var st = new ProcessStartInfo(engine) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var a in new[] { "status", "--out", Path.Combine(folder, "run") }) st.ArgumentList.Add(a);
-            st.Environment["HOUSECARL_RUNLOG_DIR"] = Path.Combine(folder, "status-runlog");
+            st.Environment["SKYWRIGHT_RUNLOG_DIR"] = Path.Combine(folder, "status-runlog");
             using var sp = Process.Start(st)!;
             var stages = sp.StandardOutput.ReadToEnd().Split('\n').Select(l => l.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                            .Where(x => x.Length == 2 && !x[0].StartsWith('{')).ToList();

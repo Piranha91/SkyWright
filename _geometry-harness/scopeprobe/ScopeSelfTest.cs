@@ -232,7 +232,7 @@ static class ScopeChild
             psi.ArgumentList.Add(a);
         psi.Environment.Remove("WB_CORPUS");
         if (corpus is not null) psi.Environment["WB_CORPUS"] = corpus;
-        psi.Environment["HOUSECARL_RUNLOG_DIR"] = runlog;
+        psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = runlog;
         using var p = System.Diagnostics.Process.Start(psi)!;
         var err = p.StandardError.ReadToEndAsync();
         string stdout = p.StandardOutput.ReadToEnd();

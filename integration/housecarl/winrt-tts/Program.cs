@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 using Windows.Media.SpeechSynthesis;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 [DllImport("kernel32.dll")] static extern uint SetErrorMode(uint mode);
 SetErrorMode(0x0001 | 0x0002 | 0x8000); // no WER/error UI; failures belong on stderr

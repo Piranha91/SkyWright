@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 namespace RunControl;
 
@@ -72,8 +72,8 @@ public static class Plan
     /// <summary>A run's timing history stays with the run unless the caller said otherwise.</summary>
     public static void SetRunStore(string run)
     {
-        if (PyValue.Strip(Environment.GetEnvironmentVariable("HOUSECARL_RUNLOG_DIR") ?? "").Length == 0)
-            Environment.SetEnvironmentVariable("HOUSECARL_RUNLOG_DIR", PyPath.Resolve(PyPath.Join(run, "runlog")));
+        if (PyValue.Strip(Environment.GetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR") ?? "").Length == 0)
+            Environment.SetEnvironmentVariable("SKYWRIGHT_RUNLOG_DIR", PyPath.Resolve(PyPath.Join(run, "runlog")));
     }
 
     static List<string> ReachFolders(PyDict reach) =>

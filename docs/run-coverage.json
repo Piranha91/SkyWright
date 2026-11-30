@@ -11148,20 +11148,62 @@
       "path": "scripts/runlog.py",
       "kind": "script",
       "answers": [
-        "How do SkyWright's Python tools reach houseCARL's run-log adapter?"
+        "How does a SkyWright Python tool record its runs in the same run log as the probes?"
       ],
-      "useWhen": "Import it as runlog from a SkyWright tool; it loads the pinned submodule's module so the run-event contract keeps one owner.",
+      "useWhen": "Import it as runlog from a SkyWright tool (Run for one operation, Runner for a driver of child processes); it is the Python owner of the run contract SkyWright.RunLog writes from C#.",
       "evidence": [
         {
           "path": "scripts/runlog.py",
-          "anchor": "houseCARL's run log, loaded from the pinned submodule"
+          "anchor": "Writes the SAME JSONL the C# adapter writes"
         }
       ],
       "inputs": [
-        "The checked-out houseCARL submodule."
+        "The run-log folder the caller's environment names, else the per-user store."
       ],
       "outputs": [
-        "The real runlog module's names."
+        "Event, live-snapshot and history lines in the run store."
+      ]
+    },
+    {
+      "id": "scripts/test_runlog.py",
+      "path": "scripts/test_runlog.py",
+      "kind": "script",
+      "answers": [
+        "Does the Python run-log writer record honest runs: refusals, retries, deadlines, crashes and store failures included?"
+      ],
+      "useWhen": "Qualify a change to scripts/runlog.py.",
+      "evidence": [
+        {
+          "path": "scripts/test_runlog.py",
+          "anchor": "Tests for the Python run-log adapter"
+        }
+      ],
+      "inputs": [
+        "A temporary run store of its own."
+      ],
+      "outputs": [
+        "Assertion results for: Does the Python run-log writer record honest runs: refusals, retries, deadlines, crashes and store failures included?"
+      ]
+    },
+    {
+      "id": "scripts/test_runlog_store.py",
+      "path": "scripts/test_runlog_store.py",
+      "kind": "script",
+      "answers": [
+        "Does the Python run-log writer keep its runs in SkyWright's own store and never write houseCARL's?"
+      ],
+      "useWhen": "Qualify a change to where scripts/runlog.py keeps its runs or to the names that place it.",
+      "evidence": [
+        {
+          "path": "scripts/test_runlog_store.py",
+          "anchor": "Where the Python run-log writer keeps its runs"
+        }
+      ],
+      "inputs": [
+        "A planted local application data folder holding a seeded houseCARL store."
+      ],
+      "outputs": [
+        "Assertion results for: Does the Python run-log writer keep its runs in SkyWright's own store and never write houseCARL's?"
       ]
     },
     {

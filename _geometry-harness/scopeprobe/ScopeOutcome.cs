@@ -20,7 +20,7 @@ static class ScopeOutcome
     /// nothing on stdout, exit 2, the run log closed as failed, and no scope.json at <paramref name="jsonPath"/> (one left by
     /// an earlier run is deleted, so it cannot pass for this run's). Deliberately not REFUSED: that marker means the
     /// configuration itself would not load, and this is about the build.</summary>
-    public static int Fail(string sentence, string? jsonPath, HousecarlCore.Progress.Run run)
+    public static int Fail(string sentence, string? jsonPath, SkyWright.RunLog.Run run)
     {
         // a stale file that cannot be deleted stays, but the exit code still says this run wrote nothing
         try { if (jsonPath is not null && File.Exists(jsonPath)) File.Delete(jsonPath); }

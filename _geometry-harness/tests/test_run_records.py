@@ -165,7 +165,7 @@ def check_outcome(run, label):
 
 def render(a, store, worklist=None, out=None):
     env = dict(os.environ)
-    env["HOUSECARL_RUNLOG_DIR"] = store
+    env["SKYWRIGHT_RUNLOG_DIR"] = store
     argv = [a.exe]
     argv += [worklist] if worklist else [a.cell]
     argv += ["--instance", a.instance, "--profile", a.profile, "--game", a.game,
@@ -198,7 +198,7 @@ def produce(a, store):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--store", default=os.environ.get("HOUSECARL_RUNLOG_DIR"))
+    ap.add_argument("--store", default=os.environ.get("SKYWRIGHT_RUNLOG_DIR"))
     ap.add_argument("--render", action="store_true")
     ap.add_argument("--exe", default=os.environ.get("VIEWPROBE_EXE"))
     ap.add_argument("--instance"), ap.add_argument("--profile"), ap.add_argument("--game")

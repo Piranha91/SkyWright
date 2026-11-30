@@ -1,5 +1,5 @@
 using HarnessShared;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // CONFLICT-SET DIFF — the second half of the differential chain (roadmap 2.4).
 //

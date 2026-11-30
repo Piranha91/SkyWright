@@ -260,7 +260,7 @@ the world-edit-compatibility skill's step 0 says (no `model` parameter; a refusa
 
 For the video, follow the storyboard, narration and render commands in
 [reel-layout.md](references/reel-layout.md). Keep outputs in a fresh run directory; don't overwrite a
-prior report just to demonstrate a workflow change. Set `HOUSECARL_RUNLOG_DIR` to the run's log directory
+prior report just to demonstrate a workflow change. Set `SKYWRIGHT_RUNLOG_DIR` to the run's log directory
 when timing is evidence. The report defaults to an eight-page target; `--exhaustive` removes the limit.
 PDF pages are counted from the actual file. Without a browser, keep the Markdown/HTML and state that
 the PDF was not produced; never invent a page count or shrink the font to force a fit.

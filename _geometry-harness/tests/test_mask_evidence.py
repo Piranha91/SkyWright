@@ -45,7 +45,7 @@ def check(name, cond, detail=""):
 
 def selftest(work):
     env = dict(os.environ)
-    env["HOUSECARL_RUNLOG_DIR"] = str(Path(work) / "runlog")
+    env["SKYWRIGHT_RUNLOG_DIR"] = str(Path(work) / "runlog")
     p = subprocess.run([str(VP), "--mask-evidence-selftest", str(work)], capture_output=True,
                        text=True, encoding="utf-8", errors="replace", env=env)
     return p.returncode, p.stdout or "", p.stderr or ""

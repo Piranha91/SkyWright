@@ -331,13 +331,17 @@ def case_in_place_not_measured():
         entry = Path(t) / "entry.json"
         entry.write_text(json.dumps({"schema": 1, "id": "m", "inPlace": {"instance": t, "profile": "P", "game": t}}), encoding="utf-8")
         EP.MEASURE = lambda c, th: calls.append(th)
-        os.environ["HOUSECARL_RUNLOG_DIR"] = str(Path(t) / "runlog")
+        before = os.environ.get("SKYWRIGHT_RUNLOG_DIR")
+        os.environ["SKYWRIGHT_RUNLOG_DIR"] = str(Path(t) / "runlog")
         try:
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 EP.cmd_run(types.SimpleNamespace(entry=str(entry), machine=None, out=str(Path(t) / "run"), through=None))
         finally:
             EP.MEASURE = saved
-            os.environ.pop("HOUSECARL_RUNLOG_DIR", None)
+            if before is None:                                     # put back what the caller (the suites guard) set
+                os.environ.pop("SKYWRIGHT_RUNLOG_DIR", None)
+            else:
+                os.environ["SKYWRIGHT_RUNLOG_DIR"] = before
     return same("measured", calls, [])
 
 

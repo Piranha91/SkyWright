@@ -118,7 +118,7 @@ def check(case: str, cond: bool, wrong: str, detail: str = "") -> bool:
 
 
 def run(args: list, tmp: Path) -> subprocess.CompletedProcess:
-    env = {**os.environ, "HOUSECARL_RUNLOG_DIR": str(tmp / "runlog"), "PYTHONIOENCODING": "utf-8"}
+    env = {**os.environ, "SKYWRIGHT_RUNLOG_DIR": str(tmp / "runlog"), "PYTHONIOENCODING": "utf-8"}
     return subprocess.run([sys.executable, str(EVALREPORT), *map(str, args)], capture_output=True, text=True,
                           encoding="utf-8", env=env, timeout=300)
 
@@ -269,7 +269,7 @@ def c2028(tmp):
     finally:
         sys.path.pop(0)
     es = EVALREPORT.parent / "evalsettings.py"
-    env = {**os.environ, "CLAUDECODE": "1", "HOUSECARL_RUNLOG_DIR": str(tmp / "runlog"), "PYTHONIOENCODING": "utf-8"}
+    env = {**os.environ, "CLAUDECODE": "1", "SKYWRIGHT_RUNLOG_DIR": str(tmp / "runlog"), "PYTHONIOENCODING": "utf-8"}
 
     def route(*extra):
         r = subprocess.run([sys.executable, str(es), "route", "models.checkExplanations", *extra], capture_output=True,

@@ -4,7 +4,7 @@ using HousecarlCore;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // NAVMESH OWNERSHIP — who actually supplies the navmesh the game will use, and whose work got
 // thrown away getting there.

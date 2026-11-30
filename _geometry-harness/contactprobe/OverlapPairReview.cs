@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 using HarnessShared;
 using HousecarlCore;
 using SkyWright.Engine;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using Mutagen.Bethesda.Plugins;
 
 /// <summary>Batch narrow-phase evidence for explicitly supplied pairs. Render surfaces on both

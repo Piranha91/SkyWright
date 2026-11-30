@@ -77,7 +77,7 @@ def candidate(path: Path, plugins: list[str], mods: list[str]) -> Path:
 
 def run(probe: str, args: list[str], tmp: Path, prof: str, inst: Path, game: Path, work: Path) -> tuple[int, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("HOUSECARL_MO2") and k != "HOUSECARL_GAME_PATH"}
-    env.update({"HOUSECARL_HARNESS_CONFIG": str(tmp / "harness.json"), "HOUSECARL_RUNLOG_DIR": str(tmp / "runlog"),
+    env.update({"HOUSECARL_HARNESS_CONFIG": str(tmp / "harness.json"), "SKYWRIGHT_RUNLOG_DIR": str(tmp / "runlog"),
                 "HOUSECARL_MO2_INSTANCE": inst.as_posix(), "HOUSECARL_MO2_PROFILE": prof,
                 "HOUSECARL_GAME_PATH": game.as_posix()})
     work.mkdir(parents=True, exist_ok=True)

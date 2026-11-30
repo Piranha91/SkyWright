@@ -15,7 +15,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using HarnessShared;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 

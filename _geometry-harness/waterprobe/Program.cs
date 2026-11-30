@@ -4,7 +4,7 @@ using HarnessShared;
 using HousecarlCore;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // CELL WATER — missing water and water seams at cell boundaries (roadmap 4.9, Part A; 2026-09-04).
 //

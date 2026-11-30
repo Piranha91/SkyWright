@@ -189,7 +189,7 @@ def occurrence_storyboards(ff,root,doc):
 def main():
     found=evalreel.ffmpeg_find(); check(found is not None,"ffmpeg is resolvable")
     if not found:return 1
-    ff=found["exe"]; root=Path(tempfile.mkdtemp(prefix="hc-evalreel-test-")); os.environ.setdefault("HOUSECARL_RUNLOG_DIR",str(root/"runlog"))
+    ff=found["exe"]; root=Path(tempfile.mkdtemp(prefix="hc-evalreel-test-")); os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR",str(root/"runlog"))
     try:
       capture_selection(root)
       shifted_pts_contact_sheet(ff,root)

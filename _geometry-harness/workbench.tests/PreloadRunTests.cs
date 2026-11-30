@@ -58,7 +58,7 @@ public sealed class PreloadRunTests
             File.WriteAllLines(stale, new[] { "{}", "{}", "{}" });
             // a stand-in that says how many records its run log holds as it starts, which is when a probe reads them all
             var psi = PreloadRun.Start("python", dir, file, new[] { "-c",
-                "import os; p = os.path.join(os.environ['HOUSECARL_RUNLOG_DIR'], 'history.jsonl'); print('AT-START', sum(1 for _ in open(p)) if os.path.exists(p) else 0)" });
+                "import os; p = os.path.join(os.environ['SKYWRIGHT_RUNLOG_DIR'], 'history.jsonl'); print('AT-START', sum(1 for _ in open(p)) if os.path.exists(p) else 0)" });
             var (exit, o, e) = PreloadRun.Run(psi, _ => { });
             Assert.True(exit == 0 && o.Contains("AT-START"), $"the stand-in exit {exit}: {o}{e}");
             Assert.True(o.Contains("AT-START 0"), $"the preload started with an earlier preload's records in its run log: {o.Trim()}");

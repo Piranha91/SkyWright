@@ -1,5 +1,5 @@
 using System.Reflection;
-using HousecarlCore.Progress;
+using SkyWright.RunLog;
 
 // Reflection probe over Mutagen.Bethesda.Skyrim 0.54.4 — the EXACT version houseCARL pins.
 //

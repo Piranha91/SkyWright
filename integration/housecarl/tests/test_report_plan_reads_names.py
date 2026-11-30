@@ -33,7 +33,7 @@ def main() -> int:
         if gen.returncode != 0:
             print("  FAIL  make_fixtures.py did not run:\n" + gen.stdout + gen.stderr)
             return 1
-        os.environ.setdefault("HOUSECARL_RUNLOG_DIR", str(tmp / "runlog"))
+        os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(tmp / "runlog"))
         os.environ["PYTHONIOENCODING"] = "utf-8"
         os.environ["HOUSECARL_RECORD_READER_CMD"] = f"{sys.executable} {T.FIXT / 'fake_records_mcp.py'}"
         T.use_conflictdiff(tmp)

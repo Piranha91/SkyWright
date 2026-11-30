@@ -738,7 +738,7 @@ check. The bundle's media admission rules are in `AI-EVALUATION.md` (supplied me
 `evalreport-verify` (feature links, pages) and `evalreport-narrate` (mode `packet` / `apply`); `evalreel`
 opens `evalreel-render` with a counted `segments` stage and a `concat` stage (features segments,
 sourceSeconds, outputSeconds, outputFrames, reused). Both are counted python rows in
-SkyWright's `docs/run-coverage.json`. Set `HOUSECARL_RUNLOG_DIR` to the run's own store when a session's
+SkyWright's `docs/run-coverage.json`. Set `SKYWRIGHT_RUNLOG_DIR` to the run's own store when a session's
 timing is evidence.
 
 ---
