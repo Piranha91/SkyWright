@@ -262,9 +262,10 @@ public static class Mo2LoadOrder
 
     /// <summary>The one sentence for a plugin name, read in the system ANSI code page, that holds a C1 control character.</summary>
     static InvalidDataException ControlCharacterName(string path, int line) => new(
-        $"'{path}' line {line} names a plugin with a control character (U+0080 to U+009F) that no plugin name has, so " +
-        $"the file was probably written in another encoding than this system's ANSI code page ({SystemAnsi?.CodePage}); " +
-        "let Mod Organizer 2 rewrite the file (tick and untick any plugin) and run this again.");
+        $"'{path}' line {line} names a plugin with a control character (U+0080 to U+009F), which usually means the file " +
+        $"was written in another encoding than this system's ANSI code page ({SystemAnsi?.CodePage}), so SkyWright refuses " +
+        "it rather than guess; let Mod Organizer 2 re-save plugins.txt (tick and untick any plugin) or rename that plugin, " +
+        "and run this again.");
 
     /// <summary>The one sentence for a plugins.txt whose UTF-16 or UTF-32 BOM names an encoding its body is not valid in.</summary>
     static InvalidDataException MalformedAfterBom(string path, Encoding bom)
