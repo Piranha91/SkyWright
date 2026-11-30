@@ -1,5 +1,6 @@
 using SkyWright.Engine;
-using HarnessShared;   // PexWriter, linked from houseCARL's tests
+using HarnessShared;
+using SkyWright.TestKit;   // PexWriter
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Pex;
 using Mutagen.Bethesda.Plugins;

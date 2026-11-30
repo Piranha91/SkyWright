@@ -1,0 +1,78 @@
+// Records the pinned houseCARL core's run-log bytes (external/houseCARL at 0ddd0592, src/housecarl-core/Progress) for
+// SkyWright.Engine.Tests' RunLogMoveTests, which compared SkyWright.RunLog with that core in process until decoupling
+// stage 2d. The calls are the test's own (OldRun, OldRecord, Seconds, Now), unchanged; each run id is replaced by <run>.
+// usage: oracle-recorder <output folder>
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using HcProgress = HousecarlCore.Progress;
+
+if (args.Length != 1) { Console.Error.WriteLine("oracle-recorder takes one output folder."); return 2; }
+var outDir = Path.GetFullPath(args[0]);
+Directory.CreateDirectory(outDir);
+foreach (var v in new[] { "HOUSECARL_SESSION_ID", "SKYWRIGHT_SESSION_ID" }) Environment.SetEnvironmentVariable(v, null);
+var root = Path.Combine(Path.GetTempPath(), "sw-runlog-oracle-" + Guid.NewGuid().ToString("N"));
+
+static Dictionary<string, object?> Resources() => new() { ["concurrency"] = 2, ["storage"] = "ssd", ["coldCache"] = false };
+static string Bytes(string path, string runId) => Encoding.UTF8.GetString(File.ReadAllBytes(path)).Replace(runId, "<run>");
+static void Write(string path, string text) => File.WriteAllBytes(path, Encoding.UTF8.GetBytes(text));
+// The fields of a history line that name the host or the process (machine, cores, runtime, pid, process start, the
+// entry program's version, and the compat key made from the host), masked so the bytes compare on any machine.
+// RunLogMoveTests.HostMask is the same function.
+static string HostMask(string s)
+{
+    s = Regex.Replace(s, "\"host\":\\{[^}]*\\}", "\"host\":\"<host>\"");
+    s = Regex.Replace(s, "\"pid\":[0-9]+", "\"pid\":\"<pid>\"");
+    foreach (var k in new[] { "processStartUtc", "toolVersion", "compatKey" })
+        s = Regex.Replace(s, "\"" + k + "\":\"[^\"]*\"", "\"" + k + "\":\"<" + k + ">\"");
+    return s;
+}
+
+// The_same_calls_write_the_same_event_and_history_bytes: OldRun, as the test had it
+{
+    var store = Path.Combine(root, "old");
+    HcProgress.RunPaths.Override = store;
+    var clock = new HcProgress.FakeRunClock();
+    HcProgress.RunLog.Clock = clock;
+    var run = HcProgress.RunLog.Begin("movecheck", new HcProgress.RunOptions { Mode = "scan", Resources = Resources(), Detached = true });
+    run.Feature("cells", 12, "cells").Input("instance", @"C:\Some\Instance");
+    run.Stage("read", "Reading", total: 4, unit: "plugins", weight: 2);
+    clock.Advance(1.5); run.Progress(2); clock.Advance(1.5); run.Advance(2);
+    run.Note("a note\nacross lines");
+    run.Pause("consent"); clock.Advance(3); run.Resume();
+    run.Stage("write", total: null);
+    clock.Advance(0.25); run.Tally(ok: 3, skipped: 1).Artifact("out/a.json");
+    run.Complete();
+    var id = run.RunId;
+    Write(Path.Combine(outDir, "scripted-run.events.jsonl"), Bytes(Path.Combine(store, "events", id + ".jsonl"), id));
+    Write(Path.Combine(outDir, "scripted-run.history.jsonl"), HostMask(Bytes(Path.Combine(store, "history.jsonl"), id)));
+    // the compat key on a fixed host, since the history line's own key is masked with the host it is made from
+    var host = new HcProgress.RunHost { Machine = "0123456789", Os = "windows", Cores = 16, Runtime = "9.0.0" };
+    Write(Path.Combine(outDir, "compat-key.txt"), HcProgress.RunContract.ComputeCompatKey("movecheck", "scan", 1, host, Resources()) + "\n");
+}
+
+// The_new_store_and_estimator_read_the_old_lines: the history the old store writes for OldRecord(i, Seconds[i]), and the
+// old estimator's prediction over it for OldRecord(99) with 15 cells
+{
+    double[] seconds = { 10, 12, 11, 14, 13, 30, 12.5 };
+    var now = new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero);
+    static HcProgress.RunRecord OldRecord(int i, double secs) => new()
+    {
+        RunId = $"movecheck-{i:D4}", Op = "movecheck", Mode = "scan", CompatKey = "k1",
+        Status = HcProgress.RunStatus.Completed, Outcome = HcProgress.RunOutcome.Ok,
+        StartedUtc = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero).AddMinutes(i),
+        ActiveSeconds = secs, WallSeconds = secs,
+        Features = new() { ["cells"] = new HcProgress.RunFeature { Value = 10 + i, Unit = "cells" } },
+    };
+    var store = Path.Combine(root, "written-by-old");
+    HcProgress.RunPaths.Override = store;
+    for (int i = 0; i < seconds.Length; i++)
+        if (HcProgress.RunStore.WriteHistory(OldRecord(i, seconds[i])) is { } err) throw new InvalidOperationException(err.ToString());
+    var target = OldRecord(99, 0); target.Features["cells"].Value = 15;
+    var rows = HcProgress.RunStore.ReadHistory(out _, out _);
+    Write(Path.Combine(outDir, "records.history.jsonl"), Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(store, "history.jsonl"))));
+    Write(Path.Combine(outDir, "records.prediction.json"), JsonSerializer.Serialize(HcProgress.Estimator.Predict(rows, target, now), HcProgress.RunContract.Json));
+}
+try { Directory.Delete(root, recursive: true); } catch { }
+Console.WriteLine("recorded " + outDir);
+return 0;

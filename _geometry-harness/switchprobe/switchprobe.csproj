@@ -37,6 +37,9 @@
     <Compile Include="..\_shared\ProbeSelfTest.cs" Link="ProbeSelfTest.cs" />
     <Compile Include="..\_shared\SwitchFixture.cs" Link="SwitchFixture.cs" />
     <Compile Include="..\_shared\MovedRefFixture.cs" Link="MovedRefFixture.cs" />
-    <Compile Include="..\_shared\PexWriter.cs" Link="PexWriter.cs" />
+    <!-- the test kit's .pex writer, compiled in (not referenced) because the self-test writes a script at run time and
+         the test kit never ships beside a probe -->
+    <Compile Include="$(SkyWrightSrc)SkyWright.TestKit\PexWriter.cs" Link="PexWriter.cs" />
+    <Using Include="SkyWright.TestKit" />
   </ItemGroup>
 </Project>

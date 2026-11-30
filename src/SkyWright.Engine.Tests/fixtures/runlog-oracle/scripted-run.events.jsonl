@@ -1,0 +1,10 @@
+{"schemaVersion":1,"runId":"<run>","seq":0,"t":"2026-01-01T00:00:00+00:00","kind":"start","wallSeconds":0,"status":"Running"}
+{"schemaVersion":1,"runId":"<run>","seq":1,"t":"2026-01-01T00:00:00+00:00","kind":"estimate","message":"learning","wallSeconds":0,"estimate":{"basis":"learning","samples":0,"extrapolated":false,"madeUtc":"2026-01-01T00:00:00+00:00","limitations":["learning timing; no comparable run recorded yet for this operation and configuration"]}}
+{"schemaVersion":1,"runId":"<run>","seq":2,"t":"2026-01-01T00:00:00+00:00","kind":"stage","stage":"read","total":4,"message":"Reading","wallSeconds":0}
+{"schemaVersion":1,"runId":"<run>","seq":3,"t":"2026-01-01T00:00:01.5+00:00","kind":"progress","stage":"read","processed":2,"total":4,"wallSeconds":1.5}
+{"schemaVersion":1,"runId":"<run>","seq":4,"t":"2026-01-01T00:00:03+00:00","kind":"progress","stage":"read","processed":4,"total":4,"wallSeconds":3}
+{"schemaVersion":1,"runId":"<run>","seq":5,"t":"2026-01-01T00:00:03+00:00","kind":"note","stage":"read","message":"a note across lines","wallSeconds":3}
+{"schemaVersion":1,"runId":"<run>","seq":6,"t":"2026-01-01T00:00:03+00:00","kind":"pause","stage":"read","message":"consent","wallSeconds":3,"status":"Waiting"}
+{"schemaVersion":1,"runId":"<run>","seq":7,"t":"2026-01-01T00:00:06+00:00","kind":"resume","stage":"read","wallSeconds":6,"status":"Running"}
+{"schemaVersion":1,"runId":"<run>","seq":8,"t":"2026-01-01T00:00:06+00:00","kind":"stage","stage":"write","wallSeconds":6}
+{"schemaVersion":1,"runId":"<run>","seq":9,"t":"2026-01-01T00:00:06.25+00:00","kind":"end","stage":"write","wallSeconds":6.25,"status":"Completed","outcome":"Ok"}
