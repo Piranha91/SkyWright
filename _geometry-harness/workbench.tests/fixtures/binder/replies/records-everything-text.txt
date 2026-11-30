@@ -1,0 +1,77 @@
+reply:
+records  form=everything  source=winner
+batch: 1 record  epoch=<epoch>
+
+type=PlacedObject  formid=000810:HcWbWorld.esm  runtime=00000810  editorid=HcWbRef  winner=HcWbWorld.esm  override_depth=1
+fields (from HcWbWorld.esm):
+  Action = (absent)
+  ActivateParents = (absent)
+  Alpha = (absent)
+  AttachRef = (null link)
+  Base = 000801:HcWbWorld.esm
+  BoundHalfExtents = (absent)
+  Charge = (absent)
+  CollisionLayer = (absent)
+  DistantLodData = (absent)
+  EditorID = HcWbRef
+  Emittance = (null link)
+  EnableParent = (absent)
+  EncounterZone = (null link)
+  FactionRank = (absent)
+  FavorCost = (absent)
+  FormKey = 000810:HcWbWorld.esm
+  FormVersion = 44
+  HeadTrackingWeight = (absent)
+  ImageSpace = (null link)
+  IsCompressed = False
+  IsDeleted = False
+  IsIgnoredBySandbox = False
+  IsMultiBoundPrimitive = False
+  IsOpenByDefault = False
+  ItemCount = (absent)
+  LevelModifier = (absent)
+  LeveledItemBaseObject = (null link)
+  LightData = (absent)
+  LightingTemplate = (null link)
+  LinkedReferences = [list: 0 item(s)]
+  LinkedRooms = [list: 0 item(s)]
+  LitWater = [list: 0 item(s)]
+  LocationRefTypes = (absent)
+  LocationReference = (null link)
+  Lock = (absent)
+  MajorRecordFlagsRaw = 0
+  MapMarker = (absent)
+  MultiBoundReference = (null link)
+  NavigationDoorLink = (absent)
+  OcclusionPlane = (absent)
+  Owner = (null link)
+  Patrol = (absent)
+  PersistentLocation = (null link)
+  Placement = [Placement]
+  Placement.Position = 512,-256,64
+  Placement.Rotation = 0.25,-0.4,4.78319
+  Portals = (absent)
+  Primitive = (absent)
+  Radius = (absent)
+  RagdollBipedData = (absent)
+  RagdollData = (absent)
+  Reflections = [list: 0 item(s)]
+  RoomPortal = (absent)
+  Scale = (absent)
+  SkyrimMajorRecordFlags = 0
+  SpawnContainer = (null link)
+  TeleportDestination = (absent)
+  TeleportMessageBox = (null link)
+  Unknown = 0
+  Version2 = 0
+  VersionControl = 0
+  VirtualMachineAdapter = (absent)
+  WaterVelocity = (absent)
+  XCVL = (absent)
+  XCZA = (absent)
+  XCZC = (null link)
+  XCZR = (null link)
+  XORD = (absent)
+  XWCN = (absent)
+  XWCS = (absent)
+read 1 record body in 0 ms

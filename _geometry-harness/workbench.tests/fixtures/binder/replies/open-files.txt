@@ -1,0 +1,3 @@
+after opening:
+
+after one read and closing:

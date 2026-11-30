@@ -1,0 +1,15 @@
+reply:
+records  form=fields  source=winner
+batch: 1 record  epoch=<epoch>
+read 1 record body in 0 ms
+
+spilled: complete result (1 row) -> <world>\artifacts\placement.jsonl
+  written at your request (to_file=): only this manifest is rendered inline.
+  manifest: rows=1  identity=formid  epoch=<epoch>
+  row_schema: formid, runtime_formid, type, editorid, winner, override_depth, source, matches?, fields
+  sort: input order
+  type_counts: PlacedObject=1
+  the file is JSONL (line 1 = this manifest, one row per line) — grep/read it with your own file tools, or re-enter it server-side via formids=@<world>\artifacts\placement.jsonl / where=["formid in @<world>\artifacts\placement.jsonl"] (epoch-checked against the current build).
+--- bytes 754
+{"housecarl_artifact":1,"tool":"housecarl_records","query":{"formids":"1 inline formid(s)","form":"fields","fields":"Placement","depth":"2"},"identity":"formid","row_schema":["formid","runtime_formid","type","editorid","winner","override_depth","source","matches?","fields"],"sort":"input order","row_count":1,"total":1,"type_counts":{"PlacedObject":1},"epoch":"<epoch>","created":"0000-00-00T00:00:00Z"}
+{"formid":"000810:HcWbWorld.esm","runtime_formid":"00000810","type":"PlacedObject","editorid":"HcWbRef","winner":"HcWbWorld.esm","override_depth":1,"source":"HcWbWorld.esm","fields":[{"path":"Placement","note":"[Placement]"},{"path":"Placement.Position","value":"512,-256,64"},{"path":"Placement.Rotation","value":"0.25,-0.4,4.78319"}]}
