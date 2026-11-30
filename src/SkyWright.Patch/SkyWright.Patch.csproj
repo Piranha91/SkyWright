@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SkyWright's patch layer: the six tools the app, runcontrol and recordprobe call in process (records, check,
+       asset status, apply, forward, remove), the load-order service they run on, and the record-type lookup nearprobe
+       reaches. Taken in decoupling stages 2b + 2c from the pinned houseCARL server (external/houseCARL at 0ddd0592,
+       src/housecarl-mcp), grown from those entry points: a server file came along only when the compiler named a type
+       in it, and from a file holding many types only the type named. Byte for byte apart from the namespace
+       (HousecarlMcp becomes SkyWright.Patch). A library: no server program, transport or hosting. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SkyWright.Patch</RootNamespace>
+    <AssemblyName>SkyWright.Patch</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Mutagen.Bethesda.Skyrim" Version="0.54.4" />
+    <!-- The tool attributes the taken files carry and the JSON options the in-process binder converts arguments with
+         (McpJsonUtilities.DefaultOptions), at the pin's version. No server transport and no hosting. -->
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.2.0" />
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the pin's server imported its core's namespace for every file, which held AtomicFile too (now SkyWright.RunLog's) -->
+    <Using Include="SkyWright.Core" />
+    <Using Include="SkyWright.RunLog" />
+  </ItemGroup>
+
+</Project>
