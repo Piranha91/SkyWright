@@ -41,6 +41,7 @@ public sealed class RecordFieldScope
     readonly Dictionary<string, Dictionary<string, Dictionary<string, long>>> _enumNames;
     readonly Dictionary<string, long> _flagBits;
     readonly long _storageBits;
+    readonly Dictionary<string, Dictionary<string, (HashSet<uint> Bits, bool Absent)>> _exteriorSame;
 
     public string? FlagsField { get; }
     public IReadOnlySet<string> FlagsViews { get; }
@@ -84,6 +85,28 @@ public sealed class RecordFieldScope
             ? bits.EnumerateObject().ToDictionary(b => b.Name, b => b.Value.GetInt64(), StringComparer.Ordinal) : new(StringComparer.Ordinal);
         _storageBits = rf.ValueKind == JsonValueKind.Object && rf.TryGetProperty("storageOnly", out var so)
             ? so.EnumerateArray().Sum(n => _flagBits.GetValueOrDefault(n.GetString() ?? "")) : 0;
+        // each value as the file stores it: four bytes, little-endian (the parent rule, ParentDelta, reads the same key)
+        _exteriorSame = G("exteriorSameValues").ValueKind == JsonValueKind.Object
+            ? G("exteriorSameValues").EnumerateObject().ToDictionary(t => t.Name, t => t.Value.EnumerateObject().ToDictionary(f => f.Name,
+                f => (f.Value.GetProperty("bytes").EnumerateArray().Select(b => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(Convert.FromHexString(b.GetString()!))).ToHashSet(),
+                      f.Value.TryGetProperty("absent", out var ab) && ab.GetBoolean()), StringComparer.Ordinal), StringComparer.Ordinal)
+            : new(StringComparer.Ordinal);
+    }
+
+    /// <summary>Two values of an exterior cell's field that are one value to the game (the scope's exteriorSameValues: a
+    /// water height of 3.4e38, of 4294953216 or none at all, measured in game on 2026-11-30): both are among the listed
+    /// values, read as the float the text names, or absent ("(absent)", "None" or null) where absence is one of them. Says
+    /// nothing about whether the cell is exterior: the caller asks that only when this is true. False for any other field.</summary>
+    public bool ExteriorSame(string rtype, string field, string? a, string? b)
+    {
+        if (!_exteriorSame.TryGetValue(rtype, out var byField) || !byField.TryGetValue(field, out var same)) return false;
+        bool In(string? v)
+        {
+            string t = v?.Trim() ?? "";
+            if (t.Length == 0 || t is "(absent)" or "None" or "none") return same.Absent;
+            return float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) && same.Bits.Contains(BitConverter.SingleToUInt32Bits(f));
+        }
+        return In(a) && In(b);
     }
 
     /// <summary>A scope from the text of a record-field-scope.json.</summary>

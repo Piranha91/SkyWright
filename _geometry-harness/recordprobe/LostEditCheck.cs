@@ -223,6 +223,26 @@ static class LostEditCheck
             return got;   // a list missing here, while a line names it, is not judged
         }
 
+        // whether a cell is exterior (no interior flag on the winner's copy), asked only where the rule meets an exterior
+        // cell's special values (the scope's exteriorSameValues); null when the read does not say
+        var exteriorOf = new Dictionary<string, bool?>(StringComparer.OrdinalIgnoreCase);
+        bool? Exterior(Version v)
+        {
+            if (exteriorOf.TryGetValue(v.FormId, out var known)) return known;
+            bool? answer = null;
+            try
+            {
+                var root = Ask(ctx, new() { ["formids"] = new[] { v.FormId }, ["source"] = v.Winner, ["project"] = new Dictionary<string, object?> { ["form"] = "fields", ["fields"] = new[] { "Flags" }, ["depth"] = 1 } },
+                               $"{v.Winner}'s cell flags");
+                var rec = root.TryGetProperty("records", out var rs) && rs.ValueKind == JsonValueKind.Array ? rs.EnumerateArray().FirstOrDefault() : default;
+                if (rec.ValueKind == JsonValueKind.Object && S(rec, "error") is null && rec.TryGetProperty("fields", out var fs) && fs.ValueKind == JsonValueKind.Array
+                    && fs.EnumerateArray().FirstOrDefault(f => S(f, "path") == "Flags") is { ValueKind: JsonValueKind.Object } flags && S(flags, "value") is { } value)
+                    answer = !value.Contains("IsInteriorCell", StringComparison.Ordinal);
+            }
+            catch (CheckRefused) { answer = null; }
+            return exteriorOf[v.FormId] = answer;
+        }
+
         var found = new List<(Version V, LostField F)>();
         long judged = 0, fields = 0;
         foreach (var v in pending)
@@ -247,7 +267,7 @@ static class LostEditCheck
             if (disagree is null) { Add(unjudged, LostEditRule.Incomplete); continue; }
             // the instrument is the Python capture's rule, which compared rotations and positions as plain numbers and listed derived data
             var r = LostEditRule.Judge(v.Type, authored, v.VsWinner, names, scope, complete, defines, lm.Closure, v.Providers, lm.Blind, angles: !ctx.Instrument, tolerances: !ctx.Instrument,
-                                       items: ItemsFor(v), builtOnDisagree: disagree);
+                                       items: ItemsFor(v), builtOnDisagree: disagree, exterior: v.Type == "Cell" ? () => Exterior(v) : null);
             foreach (var (why, n) in r.NotJudged) Add(unjudged, why, n);
             foreach (var (why, n) in r.SetAside ?? new Dictionary<string, long>()) Add(setAside, why, n);
             if (!complete) continue;

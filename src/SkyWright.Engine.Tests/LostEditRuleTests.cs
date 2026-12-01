@@ -138,4 +138,37 @@ public sealed class LostEditRuleTests
         Assert.Equal(RecordClashRule.NotSelected, RecordClashRule.LostEdit(loser with { Selected = false }, E("Other.esp", "folder:Other Mod", false), false).Reason);
         Assert.True(RecordClashRule.LostEdit(loser with { Selected = false }, E("Other.esp", "folder:Other Mod", true), false).Row);
     }
+
+    /// <summary>The water-height rule's values in the lost-edit check (the coordinator's ruling of 2026-11-30, measured in
+    /// game): outdoors a water height of 3.4e38, of 4294953216 or none is one value, so a plugin that only swaps one marker for
+    /// another lost nothing; indoors they stay distinct, and where the cell's kind cannot be read the field is not judged.
+    /// -2147483648 ("no water") is a value of its own.</summary>
+    [Fact]
+    public void An_exterior_cells_default_water_heights_are_one_value_and_not_indoors()
+    {
+        var scope = RecordFieldScope.Shipped;   // [contract]
+        string[] order = { "Skyrim.esm", "WaterMod.esp", "Unaware.esp" };   // [contract]
+        Assert.True(scope.ExteriorSame("Cell", "WaterHeight", "3.4028235E+38", "4.2949532E+09"));   // [contract]
+        Assert.True(scope.ExteriorSame("Cell", "WaterHeight", "(absent)", "3.4028235E+38"));   // [contract]
+        Assert.False(scope.ExteriorSame("Cell", "WaterHeight", "-2.1474836E+09", "4.2949532E+09"));   // [contract]
+        Assert.False(scope.ExteriorSame("Cell", "WaterHeight", "0", "4.2949532E+09"));   // [contract]
+        Assert.False(scope.ExteriorSame("Worldspace", "WaterHeight", "3.4028235E+38", "4.2949532E+09"));   // [contract]
+        string[] authored = { "WaterHeight=3.4028235E+38 (Skyrim.esm 4.2949532E+09)" };   // [contract]
+        string[] vsWinner = { "WaterHeight=3.4028235E+38 (Unaware.esp 4.2949532E+09)" };   // [contract]
+        VersionResult J(Func<bool?>? ext, string[] a, string[] w) => LostEditRule.Judge("Cell", a, w, order, scope, exterior: ext);   // [contract]
+        Assert.Empty(J(() => true, authored, vsWinner).Lost);   // [contract]
+        Assert.Single(J(() => false, authored, vsWinner).Lost);   // [contract]
+        var unknown = J(() => null, authored, vsWinner);   // [contract]
+        Assert.Empty(unknown.Lost);   // [contract]
+        Assert.Equal(1, unknown.NotJudged[LostEditRule.ExteriorUnread]);   // [contract]
+        // a real change to "no water" lost to the default is a row outdoors too
+        string[] noWater = { "WaterHeight=-2.1474836E+09 (Skyrim.esm 4.2949532E+09)" };   // [contract]
+        string[] noWaterVsWinner = { "WaterHeight=-2.1474836E+09 (Unaware.esp 4.2949532E+09)" };   // [contract]
+        Assert.Single(J(() => true, noWater, noWaterVsWinner).Lost);   // [contract]
+        // a change from "no water" to the default, where the winner holds no water height at all: one value outdoors
+        string[] toDefault = { "WaterHeight=3.4028235E+38 (Skyrim.esm -2.1474836E+09)" };   // [contract]
+        string[] winnerAbsent = { "WaterHeight=3.4028235E+38 (Unaware.esp has WaterHeight ABSENT)" };   // [contract]
+        Assert.Empty(J(() => true, toDefault, winnerAbsent).Lost);   // [contract]
+        Assert.Single(J(() => false, toDefault, winnerAbsent).Lost);   // [contract]
+    }
 }
