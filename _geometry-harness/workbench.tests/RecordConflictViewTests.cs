@@ -89,6 +89,74 @@ public sealed class RecordConflictViewTests : IDisposable
         return new RecordConflictState(new CoreParentRecordSource(_resolver.Capture(), _session, _cell, Patch));
     }
 
+    ISkyrimModDisposableGetter? _heldMod;
+
+    /// <summary>The patch already holds the cell, made from Lux.esp (its masters Skyrim.esm and Lux.esp): Lux's lighting, and
+    /// its own fog far (5000) that nobody below changed: the modder's earlier decision.</summary>
+    RecordConflictState OpenHeld()
+    {
+        var patch = new SkyrimMod(ModKey.FromNameAndExtension(Patch), SkyrimRelease.SkyrimSE);
+        var copy = _vanilla.DeepCopy(); copy.Lighting!.AmbientColor = LuxAmbient; copy.Lighting.FogNear = LuxFogNear; copy.Lighting.FogFar = 5000;
+        PutCell(patch, copy);
+        Save(patch, Master, ModKey.FromNameAndExtension("Lux.esp"));
+        _session?.Dispose(); _resolver?.Dispose(); _heldMod?.Dispose();
+        _resolver = LoadOrderResolver.Build(new[] { "Skyrim.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp", Patch }.Select(PathOf).ToList());
+        _session = _resolver.OpenSession();
+        _heldMod = SkyrimMod.CreateFromBinaryOverlay(PathOf(Patch), SkyrimRelease.SkyrimSE);
+        var held = _heldMod.EnumerateMajorRecords<ICellGetter>().Single();
+        var masters = new HashSet<string>(new[] { "Skyrim.esm", "Lux.esp" }, StringComparer.OrdinalIgnoreCase);
+        return new RecordConflictState(new CoreParentRecordSource(_resolver.Capture(), _session, _cell, Patch, held, masters));
+    }
+
+    /// <summary>The cell's name made localized in Skyrim.esm, Lux.esp and CityMod.esp with different texts, then the string
+    /// files removed: SkyWright cannot tell whether Lux or CityMod changed it.</summary>
+    void MakeNamesUnreadable()
+    {
+        _session?.Dispose(); _resolver?.Dispose(); _session = null; _resolver = null;
+        foreach (var (file, text) in new[] { ("Skyrim.esm", "The Bannered Mare"), ("Lux.esp", "Bannered Mare (Lux)"), ("CityMod.esp", "Bannered Mare (City)") })
+        {
+            var mod = SkyrimMod.CreateFromBinary(PathOf(file), SkyrimRelease.SkyrimSE);
+            mod.UsingLocalization = true;
+            mod.EnumerateMajorRecords<Cell>().Single().Name = text;
+            var masters = file == "Skyrim.esm" ? Array.Empty<ModKey>() : new[] { Master };
+            mod.BeginWrite.ToPath(PathOf(file)).WithLoadOrder(masters)
+                .WithKnownMasters(masters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+        }
+        Directory.Delete(Path.Combine(_root, "Strings"), true);
+    }
+
+    /// <summary>A plan the view is handed by a stand-in source, for the one state no small fixture reaches through the core:
+    /// a value the core says cannot be written (the core's own sentence shape). Lux's fog near is the planned value and
+    /// cannot be written; taking Skyrim.esm's cannot either; taking WaterMod.esp's (the copy the patch is built on) can.</summary>
+    sealed class CannotWriteSource : IParentRecordSource
+    {
+        readonly FormKey _cell;
+        internal CannotWriteSource(FormKey cell) => _cell = cell;
+        public string Title => "Cell WhiterunBanneredMare 000800:Skyrim.esm";
+        public string Destination => Patch;
+        static readonly string[] Providers = { "Skyrim.esm", "Lux.esp", "WaterMod.esp" };
+        string Sentence(string plugin) => $"cannot write cell 000800:Skyrim.esm Lighting.FogNear from '{plugin}': the copy it goes into has no Lighting; choose another plugin's value for it or forward the whole record from '{plugin}'.";
+        public ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal)
+        {
+            refusal = null;
+            var take = takes.LastOrDefault(t => t.Property == "Lighting.FogNear");
+            string result = take?.Plugin ?? "Lux.esp";
+            var values = new Dictionary<string, ParentValue>(StringComparer.OrdinalIgnoreCase)
+                { ["Skyrim.esm"] = new(true, "64"), ["Lux.esp"] = new(true, "220"), ["WaterMod.esp"] = new(false, "none") };
+            var water = new Dictionary<string, ParentValue>(StringComparer.OrdinalIgnoreCase)
+                { ["Skyrim.esm"] = new(true, "0"), ["Lux.esp"] = new(true, "0"), ["WaterMod.esp"] = new(true, "96") };
+            var rows = new[]
+            {
+                new ParentRow("Lighting.FogNear", "Lighting", "XCLL", "FogNear", values, new[] { "Lux.esp" }, result, take is null ? "change" : "taken",
+                              result == "WaterMod.esp" ? null : Sentence(result)),
+                new ParentRow("WaterHeight", "WaterHeight", "XCLW", "WaterHeight", water, new[] { "WaterMod.esp" }, "WaterMod.esp", "change", null),
+            };
+            return new ParentPlan(_cell, "cell", Patch, "WaterMod.esp", Providers, Array.Empty<ParentChange>(), Array.Empty<ParentConflict>(),
+                                  Array.Empty<ParentChange>(), Array.Empty<ParentSource>(), Array.Empty<string>())
+                { Rows = rows, MadeFromOf = new Dictionary<string, string?> { ["Skyrim.esm"] = null, ["Lux.esp"] = "Skyrim.esm", ["WaterMod.esp"] = "Skyrim.esm" } };
+        }
+    }
+
     static RecordRow Row(RecordConflictState s, string property) => Assert.Single(s.Rows, r => r.Property == property);
     static RecordCell CellOf(RecordRow r, string plugin) => Assert.Single(r.Cells, c => c.Plugin == plugin);
 
@@ -98,8 +166,11 @@ public sealed class RecordConflictViewTests : IDisposable
         var s = Open();
         Assert.Equal(new[] { "Skyrim.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }, s.Plugins);
         Assert.Equal(0, s.OpenConflicts);
-        Assert.Null(s.Grid.MadeFrom["Skyrim.esm"]);
-        Assert.Equal("Skyrim.esm", s.Grid.MadeFrom["CityMod.esp"]);
+        Assert.Null(s.MadeFrom("Skyrim.esm"));
+        Assert.Equal("Skyrim.esm", s.MadeFrom("CityMod.esp"));
+        // the rows are the core's, in the core's order, nothing added or dropped
+        Assert.Equal(s.Plan.Rows.Select(r => r.Element), s.Rows.Select(r => r.Property));
+        Assert.StartsWith("XCLL - ", Row(s, "Lighting.AmbientColor").Group);
         var ambient = Row(s, "Lighting.AmbientColor");
         Assert.Equal(PatchFrom.Change, ambient.Patch.From);
         Assert.Equal("Lux.esp", ambient.Patch.Plugin);
@@ -142,6 +213,8 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.Equal(PatchFrom.Chosen, ambient.Patch.From);
         Assert.Equal(CellOf(ambient, "CityMod.esp").Value, ambient.Patch.Value);
         Assert.Equal(new[] { new ParentTake(_cell, "Lighting.AmbientColor", "CityMod.esp") }, s.Takes);
+        Assert.True(CellOf(ambient, "Lux.esp").NotTaken);   // the overruled change is marked, not shown as a winning change
+        Assert.False(CellOf(ambient, "CityMod.esp").NotTaken);
         // a second choice on the row replaces the first
         Assert.Null(s.Take("Lighting.AmbientColor", "Lux.esp"));
         Assert.Equal(new[] { new ParentTake(_cell, "Lighting.AmbientColor", "Lux.esp") }, s.Takes);
@@ -182,10 +255,60 @@ public sealed class RecordConflictViewTests : IDisposable
     [Fact]
     public void RowNamesReadAsSseEditGroupsAndWords()
     {
-        Assert.Equal(("XCLL - Lighting", "Ambient Color"), RecordConflictNames.Of("Lighting.AmbientColor"));
-        Assert.Equal(("DATA - Flags", "Has Water"), RecordConflictNames.Of("Flags.HasWater"));
-        Assert.Equal(("XCLW - Water Height", "Water Height"), RecordConflictNames.Of("WaterHeight"));
-        Assert.Equal(("XCLC - Grid", "Flags › Quad 1"), RecordConflictNames.Of("Grid.Flags.Quad1"));
+        Assert.Equal("Ambient Color", RecordConflictNames.Name("Lighting.AmbientColor"));
+        Assert.Equal("Water Height", RecordConflictNames.Name("WaterHeight"));
+        Assert.Equal("Flags › Quad 1", RecordConflictNames.Name("Grid.Flags.Quad1"));
+        var v = new Dictionary<string, ParentValue>();
+        Assert.Equal("XCLL - Lighting", RecordConflictNames.Group(new ParentRow("Lighting.FogNear", "Lighting", "XCLL", "FogNear", v, Array.Empty<string>(), null, "unchanged", null)));
+        Assert.Equal("Flags", RecordConflictNames.Group(new ParentRow("Flags.HasWater", "Flags", null, "HasWater", v, Array.Empty<string>(), null, "unchanged", null)));
+    }
+
+    [Fact]
+    public void AHeldParentShowsThePatchsOwnEarlierDecision()
+    {
+        var s = OpenHeld();
+        var fogFar = Row(s, "Lighting.FogFar");
+        Assert.Equal(PatchFrom.Own, fogFar.Patch.From);
+        Assert.Equal("5000", fogFar.Patch.Value!.Text);
+        Assert.Empty(s.Takes);   // an earlier decision is not a take made now
+        Assert.Contains(s.Shown, r => r.Property == "Lighting.FogFar");
+        Assert.Equal(PatchFrom.Change, Row(s, "WaterHeight").Patch.From);
+        Assert.Equal("WaterMod.esp", Row(s, "WaterHeight").Patch.Plugin);
+        Assert.Equal(0, s.OpenConflicts);
+    }
+
+    [Fact]
+    public void AnUnreadableLocalizedNameIsOpenUntilChosen()
+    {
+        MakeNamesUnreadable();
+        var s = Open();
+        var name = Row(s, "Name");
+        Assert.True(name.Undecided);
+        Assert.Equal(PatchFrom.Open, name.Patch.From);
+        Assert.Contains("string files", name.Why);
+        Assert.True(s.OpenConflicts >= 1);
+        Assert.Null(s.Take("Name", "Lux.esp"));
+        Assert.Equal(PatchFrom.Chosen, Row(s, "Name").Patch.From);
+        Assert.False(Row(s, "Name").Undecided);
+    }
+
+    [Fact]
+    public void AValueTheCoreCannotWriteSaysSoAndIsNotOffered()
+    {
+        var s = new RecordConflictState(new CannotWriteSource(_cell));
+        var fog = Row(s, "Lighting.FogNear");
+        Assert.Contains("has no Lighting", fog.CannotWrite);
+        Assert.Equal(1, s.CannotWriteRows);
+        Assert.Contains("cannot be written", s.OpenSentence);
+        Assert.Contains(s.Shown, r => r.Property == "Lighting.FogNear");
+        // taking Skyrim.esm's value would fail too: refused before it is taken, with the core's sentence
+        Assert.NotNull(s.WouldFail("Lighting.FogNear", "Skyrim.esm"));
+        Assert.Contains("Skyrim.esm", s.Take("Lighting.FogNear", "Skyrim.esm"));
+        Assert.Empty(s.Takes);
+        // the base's own value can be written
+        Assert.Null(s.WouldFail("Lighting.FogNear", "WaterMod.esp"));
+        Assert.Null(s.Take("Lighting.FogNear", "WaterMod.esp"));
+        Assert.Equal(0, s.CannotWriteRows);
     }
 
     /// <summary>The four first-look pictures for the owner: (a) disjoint changes forwarded, (b) the conflict unchosen,
@@ -205,6 +328,10 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.Null(d.Take("Lighting.AmbientColor", "Lux.esp"));
         Assert.Null(d.Take("WaterHeight", "Skyrim.esm"));
         Draw(d, shots, "d-manual-take-water-back-to-skyrim.png");
+        _session?.Dispose(); _resolver?.Dispose(); _session = null; _resolver = null;
+        Save(Variant("CityMod", _ => { }), Master);   // back to the worked example: CityMod an unaware copy again
+        Draw(OpenHeld(), shots, "e-held-parent-earlier-decision.png");
+        Draw(new RecordConflictState(new CannotWriteSource(_cell)), shots, "f-cannot-write-row-constructed-plan.png");
     }
 
     static void Draw(RecordConflictState state, string? folder, string file)
@@ -245,7 +372,7 @@ public sealed class RecordConflictViewTests : IDisposable
 
     public void Dispose()
     {
-        _session?.Dispose(); _resolver?.Dispose();
+        _session?.Dispose(); _resolver?.Dispose(); _heldMod?.Dispose();
         try { Directory.Delete(_root, true); } catch { /* fixture cleanup */ }
     }
 }

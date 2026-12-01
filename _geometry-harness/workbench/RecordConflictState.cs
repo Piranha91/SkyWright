@@ -2,95 +2,112 @@ using SkyWright.Core;
 
 namespace Workbench;
 
-/// <summary>Where the patch's value of one row comes from, as the view says it.</summary>
+/// <summary>Where the patch's value of one row comes from, as the view says it (the core's <see cref="ParentRow.Why"/>).</summary>
 internal enum PatchFrom
 {
-    /// <summary>A plugin's own change, carried by SkyWright.</summary>
+    /// <summary>A plugin's own change, carried by SkyWright ("change"), or several plugins' equal changes ("agreed").</summary>
     Change,
-    /// <summary>No plugin changed it: the value every plugin holds.</summary>
+    /// <summary>No plugin changed it: the value every plugin holds ("unchanged").</summary>
     Unchanged,
-    /// <summary>The copy the patch is built on already holds the value the core settled on.</summary>
-    Kept,
-    /// <summary>The modder's own choice (a take).</summary>
+    /// <summary>The modder's choice made now, in this view ("taken").</summary>
     Chosen,
+    /// <summary>A value the patch itself changed earlier: the modder's earlier decision, kept ("own").</summary>
+    Own,
     /// <summary>Open: a conflict, or a change SkyWright could not read; nothing is written until it is chosen.</summary>
     Open,
 }
 
-/// <summary>One plugin's cell in a row: its value, whether it is that plugin's own change (it differs from what the plugin
-/// was made from) or carried from below, whether that plugin wins the record in the load order today, and whether its
-/// change is one side of the row's conflict.</summary>
-internal sealed record RecordCell(string Plugin, ParentValue? Value, bool OwnChange, bool WinsToday, bool InConflict);
+/// <summary>One plugin's cell in a row: its value; whether it is that plugin's own change (it differs from what the plugin
+/// was made from) or carried from below; whether that plugin wins the whole record in game today; whether its change is a
+/// side of the row's open conflict; whether it is an own change the patch does not take (overruled); and, when taking it
+/// would fail, the core's sentence why.</summary>
+internal sealed record RecordCell(string Plugin, ParentValue? Value, bool OwnChange, bool WinsToday, bool InConflict, bool NotTaken, string? CannotTake = null);
 
-/// <summary>The patch's cell in a row: what SkyWright will write, and where it comes from (<see cref="Plugin"/> null while open).</summary>
+/// <summary>The patch's cell in a row: what SkyWright will write, and from which plugin (null while open).</summary>
 internal sealed record PatchCell(ParentValue? Value, PatchFrom From, string? Plugin);
 
-/// <summary>One row of the view: the element, each plugin's cell in load order, the patch's cell, and, when the row is open
-/// or cannot be decided, why in one sentence.</summary>
+/// <summary>One row of the view, from one <see cref="ParentRow"/>: each plugin's cell in load order, the patch's cell, and
+/// the sentences: why it is open, and the core's cannot-write sentence.</summary>
 internal sealed record RecordRow(string Property, string Group, string Name, IReadOnlyList<RecordCell> Cells, PatchCell Patch,
-                                 bool Conflict, bool Undecided, string? Why)
+                                 bool Conflict, bool Undecided, string? Why, string? CannotWrite, bool Agreed)
 {
-    /// <summary>Some plugin changed this element (the row differs between plugins).</summary>
+    /// <summary>Some plugin changed this element.</summary>
     internal bool Differs => Cells.Any(c => c.OwnChange);
 }
 
-/// <summary>The record conflict view's state for one parent record: the core's plan for the modder's takes, the rows built
-/// from it, the filter, and the takes themselves. Every change, conflict and source is the core's
-/// (<see cref="IParentRecordSource.Plan"/>); a take is applied by asking the core again with it, never decided here.</summary>
+/// <summary>The record conflict view's state for one parent record: the core's plan for the modder's takes, its rows, the
+/// filter, and the takes. Every value, change, conflict, result and reason is the core's (<see cref="ParentPlan.Rows"/>);
+/// a take is applied by asking the core again with it, never decided here.</summary>
 internal sealed class RecordConflictState
 {
     readonly IParentRecordSource _source;
     readonly List<ParentTake> _takes = new();
-    RecordGrid? _grid;
+    readonly Dictionary<(string, string), string?> _wouldFail = new();
 
     internal RecordConflictState(IParentRecordSource source, IReadOnlyList<ParentTake>? takes = null)
     {
         _source = source;
         if (takes is not null) _takes.AddRange(takes);
         Plan = source.Plan(_takes, out var refusal) ?? throw new InvalidOperationException(refusal ?? "the record could not be planned; reopen the view.");
-        _grid = source.Grid(Plan);
         Rows = Build();
     }
 
     internal string Title => _source.Title;
     internal string Destination => _source.Destination;
     internal ParentPlan Plan { get; private set; }
-    internal RecordGrid Grid => _grid!;
 
     /// <summary>The plugins holding the record, in load order: one column each, the defining plugin first.</summary>
     internal IReadOnlyList<string> Plugins => Plan.Providers;
 
+    /// <summary>What each plugin was built on (null for the plugin that defines the record).</summary>
+    internal string? MadeFrom(string plugin) => Plan.MadeFromOf.TryGetValue(plugin, out var m) ? m : null;
+
     /// <summary>Every row, in the core's element order.</summary>
     internal IReadOnlyList<RecordRow> Rows { get; private set; }
 
-    /// <summary>False (the default): only rows some plugin changed. True: every row.</summary>
+    /// <summary>False (the default): only rows some plugin changed, or that are open, chosen or cannot be written. True: every row.</summary>
     internal bool AllRows { get; set; }
 
-    /// <summary>The rows the filter shows.</summary>
-    internal IReadOnlyList<RecordRow> Shown => AllRows ? Rows : Rows.Where(r => r.Differs || r.Conflict || r.Undecided || r.Patch.From == PatchFrom.Chosen).ToList();
+    internal IReadOnlyList<RecordRow> Shown => AllRows ? Rows
+        : Rows.Where(r => r.Differs || r.Conflict || r.Undecided || r.CannotWrite is not null || r.Patch.From is PatchFrom.Chosen or PatchFrom.Own).ToList();
 
     /// <summary>Rows the write cannot go on with until each is chosen: the core's conflicts and undecided changes.</summary>
     internal int OpenConflicts => Plan.Conflicts.Count + Plan.Undecided.Count;
 
-    /// <summary>The modder's takes, for the write step.</summary>
+    /// <summary>Rows whose value, as planned, the write would refuse (the core's cannot-write sentence).</summary>
+    internal int CannotWriteRows => Rows.Count(r => r.CannotWrite is not null);
+
+    /// <summary>The modder's takes, for the write step (<see cref="ParentTakesSeam"/>).</summary>
     internal IReadOnlyList<ParentTake> Takes => _takes.ToList();
 
-    /// <summary>Raised after a take or an undo changed the plan.</summary>
     internal event Action? Changed;
 
     /// <summary>Take <paramref name="plugin"/>'s value of <paramref name="property"/> into the patch (replacing an earlier
-    /// take of that row). Null when the core accepts it; else the core's one-sentence refusal, and nothing changes.</summary>
+    /// take of that row). Null when the core accepts it; else the core's one-sentence refusal, and nothing changes. A take
+    /// whose value the core says cannot be written is refused here with that sentence.</summary>
     internal string? Take(string property, string plugin)
     {
-        var next = _takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList();
-        return Apply(next);
+        if (WouldFail(property, plugin) is { } no) return no;
+        return Apply(_takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList());
     }
 
     /// <summary>Undo the take of <paramref name="property"/>: the row goes back to SkyWright's proposal.</summary>
     internal string? Undo(string property) => _takes.Any(t => t.Property == property) ? Apply(_takes.Where(t => t.Property != property).ToList()) : null;
 
-    /// <summary>The take of a row, if the modder made one.</summary>
     internal ParentTake? TakeOf(string property) => _takes.LastOrDefault(t => t.Property == property);
+
+    /// <summary>The core's cannot-write sentence for the row if <paramref name="plugin"/>'s value were taken: the core is asked
+    /// with that take added (once per take set, row and plugin); null when it can be written.</summary>
+    internal string? WouldFail(string property, string plugin)
+    {
+        var key = (string.Join("|", _takes.Select(t => t.Property + "=" + t.Plugin)) + "#" + property, plugin);
+        if (_wouldFail.TryGetValue(key, out var known)) return known;
+        var trial = _takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList();
+        string? said = _source.Plan(trial, out var refusal) is { } p
+            ? p.Rows.FirstOrDefault(r => r.Element == property)?.CannotWrite
+            : refusal;
+        return _wouldFail[key] = said;
+    }
 
     string? Apply(List<ParentTake> next)
     {
@@ -105,43 +122,34 @@ internal sealed class RecordConflictState
     List<RecordRow> Build()
     {
         var plan = Plan;
-        var rows = new List<RecordRow>();
-        foreach (var g in Grid.Rows)
+        var rows = new List<RecordRow>(plan.Rows.Count);
+        foreach (var g in plan.Rows)
         {
-            var changes = plan.Changes.Where(c => c.Property == g.Property).ToList();
-            var conflict = plan.Conflicts.FirstOrDefault(c => c.Property == g.Property);
-            var undecided = plan.Undecided.Where(c => c.Property == g.Property).ToList();
-            var cells = plan.Providers.Select(p => new RecordCell(p, g.Values.TryGetValue(p, out var v) ? v : null,
-                OwnChange: changes.Any(c => Same(c.Plugin, p)),
-                WinsToday: Same(p, plan.BasePlugin),
-                InConflict: conflict?.Changes.Any(c => Same(c.Plugin, p)) == true || undecided.Any(c => Same(c.Plugin, p)))).ToList();
-            ParentValue? ValueOf(string p) => g.Values.TryGetValue(p, out var v) ? v : null;
-
-            PatchCell patch;
-            string? why = null;
-            if (TakeOf(g.Property) is { } take) patch = new PatchCell(ValueOf(take.Plugin), PatchFrom.Chosen, take.Plugin);
-            else if (conflict is not null)
+            bool open = g.Why is "conflict" or "undecided";
+            ParentValue? ValueOf(string? p) => p is not null && g.Values.TryGetValue(p, out var v) ? v : null;
+            var result = ValueOf(g.Result);
+            var cells = plan.Providers.Select(p =>
             {
-                patch = new PatchCell(null, PatchFrom.Open, null);
-                why = $"{Join(conflict.Changes.Select(c => c.Plugin))} each changed this differently, and neither was made from the other; choose which value the patch takes.";
-            }
-            else if (undecided.Count > 0)
+                bool own = g.ChangedBy.Contains(p, StringComparer.OrdinalIgnoreCase);
+                var v = ValueOf(p);
+                return new RecordCell(p, v, own, Same(p, plan.BasePlugin), open && own,
+                                      NotTaken: own && !open && result is not null && v?.Text != result.Text);
+            }).ToList();
+            var from = g.Why switch
             {
-                patch = new PatchCell(null, PatchFrom.Open, null);
-                why = $"{Join(undecided.Select(c => c.Plugin))} may change this, but its text could not be read from the string files; choose which value the patch takes.";
-            }
-            else if (plan.Sources.FirstOrDefault(s => s.Property == g.Property) is { } source)
-                patch = new PatchCell(ValueOf(source.Plugin), source.Taken ? PatchFrom.Chosen : PatchFrom.Change, source.Plugin);
-            else if (changes.Count == 0) patch = new PatchCell(ValueOf(plan.BasePlugin), PatchFrom.Unchanged, null);
-            else if (changes.Any(c => Same(c.Plugin, plan.BasePlugin))) patch = new PatchCell(ValueOf(plan.BasePlugin), PatchFrom.Change, plan.BasePlugin);
-            else patch = new PatchCell(ValueOf(plan.BasePlugin), PatchFrom.Kept, plan.BasePlugin);
-            rows.Add(new RecordRow(g.Property, g.Group, g.Name, cells, patch, conflict is not null && patch.From == PatchFrom.Open,
-                                   undecided.Count > 0 && patch.From == PatchFrom.Open, why));
+                "unchanged" => PatchFrom.Unchanged, "taken" => PatchFrom.Chosen, "own" => PatchFrom.Own,
+                "conflict" or "undecided" => PatchFrom.Open, _ => PatchFrom.Change,
+            };
+            string? why = g.Why switch
+            {
+                "conflict" => $"{Join(g.ChangedBy)} each changed this differently, and neither was made from the other; choose which value the patch takes.",
+                "undecided" => $"{Join(g.ChangedBy)} may change this, but its text could not be read from the string files; choose which value the patch takes.",
+                _ => null,
+            };
+            rows.Add(new RecordRow(g.Element, RecordConflictNames.Group(g), RecordConflictNames.Name(g.Element), cells,
+                                   new PatchCell(open ? null : result, from, g.Result), g.Why == "conflict", g.Why == "undecided", why,
+                                   g.CannotWrite, g.Why == "agreed"));
         }
-        // a conflict on an element the grid does not list (cannot happen while both come from one plan): say so, never hide it
-        foreach (var c in plan.Conflicts.Where(c => rows.All(r => r.Property != c.Property)))
-            rows.Add(new RecordRow(c.Property, "", c.Property, Array.Empty<RecordCell>(), new PatchCell(null, PatchFrom.Open, null), true, false,
-                                   $"the view could not list this element's values; choose with {Join(c.Changes.Select(x => x.Plugin))} named."));
         return rows;
     }
 
@@ -153,11 +161,31 @@ internal sealed class RecordConflictState
         return l.Count <= 1 ? string.Concat(l) : string.Join(", ", l.Take(l.Count - 1)) + " and " + l[^1];
     }
 
-    /// <summary>The sentence beside the write: how many rows wait for a choice, or that none does.</summary>
-    internal string OpenSentence => OpenConflicts switch
+    /// <summary>The sentence beside the write: how many rows wait for a choice or cannot be written, or that none does.</summary>
+    internal string OpenSentence
     {
-        0 => "No conflicts are open: the patch can be written with these values.",
-        1 => "1 conflict is open: the patch is not written until you choose a value for it.",
-        var n => $"{n} conflicts are open: the patch is not written until you choose a value for each.",
-    };
+        get
+        {
+            int n = OpenConflicts, w = CannotWriteRows;
+            if (n == 0 && w == 0) return "No conflicts are open: the patch can be written with these values.";
+            var parts = new List<string>();
+            if (n > 0) parts.Add(n == 1 ? "1 conflict is open" : $"{n} conflicts are open");
+            if (w > 0) parts.Add(w == 1 ? "1 value cannot be written as planned" : $"{w} values cannot be written as planned");
+            return string.Join(" and ", parts) + ": the patch is not written until you choose a value for " + (n + w == 1 ? "it." : "each.");
+        }
+    }
+}
+
+/// <summary>The hand-over of the modder's takes to the write step: one place the view puts them and the write reads them.
+/// Not wired to the write yet: the tool parameter that carries takes (<c>parent_takes</c>) comes from the core lane.</summary>
+internal static class ParentTakesSeam
+{
+    static readonly Dictionary<(string Destination, Mutagen.Bethesda.Plugins.FormKey Record), IReadOnlyList<ParentTake>> Held = new();
+
+    internal static void Offer(string destination, Mutagen.Bethesda.Plugins.FormKey record, IReadOnlyList<ParentTake> takes)
+    { lock (Held) Held[(destination, record)] = takes.ToList(); }
+
+    /// <summary>Every take made for <paramref name="destination"/>, across its records.</summary>
+    internal static IReadOnlyList<ParentTake> For(string destination)
+    { lock (Held) return Held.Where(kv => string.Equals(kv.Key.Destination, destination, StringComparison.OrdinalIgnoreCase)).SelectMany(kv => kv.Value).ToList(); }
 }
