@@ -575,6 +575,37 @@ public sealed partial class DeltaParentTests
         Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CityMod.esp");
     }
 
+    /// <summary>The coordinator's ruling after the view lane's Tamriel capture (for the owner's review): a worldspace's
+    /// max-height table (MHDT) is derived data, as the cell's is. Lux and CityMod, neither knowing the other, each carry their
+    /// own table; the write plans no conflict on it and the patch keeps the base's (WaterMod's: none).</summary>
+    [Fact]
+    public void AWorldspacesMaxHeightTableIsNeverAConflict()
+    {
+        var worldKey = new FormKey(Master, 0x900);
+        foreach (var path in Directory.GetFiles(Mods, "*.es?", SearchOption.AllDirectories))
+        {
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            var cell = mod.EnumerateMajorRecords<Cell>().Single();
+            mod.Cells.Records.Clear(); cell.Flags &= ~Cell.Flag.IsInteriorCell;
+            var world = new Worldspace(worldKey, SkyrimRelease.SkyrimSE) { EditorID = "DeltaWorld" };
+            short k = mod.ModKey.Name switch { "Lux" => 1, "CityMod" => 2, _ => 0 };
+            if (k > 0) world.MaxHeight = new WorldspaceMaxHeight { Min = new P2Int16(k, k), Max = new P2Int16(k, k), CellData = new byte[] { (byte)k } };
+            var sub = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+            sub.Items.Add(cell);
+            var block = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
+            block.Items.Add(sub); world.SubCells.Add(block);
+            mod.Worldspaces.Add(world);
+            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : new[] { Master };
+            mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
+                .WithKnownMasters(fileMasters.Select(k2 => new KeyedMasterStyle(k2, MasterStyle.Full)).ToArray()).Write();
+        }
+        var o = CoreApply(null);
+        Assert.True(o.Success, o.Error);
+        Assert.Empty(o.ParentConflicts);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.Null(written.Worldspaces.Single().MaxHeight);
+    }
+
     /// <summary>The owner's undo rule, test (e): when a value cannot be read (the winner's localized name, its strings files
     /// gone), whether the copy is identical cannot be told, so the cell stays and the answer says why.</summary>
     [Fact]
