@@ -17,15 +17,15 @@ using Mutagen.Bethesda.Skyrim;
 //       PLAN.json. Exit 0 when every edit is planned, 1 when any is refused, 2 when the inputs cannot be read.
 //   navedit write --plan PLAN.json --out PATCH.esp
 //       Plans the same edits again on the same load order (a plan that no longer comes out the same is refused), writes the
-//       ops into a NEW patch plugin through houseCARL core's write engine in this process (no server), forwards each
-//       carried cell and worldspace from its winner, and reads the patch back: every changed navmesh must hold exactly the
-//       planned geometry, links, doors and the grid NavGrid rebuilds, each kept triangle its cover fields, and every
-//       carried record must equal its winner. Refused when the load order differs, or PATCH.esp exists. Exit 0 on a
+//       ops into a NEW patch plugin through houseCARL core's write engine in this process (no server), builds each
+//       carried cell and worldspace from each plugin's own changes (ParentDelta), and reads the patch back: every changed navmesh must hold exactly the
+//       planned geometry, links, doors and the grid NavGrid rebuilds, each kept triangle its cover fields, every carried
+//       cell and worldspace must hold its parent plan, and any other carried record must equal its winner. Refused when the load order differs, or PATCH.esp exists. Exit 0 on a
 //       read-back that holds.
 //   navedit write --repair-plan PLAN.json --out PATCH.esp
 //       houseCARL's request R1: writes a navownprobe --repair-plan (relink, follow the ground, NAVI) in this process, as a
 //       navedit plan is written: the plan's ops through the core write engine into a NEW patch, every carried cell and
-//       worldspace forwarded from its winner, then the plan's own read-back (_shared/NavRepairReadBack.cs, the one
+//       worldspace built from each plugin's own changes, then the plan's own read-back (_shared/NavRepairReadBack.cs, the one
 //       navownprobe --repair-readback runs) beside the patch as PATCH.readback.json. The order is the plan's. Refused
 //       navmeshes in the plan are not written, and are named. Exit 0 when the read-back holds.
 //   navedit marker --markers MARKERS.json --out RESULT.json [--instance DIR --game DIR --profile NAME] [--enable X.esp|PATH ...]
@@ -912,7 +912,7 @@ static class NavEditCli
         }
         var extra = raw.Keys.Where(k => !expect.ContainsKey(k)).ToList();
         if (extra.Count > 0) { Console.WriteLine($"FAIL the patch carries navmeshes the plan does not: {string.Join(", ", extra)}"); failed++; }
-        var (recs, _, bad) = NavRepairReadBack.Carried(patch, order, naviPlanned: navi is not null);
+        var (recs, fixes, bad) = NavRepairReadBack.Carried(patch, order, naviPlanned: navi is not null);
         if (navi is not null)
         {
             var (ndiff, ncompared) = NavRepairReadBack.NaviCheck(navi, patch);
@@ -955,7 +955,8 @@ static class NavEditCli
             Console.WriteLine(d.Count == 0 ? $"ok   {key}'s island data, as the game takes it, is the planned one and its box its navmesh's, bit for bit" : $"FAIL {key}'s island data: {string.Join("; ", d)}");
             if (d.Count > 0) failed++;
         }
-        foreach (var c in recs) Console.WriteLine($"{((bool)c!["holds"]! ? "ok  " : "FAIL")} carried {c["type"]} {c["record"]} equals its winner {c["winner"]}" + ((bool)c["holds"]! ? "" : ": " + string.Join("; ", c["differences"]!.AsArray().Select(x => (string)x!))));
+        foreach (var c in recs) Console.WriteLine($"{((bool)c!["holds"]! ? "ok  " : "FAIL")} carried {c["type"]} {c["record"]} holds {NavRepairReadBack.CarriedHow(c)}" + ((bool)c["holds"]! ? "" : ": " + string.Join("; ", c["differences"]!.AsArray().Select(x => (string)x!))));
+        foreach (var line in NavRepairReadBack.FixLines(fixes)) Console.WriteLine("     " + line);
         failed += bad;
         Console.WriteLine(failed == 0 ? $"patch written and read back: {patchPath}" : $"navedit write: {failed} check(s) failed on {patchPath}; do not enable it.");
         return failed == 0 ? 0 : 1;

@@ -77,6 +77,20 @@ public sealed record ParentPlan(FormKey Record, string RecordType, string Destin
     internal IReadOnlyDictionary<string, string>? Chosen { get; init; }
 }
 
+/// <summary>An element of a parent record a written patch holds that does not hold the parent rule's plan, and what settles
+/// it: <see cref="Take"/> is the plugin whose value the patch should hold there (a parent take); null where the modder
+/// chooses among <see cref="Choices"/> (the plugins that changed it).</summary>
+public sealed record ParentFix(FormKey Record, string RecordType, string Element, string? Take, IReadOnlyList<string> Choices);
+
+/// <summary>A parent record's read-back on a written patch (<see cref="ParentDelta.ReadBack"/>): the held plan, null where it
+/// could not be made (then <see cref="Differences"/> holds the one sentence why), each element that does not hold, and its
+/// fix.</summary>
+public sealed record ParentReadBack(ParentPlan? Plan, IReadOnlyList<string> Differences, IReadOnlyList<ParentFix> Fixes)
+{
+    /// <summary>The patch's copy is the plan's: settled, every element the plan's result, no value nobody chose.</summary>
+    public bool Holds => Differences.Count == 0;
+}
+
 /// <summary>The parent-record rule (the owner's ruling of 2026-11-30, decisions 154 and 155, and the coordinator's
 /// granularity ruling): a parent record a patch carries (a CELL, WRLD or DIAL) is built element by element, an element
 /// being what SSEEdit shows as one editable value. Each plugin's elements that differ from what the plugins it was built
@@ -400,6 +414,62 @@ public static class ParentDelta
         if ((refusal = WriteRefusal(view, parent, destination)) is not null) return null;
         var held = mod?.EnumerateMajorRecords().FirstOrDefault(r => r.FormKey == parent);
         return PlanCore(view, session, parent, destination, takes, out _, out refusal, held, held is null ? null : HeldMasters(view, mod!));
+    }
+
+    /// <summary>The read-back of a parent record a written patch holds (the navmesh repair's, the final review's MF1): the
+    /// plan of the patch as written (its own copy the top provider, as <see cref="Plan(LoadOrderResolver, FormKey, ISkyrimModGetter, IReadOnlyList{ParentTake}?, out string?)"/>
+    /// makes it, with the <paramref name="takes"/> the write was given), and every element where the copy does not hold that
+    /// plan. The copy holds when the plan is settled, every element's result is the copy's value, and no element is a value of
+    /// the patch's own that no plugin below it holds (a value one of them holds is a take of it, as the record conflict view
+    /// offers). Each failing element comes with its fix: the plugin to take it from, or the plugins to choose among.</summary>
+    public static ParentReadBack ReadBack(LoadOrderResolver resolver, FormKey parent, ISkyrimModGetter patch, IReadOnlyList<ParentTake>? takes = null)
+    {
+        var view = resolver.Capture();
+        using var session = resolver.OpenSession();
+        string name = patch.ModKey.FileName.String;
+        string id = FormIdToken.Of(parent);
+        if (WriteRefusal(view, parent, name) is { } excluded) return new(null, new[] { excluded }, Array.Empty<ParentFix>());
+        var held = patch.EnumerateMajorRecords().FirstOrDefault(r => r.FormKey == parent);
+        if (held is null) return new(null, new[] { $"'{name}' does not hold {id}" }, Array.Empty<ParentFix>());
+        var plan = PlanCore(view, session, parent, name, takes, out var bodies, out var refusal, held, HeldMasters(view, patch));
+        if (plan is null) return new(null, new[] { refusal! }, Array.Empty<ParentFix>());
+        var differences = new List<string>();
+        var fixes = new List<ParentFix>();
+        var units = (List<Element>)plan.Units!;
+        foreach (var row in plan.Rows)
+        {
+            var e = units.First(u => u.Id == row.Element);
+            object? mine = Read(held, e);
+            var others = row.ChangedBy.Where(p => !string.Equals(p, name, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (plan.Conflicts.FirstOrDefault(c => c.Property == e.Id) is { } open)
+            {
+                differences.Add($"{e.Id}: " + string.Join(", ", open.Changes.Select(c => $"'{c.Plugin}' sets {c.New.Text}")) + ", and the patch's copy does not settle it");
+                fixes.Add(new ParentFix(parent, plan.RecordType, e.Id, null, open.Changes.Select(c => c.Plugin).Where(p => !string.Equals(p, name, StringComparison.OrdinalIgnoreCase)).ToList()));
+                continue;
+            }
+            if (plan.Undecided.FirstOrDefault(c => c.Property == e.Id) is { } unread)
+            {
+                differences.Add($"{e.Id}: '{unread.Plugin}' may change it, but the text could not be read");
+                fixes.Add(new ParentFix(parent, plan.RecordType, e.Id, null, others.Count > 0 ? others : new[] { unread.Plugin }));
+                continue;
+            }
+            if (row.Why == "own")
+            {
+                // the patch's own value: a take when a plugin below holds it, else a value nobody chose
+                if (plan.Providers.Any(p => !string.Equals(p, name, StringComparison.OrdinalIgnoreCase) && Same(Read(bodies[p], e), mine))) continue;
+                var mineChange = plan.Changes.FirstOrDefault(c => c.Property == e.Id && string.Equals(c.Plugin, name, StringComparison.OrdinalIgnoreCase));
+                differences.Add($"{e.Id}: the patch holds {Show(mine)}, which no plugin below it holds"
+                                + (mineChange is null ? "" : mineChange.MadeFrom is null ? $" ({mineChange.Old.Text})" : $" ('{mineChange.MadeFrom}' sets {mineChange.Old.Text})"));
+                fixes.Add(new ParentFix(parent, plan.RecordType, e.Id, mineChange?.MadeFrom, others));
+                continue;
+            }
+            if (row.Result is not { } result || string.Equals(result, name, StringComparison.OrdinalIgnoreCase)) continue;
+            object? theirs = Read(bodies[result], e);
+            if (Same(theirs, mine)) continue;
+            differences.Add($"{e.Id}: the patch holds {Show(mine)} where '{result}' sets {Show(theirs)}");
+            fixes.Add(new ParentFix(parent, plan.RecordType, e.Id, result, new[] { result }));
+        }
+        return new ParentReadBack(plan, differences, fixes);
     }
 
     /// <summary>The refusals a carried parent meets before it is planned, the write's and the view's alike: a plugin the index

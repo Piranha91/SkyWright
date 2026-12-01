@@ -157,13 +157,18 @@ public static class NavRepairReadBack
         _ => v.ToString() ?? "?",
     };
 
-    /// <summary>Every record in the patch that is not a navmesh (the containers the write path carried) against its winner on
-    /// the plan's order. Each entry: the record, its type, its winner, holds, the differences and the fields compared. The
-    /// fixes are what the write path must forward to make each failing one the winner's: grouped by winner plugin, the
-    /// worldspaces first.</summary>
-    public static (JsonArray Records, JsonArray Fixes, int Failed) Carried(ISkyrimModGetter patch, IReadOnlyList<string> order, bool naviPlanned = false)
+    /// <summary>Every record in the patch that is not a navmesh (the records the write path carried) on the plan's order.
+    /// A carried parent (a CELL, WRLD or DIAL) is held to the parent rule's plan of the patch as written, asked of its one
+    /// owner (<see cref="ParentDelta.ReadBack"/>, with the <paramref name="takes"/> the write was given): settled, every element
+    /// the plan's result, no value nobody chose (the final review's MF1). Any other carried record is held to its winner whole.
+    /// Each entry: the record, its type, its winner, holds, the differences and the elements or fields compared. The fixes:
+    /// for a parent, one per failing element, naming the plugin to take it from ("take") or the plugins to choose among
+    /// ("choose"); for another record, what the write path must forward to make it the winner's, grouped by winner plugin.</summary>
+    public static (JsonArray Records, JsonArray Fixes, int Failed) Carried(ISkyrimModGetter patch, IReadOnlyList<string> order, bool naviPlanned = false,
+                                                                          IReadOnlyList<ParentTake>? takes = null)
     {
         var records = new JsonArray(); var fix = new List<(string Plugin, string Type, FormKey Key)>(); int failed = 0;
+        var parentFixes = new List<ParentFix>();
         // a NAVI the plan changes is held by NaviCheck (its winner with exactly the plan's entries changed), not to its winner whole
         var carried = patch.EnumerateMajorRecords().Where(r => r is not INavigationMeshGetter && !(naviPlanned && r is INavigationMeshInfoMapGetter)).ToList();
         if (carried.Count == 0) return (records, new JsonArray(), 0);
@@ -174,27 +179,57 @@ public static class NavRepairReadBack
         {
             string type = RecordNaming.StripOverlay(r.GetType().Name);
             var w = view.ResolveWinner(r.FormKey);
-            List<string> diff; List<string> compared = new();
-            if (w is null) diff = new() { $"{r.FormKey} is in no plugin of the order, so the patch's copy has no winner to equal" };
-            else if (view.GetRecord(session, w.Value.WinnerPlugin, r.FormKey, r.GetType().GetInterfaces().FirstOrDefault(i => i.Name == "I" + type + "Getter")) is not { } body)
-                diff = new() { $"the winner {w.Value.WinnerPlugin} did not yield {r.FormKey}" };
-            else (diff, compared) = ContainerDifferences(body, r);
-            if (diff.Count > 0) { failed++; if (w is not null) fix.Add((w.Value.WinnerPlugin, type, r.FormKey)); }
+            List<string> diff; int compared = 0;
+            if (r is ICellGetter or IWorldspaceGetter or IDialogTopicGetter)
+            {
+                var rb = ParentDelta.ReadBack(resolver, r.FormKey, patch, takes);
+                diff = rb.Differences.ToList();
+                compared = rb.Plan?.Rows.Count ?? 0;
+                parentFixes.AddRange(rb.Fixes);
+                if (diff.Count > 0) failed++;
+            }
+            else
+            {
+                List<string> fields = new();
+                if (w is null) diff = new() { $"{r.FormKey} is in no plugin of the order, so the patch's copy has no winner to equal" };
+                else if (view.GetRecord(session, w.Value.WinnerPlugin, r.FormKey, r.GetType().GetInterfaces().FirstOrDefault(i => i.Name == "I" + type + "Getter")) is not { } body)
+                    diff = new() { $"the winner {w.Value.WinnerPlugin} did not yield {r.FormKey}" };
+                else (diff, fields) = ContainerDifferences(body, r);
+                compared = fields.Count;
+                if (diff.Count > 0) { failed++; if (w is not null) fix.Add((w.Value.WinnerPlugin, type, r.FormKey)); }
+            }
             records.Add(new JsonObject
             {
                 ["record"] = r.FormKey.ToString(), ["type"] = type, ["winner"] = w?.WinnerPlugin, ["holds"] = diff.Count == 0,
-                ["differences"] = new JsonArray(diff.Select(x => (JsonNode)x).ToArray()), ["compared"] = compared.Count,
+                ["differences"] = new JsonArray(diff.Select(x => (JsonNode)x).ToArray()), ["compared"] = compared,
             });
         }
-        var fixes = new JsonArray(fix.GroupBy(f => f.Plugin, StringComparer.OrdinalIgnoreCase)
-            .OrderBy(g => g.Any(f => f.Type == "Worldspace") ? 0 : 1).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+        var fixes = new JsonArray(parentFixes.Select(f => (JsonNode)new JsonObject
+        {
+            ["record"] = FormIdToken.Of(f.Record), ["type"] = f.RecordType, ["element"] = f.Element, ["take"] = f.Take,
+            ["choose"] = new JsonArray(f.Choices.Select(c => (JsonNode)c).ToArray()),
+        }).Concat(fix.GroupBy(f => f.Plugin, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
             .Select(g => (JsonNode)new JsonObject
             {
                 ["source"] = g.Key,
-                ["formids"] = new JsonArray(g.OrderBy(f => f.Type == "Worldspace" ? 0 : 1).Select(f => (JsonNode)FormIdToken.Of(f.Key)).ToArray()),
-            }).ToArray());
+                ["formids"] = new JsonArray(g.Select(f => (JsonNode)FormIdToken.Of(f.Key)).ToArray()),
+            })).ToArray());
         return (records, fixes, failed);
     }
+
+    /// <summary>What a carried record of <see cref="Carried"/> was held to, in words.</summary>
+    public static string CarriedHow(JsonNode c) => (string?)c["type"] is "Cell" or "Worldspace" or "DialogTopic"
+        ? $"its parent plan, built from each plugin's own changes, {c["compared"]} elements"
+        : $"its winner {c["winner"]}, {c["compared"]} fields";
+
+    /// <summary>One line per fix of <see cref="Carried"/>, in the modder's words: a parent element's take or choice (made with
+    /// navedit write --parent-takes, or in SkyWright's record conflict view), or a forward of another record.</summary>
+    public static IEnumerable<string> FixLines(JsonArray fixes) => fixes.Select(f => f!["element"] is not null
+        ? (string?)f["take"] is { } take
+            ? $"to make carried {f["type"]} {f["record"]} hold: take its {f["element"]} from '{take}' (navedit write --parent-takes, or SkyWright's record conflict view)"
+            : $"to make carried {f["type"]} {f["record"]} hold: choose whose {f["element"]} it takes, one of {string.Join(", ", f["choose"]!.AsArray().Select(x => $"'{x}'"))} (navedit write --parent-takes, or SkyWright's record conflict view)"
+        : $"to make the carried records the winner's: housecarl_forward source={f["source"]} formids={string.Join(",", f["formids"]!.AsArray().Select(x => (string)x!))} into the patch");
 
     /// <summary>The patch's NAVI against the plan's: the winner's NAVI (the plan's winner file) with exactly the plan's entries
     /// changed: an entry the winner states gains its neighbours in place, one it does not is appended whole from the plugin that
@@ -494,9 +529,9 @@ public static class NavRepairReadBack
     }
 
     /// <summary><c>navownprobe --repair-readback PLAN.json PATCH.esp OUT.json</c>: every planned navmesh in the patch against
-    /// its winner with the plan applied, every NAVM in the patch a planned one, and every other record the patch carries (the
-    /// CELL and WRLD containers) equal to its winner on the plan's order. Exit 0 when every check holds, 1 when one fails (each
-    /// said in one sentence; a failing container names the forward that makes it the winner's), 2 when the inputs cannot be
+    /// its winner with the plan applied, every NAVM in the patch a planned one, and every carried CELL and WRLD holding its parent plan on the
+    /// plan's order (ParentDelta.ReadBack), any other carried record equal to its winner. Exit 0 when every check holds, 1 when one
+    /// fails (each said in one sentence; a failing parent element names the take that fixes it), 2 when the inputs cannot be
     /// read. A planned use_version row (navownprobe's class "use_version") is held to <paramref name="expect"/>, the expected
     /// state navedit write --repair-plan re-plans it to (GeometryDifferences, and its NAVI entries); without that map the row
     /// fails, saying where it is checked, since this read alone cannot re-plan it.</summary>
@@ -603,11 +638,10 @@ public static class NavRepairReadBack
             Console.WriteLine($"   {((bool)r!["holds"]! ? "holds" : "FAILS")}  {r["navmesh"]}" + ((bool)r["holds"]! ? "" : ": " + string.Join("; ", r["differences"]!.AsArray().Select(x => (string)x!))));
         foreach (var k in extra) Console.WriteLine($"   FAILS  {k}: in the patch but not in the plan");
         foreach (var c in carried)
-            Console.WriteLine($"   {((bool)c!["holds"]! ? "holds" : "FAILS")}  carried {c["type"]} {c["record"]} (winner {c["winner"]}, {c["compared"]} fields)"
+            Console.WriteLine($"   {((bool)c!["holds"]! ? "holds" : "FAILS")}  carried {c["type"]} {c["record"]} ({CarriedHow(c)})"
                               + ((bool)c["holds"]! ? "" : ": " + string.Join("; ", c["differences"]!.AsArray().Select(x => (string)x!))));
-        foreach (var f in fixes)
-            Console.WriteLine($"   to make the carried records the winner's: housecarl_forward source={f!["source"]} formids={string.Join(",", f["formids"]!.AsArray().Select(x => (string)x!))} into the patch");
-        Console.WriteLine($"read-back: {(failed == 0 ? "every planned navmesh is the winner with exactly the plan applied, and every carried record is its winner's" : $"{failed} check(s) fail")} -> {outPath}");
+        foreach (var line in FixLines(fixes)) Console.WriteLine("   " + line);
+        Console.WriteLine($"read-back: {(failed == 0 ? "every planned navmesh is the winner with exactly the plan applied, and every carried record holds (a parent its plan, any other its winner)" : $"{failed} check(s) fail")} -> {outPath}");
         return failed == 0 ? 0 : 1;
     }
 }

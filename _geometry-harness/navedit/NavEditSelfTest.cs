@@ -2,6 +2,8 @@ using HarnessShared;
 using Mutagen.Bethesda;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Plugins.Records;
+using System.Text.Json.Nodes;
 using Mutagen.Bethesda.Skyrim;
 
 // `navedit --selftest`: known answers for NavEdit.MoveVertices on small in-memory navmeshes (tests/test_navedit.py runs it
@@ -90,6 +92,14 @@ static class NavEditSelfTest
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         });
+
+        // The read-back of a repair's carried parents asks the parent rule's owner (ParentDelta.ReadBack; the final review's
+        // MF1): the worked example's cell (Lux's lighting under CityMod, which masters only the master and wins) and the
+        // Markarth shape of a worldspace (one mod clears a flag, a later unaware mod wins with it set) hold as built; a cell
+        // that drops Lux's change fails, and its fix names the take, not a forward from the winner.
+        Case("parent-readback-cell", () => ParentReadBackCase(world: false, dropLux: false));
+        Case("parent-readback-worldspace", () => ParentReadBackCase(world: true, dropLux: false));
+        Case("parent-readback-fix-names-the-take", () => ParentReadBackCase(world: false, dropLux: true));
 
         // C2513: the interior vertex moves 20 u east and 10 u north; the box keeps, the grid is NavGrid's for the moved mesh,
         // and the ops set exactly that vertex, the box and the grid.
@@ -1441,5 +1451,85 @@ static class NavEditSelfTest
 
         Console.WriteLine(fail == 0 ? "navedit self-test: all cases ok" : $"navedit self-test: {fail} failed");
         return fail == 0 ? 0 : 1;
+    }
+
+    /// <summary>A repair patch's carried parent, read back (NavRepairReadBack.Carried). A cell: ParentMaster.esm's interior
+    /// cell, Lux.esp (masters it) changes the ambient colour, CityMod.esp (masters only it, loads after Lux and wins)
+    /// changes the fog. The patch carries Lux's colour and CityMod's fog and masters both, as the parent rule builds it; with
+    /// <paramref name="dropLux"/> it carries CityMod's copy whole (Lux's colour lost) and masters CityMod only. A worldspace:
+    /// ParentMaster.esm's worldspace is a small world, UME.esp clears that flag, JKs.esp (masters only the master, wins)
+    /// keeps it set and renames the worldspace; the patch carries UME's cleared flag and JKs's name and masters both.</summary>
+    static string? ParentReadBackCase(bool world, bool dropLux)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "navedit-parent-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var masterKey = ModKey.FromFileName("ParentMaster.esm");
+            string P(string file) => Path.Combine(root, file);
+            void Save(SkyrimMod mod, params ModKey[] masters) => mod.BeginWrite.ToPath(P(mod.ModKey.FileName)).WithLoadOrder(masters)
+                .WithKnownMasters(masters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).WithExtraIncludedMasters(masters).Write();
+            var master = new SkyrimMod(masterKey, SkyrimRelease.SkyrimSE);
+            string a, b;
+            FormKey key;
+            if (world)
+            {
+                a = "UME.esp"; b = "JKs.esp";
+                var w = new Worldspace(master.GetNextFormKey(), SkyrimRelease.SkyrimSE) { EditorID = "ParentWorld", Flags = Worldspace.Flag.SmallWorld };
+                master.Worldspaces.Add(w); key = w.FormKey;
+                SkyrimMod Variant(string name, Action<Worldspace> change)
+                {
+                    var mod = new SkyrimMod(ModKey.FromFileName(name), SkyrimRelease.SkyrimSE);
+                    var copy = w.DeepCopy(); change(copy); mod.Worldspaces.Add(copy);
+                    return mod;
+                }
+                Save(master);
+                Save(Variant(a, x => x.Flags = 0), masterKey);
+                Save(Variant(b, x => x.EditorID = "ParentWorldJK"), masterKey);
+                var patch = Variant("RepairPatch.esp", x => { x.Flags = 0; x.EditorID = "ParentWorldJK"; });
+                Save(patch, masterKey, ModKey.FromFileName(a), ModKey.FromFileName(b));
+            }
+            else
+            {
+                a = "Lux.esp"; b = "CityMod.esp";
+                var cell = new Cell(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
+                {
+                    EditorID = "ParentCell", Flags = Cell.Flag.IsInteriorCell,
+                    Lighting = new CellLighting { AmbientColor = System.Drawing.Color.FromArgb(0, 10, 20, 30), FogNear = 5 },
+                };
+                key = cell.FormKey;
+                void Put(SkyrimMod mod, Cell c)
+                {
+                    var block = new CellBlock { BlockNumber = 0, GroupType = GroupTypeEnum.InteriorCellBlock };
+                    var sub = new CellSubBlock { BlockNumber = 0, GroupType = GroupTypeEnum.InteriorCellSubBlock };
+                    sub.Cells.Add(c); block.SubBlocks.Add(sub); mod.Cells.Records.Add(block);
+                }
+                SkyrimMod Variant(string name, Action<Cell> change)
+                {
+                    var mod = new SkyrimMod(ModKey.FromFileName(name), SkyrimRelease.SkyrimSE);
+                    var copy = cell.DeepCopy(); change(copy); Put(mod, copy);
+                    return mod;
+                }
+                Put(master, cell);
+                Save(master);
+                var lux = System.Drawing.Color.FromArgb(0, 200, 150, 100);
+                Save(Variant(a, c => c.Lighting!.AmbientColor = lux), masterKey);
+                Save(Variant(b, c => c.Lighting!.FogNear = 9), masterKey);
+                var patch = Variant("RepairPatch.esp", c => { if (!dropLux) c.Lighting!.AmbientColor = lux; c.Lighting!.FogNear = 9; });
+                if (dropLux) Save(patch, masterKey, ModKey.FromFileName(b));
+                else Save(patch, masterKey, ModKey.FromFileName(a), ModKey.FromFileName(b));
+            }
+            var order = new[] { P(masterKey.FileName), P(a), P(b) };
+            using var written = SkyrimMod.CreateFromBinaryOverlay(P("RepairPatch.esp"), SkyrimRelease.SkyrimSE);
+            var (records, fixes, failed) = NavRepairReadBack.Carried(written, order);
+            string said = records.ToJsonString() + " fixes " + fixes.ToJsonString();
+            if (records.Count != 1) return $"want one carried record, got {records.Count}: {said}";
+            if (!dropLux) return failed == 0 && (bool)records[0]!["holds"]! && fixes.Count == 0 ? null : $"the carried {(world ? "worldspace" : "cell")} as the parent rule builds it does not hold: {said}";
+            if (failed != 1) return $"a cell that drops Lux's colour must fail: {said}";
+            var fix = fixes.SingleOrDefault(f => (string?)f!["element"] == "Lighting.AmbientColor");
+            if (fix is null || (string?)fix["take"] != a || fix["source"] is not null) return $"the fix must name the take of Lighting.AmbientColor from {a}, not a forward from the winner: {said}";
+            return null;
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
     }
 }
