@@ -528,8 +528,8 @@ public sealed partial class DeltaParentTests
         }
         Assert.DoesNotContain(removed.Removed, x => x.Target == _cell);
         Assert.Contains("stays in the patch: it still carries", removed.Note);
-        Assert.Contains("'WaterMod.esp''s WaterHeight 123, which differs from 'CityMod.esp''s 1", removed.Note);
-        Assert.Contains("'Lux.esp''s Lighting.AmbientColor RGB 200,150,100, which differs from 'CityMod.esp''s RGB 10,20,30", removed.Note);
+        Assert.Contains("WaterMod.esp's Water Height 123, which differs from CityMod.esp's 1", removed.Note);
+        Assert.Contains("Lux.esp's Ambient Color (Lighting) RGB 200,150,100, which differs from CityMod.esp's RGB 10,20,30", removed.Note);
         Assert.Equal(ModWater, written.EnumerateMajorRecords<ICellGetter>().Single().WaterHeight);
         var masters = written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
         Assert.Contains("WaterMod.esp", masters); Assert.Contains("Lux.esp", masters);
@@ -568,7 +568,7 @@ public sealed partial class DeltaParentTests
         Assert.Contains(removed.Removed, x => x.Target == _cell);
         Assert.DoesNotContain(removed.Removed, x => x.Target == worldKey);
         Assert.Contains("also removed the carried parent cell", removed.Note);
-        Assert.Contains($"the worldspace {FormIdToken.Of(worldKey)} stays in the patch: it still carries 'CityMod.esp''s Flags.SmallWorld set, which differs from 'WaterMod.esp''s not set", removed.Note);
+        Assert.Contains($"the worldspace {FormIdToken.Of(worldKey)} stays in the patch: it still carries CityMod.esp's Small World (Flags) set, which differs from WaterMod.esp's not set", removed.Note);
         using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
         Assert.Empty(written.EnumerateMajorRecords<ICellGetter>());
         Assert.Single(written.EnumerateMajorRecords<IWorldspaceGetter>());
@@ -593,7 +593,7 @@ public sealed partial class DeltaParentTests
             removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
         Assert.True(removed.Success, removed.Error);
         Assert.DoesNotContain(removed.Removed, x => x.Target == _cell);
-        Assert.Contains("stays in the patch: whether it equals 'WaterMod.esp''s copy cannot be told, since its Name could not be read", removed.Note);
+        Assert.Contains("stays in the patch: whether it equals WaterMod.esp's copy cannot be told, since its Name could not be read", removed.Note);
     }
 
     /// <summary>The final review's N4: a choice naming a record the write does not carry is refused in the same answer as

@@ -347,7 +347,7 @@ public sealed partial class DeltaParentTests : IDisposable
         var removed = RemoveChild();
         Assert.True(removed.Success, removed.Error);
         Assert.DoesNotContain(removed.Removed, x => x.Target == _cell);
-        Assert.Contains($"the cell {FormIdToken.Of(_cell)} stays in the patch: it still carries 'Lux.esp''s Lighting.AmbientColor RGB 200,150,100, which differs from 'WaterMod.esp''s RGB 10,20,30; remove it too if you no longer want that", removed.Note);
+        Assert.Contains($"the cell {FormIdToken.Of(_cell)} stays in the patch: it still carries Lux.esp's Ambient Color (Lighting) RGB 200,150,100, which differs from WaterMod.esp's RGB 10,20,30; remove it too if you no longer want that", removed.Note);
         Assert.Equal(before, CellRecordBytes(PatchPath));
         Assert.Contains("Lux.esp", WrittenCellMasters());
         using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
@@ -383,7 +383,7 @@ public sealed partial class DeltaParentTests : IDisposable
         Assert.True(removed.Success, removed.Error);
         Assert.DoesNotContain(removed.Removed, x => x.Target == _cell);
         Assert.Contains("stays in the patch: it still carries", removed.Note);
-        Assert.Contains("the patch's own Lighting.FogNear 77, which differs from 'WaterMod.esp''s 5", removed.Note);
+        Assert.Contains("the patch's own Fog Near (Lighting) 77, which differs from WaterMod.esp's 5", removed.Note);
         Assert.Equal(before, CellRecordBytes(PatchPath));
         var masters = WrittenCellMasters();
         Assert.Contains("Lux.esp", masters); Assert.Contains("WaterMod.esp", masters);
@@ -408,9 +408,9 @@ public sealed partial class DeltaParentTests : IDisposable
         Assert.True(File.Exists(PatchPath), answer);
         if (ownValue) EditPatchCell(c => c.Lighting!.FogNear = 77, "DeltaMaster.esm", "Lux.esp", "WaterMod.esp");
         var said = await writer.RevertWrittenAsync(_child, Path.GetDirectoryName(PatchPath)!);
-        Assert.Contains($"the cell {FormIdToken.Of(_cell)} stays in the patch: it still carries 'Lux.esp''s Lighting.AmbientColor", said);
+        Assert.Contains($"the cell {FormIdToken.Of(_cell)} stays in the patch: it still carries Lux.esp's Ambient Color (Lighting)", said);
         Assert.Contains("it keeps the carried cell", said);
-        if (ownValue) Assert.Contains("the patch's own Lighting.FogNear 77", said);
+        if (ownValue) Assert.Contains("the patch's own Fog Near (Lighting) 77", said);
     }
 
     List<string> WrittenCellMasters()

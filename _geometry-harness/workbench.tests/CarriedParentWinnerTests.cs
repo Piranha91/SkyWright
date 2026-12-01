@@ -515,7 +515,7 @@ public sealed class CarriedParentWinnerTests : IDisposable
         var result = RemoveTools.Remove(svc, formids: new[] { _child.ToString() }, into: Path.GetDirectoryName(path));
         Assert.DoesNotContain("error:", result);
         // the coordinator's S5 ruling (Transfer.MD 2026-11-30 17:26:35): the carried cell held no other record of the patch
-        // and no value of its own, so it goes with its last child, and the answer says so (it used to stay, masterless)
+        // and equals the winner below, so it goes with its last child, and the answer says so (it used to stay, masterless)
         Assert.Contains("also removed the carried parent cell", result);
         using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
         Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());

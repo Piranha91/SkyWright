@@ -1154,7 +1154,7 @@ public static class WritePatchBuilder
             return RemovalOutcome.Fail(
                 $"refused — {problems.Count} of {targets.Count} target(s) not carried by the patch; NOTHING removed:\n  - "
                 + string.Join("\n  - ", problems));
-        // A carried parent left with nothing of the patch and no value of its own goes too; one that stays keeps its masters.
+        // A carried parent left with nothing of the patch goes too only when it equals the winner below; one that stays keeps its masters.
         string? parentNote;
         IReadOnlyList<ModKey> keptMasters;
         try { parentNote = CarriedParents.Undo(patchMod, view, session, toRemove, out keptMasters); }

@@ -484,6 +484,17 @@ public static class ParentDelta
         return new ParentReadBack(plan, differences, fixes);
     }
 
+    /// <summary>An element as the record conflict view names its row, for a sentence: its label in words, with the field it
+    /// sits in where that is another ("Ambient Color (Lighting)", "Water Height", "Small World (Flags)"); the element path
+    /// where the plan has no row for it.</summary>
+    internal static string RowName(ParentPlan plan, string element)
+    {
+        if (plan.Rows.FirstOrDefault(r => r.Element == element) is not { } row) return element;
+        static string Words(string s) => System.Text.RegularExpressions.Regex.Replace(s, "(?<=[a-z0-9])(?=[A-Z])", " ");
+        string label = Words(row.Label), group = Words(row.Group);
+        return string.Equals(label, group, StringComparison.Ordinal) ? label : $"{label} ({group})";
+    }
+
     /// <summary>For undo (the final review's SF1): the elements where <paramref name="held"/>, the patch's copy of a parent it
     /// is about to drop, differs from <paramref name="winner"/>'s copy below it, which the game takes once the patch's copy is
     /// gone. Each: the element, the copy's value, whose value it was (the plan's result; null where none settled it) and the

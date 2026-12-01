@@ -204,21 +204,21 @@ internal static class CarriedParents
             var plan = ParentDelta.PlanCore(view, session, parent, name, null, out var planBodies, out var refusal, body, heldMasters);
             if (plan is null)
             {
-                stays.Add($"the {what} stays in the patch: whether it equals '{below.WinnerPlugin}''s copy cannot be told ({refusal?.TrimEnd('.')})");
+                stays.Add($"the {what} stays in the patch: whether it equals {below.WinnerPlugin}'s copy cannot be told ({refusal?.TrimEnd('.')})");
                 continue;
             }
             var differs = ParentDelta.LostOnRemoval(plan, planBodies, body, below.WinnerPlugin);
-            var unread = differs.Where(g => g.Value == ParentDelta.UnreadText || g.WinnerValue == ParentDelta.UnreadText).Select(g => g.Element).ToList();
+            var unread = differs.Where(g => g.Value == ParentDelta.UnreadText || g.WinnerValue == ParentDelta.UnreadText).Select(g => ParentDelta.RowName(plan, g.Element)).ToList();
             if (unread.Count > 0)
             {
-                stays.Add($"the {what} stays in the patch: whether it equals '{below.WinnerPlugin}''s copy cannot be told, since its {string.Join(", ", unread)} could not be read; remove it too if you no longer want it");
+                stays.Add($"the {what} stays in the patch: whether it equals {below.WinnerPlugin}'s copy cannot be told, since its {string.Join(", ", unread)} could not be read; remove it too if you no longer want it");
                 continue;
             }
             if (differs.Count > 0)
             {
-                string Whose(string? p) => p is null ? "" : string.Equals(p, name, StringComparison.OrdinalIgnoreCase) ? "the patch's own " : $"'{p}''s ";
+                string Whose(string? p) => p is null ? "" : string.Equals(p, name, StringComparison.OrdinalIgnoreCase) ? "the patch's own " : $"{p}'s ";
                 stays.Add($"the {what} stays in the patch: it still carries "
-                          + string.Join("; ", differs.Select(g => $"{Whose(g.Whose)}{g.Element} {g.Value}, which differs from '{below.WinnerPlugin}''s {g.WinnerValue}"))
+                          + string.Join("; ", differs.Select(g => $"{Whose(g.Whose)}{ParentDelta.RowName(plan, g.Element)} {g.Value}, which differs from {below.WinnerPlugin}'s {g.WinnerValue}"))
                           + "; remove it too if you no longer want that");
                 continue;
             }
@@ -238,8 +238,7 @@ internal static class CarriedParents
         var said = new List<string>();
         if (removed.Count > 0)
             said.Add(removed.Count == 1
-                // the single case keeps the recorded wording (an identical copy holds no value of its own)
-                ? $"also removed the carried parent {removed[0].What}, since the patch held nothing else of it and no value of its own"
+                ? $"also removed the carried parent {removed[0].What}, since the patch held nothing else of it and it was identical to the copy the game uses without it"
                 : $"also removed the carried parents {string.Join(", ", removed.Select(r => r.What))}, since the patch held nothing else of them and each was identical to the copy the game uses without it");
         said.AddRange(stays);
         if (kept.Count > 0) said.Add($"kept the carried parent {string.Join("; ", kept)}, with the masters of what it carries");
