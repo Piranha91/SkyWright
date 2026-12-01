@@ -113,8 +113,12 @@ def resolution(reference, page_id, facts):
             or (key == "pageMod" and value is True) or (key == "unresolved" and nonempty(value)), f"invalid {key} reference")
     if key == "unresolved":
         return answer("cannot-be-resolved", value)
-    if facts is None or not facts.get("complete"):
+    if facts is None:
         return answer("cannot-be-resolved", "complete current profile facts were not supplied")
+    if not facts.get("complete"):
+        warnings = "; ".join(str(warning) for warning in facts.get("warnings", []) if warning)
+        return answer("cannot-be-resolved", "the supplied profile facts are incomplete: "
+                      + (warnings or "the exporter marked them incomplete without a warning"))
     active = {p["name"].lower(): p["name"] for p in facts["activePlugins"]}
     if key == "plugin":
         return answer("resolved", "the exact filename is active", [active[value.lower()]]) if value.lower() in active else answer(

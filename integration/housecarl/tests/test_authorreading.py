@@ -116,6 +116,16 @@ class AuthorReadingTests(unittest.TestCase):
         self.assertEqual("cannot-be-resolved", report["claims"][0]["resolution"]["status"])
         self.assertIn("several", report["claims"][0]["resolution"]["reason"])
 
+    def test_incomplete_facts_name_the_warning_instead_of_claiming_absence(self):
+        self.facts.update(complete=False, warnings=["metadata for enabled mod Beta is unavailable"])
+        report = A.verify(self.pages, self.claims, self.facts)
+        mention = report["claims"][0]["resolution"]["mentions"][0]
+        self.assertEqual("cannot-be-resolved", mention["status"])
+        self.assertIn("incomplete", mention["reason"])
+        self.assertIn(self.facts["warnings"][0], mention["reason"])
+        self.assertNotIn("not supplied", mention["reason"])
+        self.assertEqual([], report["rules"])
+
     def test_changed_profile_file_and_new_plugin_invalidate_facts(self):
         original = self.meta.read_bytes()
         self.meta.write_bytes(b"changed")
