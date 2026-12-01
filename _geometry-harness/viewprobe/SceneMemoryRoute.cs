@@ -54,13 +54,19 @@ internal static class SceneMemoryRoute
             $"scene memory: fast (memory free) - {fastThreads} read-ahead thread(s), the session keeps its reads; {readings}", null);
     }
 
-    /// <summary>The way for this machine now (or the test stand-in's readings).</summary>
+    /// <summary>The way for this machine now (or the test stand-in's readings). Read before every non-live build, a
+    /// probe's shots included, so the way follows the memory as it changes. Only a contended reading lists the other
+    /// programs (to name the ones holding the memory): that list cost a median 108 ms of the 137 ms a full read took per
+    /// build (round-3 measure, 40 calls, logs/memroute-cost.txt); the readings alone take microseconds.</summary>
     internal static Decision Read()
     {
-        long own;
-        using (var me = System.Diagnostics.Process.GetCurrentProcess()) own = me.PrivateMemorySize64;
-        var (readings, others, from) = MemoryReadingsReader.Read(own);
-        return Decide(readings, others, Math.Max(1, Environment.ProcessorCount / 2), from);
+        long own = MemoryReadingsReader.OwnPrivate();
+        int threads = Math.Max(1, Environment.ProcessorCount / 2);
+        var (readings, none, from) = MemoryReadingsReader.Read(own, withOthers: false);
+        var decision = Decide(readings, none, threads, from);
+        if (decision.Case != MemoryCase.Contended) return decision;
+        var (again, others, fromAgain) = MemoryReadingsReader.Read(own);
+        return Decide(again, others, threads, fromAgain);
     }
 
     /// <summary>The last whole-scene build's decision, for the window's status; null before any.</summary>

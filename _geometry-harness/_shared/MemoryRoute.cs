@@ -162,8 +162,11 @@ public static class MemoryReadingsReader
     static readonly HashSet<string> SystemNames = new(StringComparer.OrdinalIgnoreCase)
         { "System", "Idle", "Registry", "Memory Compression", "Secure System", "vmmem", "vmmemWSL" };
 
-    /// <summary>The readings, the other programs by memory held, and the name of where the readings came from.</summary>
-    public static (MemoryReadings Readings, IReadOnlyList<ProcessUse> Others, string From) Read(long ownPrivate)
+    /// <summary>The readings, the other programs by memory held, and the name of where the readings came from. Without
+    /// <paramref name="withOthers"/> the machine's programs are not listed (an empty list; the test stand-in's are given
+    /// either way): the list is the costly part, about 0.1 s on a desktop with 780 processes (round-3 measure,
+    /// scene-build-profile/round3/logs/memroute-cost.txt), against microseconds for the memory readings.</summary>
+    public static (MemoryReadings Readings, IReadOnlyList<ProcessUse> Others, string From) Read(long ownPrivate, bool withOthers = true)
     {
         long gcAvailable = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
         var test = Environment.GetEnvironmentVariable(TestVariable);
@@ -174,7 +177,7 @@ public static class MemoryReadingsReader
         long? limit = null; string source = "none";
         if (job is { } j) { limit = Math.Min(j, gcAvailable); source = JobSource(j, gcAvailable); }
         else if (gcAvailable < totalPhys) { limit = gcAvailable; source = "GC heap hard limit"; }
-        return (new MemoryReadings(totalPhys, avail, ownPrivate, limit, source), Others(), "this machine");
+        return (new MemoryReadings(totalPhys, avail, ownPrivate, limit, source), withOthers ? Others() : Array.Empty<ProcessUse>(), "this machine");
     }
 
     /// <summary>How a job object's limit is named: the GC heap's share when the runtime took one (75 % of the job by default).</summary>
@@ -301,4 +304,30 @@ public static class MemoryReadingsReader
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     static extern bool QueryInformationJobObject(IntPtr job, int infoClass, ref ExtendedLimit info, uint length, IntPtr returned);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessMemoryCounters
+    {
+        public uint Cb, PageFaultCount;
+        public UIntPtr PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage,
+                       QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage, PrivateUsage;
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool K32GetProcessMemoryInfo(IntPtr process, ref ProcessMemoryCounters counters, uint cb);
+
+    /// <summary>This process's private bytes (commit), as <see cref="System.Diagnostics.Process.PrivateMemorySize64"/>
+    /// gives them, without its cost: on Windows that property lists every process on the machine to find this one
+    /// (about 30 ms with 780 processes, round-3 measure, scene-build-profile/round3/logs/memroute-cost-final.txt);
+    /// GetProcessMemoryInfo on this process takes microseconds.</summary>
+    public static long OwnPrivate()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var c = new ProcessMemoryCounters { Cb = (uint)Marshal.SizeOf<ProcessMemoryCounters>() };
+            if (K32GetProcessMemoryInfo(new IntPtr(-1), ref c, c.Cb)) return (long)(ulong)c.PrivateUsage;
+        }
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        return me.PrivateMemorySize64;
+    }
 }
