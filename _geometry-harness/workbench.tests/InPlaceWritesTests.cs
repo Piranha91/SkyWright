@@ -284,6 +284,16 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public void A_session_file_that_cannot_be_written_leaves_no_half_written_temporary_file()
+    {
+        var path = Path.Combine(_w.Root, "sessions", "plan-arm.json");
+        Directory.CreateDirectory(path);   // the move onto the session file fails: a folder holds its name
+        var ex = Record.Exception(() => SessionFile.Write(path, new SessionData("plan", "arm", null, null, null, [], [])));
+        Assert.True(ex is IOException or UnauthorizedAccessException, $"the write did not fail as the test needs: {ex}");
+        Assert.False(File.Exists(path + ".tmp"), "a failed session save left its temporary file behind");
+    }
+
+    [Fact]
     public async Task A_second_write_while_one_runs_is_refused_as_not_started()
     {
         var s = Scene();
