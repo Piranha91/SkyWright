@@ -8951,6 +8951,41 @@ def copy_folder(row: dict) -> str | None:
     return parts[-2] if len(parts) >= 2 else None
 
 
+def author_reading_text(reading):
+    """Display the verified AI reading without reducing unresolved claims to zero advice."""
+    parts = [str(reading.get("label") or "AI reading of the author's page") + ": "
+             + str(reading.get("readingStatus") or "not-read") + "."]
+    if reading.get("model"):
+        parts.append("Model: " + str(reading["model"]) + ".")
+    for page in reading.get("pages") or []:
+        if page.get("availability") != "available":
+            parts.append(f"Page {page.get('pageId')} unavailable: {page.get('reason') or 'no saved page supplied'}.")
+        elif page.get("reading") != "read":
+            parts.append(f"Page {page.get('pageId')} is available but no model reading was supplied.")
+        else:
+            parts.append(f"Page {page.get('pageId')} read; source {page.get('url') or 'unknown'}, saved {page.get('readDate') or 'date unknown'}.")
+    for claim in reading.get("claims") or []:
+        parts.append(str(claim.get("interpretation") or "Unexplained claim") + ".")
+        if claim.get("qualifier"):
+            parts.append("Qualifier: " + str(claim["qualifier"]) + ".")
+        if claim.get("symptom"):
+            parts.append("Symptom: " + str(claim["symptom"]) + ".")
+        cond = claim.get("conditionResult") or {}
+        if cond.get("text"):
+            parts.append(f"Condition: {cond['text']} — {cond.get('state') or 'unknown'} ({cond.get('reason') or 'not decided'}).")
+        resolved = claim.get("resolution") or {}
+        parts.append(f"Profile: {resolved.get('status') or 'cannot-be-resolved'} — {resolved.get('reason') or 'not checked'}.")
+        for mention in resolved.get("mentions") or []:
+            plugins = ", ".join(mention.get("activePlugins") or [])
+            parts.append(f"{mention.get('asWritten')}: {mention.get('status')}; {mention.get('reason')}"
+                         + (f"; active: {plugins}" if plugins else "") + f"; model confidence {mention.get('confidence')}.")
+        for quote in claim.get("quotes") or []:
+            parts.append(f"Quote ({quote.get('passageId')}, {quote.get('start')}–{quote.get('end')}): “{quote.get('quote')}”")
+        parts.append("Source: " + str(claim.get("source") or "unknown") + ".")
+    parts.append(str(reading.get("statementsNote") or "Author advice is unassessed."))
+    return " ".join(parts)
+
+
 def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundle_dir_as_given: str,
                  location_scopes: dict | None = None, sibling_dir: Path | None = None,
                  sibling_as_given: str | None = None, order_setups: list | None = None,
@@ -9795,20 +9830,12 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
         check_id, arm_id = r.get("checkId"), r.get("armId")
         plain_ = bind(templates.get("catalogue", ""), {"count": r.get("count"), "unit": r.get("unit"), "armId": arm_id})
         adv_ = advice_by.get((check_id, arm_id)) or {}
-        if (isinstance(adv_.get("rules"), int) and isinstance(adv_.get("clashCount"), int)
-                and templates.get("catalogueAdvice")):
-            # an author's page states order rules and clashes: said apart, each clash with the mod it names (item 23)
-            cl_ = [str(c_.get("namedModName") or c_.get("namedModId") or "") + (f" ({c_['symptom']})" if c_.get("symptom")
-                                                                                 else "")
-                   for c_ in adv_.get("clashes") or [] if isinstance(c_, dict)]
-            plain_ = bind(templates["catalogueAdvice"], {
-                "rules": adv_["rules"], "ruleNoun": "rule" if adv_["rules"] == 1 else "rules",
-                "clashes": adv_["clashCount"], "clashNoun": "clash" if adv_["clashCount"] == 1 else "clashes",
-                "named": (": " + "; ".join(x for x in cl_ if x)) if any(cl_) else "", "armId": arm_id})
+        if adv_.get("label") == "AI reading of the author's page":
+            plain_ = author_reading_text(adv_)
         add({"id": None, "kind": "catalogue", "priority": 6, "checkId": check_id, "family": b.check_family(check_id),
              "armId": arm_id, "part": r.get("part"), "title": b.check_title(check_id),
              "strength": (b.checks.get(check_id, {}).get("evidence") or {}).get("strength"), "verdict": None,
-             "plain": plain_,
+             "plain": plain_, "authorReading": adv_ if adv_.get("label") else None,
              "counts": {"count": r.get("count"), "unit": r.get("unit"), "resultKind": r.get("kind")},
              "evidenceIds": eids_for(check_id, arm_id, r.get("part")), "rows": []})
 
@@ -9835,6 +9862,13 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
              "strength": None, "verdict": None, "plain": bind(templates.get("unassessed", "{text}"), {"text": text}),
              "counts": counts or {}, "evidenceIds": eids_for(check_id, arm_id, None) if check_id and arm_id else [],
              "rows": []})
+
+    completed_readings = {(r.get("checkId"), r.get("armId")) for r in ev.get("completedCatalogues") or []}
+    for key, reading in advice_by.items():
+        if key not in completed_readings and reading.get("label") == "AI reading of the author's page":
+            un_add("author-reading", "Author advice unassessed", author_reading_text(reading),
+                   {"readingStatus": reading.get("readingStatus"), "pages": reading.get("pages") or []},
+                   reading.get("checkId"), reading.get("armId"))
 
     states = un.get("statesNotExplored")
     if states:

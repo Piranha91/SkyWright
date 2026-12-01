@@ -14,18 +14,18 @@ public static class AiList
     /// <summary>The adapter kinds an AI-side row may have. media: supplied pictures and clips, assessed at bundle;
     /// mcp-only: a check only houseCARL's record tools read, left open by the plan for `evalcontrol import`;
     /// live-import: a check a live game driver measures (the live switch check), planned only when opted in, open
-    /// until `evalcontrol import` binds the driver's export; adviceprobe: a probe of this module's build that reads a
-    /// mod page's stated order offline, run as a child (ModuleRows), its result a discovery listing; patchfind: a patch-finding
+    /// until `evalcontrol import` binds the driver's export; author-reading: an imported AI reading with verified
+    /// quotations and profile references, never an automatic prose detector; patchfind: a patch-finding
     /// probe of this module's build (patchfind, fomodprobe, poolprobe) writing a schema-1 hit list, run as a
     /// child.</summary>
     public static readonly Registry.Vocabulary Vocabulary = new(
-        AdapterKinds: new HashSet<string>(StringComparer.Ordinal) { "media", "mcp-only", "live-import", "author-reading", "adviceprobe", "patchfind" },
+        AdapterKinds: new HashSet<string>(StringComparer.Ordinal) { "media", "mcp-only", "live-import", "author-reading", "patchfind" },
         KindsNeedingReason: new HashSet<string>(StringComparer.Ordinal) { "mcp-only" },
         ResultKinds: new HashSet<string>(StringComparer.Ordinal) { "discovery" },
         KindsWithoutOutput: new HashSet<string>(StringComparer.Ordinal) { "media", "mcp-only", "live-import", "author-reading" },
         KindsRequiringOptIn: new HashSet<string>(StringComparer.Ordinal) { "live-import" },
-        KindsWithChild: new HashSet<string>(StringComparer.Ordinal) { "adviceprobe", "patchfind" },
-        EvidenceStrengths: new HashSet<string>(StringComparer.Ordinal) { "supplied-media", "record-fact", "engine-observation" });
+        KindsWithChild: new HashSet<string>(StringComparer.Ordinal) { "patchfind" },
+        EvidenceStrengths: new HashSet<string>(StringComparer.Ordinal) { "supplied-media", "record-fact", "engine-observation", "AI reading with verified quotations" });
 
     /// <summary>The kinds the overlay plan records by their own name and never runs: an mcp-only or live-import row
     /// waits for an import. (A media row is planned and accounted at evaluate, then assessed by bundle --media.)</summary>

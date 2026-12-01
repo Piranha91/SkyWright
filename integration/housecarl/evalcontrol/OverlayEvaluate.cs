@@ -137,7 +137,7 @@ public static class OverlayFinalize
         un["familiesUnsupportedOrManual"] = Families(un, plan);
         un["mediaUnassessed"] = MediaSentence;
         un["runtimeObservations"] = LiveScope.RuntimeObservations(receipts);
-        disposition["discovery"] = DiscoveryBlock(disposition, run, plan, receipts);
+        disposition["discovery"] = DiscoveryBlock(disposition, run, plan, receipts, badKeys);
         disposition[OverlayPlan.Key] = plan[OverlayPlan.Key];
     }
 
@@ -156,7 +156,7 @@ public static class OverlayFinalize
     /// module's probes searched and found, each relevant hit qualified by runcontrol's byte rule over the plugins the
     /// app scan's accepted receipts consumed (DerivedRows.Qualify, never a second rule), the app's supplied files as its
     /// qualification receipt states them, and the author's advice. A report reads it on a joined bundle.</summary>
-    static PyDict DiscoveryBlock(PyDict disposition, string run, PyDict plan, PyDict receipts)
+    static PyDict DiscoveryBlock(PyDict disposition, string run, PyDict plan, PyDict receipts, PyDict badKeys)
     {
         var (app, output) = ModuleDiscovery.AppSource(run, plan);
         var appReceipts = Receipts.ReadReceipts(app);
@@ -172,7 +172,7 @@ public static class OverlayFinalize
         // the app's qualification receipt: the first one whose derived block carries candidates (the supplied files)
         var qualified = appReceipts.Select(kv => PyValue.Dict(kv.Value)).FirstOrDefault(r => PyValue.Truthy(Ev.OrEmpty(r.Get("derived")).Get("candidates")));
         var (hitRows, notRelevant, unreadable, hitsNotSearched) = ModuleDiscovery.DiscoveryHitRows(run, plan, receipts, DerivedRows.ConsumedBy(appReceipts), relevant);
-        var notSearched = new List<object?> { "the Nexus network API (this runner never fetches; advice is read offline from the catalogue snapshot)" };
+        var notSearched = new List<object?> { "the Nexus network API (this runner never fetches; author readings are imported with saved page evidence)" };
         notSearched.AddRange(hitsNotSearched);
         var candidates = qualified != null ? Ev.Items(Ev.OrEmpty(qualified.Get("derived")).Get("candidates")).ToList() : new List<object?>();
         candidates.AddRange(hitRows);
@@ -183,7 +183,7 @@ public static class OverlayFinalize
             ["sourcesNotSearched"] = notSearched,
             ["notRelevant"] = notRelevant,
             ["candidates"] = candidates,
-            ["advice"] = ModuleRows.Advice(run, receipts),
+            ["advice"] = ModuleRows.Advice(run, plan, receipts, badKeys),
             ["listings"] = catalogues.Where(c => Ev.Eq(Ev.G(c, "kind"), "discovery")).ToList(),
             ["relevance"] = ModuleDiscovery.Relevance(run, plan, receipts, relevant),
             ["note"] = "a Nexus hit is a lead: a downloadable file stays unqualified until its actual payload was in an evaluated arm",

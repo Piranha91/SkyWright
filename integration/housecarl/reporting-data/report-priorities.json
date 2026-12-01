@@ -111,7 +111,6 @@
     "reclassified": "On arm {armId}, {probe} reports {reclassified} reclassified record(s) (changed hands with the defect intact) and {repaired} repaired; created {created}, unmeasured {unmeasured}. Verdict {verdict}.",
     "null": "No finding in the completed check on arm {armId}{partText}; {coverage} coverage line(s) declared. This says the completed check found nothing in what it judged, and nothing more.",
     "catalogue": "{count} {unit} catalogued on arm {armId}. A catalogue is evidence, not a defect; it completes its check and is never a finding.",
-    "catalogueAdvice": "The author's pages state {rules} load-order {ruleNoun} and {clashes} {clashNoun} on arm {armId}{named}. A catalogue is evidence, not a defect; it completes its check and is never a finding.",
     "missing": "Required check with no accepted result on arm {armId}: status {status}. {cause}",
     "unassessed": "{text}",
     "unassessed-media": "Media item {basename} ({mediaId}; {mediaKind}; arm {armId}) was not admitted as evidence: {reason}. It illustrates nothing in this report; its declared path is in the evidence index.",
@@ -962,7 +961,7 @@
       "records.declared-host-edges": "Objects linked to a declared parent or host",
       "geometry.declared-dependencies": "Objects linked to a declared parent or host",
       "state.switch-census": "Quest and switch-controlled objects",
-      "patch.author-advice": "The patch author's stated requirements",
+      "patch.author-advice": "AI reading of the author's requirements",
       "patch.candidate-qualification": "Whether the patch is intended for these exact mods",
       "patch.discovery-installed": "Other installed patches for the same mods",
       "patch.order-evaluation": "Which tested load order has fewer measured problems"

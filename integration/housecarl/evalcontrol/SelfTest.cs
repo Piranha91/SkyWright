@@ -32,7 +32,6 @@ public static partial class SelfTest
         LiveCases(Load("live.json"));
         AdviceCases();
         AuthorReadingCases();
-        AdviceGenericCases(Load("advice.json"));
         DiscoveryCases(Load("discovery.json"));
         EvaluateCases(Load("evaluate.json"));
         ImportedEvidenceCases(Load("finalize-imports.json"));

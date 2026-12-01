@@ -96,6 +96,12 @@ public static partial class SelfTest
         foreach (string file in new[] { "claims.json", "archive-9001.json", "archive-9002.json", "profile-facts.json", "report-9001.json", "rules-9001.json" })
             if (!files.Any(f => Path.GetFileName(Ev.Str(f.Get("path"))) == file && PlanArms.IsSha256(f.Get("sha256")))) return $"missing hashed evidence {file}";
         if (Ev.OrEmpty(receipt.Get("result")).Get("detector") is not "catalogue") return "a model reading was credited as a detector verdict";
+        var receipts = new PyDict { [cid + "__" + aid] = receipt };
+        var advice = ModuleRows.Advice(t.Root, plan, receipts, new PyDict());
+        if (advice.Count != 1 || !Ev.Eq(D(advice[0]).Get("readingStatus"), "read")) return "the disposition lost the accepted reading";
+        var stale = ModuleRows.Advice(t.Root, plan, receipts, new PyDict { [cid + "__" + aid] = "changed" });
+        if (!Ev.Eq(D(stale[0]).Get("readingStatus"), "not-read") || D(stale[0]).Get("rules") is not null)
+            return "a stale reading was credited as advice";
         var origins = ImportedEvidence.Rows(ledger, new PyDict { [cid + "__" + aid] = receipt }, new PyDict());
         string provenance = string.Join("\n", ImportedEvidence.Section(new PyDict { ["importedEvidence"] = origins }));
         if (!provenance.Contains(AuthorReadingImport.Label) || provenance.Contains("capture token and time checked")) return "author reading was described as a token-verified record capture";

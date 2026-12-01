@@ -26,7 +26,8 @@ Each claim has:
   code-point offsets, and the exact `quote`. Cite multiple passages separately.
 - `mentions`, each with a unique `id`, `asWritten` text present in a quote,
   `confidence` (`high`, `medium`, `low`), and `reference`. A reference names exactly
-  one `plugin` filename, integer `nexusId`, or `pageMod: true`. These identities are
+  one `plugin` filename, integer `nexusId`, `pageMod: true`, or `unresolved` with a nonempty reason.
+  Use `unresolved` when the page gives a name but no confirmed identity; never guess a filename or id. These identities are
   the model's proposed interpretation; code only confirms the named profile facts.
 - Optional `condition` with the author's condition `text` and structured `check`.
   Check kinds: `plugin-active` (plugin), `nexus-active` (nexusId), `installed-file`

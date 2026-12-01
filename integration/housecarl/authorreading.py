@@ -99,11 +99,13 @@ def current_facts(facts):
 def resolution(reference, page_id, facts):
     def answer(status, why, plugins=()):
         return {"status": status, "reason": why, "activePlugins": list(plugins)}
-    require(isinstance(reference, dict) and len(reference) == 1, "each reference must name one plugin, Nexus id or pageMod")
+    require(isinstance(reference, dict) and len(reference) == 1, "each reference must name one plugin, Nexus id, pageMod or unresolved reason")
     key, value = next(iter(reference.items()))
-    require(key in ("plugin", "nexusId", "pageMod"), f"unsupported reference kind {key}")
+    require(key in ("plugin", "nexusId", "pageMod", "unresolved"), f"unsupported reference kind {key}")
     require((key == "plugin" and nonempty(value)) or (key == "nexusId" and type(value) is int and value > 0)
-            or (key == "pageMod" and value is True), f"invalid {key} reference")
+            or (key == "pageMod" and value is True) or (key == "unresolved" and nonempty(value)), f"invalid {key} reference")
+    if key == "unresolved":
+        return answer("cannot-be-resolved", value)
     if facts is None or not facts.get("complete"):
         return answer("cannot-be-resolved", "complete current profile facts were not supplied")
     active = {p["name"].lower(): p["name"] for p in facts["activePlugins"]}

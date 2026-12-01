@@ -519,3 +519,17 @@ Report in this order, so the user can stop reading as soon as they have their an
   contested only on the merged `TIFC` count. The real dialogue conflict surface is the merged line
   order (`housecarl_records` with `project={"form": "info_order"}`) and the rules in houseCARL's own
   dialogue document in houseCARL's own repository.
+
+### Reading author requirements and advice
+
+For `patch.author-advice`, use the module's `pagetext` and `pagetext/AUTHOR-READING.md` contract. Prepare full saved
+provider archives for the target and every required neighbour, with the baseline profile facts. Read each whole
+cleaned description and its requirements before proposing claims; keep whose page each passage belongs to.
+Record the exact quotes, passage ids, Unicode spans and text hashes, the names as written, proposed identities and
+confidence, interpretation, conditions and any stronger qualifier. Use an explicit unresolved reason instead of a
+guessed filename or Nexus id. Keep a named clash's symptom; do not turn it into an ordering remedy.
+Run the single `authorreading.py` verifier, inspect its resolutions, then supply its raw pages and claims to
+`evalcontrol import` using the documented author-reading descriptor. Import regenerates preparation and verification;
+the supplied report alone cannot complete the check. Keep raw archives and the claims with the evaluation evidence.
+The report must say **AI reading of the author's page**, and retain unknown conditions and unresolved claims. A page
+that is missing and a page that is available but not read are different unassessed states; neither means no advice.

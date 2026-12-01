@@ -143,6 +143,21 @@ class AuthorReadingTests(unittest.TestCase):
         self.assertEqual([], report["clashes"])
         self.assertEqual("not-in-this-profile", report["claims"][0]["resolution"]["status"])
 
+    def test_explicit_unresolved_reference_preserves_the_named_clash(self):
+        self.claim.update(kind="clash", symptom="The model records a blocked entrance.",
+                          condition={"text": "Depends on the installer option", "check": {"kind": "unknown"}})
+        self.claim.pop("order")
+        reason = "The page names this mod but establishes no exact filename or confirmed Nexus id."
+        self.claim["mentions"][0]["reference"] = {"unresolved": reason}
+        report = A.verify(self.pages, self.claims, self.facts)
+        row = report["claims"][0]
+        self.assertEqual(self.claim["symptom"], row["symptom"])
+        self.assertEqual("cannot-be-resolved", row["resolution"]["status"])
+        self.assertEqual(reason, row["resolution"]["mentions"][0]["reason"])
+        self.assertEqual("unknown", row["conditionResult"]["state"])
+        self.assertEqual([], report["rules"])
+        self.assertEqual([], report["clashes"])
+
     def test_no_page_and_no_reading_are_different_explicit_states(self):
         report = A.verify(self.pages)
         self.assertEqual("available", report["pages"][0]["availability"])

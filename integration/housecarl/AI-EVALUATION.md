@@ -12,8 +12,8 @@ skill (`integration/housecarl/claude-plugin/skills/`).
 by this module's `evalcontrol` (`import`, `bundle --media`) on the AI-side overlay.
 
 **What else is this module's.** `evalcontrol evaluate` runs the module's probes as children: the launch kind
-`patchfind` covers `patchfind`, `fomodprobe` and `poolprobe` (each writes a schema-1 hit list), and `adviceprobe` is a
-kind of its own; their results are of the result kind `discovery`, read as a catalogue. The same evaluate blocks an
+`patchfind` covers `patchfind`, `fomodprobe` and `poolprobe` (each writes a schema-1 hit list); their results are
+of the result kind `discovery`, read as a catalogue. `author-reading` stays open until a quoted AI reading is imported. The same evaluate blocks an
 accepted import whose prerequisite fails later and keeps the cause of one no longer credited. `evalcontrol finalize`
 adds the `importedEvidence` block and its STATUS.md section, the media line and the families of the record imports
 and the media row; a manual decision on an `mcp-only` row never completes it; `evalcontrol bundle` hard-links the
@@ -298,3 +298,13 @@ banked `observations.json` is never rewritten; the stage writes `carried.json` (
 differing pixels and largest level), bound in its receipt. An edited `carried.json` is refused; a removed one is made
 again from the same frames. The comparison is always against the described frames, never an intermediate capture, so
 small changes cannot add up.
+
+## Author readings
+
+`patch.author-advice` is an `author-reading` import on the baseline arm. Prepare the full saved target and neighbour
+pages with `pagetext`, read their whole descriptions and requirements, and record model claims under the
+[reading contract](pagetext/AUTHOR-READING.md). The same contract gives the import document and command.
+Code verifies quotations and named profile facts; it never interprets author prose. An unresolved mention or condition
+stays in the report. The report labels this evidence **AI reading of the author's page**, includes quotations, sources,
+conditions and resolutions, and distinguishes an unavailable page from an available page with no reading.
+A manual completion cannot replace this import. Neither page preparation nor this import fetches from a provider.
