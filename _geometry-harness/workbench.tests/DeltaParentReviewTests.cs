@@ -606,6 +606,50 @@ public sealed partial class DeltaParentTests
         Assert.Null(written.Worldspaces.Single().MaxHeight);
     }
 
+    /// <summary>The coordinator's ruling on a cell's region list (for the owner's review): it is compared as a set. The
+    /// Dawnstar shape (the master's order, Lux's reversed, CityMod's rotated, WaterMod's the master's) plans clean and the
+    /// patch keeps the base's order; Lux dropping a region while CityMod adds one is still a conflict.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACellsRegionListIsComparedAsASet(bool setsDiffer)
+    {
+        var masterPath = PluginPath("DeltaMaster.esm");
+        var master = SkyrimMod.CreateFromBinary(masterPath, SkyrimRelease.SkyrimSE);
+        var regions = Enumerable.Range(0, 5).Select(i => { var r = master.Regions.AddNew(); r.EditorID = "DeltaRegion" + i; return r.FormKey; }).ToList();
+        void SetRegions(SkyrimMod mod, IEnumerable<FormKey> keys)
+        {
+            var cell = mod.EnumerateMajorRecords<Cell>().Single();
+            cell.Regions = new Noggog.ExtendedList<IFormLinkGetter<IRegionGetter>>(keys.Select(k => (IFormLinkGetter<IRegionGetter>)new FormLink<IRegionGetter>(k)));
+        }
+        var vanilla = regions.Take(4).ToList();
+        SetRegions(master, vanilla);
+        master.BeginWrite.ToPath(masterPath).WithLoadOrder(Array.Empty<ModKey>()).WithKnownMasters(Array.Empty<KeyedMasterStyle>()).Write();
+        foreach (var (name, keys) in new[]
+        {
+            ("Lux", setsDiffer ? vanilla.Take(3).ToList() : Enumerable.Reverse(vanilla).ToList()),
+            ("CityMod", setsDiffer ? vanilla.Append(regions[4]).ToList() : vanilla.Skip(1).Append(vanilla[0]).ToList()),
+            ("WaterMod", vanilla),
+        })
+        {
+            var path = PluginPath(name + ".esp");
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            SetRegions(mod, keys);
+            mod.BeginWrite.ToPath(path).WithLoadOrder(new[] { Master }).WithKnownMasters(new[] { new KeyedMasterStyle(Master, MasterStyle.Full) }).Write();
+        }
+        var o = CoreApply(null);
+        if (setsDiffer)
+        {
+            Assert.False(o.Success);
+            Assert.Equal("Regions", Assert.Single(o.ParentConflicts).Property);
+            return;
+        }
+        Assert.True(o.Success, o.Error);
+        Assert.Empty(o.ParentConflicts);
+        Assert.Equal("unchanged", Assert.Single(o.ParentPlans).Rows.Single(r => r.Element == "Regions").Why);
+        Assert.Equal(vanilla, WrittenCell(out _).Regions!.Select(r => r.FormKey));
+    }
+
     /// <summary>The owner's undo rule, test (e): when a value cannot be read (the winner's localized name, its strings files
     /// gone), whether the copy is identical cannot be told, so the cell stays and the answer says why.</summary>
     [Fact]
