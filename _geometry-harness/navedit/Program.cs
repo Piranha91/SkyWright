@@ -49,6 +49,7 @@ using Mutagen.Bethesda.Skyrim;
 //       loaded last with its masters checked; so one profile plus a patch covers a patched arm.
 //   navedit --selftest
 //       Known answers for the edit model on small in-memory navmeshes (tests/test_navedit.py runs it).
+//   Every verb: running out of memory is one sentence and exit 3, never a refusal's exit; nothing is left half-written.
 //
 // EDITS.json: {"edits": [EDIT, ...]}, one EDIT per navmesh, each one kind:
 //   {"navmesh": "0E6430:Skyrim.esm", "move": [{"vertex": 517, "to": [x, y, z]} | {"vertex": 517, "by": [dx, dy, dz]}, ...]}
@@ -95,14 +96,17 @@ static class NavEditCli
     internal static int Run(Func<int> action, TextWriter? error = null)
     {
         try { return action(); }
-        catch (InvalidOperationException ex) { (error ?? Console.Error).WriteLine(ex.Message); return 2; }
-        catch (Refusal r) { (error ?? Console.Error).WriteLine(r.Message); return 2; }
         catch (Exception ex) when (MemoryFailure.Find(ex) is not null)
         {
-            (error ?? Console.Error).WriteLine("navedit: there is not enough memory to finish; close other programs and try again.");
-            return 1;
+            (error ?? Console.Error).WriteLine(OutOfMemorySentence);
+            return OutOfMemoryExit;
         }
+        catch (Refusal r) { (error ?? Console.Error).WriteLine(r.Message); return 2; }
     }
+
+    /// <summary>Running out of memory is the machine's, not the request's: its own exit code, never a refusal's 1 or 2.</summary>
+    internal const int OutOfMemoryExit = 3;
+    internal const string OutOfMemorySentence = "navedit: there is not enough memory to finish; close other programs and try again.";
 
     static string Need(Dictionary<string, string> f, string k, string what) => f.TryGetValue(k, out var v) ? v : throw new Refusal($"navedit: give {k} {what}.");
 
@@ -135,7 +139,14 @@ static class NavEditCli
 
     sealed record Target(string Instance, string Game, string Profile)
     {
-        public Mo2FolderPaths Folders { get; } = Mo2Instance.Folders(Instance);
+        public Mo2FolderPaths Folders { get; } = FoldersOf(Instance);
+
+        /// <summary>An instance whose folders cannot be resolved is the request's refusal, in the resolver's own sentence.</summary>
+        static Mo2FolderPaths FoldersOf(string instance)
+        {
+            try { return Mo2Instance.Folders(instance); }
+            catch (InvalidOperationException ex) when (MemoryFailure.Find(ex) is null) { throw new Refusal(ex.Message); }
+        }
         public IReadOnlyList<string> Order()
         {
             var o = Mo2LoadOrder.Build(Path.Combine(Folders.ProfilesDir, Profile), Folders.ModsDir, Path.Combine(Game, "Data"), Folders.OverwriteDir);

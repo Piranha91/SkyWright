@@ -65,13 +65,40 @@ static class NavEditSelfTest
                         SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(failure);
                         return 0;
                     }), error);
-                    if (rc == 0 || Directory.Exists(root)) return "memory failure left output or reported success";
-                    if (error.ToString().Trim() != "navedit: there is not enough memory to finish; close other programs and try again.")
+                    if (rc != NavEditCli.OutOfMemoryExit || Directory.Exists(root)) return $"memory failure left output or exited {rc}, not {NavEditCli.OutOfMemoryExit}";
+                    if (error.ToString().Trim() != NavEditCli.OutOfMemorySentence)
                         return "memory failure did not return one plain remedy";
                 }
                 return null;
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        });
+
+        // A memory failure that reaches navedit still wrapped (an InvalidOperationException around it, as a library rethrows
+        // it) is the machine's, never a refusal: the memory sentence and its own exit code, not the wrapper's message and 2.
+        Case("wrapped-memory-failure-is-not-a-refusal", () =>
+        {
+            using var error = new StringWriter();
+            int rc = NavEditCli.Run(() => throw new InvalidOperationException("wrapper", new OutOfMemoryException("test only")), error);
+            return rc == NavEditCli.OutOfMemoryExit && error.ToString().Trim() == NavEditCli.OutOfMemorySentence
+                ? null : $"exit {rc}, said '{error.ToString().Trim()}'";
+        });
+
+        // A programming fault is not a refusal either: it is not turned into exit 2 with an arbitrary message.
+        Case("internal-fault-is-not-a-refusal", () =>
+        {
+            using var error = new StringWriter();
+            try { int rc = NavEditCli.Run(() => throw new InvalidOperationException("Sequence contains no elements"), error); return $"reported as exit {rc}: '{error.ToString().Trim()}'"; }
+            catch (InvalidOperationException) { return null; }
+        });
+
+        // An MO2 instance whose folders cannot be resolved stays a refusal (exit 2) in its own sentence.
+        Case("unresolvable-instance-is-a-refusal", () =>
+        {
+            using var error = new StringWriter();
+            var flags = new Dictionary<string, string> { ["--edits"] = "edits.json", ["--out"] = "plan.json", ["--instance"] = "relative-instance", ["--game"] = "game", ["--profile"] = "p" };
+            int rc = NavEditCli.Run(() => NavEditCli.Plan(flags), error);
+            return rc == 2 && error.ToString().Contains("relative-instance", StringComparison.Ordinal) ? null : $"exit {rc}, said '{error.ToString().Trim()}'";
         });
 
         Case("owned-write-missing-master", () =>
