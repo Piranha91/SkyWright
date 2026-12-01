@@ -173,6 +173,8 @@ internal static class Shell
         {
             if (Selected() is not { } f) { SetBanner("select a navmesh row under Other issues first."); return; }
             try { var r = await Repair.WriteAsync(f, "WbNavRepair"); SetBanner((r.NotChecked is null ? "repair: " : "repair written, not checked: ") + r.Sentence); foreach (var (row, kind, verdict) in r.Verdicts) WorkbenchHost.Say($"repair re-check: {kind} {row}: {verdict}"); }
+            // a refusal for open parent values is its own whole sentence ("The repair was not written: ..."); others are prefixed
+            catch (RepairParentsOpen ex) { SetBanner(ex.Message); }
             catch (Exception ex) { SetBanner("repair write refused: " + ex.Message); }
         };
         // the last written repair, taken back: the file its write made (and the folder, if it made it), unless changed or enabled

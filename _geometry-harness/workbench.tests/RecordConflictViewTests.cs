@@ -214,6 +214,32 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.Empty(state.Takes);
     }
 
+    /// <summary>Review S10: whether a plugin's own change is not taken is the core's fact (ParentRow.NotTaken), never read from
+    /// display text: two colours that differ only in the unused alpha byte read the same, yet one is not taken.</summary>
+    sealed class SameTextSource(FormKey cell) : IParentRecordSource
+    {
+        public string Title => "Cell";
+        public string Destination => Patch;
+        public ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal)
+        {
+            refusal = null;
+            var values = new Dictionary<string, ParentValue>(StringComparer.OrdinalIgnoreCase)
+                { ["Skyrim.esm"] = new(true, "RGB 46,40,34"), ["Lux.esp"] = new(true, "RGB 92,78,64"), ["CityMod.esp"] = new(true, "RGB 92,78,64") };
+            var row = new ParentRow("Lighting.AmbientColor", "Lighting", "XCLL", "AmbientColor", values, new[] { "Lux.esp", "CityMod.esp" }, "CityMod.esp", "change", null)
+                { NotTaken = new[] { "Lux.esp" } };
+            return new ParentPlan(cell, "cell", Patch, "CityMod.esp", new[] { "Skyrim.esm", "Lux.esp", "CityMod.esp" }, Array.Empty<ParentChange>(),
+                                  Array.Empty<ParentConflict>(), Array.Empty<ParentChange>(), Array.Empty<ParentSource>(), Array.Empty<string>()) { Rows = new[] { row } };
+        }
+    }
+
+    [Fact]
+    public void NotTakenIsTheCoresFactNotTheText()
+    {
+        var ambient = Row(new RecordConflictState(new SameTextSource(_cell)), "Lighting.AmbientColor");
+        Assert.True(CellOf(ambient, "Lux.esp").NotTaken);
+        Assert.False(CellOf(ambient, "CityMod.esp").NotTaken);
+    }
+
     /// <summary>Review S2: the view's badge counts distinct rows, as the bar beside Write patch counts the core's.</summary>
     [Fact]
     public void AnOpenRowThatAlsoCannotBeWrittenIsOneValueToChoose()

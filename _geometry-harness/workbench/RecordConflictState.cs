@@ -173,7 +173,7 @@ internal sealed class RecordConflictState
             // one plan: the core is asked with the take; a value it says cannot be written is refused with its sentence and
             // remembered, and nothing changes
             var next = _takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList();
-            if (_source.Plan(next, out var refusal) is not { } plan) return refusal ?? "That choice could not be made in this load order; nothing changed.";
+            if (_source.Plan(next, out var refusal) is not { } plan) return refusal ?? "That choice could not be made in this load order, so nothing changed; choose another plugin's value.";
             if (plan.Rows.FirstOrDefault(r => r.Element == property)?.CannotWrite is { } cannot) return _wouldFail[Key(property, plugin)] = cannot;
             return Use(next, plan);
         }
@@ -289,7 +289,7 @@ internal sealed class RecordConflictState
 
     string? Apply(List<ParentTake> next)
     {
-        if (_source.Plan(next, out var refusal) is not { } plan) return refusal ?? "That choice could not be made in this load order; nothing changed.";
+        if (_source.Plan(next, out var refusal) is not { } plan) return refusal ?? "That choice could not be made in this load order, so nothing changed; choose another plugin's value.";
         return Use(next, plan);
     }
 
@@ -317,7 +317,7 @@ internal sealed class RecordConflictState
                 var v = ValueOf(p);
                 var change = own ? plan.Changes.FirstOrDefault(c => c.Property == g.Element && Same(c.Plugin, p)) : null;
                 return new RecordCell(p, v, own, Same(p, plan.BasePlugin), open && own,
-                                      NotTaken: own && !open && result is not null && v?.Text != result.Text)
+                                      NotTaken: g.NotTaken.Contains(p, StringComparer.OrdinalIgnoreCase))   // the core's: its change differs from the result
                     { MeasuredAgainst = change?.MadeFrom, MastersSay = change is { MadeFrom: null } ? change.Old.Text : null };
             }).ToList();
             var from = g.Why switch
@@ -328,7 +328,7 @@ internal sealed class RecordConflictState
             string? why = g.Why switch
             {
                 "conflict" => $"{Join(g.ChangedBy)} each changed this differently, and neither was made from the other; choose which value the patch takes.",
-                "undecided" => $"{Join(g.ChangedBy)} may change this, but its text could not be read from the string files; choose which value the patch takes.",
+                "undecided" => $"{Join(g.ChangedBy)} may change this, but its text could not be read from the string files; restore the plugins' string files and open the record again, or choose which value the patch takes.",
                 _ => null,
             };
             rows.Add(new RecordRow(g.Element, RecordConflictNames.Group(g), RecordConflictNames.Name(g.Element), cells,

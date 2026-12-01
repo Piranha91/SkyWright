@@ -80,7 +80,7 @@ internal sealed partial class WorkbenchHost
     {
         if (TargetFromEnv() is not { } target)
         {
-            Shell.SetBanner("The record view needs the write target: open a profile in the launcher, or set WB_INSTANCE, WB_PROFILE and WB_GAME_DATA.");
+            Shell.SetBanner("The record view needs the profile your patch is written for: open a profile in the launcher first, then open the record again.");
             return;
         }
         // a written patch's record, or any record in a read-only scene, opens read only: no write would use a choice there
