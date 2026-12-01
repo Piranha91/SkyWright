@@ -639,6 +639,46 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.True(entryText > 0.7, $"the submenu's entries are dark (luminance {entryText:0.00})");
     }
 
+    /// <summary>The coordinator's follow-up to the Cell borders capture (2026-12-01): the default ContextMenu template drew its
+    /// light icon gutter (#F1F1F1, from 1 px inside the scroll area) under the entries, which start 1 px further in, so a
+    /// light 1 px line showed just inside the menu's left border. Inside the border, left of the entries' words, no pixel is
+    /// brighter than the menu's dark ground; and the menu keeps the default template's size and the place of its entries
+    /// (measured on the default template: 161x54, the first entry at (4, 3)).</summary>
+    [Fact]
+    public void AMenuDrawsNoLightLineInsideItsBorder()
+    {
+        string? found = null; int w = 0, h = 0; System.Windows.Point at = default;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var menu = new ContextMenu();
+            menu.Resources.MergedDictionaries.Add(Theme.Copy());
+            var first = new MenuItem { Header = "Draw through objects", IsCheckable = true };
+            menu.Items.Add(first); menu.Items.Add(new MenuItem { Header = "Show fence", IsCheckable = true });
+            menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var size = menu.DesiredSize;
+            menu.Arrange(new Rect(size)); menu.UpdateLayout();
+            w = (int)Math.Ceiling(size.Width); h = (int)Math.Ceiling(size.Height);
+            var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(menu);
+            var px = new byte[w * h * 4]; bmp.CopyPixels(px, w * 4, 0);
+            static double L(byte b, byte g, byte r) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+            at = first.TranslatePoint(new System.Windows.Point(0, 0), menu);
+            // the strip from just inside the border to the middle of the entries' check column, inside the border top to bottom
+            double ground = L(0x26, 0x25, 0x25), worst = 0; int wx = -1;
+            for (int y = 1; y < h - 1; y++)
+                for (int x = 1; x < (int)at.X + 12; x++)
+                {
+                    int i = (y * w + x) * 4;
+                    double l = L(px[i], px[i + 1], px[i + 2]);
+                    if (l > worst) { worst = l; wx = x; }
+                }
+            if (worst > ground + 0.05) found = $"a pixel column {wx} px inside the menu is light (luminance {worst:0.00} on a ground of {ground:0.00})";
+        });
+        Assert.True(found is null, found);
+        Assert.Equal((161, 54), (w, h));
+        Assert.Equal(new System.Windows.Point(4, 3), at);
+    }
+
     /// <summary>View round 3's review, theme detail: a disabled submenu entry dims its arrow with its text.</summary>
     [Fact]
     public void ADisabledSubmenusArrowDimsWithItsText()

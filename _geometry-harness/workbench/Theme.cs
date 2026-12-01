@@ -260,7 +260,30 @@ internal static class Theme
     </Setter>
   </Style>
   <Style TargetType="ToolTip"><Setter Property="Background" Value="#2D2D30"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/></Style>
-  <Style TargetType="ContextMenu"><Setter Property="Background" Value="#252526"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/></Style>
+  <Style TargetType="ContextMenu"><Setter Property="Background" Value="#252526"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/>
+    <!-- the default (Aero2) template without its light icon gutter and divider, which showed as a light line inside the
+         border; the same shadow, border, scroll area and item margin, so the menu keeps its size and its entries' place -->
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ContextMenu" xmlns:mwt="clr-namespace:Microsoft.Windows.Themes;assembly=PresentationFramework.Aero2">
+          <mwt:SystemDropShadowChrome x:Name="Shdw" Color="#00FFFFFF" SnapsToDevicePixels="True">
+            <Border x:Name="ContextMenuBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+              <ScrollViewer x:Name="ContextMenuScrollViewer" Margin="1,0,1,0" Style="{DynamicResource {ComponentResourceKey TypeInTargetAssembly={x:Type FrameworkElement}, ResourceId=MenuScrollViewer}}">
+                <Grid RenderOptions.ClearTypeHint="Enabled">
+                  <ItemsPresenter Margin="{TemplateBinding Padding}" SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                </Grid>
+              </ScrollViewer>
+            </Border>
+          </mwt:SystemDropShadowChrome>
+          <ControlTemplate.Triggers>
+            <Trigger Property="ContextMenuService.HasDropShadow" Value="True">
+              <Setter TargetName="Shdw" Property="Margin" Value="0,0,5,5"/><Setter TargetName="Shdw" Property="Color" Value="#71000000"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style TargetType="MenuItem">
     <Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="Background" Value="#252526"/>
     <Setter Property="Template">

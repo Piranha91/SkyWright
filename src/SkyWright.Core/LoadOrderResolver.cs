@@ -281,17 +281,27 @@ public sealed class LoadOrderResolver : IDisposable
         public void ReleaseOverlay(string fileName)
         {
             var hits = _open.Keys.Where(i => string.Equals(_r._names[i], fileName, StringComparison.OrdinalIgnoreCase)).ToList();
-            foreach (var i in hits) { (_open[i] as IDisposable)?.Dispose(); _open.Remove(i); }
+            foreach (var i in hits) { (_open[i] as IDisposable)?.Dispose(); _open.Remove(i); _caches.Remove(i); }
         }
 
-        /// <summary>An immutable link cache over ONE named plugin in this session, for the write path's nested-parent reconstruction. Costly, never held past the session; null if not in the order.</summary>
+        readonly Dictionary<int, ILinkCache> _caches = new();
+
+        /// <summary>An immutable link cache over ONE named plugin in this session, for the write path's nested-parent reconstruction. Costly, never held past the session; null if not in the order.
+        /// One per plugin per session: every edit of a call that overrides a nested record of the same plugin shares it, so what
+        /// it has resolved once (a 98-plugin dry run moving one Skyrim.esm reference paid about 1.5 s per edit for a new one)
+        /// is not resolved again. It is a read-only view of the session's own overlay of that plugin, so the answers are the same.</summary>
         public ILinkCache? LinkCacheFor(string pluginName)
-            => _r._nameToIdx.TryGetValue(pluginName, out int idx) ? Overlay(idx).ToImmutableLinkCache() : null;
+        {
+            if (!_r._nameToIdx.TryGetValue(pluginName, out int idx)) return null;
+            if (!_caches.TryGetValue(idx, out var cache)) _caches[idx] = cache = Overlay(idx).ToImmutableLinkCache();
+            return cache;
+        }
 
         public void Dispose()
         {
             foreach (var ov in _open.Values) (ov as IDisposable)?.Dispose();
             _open.Clear();
+            _caches.Clear();
         }
     }
 

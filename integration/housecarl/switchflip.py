@@ -59,6 +59,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
+from runlog import no_window  # noqa: E402
 import mo2folders  # noqa: E402  the Core owner of configured MO2 folders
 REPO = SW.CHECKOUT
 
@@ -472,7 +473,7 @@ def _ps(cmd: str) -> str:
     import base64
     enc = base64.b64encode(cmd.encode("utf-16-le")).decode("ascii")
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", enc], capture_output=True,
-                       text=True, timeout=120)
+                       text=True, timeout=120, creationflags=no_window())
     if r.returncode != 0:
         raise RuntimeError(f"powershell failed: {r.stdout} {r.stderr}")
     return r.stdout

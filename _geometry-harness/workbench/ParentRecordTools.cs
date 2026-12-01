@@ -58,19 +58,27 @@ internal static class ParentRecordTools
                 if (!view.State.AllRows) { view.State.AllRows = true; view.Refresh(); window.UpdateLayout(); }
                 var menu = view.OpenMenu(property, plugin)
                            ?? throw new InvalidOperationException($"{plugin}'s value of {property} has no right-click menu in the view; values with one: {string.Join(", ", view.MenuCells.Take(12))}.");
-                await Task.Delay(500);
-                Save(menu, path);
-                if (menu.Items[0] is MenuItem head)
+                var raised = new List<IntPtr>();
+                try
                 {
-                    head.IsSubmenuOpen = true;
-                    await Task.Delay(500);
-                    if (head.Template.FindName("PART_Popup", head) is Popup { Child: FrameworkElement entries }) Save(entries, Path.ChangeExtension(path, null) + "-entries.png");
+                    await KeepOpenAsync(menu);   // OpenMenu opened it under the value
+                    Save(menu, path);
+                    FrameworkElement? entries = null;
+                    if (menu.Items[0] is MenuItem head)
+                    {
+                        head.IsSubmenuOpen = true;
+                        await Task.Delay(500);
+                        if (head.Template.FindName("PART_Popup", head) is Popup { Child: FrameworkElement e }) Save(entries = e, Path.ChangeExtension(path, null) + "-entries.png");
+                    }
+                    // as the screen shows it: the record window's area, and the menu and its submenu wherever they opened
+                    var rects = new List<(int, int, int, int)>();
+                    foreach (var popup in new FrameworkElement?[] { menu, entries })
+                        if (popup is not null && WindowCapture.RaiseOnScreen(popup) is { } on) { raised.Add(on.Hwnd); rects.Add(on.Rect); }
+                    WindowCapture.SaveScreenArea(window, Path.ChangeExtension(path, null) + "-screen.png", rects.ToArray());
+                    string words = string.Join(" | ", menu.Items.OfType<MenuItem>().SelectMany(m => new[] { m.Header?.ToString() ?? "" }.Concat(m.Items.OfType<MenuItem>().Select(s => "  " + s.Header))));
+                    return $"menu captured to {path}: {words}";
                 }
-                // as the screen shows it: the record window's area with the menu and its submenu open over it
-                WindowCapture.SaveScreenArea(window, Path.ChangeExtension(path, null) + "-screen.png");
-                string words = string.Join(" | ", menu.Items.OfType<MenuItem>().SelectMany(m => new[] { m.Header?.ToString() ?? "" }.Concat(m.Items.OfType<MenuItem>().Select(s => "  " + s.Header))));
-                menu.IsOpen = false;
-                return $"menu captured to {path}: {words}";
+                finally { foreach (var hwnd in raised) WindowCapture.Lower(hwnd); menu.IsOpen = false; menu.StaysOpen = false; }
             }
             default: throw new InvalidOperationException("parents takes op open, take, undo_all, menu or capture.");
         }
@@ -95,14 +103,34 @@ internal static class ParentRecordTools
         var menu = button.ContextMenu!;
         menu.PlacementTarget = button;
         menu.Placement = PlacementMode.Bottom;   // under the button, as its click opens it, not at the mouse, which a tool does not move
-        menu.IsOpen = true;
-        await Task.Delay(500);
+        var how = await KeepOpenAsync(menu);
+        var raised = default(IntPtr);
         try
         {
-            var (w, h) = WindowCapture.SaveScreenArea(main, path);
-            return $"the menu of the button '{button.ToolTip ?? button.Content}' captured on screen ({w}x{h}) to {path}: {string.Join(" | ", menu.Items.OfType<MenuItem>().Select(m => m.Header))}";
+            var on = WindowCapture.RaiseOnScreen(menu) ?? throw new InvalidOperationException("the menu is open but has no window on screen, so it cannot be captured; capture again.");
+            raised = on.Hwnd;
+            if (on.After != "the menu") throw new InvalidOperationException($"the menu is open but {on.After} covers it on screen, so it cannot be captured; close that window and capture again.");
+            var (w, h) = WindowCapture.SaveScreenArea(main, path, on.Rect);
+            if (!menu.IsOpen) throw new InvalidOperationException("the menu closed before the screen was copied, so the picture does not show it; capture again.");
+            return $"the menu of the button '{button.ToolTip ?? button.Content}' captured on screen ({w}x{h}) to {path}, with the menu at {on.Rect} " +
+                   $"({how}; the screen showed {on.Before} at the menu's middle before it was raised): {string.Join(" | ", menu.Items.OfType<MenuItem>().Select(m => m.Header))}";
         }
-        finally { menu.IsOpen = false; }
+        finally { if (raised != default) WindowCapture.Lower(raised); menu.IsOpen = false; menu.StaysOpen = false; }
+    }
+
+    /// <summary>Open <paramref name="menu"/> as a click does and keep it open for a capture. A menu closes when its program
+    /// loses the mouse, and a program a tool drives is often not the one in front, so a menu that closes by itself is opened
+    /// again held open (the caller sets StaysOpen back). Says which happened.</summary>
+    static async Task<string> KeepOpenAsync(ContextMenu menu)
+    {
+        menu.IsOpen = true;
+        await Task.Delay(500);
+        if (menu.IsOpen) return "it stayed open by itself";
+        menu.StaysOpen = true;
+        menu.IsOpen = true;
+        await Task.Delay(500);
+        if (!menu.IsOpen) throw new InvalidOperationException("the menu closed as soon as it opened, even held open, so it cannot be captured; bring SkyWright's window to the front and capture again.");
+        return "it closed at once by itself, so it was opened again held open for the capture";
     }
 
     static void Save(FrameworkElement e, string path)

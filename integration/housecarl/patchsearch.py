@@ -36,7 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
-from runlog import Run  # noqa: E402
+from runlog import Run, no_window  # noqa: E402
 
 NOT_KNOWN = ("the search's answer carries no readable coverage, so which archive listings it did not read is not "
              "known; nothing may be said to be absent from it")
@@ -114,7 +114,7 @@ def build_identity(exe: Path) -> dict:
                 "sha256": {n: None for n in ("housecarl-mcp.dll", "housecarl-nexus.dll")}}
     try:
         got = subprocess.run(["git", "-C", str(exe.parent), "rev-parse", "HEAD"], capture_output=True, text=True,
-                             timeout=30)
+                             timeout=30, creationflags=no_window())
         commit = got.stdout.strip() if got.returncode == 0 and got.stdout.strip() else None
     except (OSError, subprocess.SubprocessError):
         commit = None
