@@ -428,7 +428,7 @@ internal static class LauncherView
         bool review = done && clashes is { Total: > 0 };
         FullCheck.Content = new TextBlock
         {
-            Text = running ? "Stop" : review ? $"Review {clashes!.Value.Total} clash{(clashes.Value.Total == 1 ? "" : "es")}" : "Check compatibility with my load order",
+            Text = running ? "Stop" : review ? $"Review {clashes!.Value.Total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} clash{(clashes.Value.Total == 1 ? "" : "es")}" : "Check compatibility with my load order",
             TextWrapping = TextWrapping.Wrap,
         };
         FullCheck.Background = Theme.Brush(running ? Theme.Tile : Theme.AccentFill);
