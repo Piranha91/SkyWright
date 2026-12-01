@@ -232,11 +232,16 @@ internal static class ExistingPlugin
             if (no is not null) throw new InvalidOperationException(no);
             backup = b;
         }
-        string read = "";
+        // every step from here to the return can meet a plugin whose bytes changed, so each is inside the guard below:
+        // the write, the read-back, the hash after it and the words
         try
         {
             await write(name);   // the core's answer is the caller's log; the modder hears the sentences below
-            if (check is not null) read = check(path);
+            var read = check is not null ? check(path) : "";
+            var after = Sha(path);
+            var said = (backup is not null ? $"Backed up {name} to {backup}, then wrote {refs.Count} object(s) into it." : NoBackup(name) + $"\nWrote {refs.Count} object(s) into {name}.")
+                       + (read.Length > 0 ? "\n" + read : "");
+            return (said, new PluginEditWrite(name, path, backup, before, after, at, refs));
         }
         catch (Exception ex)
         {
@@ -248,10 +253,6 @@ internal static class ExistingPlugin
             }
             throw AfterChange(name, path, backup, before, at, refs, Reason(ex));
         }
-        var after = Sha(path);
-        var said = (backup is not null ? $"Backed up {name} to {backup}, then wrote {refs.Count} object(s) into it." : NoBackup(name) + $"\nWrote {refs.Count} object(s) into {name}.")
-                   + (read.Length > 0 ? "\n" + read : "");
-        return (said, new PluginEditWrite(name, path, backup, before, after, at, refs));
     }
 
     /// <summary>What failed, as the words inside a sentence.</summary>
@@ -284,14 +285,19 @@ internal static class ExistingPlugin
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return new PluginLeftChangedException(LeftChanged(name, failed, Reason(e), backup, path),
-                                                  new PluginEditWrite(name, path, backup, before, ShaOrNone(path), at, refs));
+            // Revert can only work when the plugin's bytes now are known: it refuses a plugin that changed since
+            var now = ShaOrNone(path);
+            return new PluginLeftChangedException(now.Length > 0 ? LeftChanged(name, failed, Reason(e), backup, path) : LeftChangedByHand(name, failed, Reason(e), backup, path),
+                                                  new PluginEditWrite(name, path, backup, before, now, at, refs));
         }
     }
 
     internal static string LeftChanged(string plugin, string failed, string why, string backup, string path) =>
         $"The write into {plugin} failed ({failed}) and putting it back from its backup failed too ({why}), so {plugin} stays changed; " +
         $"press Revert on one of its objects to try again, or copy {backup} over {path} yourself.";
+    internal static string LeftChangedByHand(string plugin, string failed, string why, string backup, string path) =>
+        $"The write into {plugin} failed ({failed}) and putting it back from its backup failed too ({why}), so {plugin} stays changed " +
+        $"and SkyWright cannot read it to undo the write; close the game, MO2 and any program using it, then copy {backup} over {path} yourself.";
     internal static string LeftChangedNoBackup(string plugin, string failed) =>
         $"The write into {plugin} failed ({failed}) after it had changed the plugin, and no backup was made because Auto backups is off, " +
         $"so {plugin} stays changed; restore it from your mod manager (reinstall the mod).";

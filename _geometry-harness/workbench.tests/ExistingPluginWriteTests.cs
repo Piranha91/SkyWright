@@ -692,4 +692,32 @@ public sealed class ExistingPluginWriteTests : IDisposable
         Assert.StartsWith($"The backup of {EditWorld.Edit} at ", Assert.Throws<InvalidOperationException>(() => ExistingPlugin.Undo(gone)).Message);
         Assert.Equal(now, File.ReadAllBytes(_w.EditPath));
     }
+
+    // ---- round 3: the re-review's must-fixes and should-fixes ----
+
+    [Fact]
+    public async Task The_hash_read_after_the_write_is_inside_the_restore_guard()
+    {
+        var original = File.ReadAllBytes(_w.EditPath);
+        FileStream? held = null;
+        try
+        {
+            // the read-back passes, then another program takes the plugin alone: the hash read after the write fails
+            var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], ChangesThen(null),
+                check: p => { held = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.None); return "read back"; }));
+            var left = Assert.IsType<PluginLeftChangedException>(ex);
+            var backup = Assert.Single(Directory.GetFiles(BackupDir));
+            Assert.Equal(original, File.ReadAllBytes(backup));
+            Assert.Equal(backup, left.Standing.BackupPath);
+            Assert.Contains("stays changed", left.Message);
+            Assert.Contains(backup, left.Message);
+            // the plugin cannot be read, so Revert cannot check it: the sentence says to copy the backup by hand, not to press Revert
+            Assert.Equal("", left.Standing.HashAfter);
+            Assert.DoesNotContain("press Revert", left.Message);
+            Assert.Contains($"copy {backup} over {_w.EditPath} yourself", left.Message);
+            Assert.DoesNotContain('\n', left.Message);
+        }
+        finally { held?.Dispose(); }
+        Assert.NotEqual(original, File.ReadAllBytes(_w.EditPath));
+    }
 }
