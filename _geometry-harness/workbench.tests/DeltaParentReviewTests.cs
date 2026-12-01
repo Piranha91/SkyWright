@@ -606,48 +606,84 @@ public sealed partial class DeltaParentTests
         Assert.Null(written.Worldspaces.Single().MaxHeight);
     }
 
-    /// <summary>The coordinator's ruling on a cell's region list (for the owner's review): it is compared as a set. The
-    /// Dawnstar shape (the master's order, Lux's reversed, CityMod's rotated, WaterMod's the master's) plans clean and the
-    /// patch keeps the base's order; Lux dropping a region while CityMod adds one is still a conflict.</summary>
+    /// <summary>The owner's ruling on the offset table (decisions row 161, "strip after one in game check"), on every way a
+    /// worldspace record reaches a patch (the coordinator's ask): a fresh carried parent, whose winner has a table or not; a
+    /// parent the patch already holds (extend), whose own copy was written with a table or not; a forward on request from a
+    /// plugin in the order; and the off-order forward that copies the record whole. Each written worldspace holds no table.
+    /// Before the strip in CarriedParents.Refresh the extend lane kept the patch's own table; the other lanes dropped it at a
+    /// step not traced.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ACellsRegionListIsComparedAsASet(bool setsDiffer)
+    [InlineData("fresh, winner with a table")]
+    [InlineData("fresh, winner without")]
+    [InlineData("extend, patch copy with a table")]
+    [InlineData("extend, patch copy without")]
+    [InlineData("forward from the order")]
+    [InlineData("forward from outside the order")]
+    public void ACarriedWorldspaceHoldsNoOffsetTable(string lane)
     {
-        var masterPath = PluginPath("DeltaMaster.esm");
-        var master = SkyrimMod.CreateFromBinary(masterPath, SkyrimRelease.SkyrimSE);
-        var regions = Enumerable.Range(0, 5).Select(i => { var r = master.Regions.AddNew(); r.EditorID = "DeltaRegion" + i; return r.FormKey; }).ToList();
-        void SetRegions(SkyrimMod mod, IEnumerable<FormKey> keys)
+        var worldKey = new FormKey(Master, 0x900);
+        var table = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+        bool winnerTable = lane != "fresh, winner without" && lane != "extend, patch copy without";
+        if (lane == "forward from outside the order") Save(Variant("Disabled", c => c.WaterHeight = 999), Master);
+        foreach (var path in Directory.GetFiles(Mods, "*.es?", SearchOption.AllDirectories))
         {
-            var cell = mod.EnumerateMajorRecords<Cell>().Single();
-            cell.Regions = new Noggog.ExtendedList<IFormLinkGetter<IRegionGetter>>(keys.Select(k => (IFormLinkGetter<IRegionGetter>)new FormLink<IRegionGetter>(k)));
-        }
-        var vanilla = regions.Take(4).ToList();
-        SetRegions(master, vanilla);
-        master.BeginWrite.ToPath(masterPath).WithLoadOrder(Array.Empty<ModKey>()).WithKnownMasters(Array.Empty<KeyedMasterStyle>()).Write();
-        foreach (var (name, keys) in new[]
-        {
-            ("Lux", setsDiffer ? vanilla.Take(3).ToList() : Enumerable.Reverse(vanilla).ToList()),
-            ("CityMod", setsDiffer ? vanilla.Append(regions[4]).ToList() : vanilla.Skip(1).Append(vanilla[0]).ToList()),
-            ("WaterMod", vanilla),
-        })
-        {
-            var path = PluginPath(name + ".esp");
             var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
-            SetRegions(mod, keys);
-            mod.BeginWrite.ToPath(path).WithLoadOrder(new[] { Master }).WithKnownMasters(new[] { new KeyedMasterStyle(Master, MasterStyle.Full) }).Write();
+            var cell = mod.EnumerateMajorRecords<Cell>().Single();
+            mod.Cells.Records.Clear(); cell.Flags &= ~Cell.Flag.IsInteriorCell;
+            var world = new Worldspace(worldKey, SkyrimRelease.SkyrimSE) { EditorID = "DeltaWorld" };
+            if (mod.ModKey.Name is "WaterMod" or "Disabled" && winnerTable && !lane.StartsWith("extend")) world.OffsetData = table;
+            if (mod.ModKey.Name is "WaterMod" or "Disabled") world.Flags = Worldspace.Flag.SmallWorld;   // a change of its own, so a forward carries something
+            var sub = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+            sub.Items.Add(cell);
+            var block = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
+            block.Items.Add(sub); world.SubCells.Add(block);
+            mod.Worldspaces.Add(world);
+            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : new[] { Master };
+            mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
+                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
         }
-        var o = CoreApply(null);
-        if (setsDiffer)
+        string written;
+        switch (lane)
         {
-            Assert.False(o.Success);
-            Assert.Equal("Regions", Assert.Single(o.ParentConflicts).Property);
-            return;
+            case "fresh, winner with a table":
+            case "fresh, winner without":
+            {
+                using (var winner = SkyrimMod.CreateFromBinaryOverlay(PluginPath("WaterMod.esp"), SkyrimRelease.SkyrimSE))
+                    Assert.Equal(winnerTable, winner.Worldspaces.Single().OffsetData is { Length: > 0 });
+                var o = CoreApply(null, false, "DeltaMaster.esm", "Lux.esp", "WaterMod.esp");
+                Assert.True(o.Success, o.Error);
+                written = PatchPath;
+                break;
+            }
+            case "extend, patch copy with a table":
+            case "extend, patch copy without":
+            {
+                Assert.True(CoreApply(null, false, "DeltaMaster.esm", "Lux.esp", "WaterMod.esp").Success);
+                var patch = SkyrimMod.CreateFromBinary(PatchPath, SkyrimRelease.SkyrimSE);
+                var keys = patch.ModHeader.MasterReferences.Select(m => m.Master).ToArray();
+                if (winnerTable) patch.Worldspaces.Single().OffsetData = table;   // the patch as an older tool left it
+                patch.BeginWrite.ToPath(PatchPath).WithLoadOrder(keys)
+                    .WithKnownMasters(keys.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).WithExtraIncludedMasters(keys).Write();
+                using (var before = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE))
+                    Assert.Equal(winnerTable, before.Worldspaces.Single().OffsetData is { Length: > 0 });
+                var o = CoreWrite(null, false, extend: true, "DeltaMaster.esm", "Lux.esp", "WaterMod.esp");
+                Assert.True(o.Success, o.Error);
+                written = PatchPath;
+                break;
+            }
+            default:
+            {
+                bool outside = lane == "forward from outside the order";
+                using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "ofst-data"), TestCorpus.Path);
+                var answer = ForwardTools.Forward(svc, source: outside ? "Disabled.esp" : "WaterMod.esp", formids: new[] { worldKey.ToString() }, patch: "DeltaOfst");
+                Assert.DoesNotContain("error:", answer);
+                written = Directory.GetFiles(Mods, "DeltaOfst.esp", SearchOption.AllDirectories).Single();
+                break;
+            }
         }
-        Assert.True(o.Success, o.Error);
-        Assert.Empty(o.ParentConflicts);
-        Assert.Equal("unchanged", Assert.Single(o.ParentPlans).Rows.Single(r => r.Element == "Regions").Why);
-        Assert.Equal(vanilla, WrittenCell(out _).Regions!.Select(r => r.FormKey));
+        using var result = SkyrimMod.CreateFromBinaryOverlay(written, SkyrimRelease.SkyrimSE);
+        var w = result.Worldspaces.Single();
+        Assert.False(w.OffsetData is { Length: > 0 }, $"{lane}: the written worldspace holds an offset table");
     }
 
     /// <summary>The owner's undo rule, test (e): when a value cannot be read (the winner's localized name, its strings files

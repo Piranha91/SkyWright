@@ -130,6 +130,9 @@ internal static class CarriedParents
                     if (WriteEngine.RestoreChildGroup(target, carry, "Nothing was written.") is { } refusal) return refusal;
                 }
                 if (ParentDelta.Build(target, plan, bodies, freshIsBase: asked is null, into: asked?.Source) is { } unwritable) return unwritable;
+                // A worldspace's offset table (OFST) indexes the file it was saved in: a patch's worldspace holds none,
+                // whatever it was built from (the owner's ruling, decisions row 161, "strip after one in game check"; gated)
+                if (!inPlace && target is Worldspace world) world.OffsetData = null;
                 // The patch loads after the version it builds on (even if the parent's fields link only to its definer)
                 // and after every plugin whose change it carries; the destination never masters itself.
                 foreach (var m in plan.Masters) if (!string.Equals(m, destinationName, StringComparison.OrdinalIgnoreCase)) masters.Add(ModKey.FromFileName(m));
