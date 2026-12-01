@@ -1175,6 +1175,34 @@ public sealed class StateToolsTests : IAsyncLifetime
         Assert.Empty(_scene.View!.CandidateTriangles());
     }
 
+    [Fact]
+    public async Task Choose_while_a_write_runs_answers_that_the_staged_edits_are_held_and_stages_nothing()
+    {
+        var work = NewWorkFolder();
+        _surface.WorkFolder = work;
+        _scene.View = new ViewState(_scene.Session, () => Array.Empty<ViewProbe.RefOcclusion>());
+        _scene.Trials = new TrialLane(work, (e, patch, outPath) => Task.FromResult("wrote " + patch),
+            (patch, folder, dir, _, _) => Task.FromResult(ReviewSpeedPart2Tests.Recheck("resolved")), p => (p, "lowered it 1 unit onto the terrain"), _ => Array.Empty<string>());
+        _scene.PairBoxesValue = (new SkyWright.Engine.Aabb(new SkyWright.Engine.Vec3(990, 10, 0), new SkyWright.Engine.Vec3(1010, 30, 20), false),
+                                 new SkyWright.Engine.Aabb(new SkyWright.Engine.Vec3(1000, 0, 0), new SkyWright.Engine.Vec3(1040, 40, 40), false));
+        await Ok("workbench_act", A(("verb", "select"), ("conflict", 1)));
+        await Ok("workbench_act", A(("verb", "find_clear")));
+        var st = await Ok("workbench_state", A(("project", new[] { "placements" }), ("wait_seconds", 30)));
+        Assert.True(At(st, out var cands, "placements", "candidates") && cands.GetArrayLength() == 3, "three candidates expected: " + st);
+        // a write into a plugin is running: the window holds the staged edits until it ends
+        var hold = _ui.Invoke(() => _scene.Session.HoldStaging("Held.esp"));
+        try
+        {
+            Assert.Equal(EditSession.WhileWriting("Held.esp"), await Refused("workbench_act", A(("verb", "choose"), ("n", 1))));
+            Assert.Empty(_scene.Session.Pending);
+            Assert.Equal(new[] { 1, 2, 3 }, _scene.View!.CandidateTriangles().Select(t => t.N));
+        }
+        finally { _ui.Invoke(hold.Dispose); }
+        // the hold ends with the write: the candidate is staged as usual
+        await Ok("workbench_act", A(("verb", "choose"), ("n", 1)));
+        Assert.Single(_scene.Session.Pending);
+    }
+
     // B1: move_with stages the host's rigid move for the named references only; an undrawn one is refused
     [Fact]
     public async Task C5s_move_with_stages_the_hosts_rigid_move_for_each_named_reference()

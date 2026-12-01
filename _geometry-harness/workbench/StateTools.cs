@@ -648,7 +648,8 @@ internal sealed class StateTools
         if (sc.Session.Selected is not { } key) return Refuse("nothing is selected; select the reference the candidates were made for.");
         var (pose, said) = lane.Choose(num, sc.Cell, sc.Session.Current(key));
         if (pose is null) return Refuse(said);
-        sc.Session.Stage(key, pose.Value);
+        try { sc.Session.Stage(key, pose.Value); }
+        catch (InvalidOperationException ex) { return Refuse(ex.Message); }
         sc.View?.ClearCandidates();
         sc.AfterStage();
         // what the candidate leaves behind, said as the commit says it, from the same function
