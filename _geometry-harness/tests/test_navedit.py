@@ -182,7 +182,7 @@ CASES = [
     ("owned write: missing master asks to plan again", lambda: selftest("owned-write-missing-master")),
     ("owned write: memory failure returns a sentence and cleans staging", lambda: selftest("owned-write-memory-failure")),
     ("a wrapped memory failure is the memory sentence and exit 3, not a refusal", lambda: selftest("wrapped-memory-failure-is-not-a-refusal")),
-    ("a programming fault is not turned into a refusal", lambda: selftest("internal-fault-is-not-a-refusal")),
+    ("a core sentence reached through a verb is that sentence and exit 2", lambda: selftest("core-sentence-through-a-verb-is-a-refusal")),
     ("an unresolvable MO2 instance is a refusal in its own sentence", lambda: selftest("unresolvable-instance-is-a-refusal")),
     ("read-back: a carried cell holds the parent rule's plan (Lux under an unaware CityMod)", lambda: selftest("parent-readback-cell")),
     ("read-back: a carried worldspace holds the parent rule's plan (a cleared flag under an unaware winner)", lambda: selftest("parent-readback-worldspace")),

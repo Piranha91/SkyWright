@@ -102,6 +102,11 @@ static class NavEditCli
             return OutOfMemoryExit;
         }
         catch (Refusal r) { (error ?? Console.Error).WriteLine(r.Message); return 2; }
+        // The core and shared code say their one-sentence errors as InvalidOperationException (a profile file MO2 must
+        // re-save, a stale index, an unreadable rulebook): that sentence and exit 2, after the memory catch so a wrapped
+        // memory failure still wins. It also takes a programming fault's message; a dedicated type for the core's
+        // sentences would tell them apart (RESULT, follow-up).
+        catch (InvalidOperationException ex) { (error ?? Console.Error).WriteLine(ex.Message); return 2; }
     }
 
     /// <summary>Running out of memory is the machine's, not the request's: its own exit code, never a refusal's 1 or 2.</summary>

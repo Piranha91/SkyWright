@@ -84,12 +84,31 @@ static class NavEditSelfTest
                 ? null : $"exit {rc}, said '{error.ToString().Trim()}'";
         });
 
-        // A programming fault is not a refusal either: it is not turned into exit 2 with an arbitrary message.
-        Case("internal-fault-is-not-a-refusal", () =>
+        // The core says its one-sentence errors as InvalidOperationException: one reached through a verb (here Mo2LoadOrder's
+        // refusal of a profile file that is not valid UTF-8, met by navedit plan) is that sentence alone and exit 2, never a
+        // crash with a stack trace.
+        Case("core-sentence-through-a-verb-is-a-refusal", () =>
         {
-            using var error = new StringWriter();
-            try { int rc = NavEditCli.Run(() => throw new InvalidOperationException("Sequence contains no elements"), error); return $"reported as exit {rc}: '{error.ToString().Trim()}'"; }
-            catch (InvalidOperationException) { return null; }
+            var root = Path.Combine(Path.GetTempPath(), "navedit-core-sentence-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var profile = Path.Combine(root, "instance", "profiles", "P");
+                Directory.CreateDirectory(profile); Directory.CreateDirectory(Path.Combine(root, "instance", "mods"));
+                Directory.CreateDirectory(Path.Combine(root, "game", "Data"));
+                File.WriteAllBytes(Path.Combine(profile, "plugins.txt"), new byte[] { 0x2A, 0x41, 0xFF, 0xFE, 0x2E, 0x65, 0x73, 0x70, 0x0A });
+                File.WriteAllBytes(Path.Combine(profile, "loadorder.txt"), new byte[] { 0x41, 0xFF, 0xFE, 0x2E, 0x65, 0x73, 0x70, 0x0A });
+                File.WriteAllText(Path.Combine(profile, "modlist.txt"), "");
+                var edits = Path.Combine(root, "edits.json"); File.WriteAllText(edits, "{\"edits\": []}");
+                var flags = new Dictionary<string, string> { ["--edits"] = edits, ["--out"] = Path.Combine(root, "plan.json"),
+                    ["--instance"] = Path.Combine(root, "instance"), ["--game"] = Path.Combine(root, "game"), ["--profile"] = "P" };
+                using var error = new StringWriter();
+                int rc = NavEditCli.Run(() => NavEditCli.Plan(flags), error);
+                var said = error.ToString().Trim();
+                return rc == 2 && said.StartsWith("The MO2 profile file '", StringComparison.Ordinal) && said.Contains("re-save it from MO2", StringComparison.Ordinal)
+                       && !said.Contains('\n') && !said.Contains("   at ", StringComparison.Ordinal)
+                    ? null : $"exit {rc}, said '{said}'";
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         });
 
         // An MO2 instance whose folders cannot be resolved stays a refusal (exit 2) in its own sentence.
