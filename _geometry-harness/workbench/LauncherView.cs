@@ -456,8 +456,7 @@ internal static class LauncherView
         else if (done)
         {
             int withClashes = clashes?.Per.Count(kv => kv.Value > 0) ?? m.Checks.Count(c => c.Result == "found something");
-            first = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes, cl.Total)
-                : withClashes == 0 ? $"No check found anything between {mod} and your load order." : $"{withClashes} check{(withClashes == 1 ? "" : "s")} found something between {mod} and your load order.";
+            first = StartPage.FinishedLine(mod, m, withClashes, clashes?.Total);
         }
         else if (L.RunState == "aborted") first = $"You stopped the scan after {m.Done} of {m.Planned} checks; the button starts a new one.";
         else if (L.RunState == "refused") first = StartPage.FailedLine;
@@ -654,6 +653,24 @@ internal static class StartPage
     /// <summary>Details' line on a check that did not finish (a crash, or a blocked(...) that is a failure): the page's own
     /// sentence; runcontrol's reason stays in the scan's log.</summary>
     internal static string UnfinishedLine(string title) => $"\"{title}\" did not finish; the scan's log has the reason.";
+
+    /// <summary>The line under the buttons once a scan has finished (<paramref name="clashes"/>: the clashes to review when
+    /// the results are open, else null and <paramref name="withClashes"/> counts the checks that found something). Whenever a
+    /// check could not run here or did not finish, the same sentence says how many; when none finished, it says only that
+    /// (never "No check found a clash" for a scan in which nothing was measured).</summary>
+    internal static string FinishedLine(string mod, PipeModel m, int withClashes, int? clashes)
+    {
+        int refused = m.Checks.Count(c => c.State == "blocked"), unfinished = m.Checks.Count(c => c.State is "failed" or "stopped");
+        var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes, cl)
+            : withClashes == 0 ? $"No check found anything between {mod} and your load order." : $"{withClashes} check{(withClashes == 1 ? "" : "s")} found something between {mod} and your load order.";
+        if (refused + unfinished == 0) return found;
+        string Checks(int n) => n == 1 ? "1 check" : $"{n} checks";
+        if (refused + unfinished >= m.Planned)
+            return $"None of the {m.Planned} checks finished on {mod}: " + string.Join(" and ", new[] { refused > 0 ? $"{refused} could not run here" : null, unfinished > 0 ? $"{unfinished} did not finish" : null }.OfType<string>()) + ".";
+        var not = refused > 0 && unfinished > 0 ? $"{Checks(refused)} could not run here and {unfinished} did not finish"
+            : refused > 0 ? $"{Checks(refused)} could not run here" : $"{Checks(unfinished)} did not finish";
+        return found.TrimEnd('.') + "; " + not + ".";
+    }
 
     internal const string BlockedTip ="This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";
 

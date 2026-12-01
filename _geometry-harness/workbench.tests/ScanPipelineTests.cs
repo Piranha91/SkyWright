@@ -649,6 +649,31 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("No check found a clash between JK's Skyrim and your load order.", ScanPipeline.DoneLine(Mod, 0, 0));
     }
 
+    /// <summary>Review of round 4, should-fix 2: the finished line never reads clean when checks did not run. When any check
+    /// could not run here or did not finish, the same sentence says how many; a scan in which every check was refused or
+    /// failed never says "No check found a clash".</summary>
+    [Fact]
+    public void TheFinishedLineSaysHowManyChecksCouldNotRunOrDidNotFinish()
+    {
+        PipeModel Scan(params string[] states)
+        {
+            var checks = states.Select((s, i) => new PipeCheck("c" + i, "Check " + i, false, s, new PipeRun(s == "done" ? "done" : s), new PipeRun(s == "done" ? "done" : s), null,
+                s == "done" ? "nothing found" : s == "blocked" ? "could not run here" : "did not finish")).ToList();
+            return new PipeModel("done", 4, "done", checks, checks.Count, checks.Count, null, 900);
+        }
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order.", StartPage.FinishedLine(Mod, Scan("done", "done"), 0, 0));
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check could not run here and 2 did not finish.",
+            StartPage.FinishedLine(Mod, Scan("done", "blocked", "failed", "failed"), 0, 0));
+        Assert.Equal("2 checks found 9 clashes between JK's Skyrim and your load order; 1 check did not finish.",
+            StartPage.FinishedLine(Mod, Scan("done", "done", "failed"), 2, 9));
+        Assert.Equal("No check found anything between JK's Skyrim and your load order; 1 check could not run here.",
+            StartPage.FinishedLine(Mod, Scan("done", "blocked"), 0, null));
+        // every check refused or failed: nothing ran to the end, and the line does not say none found a clash
+        var none = StartPage.FinishedLine(Mod, Scan("blocked", "failed", "failed"), 0, 0);
+        Assert.Equal("None of the 3 checks finished on JK's Skyrim: 1 could not run here and 2 did not finish.", none);
+        Assert.Equal("None of the 2 checks finished on JK's Skyrim: 2 could not run here.", StartPage.FinishedLine(Mod, Scan("blocked", "blocked"), 0, null));
+    }
+
     [Fact]
     public void SwitchingOffSwitchCensusSaysConditionalGeometryGoesWithItAndTheMainButtonLeavesThemOut()
     {
