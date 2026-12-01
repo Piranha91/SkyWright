@@ -75,4 +75,37 @@ public sealed class ParentGateMeasureTests
         File.WriteAllLines(outFile, lines);
         try { Directory.Delete(scratch, true); } catch { /* scratch */ }
     }
+
+    /// <summary>Finds, read only, the cells of a lab profile whose rows the core holds back (for a live capture of one):
+    /// every cell two or more plugins hold, planned as a fresh parent of a new patch, listing each held-back row with the
+    /// core's sentence. Runs only when WB_HELDBACK_FIND names a profile and WB_HELDBACK_OUT the file.</summary>
+    [Fact]
+    public void TheCellsTheCoreHoldsBackOnALabOrder()
+    {
+        var profile = Environment.GetEnvironmentVariable("WB_HELDBACK_FIND");
+        var outFile = Environment.GetEnvironmentVariable("WB_HELDBACK_OUT");
+        if (string.IsNullOrEmpty(profile) || string.IsNullOrEmpty(outFile)) return;
+        string lab = Environment.GetEnvironmentVariable("WB_PARENT_MEASURE_INSTANCE") ?? @"X:\Skyrim Conflict Lab";
+        string data = Environment.GetEnvironmentVariable("WB_PARENT_MEASURE_DATA") ?? @"C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data";
+        var target = new WriteTarget(lab, profile, data, Path.Combine(Path.GetTempPath(), "sw-heldback-out"));
+        var paths = target.LoadOrder().OrderedPaths;
+        using var resolver = LoadOrderResolver.Build(paths);
+        var view = resolver.Capture();
+        var seen = new HashSet<FormKey>(); var lines = new List<string>();
+        // the overriding plugins' exterior cells that set a water height (the defining master's cells are reached through them)
+        foreach (var path in paths.Skip(1))
+        {
+            if (lines.Count >= 6) break;
+            using var mod = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
+            foreach (var c in mod.EnumerateMajorRecords<ICellGetter>())
+            {
+                if (lines.Count >= 6) break;
+                if (c.Flags.HasFlag(Cell.Flag.IsInteriorCell) || c.WaterHeight is null || !seen.Add(c.FormKey) || (view.TouchingPlugins(c.FormKey)?.Count ?? 0) < 2) continue;
+                var plan = ParentDelta.Plan(resolver, c.FormKey, Path.Combine(target.PatchRoot, "(new patch)", "Find.esp"), Array.Empty<ParentTake>(), out _);
+                foreach (var r in plan?.Rows.Where(r => r.HeldBack is not null) ?? Enumerable.Empty<ParentRow>())
+                    lines.Add($"{c.FormKey} {c.EditorID} {r.Element}: {r.HeldBack!.Sentence}");
+            }
+        }
+        File.WriteAllLines(outFile, lines);
+    }
 }
