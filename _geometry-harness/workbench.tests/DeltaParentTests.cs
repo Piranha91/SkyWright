@@ -48,7 +48,7 @@ public sealed class DeltaParentTests : IDisposable
         {
             EditorID = "DeltaCell", Flags = Cell.Flag.IsInteriorCell, WaterHeight = VanillaWater,
             Lighting = new Mutagen.Bethesda.Skyrim.CellLighting { AmbientColor = VanillaAmbient, FogNear = 5 },
-            Grid = new CellGrid { Point = new P2Int(0, 0), Flags = CellGrid.Flag.Quad1 },
+            Grid = new CellGrid { Point = new P2Int(0, 0), Flags = (CellGrid.Flag)1 },   // the Quad1 bit (Mutagen's Quad1 is 0, an index)
         };
         var child = new PlacedObject(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
             { EditorID = "DeltaChild", Placement = new Placement { Position = new P3Float(10, 20, 30), Rotation = new P3Float(0, 0, 0) } };
@@ -335,6 +335,47 @@ public sealed class DeltaParentTests : IDisposable
         Assert.Equal(LuxAmbient.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
         // each bit either plugin changed from the master's Quad1 (0x1) is taken; their shared changed bits agree
         Assert.Equal(unchecked((int)(0xE4554A01u | 0xFA4D0A01u)), (int)cell.Grid!.Flags);
+    }
+
+    /// <summary>A persistent exterior reference: its cell is the worldspace's persistent top cell, and both the top cell and
+    /// the worldspace have several providers. Each is built by the rule: the top cell takes Lux's lighting and WaterMod's
+    /// water height, the worldspace CityMod's flag bit and WaterMod's LOD water height.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APersistentTopCellAndItsWorldspaceAreEachBuiltFromEveryPluginsChanges(bool app)
+    {
+        var worldKey = new FormKey(Master, 0x900);
+        foreach (var path in Directory.GetFiles(Mods, "*.es?", SearchOption.AllDirectories))
+        {
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            var cell = mod.EnumerateMajorRecords<Cell>().Single();
+            mod.Cells.Records.Clear(); cell.Flags &= ~Cell.Flag.IsInteriorCell; cell.MajorRecordFlagsRaw |= 0x400;
+            foreach (var child in cell.Temporary) { child.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(child); }
+            cell.Temporary.Clear();
+            var world = new Worldspace(worldKey, SkyrimRelease.SkyrimSE) { EditorID = "DeltaWorld", TopCell = cell, LodWaterHeight = 10 };
+            if (mod.ModKey.Name == "CityMod") world.Flags |= Worldspace.Flag.NoSky;
+            if (mod.ModKey.Name == "WaterMod") world.LodWaterHeight = 77;
+            mod.Worldspaces.Add(world);
+            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : new[] { Master };
+            mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
+                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+        }
+        var answer = app ? await Commit() : BinderApply();
+        Assert.True(File.Exists(PatchPath), answer);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        var w = Assert.Single(written.Worldspaces);
+        Assert.Equal(Worldspace.Flag.NoSky, w.Flags & Worldspace.Flag.NoSky);
+        Assert.Equal(77, w.LodWaterHeight);
+        var top = w.TopCell!;
+        Assert.Equal(_cell, top.FormKey);
+        Assert.Equal(LuxAmbient.ToArgb(), top.Lighting!.AmbientColor.ToArgb());
+        Assert.Equal(ModWater, top.WaterHeight);
+        var moved = Assert.Single(top.Persistent);
+        Assert.Equal(_child, moved.FormKey);
+        Assert.Equal(new P3Float(40, 50, 60), ((IPlacedObjectGetter)moved).Placement!.Position);
+        var masters = written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
+        Assert.Contains("CityMod.esp", masters); Assert.Contains("Lux.esp", masters); Assert.Contains("WaterMod.esp", masters);
     }
 
     [Fact]

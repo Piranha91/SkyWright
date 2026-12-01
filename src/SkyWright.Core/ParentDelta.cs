@@ -137,11 +137,18 @@ public static class ParentDelta
         new[] { getter }.Concat(getter.GetInterfaces()).Select(i => i.GetProperty(name)).FirstOrDefault(p => p is not null);
 
     static Type Bare(Type t) => Nullable.GetUnderlyingType(t) ?? t;
-    /// <summary>A flags value: an enum marked [Flags], or one whose every named value is a single distinct bit (Mutagen
-    /// leaves the cell grid's "force hide land" quads, XCLC, unmarked; its unused bits vary between plugins as written).</summary>
-    static bool IsFlags(Type t) => Bare(t) is { IsEnum: true } e && (e.IsDefined(typeof(FlagsAttribute), false)
-        || Enum.GetValues(e).Cast<object>().Select(v => Convert.ToInt64(v, CultureInfo.InvariantCulture)).ToList() is { Count: > 0 } vs
-           && vs.All(v => v > 0 && (v & (v - 1)) == 0) && vs.Distinct().Count() == vs.Count);
+    static bool IsFlags(Type t) => Bare(t) is { IsEnum: true } e && e.IsDefined(typeof(FlagsAttribute), false);
+
+    /// <summary>Flags values the format defines that Mutagen models as a plain enum, with the format's bit names: the cell
+    /// grid's (XCLC) "force hide land" flags, one bit per quad (xEdit's "Force Hide Land" flags), which Mutagen 0.54.4 types
+    /// as CellGrid.Flag with Quad1..Quad4 = 0..3. Its other bits are unused and vary between plugins as they were saved.</summary>
+    static readonly IReadOnlyDictionary<(string Owner, string Member), string[]> FormatFlags = new Dictionary<(string, string), string[]>
+    {
+        [("ICellGridGetter", "Flags")] = new[] { "Quad1", "Quad2", "Quad3", "Quad4" },
+    };
+
+    static string[]? FormatBits(PropertyInfo member) =>
+        member.DeclaringType is { } d && FormatFlags.TryGetValue((d.Name, member.Name), out var names) ? names : null;
 
     /// <summary>A concrete Loqui sub-object compared member by member: a non-abstract class with a getter interface, not a
     /// record, list, string, asset link or model (a model carries its texture-hash bytes; it stays whole).</summary>
@@ -198,14 +205,16 @@ public static class ParentDelta
     static void Expand(List<Element> into, string id, PropertyInfo[] chain, string[] path, Type type, string head, bool expanded,
                        IReadOnlySet<string> structSkip, PropertyInfo[] group, int depth)
     {
-        if (group.Length == 0 && IsFlags(type))
+        var formatBits = FormatBits(chain[^1]);
+        if (group.Length == 0 && (IsFlags(type) || formatBits is not null))
         {
             var e = Bare(type);
             for (int b = 0; b < 32; b++)
             {
                 long bit = 1L << b;
                 object v = Enum.ToObject(e, bit);
-                string? name = Enum.IsDefined(e, v) ? Enum.GetName(e, v) : null;
+                string? name = formatBits is not null ? (b < formatBits.Length ? formatBits[b] : null)
+                             : Enum.IsDefined(e, v) ? Enum.GetName(e, v) : null;
                 into.Add(new Element($"{id}.{name ?? "0x" + bit.ToString("X8", CultureInfo.InvariantCulture)}", Kind.Bit, chain, path, bit, name, false, head, true, group));
             }
             return;
@@ -498,7 +507,7 @@ public static class ParentDelta
     }
 
     /// <summary>A bit the write owner's flag verbs take: a named bit of an enum marked [Flags].</summary>
-    static bool VerbBit(Element e) => e.BitName is not null && Bare(e.Chain[^1].PropertyType).IsDefined(typeof(FlagsAttribute), false);
+    static bool VerbBit(Element e) => e.BitName is not null && FormatBits(e.Chain[^1]) is null && IsFlags(e.Chain[^1].PropertyType);
 
     /// <summary>A flag bit the write owner's verbs do not take (unnamed, or of an unmarked flags enum): the flags value is read on the copy, the bit set or cleared, and written back.</summary>
     static void SetUnnamedBit(IMajorRecord fresh, Element e, bool on)
