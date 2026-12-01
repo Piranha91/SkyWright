@@ -1,3 +1,4 @@
+using Mutagen.Bethesda.Plugins;
 using SkyWright.Core;
 using Workbench;
 using Xunit;
@@ -17,7 +18,93 @@ public sealed partial class DeltaParentTests
         return new RecordConflictState(new CoreParentRecordSource(resolver, _cell, Path.Combine(Output, "(new patch)", "DeltaPatch.esp")));
     }
 
+    /// <summary>The view over the exterior cell on <paramref name="order"/>, Fix.esp made from WaterMod.esp (it masters it) and
+    /// Other.esp from the master alone, each with its level in <paramref name="levels"/>.</summary>
+    RecordConflictState WaterView(IReadOnlyDictionary<string, float?> levels, params string[] order)
+    {
+        Save(Variant("Fix", _ => { }), Master, ModKey.FromNameAndExtension("WaterMod.esp"));
+        Save(Variant("Other", _ => { }), Master);
+        MakeExterior(levels);
+        var resolver = LoadOrderResolver.Build(order.Select(PluginPath).ToList());
+        return new RecordConflictState(new CoreParentRecordSource(resolver, _cell, Path.Combine(Output, "(new patch)", "DeltaPatch.esp")));
+    }
+
     static RecordRow Water(RecordConflictState s) => s.Rows.Single(r => r.Property == "WaterHeight");
+
+    /// <summary>Every text the drawn view holds, in its logical tree.</summary>
+    static List<string> Texts(RecordConflictState s)
+    {
+        var said = new List<string>();
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var view = new RecordConflictView(s);
+            void Walk(object o)
+            {
+                if (o is System.Windows.Controls.TextBlock t) said.Add(t.Text);
+                if (o is System.Windows.DependencyObject d) foreach (var c in System.Windows.LogicalTreeHelper.GetChildren(d)) Walk(c);
+            }
+            Walk(view.Root);
+            view.Detach();
+        });
+        return said;
+    }
+
+    /// <summary>The final held-back contract (core 4dc9071a): a change the winner replaced while mastering its plugin was
+    /// replaced on purpose. The lab's Whiterun shape (the unofficial patch masters HearthFires, overrides its level and wins):
+    /// an ordinary change row, never held back, though WaterMod's change is still not taken.</summary>
+    [Fact]
+    public void AChangeTheWinnerReplacedOnPurposeIsAnOrdinaryRowInTheView()
+    {
+        var s = WaterView(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised, ["Fix"] = -13900 },
+                          "DeltaMaster.esm", "WaterMod.esp", "Fix.esp");
+        var w = Water(s);
+        Assert.Equal((PatchFrom.Change, "Fix.esp"), (w.Patch.From, w.Patch.Plugin));
+        Assert.Null(w.HeldBack); Assert.Null(w.Why); Assert.False(w.Conflict);
+        Assert.True(w.Cells.Single(c => c.Plugin == "WaterMod.esp").NotTaken);   // overruled, not held back
+        var texts = Texts(s);
+        Assert.Single(texts, t => t == RecordConflictView.HeldBackTag);   // the legend's only: no row is tagged
+        Assert.DoesNotContain(texts, t => t.Contains("step in the water"));
+        Assert.Contains("Fix.esp's change", texts);
+        // "all properties" of WaterMod: the core warns about that take (the neighbours keep their level), so it is left as
+        // the game shows it and named, like a held-back row
+        var said = s.TakeAll("WaterMod.esp");
+        Assert.DoesNotContain(s.Takes, t => t.Property == "WaterHeight");
+        Assert.Equal((PatchFrom.Change, "Fix.esp"), (Water(s).Patch.From, Water(s).Patch.Plugin));
+        Assert.Contains("the water height was left as the game shows it: take it on its own row if you mean to", said);
+    }
+
+    /// <summary>The final contract, mixed: Other's change is live, WaterMod's was replaced by Fix knowing it. The row is held
+    /// back naming Other and Fix (the core's live subset), never WaterMod, in the plural.</summary>
+    [Fact]
+    public void AHeldBackRowNamesOnlyTheLiveChangesInThePlural()
+    {
+        var s = WaterView(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised, ["Fix"] = -13900, ["Other"] = -13000 },
+                          "DeltaMaster.esm", "WaterMod.esp", "Other.esp", "Fix.esp", "Unaware.esp");
+        var w = Water(s);
+        Assert.Equal((PatchFrom.HeldBack, "Unaware.esp"), (w.Patch.From, w.Patch.Plugin));
+        Assert.StartsWith("Other.esp and Fix.esp changed the water height of this cell;", w.HeldBack);
+        Assert.Contains("take one of those plugins' values for it", w.HeldBack);
+        Assert.DoesNotContain("WaterMod.esp", w.HeldBack);
+        Assert.Contains(Texts(s), t => t.StartsWith("Other.esp and Fix.esp changed the water height"));
+    }
+
+    /// <summary>The final contract when the plugin the game uses today changed nothing: Fix (mastering WaterMod) restored the
+    /// master's level, Unaware (made from the master alone) holds it and wins. Not held back: the patch keeps Unaware's copy,
+    /// and the view does not call that copy Unaware's change.</summary>
+    [Fact]
+    public void ARowNotHeldBackWhoseCopyIsNoChangeIsNotCalledAChange()
+    {
+        var s = WaterView(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised, ["Fix"] = DefaultWrap },
+                          "DeltaMaster.esm", "WaterMod.esp", "Fix.esp", "Unaware.esp");
+        var w = Water(s);
+        Assert.Null(w.HeldBack);
+        Assert.Equal((PatchFrom.Change, "Unaware.esp"), (w.Patch.From, w.Patch.Plugin));   // the core's result: the copy the game uses
+        Assert.False(w.Cells.Single(c => c.Plugin == "Unaware.esp").OwnChange);
+        var texts = Texts(s);
+        Assert.DoesNotContain("Unaware.esp's change", texts);
+        Assert.Single(texts, t => t == RecordConflictView.HeldBackTag);   // the legend's only: no row is tagged
+        Assert.Contains("as the game shows it: Unaware.esp", texts);
+    }
 
     [Fact]
     public void AHeldBackRowIsItsOwnStateNotAConflictAndDoesNotCount()

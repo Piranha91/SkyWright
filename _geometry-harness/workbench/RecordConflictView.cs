@@ -416,6 +416,10 @@ internal sealed class RecordConflictView
             string words = r.CannotWrite is not null ? $"⊘ cannot be written from {p.Plugin}"
                 : p.From switch
                 {
+                    // the core keeps the copy the game uses today where that plugin changed nothing (an exterior water height
+                    // whose changes were replaced on purpose): not that plugin's change
+                    PatchFrom.Change when !r.Cells.Any(c => c.OwnChange && string.Equals(c.Plugin, p.Plugin, StringComparison.OrdinalIgnoreCase))
+                        => $"as the game shows it: {p.Plugin}",
                     PatchFrom.Change when r.Agreed => $"{p.Plugin}'s change (others agree)",
                     PatchFrom.Change => $"{p.Plugin}'s change",
                     PatchFrom.Chosen => $"► your choice: {p.Plugin}",
