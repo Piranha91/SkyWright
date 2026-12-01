@@ -416,8 +416,10 @@ static class TexturedScene
     /// Returns nothing when not <paramref name="enabled"/>, and the reads of the meshes it reached when cancelled.</summary>
     internal static IReadOnlyDictionary<string, ReadAheadEntry> ReadAhead(IEnumerable<string> rels, bool enabled, bool inline,
         Func<string, (NifGeometryModel? Model, string Hash, string? Issue)> readSource, Func<string, string, InlineMeshRead> readInline,
-        AssetCache? cache, int? threads = null)
+        AssetCache? cache, int? threads = null, Func<string, NifMeshBuilder.BuiltMesh, IEnumerable<string>>? texturesOf = null)
     {
+        // the textures resolved ahead: what the reference loop can ask for (LoopTextures), every path when no rule is given
+        texturesOf ??= (_, b) => b.TexturePaths.Values;
         var done = new System.Collections.Concurrent.ConcurrentDictionary<string, ReadAheadEntry>(StringComparer.OrdinalIgnoreCase);
         if (!enabled) return done;
         var distinct = rels.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -438,7 +440,7 @@ static class TexturedScene
                     var read = inline ? readInline(rel, source.Hash) : null;
                     done[rel] = new ReadAheadEntry(source, read);
                     foreach (var b in read?.Built ?? [])
-                        foreach (var t in b.TexturePaths.Values)
+                        foreach (var t in texturesOf(rel, b))
                             if (t is { Length: > 0 }) texturePaths.TryAdd(t, 0);
                 });
                 if (cache is not null)
@@ -463,6 +465,37 @@ static class TexturedScene
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ae.Flatten().InnerExceptions[0]).Throw();
         }
         return done;
+    }
+
+    /// <summary>The texture paths RenderToPng's reference loop can ask for from one built shape, so the read-ahead resolves
+    /// (and extracts) only those: the loop's own skips and slot choices, kept beside it. A shape with no geometry, an effect
+    /// or normal-as-diffuse shape the build omits, and an editor-marker shape of a mesh no marker reference uses ask for
+    /// nothing; otherwise the diffuse (slot 0; under a depth measurement only an alpha-tested one), the normal map (1), the
+    /// glow map (2) of an own-emit shape, the environment map and its mask (4, 5) of an environment-mapped one, and the
+    /// greyscale palette of an effect shape drawn frozen. Slots the loop never reads (3, 6, 7) are left alone. A superset of
+    /// one reference's requests where they differ by reference (a highlight or a marker asks only for the diffuse), and it
+    /// does not know --cull-above, which can drop a whole shape after placement.</summary>
+    internal static IEnumerable<string> LoopTextures(NifMeshBuilder.BuiltMesh b, bool markerUses, bool keepFx, bool fxStatic, bool depth)
+    {
+        if (b.Positions.Length == 0 || b.Indices.Length == 0) yield break;
+        if (b.ShapeName.StartsWith("EditorMarker", StringComparison.OrdinalIgnoreCase) && !markerUses) yield break;
+        string? Slot(int i) => b.TexturePaths.TryGetValue(i, out var t) && t is { Length: > 0 } ? t : null;
+        bool normalAsDiffuse = Slot(0) is { } s0 && s0.EndsWith("_n.dds", StringComparison.OrdinalIgnoreCase);
+        bool drawStatic = (fxStatic || keepFx) && b.HasEffectShader && !normalAsDiffuse && !depth;
+        if (!keepFx && !drawStatic && (b.HasEffectShader || normalAsDiffuse)) yield break;
+        if (Slot(0) is { } diffuse && (!depth || DepthMeasurement.KeepsDiffuse(b.HasAlphaTest))) yield return diffuse;
+        if (depth) yield break;   // lighting only from here
+        if (Slot(1) is { } normal) yield return normal;
+        bool ownEmit = (b.ShaderFlags1 & (1u << 22)) != 0 && (b.ShaderFlags1 & (1u << 29)) == 0;
+        bool skin = b.ShaderType == 4 || b.ShaderType == 5;
+        if (ownEmit && !b.HasEffectShader && (b.ShaderFlags2 & (1u << 6)) != 0 && !skin && Slot(2) is { } glow) yield return glow;
+        bool envFlag = (b.ShaderFlags1 & ((1u << 7) | (1u << 17))) != 0;
+        if (envFlag && !b.HasEffectShader && Environment.GetEnvironmentVariable("VP_NO_ENVMAP") != "1" && Slot(4) is { } env)
+        {
+            yield return env;
+            if (Slot(5) is { } mask) yield return mask;
+        }
+        if (drawStatic && b.EffectGreyscaleTexture is { Length: > 0 } grey) yield return grey;
     }
 
     static List<NifMeshBuilder.BuiltMesh>? NormalizeMeshes(List<NifMeshBuilder.BuiltMesh>? built)
@@ -1224,6 +1257,9 @@ static class TexturedScene
         // NIF dump, whose calls must happen in reference order.
         var sceneRels = refs.Select(r => r.MeshRelPath.StartsWith("meshes", StringComparison.OrdinalIgnoreCase)
                                          ? r.MeshRelPath : Path.Combine("meshes", r.MeshRelPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // the meshes a marker reference uses: their editor-marker shapes are drawn (and textured) for it
+        var markerRels = refs.Where(r => r.Marker).Select(r => r.MeshRelPath.StartsWith("meshes", StringComparison.OrdinalIgnoreCase)
+                                         ? r.MeshRelPath : Path.Combine("meshes", r.MeshRelPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // A kept read serves this scene only if its file is unchanged (its stamp) and it read what this scene needs (identity
         // and bounds when the scene has occlusion planes); everything else is read now and replaces what was kept.
         var archiveStamps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -1232,7 +1268,8 @@ static class TexturedScene
         int reusedMeshes = sceneRels.Count - toRead.Count;
         IReadOnlyDictionary<string, ReadAheadEntry> readAhead = ReadAhead(toRead,
             enabled: meshReadHooks is null && nifDump is not { Length: > 0 },
-            inline: cellScene is null && live is null, ReadSource, ReadInline, cache, threads: memoryRoute?.Threads);
+            inline: cellScene is null && live is null, ReadSource, ReadInline, cache, threads: memoryRoute?.Threads,
+            texturesOf: (rel, b) => LoopTextures(b, markerRels.Contains(rel), keepFx, fxStatic, depthMeasurement is not null));
         if (reuse is not null)
         {
             foreach (var (k, v) in readAhead) reuse.Keep(k, v with { BoundsRead = needOcclusion, Stamp = stampNow![k] });
