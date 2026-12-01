@@ -1,0 +1,332 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using SkyWright.Core;
+
+namespace Workbench;
+
+/// <summary>The record conflict view, laid out as SSEEdit lays out a record: one column per plugin that holds it, in load
+/// order (the defining plugin first), the patch last; one row per element, grouped under SSEEdit's group names. A plugin's
+/// own change is bright with a dot, a value carried from below is grey, a conflict row is red and says so in words, and the
+/// patch column says where each value comes from. Clicking a plugin's value takes it into the patch; Undo goes back to
+/// SkyWright's proposal. Colour is never the only sign: every state also has a mark or a word.</summary>
+internal sealed class RecordConflictView
+{
+    internal const string Green = "#4CAF50", Red = "#E5534B", Amber = "#E0A030", RedRow = "#3A2326", AmberRow = "#3A3222", WinnerTint = "#24262C";
+
+    readonly RecordConflictState _state;
+    readonly DockPanel _root = new() { LastChildFill = true };
+    string? _said;
+
+    internal RecordConflictView(RecordConflictState state)
+    {
+        _state = state;
+        _state.Changed += OnChanged;
+        Refresh();
+    }
+
+    void OnChanged() { if (_root.Dispatcher.CheckAccess()) Refresh(); else _root.Dispatcher.BeginInvoke(Refresh); }
+
+    /// <summary>Stop following the state (the view is closed).</summary>
+    internal void Detach() => _state.Changed -= OnChanged;
+
+    /// <summary>The view's element, to put in a window, a tab or a test's host.</summary>
+    internal FrameworkElement Root => _root;
+
+    /// <summary>The last refusal the core gave for a click, shown under the toolbar until the next choice.</summary>
+    internal string? Said => _said;
+
+    static SolidColorBrush B(string hex) => Theme.Brush(hex);
+
+    internal void Refresh()
+    {
+        _root.Children.Clear();
+        var top = new StackPanel { Margin = new Thickness(12, 10, 12, 6) };
+        top.Children.Add(new TextBlock { Text = _state.Title, FontSize = 16, FontWeight = FontWeights.SemiBold });
+        top.Children.Add(new TextBlock
+        {
+            Text = "Each column is a plugin that holds this record, in load order; the last column is what the patch will hold. Click a plugin's value to use it in the patch.",
+            Foreground = B(Theme.Dim), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8),
+        });
+        top.Children.Add(Toolbar());
+        if (_said is { } said)
+            top.Children.Add(new TextBlock { Text = said, Foreground = B(Red), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+        top.Children.Add(Legend());
+        DockPanel.SetDock(top, Dock.Top);
+        _root.Children.Add(top);
+
+        var footer = Footer();
+        DockPanel.SetDock(footer, Dock.Bottom);
+        _root.Children.Add(footer);
+
+        _root.Children.Add(new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = Table(), Margin = new Thickness(12, 0, 12, 0),
+        });
+    }
+
+    FrameworkElement Toolbar()
+    {
+        var bar = new DockPanel { LastChildFill = false };
+        var differ = new ToggleButton { Content = "Rows that differ", IsChecked = !_state.AllRows, Padding = new Thickness(10, 3, 10, 3), ToolTip = "only the values some plugin changed" };
+        var all = new ToggleButton { Content = "All rows", IsChecked = _state.AllRows, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(4, 0, 0, 0), ToolTip = "every value of the record" };
+        differ.Click += (_, _) => { _state.AllRows = false; Refresh(); };
+        all.Click += (_, _) => { _state.AllRows = true; Refresh(); };
+        bar.Children.Add(differ); bar.Children.Add(all);
+        // the place for step 3's A/B comparison: switching the 3D view between two plugins' values
+        var ab = new ToggleButton
+        {
+            Content = "A/B in the 3D view", IsEnabled = false, Margin = new Thickness(16, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3),
+            ToolTip = "switch the 3D view between two plugins' values for this record (comes in the next step)",
+        };
+        ToolTipService.SetShowOnDisabled(ab, true);
+        bar.Children.Add(ab);
+        var badge = Badge();
+        DockPanel.SetDock(badge, Dock.Right);
+        bar.Children.Add(badge);
+        return bar;
+    }
+
+    FrameworkElement Badge()
+    {
+        int n = _state.OpenConflicts;
+        var text = n == 0 ? "✓ No conflicts open" : n == 1 ? "⚠ 1 conflict to choose" : $"⚠ {n} conflicts to choose";
+        return new Border
+        {
+            Background = B(n == 0 ? "#1E3A22" : "#4A2226"), BorderBrush = B(n == 0 ? Green : Red), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 2, 10, 2), VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Foreground = B(n == 0 ? "#9BD99F" : "#FFB3AE") },
+        };
+    }
+
+    FrameworkElement Legend()
+    {
+        var sp = new WrapPanel { Margin = new Thickness(0, 8, 0, 2) };
+        void Item(UIElement mark, string words)
+        {
+            var one = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 18, 0) };
+            one.Children.Add(mark);
+            one.Children.Add(new TextBlock { Text = words, Foreground = B(Theme.Dim), Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            sp.Children.Add(one);
+        }
+        Item(Dot(Green), "the plugin's own change");
+        Item(new TextBlock { Text = "abc", Foreground = B("#7A7A7A"), FontStyle = FontStyles.Italic }, "carried from what it was built on");
+        Item(Dot(Red), "conflicting change");
+        Item(Tag("WINS", "#2E3B30", Green), "wins in game today");
+        Item(new TextBlock { Text = "✎", Foreground = B(Theme.Accent), FontWeight = FontWeights.Bold }, "your choice");
+        return sp;
+    }
+
+    static FrameworkElement Dot(string hex) => new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Fill = B(hex), VerticalAlignment = VerticalAlignment.Center };
+
+    static Border Tag(string words, string back, string fore) => new()
+    {
+        Background = B(back), BorderBrush = B(fore), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3),
+        Padding = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock { Text = words, FontSize = 10, FontWeight = FontWeights.Bold, Foreground = B(fore) },
+    };
+
+    FrameworkElement Table()
+    {
+        var plugins = _state.Plugins;
+        var plan = _state.Plan;
+        var g = new Grid { Margin = new Thickness(0, 4, 0, 8) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
+        foreach (var _ in plugins) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 150 });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star), MinWidth = 190 });
+        int patchCol = plugins.Count + 1;
+        int row = 0;
+        void Put(UIElement e, int r, int c, int span = 1) { Grid.SetRow(e, r); Grid.SetColumn(e, c); Grid.SetColumnSpan(e, span); g.Children.Add(e); }
+        int NewRow() { g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); return row++; }
+
+        // the winner's column is tinted from top to bottom, under everything else
+        int winnerCol = plugins.ToList().FindIndex(p => string.Equals(p, plan.BasePlugin, StringComparison.OrdinalIgnoreCase)) + 1;
+
+        // header: each plugin and what it was built on; the patch last
+        int h = NewRow();
+        Put(new Border { Background = B(Theme.Panel), BorderBrush = B(Theme.Line), BorderThickness = new Thickness(0, 0, 1, 1), Padding = new Thickness(8, 6, 8, 6),
+                         Child = new TextBlock { Text = "Element", Foreground = B("#C8C8C8"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom } }, h, 0);
+        for (int i = 0; i < plugins.Count; i++)
+        {
+            var p = plugins[i];
+            var sp = new StackPanel();
+            var name = new DockPanel();
+            if (i + 1 == winnerCol) { var t = Tag("WINS", "#2E3B30", Green); t.Margin = new Thickness(6, 0, 0, 0); DockPanel.SetDock(t, Dock.Right); name.Children.Add(t); }
+            name.Children.Add(new TextBlock { Text = p, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = p });
+            sp.Children.Add(name);
+            _state.Grid.MadeFrom.TryGetValue(p, out var made);
+            sp.Children.Add(new TextBlock { Text = made is null ? "defines the record" : $"built on {made}", Foreground = B(Theme.Dim), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+            Put(new Border { Background = B(i + 1 == winnerCol ? "#2A2D33" : Theme.Panel), BorderBrush = B(Theme.Line), BorderThickness = new Thickness(0, 0, 1, 1), Padding = new Thickness(8, 6, 8, 6), Child = sp }, h, i + 1);
+        }
+        var ph = new StackPanel();
+        ph.Children.Add(new TextBlock { Text = "Patch: what SkyWright writes", FontWeight = FontWeights.SemiBold, Foreground = B("#BFD8FF") });
+        ph.Children.Add(new TextBlock { Text = _state.Destination, Foreground = B(Theme.Dim), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+        Put(new Border { Background = B("#1F2A3A"), BorderBrush = B(Theme.Accent), BorderThickness = new Thickness(2, 0, 0, 1), Padding = new Thickness(8, 6, 8, 6), Child = ph }, h, patchCol);
+
+        var shown = _state.Shown;
+        if (shown.Count == 0)
+        {
+            int r0 = NewRow();
+            Put(new TextBlock { Text = "No plugin changed any value of this record: every plugin holds the same values, and the patch keeps them.",
+                                Foreground = B(Theme.Dim), Margin = new Thickness(8, 10, 8, 10), TextWrapping = TextWrapping.Wrap }, r0, 0, patchCol + 1);
+        }
+        string? group = null;
+        foreach (var r in shown)
+        {
+            if (r.Group != group)
+            {
+                group = r.Group;
+                int gr = NewRow();
+                Put(new Border { Background = B("#2B2B30"), BorderBrush = B(Theme.Line), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(6, 3, 6, 3),
+                                 Child = new TextBlock { Text = group, FontWeight = FontWeights.SemiBold, Foreground = B("#D8D8D8") } }, gr, 0, patchCol + 1);
+            }
+            int at = NewRow();
+            string? rowBack = r.Conflict ? RedRow : r.Undecided ? AmberRow : null;
+            if (rowBack is not null) Put(new Border { Background = B(rowBack) }, at, 0, patchCol + 1);
+            else if (winnerCol > 0) Put(new Border { Background = B(WinnerTint) }, at, winnerCol);
+
+            // the element's name, with a word for a conflict
+            var label = new DockPanel { Margin = new Thickness(14, 5, 6, 5) };
+            if (r.Conflict || r.Undecided)
+            {
+                var t = r.Conflict ? Tag("CONFLICT", "#4A2226", Red) : Tag("UNREAD", "#4A3A22", Amber);
+                t.Margin = new Thickness(6, 0, 0, 0); DockPanel.SetDock(t, Dock.Right); label.Children.Add(t);
+            }
+            label.Children.Add(new TextBlock { Text = r.Name, TextWrapping = TextWrapping.Wrap, ToolTip = r.Property, VerticalAlignment = VerticalAlignment.Center });
+            Put(Lined(label), at, 0);
+
+            for (int i = 0; i < r.Cells.Count; i++) Put(Lined(Cell(r, r.Cells[i])), at, i + 1);
+            Put(PatchCellOf(r), at, patchCol);
+
+            if (r.Why is { } why)
+            {
+                int wr = NewRow();
+                if (rowBack is not null) Put(new Border { Background = B(rowBack) }, wr, 0, patchCol + 1);
+                Put(new TextBlock { Text = char.ToUpperInvariant(why[0]) + why[1..], Foreground = B(r.Conflict ? "#FFB3AE" : "#F0D090"), FontStyle = FontStyles.Italic,
+                                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 0, 8, 6) }, wr, 0, patchCol + 1);
+            }
+        }
+        return g;
+    }
+
+    static Border Lined(UIElement child) => new() { BorderBrush = B("#333338"), BorderThickness = new Thickness(0, 0, 1, 1), Child = child };
+
+    /// <summary>A plugin's value: bright with a dot when it is the plugin's own change, red when it conflicts, grey and
+    /// italic when carried; outlined when the patch takes it. A click takes it.</summary>
+    FrameworkElement Cell(RecordRow r, RecordCell c)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        if (c.OwnChange) { var d = Dot(c.InConflict ? Red : Green); d.Margin = new Thickness(0, 0, 6, 0); sp.Children.Add(d); }
+        else sp.Children.Add(new FrameworkElement { Width = 14 });
+        if (c.Value is { } v && Swatch(v.Text) is { } sw) sp.Children.Add(sw);
+        sp.Children.Add(new TextBlock
+        {
+            Text = c.Value?.Text ?? "(not read)", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
+            Foreground = B(c.InConflict ? "#FF9A94" : c.OwnChange ? "#F0F0F0" : "#7A7A7A"),
+            FontWeight = c.OwnChange ? FontWeights.SemiBold : FontWeights.Normal, FontStyle = c.OwnChange ? FontStyles.Normal : FontStyles.Italic,
+        });
+        bool feeds = r.Patch.Plugin is { } src && string.Equals(src, c.Plugin, StringComparison.OrdinalIgnoreCase);
+        var cell = new Border
+        {
+            Child = sp, Padding = new Thickness(6, 5, 6, 5), Margin = new Thickness(2), CornerRadius = new CornerRadius(3), Cursor = Cursors.Hand,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(1),
+            BorderBrush = feeds ? B(r.Patch.From == PatchFrom.Chosen ? Theme.Accent : "#55555C") : Brushes.Transparent,
+            ToolTip = (c.OwnChange ? $"{c.Plugin} changed this. " : $"{c.Plugin} carries this from what it was built on. ") + $"Click to use {c.Plugin}'s value in the patch.",
+        };
+        var rest = cell.BorderBrush;
+        cell.MouseEnter += (_, _) => cell.BorderBrush = B(Theme.Accent);
+        cell.MouseLeave += (_, _) => cell.BorderBrush = rest;
+        cell.MouseLeftButtonUp += (_, _) => Take(r.Property, c.Plugin);
+        return cell;
+    }
+
+    /// <summary>What the patch writes for the row and where it comes from; Undo for the modder's own choice.</summary>
+    FrameworkElement PatchCellOf(RecordRow r)
+    {
+        var p = r.Patch;
+        var sp = new StackPanel { Margin = new Thickness(8, 5, 8, 5) };
+        var line = new StackPanel { Orientation = Orientation.Horizontal };
+        if (p.From == PatchFrom.Open)
+        {
+            line.Children.Add(new TextBlock { Text = "⚠ Choose a value", Foreground = B(Amber), FontWeight = FontWeights.SemiBold });
+            sp.Children.Add(line);
+            sp.Children.Add(new TextBlock { Text = "click one plugin's value in this row", Foreground = B(Theme.Dim), FontSize = 11 });
+        }
+        else
+        {
+            if (p.Value is { } v && Swatch(v.Text) is { } sw) line.Children.Add(sw);
+            line.Children.Add(new TextBlock { Text = p.Value?.Text ?? "(not read)", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+                                              Foreground = B(p.From == PatchFrom.Unchanged ? "#9A9A9A" : "#FFFFFF") });
+            sp.Children.Add(line);
+            var from = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 0) };
+            string words = p.From switch
+            {
+                PatchFrom.Change => $"{p.Plugin}'s change",
+                PatchFrom.Chosen => $"✎ your choice: {p.Plugin}",
+                PatchFrom.Kept => $"as {p.Plugin} has it",
+                _ => "no plugin changed it",
+            };
+            from.Children.Add(new TextBlock { Text = words, FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
+                                              Foreground = B(p.From == PatchFrom.Chosen ? Theme.Accent : Theme.Dim), FontWeight = p.From == PatchFrom.Chosen ? FontWeights.SemiBold : FontWeights.Normal });
+            if (_state.TakeOf(r.Property) is not null)
+            {
+                var undo = new Button { Content = "Undo", FontSize = 11, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(8, 0, 0, 0),
+                                        ToolTip = "go back to SkyWright's proposal for this value" };
+                undo.Click += (_, _) => Undo(r.Property);
+                from.Children.Add(undo);
+            }
+            sp.Children.Add(from);
+        }
+        return new Border
+        {
+            Child = sp, BorderBrush = B(p.From == PatchFrom.Open ? Amber : Theme.Accent), BorderThickness = new Thickness(2, 0, 0, 1),
+            Background = B(p.From == PatchFrom.Open ? "#3F3320" : p.From == PatchFrom.Chosen ? "#1F2E44" : "#1B2330"),
+        };
+    }
+
+    /// <summary>A colour value ("RGB 92,78,64") gets a small swatch beside it.</summary>
+    static FrameworkElement? Swatch(string text)
+    {
+        var m = Regex.Match(text, @"^RGB (\d+),(\d+),(\d+)$");
+        if (!m.Success) return null;
+        byte C(int i) => (byte)Math.Min(255, int.Parse(m.Groups[i].Value, CultureInfo.InvariantCulture));
+        return new Border { Width = 12, Height = 12, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(2),
+                            BorderBrush = B("#80808A"), BorderThickness = new Thickness(1), Background = new SolidColorBrush(Color.FromRgb(C(1), C(2), C(3))) };
+    }
+
+    FrameworkElement Footer()
+    {
+        int n = _state.OpenConflicts;
+        var sp = new StackPanel();
+        var line = new StackPanel { Orientation = Orientation.Horizontal };
+        line.Children.Add(new TextBlock { Text = n == 0 ? "✓" : "⚠", FontWeight = FontWeights.Bold, Foreground = B(n == 0 ? Green : Red), Margin = new Thickness(0, 0, 6, 0) });
+        line.Children.Add(new TextBlock { Text = _state.OpenSentence, FontWeight = FontWeights.SemiBold, Foreground = B(n == 0 ? "#9BD99F" : "#FFB3AE") });
+        sp.Children.Add(line);
+        var takes = _state.Takes;
+        sp.Children.Add(new TextBlock
+        {
+            Text = takes.Count == 0 ? "Your choices: none yet. Every value is SkyWright's proposal."
+                 : "Your choices: " + string.Join("; ", takes.Select(t => $"{RecordConflictNames.Of(t.Property).Name} from {t.Plugin}")) + ".",
+            Foreground = B(Theme.Dim), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0),
+        });
+        return new Border { BorderBrush = B(Theme.Line), BorderThickness = new Thickness(0, 1, 0, 0), Background = B(Theme.Panel), Padding = new Thickness(12, 8, 12, 10), Child = sp };
+    }
+
+    /// <summary>Take a plugin's value (a click on its cell); a refusal is shown under the toolbar.</summary>
+    internal void Take(string property, string plugin)
+    {
+        _said = null;
+        if (_state.Take(property, plugin) is { } no) { _said = no; Refresh(); }
+    }
+
+    internal void Undo(string property)
+    {
+        _said = null;
+        if (_state.Undo(property) is { } no) { _said = no; Refresh(); }
+    }
+}
