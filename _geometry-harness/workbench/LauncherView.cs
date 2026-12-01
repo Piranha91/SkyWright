@@ -57,6 +57,20 @@ internal static class LauncherView
         Margin = new Thickness(0, 10, 0, 4), Background = Theme.Brush(Theme.AccentFill), Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left,
     };
     static readonly TextBlock FullCheckReason = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Visibility = Visibility.Collapsed };
+    // finished: the second button beside "Review N clashes"
+    static readonly Button CheckAgain = new()
+    {
+        Content = "Check again", FontWeight = FontWeights.SemiBold, FontSize = 14, Padding = new Thickness(16, 8, 16, 8),
+        Margin = new Thickness(10, 10, 0, 4), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed,
+    };
+    // at most two short lines under the button; everything else the page used to say is behind Details
+    static readonly TextBlock Line1 = new() { TextWrapping = TextWrapping.Wrap, FontSize = 14, Margin = new Thickness(0, 8, 0, 0) };
+    static readonly TextBlock Line2 = new() { TextWrapping = TextWrapping.Wrap, FontSize = 14, Margin = new Thickness(0, 4, 0, 0), Foreground = Theme.Brush(Theme.Dim) };
+    static readonly TextBlock DetailsText = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Margin = new Thickness(12, 6, 0, 0), Visibility = Visibility.Collapsed };
+    static bool _details;
+    /// <summary>What the main button's last start said (the checks it runs, where its files go, what it left out): Details.</summary>
+    static string? _started;
+    static string? _lines;
     static readonly StackPanel ModsSection = new() { Margin = new Thickness(0, 20, 0, 0), Visibility = Visibility.Collapsed };
     static readonly TextBlock ModsHeading = new() { FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 0, 0, 8),
         ToolTip = "Tick the mod to check. As in MO2, the mod at the bottom wins. A disabled mod you tick is checked as if enabled; its plugins load last, where MO2 puts a newly enabled plugin." };
@@ -105,7 +119,9 @@ internal static class LauncherView
         setWork.Click += (_, _) => Try(() => L.SetWorkFolder(Work.Text));
         RunAll.Click += (_, _) => Try(() => L.Run());
         RunEvery.Click += (_, _) => Try(() => L.RunAll());
-        FullCheck.Click += (_, _) => Try(() => L.RunAll());
+        FullCheck.Click += (_, _) => MainButton();
+        CheckAgain.Click += (_, _) => Start();
+        PipelineView.Switched = (id, on) => Try(() => L.SetSwitch(id, on));
         AbortAll.Click += (_, _) => Try(() => L.AbortRun());
         ContinueRun.Click += (_, _) => Try(() => L.Continue());
         Grid Row(string label, params UIElement[] els)
@@ -162,11 +178,15 @@ internal static class LauncherView
         EnabledOnly.Click += (_, _) => FilterMods();
         ModsSection.Children.Add(find);
         ModsSection.Children.Add(new Border { BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = ModScroll });
-        ModsSection.Children.Add(FullCheck);
+        var mainButtons = new WrapPanel();
+        mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain);
+        ModsSection.Children.Add(mainButtons);
         ModsSection.Children.Add(FullCheckReason);
+        ModsSection.Children.Add(Line1);
+        ModsSection.Children.Add(Line2);
+        ModsSection.Children.Add(DetailsText);
+        ModsSection.Children.Add(PipelineView.Element);
         panel.Children.Add(ModsSection);
-        panel.Children.Add(RunLine);
-        panel.Children.Add(DiskLine);
         panel.Children.Add(Status);
         // everything else the launcher does, for whoever needs it
         var head = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
@@ -181,6 +201,7 @@ internal static class LauncherView
         advanced.Children.Add(Row("Profile", Profile, open));
         advanced.Children.Add(Row("Output", Output, Browse(Output, () => Try(() => L.SetOutput(Output.Text))), setOut));
         advanced.Children.Add(Row("Work folder", Work, Browse(Work, () => Try(() => L.SetWorkFolder(Work.Text))), setWork));
+        advanced.Children.Add(DiskLine);
         advanced.Children.Add(head);
         advanced.Children.Add(ProbeGroups);
         advanced.Children.Add(NotProbes);
@@ -357,6 +378,129 @@ internal static class LauncherView
         }
     }
 
+    /// <summary>The main button: Stop while a scan runs (Advanced's Abort), "Review N clashes" once one has finished with
+    /// clashes (the Conflicts tab), else start a scan of the checks switched on below.</summary>
+    static void MainButton()
+    {
+        if (L.RunTask is { IsCompleted: false }) { Try(() => L.Main()); return; }
+        if (L.RunState == "done" && Clashes() is { Total: > 0 })
+        {
+            try { Status.Text = Shell.ShowTab("Conflicts"); } catch (InvalidOperationException ex) { Status.Text = ex.Message; }
+            return;
+        }
+        Start();
+    }
+
+    /// <summary>Start a scan of the switched-on checks; what the start says goes behind Details, a refusal stays in view.</summary>
+    static void Start()
+    {
+        try { _started = L.RunChecked(); Status.Text = ""; }
+        catch (InvalidOperationException ex) { Status.Text = ex.Message; }
+        Fill();
+    }
+
+    /// <summary>Clashes to review per check, from the scan's results when they are the ones open; null otherwise.</summary>
+    static (Dictionary<string, int> Per, int Total)? Clashes()
+    {
+        if (L.RunBundle is not { } rb || Shell.Bundle is not { } ob
+            || !string.Equals(System.IO.Path.GetFullPath(ob.Dir), System.IO.Path.GetFullPath(rb), StringComparison.OrdinalIgnoreCase)) return null;
+        var per = ob.Checks.Where(c => c.State == "ran" && c.Rows is not null).ToDictionary(c => c.CheckId, c => c.Rows!.Value, StringComparer.OrdinalIgnoreCase);
+        return (per, per.Values.Sum());
+    }
+
+    static Hyperlink Link(string text, Action act)
+    {
+        var h = new Hyperlink(new Run(text)) { Foreground = Theme.Brush("#6FA8FF") };
+        h.Click += (_, _) => act();
+        return h;
+    }
+
+    /// <summary>The scan's part of the page: the main button's words, the two short lines, Details, the channel and the top
+    /// strip. Lines are rebuilt only when their words change, so a link is not replaced under the pointer.</summary>
+    static void ShowScan(bool running, bool one)
+    {
+        var mod = L.ScanMod ?? "the selected mod";
+        PipeModel m;
+        var clashes = L.RunState == "done" ? Clashes() : null;
+        try { m = L.Pipeline(clashes?.Per); }
+        catch (InvalidOperationException ex) { Line1.Text = ex.Message; return; }
+        bool done = !running && L.RunState == "done";
+        bool review = done && clashes is { Total: > 0 };
+        FullCheck.Content = new TextBlock
+        {
+            Text = running ? "Stop" : review ? $"Review {clashes!.Value.Total} clash{(clashes.Value.Total == 1 ? "" : "es")}" : "Check compatibility with my load order",
+            TextWrapping = TextWrapping.Wrap,
+        };
+        FullCheck.Background = Theme.Brush(running ? Theme.Tile : Theme.AccentFill);
+        CheckAgain.Visibility = review ? Visibility.Visible : Visibility.Collapsed;
+        // the lines: before, while scanning, finished, stopped, failed
+        string? first = null, second = null; bool details = true, include = false;
+        var scope = ScanPipeline.Scope(L.ScopeNote);
+        if (running)
+        {
+            (first, second) = ScanPipeline.ScanLines(mod, scope);
+            first ??= m.Phase == "preparing" ? $"Reading what {mod} changes." : null;
+            include = second is not null;
+        }
+        else if (done)
+        {
+            int withClashes = clashes?.Per.Count(kv => kv.Value > 0) ?? m.Checks.Count(c => c.Result == "found something");
+            first = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes, cl.Total)
+                : withClashes == 0 ? $"No check found anything between {mod} and your load order." : $"{withClashes} check{(withClashes == 1 ? "" : "s")} found something between {mod} and your load order.";
+        }
+        else if (L.RunState == "aborted") first = $"You stopped the scan after {m.Done} of {m.Planned} checks; the button starts a new one.";
+        else if (L.RunState == "refused") first = L.RunRefusal;
+        else if (one) { first = "Every check runs unless you switch it off below."; details = false; }
+        string key = $"{first}|{second}|{details}|{include}";
+        if (key != _lines)
+        {
+            _lines = key;
+            Line1.Inlines.Clear(); Line2.Inlines.Clear();
+            if (first is not null)
+            {
+                Line1.Inlines.Add(new Run(first));
+                if (details) { Line1.Inlines.Add(new Run("  ")); Line1.Inlines.Add(Link("Details", () => { _details = !_details; Fill(); })); }
+            }
+            if (second is not null)
+            {
+                Line2.Inlines.Add(new Run(second));
+                if (include) { Line2.Inlines.Add(new Run("  ")); Line2.Inlines.Add(Link("Include some", IncludeSome)); }
+            }
+        }
+        Line1.Visibility = first is null ? Visibility.Collapsed : Visibility.Visible;
+        Line2.Visibility = second is null ? Visibility.Collapsed : Visibility.Visible;
+        // Details: what the page no longer says on its face, and the scan's own log
+        var said = new List<string>();
+        if (L.PrepNote is { } pn) said.Add(char.ToUpperInvariant(pn[0]) + pn[1..] + ".");
+        if (L.ScopeNote is { } sn) said.Add(sn);
+        if (running && L.PipelineLine() is { } pl) said.Add("Now: " + pl + ".");
+        if (_started is { } st) said.Add(char.ToUpperInvariant(st[0]) + st[1..] + (st.EndsWith('.') ? "" : "."));
+        if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
+        if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
+        DetailsText.Text = string.Join(Environment.NewLine + Environment.NewLine, said);
+        DetailsText.Visibility = _details && details && first is not null && said.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PipelineView.Show(m, mod, L.Usual);
+        PipelineView.Element.Visibility = one || running || L.RunFolder is not null ? Visibility.Visible : Visibility.Collapsed;
+        // the top strip: checks finished of checks planned, and the scan's time since it started
+        if (running) Loading.Set("run", ScanPipeline.TopLine(m), m.Planned == 0 ? 0 : (double)m.Done / m.Planned);
+        else if (done && m.Phase == "done") Loading.Set("run", ScanPipeline.TopLine(m), 1);
+        else Loading.Clear("run");
+    }
+
+    /// <summary>Include some: the disabled mods that also edit the scanned cells are ticked in the mod list, as the scope
+    /// line's "tick it to test them together" says. The list shows every mod (enabled only off) and the named ones are
+    /// found for the modder to tick; nothing is ticked for them.</summary>
+    static void IncludeSome()
+    {
+        var named = ScanPipeline.Scope(L.ScopeNote)?.DisabledNamed ?? [];
+        EnabledOnly.IsChecked = false;
+        ModSearch.Text = named.Count == 1 ? named[0] : "";
+        FilterMods();
+        ModScroll.BringIntoView();
+        Status.Text = named.Count == 0 ? "Tick the disabled mods in the list to check them together with " + (L.ScanMod ?? "the mod") + " in the next scan."
+            : $"Tick the disabled mods in the list to check them together in the next scan; the scan names {string.Join(", ", named)}.";
+    }
+
     /// <summary>Each tile's switch, reason, dot, progress, ETA and buttons, from the launcher's state now.</summary>
     static void Refresh()
     {
@@ -366,21 +510,18 @@ internal static class LauncherView
             Settings.Text = L.SettingsNote ?? "";
             Settings.Visibility = L.SettingsNote is null ? Visibility.Collapsed : Visibility.Visible;
             bool running = L.RunTask is { IsCompleted: false };
-            // the loading strip: the run's own line while it runs (each probe's bar is on its tile)
-            if (running) Loading.Set("run", "Running the checks: " + (L.PipelineLine() ?? L.RunLine ?? "starting"));
-            else Loading.Clear("run");
             RunAll.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
             RunEvery.Visibility = RunAll.Visibility;
             var ticked = L.Mods.Where(m => m.Selected).ToList();
-            bool one = ticked.Count == 1 && !running && L.Instance is not null;
-            FullCheck.IsEnabled = one;
+            bool one = ticked.Count == 1 && L.Instance is not null;
+            FullCheck.IsEnabled = one || running;
             ToolTipService.SetShowOnDisabled(FullCheck, true);
-            FullCheck.ToolTip = running ? "a check is running; it can be stopped under Advanced"
+            FullCheck.ToolTip = running ? "stop the scan: every check it started is stopped"
                 : ticked.Count == 0 ? "tick the mod you want to check"
                 : ticked.Count > 1 ? $"tick one mod to check ({ticked.Count} are ticked); Advanced runs checks on several"
-                : $"checks {ticked[0].Name}{(ticked[0].Enabled ? "" : " (disabled in MO2, checked as if enabled)")} against every mod enabled in this profile, with every check that can run here";
-            FullCheckReason.Text = one ? "" : (string)FullCheck.ToolTip;
-            FullCheckReason.Visibility = one ? Visibility.Collapsed : Visibility.Visible;
+                : $"checks {ticked[0].Name}{(ticked[0].Enabled ? "" : " (disabled in MO2, checked as if enabled)")} against every mod enabled in this profile, with every check switched on below";
+            FullCheckReason.Text = one || running ? "" : (string)FullCheck.ToolTip;
+            FullCheckReason.Visibility = one || running ? Visibility.Collapsed : Visibility.Visible;
             AbortAll.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
             ContinueRun.Visibility = L.CanContinue ? Visibility.Visible : Visibility.Collapsed;
             RunLine.Text = L.RunState switch
@@ -392,6 +533,7 @@ internal static class LauncherView
                 _ => "",
             };
             RunLine.Visibility = RunLine.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            ShowScan(running, one);
             foreach (var c in Launcher.Registry().Where(c => Launcher.ProbeKinds.Contains(c.Kind)))
             {
                 if (!Tiles.TryGetValue(c.Id, out var t)) continue;

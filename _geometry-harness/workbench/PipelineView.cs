@@ -1,0 +1,289 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+
+namespace Workbench;
+
+/// <summary>The Start page's channel: one tube per check in the order the scan runs them, joined by bends, the sweep's five
+/// checks as thin lanes between an inlet and an outlet, and a thin bypass line for a check that does not apply or is
+/// switched off. A tube fills from its two runs (without the selected mods, with them): a level only from a real counter
+/// (ScanPipeline); a run with none shows the moving "working" stripes across its half, never a level. Built in code.
+/// Motion: one shared striped brush whose offset is animated (15 frames a second) only while a run is working, the window
+/// is not minimised and Windows shows animations; a bend's colour runs in once when the tube before it finishes.</summary>
+internal static class PipelineView
+{
+    const string Blue = "#3D8BFD", Fill = "#286AC4", Grey = "#3F3F46", Amber = "#F0B429";
+    static readonly Grid Root = new() { Margin = new Thickness(0, 12, 0, 0) };
+    static readonly Dictionary<string, Tube> Tubes = new(StringComparer.Ordinal);
+    static readonly List<(Border Bend, string After)> Bends = new();
+    static readonly Dictionary<string, Border> Lines = new(StringComparer.Ordinal);
+    static string? _shape;
+    static bool _animating;
+    static readonly TranslateTransform Flow = new();
+    /// <summary>The stripes every working run shares: one animation moves them all.</summary>
+    static readonly LinearGradientBrush Stripes = new()
+    {
+        MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, 0), EndPoint = new Point(28, 0), SpreadMethod = GradientSpreadMethod.Repeat, Transform = Flow,
+        GradientStops = { new GradientStop(Color.FromArgb(0x6B, 0x3D, 0x8B, 0xFD), 0), new GradientStop(Color.FromArgb(0x14, 0x3D, 0x8B, 0xFD), 0.5), new GradientStop(Color.FromArgb(0x6B, 0x3D, 0x8B, 0xFD), 1) },
+    };
+
+    /// <summary>Called with a check id and the switch's new state when the modder flips a switch before a scan.</summary>
+    internal static Action<string, bool>? Switched;
+
+    internal static UIElement Element => Root;
+
+    sealed class Tube
+    {
+        internal required Border Shell;
+        internal required ColumnDefinition FillCol, WorkCol, RestCol;
+        internal required Rectangle FillRect, WorkRect;
+        internal required TextBlock Name, Status;
+        internal required Border Pill;
+        internal ToggleButton? Switch;
+        internal bool Rev, Lane;
+    }
+
+    static SolidColorBrush B(string hex) => Theme.Brush(hex);
+
+    /// <summary>Draw <paramref name="m"/>. The rows are rebuilt only when the checks or their bypasses change; otherwise
+    /// each tube's fill, stripes, words and colours are set in place.</summary>
+    internal static void Show(PipeModel m, string mod, Func<string?, double?> usual)
+    {
+        bool ready = m.Phase == "ready";
+        var shape = (ready ? "R|" : "S|") + string.Join(",", m.Checks.Select(c => c.Id + ":" + (c.Bypass ?? "")));
+        if (shape != _shape) { _shape = shape; Build(m, ready); }
+        int row = 0;
+        // Getting ready: four parts, the one going now working
+        var prep = Tubes["prep"];
+        bool prepDone = m.PrepPart >= 4;
+        Set(prep, ready ? 0 : prepDone ? 1 : m.PrepPart / 4.0, !ready && !prepDone ? 0.25 : 0, ready ? "ready" : prepDone ? "done" : "active", ready,
+            ready ? "" : prepDone ? "done" : PipeModel.PrepWords[m.PrepPart], null);
+        row++;
+        foreach (var c in m.Checks)
+        {
+            if (Tubes.TryGetValue(c.Id, out var t))
+            {
+                double Share(PipeRun r) => r.Settled ? 0.5 : r.Fraction is { } f ? 0.5 * f : 0;
+                double k = c.State == "done" ? 1 : Share(c.Without) + Share(c.With);
+                var working = c.Without.State == "running" && c.Without.Fraction is null ? c.Without : c.With.State == "running" && c.With.Fraction is null ? c.With : null;
+                var run = c.Without.State is "running" or "stopped" ? (c.Without, false) : (c.With, true);
+                string status = ready ? "" : c.State switch
+                {
+                    "running" => ScanPipeline.RunWords(mod, run.Item2, run.Item1, usual(run.Item1.Exe)),
+                    "done" when m.Phase == "done" => c.Found is { } n ? (n > 0 ? $"{n} to review" : "nothing found") : c.Result ?? "done",
+                    "done" => "done",
+                    "failed" => "did not finish",
+                    "stopped" => "stopped",
+                    _ => "",
+                };
+                bool pill = m.Phase == "done" && (c.Found is > 0 || c.Found is null && c.Result == "found something");
+                bool off = ready && c.Bypass == "switched off";
+                Set(t, off ? 0 : k, working is not null ? 0.5 : 0, ready ? "ready" : c.State switch { "done" => "done", "running" => "active", "failed" or "stopped" => "done", _ => "wait" },
+                    ready, status, pill ? status : null, failed: c.State == "failed");
+                if (t.Switch is { } sw) sw.IsChecked = c.Bypass is null;
+            }
+            else if (Lines.TryGetValue(c.Id, out var line)) line.Background = B(Passed(m, c.Id) ? Blue : Grey);
+        }
+        var collect = Tubes["collect"];
+        Set(collect, m.CollectState == "done" ? 1 : 0, m.CollectState == "running" ? 1 : 0, ready ? "ready" : m.CollectState switch { "done" => "done", "running" => "active", _ => "wait" },
+            ready, m.CollectState switch { "done" => "done", "running" => "writing what the checks found", "stopped" => "stopped", _ => "" }, null);
+        // a bend carries liquid once the tube before it is done
+        foreach (var (bend, after) in Bends) Pour(bend, !ready && Passed(m, after));
+        Animate(m.Checks.Any(c => c.State == "running" && (c.Without is { State: "running", Fraction: null } || c.With is { State: "running", Fraction: null }))
+                || m.Phase == "preparing" || m.CollectState == "running");
+    }
+
+    /// <summary>Whether the channel has passed a point: the step or check is finished (a bypass is passed once the check before it is).</summary>
+    static bool Passed(PipeModel m, string id)
+    {
+        if (id == "prep") return m.PrepPart >= 4 && m.Phase != "ready";
+        if (id == "sweep") return m.Checks.Where(c => c.Sweep && c.Bypass is null).All(c => c.State is "done" or "failed");
+        int i = m.Checks.ToList().FindIndex(c => c.Id == id);
+        if (i < 0) return false;
+        var c = m.Checks[i];
+        if (c.Bypass is not null) return i == 0 ? Passed(m, "prep") : Passed(m, m.Checks[i - 1].Sweep ? "sweep" : m.Checks[i - 1].Id);
+        return c.State is "done" or "failed";
+    }
+
+    static void Build(PipeModel m, bool ready)
+    {
+        Root.Children.Clear(); Root.RowDefinitions.Clear(); Root.ColumnDefinitions.Clear(); Tubes.Clear(); Bends.Clear(); Lines.Clear();
+        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+        // the rows: Getting ready, each check (the sweep as one block), Collecting the results
+        var rows = new List<(string Id, double Height, double Join, double Leave, FrameworkElement El)>();
+        rows.Add(("prep", 28, 14, 14, MakeTube("prep", "Getting ready", false, 28, rev: false, null)));
+        var sweep = m.Checks.Where(c => c.Sweep).ToList();
+        foreach (var c in m.Checks)
+        {
+            bool rev = rows.Count % 2 == 1;
+            if (c.Sweep)
+            {
+                if (c != sweep[0]) continue;
+                var block = new Grid();
+                var lanes = new StackPanel { Margin = new Thickness(6, 0, 6, 0) };
+                foreach (var l in sweep)
+                {
+                    bool off = l.Bypass is not null;
+                    var lane = MakeTube(l.Id, l.Name, true, 18, rev: false, ready ? l.Id : null);
+                    if (off) { var shell = Tubes[l.Id].Shell; shell.BorderBrush = B(Grey); shell.BorderThickness = new Thickness(1.5); shell.Background = B(Theme.Back); }
+                    lane.Margin = new Thickness(0, 0, 0, 6);
+                    if (off && !ready) { Tubes.Remove(l.Id); lane = BypassLine(l.Id, $"{l.Name} · {l.Bypass}", null, 18); lane.Margin = new Thickness(0, 0, 0, 6); }
+                    lanes.Children.Add(lane);
+                }
+                double h = sweep.Count * 24 - 6;
+                var inlet = new Border { Width = 6, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left, Background = B(Grey) };
+                var outlet = new Border { Width = 6, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Right, Background = B(Grey) };
+                block.Children.Add(inlet); block.Children.Add(outlet); block.Children.Add(lanes);
+                block.Height = h;
+                Bends.Add((inlet, "prev")); Bends.Add((outlet, "sweep"));
+                rows.Add(("sweep", h, 9, h - 9, block));
+                continue;
+            }
+            if (c.Bypass is not null)
+                rows.Add((c.Id, 28, 14, 14, BypassLine(c.Id, $"{c.Name} · {c.Bypass}", ready && c.Bypass == "switched off" ? c.Id : null, 28)));
+            else rows.Add((c.Id, 28, 14, 14, MakeTube(c.Id, c.Name, false, 28, rev, ready ? c.Id : null)));
+        }
+        rows.Add(("collect", 28, 14, 14, MakeTube("collect", "Collecting the results", false, 28, rows.Count % 2 == 1, null)));
+        for (int i = 0; i < rows.Count; i++)
+        {
+            Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(rows[i].Height) });
+            if (i < rows.Count - 1) Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(12) });
+            Grid.SetRow(rows[i].El, 2 * i); Grid.SetColumn(rows[i].El, 1);
+            Root.Children.Add(rows[i].El);
+            if (i == rows.Count - 1) continue;
+            // the bend to the next row: on the right after an even row, on the left after an odd one
+            bool right = i % 2 == 0;
+            var bend = new Border
+            {
+                BorderBrush = B(Grey), BorderThickness = right ? new Thickness(0, 6, 6, 6) : new Thickness(6, 6, 0, 6),
+                CornerRadius = right ? new CornerRadius(0, 16, 16, 0) : new CornerRadius(16, 0, 0, 16),
+                Margin = new Thickness(right ? -2 : 4, rows[i].Leave - 3, right ? 4 : -2, rows[i + 1].Height - rows[i + 1].Join - 3),
+            };
+            Grid.SetRow(bend, 2 * i); Grid.SetRowSpan(bend, 3); Grid.SetColumn(bend, right ? 2 : 0);
+            Root.Children.Add(bend);
+            Bends.Add((bend, rows[i].Id));
+        }
+        // the sweep's inlet fills when the check before it is done
+        for (int i = 0; i < Bends.Count; i++)
+            if (Bends[i].After == "prev") Bends[i] = (Bends[i].Bend, rows[rows.FindIndex(r => r.Id == "sweep") - 1].Id);
+    }
+
+    static FrameworkElement BypassLine(string id, string label, string? switchFor, double h)
+    {
+        var g = new Grid { Height = h };
+        var line = new Border { Height = 6, CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center, Background = B(Grey) };
+        Lines[id] = line;
+        g.Children.Add(line);
+        g.Children.Add(new Border
+        {
+            Background = B(Theme.Back), Padding = new Thickness(12, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = label, FontSize = 12, Foreground = B(Theme.Dim), TextTrimming = TextTrimming.CharacterEllipsis },
+        });
+        if (switchFor is not null) g.Children.Add(MakeSwitch(switchFor, false, h));
+        return g;
+    }
+
+    static ToggleButton MakeSwitch(string id, bool lane, double h)
+    {
+        var sw = new ToggleButton
+        {
+            Style = (Style)Theme.Dark["Pill"], HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, lane ? 6 : 10, 0), LayoutTransform = lane ? new ScaleTransform(0.7, 0.7) : new ScaleTransform(0.85, 0.85),
+            ToolTip = "run this check when you check your load order",
+        };
+        System.Windows.Automation.AutomationProperties.SetName(sw, "run " + ScanPipeline.ShortName(id));
+        sw.Click += (_, _) => Switched?.Invoke(id, sw.IsChecked == true);
+        return sw;
+    }
+
+    static FrameworkElement MakeTube(string id, string name, bool lane, double h, bool rev, string? switchFor)
+    {
+        var fill = new ColumnDefinition { Width = new GridLength(0, GridUnitType.Star) };
+        var work = new ColumnDefinition { Width = new GridLength(0, GridUnitType.Star) };
+        var rest = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
+        var inner = new Grid();
+        foreach (var col in rev ? new[] { rest, work, fill } : new[] { fill, work, rest }) inner.ColumnDefinitions.Add(col);
+        var fillRect = new Rectangle { Fill = B(Fill) };
+        var workRect = new Rectangle { Fill = Stripes };
+        Grid.SetColumn(fillRect, rev ? 2 : 0); Grid.SetColumn(workRect, 1);
+        inner.Children.Add(fillRect); inner.Children.Add(workRect);
+        double r = h / 2;
+        var shell = new Border
+        {
+            Height = h, CornerRadius = new CornerRadius(r), BorderThickness = new Thickness(2), BorderBrush = B(Grey), Background = B(Theme.Tile),
+            Child = inner, ClipToBounds = true,
+        };
+        // the tube's content is clipped to its rounded shape
+        shell.SizeChanged += (_, _) => inner.Clip = new RectangleGeometry(new Rect(0, 0, Math.Max(0, shell.ActualWidth - 4), Math.Max(0, shell.ActualHeight - 4)), r - 2, r - 2);
+        var nameText = new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, FontSize = lane ? 11 : 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var status = new TextBlock { FontSize = lane ? 11 : 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var pill = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 1, 9, 1), VerticalAlignment = VerticalAlignment.Center, Child = status };
+        var words = new Grid { Margin = new Thickness(lane ? 12 : 14, 0, lane ? 12 : 14, 0) };
+        words.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 60 });
+        words.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(pill, 1);
+        words.Children.Add(nameText); words.Children.Add(pill);
+        var g = new Grid { Height = h };
+        g.Children.Add(shell); g.Children.Add(words);
+        ToggleButton? sw = null;
+        if (switchFor is not null) { sw = MakeSwitch(switchFor, lane, h); g.Children.Add(sw); }
+        Tubes[id] = new Tube { Shell = shell, FillCol = fill, WorkCol = work, RestCol = rest, FillRect = fillRect, WorkRect = workRect, Name = nameText, Status = status, Pill = pill, Switch = sw, Rev = rev, Lane = lane };
+        return g;
+    }
+
+    /// <summary>One tube: fill <paramref name="k"/> (0..1) and working stripes over <paramref name="w"/> after it; its state
+    /// (ready, wait, active, done) sets the border and the name's colour; a found count shows amber on a dark pill.</summary>
+    static void Set(Tube t, double k, double w, string state, bool ready, string status, string? pill, bool failed = false)
+    {
+        k = Math.Clamp(k, 0, 1); w = Math.Clamp(Math.Min(w, 1 - k), 0, 1);
+        t.FillCol.Width = new GridLength(k, GridUnitType.Star);
+        t.WorkCol.Width = new GridLength(w, GridUnitType.Star);
+        t.RestCol.Width = new GridLength(Math.Max(0, 1 - k - w), GridUnitType.Star);
+        if (t.Shell.BorderThickness.Left >= 2) t.Shell.BorderBrush = B(state switch { "done" => Fill, "active" => Blue, _ => Grey });
+        t.Name.Foreground = B(ready ? Theme.Text : state == "wait" ? Theme.Dim : "#FFFFFF");
+        t.Status.Text = status;
+        t.Status.Foreground = B(pill is not null ? Amber : failed ? "#F28B82" : state == "wait" ? Theme.Dim : "#FFFFFF");
+        t.Status.FontWeight = pill is not null ? FontWeights.SemiBold : FontWeights.Normal;
+        t.Pill.Background = pill is not null ? B(Theme.Back) : Brushes.Transparent;
+        t.Pill.Padding = pill is not null ? new Thickness(9, 1, 9, 1) : new Thickness(0);
+        t.Pill.Visibility = status.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    static void Pour(Border bend, bool passed)
+    {
+        var target = (Color)ColorConverter.ConvertFromString(passed ? Blue : Grey);
+        bool isBend = double.IsNaN(bend.Width);
+        var brush = isBend ? bend.BorderBrush as SolidColorBrush : bend.Background as SolidColorBrush;
+        if (brush is not null && brush.Color == target) return;
+        var fresh = new SolidColorBrush(brush?.Color ?? target);
+        if (isBend) bend.BorderBrush = fresh; else bend.Background = fresh;
+        if (passed && bend.IsLoaded && Motion()) fresh.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(target, TimeSpan.FromMilliseconds(600)));
+        else fresh.Color = target;
+    }
+
+    /// <summary>Animations are shown only when Windows shows them (Settings, Accessibility, Animation effects) and the
+    /// window is not minimised.</summary>
+    static bool Motion() => SystemParameters.ClientAreaAnimation && Application.Current?.MainWindow is not { WindowState: WindowState.Minimized };
+
+    static void Animate(bool on)
+    {
+        on &= Motion();
+        if (on == _animating) return;
+        _animating = on;
+        if (!on) { Flow.BeginAnimation(TranslateTransform.XProperty, null); return; }
+        var a = new DoubleAnimation(0, 28, TimeSpan.FromSeconds(1.2)) { RepeatBehavior = RepeatBehavior.Forever };
+        Timeline.SetDesiredFrameRate(a, 15);
+        Flow.BeginAnimation(TranslateTransform.XProperty, a);
+    }
+
+    /// <summary>Stop the stripes now (the window was minimised); the next refresh starts them again when it should.</summary>
+    internal static void Pause() { _animating = false; Flow.BeginAnimation(TranslateTransform.XProperty, null); }
+
+    /// <summary>Whether the stripes are moving now, for the state tools and the cost measurement.</summary>
+    internal static bool Animating => _animating;
+}
