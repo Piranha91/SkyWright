@@ -72,11 +72,13 @@ public static class LostEditRule
     /// one plugin (or none) built on, none. A provider the tree marks incomplete, or one it does not list, counts as holding
     /// every field differently from the others it names (null: none can be told).</summary>
     public static IReadOnlySet<string>? Disagreeing(IReadOnlyList<string> builtOn,
-        IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)> providers, IReadOnlyList<string> plugins)
+        IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)> providers, IReadOnlyList<string> plugins,
+        RecordFieldScope? scope = null, string? rtype = null, Func<bool?>? exterior = null)
     {
         var fields = new HashSet<string>(StringComparer.Ordinal);
         if (builtOn.Count < 2) return fields;
         var held = new List<Dictionary<string, string>>();
+        var winnerOf = new Dictionary<string, string?>(StringComparer.Ordinal);   // the winner's value, where a line names it
         foreach (var p in builtOn)
         {
             if (!providers.TryGetValue(p.ToLowerInvariant(), out var pr) || !pr.Complete) return null;
@@ -95,6 +97,8 @@ public static class LostEditRule
                     continue;
                 }
                 if (x.Kind == DeltaKind.Order) continue;
+                if (x.Kind is DeltaKind.Value or DeltaKind.OwnAbsent) winnerOf[x.Field] = x.OtherValue;
+                else if (x.Kind == DeltaKind.Absent) winnerOf[x.Field] = null;
                 d[x.Field] = x.Kind switch
                 {
                     DeltaKind.OwnAbsent => "\u0000absent",
@@ -104,8 +108,19 @@ public static class LostEditRule
             }
             held.Add(d);
         }
+        // an exterior cell's default markers (the scope's exteriorSameValues) are one value among the built-on copies too
+        // (the round-4 review's should-fix 5): asked whether the cell is exterior only for such a set
+        string? Resolve(string f, string v) => v == "\u0000absent" ? null
+            : v == "\u0000winner" ? (winnerOf.TryGetValue(f, out var w) ? w : "\u0000unknown") : v;
+        bool AllDefault(string f, IEnumerable<string> vs) => scope is not null && rtype is not null
+            && vs.All(v => Resolve(f, v) is var r && (r is null || !r.StartsWith('\u0000')) && scope.ExteriorSame(rtype, f, r, r));
         foreach (var f in held.SelectMany(d => d.Keys).Distinct(StringComparer.Ordinal))
-            if (held.Select(d => d.TryGetValue(f, out var v) ? v : "\u0000winner").Distinct(StringComparer.Ordinal).Skip(1).Any()) fields.Add(f);
+        {
+            var vals = held.Select(d => d.TryGetValue(f, out var v) ? v : "\u0000winner").ToList();
+            if (!vals.Distinct(StringComparer.Ordinal).Skip(1).Any()) continue;
+            if (AllDefault(f, vals) && exterior?.Invoke() == true) continue;
+            fields.Add(f);
+        }
         return fields;
     }
 

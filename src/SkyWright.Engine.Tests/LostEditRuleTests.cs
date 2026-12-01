@@ -206,4 +206,17 @@ public sealed class LostEditRuleTests
         Assert.Empty(J(() => true, toDefault, winnerAbsent).Lost);   // [contract]
         Assert.Single(J(() => false, toDefault, winnerAbsent).Lost);   // [contract]
     }
+
+    /// <summary>The round-4 review's should-fix 5: built-on copies that differ only by an outdoor default marker (Skyrim.esm's
+    /// 4294953216 against a re-save's 3.4e38) agree on an exterior cell's water height; indoors, or where that cannot be read,
+    /// they do not.</summary>
+    [Fact]
+    public void Built_on_default_water_markers_agree_outdoors_only()
+    {
+        var providers = Providers(("Skyrim.esm", new[] { "WaterHeight=4.2949532E+09 (Z.esp -13600)" }), ("A.esp", new[] { "WaterHeight=3.4028235E+38 (Z.esp -13600)" }));
+        IReadOnlySet<string>? D(bool? outdoors) => LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, providers, Lists, RecordFieldScope.Shipped, "Cell", () => outdoors);   // [contract]
+        Assert.DoesNotContain("WaterHeight", D(true)!);   // [contract]
+        Assert.Contains("WaterHeight", D(false)!);   // [contract]
+        Assert.Contains("WaterHeight", D(null)!);   // [contract]
+    }
 }
