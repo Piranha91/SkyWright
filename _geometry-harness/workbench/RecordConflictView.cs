@@ -16,7 +16,11 @@ namespace Workbench;
 /// SkyWright's proposal. Colour is never the only sign: every state also has a mark or a word.</summary>
 internal sealed class RecordConflictView
 {
-    internal const string Green = "#4CAF50", Red = "#E5534B", Amber = "#E0A030", RedRow = "#3A2326", AmberRow = "#3A3222", WinnerTint = "#24262C", Violet = "#B79CFF";
+    internal const string Green = "#4CAF50", Red = "#E5534B", Amber = "#E0A030", RedRow = "#3A2326", AmberRow = "#3A3222", WinnerTint = "#24262C", Violet = "#B79CFF",
+                          Teal = "#4FB3BF", HeldRow = "#1E2F33";
+
+    /// <summary>The words of a held-back row's tag and its legend entry.</summary>
+    internal const string HeldBackTag = "HELD BACK", HeldBackLegend = "a change kept out of the patch: the cell keeps what the game shows today";
 
     /// <summary>An own change the patch does not take: quiet grey with a hollow ring and "not taken" (false), or SSEEdit's
     /// red conflict loser (true). One switch, for the owner's choice.</summary>
@@ -217,6 +221,7 @@ internal sealed class RecordConflictView
              "the value the patch uses");
         Item(new TextBlock { Text = "►", Foreground = B(Theme.Accent), FontWeight = FontWeights.Bold }, "your choice");
         Item(new TextBlock { Text = "◆", Foreground = B(Violet) }, "your earlier decision in the patch");
+        Item(Tag(HeldBackTag, "#1F3A40", Teal), HeldBackLegend);
         return sp;
     }
 
@@ -293,15 +298,16 @@ internal sealed class RecordConflictView
                                  Child = new TextBlock { Text = group, FontWeight = FontWeights.SemiBold, Foreground = B("#D8D8D8") } }, gr, 0, patchCol + 1);
             }
             int at = NewRow();
-            string? rowBack = r.Conflict || r.CannotWrite is not null ? RedRow : r.Undecided ? AmberRow : null;
+            string? rowBack = r.Conflict || r.CannotWrite is not null ? RedRow : r.Undecided ? AmberRow : r.HeldBack is not null ? HeldRow : null;
             if (rowBack is not null) Put(new Border { Background = B(rowBack) }, at, 0, patchCol + 1);
             else if (winnerCol > 0) Put(new Border { Background = B(WinnerTint) }, at, winnerCol);
 
             // the element's name, with a word for a conflict
             var label = new DockPanel { Margin = new Thickness(14, 5, 6, 5) };
-            if (r.Conflict || r.Undecided || r.CannotWrite is not null)
+            if (r.Conflict || r.Undecided || r.CannotWrite is not null || r.HeldBack is not null)
             {
-                var t = r.Conflict ? Tag("CONFLICT", "#4A2226", Red) : r.Undecided ? Tag("UNREAD", "#4A3A22", Amber) : Tag("CAN'T WRITE", "#4A2226", Red);
+                var t = r.Conflict ? Tag("CONFLICT", "#4A2226", Red) : r.Undecided ? Tag("UNREAD", "#4A3A22", Amber)
+                      : r.CannotWrite is not null ? Tag("CAN'T WRITE", "#4A2226", Red) : Tag(HeldBackTag, "#1F3A40", Teal);
                 t.Margin = new Thickness(6, 0, 0, 0); DockPanel.SetDock(t, Dock.Right); label.Children.Add(t);
             }
             label.Children.Add(new TextBlock { Text = r.Name, TextWrapping = TextWrapping.Wrap, ToolTip = r.Property, VerticalAlignment = VerticalAlignment.Center });
@@ -310,11 +316,12 @@ internal sealed class RecordConflictView
             for (int i = 0; i < r.Cells.Count; i++) Put(Lined(Cell(r, r.Cells[i])), at, i + 1);
             Put(PatchCellOf(r), at, patchCol);
 
-            if ((r.Why ?? (r.CannotWrite is { } cw ? "The patch cannot use this value: " + cw : null)) is { } why)
+            if ((r.Why ?? (r.CannotWrite is { } cw ? "The patch cannot use this value: " + cw : null) ?? r.HeldBack ?? r.Warning) is { } why)
             {
                 int wr = NewRow();
                 if (rowBack is not null) Put(new Border { Background = B(rowBack) }, wr, 0, patchCol + 1);
-                Put(new TextBlock { Text = char.ToUpperInvariant(why[0]) + why[1..], Foreground = B(r.Conflict ? "#FFB3AE" : "#F0D090"), FontStyle = FontStyles.Italic,
+                string sentenceColour = r.Conflict ? "#FFB3AE" : r.Why is null && r.CannotWrite is null && r.HeldBack is not null ? "#A8DDE3" : "#F0D090";
+                Put(new TextBlock { Text = char.ToUpperInvariant(why[0]) + why[1..], Foreground = B(sentenceColour), FontStyle = FontStyles.Italic,
                                     TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 0, 8, 6) }, wr, 0, patchCol + 1);
             }
         }
@@ -409,11 +416,13 @@ internal sealed class RecordConflictView
                     PatchFrom.Change => $"{p.Plugin}'s change",
                     PatchFrom.Chosen => $"► your choice: {p.Plugin}",
                     PatchFrom.Own => "◆ your earlier decision",
+                    PatchFrom.HeldBack => $"held back: the game's value today, from {p.Plugin}",
                     _ => "no plugin changed it",
                 };
-            string fore = r.CannotWrite is not null ? "#FF9A94" : p.From == PatchFrom.Chosen ? Theme.Accent : p.From == PatchFrom.Own ? Violet : Theme.Dim;
+            string fore = r.CannotWrite is not null ? "#FF9A94" : p.From == PatchFrom.Chosen ? Theme.Accent : p.From == PatchFrom.Own ? Violet
+                            : p.From == PatchFrom.HeldBack ? Teal : Theme.Dim;
             from.Children.Add(new TextBlock { Text = words, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Foreground = B(fore),
-                                              FontWeight = p.From is PatchFrom.Chosen or PatchFrom.Own ? FontWeights.SemiBold : FontWeights.Normal });
+                                              FontWeight = p.From is PatchFrom.Chosen or PatchFrom.Own or PatchFrom.HeldBack ? FontWeights.SemiBold : FontWeights.Normal });
             if (_state.TakeOf(r.Property) is not null && _state.ReadOnlyWhy is null)
             {
                 var undo = new Button { Content = "Undo", FontSize = 11, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(8, 0, 0, 0),
@@ -425,9 +434,9 @@ internal sealed class RecordConflictView
         }
         return new Border
         {
-            Child = sp, BorderBrush = B(p.From == PatchFrom.Open ? Amber : r.CannotWrite is not null ? Red : Theme.Accent), BorderThickness = new Thickness(2, 0, 0, 1),
+            Child = sp, BorderBrush = B(p.From == PatchFrom.Open ? Amber : r.CannotWrite is not null ? Red : p.From == PatchFrom.HeldBack ? Teal : Theme.Accent), BorderThickness = new Thickness(2, 0, 0, 1),
             Background = B(p.From == PatchFrom.Open ? "#3F3320" : r.CannotWrite is not null ? "#3A2326" : p.From == PatchFrom.Chosen ? "#1F2E44"
-                           : p.From == PatchFrom.Own ? "#2A2340" : "#1B2330"),
+                           : p.From == PatchFrom.Own ? "#2A2340" : p.From == PatchFrom.HeldBack ? "#1C2C31" : "#1B2330"),
         };
     }
 

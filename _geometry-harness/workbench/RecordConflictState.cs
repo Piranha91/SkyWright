@@ -15,6 +15,9 @@ internal enum PatchFrom
     Own,
     /// <summary>Open: a conflict, or a change SkyWright could not read; nothing is written until it is chosen.</summary>
     Open,
+    /// <summary>Held back ("held back"): a change the core never carries on its own (an exterior cell's water height); the
+    /// patch keeps the value of the copy the game uses today. Not open: the write goes ahead.</summary>
+    HeldBack,
 }
 
 /// <summary>One plugin's cell in a row: its value; whether it is that plugin's own change (it differs from what the plugin
@@ -41,6 +44,14 @@ internal sealed record RecordRow(string Property, string Group, string Name, IRe
 {
     /// <summary>Some plugin changed this element.</summary>
     internal bool Differs => Cells.Any(c => c.OwnChange);
+
+    /// <summary>The core's sentence when the row is held back (<see cref="ParentRow.HeldBack"/>): who changed it, what the patch
+    /// keeps and why; null otherwise.</summary>
+    internal string? HeldBack { get; init; }
+
+    /// <summary>The core's warning about the row's result (<see cref="ParentRow.Warning"/>: a held-back element taken
+    /// anyway); null otherwise.</summary>
+    internal string? Warning { get; init; }
 }
 
 /// <summary>The record conflict view's state for one parent record: the core's plan for the modder's takes, its rows, the
@@ -151,7 +162,8 @@ internal sealed class RecordConflictState
     internal bool AllRows { get; set; }
 
     internal IReadOnlyList<RecordRow> Shown => AllRows ? Rows
-        : Rows.Where(r => r.Differs || r.Conflict || r.Undecided || r.CannotWrite is not null || r.Patch.From is PatchFrom.Chosen or PatchFrom.Own).ToList();
+        : Rows.Where(r => r.Differs || r.Conflict || r.Undecided || r.CannotWrite is not null || r.HeldBack is not null || r.Warning is not null
+                          || r.Patch.From is PatchFrom.Chosen or PatchFrom.Own).ToList();
 
     /// <summary>Rows the write cannot go on with until each is chosen: the core's conflicts and undecided changes, one per row
     /// (two changes on one row whose text could not be read are one value to choose).</summary>
@@ -205,14 +217,23 @@ internal sealed class RecordConflictState
     /// value is taken on every row of the record it holds a value for, hidden rows included, as one take per element. The
     /// core decides each: the batch is asked at once, and a row whose taken value the core says cannot be written is left as
     /// it was; when the core refuses the batch as a whole, each row is asked alone and the ones it refuses are left as they
-    /// were. Returns one sentence: how many were taken, and the ones not taken with the core's reason.</summary>
+    /// were. A row the core holds back (an exterior cell's water height), or whose take the core warns about, is never
+    /// taken by the batch: it is left as the game shows it and named, to be taken on its own row. Returns one sentence: how
+    /// many were taken, the ones not taken with the core's reason, and the ones left as the game shows them.</summary>
     internal string TakeAll(string plugin)
     {
         if (ReadOnlyWhy is { } ro) return ro;
         lock (_lock)
         {
             var now = _snap;
-            var rows = now.Rows.Where(r => r.Cells.Any(c => Same(c.Plugin, plugin) && c.Value is not null)).Select(r => r.Property).ToList();
+            var holding = now.Rows.Where(r => r.Cells.Any(c => Same(c.Plugin, plugin) && c.Value is not null)).ToList();
+            // the core's held-back rows are left out of the batch from the start
+            var left = holding.Where(r => r.HeldBack is not null).Select(r => r.Property).ToList();
+            var rows = holding.Where(r => r.HeldBack is null).Select(r => r.Property).ToList();
+            int total = holding.Count;
+            bool Warned(ParentPlan p, string property) =>
+                p.Rows.FirstOrDefault(r => r.Element == property) is { Warning: not null } w && Same(w.Result ?? "", plugin)
+                && !now.Takes.Any(t => t.Property == property && Same(t.Plugin, plugin));   // a take the modder made already stays
             var notTaken = new List<string>();
             ParentTake TakeOfRow(string property) => new(now.Plan.Record, property, plugin);
             var batch = now.Takes.Where(t => !rows.Contains(t.Property)).Concat(rows.Select(TakeOfRow)).ToList();
@@ -228,6 +249,7 @@ internal sealed class RecordConflictState
                     string why;
                     if (_source.Plan(trial, out var no) is not { } p) why = no ?? "it could not be taken";
                     else if (p.Rows.FirstOrDefault(r => r.Element == property)?.CannotWrite is { } c) why = c;
+                    else if (Warned(p, property)) { left.Add(property); continue; }
                     else { batch = trial; plan = p; continue; }
                     notTaken.Add($"{RecordConflictNames.Name(property)} ({why.TrimEnd('.')})");
                 }
@@ -238,17 +260,24 @@ internal sealed class RecordConflictState
                 for (int pass = 0; pass < 3; pass++)
                 {
                     var cannot = plan.Rows.Where(r => rows.Contains(r.Element) && r.CannotWrite is not null && Same(r.Result ?? "", plugin)).ToList();
-                    if (cannot.Count == 0) break;
+                    var warned = plan.Rows.Where(r => rows.Contains(r.Element) && r.CannotWrite is null && !left.Contains(r.Element) && Warned(plan, r.Element)).ToList();
+                    if (cannot.Count == 0 && warned.Count == 0) break;
                     foreach (var r in cannot) notTaken.Add($"{RecordConflictNames.Name(r.Element)} ({r.CannotWrite!.TrimEnd('.')})");
-                    var leave = cannot.Select(r => r.Element).ToHashSet();
+                    left.AddRange(warned.Select(r => r.Element));
+                    var leave = cannot.Concat(warned).Select(r => r.Element).ToHashSet();
                     batch = batch.Where(t => !leave.Contains(t.Property)).Concat(now.Takes.Where(t => leave.Contains(t.Property))).ToList();
                     plan = _source.Plan(batch, out refusal) ?? throw new InvalidOperationException(refusal ?? "The record could not be planned; close the view and open it again.");
                 }
             }
             Use(batch, plan);
-            int taken = rows.Count - notTaken.Count;
-            return $"Made {plugin} the winner for {taken} of {rows.Count} {(rows.Count == 1 ? "property" : "properties")}"
-                   + (notTaken.Count == 0 ? "." : $"; not taken: {string.Join("; ", notTaken)}.");
+            int taken = total - notTaken.Count - left.Count;
+            var leftNames = left.Distinct().Select(p => "the " + RecordConflictNames.Name(p).ToLowerInvariant()).ToList();
+            bool one = leftNames.Count == 1;
+            return $"Made {plugin} the winner for {taken} of {total} {(total == 1 ? "property" : "properties")}"
+                   + (notTaken.Count == 0 ? "" : $"; not taken: {string.Join("; ", notTaken)}")
+                   + (leftNames.Count == 0 ? "" : $"; {Join(leftNames)} {(one ? "was" : "were")} left as the game shows {(one ? "it" : "them")}: "
+                                                  + $"take {(one ? "it" : "each")} on {(one ? "its" : "their")} own row if you mean to")
+                   + ".";
         }
     }
 
@@ -312,7 +341,7 @@ internal sealed class RecordConflictState
             }).ToList();
             var from = g.Why switch
             {
-                "unchanged" => PatchFrom.Unchanged, "taken" => PatchFrom.Chosen, "own" => PatchFrom.Own,
+                "unchanged" => PatchFrom.Unchanged, "taken" => PatchFrom.Chosen, "own" => PatchFrom.Own, "held back" => PatchFrom.HeldBack,
                 "conflict" or "undecided" => PatchFrom.Open, _ => PatchFrom.Change,
             };
             string? why = g.Why switch
@@ -323,7 +352,7 @@ internal sealed class RecordConflictState
             };
             rows.Add(new RecordRow(g.Element, RecordConflictNames.Group(g), RecordConflictNames.Name(g.Element), cells,
                                    new PatchCell(open ? null : result, from, g.Result), g.Why == "conflict", g.Why == "undecided", why,
-                                   g.CannotWrite, g.Why == "agreed"));
+                                   g.CannotWrite, g.Why == "agreed") { HeldBack = g.HeldBack?.Sentence, Warning = g.Warning });
         }
         return rows;
     }
