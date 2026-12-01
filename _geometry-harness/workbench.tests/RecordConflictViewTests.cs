@@ -85,11 +85,8 @@ public sealed class RecordConflictViewTests : IDisposable
         if (order.Length == 0) order = new[] { "Skyrim.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" };
         _session?.Dispose(); _resolver?.Dispose();
         _resolver = LoadOrderResolver.Build(order.Select(PathOf).ToList());
-        _session = _resolver.OpenSession();
-        return new RecordConflictState(new CoreParentRecordSource(_resolver.Capture(), _session, _cell, Patch));
+        return new RecordConflictState(new CoreParentRecordSource(_resolver, _cell, PathOf(Patch)));
     }
-
-    ISkyrimModDisposableGetter? _heldMod;
 
     /// <summary>The patch already holds the cell, made from Lux.esp (its masters Skyrim.esm and Lux.esp): Lux's lighting, and
     /// its own fog far (5000) that nobody below changed: the modder's earlier decision.</summary>
@@ -99,13 +96,8 @@ public sealed class RecordConflictViewTests : IDisposable
         var copy = _vanilla.DeepCopy(); copy.Lighting!.AmbientColor = LuxAmbient; copy.Lighting.FogNear = LuxFogNear; copy.Lighting.FogFar = 5000;
         PutCell(patch, copy);
         Save(patch, Master, ModKey.FromNameAndExtension("Lux.esp"));
-        _session?.Dispose(); _resolver?.Dispose(); _heldMod?.Dispose();
-        _resolver = LoadOrderResolver.Build(new[] { "Skyrim.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp", Patch }.Select(PathOf).ToList());
-        _session = _resolver.OpenSession();
-        _heldMod = SkyrimMod.CreateFromBinaryOverlay(PathOf(Patch), SkyrimRelease.SkyrimSE);
-        var held = _heldMod.EnumerateMajorRecords<ICellGetter>().Single();
-        var masters = new HashSet<string>(new[] { "Skyrim.esm", "Lux.esp" }, StringComparer.OrdinalIgnoreCase);
-        return new RecordConflictState(new CoreParentRecordSource(_resolver.Capture(), _session, _cell, Patch, held, masters));
+        // the core sees a file at the destination path that holds the cell: the held plan, the patch's copy on top
+        return Open("Skyrim.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp", Patch);
     }
 
     /// <summary>The cell's name made localized in Skyrim.esm, Lux.esp and CityMod.esp with different texts, then the string
@@ -153,7 +145,7 @@ public sealed class RecordConflictViewTests : IDisposable
             };
             return new ParentPlan(_cell, "cell", Patch, "WaterMod.esp", Providers, Array.Empty<ParentChange>(), Array.Empty<ParentConflict>(),
                                   Array.Empty<ParentChange>(), Array.Empty<ParentSource>(), Array.Empty<string>())
-                { Rows = rows, MadeFromOf = new Dictionary<string, string?> { ["Skyrim.esm"] = null, ["Lux.esp"] = "Skyrim.esm", ["WaterMod.esp"] = "Skyrim.esm" } };
+                { Rows = rows, MadeFromOf = new Dictionary<string, IReadOnlyList<string>> { ["Skyrim.esm"] = Array.Empty<string>(), ["Lux.esp"] = new[] { "Skyrim.esm" }, ["WaterMod.esp"] = new[] { "Skyrim.esm" } } };
         }
     }
 
@@ -166,8 +158,9 @@ public sealed class RecordConflictViewTests : IDisposable
         var s = Open();
         Assert.Equal(new[] { "Skyrim.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }, s.Plugins);
         Assert.Equal(0, s.OpenConflicts);
-        Assert.Null(s.MadeFrom("Skyrim.esm"));
-        Assert.Equal("Skyrim.esm", s.MadeFrom("CityMod.esp"));
+        Assert.Empty(s.BuiltOn("Skyrim.esm"));
+        Assert.Equal(new[] { "Skyrim.esm" }, s.BuiltOn("CityMod.esp"));
+        Assert.All(s.Rows, r => Assert.Null(r.CannotWrite));   // nothing here needs a copy the write cannot make
         // the rows are the core's, in the core's order, nothing added or dropped
         Assert.Equal(s.Plan.Rows.Select(r => r.Element), s.Rows.Select(r => r.Property));
         Assert.StartsWith("XCLL - ", Row(s, "Lighting.AmbientColor").Group);
@@ -287,7 +280,11 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.Equal(PatchFrom.Open, name.Patch.From);
         Assert.Contains("string files", name.Why);
         Assert.True(s.OpenConflicts >= 1);
-        Assert.Null(s.Take("Name", "Lux.esp"));
+        // Lux's text itself cannot be read, so the core says it cannot be written: refused before it is taken
+        Assert.Contains("could not be read", s.Take("Name", "Lux.esp"));
+        Assert.Empty(s.Takes);
+        // the copy the patch is built on (WaterMod.esp's, no name) can be
+        Assert.Null(s.Take("Name", "WaterMod.esp"));
         Assert.Equal(PatchFrom.Chosen, Row(s, "Name").Patch.From);
         Assert.False(Row(s, "Name").Undecided);
     }
@@ -372,7 +369,7 @@ public sealed class RecordConflictViewTests : IDisposable
 
     public void Dispose()
     {
-        _session?.Dispose(); _resolver?.Dispose(); _heldMod?.Dispose();
+        _session?.Dispose(); _resolver?.Dispose();
         try { Directory.Delete(_root, true); } catch { /* fixture cleanup */ }
     }
 }

@@ -21,7 +21,15 @@ internal enum PatchFrom
 /// was made from) or carried from below; whether that plugin wins the whole record in game today; whether its change is a
 /// side of the row's open conflict; whether it is an own change the patch does not take (overruled); and, when taking it
 /// would fail, the core's sentence why.</summary>
-internal sealed record RecordCell(string Plugin, ParentValue? Value, bool OwnChange, bool WinsToday, bool InConflict, bool NotTaken, string? CannotTake = null);
+internal sealed record RecordCell(string Plugin, ParentValue? Value, bool OwnChange, bool WinsToday, bool InConflict, bool NotTaken, string? CannotTake = null)
+{
+    /// <summary>For an own change, the core's per-element <see cref="ParentChange.MadeFrom"/>: the plugin whose value it is
+    /// measured against; null where the plugin's masters disagree on this element (then <see cref="MastersSay"/> is the
+    /// core's own words naming each master with its value).</summary>
+    internal string? MeasuredAgainst { get; init; }
+    internal string? MastersSay { get; init; }
+    internal bool MastersDisagree => OwnChange && MeasuredAgainst is null && MastersSay is not null;
+}
 
 /// <summary>The patch's cell in a row: what SkyWright will write, and from which plugin (null while open).</summary>
 internal sealed record PatchCell(ParentValue? Value, PatchFrom From, string? Plugin);
@@ -59,8 +67,9 @@ internal sealed class RecordConflictState
     /// <summary>The plugins holding the record, in load order: one column each, the defining plugin first.</summary>
     internal IReadOnlyList<string> Plugins => Plan.Providers;
 
-    /// <summary>What each plugin was built on (null for the plugin that defines the record).</summary>
-    internal string? MadeFrom(string plugin) => Plan.MadeFromOf.TryGetValue(plugin, out var m) ? m : null;
+    /// <summary>The plugins a plugin was built on, in load order (its masters holding the record; empty for the plugin that
+    /// defines it), as the core gives them.</summary>
+    internal IReadOnlyList<string> BuiltOn(string plugin) => Plan.MadeFromOf.TryGetValue(plugin, out var m) ? m : Array.Empty<string>();
 
     /// <summary>Every row, in the core's element order.</summary>
     internal IReadOnlyList<RecordRow> Rows { get; private set; }
@@ -132,8 +141,10 @@ internal sealed class RecordConflictState
             {
                 bool own = g.ChangedBy.Contains(p, StringComparer.OrdinalIgnoreCase);
                 var v = ValueOf(p);
+                var change = own ? plan.Changes.FirstOrDefault(c => c.Property == g.Element && Same(c.Plugin, p)) : null;
                 return new RecordCell(p, v, own, Same(p, plan.BasePlugin), open && own,
-                                      NotTaken: own && !open && result is not null && v?.Text != result.Text);
+                                      NotTaken: own && !open && result is not null && v?.Text != result.Text)
+                    { MeasuredAgainst = change?.MadeFrom, MastersSay = change is { MadeFrom: null } ? change.Old.Text : null };
             }).ToList();
             var from = g.Why switch
             {

@@ -22,6 +22,10 @@ internal sealed class RecordConflictView
     /// red conflict loser (true). One switch, for the owner's choice.</summary>
     internal static bool LoserRed = false;
 
+    /// <summary>A single click on a plugin's value takes it (true), or only a double click does (false). One switch, for the
+    /// owner's choice; Enter takes the focused value either way.</summary>
+    internal static bool ClickToTake = true;
+
     internal const string WinsTip = "This plugin wins the whole record in game today: it is the last plugin in the load order that holds it. "
                                   + "The patch can take each value from a different plugin, so a row's value may come from elsewhere.";
 
@@ -171,11 +175,14 @@ internal sealed class RecordConflictView
             if (i + 1 == winnerCol) { var t = Tag("WINS", "#2E3B30", Green); t.ToolTip = WinsTip; t.Margin = new Thickness(6, 0, 0, 0); DockPanel.SetDock(t, Dock.Right); name.Children.Add(t); }
             name.Children.Add(new TextBlock { Text = p, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = p });
             sp.Children.Add(name);
-            var made = _state.MadeFrom(p);
-            string builtOn = made is null ? "defines the record" : $"built on {made}";
+            var made = _state.BuiltOn(p);
+            string list = made.Count <= 1 ? string.Concat(made) : string.Join(", ", made.Take(made.Count - 1)) + " and " + made[^1];
+            string builtOn = made.Count == 0 ? "defines the record" : $"built on {list}";
+            bool onMods = made.Any(m => !string.Equals(m, plugins[0], StringComparison.OrdinalIgnoreCase));
             // what a plugin was built on matters most where it is another mod: never cut, it wraps, and says it in full on hover
-            sp.Children.Add(new TextBlock { Text = builtOn, Foreground = B(made is null || made == plugins[0] ? Theme.Dim : "#D8C49A"), FontSize = 11,
-                                            TextWrapping = TextWrapping.Wrap, ToolTip = $"{p} was {(made is null ? "the plugin that defines this record" : $"made on top of {made}: its own changes are what differs from {made}'s values")}." });
+            sp.Children.Add(new TextBlock { Text = builtOn, Foreground = B(onMods ? "#D8C49A" : Theme.Dim), FontSize = 11, TextWrapping = TextWrapping.Wrap,
+                                            ToolTip = made.Count == 0 ? $"{p} defines this record."
+                                                    : $"{p} masters {list}, which hold this record: its own changes are the values that differ from what they give it." });
             Put(new Border { Background = B(i + 1 == winnerCol ? "#2A2D33" : Theme.Panel), BorderBrush = B(Theme.Line), BorderThickness = new Thickness(0, 0, 1, 1), Padding = new Thickness(8, 6, 8, 6), Child = sp }, h, i + 1);
         }
         var ph = new StackPanel();
@@ -236,8 +243,9 @@ internal sealed class RecordConflictView
     FrameworkElement Cell(RecordRow r, RecordCell c)
     {
         bool feeds = r.Patch.Plugin is { } src && string.Equals(src, c.Plugin, StringComparison.OrdinalIgnoreCase);
-        // a value the core says cannot be written is not offered: asked only for a value the patch does not hold now
-        string? cannot = feeds || c.Value is null ? null : _state.WouldFail(r.Property, c.Plugin);
+        // a value the core says cannot be written is not offered. The core is asked ahead only on rows where it spoke (a
+        // cannot-write sentence, or an open row); elsewhere a click asks it, and a refusal is shown, nothing taken.
+        string? cannot = feeds || c.Value is null || !(r.CannotWrite is not null || r.Conflict || r.Undecided) ? null : _state.WouldFail(r.Property, c.Plugin);
         bool loser = c.NotTaken && LoserRed;
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
         if (c.OwnChange)
@@ -255,7 +263,11 @@ internal sealed class RecordConflictView
         });
         if (c.NotTaken && !LoserRed)
             sp.Children.Add(new TextBlock { Text = "not taken", FontSize = 10, Foreground = B("#8A8A8A"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-        string what = c.OwnChange ? (c.NotTaken ? $"{c.Plugin} changed this; the patch does not take its value. " : $"{c.Plugin} changed this. ")
+        if (c.MastersDisagree)
+            sp.Children.Add(new TextBlock { Text = "masters differ", FontSize = 10, Foreground = B("#D8C49A"), Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        string against = c.MastersDisagree ? $"Its masters give different values here ({c.MastersSay}); its own value replaces them all. "
+                       : c.MeasuredAgainst is { } m ? $"(Measured against {m}'s value.) " : "";
+        string what = c.OwnChange ? (c.NotTaken ? $"{c.Plugin} changed this; the patch does not take its value. " : $"{c.Plugin} changed this. ") + against
                                   : $"{c.Plugin} carries this from what it was built on. ";
         var cell = new Border
         {
@@ -273,7 +285,7 @@ internal sealed class RecordConflictView
         cell.MouseLeave += (_, _) => { if (!cell.IsKeyboardFocused) cell.BorderBrush = rest; };
         cell.GotKeyboardFocus += (_, _) => cell.BorderBrush = B(Theme.Accent);
         cell.LostKeyboardFocus += (_, _) => cell.BorderBrush = rest;
-        cell.MouseLeftButtonUp += (_, _) => Take(r.Property, c.Plugin);
+        cell.MouseLeftButtonUp += (_, e) => { if (ClickToTake || e.ClickCount >= 2) Take(r.Property, c.Plugin); };
         cell.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; Take(r.Property, c.Plugin); } };
         return cell;
     }

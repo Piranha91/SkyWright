@@ -1,5 +1,4 @@
 using Mutagen.Bethesda.Plugins;
-using Mutagen.Bethesda.Plugins.Records;
 using SkyWright.Core;
 
 namespace Workbench;
@@ -17,37 +16,36 @@ internal interface IParentRecordSource
     ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal);
 }
 
-/// <summary>The core's plan through its public read entries: <see cref="ParentDelta.Plan(LoadOrderResolver.IndexView,
-/// LoadOrderResolver.OverlaySession, FormKey, string, IReadOnlyList{ParentTake}?, out string?)"/> for a parent the patch does
-/// not hold yet, and the held-parent overload when <paramref name="held"/> is the patch's own copy.</summary>
+/// <summary>The core's plan through its one read entry, <see cref="ParentDelta.Plan(LoadOrderResolver, FormKey, string,
+/// IReadOnlyList{ParentTake}?, out string?)"/>: the core decides whether the patch at <see cref="DestinationPath"/> already
+/// holds the record (its own copy is then the top provider) and refuses with the write's own sentence.</summary>
 internal sealed class CoreParentRecordSource : IParentRecordSource
 {
-    readonly LoadOrderResolver.IndexView _view;
-    readonly LoadOrderResolver.OverlaySession _session;
-    readonly FormKey _record;
-    readonly IMajorRecordGetter? _held;
-    readonly IReadOnlySet<string>? _heldMasters;
+    readonly LoadOrderResolver _resolver;
 
-    internal CoreParentRecordSource(LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session, FormKey record, string destination,
-                                    IMajorRecordGetter? held = null, IReadOnlySet<string>? heldMasters = null)
+    internal CoreParentRecordSource(LoadOrderResolver resolver, FormKey record, string destinationPath)
     {
-        _view = view; _session = session; _record = record; Destination = destination; _held = held; _heldMasters = heldMasters;
-        var body = held ?? view.FetchRecord(session, view.TouchingPlugins(record)?.LastOrDefault() ?? record.ModKey.FileName.String, record);
+        _resolver = resolver; Record = record; DestinationPath = destinationPath;
+        Destination = Path.GetFileName(destinationPath);
+        var view = resolver.Capture();
+        using var session = resolver.OpenSession();
+        var touching = view.TouchingPlugins(record);
+        var body = touching is { Count: > 0 } ? view.FetchRecord(session, touching[^1], record) : null;
         string kind = body switch
         {
             Mutagen.Bethesda.Skyrim.ICellGetter => "Cell", Mutagen.Bethesda.Skyrim.IWorldspaceGetter => "Worldspace",
             Mutagen.Bethesda.Skyrim.IDialogTopicGetter => "Dialogue topic", _ => "Record",
         };
-        Title = string.Join(' ', new[] { kind, body.EditorID, FormIdToken.Of(record) }.Where(s => !string.IsNullOrEmpty(s)));
+        Title = string.Join(' ', new[] { kind, body?.EditorID, FormIdToken.Of(record) }.Where(s => !string.IsNullOrEmpty(s)));
     }
 
+    internal FormKey Record { get; }
+    internal string DestinationPath { get; }
     public string Title { get; }
     public string Destination { get; }
 
     public ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal) =>
-        _held is null
-            ? ParentDelta.Plan(_view, _session, _record, Destination, takes, out refusal)
-            : ParentDelta.Plan(_view, _session, _record, Destination, _held, _heldMasters ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase), takes, out refusal);
+        ParentDelta.Plan(_resolver, Record, DestinationPath, takes, out refusal);
 }
 
 /// <summary>A row's words. The group is the core's subrecord signature where it has one, with the field's modeled name
