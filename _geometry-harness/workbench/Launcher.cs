@@ -561,12 +561,16 @@ internal sealed class Launcher : IAsyncDisposable
         var steps = Engine.Continuation(Path.Combine(run, "evaluation"), bundle, Path.Combine(run, "runlog"));
         lock (_gate)
         {
-            RunState = "running"; RunRefusal = null; RunLine = "Continuing the saved scan for one further allowance";
+            RunState = "running"; RunRefusal = null; RunLine = ContinuingLine;
             AbortedChecks.Clear(); _groupAborted = false;
         }
         StartCommands(dir, RunChecks.ToList(), steps, bundle, Path.Combine(dir, "continue-" + id + ".log"));
-        return "continuing the original scan after checking its saved inputs; earlier results are retained";
+        return ContinueSaid;
     }
+
+    /// <summary>What Continue says on the status line once it has started, and the run's line while it goes.</summary>
+    internal const string ContinueSaid = "continuing the original scan after checking its saved inputs; earlier results are retained";
+    internal const string ContinuingLine = "Continuing the saved scan for one further allowance";
 
     internal static object EvaluationSelection(IReadOnlyCollection<string> checks, string depth) => new
     {

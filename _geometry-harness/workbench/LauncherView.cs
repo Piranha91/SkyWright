@@ -370,7 +370,7 @@ internal static class LauncherView
             L.RunChecked();
             Status.Text = "";
             // the page's own sentence for Details, for this scan only
-            _started = $"This scan runs {L.RunChecks.Count} check{(L.RunChecks.Count == 1 ? "" : "s")} on {L.ScanMod ?? "the selected mod"}; its files are in {L.RunFolder}.";
+            _started = StartPage.StartedLine(L.RunChecks.Count, L.ScanMod ?? "the selected mod", L.RunFolder ?? "");
             _startedFolder = L.RunFolder;
         }
         catch (InvalidOperationException ex) { Status.Text = ex.Message; }
@@ -460,7 +460,7 @@ internal static class LauncherView
             int withClashes = clashes?.Per.Count(kv => kv.Value > 0) ?? m.Checks.Count(c => c.Result == "found something");
             first = StartPage.FinishedLine(mod, m, withClashes, clashes?.Total);
         }
-        else if (L.RunState == "aborted") first = $"You stopped the scan after {m.Done} of {m.Planned} checks; the button starts a new one.";
+        else if (L.RunState == "aborted") first = StartPage.StoppedLine(m.Done, m.Planned);
         else if (L.RunState == "refused") first = StartPage.FailedLine;
         else if (one) first = StartPage.ReadyLine(L.Mods.Count(x => x.Selected));
         // Include some, once the last scan has said how many disabled mods also edit its cells: only when the modder can
@@ -665,6 +665,13 @@ internal static class StartPage
     /// the scan it starts), so the only way on is a new search.</summary>
     internal static readonly string UnfinishedSearchLine =
         $"\"{ProbeNames.Of("environment.occlusion")}\" did not finish its search; it cannot be continued while these results are open, nor after SkyWright is opened again, so to search further close SkyWright, open it again and try it again from Details.";
+
+    /// <summary>Details' sentence on the scan the main button started.</summary>
+    internal static string StartedLine(int checks, string mod, string folder) =>
+        $"This scan runs {checks} check{(checks == 1 ? "" : "s")} on {mod}; its files are in {folder}.";
+
+    /// <summary>The line under the buttons after the modder stopped the scan.</summary>
+    internal static string StoppedLine(int done, int planned) => $"You stopped the scan after {done} of {planned} checks; the button starts a new one.";
 
     /// <summary>"Stop this check" on a check that is not running now (its menu opened while it ran): nothing is stopped.</summary>
     internal static string NotRunningLine(string title) => $"\"{title}\" is not running now, so there was nothing to stop.";
