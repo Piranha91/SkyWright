@@ -72,11 +72,20 @@ internal static class RecordConflictWindow
         Opened.Clear();
     }
 
+    /// <summary>A writable view hands every change of its choices to the write (<see cref="ParentChoices"/>). A read-only
+    /// view hands nothing: it holds no choice, so handing its empty list on a re-plan would remove the modder's choices for
+    /// the record.</summary>
+    internal static void FollowChoices(RecordConflictState state, WriteTarget target)
+    {
+        if (state.ReadOnlyWhy is not null) return;
+        state.Changed += () => ParentChoices.Offer(target, state.Plan.Record, state.Takes);
+    }
+
     /// <summary>The window for a state already planned (also what a test or a capture opens).</summary>
     internal static Window Show(RecordConflictState state, WriteTarget target, Action? closed = null)
     {
         var view = new RecordConflictView(state);
-        state.Changed += () => ParentChoices.Offer(target, state.Plan.Record, state.Takes);
+        FollowChoices(state, target);
         var close = new Button { Content = "Close", Padding = new Thickness(14, 3, 14, 3), Margin = new Thickness(0, 0, 12, 10), HorizontalAlignment = HorizontalAlignment.Right,
                                  ToolTip = "your choices are kept for the write; Undo in the patch column takes one back" };
         var root = new DockPanel();

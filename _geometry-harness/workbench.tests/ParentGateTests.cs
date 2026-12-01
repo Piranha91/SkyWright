@@ -205,6 +205,24 @@ public sealed class ParentGateTests : IDisposable
         Assert.DoesNotContain("CityMod.esp", state.Plugins);
     }
 
+    /// <summary>Re-review must-fix 1: a read-only view (a written patch's copy of the record) planned again after the load
+    /// order changed leaves the modder's choices for that record as they were: it is not wired to offer choices.</summary>
+    [Fact]
+    public void AReadOnlyViewPlannedAgainLeavesTheChoicesAsTheyWere()
+    {
+        Choose("WaterHeight", "Skyrim.esm");
+        try
+        {
+            var ro = new RecordConflictState(new CoreParentRecordSource(ProfileViews.For(Target), _cell, NewPatch), null, RecordConflictState.WrittenWhy);
+            RecordConflictWindow.FollowChoices(ro, Target);
+            File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*Skyrim.esm", "*Lux.esp", "CityMod.esp", "*WaterMod.esp" });
+            ro.Replan();
+            Assert.DoesNotContain("CityMod.esp", ro.Plugins);   // it was planned again
+            Assert.Equal(new[] { new ParentTake(_cell, "WaterHeight", "Skyrim.esm") }, ParentChoices.Of(Target, _cell));
+        }
+        finally { Forget(); }
+    }
+
     /// <summary>Review must-fix 4: one window per record. A second open of a record already open, or still being planned
     /// (two quick clicks), brings that one forward; two states for one load order, patch and record never exist.</summary>
     [Fact]
