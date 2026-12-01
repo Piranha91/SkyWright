@@ -67,11 +67,7 @@ static class Nearprobe
         var psi = new ProcessStartInfo(Exe()) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var v in new[] { "HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH" }) psi.Environment.Remove(v);
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
-        var o = p.StandardOutput.ReadToEndAsync();
-        var e = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(120_000)) { p.Kill(true); throw new TimeoutException("nearprobe did not finish in 120 s"); }
-        return (p.ExitCode, o.Result, e.Result);
+        return ModuleTestProcess.Run(psi, "nearprobe");
     }
 
     /// <summary>The program on the laid-out instance with the question's own arguments.</summary>

@@ -175,12 +175,10 @@ public sealed class SkillCommandLinesTests
             psi.ArgumentList.Add(script);
             foreach (var v in verb) psi.ArgumentList.Add(v);
             psi.ArgumentList.Add("--help");
-            using var p = Process.Start(psi)!;
-            var o = p.StandardOutput.ReadToEndAsync();
-            var e = p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(60_000)) { p.Kill(true); throw new TimeoutException($"python {script} --help did not finish"); }
-            if (p.ExitCode != 0) throw new InvalidOperationException($"python {Path.GetFileName(script)} {string.Join(' ', verb)} --help exited {p.ExitCode}: {e.Result}");
-            return o.Result;
+            string program = $"python {Path.GetFileName(script)} {string.Join(' ', verb)} --help";
+            var (exit, stdout, stderr) = ModuleTestProcess.Run(psi, program, runMilliseconds: 60_000);
+            if (exit != 0) throw new InvalidOperationException($"{program} exited {exit}: {stderr}");
+            return stdout;
         }
     }
 
