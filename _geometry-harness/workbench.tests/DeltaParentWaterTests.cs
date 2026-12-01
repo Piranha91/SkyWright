@@ -47,9 +47,9 @@ public sealed partial class DeltaParentTests
             var block = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
             block.Items.Add(sub); world.SubCells.Add(block);
             mod.Worldspaces.Add(world);
-            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : new[] { Master };
+            var fileMasters = mod.ModHeader.MasterReferences.Select(m => m.Master).ToArray();   // each plugin keeps its own masters
             mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
-                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).WithExtraIncludedMasters(fileMasters).Write();
         }
     }
 
@@ -101,6 +101,57 @@ public sealed partial class DeltaParentTests
         var again = CoreWrite(null, false, extend: true, WaterOrder);
         Assert.True(again.Success, again.Error);
         Assert.Equal(Raised, WrittenCell(out _).WaterHeight);
+    }
+
+    /// <summary>The round-4 review's must-fix: a change a later plugin replaced while mastering its plugin was replaced on
+    /// purpose, not held back. Fix.esp masters WaterMod.esp and sets its own level; Unaware wins below the patch. Fix's own
+    /// change is live and held back; WaterMod's, which Fix replaced knowing it, is not named. Mixed: Other.esp, which Fix
+    /// does not master, also changed the level: Other and Fix are named, WaterMod is not.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AChangeAnInformedPluginReplacedIsNotHeldBack(bool mixed)
+    {
+        const float FixLevel = -13900, OtherLevel = -13000;
+        var levels = new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised, ["Fix"] = FixLevel, ["Other"] = OtherLevel };
+        Save(Variant("Fix", _ => { }), Master, ModKey.FromNameAndExtension("WaterMod.esp"));
+        Save(Variant("Other", _ => { }), Master);
+        MakeExterior(levels);
+        // a patch whose base is today's level: Unaware wins below it, made from the master alone
+        var order = mixed ? new[] { "DeltaMaster.esm", "WaterMod.esp", "Other.esp", "Fix.esp", "Unaware.esp" }
+                          : new[] { "DeltaMaster.esm", "WaterMod.esp", "Fix.esp", "Unaware.esp" };
+        var o = CoreApply(null, false, order);
+        Assert.True(o.Success, o.Error);
+        var row = WaterRow(o);
+        Assert.Equal(0x4F7FFFC9u, Bits(WrittenCell(out _).WaterHeight));   // the level the game shows today, as before
+        if (!mixed)
+        {
+            // Fix's own change is live (Unaware does not know it): held back, naming Fix only, never WaterMod
+            Assert.Equal("held back", row.Why);
+            Assert.Equal(new[] { "Fix.esp" }, row.HeldBack!.Plugins);   // [contract]
+            Assert.DoesNotContain("WaterMod.esp", o.Warning);
+            return;
+        }
+        Assert.Equal("held back", row.Why);
+        Assert.Equal(new[] { "Other.esp", "Fix.esp" }, row.HeldBack!.Plugins);   // [contract]
+        Assert.DoesNotContain("WaterMod.esp changed", o.Warning);
+    }
+
+    /// <summary>A change replaced on purpose by the winner itself (the review's shape: the unofficial patch masters
+    /// HearthFires and overrides its level, and wins): not held back; the row is the winner's change.</summary>
+    [Fact]
+    public void AWinnerThatReplacedTheChangeOnPurposeIsNoHeldBackRow()
+    {
+        var levels = new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised, ["Fix"] = -13900 };
+        Save(Variant("Fix", _ => { }), Master, ModKey.FromNameAndExtension("WaterMod.esp"));
+        MakeExterior(levels);
+        var o = CoreApply(null, false, "DeltaMaster.esm", "WaterMod.esp", "Fix.esp");
+        Assert.True(o.Success, o.Error);
+        var row = WaterRow(o);
+        Assert.Equal(("Fix.esp", "change"), (row.Result, row.Why));
+        Assert.Null(row.HeldBack);   // [contract]
+        Assert.DoesNotContain("step in the water", o.Warning ?? "");
+        Assert.Equal(-13900, WrittenCell(out _).WaterHeight);
     }
 
     /// <summary>3.4e38, 4294953216 and absent are one water height outdoors: a plugin that only swaps one for another changed

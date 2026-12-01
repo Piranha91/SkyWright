@@ -829,10 +829,16 @@ public static class ParentDelta
             var notTaken = result is null ? new List<string>() : by.Where(b => !Same(Read(got[b], e), Read(got[result], e))).ToList();
             ParentHeldBack? heldRow = null;
             string? warning = null;
-            if (heldBack.Contains(e.Id) && notTaken.Count > 0)
+            // held back names only the live changes the patch does not carry: a change a later plugin replaced while
+            // mastering its plugin (it knew it) was replaced on purpose, not held back (the round-4 review's must-fix);
+            // "live" is the rule's own measure, as for the merge above
+            var liveNotTaken = heldBack.Contains(e.Id)
+                ? notTaken.Where(p => !by.Any(o => !string.Equals(o, p, StringComparison.OrdinalIgnoreCase) && Closure(o).Contains(p))).ToList()
+                : new List<string>();
+            if (liveNotTaken.Count > 0)
             {
                 why = "held back";
-                heldRow = new ParentHeldBack(notTaken, HeldBackSentence(e, notTaken, result!, Read(got[result!], e), held is not null));
+                heldRow = new ParentHeldBack(liveNotTaken, HeldBackSentence(e, liveNotTaken, result!, Read(got[result!], e), held is not null));
             }
             else if (conflicts.Any(c => c.Property == e.Id)) why = "conflict";
             else if (undecided.Any(c => c.Property == e.Id)) why = "undecided";
