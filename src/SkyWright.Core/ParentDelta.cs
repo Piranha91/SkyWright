@@ -325,7 +325,7 @@ public static class ParentDelta
         bool b => b ? "set" : "not set",
         object[] xs => string.Join(", ", xs.Select(x => Show(x, depth))),
         IFormLinkGetter f => f.IsNull ? "none" : FormIdToken.Of(f.FormKey),
-        ITranslatedStringGetter t => t.String is null ? "a localized text whose string files were not read" : $"\"{t.String}\"",
+        ITranslatedStringGetter t => t.String is null ? UnreadText : $"\"{t.String}\"",
         string s => $"\"{s}\"",
         System.Drawing.Color c => $"RGB {c.R},{c.G},{c.B}",
         IEnumerable<byte> b => $"{b.Count()} bytes",
@@ -337,6 +337,18 @@ public static class ParentDelta
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
         _ => v.ToString() ?? "",
     };
+
+    /// <summary>How a localized text whose strings files were not read shows as a value.</summary>
+    const string UnreadText = "a localized text whose strings files were not read";
+
+    /// <summary>What to try for a text that could not be read (the review's S8): put the plugin's strings files back. The
+    /// strings are read in English, loose or from the plugin's archive.</summary>
+    static string RestoreStrings(IEnumerable<string> plugins)
+    {
+        var names = plugins.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return "restore the English strings files of " + string.Join(" and ", names.Select(p =>
+            $"'{p}' (Strings\\{Path.GetFileNameWithoutExtension(p)}_English.STRINGS, .DLSTRINGS and .ILSTRINGS, loose or in its archive)"));
+    }
 
     static object? SafeGet(PropertyInfo p, object o)
     {
@@ -621,6 +633,8 @@ public static class ParentDelta
         var basePlugin = into;
         if (Same(Read(from, e), Read(got[basePlugin], e))) return null;   // nothing is copied
         string what = $"{words} {FormIdToken.Of(record)} {e.Id} from '{plugin}'";
+        if (Unresolved(Read(from, e)))
+            return $"cannot write {what}: its text could not be read; {RestoreStrings(new[] { plugin })}, or {Remedy(into)}.";
         if (e.LayoutBound && from is ISkyrimMajorRecordGetter f && got[basePlugin] is ISkyrimMajorRecordGetter b && f.FormVersion != b.FormVersion)
             return $"cannot write {what}: its bytes are laid out for form version {f.FormVersion} and the copy it goes into is version {b.FormVersion}; {Remedy(into)}.";
         if (e.Kind != Kind.Header && e.Chain.Length > 1 && At(got[basePlugin], e.Chain.Take(e.Chain.Length - 1).ToArray()) is null)
@@ -661,6 +675,8 @@ public static class ParentDelta
                         else SetUnnamedBit(fresh, e, on);
                         break;
                     default:
+                        if (Unresolved(Read(from, e)))
+                            return $"cannot write {what}: its text could not be read; {RestoreStrings(new[] { plugin })}, or {Remedy(into ?? plan.BasePlugin)}, nothing was written.";
                         if (e.LayoutBound && from is ISkyrimMajorRecordGetter f && fresh is ISkyrimMajorRecordGetter b && f.FormVersion != b.FormVersion)
                             return Refuse($"its bytes are laid out for form version {f.FormVersion} and the copy it goes into is version {b.FormVersion}");
                         if (e.Chain.Length > 1 && At(fresh, e.Chain.Take(e.Chain.Length - 1).ToArray()) is null)
@@ -710,9 +726,16 @@ public static class ParentDelta
         {
             string rec = $"{plan.RecordType} {FormIdToken.Of(plan.Record)}";
             foreach (var c in plan.Conflicts)
-                parts.Add($"{rec} {c.Property}: " + string.Join(", ", c.Changes.Select(ch => $"'{ch.Plugin}' sets {ch.New.Text}")));
+                parts.Add($"{rec} {c.Property}: " + string.Join(", ", c.Changes.Select(ch => ch.New.Present ? $"'{ch.Plugin}' sets {ch.New.Text}" : $"'{ch.Plugin}' removes it")));
             foreach (var u in plan.Undecided)
-                parts.Add($"{rec} {u.Property}: '{u.Plugin}' may change it, but its text could not be read from the string files");
+            {
+                // whose text could not be read: the plugin's own, or the one it was measured against (the review's S8)
+                var unread = new List<string>();
+                if (u.New.Text == UnreadText) unread.Add(u.Plugin);
+                if (u.Old.Text == UnreadText && u.MadeFrom is not null) unread.Add(u.MadeFrom);
+                if (unread.Count == 0) unread.Add(u.Plugin);
+                parts.Add($"{rec} {u.Property}: '{u.Plugin}' may change it, but the text could not be read; {RestoreStrings(unread)}, or choose a plugin's value for it");
+            }
         }
         return $"the parent records this patch carries have {parts.Count} {(parts.Count == 1 ? "value" : "values")} that more than one plugin changed differently or that could not be read, and SkyWright does not pick for you: "
                + string.Join("; ", parts) + ". Choose which plugin's value the patch takes for each and write again; nothing was written.";
