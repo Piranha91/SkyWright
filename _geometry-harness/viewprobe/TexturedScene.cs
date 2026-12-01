@@ -1254,7 +1254,8 @@ static class TexturedScene
         // there, not on the window's thread); the loop below then takes each answer instead of reading. The answers are the
         // same calls on the same inputs, so the picture, the issues and every count are unchanged. The window is answered
         // meanwhile, and a request for another cell abandons the read-ahead with the build. Not under the test hooks or a
-        // NIF dump, whose calls must happen in reference order.
+        // NIF dump, whose calls must happen in reference order, and not on a live slice (the World tab), whose meshes its
+        // background prefetch reads (TexturedScene.Prefetch, LiveScene.cs): a slice reads as it did before the read-ahead.
         var sceneRels = refs.Select(r => r.MeshRelPath.StartsWith("meshes", StringComparison.OrdinalIgnoreCase)
                                          ? r.MeshRelPath : Path.Combine("meshes", r.MeshRelPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // the meshes a marker reference uses: their editor-marker shapes are drawn (and textured) for it
@@ -1267,7 +1268,8 @@ static class TexturedScene
         var toRead = reuse is null ? sceneRels.ToList() : reuse.ToRead(sceneRels, needOcclusion, r => stampNow![r]);
         int reusedMeshes = sceneRels.Count - toRead.Count;
         IReadOnlyDictionary<string, ReadAheadEntry> readAhead = ReadAhead(toRead,
-            enabled: meshReadHooks is null && nifDump is not { Length: > 0 },
+            // not on a live slice: the World tab's prefetch already reads its meshes, on one thread beside a drawing window
+            enabled: meshReadHooks is null && nifDump is not { Length: > 0 } && live is null,
             inline: cellScene is null && live is null, ReadSource, ReadInline, cache, threads: memoryRoute?.Threads,
             texturesOf: (rel, b) => LoopTextures(b, markerRels.Contains(rel), keepFx, fxStatic, depthMeasurement is not null));
         if (reuse is not null)
