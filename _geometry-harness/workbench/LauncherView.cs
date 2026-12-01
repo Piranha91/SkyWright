@@ -181,6 +181,8 @@ internal static class LauncherView
         advanced.Children.Add(Row("Profile", Profile, open));
         advanced.Children.Add(Row("Output", Output, Browse(Output, () => Try(() => L.SetOutput(Output.Text))), setOut));
         advanced.Children.Add(Row("Work folder", Work, Browse(Work, () => Try(() => L.SetWorkFolder(Work.Text))), setWork));
+        advanced.Children.Add(EditingSwitches.AllowEditing());
+        advanced.Children.Add(EditingSwitches.AutoBackups());
         advanced.Children.Add(head);
         advanced.Children.Add(ProbeGroups);
         advanced.Children.Add(NotProbes);
