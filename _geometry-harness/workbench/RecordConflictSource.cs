@@ -14,6 +14,9 @@ internal interface IParentRecordSource
     string Destination { get; }
     /// <summary>The plan with these takes applied, or null with the core's one-sentence refusal.</summary>
     ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal);
+
+    /// <summary>What the plans are made over now (the load order's build); a new value when it changed. Null: never changes.</summary>
+    object? Stamp => null;
 }
 
 /// <summary>The core's plan through its one read entry, <see cref="ParentDelta.Plan(LoadOrderResolver, FormKey, string,
@@ -21,14 +24,22 @@ internal interface IParentRecordSource
 /// holds the record (its own copy is then the top provider) and refuses with the write's own sentence.</summary>
 internal sealed class CoreParentRecordSource : IParentRecordSource
 {
-    readonly LoadOrderResolver _resolver;
+    readonly Func<LoadOrderResolver> _resolver;
+    readonly ProfileView? _profile;
 
-    internal CoreParentRecordSource(LoadOrderResolver resolver, FormKey record, string destinationPath)
+    internal CoreParentRecordSource(LoadOrderResolver resolver, FormKey record, string destinationPath) : this(() => resolver, record, destinationPath) { }
+
+    /// <summary>Over the app's one index of the target's load order (<see cref="ProfileViews"/>): each plan reads the load order
+    /// as it is on disk then, so an open view is never planned on an old one.</summary>
+    internal CoreParentRecordSource(ProfileView profile, FormKey record, string destinationPath) : this(profile.Resolver, record, destinationPath) => _profile = profile;
+
+    CoreParentRecordSource(Func<LoadOrderResolver> resolver, FormKey record, string destinationPath)
     {
         _resolver = resolver; Record = record; DestinationPath = destinationPath;
         Destination = Path.GetFileName(destinationPath);
-        var view = resolver.Capture();
-        using var session = resolver.OpenSession();
+        var current = resolver();
+        var view = current.Capture();
+        using var session = current.OpenSession();
         var touching = view.TouchingPlugins(record);
         var body = touching is { Count: > 0 } ? view.FetchRecord(session, touching[^1], record) : null;
         string kind = body switch
@@ -45,7 +56,10 @@ internal sealed class CoreParentRecordSource : IParentRecordSource
     public string Destination { get; }
 
     public ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal) =>
-        ParentDelta.Plan(_resolver, Record, DestinationPath, takes, out refusal);
+        ParentDelta.Plan(_resolver(), Record, DestinationPath, takes, out refusal);
+
+    /// <summary>The index's build now (read again from disk), when the source plans over the app's one index.</summary>
+    public object? Stamp { get { if (_profile is null) return null; _profile.Resolver(); return _profile.Stamp; } }
 }
 
 /// <summary>A row's words. The group is the core's subrecord signature where it has one, with the field's modeled name

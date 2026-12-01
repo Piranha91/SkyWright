@@ -4,23 +4,6 @@ using SkyWright.Core;
 
 namespace Workbench;
 
-/// <summary>The load order index the record conflict view plans with, one per write target: the same plugins the in-process
-/// houseCARL service reads (<see cref="ProfileView"/>).</summary>
-internal static class ParentResolvers
-{
-    static readonly object Gate = new();
-    static ProfileView? _view;
-
-    internal static LoadOrderResolver For(WriteTarget target)
-    {
-        lock (Gate)
-        {
-            if (_view?.Target != target) { _view?.Dispose(); _view = new ProfileView(target); }
-            return _view.Resolver();
-        }
-    }
-}
-
 /// <summary>One parent value a refused dry run left open, as the core's json names it (parent_conflicts, parent_undecided).</summary>
 internal sealed record OpenParent(FormKey Record, string RecordType, string Property);
 

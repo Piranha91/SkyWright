@@ -66,8 +66,6 @@ internal sealed class ServerContextSource : IContextSource
         return (doors, notListed);
     }
 
-    ProfileView? _profile;
-
     /// <summary>The doors near the reference, nearest first, at most <see cref="Cap"/>, from SkyWright's own index of the
     /// write target's load order; a refusal is thrown as its one sentence.</summary>
     public async Task<(IReadOnlyList<string> Doors, int NotListed, string? Unread)> DoorsNearReadAsync(FormKey key, double within)
@@ -75,12 +73,7 @@ internal sealed class ServerContextSource : IContextSource
         var target = (await _writer.ConfigureAwait(false)).Target;
         return await Task.Run(() =>
         {
-            ProfileView view;
-            lock (this)
-            {
-                if (_profile?.Target != target) { _profile?.Dispose(); _profile = new ProfileView(target); }
-                view = _profile;
-            }
+            var view = ProfileViews.For(target);   // the app's one index of this load order, shared with the record view
             var a = DoorsNear.Of(view.Capture(), key, within, Cap);
             if (a.Refusal is { } why) throw new InvalidOperationException(why);
             return ((IReadOnlyList<string>)a.Listed.Select(FormIdToken.Of).ToList(), a.Total - a.Listed.Count, a.Unread);

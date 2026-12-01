@@ -63,6 +63,9 @@ internal sealed class RecordConflictView
         return $"That choice could not be planned ({why}); nothing changed. Close the view and open the record again.";
     }
 
+    /// <summary>Show <paramref name="sentence"/> under the toolbar until the next choice.</summary>
+    internal void Say(string sentence) { _said = sentence; Refresh(); }
+
     /// <summary>The words shown while the core is asked; null when it is not.</summary>
     internal string? Working => _working;
 

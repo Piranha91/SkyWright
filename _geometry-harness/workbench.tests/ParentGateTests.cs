@@ -163,6 +163,48 @@ public sealed class ParentGateTests : IDisposable
         finally { Forget(); }
     }
 
+    /// <summary>Review S6 and its "not checked": the record view's index (the app's one <see cref="ProfileView"/>) and the
+    /// write read the same plugins when MO2's folders are relocated under a base directory and a plugin sits in the overwrite
+    /// folder: both see CityMod.esp, there, and its conflict with Lux.</summary>
+    [Fact]
+    public async Task TheViewAndTheWriteReadTheSamePluginsWithRelocatedFoldersAndAnOverwrite()
+    {
+        var baseDir = Path.Combine(_root, "relocated");
+        Directory.CreateDirectory(baseDir);
+        Directory.Move(Mods, Path.Combine(baseDir, "mods"));
+        Directory.Move(Path.Combine(Instance, "profiles"), Path.Combine(baseDir, "profiles"));
+        var overwrite = Path.Combine(baseDir, "overwrite");
+        Directory.CreateDirectory(overwrite);
+        File.Move(Path.Combine(baseDir, "mods", "CityMod", "CityMod.esp"), Path.Combine(overwrite, "CityMod.esp"));
+        File.AppendAllText(Path.Combine(Instance, "ModOrganizer.ini"), "[Settings]\nbase_directory=" + baseDir.Replace(@"\", "/") + "\n");
+        var target = new WriteTarget(Instance, "Default", Data, Output);
+        Assert.StartsWith(baseDir, target.ModsDir, StringComparison.OrdinalIgnoreCase);
+        var view = ProfileViews.For(target);
+        Assert.Contains(view.PathsNow(), p => string.Equals(p, Path.Combine(overwrite, "CityMod.esp"), StringComparison.OrdinalIgnoreCase));
+        var state = new RecordConflictState(new CoreParentRecordSource(view, _cell, NewPatch));
+        Assert.Equal(1, state.OpenConflicts);
+        Assert.Contains("CityMod.esp", state.Plugins);
+        await using var writer = PatchWriter.OpenInProcess(target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
+        var gate = await ParentGate.CheckAsync(writer, s => writer.ApplyArgs(new[] { Move }, _patch, dryRun: true, into: null, outPath: null, s));
+        Assert.Equal(1, gate.Answer.OpenCount);
+        Assert.Equal(state.Plan.Conflicts.Single().Changes.Select(c => c.Plugin).OrderBy(p => p), new[] { "CityMod.esp", "Lux.esp" });
+    }
+
+    /// <summary>Review S5: an open view is planned again when the load order changes under it (here CityMod.esp is switched
+    /// off in MO2 while the view is open): the conflict it raised is gone from the view.</summary>
+    [Fact]
+    public void AnOpenViewIsPlannedAgainWhenTheLoadOrderChanges()
+    {
+        var target = Target with { Output = Output };
+        var state = new RecordConflictState(new CoreParentRecordSource(ProfileViews.For(target), _cell, NewPatch));
+        Assert.Equal(1, state.OpenConflicts);
+        Assert.Null(state.Replan());   // nothing changed: nothing planned again
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*Skyrim.esm", "*Lux.esp", "CityMod.esp", "*WaterMod.esp" });
+        Assert.Null(state.Replan());
+        Assert.Equal(0, state.OpenConflicts);
+        Assert.DoesNotContain("CityMod.esp", state.Plugins);
+    }
+
     /// <summary>Review must-fix 4: one window per record. A second open of a record already open, or still being planned
     /// (two quick clicks), brings that one forward; two states for one load order, patch and record never exist.</summary>
     [Fact]

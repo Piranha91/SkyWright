@@ -61,27 +61,55 @@ internal sealed class RecordConflictState
     {
         _source = source;
         ReadOnlyWhy = readOnlyWhy;
-        if (takes is not null) _takes.AddRange(takes);
-        var plan = source.Plan(_takes, out var refusal);
-        if (plan is null && _takes.Count > 0 && source.Plan(Array.Empty<ParentTake>(), out _) is { } bare)
-        {
-            // keep each earlier take the core still accepts, in order; say each it refuses, with its sentence
-            plan = bare;
-            var kept = new List<ParentTake>();
-            var dropped = new List<string>();
-            foreach (var t in _takes)
-            {
-                var trial = kept.Append(t).ToList();
-                if (source.Plan(trial, out var no) is { } p) { kept = trial; plan = p; }
-                else dropped.Add($"{t.Plugin}'s value for {RecordConflictNames.Name(t.Property)} ({(no ?? "it no longer fits this load order").TrimEnd('.')})");
-            }
-            _takes.Clear(); _takes.AddRange(kept);
-            Dropped = (dropped.Count == 1 ? "Your earlier choice of " : "Your earlier choices of ") + string.Join("; ", dropped)
-                      + (dropped.Count == 1 ? " was dropped, as it no longer fits your load order" : " were dropped, as they no longer fit your load order")
-                      + ": choose again where a value is open.";
-        }
-        Plan = plan ?? throw new InvalidOperationException(refusal ?? "the record could not be planned; reopen the view.");
+        _stamp = source.Stamp;
+        var (plan, kept, dropped) = PlanKeeping(takes ?? Array.Empty<ParentTake>());
+        _takes.AddRange(kept);
+        Dropped = dropped;
+        Plan = plan;
         Rows = Build();
+    }
+
+    object? _stamp;
+
+    /// <summary>The plan with as many of <paramref name="takes"/> as the core still accepts, in order, and the sentence naming
+    /// each it refused (null when none was); throws the core's sentence when the record cannot be planned even without them.</summary>
+    (ParentPlan Plan, List<ParentTake> Kept, string? Dropped) PlanKeeping(IReadOnlyList<ParentTake> takes)
+    {
+        var plan = _source.Plan(takes, out var refusal);
+        if (plan is not null) return (plan, takes.ToList(), null);
+        if (takes.Count == 0 || _source.Plan(Array.Empty<ParentTake>(), out _) is not { } bare)
+            throw new InvalidOperationException(refusal ?? "The record could not be planned; close the view and open it again.");
+        // keep each earlier take the core still accepts, in order; say each it refuses, with its sentence
+        plan = bare;
+        var kept = new List<ParentTake>();
+        var dropped = new List<string>();
+        foreach (var t in takes)
+        {
+            var trial = kept.Append(t).ToList();
+            if (_source.Plan(trial, out var no) is { } p) { kept = trial; plan = p; }
+            else dropped.Add($"{t.Plugin}'s value for {RecordConflictNames.Name(t.Property)} ({(no ?? "it no longer fits this load order").TrimEnd('.')})");
+        }
+        return (plan, kept, (dropped.Count == 1 ? "Your earlier choice of " : "Your earlier choices of ") + string.Join("; ", dropped)
+                            + (dropped.Count == 1 ? " was dropped, as it no longer fits your load order" : " were dropped, as they no longer fit your load order")
+                            + ": choose again where a value is open.");
+    }
+
+    /// <summary>The record planned again when the load order it was planned over changed (a plugin added, removed, moved or
+    /// rewritten, e.g. in MO2 while the view stayed open): the rows, and what a value would meet, are the core's for the
+    /// load order now. Null when nothing changed or it was planned again as it was; else the sentence naming the choices it
+    /// had to drop. Runs off the window's thread.</summary>
+    internal string? Replan()
+    {
+        lock (_lock)
+        {
+            var stamp = _source.Stamp;
+            if (stamp is null || Equals(stamp, _stamp)) return null;
+            _stamp = stamp;
+            _wouldFail.Clear();
+            var (plan, kept, dropped) = PlanKeeping(_takes.ToList());
+            Use(kept, plan);
+            return dropped;
+        }
     }
 
     /// <summary>The sentence saying which earlier choices the core no longer accepted and were dropped on opening; null when none.</summary>

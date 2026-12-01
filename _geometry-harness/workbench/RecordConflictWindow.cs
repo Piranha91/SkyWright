@@ -39,7 +39,7 @@ internal static class RecordConflictWindow
         {
             state = await Task.Run(() =>
             {
-                var source = new CoreParentRecordSource(ParentResolvers.For(target), record, destinationPath);
+                var source = new CoreParentRecordSource(ProfileViews.For(target), record, destinationPath);
                 // a read-only view (a patch already written, a read-only scene) shows no choice: nothing would write it
                 return new RecordConflictState(source, readOnlyWhy is null ? ParentChoices.Of(target, record) : null, readOnlyWhy);
             });
@@ -85,6 +85,16 @@ internal static class RecordConflictWindow
             Background = Theme.Brush(Theme.Back), Owner = Shell.Window, WindowStartupLocation = Shell.Window is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
         };
         close.Click += (_, _) => w.Close();
+        // back on the window: the load order may have changed in MO2 meanwhile; the record is planned again if it did
+        w.Activated += async (_, _) =>
+        {
+            try { if (await Task.Run(state.Replan) is { } dropped) view.Say(dropped); }
+            catch (Exception ex)
+            {
+                MemoryFailure.ThrowIfOutOfMemory(ex);
+                view.Say($"The record could not be planned again for your load order now ({(ex is AggregateException ae ? ae.GetBaseException() : ex).Message.TrimEnd('.')}); close the view and open it again.");
+            }
+        };
         w.Closed += (_, _) => { view.Detach(); closed?.Invoke(); };
         w.Show();
         return w;
