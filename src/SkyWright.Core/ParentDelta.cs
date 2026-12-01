@@ -47,7 +47,7 @@ public sealed record ParentSource(string Property, string Plugin, bool Taken)
 /// <see cref="Values"/> holds every provider's value (each plugin's own copy, so a plugin that did not change it shows the
 /// value it carries from below), <see cref="ChangedBy"/> the providers that changed it against what they were made from,
 /// <see cref="Result"/> the plugin whose value the patch ends with (null while a conflict or undecided change is open),
-/// <see cref="Why"/> one of "unchanged", "change", "agreed", "taken", "own" (the patch's own value, kept where it differs from below: SkyWright cannot tell it from a value carried before a mod was updated), "conflict", "undecided", and
+/// <see cref="Why"/> one of "unchanged", "change", "agreed", "taken", "own" (the patch's own value, kept where it differs from below: SkyWright cannot tell it from a value carried before a mod was updated), "held back" (see <see cref="HeldBack"/>), "conflict", "undecided", and
 /// <see cref="CannotWrite"/> the sentence the write would refuse with for this element, before any write.</summary>
 public sealed record ParentRow(string Element, string Group, string? GroupSignature, string Label,
     IReadOnlyDictionary<string, ParentValue> Values, IReadOnlyList<string> ChangedBy, string? Result, string Why, string? CannotWrite)
@@ -55,7 +55,21 @@ public sealed record ParentRow(string Element, string Group, string? GroupSignat
     /// <summary>The plugins in <see cref="ChangedBy"/> whose value the patch does not end with (an overruled change, or one a
     /// take passed over); plugins that agree with the result are taken. Empty while the row is open (no result yet).</summary>
     public IReadOnlyList<string> NotTaken { get; init; } = Array.Empty<string>();
+
+    /// <summary>Set when <see cref="Why"/> is "held back": an element of an exterior cell the field scope never forwards on its
+    /// own (exteriorHeldBack: the water height), which keeps the value of the copy the game uses today (<see cref="Result"/>:
+    /// the winner below the patch, or the patch's own copy) although the plugins named changed it. Not a conflict: the write
+    /// goes ahead. A take of one of those plugins' values is accepted and carries <see cref="Warning"/> instead.</summary>
+    public ParentHeldBack? HeldBack { get; init; }
+
+    /// <summary>One sentence the modder should read about the row's result (a take of a held-back element: the neighbouring
+    /// cells keep their own value); null for none.</summary>
+    public string? Warning { get; init; }
 }
+
+/// <summary>Why a row is held back: the plugins whose change to the element the patch does not carry, and one sentence in the
+/// modder's words saying so and why.</summary>
+public sealed record ParentHeldBack(IReadOnlyList<string> Plugins, string Sentence);
 
 /// <summary>How one parent record is built for a destination: its providers (below the destination, partial copies left
 /// out), every change each made, the conflicts and undecided changes left open, the elements taken from a plugin other
@@ -312,7 +326,7 @@ public static class ParentDelta
     {
         Kind.Header => (record.MajorRecordFlagsRaw & e.Bit) != 0,
         Kind.Bit => At(record, e.Chain) is { } f ? (Convert.ToInt64(f, CultureInfo.InvariantCulture) & e.Bit) != 0 : null,
-        _ => e.Group.Length == 0 ? AsStored(record, e, At(record, e.Chain)) : new[] { At(record, e.Chain) }.Concat(e.Group.Select(g => g.GetValue(record))).ToArray(),
+        _ => e.Group.Length == 0 ? AsGameReads(record, e, AsStored(record, e, At(record, e.Chain))) : new[]{ At(record, e.Chain) }.Concat(e.Group.Select(g => g.GetValue(record))).ToArray(),
     };
 
     /// <summary>The lists the field scope names unordered (unorderedLists: a cell's region list, whose order the editor
@@ -334,6 +348,59 @@ public static class ParentDelta
         if (value is not IEnumerable list || value is string || KindOf(record) is not { } k || !Unordered.Value.Contains($"{k.Concrete.Name}.{e.Id}"))
             return value;
         return list.Cast<object?>().OrderBy(x => x is IFormLinkGetter f ? f.FormKeyNullable?.ToString() : x?.ToString(), StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>An exterior cell: a cell without the interior flag, one that belongs to a worldspace (its persistent cell
+    /// included). The field scope's exterior keys apply to it only.</summary>
+    internal static bool Exterior(IMajorRecordGetter record) => record is ICellGetter c && (c.Flags & Cell.Flag.IsInteriorCell) == 0;
+
+    /// <summary>The elements the field scope never forwards on their own in an exterior cell (exteriorHeldBack: the water
+    /// height, after the in-game test of 2026-11-30), as "Type.Element".</summary>
+    static readonly Lazy<HashSet<string>> HeldBackElements = new(() =>
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        if (Scope.Value.TryGetProperty("exteriorHeldBack", out var h) && h.ValueKind == JsonValueKind.Object)
+            foreach (var t in h.EnumerateObject())
+                foreach (var n in t.Value.EnumerateArray()) set.Add($"{t.Name}.{n.GetString()}");
+        return set;
+    });
+
+    /// <summary>Values of an exterior cell's element that are one value to the game (exteriorSameValues), as "Type.Element":
+    /// the raw bits of each, whether absent is that value too, and what they mean in words.</summary>
+    static readonly Lazy<Dictionary<string, (HashSet<uint> Bits, bool Absent, string Means)>> SameValues = new(() =>
+    {
+        var map = new Dictionary<string, (HashSet<uint>, bool, string)>(StringComparer.Ordinal);
+        if (Scope.Value.TryGetProperty("exteriorSameValues", out var s) && s.ValueKind == JsonValueKind.Object)
+            foreach (var t in s.EnumerateObject())
+                foreach (var f in t.Value.EnumerateObject())
+                {
+                    // each value as the file stores it: four bytes, little-endian
+                    var bits = f.Value.GetProperty("bytes").EnumerateArray()
+                        .Select(b => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(Convert.FromHexString(b.GetString()!))).ToHashSet();
+                    map[$"{t.Name}.{f.Name}"] = (bits, f.Value.TryGetProperty("absent", out var a) && a.GetBoolean(),
+                                                 f.Value.TryGetProperty("means", out var m) ? m.GetString() ?? "" : "");
+                }
+        return map;
+    });
+
+    /// <summary>One of the scope's same values of an exterior cell's element (<see cref="SameValues"/>): equal to every other
+    /// one, whatever its bytes; <see cref="Raw"/> is the copy's own value (null where it holds none), for display only.</summary>
+    sealed class SameValue(object? raw, string means)
+    {
+        public object? Raw { get; } = raw;
+        public string Means { get; } = means;
+        public override bool Equals(object? obj) => obj is SameValue;
+        public override int GetHashCode() => 1;
+    }
+
+    /// <summary>An exterior cell's element read as the game reads it: one of the scope's same values becomes
+    /// <see cref="SameValue"/>; anything else is as stored. The copy itself is never changed.</summary>
+    static object? AsGameReads(IMajorRecordGetter record, Element e, object? value)
+    {
+        if (e.Kind != Kind.Whole || e.Group.Length != 0 || KindOf(record) is not { } k || !Exterior(record)
+            || !SameValues.Value.TryGetValue($"{k.Concrete.Name}.{e.Id}", out var same)) return value;
+        if (value is null) return same.Absent ? new SameValue(null, same.Means) : null;
+        return value is float f && same.Bits.Contains(BitConverter.SingleToUInt32Bits(f)) ? new SameValue(value, same.Means) : value;
     }
 
     /// <summary>The top-level sub-object an expanded element sits in, for the appear-or-vanish rule; null for a header bit.</summary>
@@ -365,6 +432,7 @@ public static class ParentDelta
     {
         null => false,
         IFormLinkGetter f => !f.IsNull,
+        SameValue s => s.Raw is not null,
         object[] xs => xs.Any(Present),
         _ => true,
     };
@@ -376,6 +444,7 @@ public static class ParentDelta
     internal static string Show(object? v, int depth = 0) => v switch
     {
         null => "none",
+        SameValue s => $"{Show(s.Raw, depth)} ({s.Means})",
         bool b => b ? "set" : "not set",
         object[] xs => string.Join(", ", xs.Select(x => Show(x, depth))),
         IFormLinkGetter f => f.IsNull ? "none" : FormIdToken.Of(f.FormKey),
@@ -656,6 +725,7 @@ public static class ParentDelta
         }
 
         var takeFor = new Dictionary<string, ParentTake>(StringComparer.Ordinal);
+        var chosenByCall = new HashSet<string>(StringComparer.Ordinal);   // the elements the call's own takes name
         foreach (var t in takes ?? Array.Empty<ParentTake>())
         {
             if (t.Record != parent) continue;
@@ -670,8 +740,15 @@ public static class ParentDelta
                 refusal = $"the choice for {kind.Words} {id} {t.Property} names '{t.Plugin}', which holds no full copy of it below '{destination}' ({string.Join(", ", providers)}); name one of those, nothing was written.";
                 return null;
             }
-            foreach (var h in hits) takeFor[h.Id] = t;
+            foreach (var h in hits) { takeFor[h.Id] = t; chosenByCall.Add(h.Id); }
         }
+        // An exterior cell's element the field scope never forwards on its own (exteriorHeldBack: the water height; the
+        // in-game test of 2026-11-30 found a step in the water at the border of a cell that carried it alone): it keeps the
+        // value of the copy the game uses today, the base (the winner below, or the destination's own copy), unless the
+        // call's own take chooses another. A forward on request does not carry it either.
+        bool exterior = Exterior(baseBody);
+        var heldBack = new HashSet<string>(units.Where(u => exterior && !chosenByCall.Contains(u.Id)
+                                                            && HeldBackElements.Value.Contains($"{kind.Concrete.Name}.{u.Id}")).Select(u => u.Id), StringComparer.Ordinal);
         // A forward of this record on request carries only what the named plugin changed (decision 154, item 1).
         // The defining plugin authored every element (it was made from nothing): forwarding it is the way back to vanilla.
         if (forwardFrom is not null && string.Equals(forwardFrom, definer, StringComparison.OrdinalIgnoreCase) && providers.Contains(definer, StringComparer.OrdinalIgnoreCase))
@@ -691,7 +768,8 @@ public static class ParentDelta
             var cs = changes.Where(c => c.Property == e.Id).ToList();
             string source;
             bool taken = false;
-            if (takeFor.TryGetValue(e.Id, out var take))
+            if (heldBack.Contains(e.Id)) source = basePlugin;   // the value the game shows today; nobody's change is carried
+            else if (takeFor.TryGetValue(e.Id, out var take))
             {
                 source = providers.First(p => string.Equals(p, take.Plugin, StringComparison.OrdinalIgnoreCase));
                 taken = true;
@@ -731,9 +809,24 @@ public static class ParentDelta
             var values = providers.ToDictionary(p => p, p => Value(Read(got[p], e)), StringComparer.OrdinalIgnoreCase);
             var by = changes.Where(c => c.Property == e.Id).Select(c => c.Plugin).ToList();
             string why; string? result = chosen.TryGetValue(e.Id, out var r) ? r : null;
-            if (conflicts.Any(c => c.Property == e.Id)) why = "conflict";
+            var notTaken = result is null ? new List<string>() : by.Where(b => !Same(Read(got[b], e), Read(got[result], e))).ToList();
+            ParentHeldBack? heldRow = null;
+            string? warning = null;
+            if (heldBack.Contains(e.Id) && notTaken.Count > 0)
+            {
+                why = "held back";
+                heldRow = new ParentHeldBack(notTaken, HeldBackSentence(e, notTaken, result!, Read(got[result!], e), held is not null));
+            }
+            else if (conflicts.Any(c => c.Property == e.Id)) why = "conflict";
             else if (undecided.Any(c => c.Property == e.Id)) why = "undecided";
-            else if (takeFor.ContainsKey(e.Id)) why = "taken";
+            else if (takeFor.ContainsKey(e.Id) && !heldBack.Contains(e.Id))
+            {
+                why = "taken";
+                // a take of a value the scope holds back in an exterior cell: written, as the modder chose, with a warning
+                if (exterior && HeldBackElements.Value.Contains($"{kind.Concrete.Name}.{e.Id}") && result is not null
+                    && !Same(Read(got[result], e), Read(baseBody, e)))
+                    warning = TakenWarning(e, result, Read(got[result], e));
+            }
             else if (by.Count == 0) why = "unchanged";
             else if (held is not null && string.Equals(result, destination, StringComparison.OrdinalIgnoreCase)) why = "own";
             else
@@ -747,12 +840,29 @@ public static class ParentDelta
                 // settled: the plan's own copy; open: the takes the view offers (each changer's value)
                 result is not null ? CannotWrite(e, kind.Words, parent, result, got, into)
                     : by.Select(b => CannotWrite(e, kind.Words, parent, b, got, into)).FirstOrDefault(s => s is not null))
-                { NotTaken = result is null ? Array.Empty<string>() : by.Where(b => !Same(Read(got[b], e), Read(got[result], e))).ToList() });
+                { NotTaken = notTaken, HeldBack = heldRow, Warning = warning });
         }
         var madeFromOf = providers.ToDictionary(p => p, p => builtOn[p], StringComparer.OrdinalIgnoreCase);
         return new ParentPlan(parent, kind.Words, destination, basePlugin, providers, changes, conflicts, undecided, sources, masters)
             { Units = units, Chosen = chosen, Rows = rows, MadeFromOf = madeFromOf };
     }
+
+    static string Words(Element e) => System.Text.RegularExpressions.Regex.Replace(e.Path.Length > 0 ? e.Path[^1] : e.Id, "(?<=[a-z0-9])(?=[A-Z])", " ").ToLowerInvariant();
+
+    static string Plugins(IReadOnlyList<string> plugins) => plugins.Count == 1 ? plugins[0]
+        : string.Join(", ", plugins.Take(plugins.Count - 1)) + " and " + plugins[^1];
+
+    /// <summary>A held-back row in the modder's words (the coordinator's ruling of 2026-11-30, decisions row 167): who changed
+    /// it, what the patch keeps and why.</summary>
+    static string HeldBackSentence(Element e, IReadOnlyList<string> plugins, string keeper, object? kept, bool own) =>
+        $"{Plugins(plugins)} changed the {Words(e)} of this cell; SkyWright keeps the {Words(e)} the game shows today ({Show(kept)}, "
+        + (own ? "the patch's own" : $"from {keeper}") + $"), because carrying it into one cell would leave a step in the water at the border with its neighbouring cells; "
+        + "to carry it anyway, take that plugin's value for it.";
+
+    /// <summary>The warning a take of a held-back element carries: the neighbouring cells keep their own value.</summary>
+    static string TakenWarning(Element e, string plugin, object? value) =>
+        $"the {Words(e)} taken from {plugin} ({Show(value)}) is carried into this cell only; its neighbouring cells keep their own, "
+        + "so the water may show a step at their borders; take the same value in the neighbouring cells to keep it level.";
 
     /// <summary>The subrecord signature of an element's top-level field where Mutagen's registration names one (a
     /// sub-object's triggering record type); null otherwise.</summary>

@@ -138,6 +138,7 @@ internal static class CarriedParents
                 foreach (var m in plan.Masters) if (!string.Equals(m, destinationName, StringComparison.OrdinalIgnoreCase)) masters.Add(ModKey.FromFileName(m));
                 if (MastersSentence(plan, destinationName, headerBefore) is { } why) warnings.Add(why);
                 if (held is not null && OwnValuesSentence(plan, destinationName) is { } kept) warnings.Add(kept);
+                warnings.AddRange(HeldBackSentences(plan));
                 if (asked is not null) warnings.Add(ForwardSentence(plan, asked.Source));
             }
             // a choice this write cannot use is refused in the same answer as any open choice (the final review's N4)
@@ -284,6 +285,11 @@ internal static class CarriedParents
         return $"{plan.RecordType} {FormIdToken.Of(plan.Record)} keeps the patch's own value where it differs from what is below it: {string.Join("; ", parts)}. "
              + "SkyWright cannot tell a value set on purpose from one carried before a mod was updated; to carry the value from below instead, take it from that plugin in the record conflict view.";
     }
+
+    /// <summary>Each held-back element and each warned take of the plan, one sentence each, naming the record.</summary>
+    static IEnumerable<string> HeldBackSentences(ParentPlan plan) => plan.Rows
+        .Select(r => r.HeldBack?.Sentence ?? r.Warning).OfType<string>()
+        .Select(s => $"in {plan.RecordType} {FormIdToken.Of(plan.Record)}, {s}");
 
     /// <summary>What a forward of a parent-type record carried: only the source's own changes.</summary>
     static string ForwardSentence(ParentPlan plan, string source)
