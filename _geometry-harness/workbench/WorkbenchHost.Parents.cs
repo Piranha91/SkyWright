@@ -29,7 +29,7 @@ internal sealed partial class WorkbenchHost
     async Task<ParentGateResult> AskParentsAsync(PatchWriter w, IReadOnlyList<PendingEdit> net, string patchName, int ask)
     {
         var gate = await ParentGate.CheckAsync(w, s => w.ApplyArgs(net, patchName, dryRun: true, into: null, outPath: null, s));
-        if (IsLatest(ask)) ShowParentCount(gate.Answer.OpenCount);
+        if (IsLatest(ask)) ShowParentCount(gate.Answer.OpenCount, ask: ask);
         return gate;
     }
 
@@ -47,10 +47,12 @@ internal sealed partial class WorkbenchHost
 
     /// <summary>The count beside Write patch: the core's count of values open (<see cref="ParentAnswer.OpenCount"/>); hidden
     /// while there is none; a count that could not be read says so, with its reason on hover.</summary>
-    void ShowParentCount(int open, string? unread = null)
+    void ShowParentCount(int open, string? unread = null, int? ask = null)
     {
         void Set()
         {
+            // checked again on the window's thread: a newer ask (an edit removed meanwhile) may have set the count since
+            if (ask is { } a && !IsLatest(a)) return;
             _parentCount.Text = unread is not null ? "⚠ parent values not counted" : open == 1 ? "⚠ 1 parent value to choose" : $"⚠ {open} parent values to choose";
             _parentCount.ToolTip = unread is not null ? NotCountedTip(unread)
                                  : "values of the parent records this patch carries that wait for your choice; the write does not go on until each is chosen";
@@ -80,7 +82,7 @@ internal sealed partial class WorkbenchHost
                 MemoryFailure.ThrowIfOutOfMemory(ex);
                 var why = (ex is AggregateException ae ? ae.GetBaseException() : ex).Message;
                 Say("the parent values could not be counted: " + why);
-                if (IsLatest(ask)) ShowParentCount(0, why);
+                if (IsLatest(ask)) ShowParentCount(0, why, ask);
             }
         });
     }
