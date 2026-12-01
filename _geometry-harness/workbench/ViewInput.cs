@@ -61,7 +61,14 @@ internal sealed class ViewInput
         if (_dragHandle != Handle.None && _moved)
         {
             var key = _session.Selected!.Value;
-            _session.Stage(key, DragPose(p0, px));
+            try { _session.Stage(key, DragPose(p0, px)); }
+            catch (InvalidOperationException)
+            {
+                // refused (a write is running): the dragged preview goes back where the object stands
+                _session.Preview(key, _session.Current(key));
+                _dragHandle = Handle.None; _gizmo.Hot = Handle.None;
+                throw;
+            }
             _gizmo.Centre = ToV(_session.Current(key).Position);
         }
         else if (!_moved && _dragHandle == Handle.None) SelectAt(px);   // a click on the handle itself keeps the selection

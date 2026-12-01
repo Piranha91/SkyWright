@@ -204,6 +204,111 @@ internal sealed class PatchWriter : IAsyncDisposable
         return await CommitAsync(net, patchName, dryRun, ct: ct, choices: choices);
     }
 
+    /// <summary>Write (or dry-run) the net edits into the existing plugin <paramref name="plugin"/> itself instead of a new
+    /// patch (<see cref="ExistingPlugin"/>: the Allow editing switch and the refusals first, then each edit's
+    /// <c>Before</c> checked against the winner as for a patch, then the backup, then houseCARL's in-place write, whose
+    /// touched-record verify is always on), and the written plugin read back by Mutagen. What to say, in SkyWright's own
+    /// sentences (the core's answer goes to the log), and what undo needs. The switches are read here and again where the
+    /// write is made (<see cref="HousecarlLibrary.CallEditingAsync"/>), never taken from a caller.</summary>
+    /// <para><paramref name="nameOf"/>: an object's name as the edit list shows it (the refusals name it so);
+    /// <paramref name="beforeWrite"/>: told the write once the backup is made, before the first byte can change.</para>
+    internal async Task<(string Said, PluginEditWrite? Done)> CommitIntoAsync(IReadOnlyList<PendingEdit> net, string plugin, bool dryRun,
+                                                                             CancellationToken ct = default, DateTime? now = null,
+                                                                             Func<Mutagen.Bethesda.Plugins.FormKey, string>? nameOf = null,
+                                                                             Action<PluginEditWrite>? beforeWrite = null)
+    {
+        nameOf ??= k => k.ToString();
+        var settings = EditingSettings.Current;
+        if (net.Count == 0) throw new InvalidOperationException("there are no staged edits to write; move, rotate or disable a reference first.");
+        var (path, no) = ExistingPlugin.Resolve(Target, plugin, settings);
+        if (no is not null) throw new InvalidOperationException(no);
+        var name = Path.GetFileName(path!);
+        foreach (var e in net)
+        {
+            var (pos, rot) = await ReadPlacementAsync(e.Ref.ToString(), ct: ct);
+            if (Mismatch(e.Ref, pos, rot, e.Before) is { } why) throw new InvalidOperationException(why);
+            if (e.Disable && DisableRule.Refusal(await DisableRule.ReadAsync(Rules, e.Ref)) is { } off) throw new InvalidOperationException(off);
+        }
+        // only each object's winner is written into, checked before any byte changes (the backup's included): an edit in a
+        // plugin a later one masks changes nothing in game, and one the plugin does not hold is no edit of it at all
+        var (winners, _) = await WinnersAsync(net.Select(e => (e.Ref, (ViewProbe.RefPlacementEdit.Pose?)null)).ToList(), ct);
+        foreach (var e in net)
+            if (!winners.TryGetValue(e.Ref, out var winner) || !string.Equals(winner, name, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(ExistingPlugin.NotWinner(nameOf(e.Ref), name, winner is { Length: > 0 } ? winner : null));
+        Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) into the existing plugin '{plugin}' of {Target}");
+        var masters = MastersOf(path!);
+        string? writersPath = null;   // the file the writer named before the backup; the write refuses under its gate if that moved
+        var (said, done) = await ExistingPlugin.WriteAsync(Target, plugin, settings, dryRun, net.Select(e => e.Ref).Distinct().ToList(), async name =>
+            {
+                string raw;
+                try
+                {
+                    raw = await _library.CallEditingAsync(
+                        new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun, ["in_place"] = name, ["acknowledge"] = true }, ct, writersPath);
+                }
+                catch (SkyWright.Patch.InPlaceTargetMovedException moved)
+                {
+                    Log("the core refused the write into " + name + ": " + moved.Message);
+                    throw new InvalidOperationException(ExistingPlugin.TwoFiles(name, path!, moved.Found));
+                }
+                // the core's refusal is the log's; the modder hears SkyWright's sentence (ExistingPlugin.WriterRefused)
+                if (HousecarlAnswer.Refusal(raw) is { } refused)
+                {
+                    Log("the core refused the write into " + name + ": " + refused);
+                    throw new ExistingPlugin.WriterRefusedException(refused);
+                }
+                Log("the core's answer to the write into " + name + ":\n" + raw);   // for the log; the modder hears SkyWright's sentences
+                return raw;
+            }, now,
+            check: written => ReadBackInto(written, net) + (MastersNote(name, masters, MastersOf(written)) is { Length: > 0 } m ? "\n" + m : ""),
+            writerTarget: async name =>
+            {
+                var t = await _library.InPlaceTargetAsync(name, ct);
+                writersPath = t.Path;
+                if (t.Words is not null) Log("the core would refuse the write into " + name + ": " + t.Words);
+                return t;
+            },
+            beforeWrite: beforeWrite);
+        return (said, done);
+    }
+
+    /// <summary>The masters a write into <paramref name="plugin"/> added, in the modder's words, or "" when it added none.</summary>
+    internal static string MastersNote(string plugin, IReadOnlyList<string> before, IReadOnlyList<string> after)
+    {
+        var added = after.Where(m => !before.Contains(m, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (added.Count == 0) return "";
+        var list = added.Count == 1 ? added[0] : string.Join(", ", added.Take(added.Count - 1)) + " and " + added[^1];
+        return added.Count == 1
+            ? $"{plugin} now also lists {list} as a master, so keep {list} enabled and loading before {plugin}."
+            : $"{plugin} now also lists {list} as masters, so keep them enabled and loading before {plugin}.";
+    }
+
+    /// <summary>The masters a plugin's header lists, read by Mutagen.</summary>
+    internal static IReadOnlyList<string> MastersOf(string file)
+    {
+        using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(file, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
+        return mod.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
+    }
+
+    /// <summary>The written plugin read back by Mutagen, a reader that is not the writer: each edited reference's placement
+    /// as staged and, for a disable, the initially-disabled flag set; a difference is refused in one sentence.</summary>
+    internal static string ReadBackInto(string file, IReadOnlyList<PendingEdit> net)
+    {
+        using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(file, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
+        var refs = mod.EnumerateMajorRecords<Mutagen.Bethesda.Skyrim.IPlacedObjectGetter>().ToDictionary(r => r.FormKey);
+        foreach (var e in net)
+        {
+            // the words of what failed: the write that calls this puts the plugin back and says so (ExistingPlugin.WriteAsync)
+            if (!refs.TryGetValue(e.Ref, out var r) || r.Placement is not { } p)
+                throw new InvalidOperationException($"the read-back by Mutagen found no {e.Ref} in {Path.GetFileName(file)}");
+            if (e.Disable ? (r.MajorRecordFlagsRaw & 0x800) == 0
+                          : !Near(new SkyWright.Engine.Vec3(p.Position.X, p.Position.Y, p.Position.Z), e.After.Position, 0.01f)
+                            || !NearAngles(new SkyWright.Engine.Vec3(p.Rotation.X, p.Rotation.Y, p.Rotation.Z), e.After.Rotation, 1e-4f))
+                throw new InvalidOperationException($"the read-back by Mutagen found {e.Ref} in {Path.GetFileName(file)} not as staged");
+        }
+        return $"read back by Mutagen from {file}: {net.Count} edit(s), each as staged.";
+    }
+
     /// <summary>One sentence naming the parent records a write carries with it (stage-2 review L-b), as the core's dry run
     /// names them (<c>parent_records</c>, <see cref="ParentAnswer.Carried"/>): built from each plugin's own changes when the
     /// patch is written, so a patch loaded last masks any later edit to those records. Null when the core names none.</summary>

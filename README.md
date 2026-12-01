@@ -2,6 +2,22 @@
 
 SkyWright finds where Skyrim mods clash in the 3D world and lets you look at each clash and fix it by hand. It reads a Mod Organizer 2 instance and profile, runs a set of probes over the load order (object overlap, placement contact, navmesh ownership, route cuts and others), shows each conflict in a 3D view, and writes your fixes into a patch plugin in an Output Folder you choose. The patch does nothing until you enable it in MO2.
 
+### Writing into a mod's own plugin
+
+By default every fix goes into a new patch and no mod's own file is touched. To write into a mod's plugin instead, open
+Advanced on the Start page and turn on **Allow editing**; the edit scene's **Write to** list then offers the plugins that
+place the objects you moved, beside "a new patch". The game's own files (Skyrim.esm, Update.esm, the DLC, Creation Club
+files), plugins not in the profile's load order, plugins outside the instance's mods and overwrite folders, and read-only
+or open files are always refused. With **Auto backups** on (the default), SkyWright first saves a copy of the plugin to
+`overwrite\SkyWright Backups\<mod folder>\<plugin>.backup.<date_time>` (xEdit's naming; MO2 shows it under Overwrite, and
+neither the game nor MO2 loads it) and checks the copy is identical before changing anything. A plugin is written into
+only for the objects it wins in the load order: if a later plugin places one of them, the whole write is refused and the
+banner names that plugin. If a write fails after the plugin has changed, SkyWright puts the plugin back from the backup at
+once and says so. Revert on a written object takes back that whole write by returning the plugin to the backup, newest
+write first (an older write waits until the later ones are reverted); without a backup, once the plugin changed again, or
+after SkyWright was restarted, Revert says where the backup is so you can copy it back by hand, or to restore the mod from
+MO2.
+
 SkyWright is in development. It is not released, and this repository is not yet public.
 
 ## Build and run

@@ -648,7 +648,8 @@ internal sealed class StateTools
         if (sc.Session.Selected is not { } key) return Refuse("nothing is selected; select the reference the candidates were made for.");
         var (pose, said) = lane.Choose(num, sc.Cell, sc.Session.Current(key));
         if (pose is null) return Refuse(said);
-        sc.Session.Stage(key, pose.Value);
+        try { sc.Session.Stage(key, pose.Value); }
+        catch (InvalidOperationException ex) { return Refuse(ex.Message); }
         sc.View?.ClearCandidates();
         sc.AfterStage();
         // what the candidate leaves behind, said as the commit says it, from the same function
@@ -822,6 +823,7 @@ internal sealed class StateTools
                     var sc = SceneOr(s, out var none); if (sc is null) return none!;
                     var u = sc.Session.Undo();
                     sc.AfterStage();
+                    if (u is null && sc.Session.WriteRunning is { } writing) return Refuse(EditSession.WhileWriting(writing));
                     if (u is null) return Refuse(sc.Session.Written.Count > 0 ? "there is no staged edit to undo; a written edit is undone with revert, which removes it from its patch." : "there is no staged edit to undo.");
                     said = u.Batch is { } ub ? $"undid the nudge of {NudgeRule.BatchLabel(ub)}: every object of it is back where it was" : u.Disable ? $"undid the disable of {u.Ref}: it is shown again" : $"undid {u.Ref}: back at {EditSession.Describe(u.Before)}";
                     break;
@@ -971,12 +973,12 @@ internal sealed class StateTools
                 {
                     @ref = k.ToString(), @base = ro.Ref.BaseEditorId, cell = sc.CellOf(k), parts = ro.Shapes.Count,
                     drawn = PoseJson(sc.Session.Current(k)),
-                    loadOrder = PoseJson(RefPlacementEdit.BakedPose(ro.Ref)),
+                    loadOrder = PoseJson(sc.Session.LoadOrderPose(k)),
                     written = written ? new { patch = w.Patch, pose = PoseJson(w.Pose) } : null,
                     stagedEdits = staged, disabled = sc.Session.IsDisabled(k),
                     view = sc.Session.IsDisabled(k) ? $"the view hides {k}: it is {(staged > 0 ? "staged" : $"written to {w.Patch}")} to be initially disabled"
                          : staged > 0 ? $"the view shows {k} at its staged pose, which is not written yet"
-                         : written ? EditSession.WrittenLabel(k, w.Patch)
+                         : written ? EditSession.WrittenLabel(k, w.Patch, sc.Session.InPlaceOf(k) is not null)
                          : $"the view shows {k} where the load order places it",
                 };
             }

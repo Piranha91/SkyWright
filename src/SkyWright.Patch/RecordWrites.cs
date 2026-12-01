@@ -5,6 +5,30 @@ using Mutagen.Bethesda.Skyrim;
 
 namespace SkyWright.Patch;
 
+/// <summary>Which in-place refusal the writer raises before any byte changes, if any.</summary>
+public enum InPlaceBlock { None, NotActive, Localized, ReservedRecords, FolderUnwritable }
+
+/// <summary>The file an in-place write would go into (null when the plugin is not active in the writer's index), the
+/// plugin name it resolved, and its first refusal before any byte changes with the writer's own words.</summary>
+public sealed record InPlaceTarget(string? Path, string Name, InPlaceBlock Block, string? Words);
+
+/// <summary>The file an in-place write on this call must go into (the one the caller backed up), and the file the
+/// writer's index named instead when it refused the write under its gate.</summary>
+internal sealed class InPlaceExpectation(string path)
+{
+    internal string Path { get; } = path;
+    internal string? FoundInstead { get; set; }
+}
+
+/// <summary>The in-place write was refused before any byte changed: the writer's index, read under its write gate, now
+/// names <see cref="Found"/> for the plugin, not <see cref="Expected"/>, the file the caller backed up.</summary>
+public sealed class InPlaceTargetMovedException(string expected, string found)
+    : InvalidOperationException($"the writer's load order now names {found}, not {expected}, so nothing was written; reopen the profile and try again.")
+{
+    public string Expected { get; } = expected;
+    public string Found { get; } = found;
+}
+
 /// <summary>What the writes area takes from the head beyond the shared door.</summary>
 internal interface IWriteHost : ILoadOrderHost
 {
@@ -29,6 +53,10 @@ internal sealed partial class RecordWrites
 
     /// <summary>Test seam: invoked once inside <see cref="ApplyEdits"/>'s write gate; null in the product.</summary>
     internal static Action? InsideWriteGateForGuard;
+
+    /// <summary>Set by <see cref="HousecarlCalls.InvokeEditing"/> for its one call: the file the in-place apply must write,
+    /// compared with the index's answer under the same write gate as the write itself.</summary>
+    internal static readonly AsyncLocal<InPlaceExpectation?> ExpectedInPlace = new();
 
     /// <summary>Apply one or more edits as a single patch: map each op to a core PatchEdit, resolve the output, then
     /// drive <see cref="WritePatchBuilder.Apply"/>. All-or-nothing, and a new patch unless <paramref name="into"/> extends one.</summary>
@@ -306,6 +334,17 @@ internal sealed partial class RecordWrites
                 "plugin filename (e.g. 'CoolWeapons.esp'). in-place edits the file the game actually loads. Nothing was written.")
                 with { Stamp = view.Stamp };
 
+        // The caller backed up the file it was told this name means; the index, read here under the write gate, must
+        // still name that file, or the write would change another one with no backup.
+        if (ExpectedInPlace.Value is { } want
+            && !string.Equals(Path.GetFullPath(want.Path), Path.GetFullPath(targetPath), StringComparison.OrdinalIgnoreCase))
+        {
+            want.FoundInstead = targetPath;
+            return WritePatchBuilder.PatchOutcome.Fail(
+                $"in-place target '{targetName}' now resolves to {targetPath}, not {want.Path} as when it was asked; nothing was written.")
+                with { Stamp = view.Stamp };
+        }
+
         // The shared in-place pre-flight, BEFORE the dry-run branch and the consent prompt below.
         if (InPlacePreflight(targetPath, targetName, view.DataDir, LocalizedTargetUnsupportedException.RemedyDefaultLane) is { } refusal)
             return WritePatchBuilder.PatchOutcome.Fail(refusal)
@@ -373,8 +412,29 @@ internal sealed partial class RecordWrites
     /// <summary>The in-place pre-flight every lane behind the plugin consent prompt runs first: the first refusal (localized, then
     /// own records below 0x800), or null. <paramref name="reservedClause"/> defaults to <paramref name="laneClause"/>.</summary>
     static string? InPlacePreflight(string targetPath, string targetName, string? dataDir, string laneClause, string? reservedClause = null) =>
-        LocalizedStrings.RefusalFor(targetPath, targetName, dataDir, laneClause)
-        ?? ReservedOwnRecords.RefusalFor(targetPath, targetName, reservedClause ?? laneClause);
+        InPlacePreflightBlock(targetPath, targetName, dataDir, laneClause, reservedClause).Words;
+
+    /// <summary><see cref="InPlacePreflight"/>'s refusal with which check made it.</summary>
+    static (InPlaceBlock Block, string? Words) InPlacePreflightBlock(string targetPath, string targetName, string? dataDir, string laneClause, string? reservedClause = null) =>
+        LocalizedStrings.RefusalFor(targetPath, targetName, dataDir, laneClause) is { } localized ? (InPlaceBlock.Localized, localized)
+        : ReservedOwnRecords.RefusalFor(targetPath, targetName, reservedClause ?? laneClause) is { } reserved ? (InPlaceBlock.ReservedRecords, reserved)
+        : (InPlaceBlock.None, null);
+
+    /// <summary>The file an in-place apply naming <paramref name="target"/> writes, as <see cref="ApplyEditsInPlace"/>
+    /// resolves it now (under the write gate, through the same index), and the first of its refusals before any byte
+    /// changes: not an active plugin, the pre-flight, an unwritable folder. For a caller that backs the file up first.</summary>
+    internal InPlaceTarget InPlaceTargetOf(string target)
+    {
+        lock (_host.WriteGate)
+        {
+            var view = _host.Resolver.Capture();
+            var path = ResolveActivePluginPath(view, Path.GetFileName(target.Trim()), out var name);
+            if (path is null) return new(null, name, InPlaceBlock.NotActive, null);
+            var (block, words) = InPlacePreflightBlock(path, name, view.DataDir, LocalizedTargetUnsupportedException.RemedyDefaultLane);
+            if (block != InPlaceBlock.None) return new(path, name, block, words);
+            return InPlaceConsent.ParentUnwritable(path, out var why) ? new(path, name, InPlaceBlock.FolderUnwritable, why) : new(path, name, InPlaceBlock.None, null);
+        }
+    }
 
     /// <summary>The first-touch in-place consent prompt for a PLUGIN: the shared lead plus the plugin-specific trade-off, waiving the CONSENT axis only.</summary>
     static string InPlaceHandshakeText(string pluginName, string path) =>

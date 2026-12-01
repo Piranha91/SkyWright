@@ -1,0 +1,382 @@
+using System.Security.Cryptography;
+using Mutagen.Bethesda.Plugins;
+using SkyWright.Engine;
+using ViewProbe;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>The review's must-fix 3: several writes into one plugin, or of one object, are kept as a stack per plugin.
+/// Reverting the newest restores its backup and brings back the previous write's state, the scene redrawn from the file;
+/// an older write is refused while a newer one stands; an object later written to a new patch no longer points at the
+/// write into the plugin. Each step checks the plugin's bytes and the scene's placement.</summary>
+[Trait("tier", "integration")]
+public sealed class InPlaceWritesTests : IDisposable
+{
+    readonly EditWorld _w = new();
+    public void Dispose() => _w.Dispose();
+
+    static readonly EditingSettings On = new(AllowEditing: true, AutoBackups: true);
+
+    WriteTarget Target() => new(_w.Instance, "SW-AllowEdit", _w.DataDir, Path.Combine(_w.Root, "out"));
+
+    PatchWriter Writer()
+    {
+        Directory.CreateDirectory(Path.Combine(_w.Root, "out"));
+        return PatchWriter.OpenInProcess(Target(), Path.Combine(_w.Root, "hcdata-" + Guid.NewGuid().ToString("N")[..6]), TestCorpus.Path, _ => { });
+    }
+
+    static string Sha(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+
+    static Task<(string Said, PluginEditWrite? Done)> Into(PatchWriter w, IReadOnlyList<PendingEdit> net, string plugin, bool dryRun, EditingSettings s) =>
+        ExistingPluginWriteTests.Into(w, net, plugin, dryRun, s);
+
+    static EditSession Scene() => new(new[]
+    {
+        DisableTests.Drawn(EditWorld.Ref, EditWorld.Pos, EditWorld.Rot, 1f),
+        DisableTests.Drawn(EditWorld.Ref3, EditWorld.Pos3, EditWorld.Rot, 1f),
+    });
+
+    static RefPlacementEdit.Pose At(Vec3 p, float z) => new(new Vec3(p.X, p.Y, z), EditWorld.Rot, 1f);
+
+    static void Placed(EditSession s, FormKey key, RefPlacementEdit.Pose want)
+    {
+        var now = s.Current(key);
+        Assert.True(MathF.Abs(now.Position.X - want.Position.X) < 0.01f && MathF.Abs(now.Position.Y - want.Position.Y) < 0.01f
+                    && MathF.Abs(now.Position.Z - want.Position.Z) < 0.01f, $"the scene places {key} at {EditSession.Describe(now)}, not {EditSession.Describe(want)}");
+    }
+
+    async Task<PluginEditWrite> Write(PatchWriter w, EditSession s, InPlaceWrites ledger)
+    {
+        (string Said, PluginEditWrite? Done) r = default;
+        var ex = await Record.ExceptionAsync(async () => r = await Into(w, s.Net(), EditWorld.Edit, dryRun: false, On));
+        Assert.Null(ex);
+        ledger.Written(s, r.Done!);
+        return r.Done!;
+    }
+
+    [Fact]
+    public async Task Two_writes_moving_one_object_revert_newest_first_with_the_file_and_the_scene_agreeing_at_each_step()
+    {
+        var h0 = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        var a = At(EditWorld.Pos, 90f);
+        s.Stage(EditWorld.Ref, a);
+        await Write(w, s, ledger);
+        var h1 = Sha(_w.EditPath);
+        Placed(s, EditWorld.Ref, a);
+        var b = At(EditWorld.Pos, 95f);
+        s.Stage(EditWorld.Ref, b);
+        await Write(w, s, ledger);
+        var h2 = Sha(_w.EditPath);
+        Assert.NotEqual(h1, h2);
+        Placed(s, EditWorld.Ref, b);
+
+        // the newest is reverted: the plugin is as the first write left it, and the scene draws the first write's place
+        Assert.True(ledger.Routes(s, EditWorld.Ref));
+        Assert.StartsWith($"Returned {EditWorld.Edit} to its backup from ", ledger.Revert(s, EditWorld.Ref));
+        Assert.Equal(h1, Sha(_w.EditPath));
+        Placed(s, EditWorld.Ref, a);
+        Assert.True(s.Written.ContainsKey(EditWorld.Ref), "the first write stands, so the object is still written");
+        Assert.True(ledger.Routes(s, EditWorld.Ref));
+
+        // then the first: the plugin's original bytes, and the scene draws the original place
+        ledger.Revert(s, EditWorld.Ref);
+        Assert.Equal(h0, Sha(_w.EditPath));
+        Placed(s, EditWorld.Ref, new RefPlacementEdit.Pose(EditWorld.Pos, EditWorld.Rot, 1f));
+        Assert.False(s.Written.ContainsKey(EditWorld.Ref));
+    }
+
+    [Fact]
+    public async Task A_write_into_a_plugin_is_marked_in_the_session_file_and_after_a_restart_revert_is_refused_naming_the_backup()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        var a = At(EditWorld.Pos, 90f);
+        s.Stage(EditWorld.Ref, a);
+        var done = await Write(w, s, ledger);
+        var h1 = Sha(_w.EditPath);
+        var saved = Assert.Single(SessionFile.WrittenOf(s, _ => null));
+        Assert.True(saved.InPlace, "the session file keeps a write into a plugin as a patch write");
+        Assert.Equal(EditWorld.Edit, saved.Patch);
+        Assert.Equal(Path.GetDirectoryName(_w.EditPath), saved.PatchFolder);
+        Assert.Equal(done.BackupPath, saved.Backup);
+
+        // a restart: a fresh scene (built from the load order, which places the object where the write put it) and no record of the write
+        var again = new EditSession(new[] { DisableTests.Drawn(EditWorld.Ref, a.Position, EditWorld.Rot, 1f) });
+        var notes = SessionFile.Restore(again, new SessionData("plan", "arm", null, null, null, [], [saved]),
+                                        (k, sw) => InPlaceWrites.ReadFromFile(Path.Combine(sw.PatchFolder, sw.Patch), k).Pose);
+        Assert.Empty(notes);
+        Assert.True(new InPlaceWrites().Routes(again, EditWorld.Ref), "after a restart Revert takes the patch route for a write into a plugin");
+        var ex = Record.Exception(() => new InPlaceWrites().Revert(again, EditWorld.Ref));
+        Assert.Equal(InPlaceWrites.EarlierSession(EditWorld.Ref, new InPlaceMark(EditWorld.Edit, _w.EditPath, done.BackupPath)), ex?.Message);
+        Assert.Contains(done.BackupPath!, ex!.Message);
+        Assert.Equal(h1, Sha(_w.EditPath));
+    }
+
+    [Fact]
+    public async Task An_older_write_is_refused_while_a_newer_one_into_the_same_plugin_stands()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        s.Stage(EditWorld.Ref3, At(EditWorld.Pos3, 20f));
+        await Write(w, s, ledger);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 95f));
+        await Write(w, s, ledger);
+        var h2 = Sha(_w.EditPath);
+        // Ref3 was written only by the first write, which a later write into EditMe.esp follows
+        var ex = Record.Exception(() => ledger.Revert(s, EditWorld.Ref3));
+        Assert.IsType<InvalidOperationException>(ex);
+        Assert.Contains("revert the later write first", ex.Message);
+        Assert.Equal(h2, Sha(_w.EditPath));
+        Placed(s, EditWorld.Ref3, At(EditWorld.Pos3, 20f));
+    }
+
+    [Fact]
+    public async Task An_object_written_into_a_plugin_then_to_a_new_patch_no_longer_points_at_the_write_into_the_plugin()
+    {
+        var h0 = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        var a = At(EditWorld.Pos, 90f);
+        s.Stage(EditWorld.Ref, a);
+        await Write(w, s, ledger);
+        var h1 = Sha(_w.EditPath);
+        // the same object, then written to a new patch
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 99f));
+        var ex = await Record.ExceptionAsync(() => w.CommitAsync(s.Net(), "SwAePatch", dryRun: false));
+        Assert.Null(ex);
+        s.MarkWritten("SwAePatch.esp");
+        Assert.False(ledger.Routes(s, EditWorld.Ref), "Revert of an object written to a new patch went to the write into the plugin");
+        Assert.Equal(h1, Sha(_w.EditPath));
+        // its patch override removed: the object points at the write into the plugin again, drawn where the plugin places it
+        var folder = Recheck.PatchFolder(Target().PatchRoot, "SwAePatch.esp");
+        await w.RevertWrittenAsync(EditWorld.Ref, folder);
+        s.ForgetWritten(EditWorld.Ref);
+        ledger.Remark(s, EditWorld.Ref);
+        Placed(s, EditWorld.Ref, a);
+        Assert.True(ledger.Routes(s, EditWorld.Ref));
+        Assert.Equal(h1, Sha(_w.EditPath));
+        ledger.Revert(s, EditWorld.Ref);
+        Assert.Equal(h0, Sha(_w.EditPath));
+    }
+
+    // ---- round 3: what is recorded is what was written ----
+
+    /// <summary>The scene, the Edits list and the plugin's file agree: each object's drawn place is where the file places
+    /// it, it is listed as written into the plugin, and nothing of it is still staged.</summary>
+    void Agree(EditSession s, params FormKey[] keys)
+    {
+        foreach (var k in keys)
+        {
+            var (pose, _) = InPlaceWrites.ReadFromFile(_w.EditPath, k);
+            Placed(s, k, pose!.Value);
+            Assert.True(s.Written.ContainsKey(k) && s.InPlaceOf(k) is not null, $"{k} is in the file as written but the Edits list does not show it written into {EditWorld.Edit}");
+            Assert.DoesNotContain(s.Pending, e => e.Ref == k);
+            Assert.Contains(k, s.Edited());
+        }
+    }
+
+    /// <summary>The window's write route (<see cref="InPlaceWrites.WriteAsync"/>) with <paramref name="during"/> run while
+    /// the plugin is being written, as a click during the seconds a write takes.</summary>
+    async Task<PluginEditWrite?> WriteWith(PatchWriter w, EditSession s, InPlaceWrites ledger, Action during)
+    {
+        var (_, done) = await ledger.WriteAsync(s, EditWorld.Edit, async (net, noted) =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: x => { noted(x); during(); });
+        });
+        return done;
+    }
+
+    [Fact]
+    public async Task A_write_whose_record_cannot_be_saved_is_refused_before_any_byte_changes()
+    {
+        var before = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var staged = s.Pending.ToList();
+        bool wrote = false;
+        // the session file cannot be written (a full disk, a read-only Work Folder) when the write is noted, after the backup
+        var ex = await Record.ExceptionAsync(() => ledger.WriteAsync(s, EditWorld.Edit, async (net, noted) =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: x => { noted(x); wrote = true; });
+        }, journal: () => throw new IOException("There is not enough space on the disk.")));
+        Assert.Equal(InPlaceWrites.JournalUnsaved(EditWorld.Edit, "There is not enough space on the disk."), ex?.Message);
+        Assert.False(wrote, "the write went on after its record could not be saved");
+        Assert.Equal(before, Sha(_w.EditPath));
+        var backups = Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder);
+        Assert.False(Directory.Exists(backups) && Directory.EnumerateFiles(backups, "*", SearchOption.AllDirectories).Any(), "a refused write left a backup");
+        Assert.Equal(staged, s.Pending);
+        Assert.Null(s.WriteUnderWay);
+        Assert.Null(s.WriteRunning);
+    }
+
+    [Fact]
+    public async Task A_write_that_ends_after_its_window_closed_leaves_the_session_file_as_the_write_noted_it()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var saves = new List<string>();
+        bool open = true;
+        // the window closes while the plugin is being written; the write's continuation runs on after it
+        var (_, done) = await ledger.WriteAsync(s, EditWorld.Edit, async (net, noted) =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: x => { noted(x); open = false; });
+        }, save: () => saves.Add(s.WriteUnderWay is null ? "no write under way" : "write under way"), live: () => open);
+        Assert.NotNull(done);
+        // the record the note saved stays the file's last word, so the next start says the write and offers its backup
+        Assert.Equal(new[] { "write under way" }, saves);
+    }
+
+    [Fact]
+    public async Task A_second_write_while_one_runs_is_refused_as_not_started()
+    {
+        var s = Scene();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        using (s.HoldStaging("SwAePatch.esp"))
+        {
+            bool wrote = false;
+            var ex = await Record.ExceptionAsync(() => new InPlaceWrites().WriteAsync(s, EditWorld.Edit, (net, noted) => { wrote = true; return Task.FromResult(("", (PluginEditWrite?)null)); }));
+            Assert.Equal(ExistingPlugin.Busy("SwAePatch.esp"), ex?.Message);
+            Assert.False(wrote);
+            Assert.Equal(ExistingPlugin.Busy("SwAePatch.esp"), Record.Exception(() => s.HoldStaging("WbWire.esp"))?.Message);
+        }
+    }
+
+    [Fact]
+    public async Task An_undo_pressed_during_a_write_changes_nothing_and_the_scene_the_list_and_the_file_agree()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        s.Stage(EditWorld.Ref3, At(EditWorld.Pos3, 20f));
+        string? said = null;
+        s.Undone += x => said = x;
+        PendingEdit? undone = null;
+        var done = await WriteWith(w, s, ledger, () => undone = s.Undo());
+        Assert.NotNull(done);
+        Assert.Null(undone);
+        Assert.Equal(EditSession.WhileWriting(EditWorld.Edit), said);
+        // both went into the file, and both are shown written there
+        Assert.Equal(new[] { EditWorld.Ref, EditWorld.Ref3 }, done!.Refs);
+        Agree(s, EditWorld.Ref, EditWorld.Ref3);
+        Placed(s, EditWorld.Ref3, At(EditWorld.Pos3, 20f));
+        Assert.Null(s.WriteRunning);
+    }
+
+    [Fact]
+    public async Task A_move_staged_during_a_write_is_refused_and_the_scene_the_list_and_the_file_agree()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        Exception? refused = null;
+        var done = await WriteWith(w, s, ledger, () => refused = Record.Exception(() => s.Stage(EditWorld.Ref, At(EditWorld.Pos, 120f))));
+        Assert.NotNull(done);
+        Assert.Equal(EditSession.WhileWriting(EditWorld.Edit), refused?.Message);
+        Agree(s, EditWorld.Ref);
+        Placed(s, EditWorld.Ref, At(EditWorld.Pos, 90f));
+        // the hold ends with the write: a move is staged again as usual
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 120f));
+        Placed(s, EditWorld.Ref, At(EditWorld.Pos, 120f));
+    }
+
+    [Fact]
+    public async Task An_undo_during_a_write_to_a_new_patch_changes_nothing_and_what_was_written_is_marked()
+    {
+        var s = Scene();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        s.Stage(EditWorld.Ref3, At(EditWorld.Pos3, 20f));
+        // the window's patch route: the staged edits held from the start of the write to their marking
+        using (s.HoldStaging("SwAePatch.esp"))
+        {
+            var staged = s.Pending.ToList();
+            var net = s.Net();
+            Assert.Null(s.Undo());
+            Assert.Throws<InvalidOperationException>(() => s.Revert(EditWorld.Ref3));
+            Assert.Null(await Record.ExceptionAsync(() => w.CommitAsync(net, "SwAePatch", dryRun: false)));
+            s.MarkWritten("SwAePatch.esp", null, net, staged);
+        }
+        var file = Path.Combine(Recheck.PatchFolder(Target().PatchRoot, "SwAePatch.esp"), "SwAePatch.esp");
+        foreach (var k in new[] { EditWorld.Ref, EditWorld.Ref3 })
+        {
+            Placed(s, k, InPlaceWrites.ReadFromFile(file, k).Pose!.Value);
+            Assert.Equal("SwAePatch.esp", s.Written[k].Patch);
+        }
+        Assert.Empty(s.Pending);
+    }
+
+    [Fact]
+    public async Task A_write_under_way_is_kept_in_the_session_file_until_it_is_recorded_and_said_after_a_restart()
+    {
+        var h0 = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        SavedWriting? kept = null;
+        int saves = 0;
+        var (_, done) = await ledger.WriteAsync(s, EditWorld.Edit, async (net, noted) =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: x => { noted(x); kept = SessionFile.WritingOf(s); });
+        }, () => saves++);
+        // noted once the backup was made, before the plugin changed: the backup and the plugin's bytes before
+        Assert.NotNull(kept);
+        Assert.Equal(done!.BackupPath, kept!.Backup);
+        Assert.Equal(h0, kept.HashBefore);
+        Assert.Equal(new[] { EditWorld.Ref.ToString() }, kept.Refs);
+        Assert.True(saves >= 2, "the session file was not saved when the write was noted and again when it ended");
+        Assert.Null(SessionFile.WritingOf(s));       // recorded: the session file keeps the write itself now
+
+        // SkyWright stopped before recording it: the next start says so once, naming the backup to copy back
+        var again = Scene();
+        var notes = SessionFile.Restore(again, new SessionData("plan", "arm", null, null, null, [], [], Writing: kept), (_, _) => null);
+        var note = Assert.Single(notes);
+        Assert.Equal(SessionFile.Unfinished(kept), note);
+        Assert.Contains($"copy {done.BackupPath} over {_w.EditPath}", note);
+    }
+
+    [Fact]
+    public async Task A_new_write_after_a_restart_keeps_the_pointer_to_the_earlier_sessions_backup()
+    {
+        var s = Scene();
+        await using var w = Writer();
+        var a = At(EditWorld.Pos, 90f);
+        s.Stage(EditWorld.Ref, a);
+        var first = await Write(w, s, new InPlaceWrites());
+        var saved = Assert.Single(SessionFile.WrittenOf(s, _ => null));
+
+        // a restart, then a new write of the same object and its revert
+        var again = new EditSession(new[] { DisableTests.Drawn(EditWorld.Ref, a.Position, EditWorld.Rot, 1f) });
+        Assert.Empty(SessionFile.Restore(again, new SessionData("plan", "arm", null, null, null, [], [saved]),
+                                         (k, sw) => InPlaceWrites.ReadFromFile(Path.Combine(sw.PatchFolder, sw.Patch), k).Pose));
+        var ledger = new InPlaceWrites();
+        again.Stage(EditWorld.Ref, At(EditWorld.Pos, 95f));
+        await Write(w, again, ledger);
+        ledger.Revert(again, EditWorld.Ref);
+        Placed(again, EditWorld.Ref, a);
+        // the plugin holds the first session's write again, and the object points at that write's backup
+        Assert.Equal(first.BackupPath, again.InPlaceOf(EditWorld.Ref)?.Backup);
+        Assert.Equal(first.BackupPath, Assert.Single(SessionFile.WrittenOf(again, _ => null)).Backup);
+        var ex = Record.Exception(() => ledger.Revert(again, EditWorld.Ref));
+        Assert.Contains("also undoes every later write into " + EditWorld.Edit, ex?.Message);
+    }
+}
