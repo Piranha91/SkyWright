@@ -354,9 +354,26 @@ public sealed class ParentGateTests : IDisposable
         Assert.Empty(RepairParentGate.OpenIn("error: the write was refused for another reason."));
         var open = RepairParentGate.OpenIn("{\"error\":\"x\",\"parent_undecided\":[{\"formid\":\"000800:Skyrim.esm\",\"record_type\":\"cell\",\"property\":\"Name\",\"change\":{}}]}");
         Assert.Equal("Name", Assert.Single(open).Property);
-        // the navedit route cannot carry choices yet: its refusal says so instead of sending the modder to choose
-        var navedit = new RepairParentsOpen(open, "WbNavRepair.esp", viaNavedit: true).Message;
-        Assert.Contains("navedit", navedit); Assert.Contains("cannot take those choices yet", navedit);
+        // every repair route sends the modder to the same way in, and names no program
+        var said = new RepairParentsOpen(open, "WbNavRepair.esp").Message;
+        Assert.Contains("Parent records", said); Assert.DoesNotContain("navedit", said);
+    }
+
+    /// <summary>Item 12: the set-carrying repair's write (navedit write --repair-plan) passes the record view's choices as
+    /// --parent-takes FILE and reads the values it left open from its one data line, never from its sentences (contract
+    /// 2026-11-30 19:55:16).</summary>
+    [Fact]
+    public void TheSetRepairPassesTheChoicesToItsWriteAndReadsItsDataLine()
+    {
+        Assert.Equal(new[] { "write", "--repair-plan", "p.json", "--out", "x.esp", "--parent-takes", "t.json" }, NavRepairLane.NaveditWriteArgs("p.json", "x.esp", "t.json"));
+        Assert.DoesNotContain("--parent-takes", NavRepairLane.NaveditWriteArgs("p.json", "x.esp", null));
+        var output = "navedit write: the write engine refused the patch: anything at all\n"
+                     + "parent choices open: {\"parent_conflicts\":[{\"formid\":\"000801:Skyrim.esm\",\"record_type\":\"cell\",\"property\":\"Lighting.AmbientColor\",\"changes\":[]}],"
+                     + "\"parent_records\":[{\"formid\":\"000801:Skyrim.esm\",\"record_type\":\"cell\"}]}\n"
+                     + "navedit write: choose each with --parent-takes TAKES.json\n";
+        var o = Assert.Single(NavRepairLane.NaveditOpen(output));
+        Assert.Equal(("Lighting.AmbientColor", "cell"), (o.Property, o.RecordType));
+        Assert.Empty(NavRepairLane.NaveditOpen("navedit write: the write engine refused the patch: parent choices open somewhere\n"));
     }
 
     public void Dispose() { try { Directory.Delete(_root, true); } catch { /* fixture cleanup */ } }

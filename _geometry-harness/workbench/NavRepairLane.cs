@@ -106,7 +106,7 @@ internal static class NavRepairLane
     /// made). <paramref name="placed"/> is told the patch as soon as it is in the Output Folder, and again after a step
     /// changes the files in its folder, so a read-back or re-check that throws leaves a patch its caller has recorded.</summary>
     internal static Task<RepairWritten> WriteSetAsync(RepairPreview p, WriteTarget target, string patchName, string navedit, string probe, string work,
-                                                      Action<string>? placed = null, CancellationToken ct = default)
+                                                      Action<string>? placed = null, CancellationToken ct = default, IReadOnlyList<SkyWright.Core.ParentTake>? takes = null)
         => Task.Run(() =>
         {
             if (!File.Exists(navedit)) throw new InvalidOperationException($"navedit is not built at {navedit}; build SkyWright first.");
@@ -121,7 +121,9 @@ internal static class NavRepairLane
             var esp = Path.Combine(folder, plugin);
             Directory.CreateDirectory(work);
             var log = Path.Combine(work, "navedit-write.log");
-            var (exit, text) = Recheck.Run(navedit, new[] { "write", "--repair-plan", p.Plan, "--out", esp }, log, ct);
+            var (exit, text) = Recheck.Run(navedit, NaveditWriteArgs(p.Plan, esp, TakesFile(takes, work)), log, ct);
+            // parent values navedit's write found open: its data line, never its sentences; nothing was written
+            if (exit != 0 && NaveditOpen(text) is { Count: > 0 } open) throw new RepairParentsOpen(open, plugin);
             if (exit != 0)
                 throw new InvalidOperationException(text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("navedit", StringComparison.Ordinal))
                                                     ?? $"navedit write exited {exit} without saying why; its log is {log}.");
@@ -147,6 +149,31 @@ internal static class NavRepairLane
             return new RepairWritten(esp, holds, rbSentence, checkedRecords, Array.Empty<string>(), verdicts, created,
                                      SetWritten(doc, p, created, plugin, Path.GetFileName(folder), holds), "navedit");
         }, ct);
+
+    /// <summary>navedit write's arguments for a repair plan into <paramref name="esp"/>, with the record view's choices for the
+    /// parents it carries in <paramref name="takesFile"/> (navedit's --parent-takes; contract 2026-11-30 19:55:16).</summary>
+    internal static string[] NaveditWriteArgs(string plan, string esp, string? takesFile) =>
+        takesFile is null ? new[] { "write", "--repair-plan", plan, "--out", esp }
+                          : new[] { "write", "--repair-plan", plan, "--out", esp, "--parent-takes", takesFile };
+
+    /// <summary>The choices as navedit's --parent-takes file (housecarl_apply's parent_takes rows), in the work folder; null
+    /// when there is none to send.</summary>
+    static string? TakesFile(IReadOnlyList<SkyWright.Core.ParentTake>? takes, string work)
+    {
+        if (takes is not { Count: > 0 }) return null;
+        var file = Path.Combine(work, "parent-takes.json");
+        File.WriteAllText(file, JsonSerializer.Serialize(ParentChoices.Wire(takes)));
+        return file;
+    }
+
+    /// <summary>The parent values navedit's write left open, from its one data line "parent choices open: {json}" (the tool's
+    /// parent_conflicts and parent_undecided); empty when it printed none.</summary>
+    internal static IReadOnlyList<OpenParent> NaveditOpen(string output)
+    {
+        const string prefix = "parent choices open: ";
+        var line = output.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
+        return line is null ? Array.Empty<OpenParent>() : ParentAnswer.Read(line[prefix.Length..]).Open;
+    }
 
     /// <summary>A written set in the modder's words, the outcome first: the opened row's fate (by its kind and navmesh) and
     /// anything new with the patch; then what was written and where (the plugin and its new mod folder in the Output Folder);
@@ -462,19 +489,21 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         {
             if (p.Set is not null)
             {
-                // navedit does not take the record view's choices yet (its option comes with the core corrections lane):
-                // the carried parents are asked of the core first, and an open value refuses here, saying so
+                // the carried parents are asked of the core first with the record view's choices (an open value refuses here
+                // with the way into the view); navedit writes with the same choices (--parent-takes) and says any it finds open
+                IReadOnlyList<SkyWright.Core.ParentTake>? takes = null;
                 if (p.Ops.Count > 0 && t.Output is { } outDir)
                 {
                     var plugin = WorkbenchHost.PluginName(patch);
                     var ops = JsonSerializer.Deserialize<List<Dictionary<string, object?>>>(p.Ops.ToJsonString())!;
-                    // navedit writes without them, so the core is asked without them too
-                    var bare = await ParentGate.AskAsync(await WriterFor(t), RepairParentGate.Args(ops, plugin, outDir, SentChoices.None(t)));
-                    if (bare.Open.Count > 0) throw new RepairParentsOpen(bare.Open, plugin, viaNavedit: true);
+                    var gate = await RepairParentGate.CheckAsync(await WriterFor(t), ops, plugin, outDir);
+                    if (gate.Answer.Open.Count > 0) throw new RepairParentsOpen(gate.Answer.Open, plugin);
+                    if (gate.Refusal is { } stale) throw new InvalidOperationException(stale);
+                    takes = gate.Sent.Takes;
                 }
                 var nexe = navedit?.Invoke() ?? NavRepairLane.NaveditExe((HarnessShared.CheckoutLayout.Locate(null, out var why) ?? throw new InvalidOperationException(why + "; build SkyWright first.")).Root);
                 var sdir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
-                w = await NavRepairLane.WriteSetAsync(p, t, patch, nexe, probe, sdir, Placed);
+                w = await NavRepairLane.WriteSetAsync(p, t, patch, nexe, probe, sdir, Placed, takes: takes);
             }
             else
             {

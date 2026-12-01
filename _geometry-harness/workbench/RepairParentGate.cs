@@ -1,8 +1,8 @@
 namespace Workbench;
 
 /// <summary>A repair refused while parent values are open: the one sentence, and what the desk needs to open the view.</summary>
-internal sealed class RepairParentsOpen(IReadOnlyList<OpenParent> open, string plugin, bool viaNavedit = false)
-    : InvalidOperationException(RepairParentGate.Sentence(open, viaNavedit))
+internal sealed class RepairParentsOpen(IReadOnlyList<OpenParent> open, string plugin)
+    : InvalidOperationException(RepairParentGate.Sentence(open))
 {
     internal IReadOnlyList<OpenParent> Open { get; } = open;
     internal string Plugin { get; } = plugin;
@@ -35,8 +35,5 @@ internal static class RepairParentGate
     internal static IReadOnlyList<OpenParent> OpenIn(string answer) => ParentAnswer.Read(answer).Open;
 
     /// <summary>The one sentence a repair is refused with while parent values are open.</summary>
-    internal static string Sentence(IReadOnlyList<OpenParent> open, bool viaNavedit = false) =>
-        viaNavedit
-            ? ParentGate.Sentence(open, "repair", "this repair is written by navedit, which cannot take those choices yet, so it stays refused until it can; \"Parent records\" beside Write repair shows them")
-            : ParentGate.Sentence(open, "repair", WayIn);
+    internal static string Sentence(IReadOnlyList<OpenParent> open) => ParentGate.Sentence(open, "repair", WayIn);
 }
