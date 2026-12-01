@@ -567,7 +567,10 @@ public static class ParentDelta
                 why = standing.Count(b => Same(Read(got[b], e), Read(got[result!], e))) > 1 ? "agreed" : "change";
             }
             rows.Add(new ParentRow(e.Id, e.Head, GroupSignature(e), e.Kind == Kind.Bit ? e.BitName! : e.Kind == Kind.Header ? e.Id[(RecordFlags.Length + 1)..] : e.Path[^1],
-                values, by, result, why, result is null ? null : CannotWrite(e, kind.Words, parent, result, got, basePlugin)));
+                values, by, result, why,
+                // settled: the plan's own copy; open: the takes the view offers (each changer's value)
+                result is not null ? CannotWrite(e, kind.Words, parent, result, got, basePlugin)
+                    : by.Select(b => CannotWrite(e, kind.Words, parent, b, got, basePlugin)).FirstOrDefault(s => s is not null)));
         }
         var madeFromOf = providers.ToDictionary(p => p, p => builtOn[p], StringComparer.OrdinalIgnoreCase);
         return new ParentPlan(parent, kind.Words, destination, basePlugin, providers, changes, conflicts, undecided, sources, masters)
@@ -587,10 +590,13 @@ public static class ParentDelta
         return field?.GetValue(null)?.ToString();
     }
 
-    /// <summary>The sentence the write would refuse with for this element, decided before the write.</summary>
+    /// <summary>The sentence the write would refuse with for taking this element from <paramref name="plugin"/>, decided
+    /// before the write; null where that copies nothing (the copy it goes into already holds the value) or can be written
+    /// (the view lane's finding of 17:22:31, M3).</summary>
     static string? CannotWrite(Element e, string words, FormKey record, string plugin, IReadOnlyDictionary<string, IMajorRecordGetter> got, string basePlugin)
     {
         if (string.Equals(plugin, basePlugin, StringComparison.OrdinalIgnoreCase) || !got.TryGetValue(plugin, out var from)) return null;
+        if (Same(Read(from, e), Read(got[basePlugin], e))) return null;   // nothing is copied
         string what = $"{words} {FormIdToken.Of(record)} {e.Id} from '{plugin}'";
         if (e.LayoutBound && from is ISkyrimMajorRecordGetter f && got[basePlugin] is ISkyrimMajorRecordGetter b && f.FormVersion != b.FormVersion)
             return $"cannot write {what}: its bytes are laid out for form version {f.FormVersion} and the copy it goes into is version {b.FormVersion}; choose another plugin's value for it or forward the whole record from '{plugin}'.";

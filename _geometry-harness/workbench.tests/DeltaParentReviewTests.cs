@@ -1,4 +1,7 @@
 using SkyWright.Core;
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins.Records;
+using Noggog;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Skyrim;
 using Xunit;
@@ -59,6 +62,36 @@ public sealed partial class DeltaParentTests
         var change = Assert.Single(Assert.Single(o.ParentPlans).Changes, c => c.Plugin == "Resolve.esp");
         Assert.Null(change.MadeFrom);   // its masters conflict: no one value it was made from
         Assert.Contains("Lux.esp", change.Old.Text); Assert.Contains("CityMod.esp", change.Old.Text);
+    }
+
+    /// <summary>Rewrite every plugin's cell (the master's and each mod's) with <paramref name="change"/>.</summary>
+    void EditEveryCell(Action<Cell> change)
+    {
+        foreach (var path in Directory.GetFiles(Mods, "*.es?", SearchOption.AllDirectories))
+        {
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            change(mod.EnumerateMajorRecords<Cell>().Single());
+            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : mod.ModHeader.MasterReferences.Select(m => m.Master).ToArray();
+            mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
+                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+        }
+    }
+
+    // ---- M3 (the view lane's 17:22:31 finding): CannotWrite speaks only where the element is copied ----
+
+    /// <summary>An interior cell with no Grid in any copy: the Grid rows are unchanged and nothing copies them, so no row
+    /// says it cannot be written.</summary>
+    [Fact]
+    public void NoRowSaysCannotWriteWhereNothingIsCopied()
+    {
+        EditEveryCell(c => c.Grid = null);
+        using var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList());
+        var view = r.Capture();
+        using var session = r.OpenSession();
+        var plan = ParentDelta.Plan(view, session, _cell, "DeltaPatch.esp", null, out var refusal);
+        Assert.Null(refusal);
+        Assert.Contains(plan!.Rows, x => x.Element.StartsWith("Grid.", StringComparison.Ordinal));
+        Assert.All(plan.Rows, x => Assert.Null(x.CannotWrite));
     }
 
     /// <summary>Three plugins changing the lighting, where Lux is among LuxFix's masters and CityMod is not: LuxFix
