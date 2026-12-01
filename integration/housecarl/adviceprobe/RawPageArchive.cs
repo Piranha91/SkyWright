@@ -6,7 +6,8 @@ using System.Text.Json;
 namespace AdviceProbe;
 
 /// <summary>A full provider archive, validated before the advice extractor sees it; never writes or fetches.</summary>
-internal sealed record RawPageArchive(JsonElement Data, string ReadDate, string Provenance, DateTimeOffset? ReadAt)
+internal sealed record RawPageArchive(JsonElement Data, string ReadDate, string Provenance, DateTimeOffset? ReadAt,
+    string SourcePath, string Sha256)
 {
     internal static string DefaultCatalog()
     {
@@ -52,7 +53,8 @@ internal sealed record RawPageArchive(JsonElement Data, string ReadDate, string 
             if (date is null || !DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
                 throw Bad(id, "the archive has no valid source readDate/readAt");
             string hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-            return new RawPageArchive(data.Clone(), date, $"full archive {Path.GetFullPath(file)}, sha256 {hash}, source read date {date}", observedAt);
+            return new RawPageArchive(data.Clone(), date, $"full archive {Path.GetFullPath(file)}, sha256 {hash}, source read date {date}", observedAt,
+                Path.GetFullPath(file), hash);
         }
         catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException or JsonException) && ex is not InvalidDataException)
         {

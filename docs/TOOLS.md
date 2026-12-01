@@ -14,6 +14,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Are effect-shader shapes (clouds, glow, flames) left out of viewprobe's inside and clear queries on a real render, while a mixed mesh keeps its solid body?](#tool-_geometry-harness-tests-test_effect_shapes.py) — `_geometry-harness/tests/test_effect_shapes.py`
 - [Are planes reports streamed with identical bytes and atomic publication?](#tool-_geometry-harness-tests-test_report_sink.py) — `_geometry-harness/tests/test_report_sink.py`
 - [Are the report's artifacts, links, and page counts still valid?](#tool-evalreport.verify) — `evalreport.verify`
+- [Are whole saved pages preserved with exact Unicode passage coverage and factual profile provenance?](#tool-integration-housecarl-tests-test_pagetext.py) — `integration/housecarl/tests/test_pagetext.py`
 - [At which station gazes is a plane the patch changed in view and within reach, and which edits can a render decide?](#tool-planeassess.scope) — `planeassess.scope`
 - [Can I isolate the render surface of the named reference?](#tool-viewprobe.ref-surface) — `viewprobe.ref-surface`
 - [Can anything in the load order enable this disabled reference, including a singleton with no enable parent?](#tool-switchprobe.targets) — `switchprobe.targets`
@@ -335,6 +336,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Is viewprobe --route-solve's path taut through the navmesh, with no corner emitted twice and every interior corner inset?](#tool-_geometry-harness-tests-test_route_geometry.py) — `_geometry-harness/tests/test_route_geometry.py`
 - [Was the geometry behind an occlusion panel moved, removed or replaced by the other mod?](#tool-leftbehindprobe) — `leftbehindprobe`
 - [What appears or disappears when an enable-parent switch flips?](#tool-viewprobe.state) — `viewprobe.state`
+- [What are the complete words and source identity of these saved author pages?](#tool-pagetext) — `pagetext`
 - [What are the depth values behind this rendered frame?](#tool-viewprobe.depth-dump) — `viewprobe.depth-dump`
 - [What are the widths of these navmesh corridors, and how do live paths compare with the route rule?](#tool-corridorprobe) — `corridorprobe`
 - [What character appearance and runtime outfit occupy this pose?](#tool-viewprobe.npc) — `viewprobe.npc`
@@ -4246,6 +4248,21 @@ Outputs: Assertion results; a mismatch or changed protected input fails the suit
 Source: [integration/housecarl/tests/test_owned_reader.py](../integration/housecarl/tests/test_owned_reader.py) — `Known answers for SkyWright's read-only stdio reader`
 
 
+<a id="tool-integration-housecarl-tests-test_pagetext.py"></a>
+
+### integration/housecarl/tests/test_pagetext.py
+
+**Are whole saved pages preserved with exact Unicode passage coverage and factual profile provenance?**
+
+Qualify saved-page validation, full text and profile-fact export without a model, network or server.
+
+Inputs: Synthetic long Unicode pages and a synthetic MO2 profile.
+
+Outputs: Assertions for exact text bytes, stable spans, page identity, absent evidence and active plugin resolution.
+
+Source: [integration/housecarl/tests/test_pagetext.py](../integration/housecarl/tests/test_pagetext.py) — `Whole saved pages and factual profile inputs`
+
+
 <a id="tool-integration-housecarl-tests-test_patch_clash_pictures.py"></a>
 
 ### integration/housecarl/tests/test_patch_clash_pictures.py
@@ -5458,6 +5475,32 @@ Modifiers (do not select a separate mode):
 - `--world-read` — With --nudge-scope only: on (the default, or SKYWRIGHT_WORLD_READ) reads the neighbourhood from the shared world read's prepared files instead of indexing every reference of the load order, and writes the same file byte for byte; off indexes every reference as before. One line says which; --state, --force-enable, --scene-cell, a swapper line giving a base an absolute position, or a plugin holding a reference twice read every plugin instead, said in one line.
 - `--world-read-cache` — With --nudge-scope only: the folder of the world read's prepared files (default SKYWRIGHT_WORLD_READ_CACHE, else %LOCALAPPDATA%/SkyWright/world-read); the app passes its own world-read folder so its views and the probe share one set.
 - `--write-contact-scope-fixture` — DIR: write the synthetic plugin and mesh fixture for test_contact_scope_closure.py; --restore-support restores the giant support and --base-only makes its shape change a base-record edit. Test-only; no installed load order is changed.
+
+<a id="tool-pagetext"></a>
+
+### pagetext
+
+**What are the complete words and source identity of these saved author pages?**
+
+Prepare whole target and neighbour pages for a model to read, without a provider or network.
+
+Inputs: Explicit full saved JSON archives or a named read-only catalogue; optional explicit profile folders.
+
+Outputs: pages.json, full description-ID.txt and optional profile-facts.json; unavailable pages remain explicit and readingStatus stays not-read.
+
+Source: [integration/housecarl/pagetext/Program.cs](../integration/housecarl/pagetext/Program.cs) — `// PAGETEXT — full saved page text`
+
+
+Modifiers (do not select a separate mode):
+
+- `--catalog` — Explicit read-only catalogue; exact origin only.
+- `--game` — Game folder for profile facts; no game starts.
+- `--instance` — Explicit MO2 instance for factual resolution; requires profile and game.
+- `--mod` — Target page id or Nexus URL.
+- `--out` — New or empty evidence folder outside input trees.
+- `--page` — Full saved JSON archive; ID=FILE for a named neighbour.
+- `--profile` — Profile name within the instance.
+- `--with` — Neighbour page id, repeatable.
 
 <a id="tool-patchfind"></a>
 

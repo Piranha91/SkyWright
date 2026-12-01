@@ -7849,6 +7849,44 @@
         "--baseline-head": "the head baseline A was recorded at, for a recording that does not name it (allow entries apply only to their baseline head)",
         "--self-test": "the comparer's own checks, synthetic and on RECORDING when given"
       }
+    },
+    {
+      "id": "pagetext",
+      "kind": "csharp-exe",
+      "path": "integration/housecarl/pagetext/pagetext.csproj",
+      "adapter": "csharp",
+      "stageSource": "counted",
+      "note": "Offline saved-page preparation only, with full cleaned text, lossless numbered passages, source provenance and optional profile facts; never author interpretation.",
+      "answers": [
+        "What are the complete words and source identity of these saved author pages?"
+      ],
+      "useWhen": "Prepare whole target and neighbour pages for a model to read, without a provider or network.",
+      "evidence": [
+        {
+          "path": "integration/housecarl/pagetext/Program.cs",
+          "anchor": "// PAGETEXT — full saved page text"
+        }
+      ],
+      "inputs": [
+        "Explicit full saved JSON archives or a named read-only catalogue; optional explicit profile folders."
+      ],
+      "outputs": [
+        "pages.json, full description-ID.txt and optional profile-facts.json; unavailable pages remain explicit and readingStatus stays not-read."
+      ],
+      "flagCoverage": {
+        "parser": "csharp-args",
+        "path": "integration/housecarl/pagetext/Program.cs"
+      },
+      "modifiers": {
+        "--mod": "Target page id or Nexus URL.",
+        "--page": "Full saved JSON archive; ID=FILE for a named neighbour.",
+        "--with": "Neighbour page id, repeatable.",
+        "--catalog": "Explicit read-only catalogue; exact origin only.",
+        "--out": "New or empty evidence folder outside input trees.",
+        "--instance": "Explicit MO2 instance for factual resolution; requires profile and game.",
+        "--profile": "Profile name within the instance.",
+        "--game": "Game folder for profile facts; no game starts."
+      }
     }
   ],
   "supportingEntries": [
@@ -11642,6 +11680,27 @@
         {
           "path": "integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs",
           "anchor": "public sealed class RecordReaderTransportTests"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_pagetext.py",
+      "path": "integration/housecarl/tests/test_pagetext.py",
+      "kind": "script",
+      "answers": [
+        "Are whole saved pages preserved with exact Unicode passage coverage and factual profile provenance?"
+      ],
+      "useWhen": "Qualify saved-page validation, full text and profile-fact export without a model, network or server.",
+      "inputs": [
+        "Synthetic long Unicode pages and a synthetic MO2 profile."
+      ],
+      "outputs": [
+        "Assertions for exact text bytes, stable spans, page identity, absent evidence and active plugin resolution."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_pagetext.py",
+          "anchor": "Whole saved pages and factual profile inputs"
         }
       ]
     }
