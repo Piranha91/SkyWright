@@ -49,10 +49,16 @@ internal sealed record RecordRow(string Property, string Group, string Name, IRe
 internal sealed class RecordConflictState
 {
     readonly IParentRecordSource _source;
-    readonly List<ParentTake> _takes = new();
     readonly Dictionary<(string, string), string?> _wouldFail = new();
-    // one plan at a time: a click's plan runs off the window's thread, and the view never starts a second meanwhile
+    // one plan at a time: a click's or a re-plan's plan runs off the window's thread, and the view never starts a second meanwhile
     readonly object _lock = new();
+    // what the core said a take meets: its own small lock, so drawing never waits for a plan
+    readonly object _failLock = new();
+
+    /// <summary>The takes, the plan and its rows, swapped in as one reference when a plan is used: a reader on the window's
+    /// thread never sees a list being refilled or rows of another plan than the takes'.</summary>
+    sealed record Snapshot(IReadOnlyList<ParentTake> Takes, ParentPlan Plan, IReadOnlyList<RecordRow> Rows);
+    volatile Snapshot _snap;
 
     /// <summary>The state for the record with the modder's earlier <paramref name="takes"/>. A take the core no longer accepts
     /// (its plugin left the load order, or the element it names changed with a mod's update) is dropped, never a dead end:
@@ -63,13 +69,15 @@ internal sealed class RecordConflictState
         ReadOnlyWhy = readOnlyWhy;
         _stamp = source.Stamp;
         var (plan, kept, dropped) = PlanKeeping(takes ?? Array.Empty<ParentTake>());
-        _takes.AddRange(kept);
         Dropped = dropped;
-        Plan = plan;
-        Rows = Build();
+        _snap = new Snapshot(kept, plan, Build(plan));
     }
 
-    object? _stamp;
+    volatile object? _stamp;
+
+    /// <summary>The load order the record was planned over changed since (read again from disk); the view then plans it again
+    /// (<see cref="Replan"/>). Runs off the window's thread.</summary>
+    internal bool LoadOrderChanged => _source.Stamp is { } stamp && !Equals(stamp, _stamp);
 
     /// <summary>The plan with as many of <paramref name="takes"/> as the core still accepts, in order, and the sentence naming
     /// each it refused (null when none was); throws the core's sentence when the record cannot be planned even without them.</summary>
@@ -105,8 +113,8 @@ internal sealed class RecordConflictState
             var stamp = _source.Stamp;
             if (stamp is null || Equals(stamp, _stamp)) return null;
             _stamp = stamp;
-            _wouldFail.Clear();
-            var (plan, kept, dropped) = PlanKeeping(_takes.ToList());
+            lock (_failLock) _wouldFail.Clear();
+            var (plan, kept, dropped) = PlanKeeping(_snap.Takes);
             Use(kept, plan);
             return dropped;
         }
@@ -127,7 +135,7 @@ internal sealed class RecordConflictState
 
     internal string Title => _source.Title;
     internal string Destination => _source.Destination;
-    internal ParentPlan Plan { get; private set; }
+    internal ParentPlan Plan => _snap.Plan;
 
     /// <summary>The plugins holding the record, in load order: one column each, the defining plugin first.</summary>
     internal IReadOnlyList<string> Plugins => Plan.Providers;
@@ -137,7 +145,7 @@ internal sealed class RecordConflictState
     internal IReadOnlyList<string> BuiltOn(string plugin) => Plan.MadeFromOf.TryGetValue(plugin, out var m) ? m : Array.Empty<string>();
 
     /// <summary>Every row, in the core's element order.</summary>
-    internal IReadOnlyList<RecordRow> Rows { get; private set; }
+    internal IReadOnlyList<RecordRow> Rows => _snap.Rows;
 
     /// <summary>False (the default): only rows some plugin changed, or that are open, chosen or cannot be written. True: every row.</summary>
     internal bool AllRows { get; set; }
@@ -157,7 +165,7 @@ internal sealed class RecordConflictState
     internal int OpenValues => ParentGate.Count(Rows.Where(r => r.Conflict || r.Undecided || r.CannotWrite is not null).Select(r => (Plan.Record, r.Property)));
 
     /// <summary>The modder's takes, for the write step (<see cref="ParentChoices"/>).</summary>
-    internal IReadOnlyList<ParentTake> Takes => _takes.ToList();
+    internal IReadOnlyList<ParentTake> Takes => _snap.Takes;
 
     internal event Action? Changed;
 
@@ -172,9 +180,9 @@ internal sealed class RecordConflictState
             if (KnownWouldFail(property, plugin) is (true, { } known)) return known;
             // one plan: the core is asked with the take; a value it says cannot be written is refused with its sentence and
             // remembered, and nothing changes
-            var next = _takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList();
+            var next = Takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList();
             if (_source.Plan(next, out var refusal) is not { } plan) return refusal ?? "That choice could not be made in this load order, so nothing changed; choose another plugin's value.";
-            if (plan.Rows.FirstOrDefault(r => r.Element == property)?.CannotWrite is { } cannot) return _wouldFail[Key(property, plugin)] = cannot;
+            if (plan.Rows.FirstOrDefault(r => r.Element == property)?.CannotWrite is { } cannot) { lock (_failLock) _wouldFail[Key(property, plugin)] = cannot; return cannot; }
             return Use(next, plan);
         }
     }
@@ -183,14 +191,14 @@ internal sealed class RecordConflictState
     internal string? Undo(string property)
     {
         if (ReadOnlyWhy is { } ro) return ro;
-        lock (_lock) return _takes.Any(t => t.Property == property) ? Apply(_takes.Where(t => t.Property != property).ToList()) : null;
+        lock (_lock) return Takes.Any(t => t.Property == property) ? Apply(Takes.Where(t => t.Property != property).ToList()) : null;
     }
 
     /// <summary>Undo every choice made for this record: each row goes back to SkyWright's proposal.</summary>
     internal string? UndoAll()
     {
         if (ReadOnlyWhy is { } ro) return ro;
-        lock (_lock) return _takes.Count > 0 ? Apply(new List<ParentTake>()) : null;
+        lock (_lock) return Takes.Count > 0 ? Apply(new List<ParentTake>()) : null;
     }
 
     /// <summary>"Make <paramref name="plugin"/> the winner for all properties" (the owner's batch setting): that plugin's
@@ -203,16 +211,17 @@ internal sealed class RecordConflictState
         if (ReadOnlyWhy is { } ro) return ro;
         lock (_lock)
         {
-            var rows = Rows.Where(r => r.Cells.Any(c => Same(c.Plugin, plugin) && c.Value is not null)).Select(r => r.Property).ToList();
+            var now = _snap;
+            var rows = now.Rows.Where(r => r.Cells.Any(c => Same(c.Plugin, plugin) && c.Value is not null)).Select(r => r.Property).ToList();
             var notTaken = new List<string>();
-            ParentTake TakeOfRow(string property) => new(Plan.Record, property, plugin);
-            var batch = _takes.Where(t => !rows.Contains(t.Property)).Concat(rows.Select(TakeOfRow)).ToList();
+            ParentTake TakeOfRow(string property) => new(now.Plan.Record, property, plugin);
+            var batch = now.Takes.Where(t => !rows.Contains(t.Property)).Concat(rows.Select(TakeOfRow)).ToList();
             var plan = _source.Plan(batch, out var refusal);
             if (plan is null)
             {
                 // refused as a whole: ask row by row, keeping each the core accepts
-                batch = _takes.ToList();
-                plan = Plan;
+                batch = now.Takes.ToList();
+                plan = now.Plan;
                 foreach (var property in rows)
                 {
                     var trial = batch.Where(t => t.Property != property).Append(TakeOfRow(property)).ToList();
@@ -232,7 +241,7 @@ internal sealed class RecordConflictState
                     if (cannot.Count == 0) break;
                     foreach (var r in cannot) notTaken.Add($"{RecordConflictNames.Name(r.Element)} ({r.CannotWrite!.TrimEnd('.')})");
                     var leave = cannot.Select(r => r.Element).ToHashSet();
-                    batch = batch.Where(t => !leave.Contains(t.Property)).Concat(_takes.Where(t => leave.Contains(t.Property))).ToList();
+                    batch = batch.Where(t => !leave.Contains(t.Property)).Concat(now.Takes.Where(t => leave.Contains(t.Property))).ToList();
                     plan = _source.Plan(batch, out refusal) ?? throw new InvalidOperationException(refusal ?? "The record could not be planned; close the view and open it again.");
                 }
             }
@@ -243,7 +252,7 @@ internal sealed class RecordConflictState
         }
     }
 
-    internal ParentTake? TakeOf(string property) => _takes.LastOrDefault(t => t.Property == property);
+    internal ParentTake? TakeOf(string property) => Takes.LastOrDefault(t => t.Property == property);
 
     /// <summary>The core's cannot-write sentence for the row if <paramref name="plugin"/>'s value were taken: the core is asked
     /// with that take added (once per take set, row and plugin); null when it can be written.</summary>
@@ -252,22 +261,23 @@ internal sealed class RecordConflictState
         lock (_lock)
         {
             var key = Key(property, plugin);
-            if (_wouldFail.TryGetValue(key, out var known)) return known;
-            var trial = _takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList();
+            lock (_failLock) if (_wouldFail.TryGetValue(key, out var known)) return known;
+            var trial = Takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList();
             string? said = _source.Plan(trial, out var refusal) is { } p
                 ? p.Rows.FirstOrDefault(r => r.Element == property)?.CannotWrite
                 : refusal;
-            return _wouldFail[key] = said;
+            lock (_failLock) return _wouldFail[key] = said;
         }
     }
 
-    (string, string) Key(string property, string plugin) => (string.Join("|", _takes.Select(t => t.Property + "=" + t.Plugin)) + "#" + property, plugin);
+    (string, string) Key(string property, string plugin) => (string.Join("|", Takes.Select(t => t.Property + "=" + t.Plugin)) + "#" + property, plugin);
 
     /// <summary>What <see cref="WouldFail"/> already knows for the current choices, without asking the core: (true, sentence or
-    /// null) once asked, (false, null) before. The view draws with this, so drawing never plans.</summary>
+    /// null) once asked, (false, null) before. The view draws with this, so drawing never plans, and never waits for a plan.</summary>
     internal (bool Known, string? Sentence) KnownWouldFail(string property, string plugin)
     {
-        lock (_lock) return _wouldFail.TryGetValue(Key(property, plugin), out var s) ? (true, s) : (false, null);
+        var key = Key(property, plugin);
+        lock (_failLock) return _wouldFail.TryGetValue(key, out var s) ? (true, s) : (false, null);
     }
 
     /// <summary>The values a click could be refused for, asked of the core once per plan: on each row that is open or cannot
@@ -295,16 +305,13 @@ internal sealed class RecordConflictState
 
     string? Use(List<ParentTake> next, ParentPlan plan)
     {
-        _takes.Clear(); _takes.AddRange(next);
-        Plan = plan;
-        Rows = Build();
+        _snap = new Snapshot(next.ToList(), plan, Build(plan));
         Changed?.Invoke();
         return null;
     }
 
-    List<RecordRow> Build()
+    static List<RecordRow> Build(ParentPlan plan)
     {
-        var plan = Plan;
         var rows = new List<RecordRow>(plan.Rows.Count);
         foreach (var g in plan.Rows)
         {

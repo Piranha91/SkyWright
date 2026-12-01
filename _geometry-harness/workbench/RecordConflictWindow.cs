@@ -105,16 +105,9 @@ internal static class RecordConflictWindow
         };
         w.Tag = view;
         close.Click += (_, _) => w.Close();
-        // back on the window: the load order may have changed in MO2 meanwhile; the record is planned again if it did
-        w.Activated += async (_, _) =>
-        {
-            try { if (await Task.Run(state.Replan) is { } dropped) view.Say(dropped); }
-            catch (Exception ex)
-            {
-                MemoryFailure.ThrowIfOutOfMemory(ex);
-                view.Say($"The record could not be planned again for your load order now ({(ex is AggregateException ae ? ae.GetBaseException() : ex).Message.TrimEnd('.')}); close the view and open it again.");
-            }
-        };
+        // back on the window: the load order may have changed in MO2 meanwhile; the record is planned again if it did, as a
+        // click plans (ReplanAsync says any failure itself)
+        w.Activated += async (_, _) => await view.ReplanAsync();
         w.Closed += (_, _) => { view.Detach(); closed?.Invoke(); };
         w.Show();
         return w;

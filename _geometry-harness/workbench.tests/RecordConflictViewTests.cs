@@ -214,6 +214,58 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.Empty(state.Takes);
     }
 
+    /// <summary>A source whose load order can be changed under the view (its stamp) and whose next plan waits, once
+    /// <see cref="Hold"/> is set, until <see cref="Go"/> is set (a slow re-plan, seen while it runs).</summary>
+    sealed class HeldSource(IParentRecordSource inner) : IParentRecordSource
+    {
+        internal volatile bool Hold;
+        internal readonly ManualResetEventSlim Planning = new(), Go = new();
+        public object? Stamp { get; set; } = "first load order";
+        public string Title => inner.Title;
+        public string Destination => inner.Destination;
+        public ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal)
+        {
+            if (Hold) { Planning.Set(); Go.Wait(TimeSpan.FromMinutes(2)); }
+            return inner.Plan(takes, out refusal);
+        }
+    }
+
+    /// <summary>Re-review S1: a re-plan after the load order changed goes through the same guarded path as a click: the view
+    /// says it is working, takes no click meanwhile, and what the view draws with (the takes, what a value would meet) is
+    /// read without waiting for the plan.</summary>
+    [Fact]
+    public async Task ARePlanShowsItIsWorkingAndDrawingNeverWaitsForIt()
+    {
+        var src = new HeldSource(new CannotWriteSource(_cell));
+        var state = new RecordConflictState(src, new[] { new ParentTake(_cell, "WaterHeight", "Skyrim.esm") });
+        string? working = null; bool clickTaken = true, readWaited = true; Task? replan = null;
+        try
+        {
+            await await ShellCollection.Ui.Value.InvokeAsync(async () =>
+            {
+                var view = new RecordConflictView(state);
+                src.Stamp = "the load order changed in MO2"; src.Hold = true;
+                replan = view.ReplanAsync();
+                await Task.Run(() => src.Planning.Wait(TimeSpan.FromMinutes(2)));   // the re-plan is inside the core now
+                working = view.Working;
+                var click = view.Take("Lighting.FogNear", "WaterMod.esp");
+                clickTaken = !click.IsCompleted;                                  // a click while it works starts nothing
+                var read = Task.Run(() => (state.Takes.Count, state.KnownWouldFail("Lighting.FogNear", "Skyrim.esm")));
+                readWaited = await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(20))) != read;
+                src.Go.Set();
+                await replan;
+                view.Detach();
+            });
+        }
+        finally { src.Go.Set(); }
+        Assert.NotNull(working);
+        Assert.Contains("planned again", working);
+        Assert.False(clickTaken, "a click while the re-plan works started a plan");
+        Assert.False(readWaited, "reading the takes and what a value would meet waited for the re-plan");
+        Assert.Equal(new[] { new ParentTake(_cell, "WaterHeight", "Skyrim.esm") }, state.Takes);
+        Assert.False(state.LoadOrderChanged);
+    }
+
     /// <summary>Review S10: whether a plugin's own change is not taken is the core's fact (ParentRow.NotTaken), never read from
     /// display text: two colours that differ only in the unused alpha byte read the same, yet one is not taken.</summary>
     sealed class SameTextSource(FormKey cell) : IParentRecordSource

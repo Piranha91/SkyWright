@@ -44,24 +44,39 @@ internal sealed class RecordConflictView
         Refresh();
     }
 
-    /// <summary>One click's plan, off the window's thread, with the view saying it is working; whatever the core says, or a
-    /// plan that throws, is shown as its sentence and never ends the app (the staged edits are the modder's work).</summary>
-    async Task RunAsync(Func<string?> plan)
+    /// <summary>One plan (a click's, or the re-plan after the load order changed), off the window's thread, with the view
+    /// saying it is working and taking no other click meanwhile; whatever the core says, or a plan that throws, is shown as
+    /// its sentence and never ends the app (the staged edits are the modder's work). <paramref name="keepSaid"/>: a plan that
+    /// says nothing leaves the sentence shown before it.</summary>
+    async Task RunAsync(Func<string?> plan, string working = "Working: asking how the patch would be built with that choice…",
+                        Func<Exception, string>? failed = null, bool keepSaid = false)
     {
         if (_working is not null) return;
-        _said = null;
-        _working = "Working: asking how the patch would be built with that choice…";
+        if (!keepSaid) _said = null;
+        _working = working;
         Refresh();
-        try { _said = await Task.Run(plan); }
-        catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); _said = Sentence(ex); }
+        try { var said = await Task.Run(plan); if (said is not null || !keepSaid) _said = said; }
+        catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); _said = (failed ?? Sentence)(ex); }
         finally { _working = null; }
         Refresh();
     }
 
-    static string Sentence(Exception ex)
+    static string Why(Exception ex) => (ex is AggregateException ae ? ae.GetBaseException() : ex).Message.Trim().TrimEnd('.');
+
+    static string Sentence(Exception ex) => $"That choice could not be planned ({Why(ex)}); nothing changed. Close the view and open the record again.";
+
+    static string ReplanSentence(Exception ex) => $"The record could not be planned again for your load order now ({Why(ex)}): close the view and open the record again.";
+
+    /// <summary>Back on the window: when the load order changed under it (in MO2 meanwhile), the record is planned again
+    /// through the same guarded path as a click (working shown, no click taken, a throw said); nothing is drawn while the
+    /// load order is as it was.</summary>
+    internal async Task ReplanAsync()
     {
-        var why = (ex is AggregateException ae ? ae.GetBaseException() : ex).Message.TrimEnd('.');
-        return $"That choice could not be planned ({why}); nothing changed. Close the view and open the record again.";
+        if (_working is not null) return;
+        bool changed;
+        try { changed = await Task.Run(() => _state.LoadOrderChanged); }
+        catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); Say(ReplanSentence(ex)); return; }
+        if (changed) await RunAsync(_state.Replan, "Working: your load order changed, so the record is planned again…", ReplanSentence, keepSaid: true);
     }
 
     /// <summary>The state the view draws.</summary>
@@ -86,7 +101,20 @@ internal sealed class RecordConflictView
     /// <summary>The words shown while the core is asked; null when it is not.</summary>
     internal string? Working => _working;
 
-    void OnChanged() { if (_root.Dispatcher.CheckAccess()) Refresh(); else _root.Dispatcher.BeginInvoke(Refresh); }
+    void OnChanged() { if (_root.Dispatcher.CheckAccess()) Redraw(); else _root.Dispatcher.BeginInvoke(Redraw); }
+
+    /// <summary>A redraw the state asked for: one that fails is said in the view, never an unhandled error on the window's thread.</summary>
+    void Redraw()
+    {
+        try { Refresh(); }
+        catch (Exception ex)
+        {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
+            _root.Children.Clear();
+            _root.Children.Add(new TextBlock { Text = $"The record could not be drawn ({Why(ex)}): close the view and open the record again.",
+                                               Foreground = B(Red), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12) });
+        }
+    }
 
     /// <summary>Stop following the state (the view is closed).</summary>
     internal void Detach() => _state.Changed -= OnChanged;
@@ -141,6 +169,7 @@ internal sealed class RecordConflictView
         var all = new ToggleButton { Content = "All rows", IsChecked = _state.AllRows, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(4, 0, 0, 0), ToolTip = "every value of the record" };
         differ.Click += (_, _) => { _state.AllRows = false; Refresh(); };
         all.Click += (_, _) => { _state.AllRows = true; Refresh(); };
+        differ.IsEnabled = all.IsEnabled = _working is null;   // while a plan works, the view is drawn again only when it is done
         bar.Children.Add(differ); bar.Children.Add(all);
         // the place for step 3's A/B comparison: switching the 3D view between two plugins' values
         var ab = new ToggleButton
