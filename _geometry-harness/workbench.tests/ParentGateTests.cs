@@ -253,6 +253,41 @@ public sealed class ParentGateTests : IDisposable
         finally { ProfileView.Disposing -= Freed; }
     }
 
+    /// <summary>Re-review question 3 (item 12): the state tools' parents verb is a driving and capture surface only. It has
+    /// no op that writes; a take the core refuses changes nothing; with no choice made the gate still refuses the write; a
+    /// take the core accepts is a choice like a click's, which only a commit through the gate writes. Nothing is written.</summary>
+    [Fact]
+    public async Task TheParentsVerbWritesNoPatchAndCannotBypassTheGate()
+    {
+        var ui = ShellCollection.Ui.Value;
+        var before = RecordConflictWindow.Present;
+        string refused = "", took = "", others = "";
+        try
+        {
+            await await ui.InvokeAsync(async () =>
+            {
+                RecordConflictWindow.Present = (s, t, _) => { RecordConflictWindow.FollowChoices(s, t); return new System.Windows.Window { Tag = new RecordConflictView(s) }; };
+                await RecordConflictWindow.OpenAsync(Target, _cell, NewPatch);
+                foreach (var op in new[] { "write", "commit", "apply", "repair_write" })
+                    try { await ParentRecordTools.ActAsync(op, _cell.ToString(), "CityMod.esp", "Lighting.AmbientColor", null); others += $"accepted {op}; "; }
+                    catch (InvalidOperationException ex) { others += ex.Message; }
+                refused = await ParentRecordTools.ActAsync("take", _cell.ToString(), "Gone.esp", "Lighting.AmbientColor", null);
+            });
+            Assert.DoesNotContain("accepted", others);
+            Assert.Equal(new[] { "open", "take", "undo_all", "menu", "capture" }, ParentRecordTools.Ops);
+            Assert.Contains("Gone.esp", refused);
+            Assert.Empty(ParentChoices.Of(Target, _cell));
+            await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
+            Assert.NotNull((await Gate(writer)).Refusal);   // nothing chosen: the gate still refuses
+            took = await await ui.InvokeAsync(() => ParentRecordTools.ActAsync("take", _cell.ToString(), "CityMod.esp", "Lighting.AmbientColor", null));
+            Assert.Equal("CityMod.esp", Assert.Single(ParentChoices.Of(Target, _cell)).Plugin);   // a choice like a click's
+            Assert.Null((await Gate(writer)).Refusal);
+            Assert.Empty(Directory.GetFiles(Output, "*.esp", SearchOption.AllDirectories));    // and nothing was written
+        }
+        finally { await ui.InvokeAsync(() => { RecordConflictWindow.CloseAll(); RecordConflictWindow.Present = before; }); Forget(); }
+        Assert.StartsWith("took CityMod.esp's value", took);
+    }
+
     /// <summary>Review must-fix 4: one window per record. A second open of a record already open, or still being planned
     /// (two quick clicks), brings that one forward; two writable states for one load order and record never exist, whatever
     /// patch each route plans it in (re-review must-fix 2).</summary>

@@ -12,21 +12,28 @@ namespace Workbench;
 /// modder uses it. op open (ref: the record) opens it as "Parent records" or "Cell record" does; take (ref, plugin, search:
 /// the property, or "all") makes the click's or the right-click menu's choice; undo_all; menu (ref, plugin, search) opens a
 /// value's right-click menu and its "Make PLUGIN the winner for" entries and writes both to path (a .png, beside it the
-/// entries' picture); capture (ref, path) writes the record view's window.</summary>
+/// entries' picture); capture (ref, path) writes the record view's window. Its arguments are documented with the state
+/// tools' (StateTools.Act). It writes no patch: every choice it makes is the view's own, and a write goes through the
+/// commit and its gate.</summary>
 internal static class ParentRecordTools
 {
+    /// <summary>The verb's ops; none of them writes.</summary>
+    internal static readonly string[] Ops = { "open", "take", "undo_all", "menu", "capture" };
+
     internal static async Task<string> ActAsync(string? op, string? record, string? plugin, string? property, string? path)
     {
-        if (Shell.Current is not { } host) throw new InvalidOperationException("no scene is open; open a conflict row first.");
+        var verb = (op ?? "").Trim().ToLowerInvariant();
+        if (!Ops.Contains(verb)) throw new InvalidOperationException("parents takes op open, take, undo_all, menu or capture.");
         if (!FormKey.TryFactory(record, out var key)) throw new InvalidOperationException("parents needs ref, the record as XXXXXX:Plugin.esp.");
-        switch ((op ?? "").Trim().ToLowerInvariant())
+        switch (verb)
         {
             case "open":
+                if (Shell.Current is not { } host) throw new InvalidOperationException("no scene is open; open a conflict row first.");
                 await host.OpenParentRecordAsync(key);
                 return RecordConflictWindow.Find(key) is { } opened ? $"the record view for {opened.View.State.Title} is open" : Shell.BannerText;
         }
         var (window, view) = RecordConflictWindow.Find(key) ?? throw new InvalidOperationException($"no record view of {key} is open; open it with op open first.");
-        switch ((op ?? "").Trim().ToLowerInvariant())
+        switch (verb)
         {
             case "take":
                 if (plugin is null || property is null) throw new InvalidOperationException("take needs plugin and search (the property, or all).");
