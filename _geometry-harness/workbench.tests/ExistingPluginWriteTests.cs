@@ -764,6 +764,17 @@ public sealed class ExistingPluginWriteTests : IDisposable
     }
 
     [Fact]
+    public void The_refusals_a_modder_reads_carry_no_internal_terms()
+    {
+        foreach (var said in new[] { ExistingPlugin.ReservedRecords(EditWorld.Edit), ExistingPlugin.NotInWritersOrder(EditWorld.Edit), ExistingPlugin.WriterRefused(EditWorld.Edit) })
+        {
+            foreach (var term in new[] { "0x800", "header", "writer" })
+                Assert.False(said.Contains(term, StringComparison.OrdinalIgnoreCase), $"'{term}' is an internal term in: {said}");
+            Assert.Contains("; ", said);                                       // what went wrong, then what to try
+        }
+    }
+
+    [Fact]
     public async Task The_writers_refusals_before_any_change_are_said_in_SkyWrights_words()
     {
         // what the writer says it would refuse, before the backup: each in SkyWright's sentence, nothing changed

@@ -50,15 +50,15 @@ internal static class ExistingPlugin
     internal static string TwoFiles(string plugin, string ours, string writers) =>
         $"SkyWright reads {plugin} at {ours} but the write would go into {writers}, so nothing was written; keep one copy of {plugin} in the load order (or reopen the profile on the Start page) and try again.";
     internal static string NotInWritersOrder(string plugin) =>
-        $"{plugin} is not in the load order SkyWright's writer has open, so nothing was written; reopen the profile on the Start page and try again.";
+        $"{plugin} is not in the load order SkyWright has open for writing, so nothing was written; reopen the profile on the Start page and try again.";
     internal static string Localized(string plugin) =>
         $"{plugin} keeps its text in separate string files (a localized plugin), which SkyWright cannot write into safely, so nothing was written; write a new patch instead.";
     internal static string ReservedRecords(string plugin) =>
-        $"{plugin} has records of its own numbered below 0x800 with an older header (or could not be read to check), so writing into it could renumber them and nothing was written; write a new patch instead.";
+        $"{plugin} was saved in an older plugin format that numbers some of its own records in a range a write would renumber (or it could not be read to check), so nothing was written; write a new patch instead.";
     internal static string FolderUnwritable(string plugin, string folder) =>
         $"The folder {folder} that holds {plugin} cannot be written to, so nothing was written; make that folder writable or write a new patch.";
     internal static string WriterRefused(string plugin) =>
-        $"SkyWright's writer refused to write into {plugin} (its reason is in the log), so nothing was written; write a new patch instead.";
+        $"SkyWright stopped the write into {plugin} before changing it (the reason is in the log), so nothing was written; write a new patch instead.";
 
     /// <summary>The writer's refusal of a write into a plugin, raised before it changed anything or while checking its own
     /// work: the words are the log's, the modder hears <see cref="WriterRefused"/> or the put-back sentence.</summary>
