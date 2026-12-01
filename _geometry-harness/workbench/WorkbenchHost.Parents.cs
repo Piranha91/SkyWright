@@ -99,12 +99,28 @@ internal sealed partial class WorkbenchHost
     }
 
     /// <summary>"Parent records": every parent the next patch carries, and every cell, worldspace and dialogue topic a patch
-    /// written in this session holds; one opens directly, several are offered in a menu.</summary>
+    /// written in this session holds; one opens directly, several are offered in a menu. While the core is asked (a dry run of
+    /// the staged edits, seconds on a large load order) the button says it is working and takes no second click.</summary>
     FrameworkElement ParentRecordsButton()
     {
-        var b = new Button { Content = "Parent records", Margin = new Thickness(4),
+        const string Words = "Parent records";
+        var b = new Button { Content = Words, Margin = new Thickness(4),
                              ToolTip = "see and choose, value by value, what the patch writes into the cells and worldspaces it carries" };
         b.Click += async (_, _) =>
+        {
+            if (!b.IsEnabled) return;
+            b.IsEnabled = false; b.Content = "Parent records: working…";
+            try { await ListAsync(); }
+            catch (Exception ex)
+            {
+                MemoryFailure.ThrowIfOutOfMemory(ex);
+                Shell.SetBanner(ParentsUnreadSentence((ex is AggregateException ae ? ae.GetBaseException() : ex).Message));
+            }
+            finally { b.IsEnabled = true; b.Content = Words; }
+        };
+        return b;
+
+        async Task ListAsync()
         {
             var items = new List<(string Words, FormKey Record, string? Path)>();
             // the parents the next patch carries, as the core says now (its dry run of the staged edits)
@@ -166,8 +182,7 @@ internal sealed partial class WorkbenchHost
                 menu.Items.Add(mi);
             }
             menu.PlacementTarget = b; menu.IsOpen = true;
-        };
-        return b;
+        }
     }
 
     /// <summary>The one sentence for parent records the next patch carries that could not be read, with something to try.</summary>
