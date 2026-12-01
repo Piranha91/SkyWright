@@ -171,4 +171,28 @@ public sealed partial class DeltaParentTests
         Assert.Equal(keys.Select(k => FormIdToken.Of(k) + " cell").OrderBy(x => x, StringComparer.Ordinal),
                      ParentRecords(doc.RootElement).OrderBy(x => x, StringComparer.Ordinal));
     }
+
+    // ---- Codex's other findings 1 to 4 ----
+
+    /// <summary>Finding 1: parent_takes given as "@file" whose file holds [] asks for parent_records without choosing, as the
+    /// inline [] does, on apply and on forward.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEmptyTakesFileAsksAsTheInlineEmptyListDoes(bool forward)
+    {
+        var file = Path.Combine(_root, "takes.json");
+        File.WriteAllText(file, "[]");
+        string answer;
+        if (forward)
+        {
+            using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "empty-forward"), TestCorpus.Path);
+            answer = ForwardTools.Forward(svc, source: "WaterMod.esp", formids: new[] { _cell.ToString() }, patch: "DeltaEmpty", format: "json",
+                                          dry_run: true, parent_takes: System.Text.Json.JsonSerializer.SerializeToElement("@" + file));
+        }
+        else answer = BinderApplyWith("@" + file);
+        using var doc = System.Text.Json.JsonDocument.Parse(answer);
+        Assert.True(doc.RootElement.GetProperty("ok").GetBoolean(), answer);
+        Assert.Equal(new[] { FormIdToken.Of(_cell) + " cell" }, ParentRecords(doc.RootElement));
+    }
 }

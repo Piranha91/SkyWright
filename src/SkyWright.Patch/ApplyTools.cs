@@ -260,6 +260,20 @@ public sealed record ParentTakeWire
         if (el is not { } e || e.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return (null, null);
         // [] chooses nothing and asks for parent_records (the list reader refuses an empty list elsewhere)
         if (e.ValueKind == JsonValueKind.Array && e.GetArrayLength() == 0) return (Array.Empty<ParentTake>(), null);
+        // the same through the file transport ("@path" or ["@path"]): a file holding [] asks as the inline [] does (Codex's
+        // review of core 3, finding 1); anything else is read, and refused, by the list reader below
+        string? at = e.ValueKind == JsonValueKind.String ? e.GetString()
+                   : e.ValueKind == JsonValueKind.Array && e.GetArrayLength() == 1 && e[0].ValueKind == JsonValueKind.String
+                     && e[0].GetString()?.TrimStart().StartsWith('@') == true ? e[0].GetString() : null;
+        if (at is not null && ListParams.ReadAtFile(at, "parent_takes") is { Error: null, Text: { } text })
+        {
+            try
+            {
+                using var d = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                if (d.RootElement.ValueKind == JsonValueKind.Array && d.RootElement.GetArrayLength() == 0) return (Array.Empty<ParentTake>(), null);
+            }
+            catch (JsonException) { /* not JSON: the list reader below says where */ }
+        }
         var (rows, err) = ListParams.Read<ParentTakeWire>(e, "parent_takes", "{formid, property, plugin}");
         if (err is not null) return (null, err);
         var takes = new List<ParentTake>(rows!.Length);
