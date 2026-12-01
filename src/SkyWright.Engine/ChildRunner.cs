@@ -492,11 +492,15 @@ public sealed class ChildRunner
                 si.StartupInfo.hStdOutput = childOut;
                 si.StartupInfo.hStdError = childErr;
                 si.lpAttributeList = attrs;
-                // CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, and CREATE_SUSPENDED under a
-                // deadline. CREATE_NO_WINDOW (learn.microsoft.com/windows/win32/procthread/process-creation-flags): the child
-                // gets a console with no window, so a probe started from a parent with no console (the app) opens no console
-                // window, and its own console children inherit that windowless console; its output is on the handles above.
-                uint flags = 0x00000400 | 0x00080000 | 0x08000000 | (suspended ? 0x00000004u : 0u);
+                // CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, CREATE_SUSPENDED under a deadline, and
+                // CREATE_NO_WINDOW when this process has no console window (GetConsoleWindow is NULL: no console at all, or
+                // a windowless one; learn.microsoft.com/windows/console/getconsolewindow). Without a console a child would
+                // open a window of its own; with CREATE_NO_WINDOW (learn.microsoft.com/windows/win32/procthread/
+                // process-creation-flags) it gets a console with no window, which its own children inherit. A process with
+                // a console window (a terminal, or a pseudoconsole) lets the child share it, as a console child does by
+                // default: Ctrl+C there reaches the child, and the child writes in the terminal's code page.
+                uint flags = 0x00000400 | 0x00080000 | (suspended ? 0x00000004u : 0u)
+                           | (Native.GetConsoleWindow() == IntPtr.Zero ? 0x08000000u : 0u);
                 var env = Encoding.Unicode.GetBytes(EnvironmentBlock(job.Env));
                 var commandLine = new StringBuilder(CommandLine(job.Argv));
                 if (!Native.CreateProcessW(null, commandLine, IntPtr.Zero, IntPtr.Zero, true, flags, env,
@@ -714,6 +718,8 @@ public sealed class ChildRunner
         public static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
         [DllImport(K)]
         public static extern IntPtr GetCurrentProcess();
+        [DllImport(K)]
+        public static extern IntPtr GetConsoleWindow();
         [DllImport(K, SetLastError = true)]
         public static extern bool CloseHandle(IntPtr handle);
         [DllImport(K, SetLastError = true)]

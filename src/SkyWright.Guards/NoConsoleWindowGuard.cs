@@ -362,7 +362,7 @@ internal static class NoConsoleWindowGuard
         Thread.Sleep(300);
         var h = GetConsoleWindow();
         bool visible = h != IntPtr.Zero && IsWindowVisible(h);
-        var lines = new List<string> { $"report {tag} pid={Environment.ProcessId} hwnd=0x{h.ToInt64():x} visible={(visible ? "true" : "false")}" };
+        var lines = new List<string> { $"report {tag} pid={Environment.ProcessId} hwnd=0x{h.ToInt64():x} visible={(visible ? "true" : "false")} cp={GetConsoleOutputCP()}" };
         if (grand)
         {
             var argv = Self().Concat(new[] { "no-console-windows", "--report", tag + "/grandchild" }).ToList();
@@ -379,5 +379,6 @@ internal static class NoConsoleWindowGuard
 
     [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
     [DllImport("kernel32.dll")] static extern bool FreeConsole();
+    [DllImport("kernel32.dll")] static extern uint GetConsoleOutputCP();
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
 }
