@@ -18,7 +18,7 @@ namespace WorkbenchTests;
 [Trait("tier", "real-data")]
 public sealed class ParentGateMeasureTests
 {
-    [Fact]
+    [WhenSetFact("WB_GATE_MEASURE", "WB_GATE_MEASURE_OUT")]
     public async Task TheCoreDryRunsTheGateAndTheCountAddOnTheLab()
     {
         var spec = Environment.GetEnvironmentVariable("WB_GATE_MEASURE");
@@ -79,7 +79,7 @@ public sealed class ParentGateMeasureTests
     /// <summary>Finds, read only, the cells of a lab profile whose rows the core holds back (for a live capture of one):
     /// every cell two or more plugins hold, planned as a fresh parent of a new patch, listing each held-back row with the
     /// core's sentence. Runs only when WB_HELDBACK_FIND names a profile and WB_HELDBACK_OUT the file.</summary>
-    [Fact]
+    [WhenSetFact("WB_HELDBACK_FIND", "WB_HELDBACK_OUT")]
     public void TheCellsTheCoreHoldsBackOnALabOrder()
     {
         var profile = Environment.GetEnvironmentVariable("WB_HELDBACK_FIND");
