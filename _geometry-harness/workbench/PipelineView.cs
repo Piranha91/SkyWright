@@ -48,6 +48,40 @@ internal static class PipelineView
 
     static SolidColorBrush B(string hex) => Theme.Brush(hex);
 
+    // ---- a check's right-click: run it alone, or read what it does (the jobs the Advanced tiles had)
+    /// <summary>Why <c>id</c> cannot run on its own now (one sentence), or null when it can; set by the page.</summary>
+    internal static Func<string, string?>? WhyNotAlone;
+    /// <summary>Runs <c>id</c> on its own; set by the page.</summary>
+    internal static Action<string>? RunAlone;
+    static readonly Dictionary<string, ContextMenu> Menus = new(StringComparer.Ordinal);
+
+    /// <summary>A check's right-click menu, for the state tools and tests; null for a step that is not a check.</summary>
+    internal static ContextMenu? MenuOf(string id) => Menus.GetValueOrDefault(id);
+
+    static ContextMenu? Menu(string id, FrameworkElement on)
+    {
+        if (ProbeNames.Says(id).Length == 0) return null;                     // Getting ready and Collecting are not checks
+        var run = new MenuItem { Header = "Run only this check" };
+        run.Click += (_, _) => RunAlone?.Invoke(id);
+        ToolTipService.SetShowOnDisabled(run, true);
+        var help = new MenuItem { Header = "What this check does and how it works" };
+        help.Click += (_, _) => ProbeHelpPopup.Show(id, on);
+        var menu = new ContextMenu { Tag = id, Items = { run, help } };
+        menu.Opened += (_, _) => Prepare(menu);
+        Menus[id] = menu;
+        return menu;
+    }
+
+    /// <summary>Set the menu's items for now: Run only this check is greyed with its reason when it cannot run alone.</summary>
+    internal static void Prepare(ContextMenu m)
+    {
+        if (m.Tag is not string id || m.Items[0] is not MenuItem run || m.Items[1] is not MenuItem help) return;
+        var why = WhyNotAlone?.Invoke(id);
+        run.IsEnabled = why is null;
+        run.ToolTip = why ?? $"scan your load order with \"{ScanPipeline.ShortName(id)}\" alone";
+        help.IsEnabled = ProbeHelp.Of(id) is not null;
+    }
+
     /// <summary>A tube's tooltip: what its check looks for (<see cref="ProbeNames.Says"/>); none for the steps around them.</summary>
     static string? Says(string id) => ProbeNames.Says(id) is { Length: > 0 } s ? s : null;
 
@@ -119,7 +153,7 @@ internal static class PipelineView
 
     static void Build(PipeModel m, bool ready)
     {
-        Root.Children.Clear(); Root.RowDefinitions.Clear(); Root.ColumnDefinitions.Clear(); Tubes.Clear(); Bends.Clear(); Lines.Clear();
+        Root.Children.Clear(); Root.RowDefinitions.Clear(); Root.ColumnDefinitions.Clear(); Tubes.Clear(); Bends.Clear(); Lines.Clear(); Menus.Clear();
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
@@ -185,6 +219,7 @@ internal static class PipelineView
     static FrameworkElement BypassLine(string id, string label, string? switchFor, double h)
     {
         var g = new Grid { Height = h, ToolTip = Says(id), Background = Brushes.Transparent };
+        g.ContextMenu = Menu(id, g);
         var line = new Border { Height = 6, CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center, Background = B(Grey) };
         Lines[id] = line;
         g.Children.Add(line);
@@ -238,6 +273,7 @@ internal static class PipelineView
         Grid.SetColumn(pill, 1);
         words.Children.Add(nameText); words.Children.Add(pill);
         var g = new Grid { Height = h, ToolTip = Says(id) };
+        g.ContextMenu = Menu(id, g);
         g.Children.Add(shell); g.Children.Add(words);
         ToggleButton? sw = null;
         if (switchFor is not null) { sw = MakeSwitch(switchFor, lane, h); g.Children.Add(sw); }

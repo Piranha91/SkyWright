@@ -1,23 +1,22 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
-using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace Workbench;
 
 /// <summary>The Start tab: the launcher's controls. Each one calls the same <see cref="Launcher"/>
 /// method the matching <c>workbench_act</c> verb calls; a refusal shows its one sentence in the status line.
-/// Probes are tiles in groups by family, each with a pill switch, its own Run and Abort, and while it runs a progress bar
-/// and an ETA read from the run's own run log (never a made-up bar).</summary>
+/// The checks are one channel (PipelineView): a switch per check before a scan, a right-click to run one alone, its
+/// description as its tooltip, and while a scan runs each check's level read from its own run records (never a made-up
+/// bar). Advanced holds the settings only.</summary>
 internal static class LauncherView
 {
     static readonly ComboBox Mode = new() { ItemsSource = new[] { "free", "housecarl" }, SelectedIndex = 0, Width = 110, HorizontalAlignment = HorizontalAlignment.Left };
     static readonly TextBox Instance = new(), Output = new(), Work = new();
     static readonly ComboBox Profile = new() { IsEditable = true };
-    static readonly StackPanel ModList = new(), ProbeGroups = new();
+    static readonly StackPanel ModList = new();
     static readonly TextBox ModSearch = new() { Width = 150, Margin = new Thickness(0, 0, 12, 0), ToolTip = "find a mod by name" };
     static readonly TextBlock ModCount = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim) };
     static readonly ScrollViewer ModScroll = new() { Content = ModList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 320, Margin = new Thickness(2) };
@@ -44,11 +43,14 @@ internal static class LauncherView
                 DiskLine.Visibility = DiskLine.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             }));
     }
-    static readonly TextBlock NotProbes = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 8, 4, 4), Foreground = Theme.Brush(Theme.Dim) };
-    static readonly Button RunAll = new() { Content = "Run selected", Margin = new Thickness(4), FontWeight = FontWeights.SemiBold };
-    static readonly Button AbortAll = new() { Content = "Abort run", Margin = new Thickness(4) };
-    internal static readonly Button ContinueRun = new() { Content = "Continue scan", Margin = new Thickness(4),
-        ToolTip = "Check the saved inputs and continue unfinished checks, with one more occlusion allowance; earlier results are retained." };
+    // beside the main button, only while the last scan left the search for wrongly hidden objects unfinished
+    internal static readonly Button ContinueRun = new()
+    {
+        Content = new TextBlock { Text = "Continue the search for wrongly hidden objects", TextWrapping = TextWrapping.Wrap },
+        FontSize = 14, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(10, 10, 0, 4), HorizontalAlignment = HorizontalAlignment.Left,
+        Visibility = Visibility.Collapsed,
+        ToolTip = "The last scan's search for wrongly hidden objects stopped at its allowance; this checks the saved inputs and continues it with one more allowance. Earlier results are kept.",
+    };
     // the one check a modder runs: always shown once a profile is loaded, greyed out with the reason in its tooltip
     static readonly Button FullCheck = new()
     {
@@ -82,14 +84,12 @@ internal static class LauncherView
         ToolTip = "Tick the mod to check, and any disabled mods to check together with it. As in MO2, the mod at the bottom wins. A disabled mod you tick is checked as if enabled; its plugins load last, where MO2 puts a newly enabled plugin." };
     static readonly CheckBox EnabledOnly = new() { Content = "enabled only", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), ToolTip = "hide the mods MO2 has switched off" };
     static readonly StackPanel RecentList = new();
-    static readonly Button RunEvery = new() { Content = "Run all", Margin = new Thickness(4), ToolTip = "run every check that can run here, switched on or not" };
     /// <summary>The channel's heading (the owner's words), in the page's heading style; shown with the channel.</summary>
     internal const string ChannelTitle = "Conflict Detection Workflow";
     static readonly TextBlock ChannelHeading = new() { Text = ChannelTitle, FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 20, 0, 0) };
-    static readonly Dictionary<string, Tile> Tiles = new(StringComparer.OrdinalIgnoreCase);
     static bool _filling;
-
-    sealed record Tile(Ellipse Dot, TextBlock Line, ProgressBar Bar, TextBlock Eta, Button Run, Button Abort, ToggleButton Switch);
+    // under Details: a link per check the registry lets a modder try on its own though no scan runs it
+    static readonly TextBlock DetailsTry = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Margin = new Thickness(12, 6, 0, 0), Visibility = Visibility.Collapsed };
 
     static Launcher L => Shell.Launcher;
 
@@ -126,14 +126,14 @@ internal static class LauncherView
         setOut.Click += (_, _) => Try(() => L.SetOutput(Output.Text));
         var setWork = new Button { Content = "Set", Margin = new Thickness(4, 0, 0, 0) };
         setWork.Click += (_, _) => Try(() => L.SetWorkFolder(Work.Text));
-        RunAll.Click += (_, _) => Try(() => L.Run());
-        RunEvery.Click += (_, _) => Try(() => L.RunAll());
         FullCheck.PreviewMouseLeftButtonDown += (_, e) => { _pressAt = DateTime.UtcNow; _pressCount = e.ClickCount; };
         FullCheck.Click += (_, _) => MainButton();
         CheckAgain.Click += (_, _) => Start();
         PipelineView.Switched = (id, on) => Try(() => L.SetSwitch(id, on));
-        AbortAll.Click += (_, _) => Try(() => L.AbortRun());
         ContinueRun.Click += (_, _) => Try(() => L.Continue());
+        // a tube's right-click runs its check alone (what each Advanced tile's Run did)
+        PipelineView.RunAlone = id => Try(() => L.Run(new[] { id }));
+        PipelineView.WhyNotAlone = WhyNotAlone;
         Grid Row(string label, params UIElement[] els)
         {
             var r = new Grid { Margin = new Thickness(4, 2, 4, 2) };
@@ -161,7 +161,7 @@ internal static class LauncherView
         TextBlock Heading(string text, string? tip = null) =>
             new() { Text = text, FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 4, 0, 8), ToolTip = tip };
         // The tab is one task in order: load something, then (for an MO2 profile) tick a mod and check it. Explanations
-        // sit in tooltips; the folders, the mode and the individual checks are under Advanced.
+        // sit in tooltips; the folders and the mode are under Advanced, each check is on the channel.
         var panel = new StackPanel { Background = Theme.Brush(Theme.Panel), Margin = new Thickness(16, 12, 16, 12) };
         panel.SetValue(TextElement.ForegroundProperty, Theme.Brush(Theme.Text));
         panel.Children.Add(Settings);
@@ -189,24 +189,18 @@ internal static class LauncherView
         ModsSection.Children.Add(find);
         ModsSection.Children.Add(new Border { BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = ModScroll });
         var mainButtons = new WrapPanel();
-        mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain);
+        mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain); mainButtons.Children.Add(ContinueRun);
         ModsSection.Children.Add(mainButtons);
         ModsSection.Children.Add(FullCheckReason);
         ModsSection.Children.Add(BlockedNote);
         ModsSection.Children.Add(Line1);
         ModsSection.Children.Add(Line2);
         ModsSection.Children.Add(DetailsText);
+        ModsSection.Children.Add(DetailsTry);
         ModsSection.Children.Add(ChannelHeading);
         ModsSection.Children.Add(PipelineView.Element);
         panel.Children.Add(ModsSection);
         panel.Children.Add(Status);
-        // everything else the launcher does, for whoever needs it
-        var head = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
-        var buttons = new WrapPanel { Margin = new Thickness(-4, 4, 0, 0) };
-        buttons.Children.Add(RunEvery); buttons.Children.Add(RunAll); buttons.Children.Add(ContinueRun); buttons.Children.Add(AbortAll);
-        head.Children.Add(new TextBlock { Text = "Checks", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
-                                          ToolTip = "each check on its own: switch the ones Run selected runs, or run one with its own Run" });
-        head.Children.Add(buttons);
         var advanced = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
         advanced.Children.Add(Row("Mode", Mode));
         advanced.Children.Add(Row("Instance", Instance, Browse(Instance, () => FillProfiles())));
@@ -214,15 +208,12 @@ internal static class LauncherView
         advanced.Children.Add(Row("Output", Output, Browse(Output, () => Try(() => L.SetOutput(Output.Text))), setOut));
         advanced.Children.Add(Row("Work folder", Work, Browse(Work, () => Try(() => L.SetWorkFolder(Work.Text))), setWork));
         advanced.Children.Add(DiskLine);
-        advanced.Children.Add(head);
-        advanced.Children.Add(ProbeGroups);
-        advanced.Children.Add(NotProbes);
+        // the settings only: each check's jobs are on the page (its tube's switch, right-click and tooltip; Details)
         panel.Children.Add(new Expander { Header = "Advanced", Content = advanced, IsExpanded = false, Margin = new Thickness(0, 16, 0, 0),
-                                          ToolTip = "the mode, the instance and profile fields, where patches and working files go, and each check on its own" });
+                                          ToolTip = "the mode, the instance and profile fields, and where patches and working files go" });
         Mode.ToolTip = "free: open any MO2 instance; housecarl: the instance your houseCARL server manages";
         Output.ToolTip = "where SkyWright writes patch plugins";
         Work.ToolTip = "where SkyWright keeps its working files and run records";
-        BuildTiles();
         // the run read again every second: each probe's progress from its own run record, and the whole run's line
         var tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         tick.Tick += (_, _) =>
@@ -235,7 +226,7 @@ internal static class LauncherView
         };
         tick.Start();
         var outer = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = Theme.Brush(Theme.Panel) };
-        // the mod list scrolls on its own, at most about 40% of the tab, so the probes stay in view below it
+        // the mod list scrolls on its own, at most about 40% of the tab, so the channel stays in view below it
         outer.SizeChanged += (_, _) => ModScroll.MaxHeight = Math.Max(160, outer.ActualHeight * 0.4);
         // a scroll the page did not make (the modder's wheel, bar or keys) stops the channel following the scan
         outer.ScrollChanged += (_, e) =>
@@ -243,61 +234,6 @@ internal static class LauncherView
             if (e.OriginalSource == outer && e.VerticalChange != 0 && (DateTime.UtcNow - _autoScrollAt).TotalMilliseconds > 700) _follow = false;
         };
         return _built = outer;
-    }
-
-    /// <summary>One tile per probe, in a group box per family; checks that are not probes are said below in plain words.</summary>
-    static void BuildTiles()
-    {
-        ProbeGroups.Children.Clear(); Tiles.Clear();
-        IReadOnlyList<Launcher.RegistryCheck> reg;
-        try { reg = Launcher.Registry(); }
-        catch (InvalidOperationException ex) { ProbeGroups.Children.Add(new TextBlock { Text = ex.Message, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Salmon }); return; }
-        foreach (var family in reg.Where(c => Launcher.ProbeKinds.Contains(c.Kind)).GroupBy(c => ProbeNames.Family(c.Id)))
-        {
-            var stack = new StackPanel();
-            foreach (var c in family) stack.Children.Add(MakeTile(c));
-            ProbeGroups.Children.Add(new GroupBox { Header = new TextBlock { Text = family.Key, FontWeight = FontWeights.SemiBold }, Content = stack });
-        }
-        var others = reg.Where(c => !Launcher.ProbeKinds.Contains(c.Kind)).ToList();
-        NotProbes.Text = others.Count == 0 ? "" : "Not run from this tab: " +
-            string.Join("; ", others.GroupBy(c => ProbeNames.NotAProbe(c.Kind)).Select(g => $"{string.Join(", ", g.Select(c => ProbeNames.Of(c.Id)))} ({(g.Key.StartsWith("is ") ? g.Key[3..] : g.Key)})")) + ".";
-    }
-
-    internal static Border MakeTile(Launcher.RegistryCheck c)
-    {
-        var id = c.Id;
-        var dot = new Ellipse { Width = 10, Height = 10, Fill = Theme.Brush("#666666"), Margin = new Thickness(2, 6, 10, 0), VerticalAlignment = VerticalAlignment.Top };
-        var name = new TextBlock { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-        // the name, then its "?" help button on the same line (it wraps with the name on a narrow window)
-        name.Inlines.Add(new Run(ProbeNames.Of(id)) { ToolTip = id });
-        name.Inlines.Add(new InlineUIContainer(ProbeHelpPopup.Button(id)) { BaselineAlignment = BaselineAlignment.Center });
-        var line = new TextBlock { Foreground = Theme.Brush(Theme.Dim), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
-        var bar = new ProgressBar { Height = 6, Minimum = 0, Maximum = 100, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 4, 8, 0) };
-        var eta = new TextBlock { Foreground = Theme.Brush(Theme.Dim), FontSize = 11, Margin = new Thickness(0, 2, 0, 0) };
-        var run = new Button { Content = id == OcclusionRows.CheckId ? "Try search" : "Run", Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
-        var abort = new Button { Content = "Abort", Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
-        var sw = new ToggleButton { Style = (Style)Theme.Dark["Pill"], Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, ToolTip = "include in Run selected" };
-        System.Windows.Automation.AutomationProperties.SetName(sw, "include " + ProbeNames.Of(id) + " in Run selected");
-        System.Windows.Automation.AutomationProperties.SetName(run, "run " + ProbeNames.Of(id));
-        run.Click += (_, _) => Try(() => L.Run(new[] { id }));
-        abort.Click += (_, _) => Try(() => L.AbortProbe(id));
-        sw.Click += (_, _) =>
-        {
-            if (_filling) return;
-            var want = L.Probes.Where(p => !L.AddedFor.ContainsKey(p)).ToList();
-            if (sw.IsChecked == true) want.Add(id); else want.Remove(id);
-            if (want.Count == 0) { L.Probes.Clear(); L.AddedFor.Clear(); Fill(); return; }
-            Try(() => L.SelectProbes(want));
-        };
-        var text = new StackPanel();
-        text.Children.Add(name); text.Children.Add(line); text.Children.Add(bar); text.Children.Add(eta);
-        var grid = new Grid();
-        foreach (var w in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto })
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
-        void Put(UIElement e, int col) { Grid.SetColumn(e, col); grid.Children.Add(e); }
-        Put(dot, 0); Put(text, 1); Put(run, 2); Put(abort, 3); Put(sw, 4);
-        Tiles[id] = new Tile(dot, line, bar, eta, run, abort, sw);
-        return new Border { Background = Theme.Brush(Theme.Tile), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(2, 3, 2, 3), Child = grid };
     }
 
     /// <summary>The last few things loaded, under the Load buttons.</summary>
@@ -520,7 +456,7 @@ internal static class LauncherView
         }
         else if (L.RunState == "aborted") first = $"You stopped the scan after {m.Done} of {m.Planned} checks; the button starts a new one.";
         else if (L.RunState == "refused") first = StartPage.FailedLine;
-        else if (one) { first = StartPage.ReadyLine(L.Mods.Count(x => x.Selected)); details = false; }
+        else if (one) first = StartPage.ReadyLine(L.Mods.Count(x => x.Selected));
         string key = $"{first}|{second}|{details}|{include}";
         if (key != _lines)
         {
@@ -549,8 +485,11 @@ internal static class LauncherView
         if (!running && L.RunState == "refused" && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
         else if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
         if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
+        if (NotHereLine() is { } nh) said.Add(nh);
         DetailsText.Text = string.Join(Environment.NewLine + Environment.NewLine, said);
         DetailsText.Visibility = _details && details && first is not null && said.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FillTryAlone();
+        DetailsTry.Visibility = DetailsText.Visibility == Visibility.Visible && DetailsTry.Inlines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         PipelineView.Show(m, mod, L.Usual);
         // a scan just started (from the main button, Advanced or the state tools): the channel comes into view and follows it
         if (running && L.RunFolder != _followFolder) { _followFolder = L.RunFolder; _follow = true; FollowChannel(start: true); }
@@ -578,7 +517,7 @@ internal static class LauncherView
         Status.Text = StartPage.IncludeLine(L.ScanMod ?? "the mod", named);
     }
 
-    /// <summary>Each tile's switch, reason, dot, progress, ETA and buttons, from the launcher's state now.</summary>
+    /// <summary>The page's buttons, lines and channel from the launcher's state now.</summary>
     static void Refresh()
     {
         bool was = _filling; _filling = true;
@@ -587,8 +526,6 @@ internal static class LauncherView
             Settings.Text = L.SettingsNote ?? "";
             Settings.Visibility = L.SettingsNote is null ? Visibility.Collapsed : Visibility.Visible;
             bool running = L.RunTask is { IsCompleted: false };
-            RunAll.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
-            RunEvery.Visibility = RunAll.Visibility;
             var ticked = L.Mods.Where(m => m.Selected).ToList();
             // every ticked mod, enabled or disabled, is checked together (the owner's option A for Include some)
             bool one = StartPage.CanStart(ticked.Count, L.Instance is not null);
@@ -600,7 +537,6 @@ internal static class LauncherView
                 : $"checks {Launcher.Phrase(ticked.OrderBy(t => t.TickOrder).Select(t => t.Name).ToList())}{(off == 0 ? "" : ticked.Count == 1 ? " (disabled in MO2, checked as if enabled)" : $" together ({off} disabled in MO2, checked as if enabled)")} against every mod enabled in this profile, with every check switched on below";
             FullCheckReason.Text = one || running ? "" : (string)FullCheck.ToolTip;
             FullCheckReason.Visibility = one || running ? Visibility.Collapsed : Visibility.Visible;
-            AbortAll.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
             ContinueRun.Visibility = L.CanContinue ? Visibility.Visible : Visibility.Collapsed;
             RunLine.Text = L.RunState switch
             {
@@ -612,33 +548,48 @@ internal static class LauncherView
             };
             RunLine.Visibility = RunLine.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             ShowScan(running, one);
-            foreach (var c in Launcher.Registry().Where(c => Launcher.ProbeKinds.Contains(c.Kind)))
-            {
-                if (!Tiles.TryGetValue(c.Id, out var t)) continue;
-                var why = L.WhyNotHere(c);
-                t.Switch.IsChecked = L.Probes.Contains(c.Id);
-                t.Switch.IsEnabled = why is null && !running;
-                var p = L.RunChecks.Contains(c.Id) ? L.ProgressOf(c.Id) : new ProbeProgress("idle", null, "", null);
-                bool active = running && p.State is "running" or "waiting";
-                // a button that cannot be used now is not shown: Run while nothing runs on a probe that can run here, Abort while it runs
-                t.Run.Visibility = !running && why is null && L.Instance is not null ? Visibility.Visible : Visibility.Collapsed;
-                t.Abort.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-                t.Line.Text = p.State == "idle"
-                    ? (why ?? (L.AddedFor.TryGetValue(c.Id, out var f) ? $"added: {f}" : ProbeNames.Says(c.Id) is { Length: > 0 } says ? says : c.Title))
-                    : p.Line;
-                if (c.Id == OcclusionRows.CheckId && p.State != "idle") t.Line.Text += "; experimental — possible witnesses only; game behavior is not confirmed";
-                t.Bar.Visibility = p.Fraction is not null && p.State is "running" or "done" ? Visibility.Visible : Visibility.Collapsed;
-                t.Bar.Value = (p.Fraction ?? 0) * 100;
-                t.Eta.Text = p.Eta ?? "";
-                t.Eta.Visibility = p.Eta is null ? Visibility.Collapsed : Visibility.Visible;
-                t.Dot.Fill = Theme.Brush(p.State switch
-                {
-                    "running" => "#FFB300", "waiting" => "#B0B0B0", "done" => "#4CAF50", "failed" or "aborted" => "#E57373",
-                    _ => why is not null ? "#4A4A4A" : L.Probes.Contains(c.Id) ? "#4CAF50" : "#777777",
-                });
-            }
         }
         finally { _filling = was; }
+    }
+
+    /// <summary>Why a check cannot run on its own now, in one sentence, or null (its tube's "Run only this check").</summary>
+    static string? WhyNotAlone(string id)
+    {
+        if (L.RunTask is { IsCompleted: false }) return "A scan is running; run one check on its own when it has finished.";
+        if (L.Instance is null) return "Open a profile first.";
+        if (!L.Mods.Any(m => m.Selected)) return "Tick the mod to check first.";
+        if (L.RunBlocker?.Invoke() is { } blocked) return blocked;
+        var c = Launcher.Registry().FirstOrDefault(x => x.Id == id);
+        return c is null ? "This is not a check a scan runs." : L.WhyNotHere(c) is { } why ? char.ToUpperInvariant(why[0]) + why[1..] + "." : null;
+    }
+
+    /// <summary>Details' sentence on the checks no scan runs here, each with its reason; null when there are none.</summary>
+    static string? NotHereLine()
+    {
+        List<(string Id, string Title, string Why)> not;
+        try { not = L.NotInAScan(); } catch (InvalidOperationException) { return null; }
+        return not.Count == 0 ? null : "Checks that do not run in a scan here: " + string.Join("; ", not.Select(n => $"{n.Title} ({n.Why})")) + ".";
+    }
+
+    static string? _tryShown;
+
+    /// <summary>Under Details: a link to try on its own each check the registry lets a modder choose though no scan runs
+    /// it (what the Advanced tile's "Try search" did).</summary>
+    static void FillTryAlone()
+    {
+        List<Launcher.RegistryCheck> can;
+        try { can = Launcher.Registry().Where(c => c.RequiresExplicitSelection && Launcher.ProbeKinds.Contains(c.Kind)).ToList(); }
+        catch (InvalidOperationException) { return; }
+        var key = string.Join(",", can.Select(c => c.Id));
+        if (key == _tryShown) return;
+        _tryShown = key;
+        DetailsTry.Inlines.Clear();
+        foreach (var c in can)
+        {
+            if (DetailsTry.Inlines.Count > 0) DetailsTry.Inlines.Add(new LineBreak());
+            var id = c.Id;
+            DetailsTry.Inlines.Add(Link($"Try \"{ProbeNames.Of(id)}\" on its own", () => Try(() => L.Run(new[] { id }))));
+        }
     }
 }
 

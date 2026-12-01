@@ -14,7 +14,7 @@ namespace Workbench;
 internal static class ProbeHelpPopup
 {
     static readonly Popup Pop = new() { StaysOpen = false, AllowsTransparency = true, Placement = PlacementMode.Bottom, PopupAnimation = PopupAnimation.Fade };
-    static Button? _from;
+    static UIElement? _from;
     static string? _closedId;
     static DateTime _closedAt;
     static bool _focusBack;
@@ -57,7 +57,7 @@ internal static class ProbeHelpPopup
     }
 
     /// <summary>Open the help for <paramref name="id"/> under <paramref name="target"/>, closing any other first.</summary>
-    internal static void Show(string id, Button target)
+    internal static void Show(string id, UIElement target)
     {
         Pop.IsOpen = false;
         _from = target;

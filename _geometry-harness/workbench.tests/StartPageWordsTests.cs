@@ -80,6 +80,68 @@ public sealed class StartPageWordsTests
         Assert.True(probe.Count == 0, "the page says probe: " + string.Join(" | ", probe));
     }
 
+    static IEnumerable<DependencyObject> Logical(DependencyObject root)
+    {
+        yield return root;
+        foreach (var c in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            foreach (var d in Logical(c)) yield return d;
+    }
+
+    /// <summary>The owner's ruling "ok to remove tiles from Advanced", once their four jobs have a home: several mods (the
+    /// main button, IncludeSomeTests), one check alone (a tube's right-click "Run only this check"), Continue scan (a button
+    /// on the page while there is something to continue), and each check's description (its tube's tooltip) with the checks
+    /// that cannot run here listed under Details. Advanced keeps the settings only.</summary>
+    [Fact]
+    public void AdvancedKeepsTheSettingsOnlyAndEachJobOfTheTilesHasAHomeOnThePage()
+    {
+        var inst = Instance("tiles");
+        Exception? failed = null; List<string>? advanced = null, words = null;
+        (string? Header, bool Enabled, object? Tip)[]? route = null, bos = null;
+        bool continueInAdvanced = true; List<(string Id, string Title, string Why)>? notHere = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            try
+            {
+                var l = Shell.Launcher;
+                l.SettingsPath = Path.Combine(inst, "settings.json");
+                l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+                l.SelectMods(new[] { "OnMod" }, "set");
+                l.SetOutput(inst + "-out");
+                var ui = (FrameworkElement)LauncherView.Build();
+                LauncherView.Fill();
+                words = Words(ui);
+                var exp = Logical(ui).OfType<Expander>().Single(e => Equals(e.Header, "Advanced"));
+                advanced = Words(exp);
+                Assert.Empty(Logical(exp).OfType<GroupBox>());
+                continueInAdvanced = Logical(exp).Contains(LauncherView.ContinueRun);
+                (string?, bool, object?)[] Items(string id)
+                {
+                    var m = PipelineView.MenuOf(id) ?? throw new InvalidOperationException($"{id}'s tube has no menu");
+                    PipelineView.Prepare(m);
+                    return m.Items.OfType<MenuItem>().Select(i => (i.Header as string, i.IsEnabled, i.ToolTip)).ToArray();
+                }
+                route = Items("geometry.route-cut");
+                bos = Items("geometry.bos-overlay");
+                notHere = l.NotInAScan();
+            }
+            catch (Exception ex) { failed = ex; }
+        });
+        Assert.True(failed is null, "the Start tab did not build: " + failed);
+        foreach (var gone in new[] { "Run selected", "Run all", "Abort run", "Continue scan", "Checks" }) Assert.DoesNotContain(gone, advanced!);
+        Assert.False(continueInAdvanced, "Continue scan is still under Advanced");
+        // one check alone: the tube's right-click, refused with its reason where the check cannot run here
+        Assert.Equal("Run only this check", route![0].Header);
+        Assert.True(route[0].Enabled);
+        Assert.Equal("What this check does and how it works", route[1].Header);
+        Assert.False(bos![0].Enabled);
+        Assert.Contains("_SWAP.ini", bos[0].Tip as string);
+        // the checks no scan runs here are listed under Details, each with its reason
+        Assert.Contains(notHere!, n => n.Id == "loadability.dangling-references" && n.Title == "References to missing records" && n.Why.Length > 0);
+        Assert.Contains(notHere!, n => n.Id == "environment.generated-output-regeneration" && n.Why == "a step done by hand");
+        Assert.DoesNotContain(notHere!, n => n.Id == "geometry.route-cut");
+        Assert.Contains(words!, w => w.Contains("References to missing records (") && w.StartsWith("Checks that do not run in a scan here:"));
+    }
+
     [Fact]
     public void TheSentencesTheLauncherPutsOnThePageSayCheckNotProbe()
     {

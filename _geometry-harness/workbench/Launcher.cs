@@ -234,6 +234,14 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>The scan's selected mod, for the page's lines.</summary>
     internal string? ScanMod => Phrase(ScanMods);
 
+    /// <summary>The checks a scan does not run here, each with its reason, for the page's Details: those the registry holds
+    /// back (its own sentence) and those that are not a check a scan runs (worked out from others, done by hand, not built).</summary>
+    internal List<(string Id, string Title, string Why)> NotInAScan() => Registry()
+        .Where(c => !ProbeKinds.Contains(c.Kind) || c.Held)
+        .Select(c => (c.Id, ProbeNames.Of(c.Id), !ProbeKinds.Contains(c.Kind) ? ProbeNames.NotAProbe(c.Kind) is var w && w.StartsWith("is ", StringComparison.Ordinal) ? w[3..] : ProbeNames.NotAProbe(c.Kind)
+                                                 : c.HeldReason ?? HeldWhy))
+        .ToList();
+
     /// <summary>Mods named for the page: "JK's Skyrim", or "JK's Skyrim and 2 more mods"; null for none.</summary>
     internal static string? Phrase(IReadOnlyList<string> mods) => mods.Count switch
     {

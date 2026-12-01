@@ -56,24 +56,29 @@ public sealed class ProbeHelpTests
     }
 
     [Fact]
-    public void Every_probe_tile_carries_a_help_button()
+    public void Every_check_on_the_channel_offers_its_help_on_a_right_click()
     {
+        // the Advanced tiles are gone (the owner's ruling, decisions row 185): a tube's right-click opens the same help
         Exception? failed = null; var without = new List<string>();
         ShellCollection.Ui.Value.Invoke(() =>
         {
             try
             {
-                foreach (var c in Probes())
+                var plan = new Launcher().Planned();
+                PipelineView.Show(ScanPipeline.Ready(plan), "the mod", _ => null);
+                foreach (var p in plan)
                 {
-                    var tile = LauncherView.MakeTile(c);
-                    var help = Descendants(tile).OfType<Button>().FirstOrDefault(b => b.Content as string == "?");
-                    if (help is null || help.Tag as string != c.Id || help.ToolTip is null) without.Add(c.Id);
+                    var menu = PipelineView.MenuOf(p.Id);
+                    var help = menu?.Items.OfType<MenuItem>().FirstOrDefault(i => i.Header as string == "What this check does and how it works");
+                    if (help is null) { without.Add(p.Id); continue; }
+                    PipelineView.Prepare(menu!);
+                    if (!help.IsEnabled) without.Add(p.Id);
                 }
             }
             catch (Exception ex) { failed = ex; }
         });
-        Assert.True(failed is null, "a tile did not build: " + failed);
-        Assert.True(without.Count == 0, "tiles without a help button: " + string.Join(", ", without));
+        Assert.True(failed is null, "the channel did not build: " + failed);
+        Assert.True(without.Count == 0, "checks without help on their tube: " + string.Join(", ", without));
     }
 
     [Fact]

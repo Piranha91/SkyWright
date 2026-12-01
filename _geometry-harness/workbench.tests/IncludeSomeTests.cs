@@ -55,6 +55,39 @@ public sealed class IncludeSomeTests : IDisposable
         Assert.Equal("Tick OffB to check it together with JK; the main button checks every ticked mod together.", StartPage.IncludeLine("JK", new[] { "OffB" }));
     }
 
+    /// <summary>The state tools keep every verb with the same meaning once the tiles are gone: select_probes picks the checks
+    /// run takes, run with checks runs those (Conditional Geometry brings Switch Census and a thorough run), and the
+    /// main button's run ["main"] runs the switched-on ones.</summary>
+    [Fact]
+    public void TheOldVerbsStillPlanTheirChecksWithoutTheTiles()
+    {
+        var inst = Path.Combine(_root, "inst");
+        var l = new Launcher { SettingsPath = Path.Combine(_root, "settings.json") };
+        l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+        l.SelectMods(new[] { "JK" }, "set");
+        l.SetOutput(Path.Combine(_root, "out"));
+        (string[] Select, string Depth) Planned(Func<string> start)
+        {
+            start();
+            l.RunTask!.Wait(TimeSpan.FromSeconds(60));
+            using var e = JsonDocument.Parse(File.ReadAllText(Path.Combine(l.RunFolder!, "entry.json")));
+            var ev = e.RootElement.GetProperty("evaluation");
+            Thread.Sleep(1100);                                                    // one run folder per second
+            return (ev.GetProperty("select").EnumerateArray().Select(x => x.GetString()!).OrderBy(x => x).ToArray(), ev.GetProperty("depth").GetString()!);
+        }
+        Environment.SetEnvironmentVariable("WB_RUNCONTROL", Path.Combine(_root, "fake_runcontrol.cmd"));
+        try
+        {
+            Assert.Equal("1 check(s) selected", l.SelectProbes(new[] { "geometry.object-overlap" }));
+            var one = Planned(() => l.Run());
+            Assert.Equal(new[] { "geometry.object-overlap" }, one.Select); Assert.Equal("standard", one.Depth);
+            var deep = Planned(() => l.Run(new[] { "state.conditional-geometry" }));
+            Assert.Equal(new[] { "state.conditional-geometry", "state.switch-census" }, deep.Select); Assert.Equal("deep", deep.Depth);
+            Assert.Equal(l.SwitchedOn().OrderBy(x => x).ToArray(), Planned(() => l.Main()).Select);
+        }
+        finally { Environment.SetEnvironmentVariable("WB_RUNCONTROL", null); }
+    }
+
     [Fact]
     public void TheLinesSayHowManyModsTheScanChecks()
     {

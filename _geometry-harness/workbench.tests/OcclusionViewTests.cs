@@ -26,8 +26,12 @@ public sealed class OcclusionViewTests
             Shell.Launcher.SettingsPath = Path.Combine(f.Root, "ui-settings.json");
             Shell.Launcher.OpenProfileAsync("free", f.Root, "P", f.Root).GetAwaiter().GetResult();
             var panel = new StackPanel { Margin = new Thickness(18) };
-            var tile = LauncherView.MakeTile(Launcher.Registry().Single(x => x.Id == OcclusionRows.CheckId));
-            panel.Children.Add(tile); LauncherView.Fill();
+            LauncherView.Fill();
+            // Continue lives beside the main button on the page now: lent to this panel and given back
+            var home = LauncherView.ContinueRun.Parent as Panel;
+            int at = home?.Children.IndexOf(LauncherView.ContinueRun) ?? -1;
+            home?.Children.Remove(LauncherView.ContinueRun);
+            var shown = LauncherView.ContinueRun.Visibility;
             LauncherView.ContinueRun.Visibility = Visibility.Visible;
             panel.Children.Add(LauncherView.ContinueRun);
             panel.Children.Add(Shell.CheckItem(new(OcclusionRows.CheckId, "ran", 1, null) { Lines = lines }));
@@ -47,6 +51,8 @@ public sealed class OcclusionViewTests
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!); using var file = File.Create(path); png.Save(file);
             }
             panel.Children.Remove(LauncherView.ContinueRun); host.Child = null;
+            LauncherView.ContinueRun.Visibility = shown;
+            if (home is not null) home.Children.Insert(at, LauncherView.ContinueRun);
         });
     }
 }
