@@ -392,6 +392,63 @@ static class TexturedScene
         }
     }
 
+    /// <summary>One distinct mesh as the whole-build path reads it (RenderToPng's ReadInline): the built shapes, the hash of
+    /// the bytes the renderer read, the failure that stopped the read, and whether those bytes differ from the bounds read's.</summary>
+    internal sealed record InlineMeshRead(List<NifMeshBuilder.BuiltMesh>? Built, string InputHash, Exception? Failure, bool Changed);
+
+    /// <summary>What the read-ahead read for one distinct mesh: its identity and bounds, and on the whole-build path the mesh.</summary>
+    internal sealed record ReadAheadEntry((NifGeometryModel? Model, string Hash, string? Issue) Source, InlineMeshRead? Inline);
+
+    /// <summary>Distinct meshes read ahead of the reference loop of a build, in parallel (RenderToPng's THE READ-AHEAD): each
+    /// mesh's identity and bounds through <paramref name="readSource"/>, on the whole-build path (<paramref name="inline"/>)
+    /// the mesh itself through <paramref name="readInline"/>, then every texture path those meshes name resolved through
+    /// <paramref name="cache"/> (an archived texture is extracted then). The calling thread answers the window
+    /// (<see cref="RenderStages.Tick"/>) every 15 ms while it waits; when that abandons the build, the read-ahead is cancelled,
+    /// waited for and the abandonment rethrown. An error the reads did not catch themselves is rethrown as it was thrown.
+    /// Returns nothing when not <paramref name="enabled"/>, and the reads of the meshes it reached when cancelled.</summary>
+    internal static IReadOnlyDictionary<string, ReadAheadEntry> ReadAhead(IEnumerable<string> rels, bool enabled, bool inline,
+        Func<string, (NifGeometryModel? Model, string Hash, string? Issue)> readSource, Func<string, string, InlineMeshRead> readInline,
+        AssetCache? cache, int? threads = null)
+    {
+        var done = new System.Collections.Concurrent.ConcurrentDictionary<string, ReadAheadEntry>(StringComparer.OrdinalIgnoreCase);
+        if (!enabled) return done;
+        var distinct = rels.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (distinct.Count == 0) return done;
+        using var cts = new CancellationTokenSource();
+        var options = new ParallelOptions { CancellationToken = cts.Token, MaxDegreeOfParallelism = threads ?? Math.Max(1, Environment.ProcessorCount / 2) };
+        var texturePaths = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+        var work = Task.Run(() =>
+        {
+            Parallel.ForEach(distinct, options, rel =>
+            {
+                var source = readSource(rel);
+                var read = inline ? readInline(rel, source.Hash) : null;
+                done[rel] = new ReadAheadEntry(source, read);
+                foreach (var b in read?.Built ?? [])
+                    foreach (var t in b.TexturePaths.Values)
+                        if (t is { Length: > 0 }) texturePaths.TryAdd(t, 0);
+            });
+            if (cache is not null)
+                // the loop asks the same resolver for the same paths; a path that fails here fails there, and is reported there
+                Parallel.ForEach(texturePaths.Keys, options, t => { try { cache.ResolveAssetPath(t); } catch (Exception) when (!cts.IsCancellationRequested) { } });
+        });
+        try
+        {
+            while (!work.Wait(15)) RenderStages.Tick?.Invoke();
+        }
+        catch (AggregateException ae) when (ae.Flatten().InnerExceptions.Count >= 1)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ae.Flatten().InnerExceptions[0]).Throw();
+        }
+        catch
+        {
+            cts.Cancel();
+            try { work.Wait(); } catch (AggregateException) { /* cancelled: the build is abandoned */ }
+            throw;
+        }
+        return done;
+    }
+
     static List<NifMeshBuilder.BuiltMesh>? NormalizeMeshes(List<NifMeshBuilder.BuiltMesh>? built)
     {
         if (built is null) return null;
@@ -1049,6 +1106,75 @@ static class TexturedScene
         }
         ViewProbe.RenderStages.Open(ViewProbe.RenderStages.SceneBuild,
             "resolving and building every reference's meshes and textures", refs.Count, "references");
+
+        // One distinct mesh's identity and stored bounds: resolved (an archived file is extracted), read, hashed, measured.
+        (NifGeometryModel? Model, string Hash, string? Issue) ReadSource(string rel)
+        {
+            long tr = SceneBuildProfile.Start();
+            var boundPath = meshReadHooks is null ? resolver.ResolveAssetPath(rel) : meshReadHooks.Resolve(rel);
+            SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshResolve, tr);
+            (NifGeometryModel? Model, string Hash, string? Issue) source = (null, "", "model asset missing");
+            if (needOcclusion && boundPath is not null)
+            {
+                long tb = SceneBuildProfile.Start(), boundBytes = 0;
+                try
+                {
+                    var bytes = meshReadHooks?.ReadBytes(boundPath) ?? File.ReadAllBytes(boundPath);
+                    boundBytes = bytes.LongLength;
+                    source = (null, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), null);
+                    var measured = NifGeometry.Measure(bytes);
+                    source = (measured.Model, source.Hash,
+                              measured.Model is null ? "NIF geometry unreadable" : null);
+                }
+                catch (Exception ex) { source = (null, source.Hash, $"asset read failed: {ex.GetType().Name}: {ex.Message}"); }
+                SceneBuildProfile.Stop(SceneBuildProfile.Part.BoundsRead, tb, boundBytes);
+            }
+            return source;
+        }
+
+        // One distinct mesh as the renderer reads it on the whole-build path: built by SkyRender, its root transform removed,
+        // and (when bounds were read) the bytes the renderer read hashed against the bounds read's. Side effects (the error
+        // line, the issue) are the caller's, in reference order.
+        InlineMeshRead ReadInline(string rel, string sourceHash)
+        {
+            List<NifMeshBuilder.BuiltMesh>? built = null;
+            string inputHash = "";
+            long tr = SceneBuildProfile.Start();
+            var abs = meshReadHooks is null ? resolver.ResolveAssetPath(rel) : meshReadHooks.Resolve(rel);
+            SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshResolve, tr);
+            if (abs is null) return new(null, "", null, false);
+            try
+            {
+                NifDumpIfAsked(rel, abs);
+                long tm = SceneBuildProfile.Start();
+                built = meshReadHooks is null ? builder.BuildFromFile(abs) : meshReadHooks.Build(abs);
+                StripNifRootTransform(abs, built);
+                SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshBuild, tm);
+                if (needOcclusion && sourceHash.Length > 0)
+                {
+                    long ti = SceneBuildProfile.Start();
+                    var renderedBytes = meshReadHooks?.ReadBytes(abs) ?? File.ReadAllBytes(abs);
+                    inputHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(renderedBytes));
+                    SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshIdentity, ti, renderedBytes.LongLength);
+                    return new(built, inputHash, null, inputHash != sourceHash);
+                }
+                return new(built, inputHash, null, false);
+            }
+            catch (Exception ex) { return new(built, inputHash, ex, false); }
+        }
+
+        // THE READ-AHEAD. The two reads above are per distinct mesh and touch no shared scene state, so every distinct mesh
+        // of the build is read first, on half the cores, and its textures' paths resolved (an archived texture is extracted
+        // there, not on the window's thread); the loop below then takes each answer instead of reading. The answers are the
+        // same calls on the same inputs, so the picture, the issues and every count are unchanged. The window is answered
+        // meanwhile, and a request for another cell abandons the read-ahead with the build. Not under the test hooks or a
+        // NIF dump, whose calls must happen in reference order.
+        var readAhead = ReadAhead(refs.Select(r => r.MeshRelPath.StartsWith("meshes", StringComparison.OrdinalIgnoreCase)
+                                                   ? r.MeshRelPath : Path.Combine("meshes", r.MeshRelPath)),
+            enabled: meshReadHooks is null && nifDump is not { Length: > 0 },
+            inline: cellScene is null && live is null, ReadSource, ReadInline, cache);
+        SceneBuildProfile.Phase("read-ahead");
+
         foreach (var r in refs)
         {
             ViewProbe.RenderStages.Advance();
@@ -1057,28 +1183,7 @@ static class TexturedScene
             var rel = r.MeshRelPath.StartsWith("meshes", StringComparison.OrdinalIgnoreCase)
                 ? r.MeshRelPath : Path.Combine("meshes", r.MeshRelPath);
             if (!boundsCache.TryGetValue(rel, out var source))
-            {
-                long tr = SceneBuildProfile.Start();
-                var boundPath = meshReadHooks is null ? resolver.ResolveAssetPath(rel) : meshReadHooks.Resolve(rel);
-                SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshResolve, tr);
-                source = (null, "", "model asset missing");
-                if (needOcclusion && boundPath is not null)
-                {
-                    long tb = SceneBuildProfile.Start(), boundBytes = 0;
-                    try
-                    {
-                        var bytes = meshReadHooks?.ReadBytes(boundPath) ?? File.ReadAllBytes(boundPath);
-                        boundBytes = bytes.LongLength;
-                        source = (null, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), null);
-                        var measured = NifGeometry.Measure(bytes);
-                        source = (measured.Model, source.Hash,
-                                  measured.Model is null ? "NIF geometry unreadable" : null);
-                    }
-                    catch (Exception ex) { source = (null, source.Hash, $"asset read failed: {ex.GetType().Name}: {ex.Message}"); }
-                    SceneBuildProfile.Stop(SceneBuildProfile.Part.BoundsRead, tb, boundBytes);
-                }
-                boundsCache[rel] = source;
-            }
+                boundsCache[rel] = source = readAhead.TryGetValue(rel, out var ahead) ? ahead.Source : ReadSource(rel);
             ro.Issue = source.Issue;
             ro.AssetHash = source.Hash;
             depthMeasurement?.Inputs?.Model(rel, source.Hash);
@@ -1087,35 +1192,15 @@ static class TexturedScene
             {
                 if (cellScene is null && live is null)
                 {
-                    built = null;
-                    long tr = SceneBuildProfile.Start();
-                    var abs = meshReadHooks is null ? resolver.ResolveAssetPath(rel) : meshReadHooks.Resolve(rel);
-                    SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshResolve, tr);
-                    if (abs is not null)
+                    var read = readAhead.TryGetValue(rel, out var ahead) && ahead.Inline is { } aheadInline ? aheadInline : ReadInline(rel, source.Hash);
+                    built = read.Built;
+                    rendererInputHash = read.InputHash;
+                    if (read.Failure is { } ex)
                     {
-                        try
-                        {
-                            NifDumpIfAsked(rel, abs);
-                            long tm = SceneBuildProfile.Start();
-                            built = meshReadHooks is null ? builder.BuildFromFile(abs) : meshReadHooks.Build(abs);
-                            StripNifRootTransform(abs, built);
-                            SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshBuild, tm);
-                            if (needOcclusion && source.Hash.Length > 0)
-                            {
-                                long ti = SceneBuildProfile.Start();
-                                var renderedBytes = meshReadHooks?.ReadBytes(abs) ?? File.ReadAllBytes(abs);
-                                rendererInputHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(renderedBytes));
-                                SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshIdentity, ti, renderedBytes.LongLength);
-                                if (rendererInputHash != source.Hash)
-                                    geometryInputIssues[rel] = "model asset changed between bounds and renderer reads";
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.LogError($"BuildFromFile('{rel}')", ex);
-                            geometryInputIssues[rel] = $"renderer geometry read failed: {ex.GetType().Name}: {ex.Message}";
-                        }
+                        logger.LogError($"BuildFromFile('{rel}')", ex);
+                        geometryInputIssues[rel] = $"renderer geometry read failed: {ex.GetType().Name}: {ex.Message}";
                     }
+                    else if (read.Changed) geometryInputIssues[rel] = "model asset changed between bounds and renderer reads";
                 }
                 else
                 {

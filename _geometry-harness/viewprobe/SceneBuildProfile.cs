@@ -129,7 +129,7 @@ internal static class SceneBuildProfile
               + (b1.InMemoryMode ? " (in memory)" : " (extracted to disk)")
             : "";
         string line = $"scene build breakdown ({_what}): {F(Ms(now - _begun))} in all; phases: {phases}; "
-            + $"{_refs:N0} refs, {_distinctMeshes:N0} distinct meshes, {_shapes:N0} shapes; "
+            + $"{_refs:N0} refs, {_distinctMeshes:N0} distinct meshes, {_shapes:N0} shapes; parts (time / calls, summed over the threads that worked): "
             + $"mesh resolve {P(Part.MeshResolve)}, bounds read {P(Part.BoundsRead)} ({MiB(Bytes[(int)Part.BoundsRead])}), "
             + $"mesh build {P(Part.MeshBuild)}, mesh identity {P(Part.MeshIdentity)} ({MiB(Bytes[(int)Part.MeshIdentity])}), "
             + $"place {P(Part.Place)}, mesh upload {P(Part.MeshUpload)} ({MiB(Bytes[(int)Part.MeshUpload])}); "
