@@ -562,7 +562,7 @@ internal static class LauncherView
         if (L.RunTask is { IsCompleted: false }) return "A scan is running; run one check on its own when it has finished.";
         if (L.Instance is null) return "Open a profile first.";
         if (!L.Mods.Any(m => m.Selected)) return "Tick the mod to check first.";
-        if (L.RunBlocker?.Invoke() is { } blocked) return blocked;
+        if (L.RunBlocker?.Invoke() is not null) return StartPage.BlockedTip;          // the page's sentence, not the launcher's
         var c = Launcher.Registry().FirstOrDefault(x => x.Id == id);
         return c is null ? "This is not a check a scan runs." : L.WhyNotHere(c) is { } why ? char.ToUpperInvariant(why[0]) + why[1..] + "." : null;
     }

@@ -390,6 +390,36 @@ public sealed class StartPageWordsTests
         Assert.Equal(Visibility.Visible, seen[1].Shown);
     }
 
+    /// <summary>Review of round 3, should-fix 3: in a window that keeps results open, a tube's greyed "Run only this check"
+    /// says the page's own sentence (StartPage.BlockedTip), never the launcher's raw one.</summary>
+    [Fact]
+    public void RunOnlyThisCheckInAWindowWithResultsSaysThePagesSentence()
+    {
+        var inst = Instance("alone-blocked");
+        Exception? failed = null; bool enabled = true; object? tip = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var l = Shell.Launcher;
+            try
+            {
+                l.SettingsPath = Path.Combine(inst, "settings.json");
+                l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+                l.SelectMods(new[] { "OnMod" }, "set");
+                LauncherView.Build(); LauncherView.Fill();
+                l.RunBlocker = () => "a scene is open in this window; restart the workbench to run another selection.";
+                var m = PipelineView.MenuOf("geometry.route-cut")!;
+                PipelineView.Prepare(m);
+                var run = (MenuItem)m.Items[0];
+                enabled = run.IsEnabled; tip = run.ToolTip;
+            }
+            catch (Exception ex) { failed = ex; }
+            finally { l.RunBlocker = null; }
+        });
+        Assert.True(failed is null, "the Start tab did not build: " + failed);
+        Assert.False(enabled);
+        Assert.Equal(StartPage.BlockedTip, tip);
+    }
+
     [Fact]
     public void TheSentencesTheLauncherPutsOnThePageSayCheckNotProbe()
     {
