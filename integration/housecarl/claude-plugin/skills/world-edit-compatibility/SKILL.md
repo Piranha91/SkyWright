@@ -518,4 +518,4 @@ Report in this order, so the user can stop reading as soon as they have their an
 - Dialogue carried by a world-edit mod is worth a separate look: most contested `DIAL` records are
   contested only on the merged `TIFC` count. The real dialogue conflict surface is the merged line
   order (`housecarl_records` with `project={"form": "info_order"}`) and the rules in houseCARL's own
-  dialogue document (`docs/dialogue.md` in houseCARL's repository).
+  dialogue document in houseCARL's own repository.

@@ -4,8 +4,9 @@
 `integration/housecarl/evalreel.py` (the reel), the report's data
 (`integration/housecarl/reporting-data/report-priorities.json`) and whatever reads the result - a person, a benchmark, a later
 session. Its input is the bundle of [`docs/evaluation-bundle.md`](../../docs/evaluation-bundle.md), with what an
-AI-side evaluation adds in [`AI-EVALUATION.md`](AI-EVALUATION.md); its runs follow houseCARL's run-event contract
-(`standards/HOUSECARL_RUN_EVENTS.md` in the pinned houseCARL, which owns the run log).
+AI-side evaluation adds in [`AI-EVALUATION.md`](AI-EVALUATION.md); its runs use SkyWright's
+[run-log library](../../src/SkyWright.RunLog/RunContract.cs) and [Python adapter](../../scripts/runlog.py),
+which preserve the schema-1 event contract.
 
 **Where the code is.** Everything this contract names is SkyWright's: paths are relative to a SkyWright checkout, the
 compiler, reel, templates, data and tests are in the houseCARL integration module (`integration/housecarl/`), and the

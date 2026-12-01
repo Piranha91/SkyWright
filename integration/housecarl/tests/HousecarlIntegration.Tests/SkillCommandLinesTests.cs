@@ -450,7 +450,7 @@ public sealed class SkillCommandLinesTests
                 string[] bases = w.StartsWith("SW/", StringComparison.Ordinal) ? new[] { Path.Combine(checkout, w[3..]) }
                     : w.StartsWith("references/", StringComparison.Ordinal) ? new[] { Path.Combine(skillDir, w) }
                     : w.StartsWith("Data/", StringComparison.Ordinal) ? new[] { Path.Combine(appData, w[5..]) }
-                    : new[] { Path.Combine(checkout, w), Path.Combine(checkout, "external", "houseCARL", w) };
+                    : new[] { Path.Combine(checkout, w) };
                 if (bases.Any(b => File.Exists(b) || Directory.Exists(b))) r.Checked.Add($"line {l.At}: path {w}");
                 else r.Problems.Add($"line {l.At}: the path {w} does not exist (looked at {string.Join(", ", bases)})");
             }

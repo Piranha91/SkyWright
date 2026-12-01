@@ -3,7 +3,7 @@
 **Class: LIVING.** The houseCARL integration module's part of the bundle contract. SkyWright's own part, what the
 app's controller (`runcontrol`) plans, runs, finalizes, bundles and verifies, is
 [`docs/evaluation-bundle.md`](../../docs/evaluation-bundle.md); this document holds only what an evaluation driven by a
-language model adds to it: record and asset reads imported from houseCARL's server, the live switch-flip check, the
+language model adds to it: record and asset reads from SkyWright's reader (or an explicitly named server), the live switch-flip check, the
 record rows derived from those reads, and supplied media. Paths are relative to a SkyWright checkout. The evaluation
 that produces them is run by `integration/housecarl/evalpipeline.py` and driven by the `world-edit-compatibility`
 skill (`integration/housecarl/claude-plugin/skills/`).

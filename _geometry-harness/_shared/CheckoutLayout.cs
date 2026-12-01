@@ -200,12 +200,6 @@ internal static class CheckoutLayout
 
     // ---- a checkout's sources (tests and the build's own inputs)
 
-    /// <summary>The pinned houseCARL checkout, the submodule.</summary>
-    public static string Housecarl(string root) => Path.Combine(root, "external", "houseCARL");
-
-    /// <summary>The rulebook the generator writes into the submodule's generated/.</summary>
-    public static string Corpus(string root) => Path.Combine(Housecarl(root), "generated", "corpus.json");
-
     /// <summary>The check registry in a checkout's data/.</summary>
     public static string Registry(string root) => Path.Combine(root, "data", "check-registry.json");
 
