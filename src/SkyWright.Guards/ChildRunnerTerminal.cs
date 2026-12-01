@@ -39,6 +39,8 @@ internal static class ChildRunnerTerminal
         results.Add((Get("window") == "yes", $"a parent in a pseudoconsole (a terminal) has a console window (GetConsoleWindow {Get("hwnd")})"));
         results.Add((Get("hwnd-child") == Get("hwnd") && Get("cp-child") == "65001" && Get("oem") != "65001",
                      $"a plain child shares the terminal's console: the same console window ({Get("hwnd-child")}, parent {Get("hwnd")}) and the parent's output code page 65001 (child saw {Get("cp-child")}, this machine's default {Get("oem")})"));
+        results.Add((Get("py-flags") == "0",
+                     $"in a terminal, runlog.no_window() adds no flag, so a Python tool's child shares the terminal's console too (it gave {Get("py-flags")})"));
         results.Add((Get("ctrlc") == "stopped",
                      $"Ctrl+C in the terminal stops a plain child: {Get("ctrlc-detail")}"));
         return results;
@@ -77,6 +79,17 @@ internal static class ChildRunnerTerminal
             var m = Regex.Match(said1, @"hwnd=(0x[0-9a-f]+) .* cp=(\d+)");
             Say("hwnd-child", m.Success ? m.Groups[1].Value : "none");
             Say("cp-child", m.Success ? m.Groups[2].Value : "none");
+
+            // the Python helper, asked from a process in the same terminal: it adds nothing, so its child shares the console
+            if (HarnessShared.CheckoutLayout.FindRoot() is { } root)
+            {
+                var py = new ChildRunner("crg-terminal-py", Path.Combine(dir, "terminal-logs"))
+                    .Run(new ChildJob("crg-terminal-py-job", new[] { "python", "-c",
+                        "import sys; sys.path.insert(0, sys.argv[1]); import runlog; print(runlog.no_window())",
+                        Path.Combine(root, "scripts") }) { CaptureOutput = true });
+                Say("py-flags", (py.StandardOutput ?? "").Trim() is { Length: > 0 } f ? f : $"none (exit {py.ExitCodeUnsigned})");
+            }
+            else Say("py-flags", "none (no checkout found)");
 
             // a process started in a new process group (as a tool that runs this guard may start it) ignores Ctrl+C, and
             // that is inherited; restore normal processing, as a shell in a terminal has it, then handle it here ourselves

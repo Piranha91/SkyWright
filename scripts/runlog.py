@@ -804,16 +804,24 @@ class Run:
 # ----------------------------------------------------------------------- no window --
 
 def no_window(extra=0):
-    """``creationflags`` for a program SkyWright starts and reads the output of: no console window of its own, joined
-    with ``extra``; 0 off Windows, where Popen takes no creation flags. The one owner: every subprocess start in
-    SkyWright's Python tools passes ``creationflags=runlog.no_window()`` (SkyWright.Guards no-console-windows fails one
-    that does not). A console program started by a parent with no console (the WPF app, or a tool it started
-    windowless) gets a new, visible console window; started with CREATE_NO_WINDOW it gets a console with no window, and
-    its own children inherit that console, so they open none either (measured 2026-11-30). Python's page:
-    docs.python.org/3/library/subprocess.html, "Windows Constants" (CREATE_NO_WINDOW, 3.7+, Windows only); Microsoft's:
-    learn.microsoft.com/windows/win32/procthread/process-creation-flags."""
+    """``creationflags`` for a program SkyWright starts and reads the output of, joined with ``extra``: CREATE_NO_WINDOW
+    when this process has no console window, else nothing added; 0 off Windows, where Popen takes no creation flags.
+    The one owner: every subprocess start in SkyWright's Python tools passes ``creationflags=runlog.no_window()``
+    (SkyWright.Guards no-console-windows fails one that does not). A console program started by a parent with no console
+    (the WPF app, or a tool it started windowless) gets a new, visible console window; started with CREATE_NO_WINDOW it
+    gets a console with no window, and its own children inherit that console, so they open none either (measured
+    2026-11-30). A parent with a console window (a terminal) lets the child share it, as before, so Ctrl+C there reaches
+    the child too. GetConsoleWindow is NULL when there is no such console window
+    (learn.microsoft.com/windows/console/getconsolewindow). Python's page: docs.python.org/3/library/subprocess.html,
+    "Windows Constants" (CREATE_NO_WINDOW, 3.7+, Windows only); Microsoft's:
+    learn.microsoft.com/windows/win32/procthread/process-creation-flags, the same rule as SkyWright.Engine's ChildRunner."""
     if sys.platform != "win32":
         return 0
+    import ctypes
+    get_console_window = ctypes.WinDLL("kernel32").GetConsoleWindow
+    get_console_window.restype = ctypes.c_void_p             # an HWND; None when there is no console window
+    if get_console_window():
+        return extra
     return subprocess.CREATE_NO_WINDOW | extra
 
 
