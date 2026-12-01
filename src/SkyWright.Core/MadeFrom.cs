@@ -5,8 +5,10 @@ namespace SkyWright.Core;
 /// <item><see cref="BuiltOn"/>: the plugins a copy was built on, its masters (transitively) that hold the record. The
 /// parent-record rule (<see cref="ParentDelta"/>, the coordinator's M1 ruling of 2026-11-30) measures a plugin's change to
 /// each element against what those plugins together give for it, not against one of them.</item>
-/// <item><see cref="Pole"/>: the newest of them, the one version the lost-edit check reads a plugin's whole copy against
-/// (ruling R5, decisions 154 and 155) through houseCARL's whole-record delta, which takes one version to compare with.</item>
+/// <item><see cref="Pole"/>: the newest of them, the one version houseCARL's whole-record delta compares a copy with. The
+/// lost-edit check reads that delta only on fields every plugin in <see cref="BuiltOn"/> holds alike (there the pole's
+/// value is what they give together) and does not judge the rest (LostEditRule.Disagreeing: the final review's SF4), so
+/// the check and the parent rule measure a plugin's change the same way.</item>
 /// </list></summary>
 public static class MadeFrom
 {
@@ -22,6 +24,17 @@ public static class MadeFrom
         for (int j = 0; j < (i < 0 ? touchers.Count : i); j++)
             if (masters.Contains(touchers[j])) on.Add(touchers[j]);
         return on;
+    }
+
+    /// <summary>The plugins whose copies count as providers of a record, the one predicate the parent rule and the lost-edit
+    /// check share (the final review's SF5): <paramref name="touchers"/> in load order without the partial-form copies
+    /// (<paramref name="partial"/>, by position), which contribute none of their data; a record only one plugin holds keeps it.</summary>
+    public static IReadOnlyList<string> FullCopies(IReadOnlyList<string> touchers, Func<int, bool> partial)
+    {
+        var full = new List<string>(touchers.Count);
+        for (int i = 0; i < touchers.Count; i++)
+            if (touchers.Count == 1 || !partial(i)) full.Add(touchers[i]);
+        return full;
     }
 
     /// <summary>The lost-edit check's version to compare with: the newest of <see cref="BuiltOn"/>; null when the plugin

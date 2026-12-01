@@ -536,13 +536,9 @@ public static class ParentDelta
         }
         int before = view.OrderIndexOf(destination);
         var touching = view.TouchingPlugins(parent) ?? Array.Empty<string>();
-        var providers = new List<string>();
-        for (int pos = 0; pos < touching.Count; pos++)
-        {
-            if (before >= 0 && view.OrderIndexOf(touching[pos]) >= before) continue;
-            if (touching.Count > 1 && view.IsPartialProvider(parent, pos)) continue;   // a partial copy contributes none of its data
-            providers.Add(touching[pos]);
-        }
+        // a partial copy contributes none of its data (MadeFrom.FullCopies, the one predicate the lost-edit check uses too)
+        var providers = MadeFrom.FullCopies(touching, pos => view.IsPartialProvider(parent, pos))
+            .Where(p => before < 0 || view.OrderIndexOf(p) < before).ToList();
         foreach (var p in providers) got[p] = view.FetchRecord(session, p, parent);
         if (!got.ContainsKey(selected.WinnerPlugin)) got[selected.WinnerPlugin] = view.FetchRecord(session, selected.WinnerPlugin, parent);
         // A parent the destination already holds: the destination is the top provider and its own copy the base.
