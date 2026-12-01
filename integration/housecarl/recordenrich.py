@@ -28,7 +28,7 @@ import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its t
 sys.path.insert(0, str(SW.HARNESS))
 sys.path.insert(0, str(SW.SCRIPTS))
 import bundleenrich  # noqa: E402  SkyWright's generic enrichment helpers
-from runlog import Run  # noqa: E402
+from runlog import Run, no_window  # noqa: E402
 
 KINDS = ("record-rows", "order-variant")
 #: the files whose bytes an enrichment record names as its tool
@@ -47,7 +47,7 @@ def verify(d: Path) -> int:
     exe = SW.tool("evalcontrol")
     if not exe.is_file():
         raise bundleenrich.Refused(f"the module's evalcontrol is not at {exe}; build the module (scripts/build.ps1)")
-    return subprocess.run([str(exe), "verify", str(d)], capture_output=True, text=True, timeout=900).returncode
+    return subprocess.run([str(exe), "verify", str(d)], capture_output=True, text=True, timeout=900, creationflags=no_window()).returncode
 
 
 def app_headers(d: Path, manifest: dict) -> dict:

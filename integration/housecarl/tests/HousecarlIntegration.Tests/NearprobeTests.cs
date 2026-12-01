@@ -64,7 +64,7 @@ static class Nearprobe
     /// environment, so only the command line names a load order.</summary>
     public static (int Exit, string Out, string Err) Run(params string[] args)
     {
-        var psi = new ProcessStartInfo(Exe()) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo(Exe()) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var v in new[] { "HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH" }) psi.Environment.Remove(v);
         foreach (var a in args) psi.ArgumentList.Add(a);
         return ModuleTestProcess.Run(psi, "nearprobe");

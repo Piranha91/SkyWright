@@ -9,7 +9,7 @@ public sealed class ModuleTestProcessTests
     {
         var start = new ProcessStartInfo("python")
         {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
         };
         start.ArgumentList.Add("-c");
         start.ArgumentList.Add(code);

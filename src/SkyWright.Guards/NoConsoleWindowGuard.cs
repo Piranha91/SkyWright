@@ -22,10 +22,10 @@ namespace SkyWright.Guards;
 /// Python's: docs.python.org/3/library/subprocess.html (subprocess.CREATE_NO_WINDOW, Windows only, 3.7 and later).
 ///
 /// Two halves:
-///   (1) source: every C# start site outside integration/ and the folders that are not SkyWright's source
+///   (1) source: every C# start site outside the folders that are not SkyWright's source
 ///       (<see cref="FenceGuard.NotSource"/>: the pin, build output, the owner's notes and the rest) (a <c>new ProcessStartInfo</c>, or Process.Start
 ///       given a program by name) sets <c>CreateNoWindow = true</c> in its statement or the four lines after it, and every
-///       subprocess start in SkyWright's own Python tools (scripts/ and _geometry-harness/, test files apart: they run
+///       subprocess start in SkyWright's own Python tools (scripts/, _geometry-harness/ and integration/, test files apart: they run
 ///       under a windowless harness parent and inherit its console) passes <c>runlog.no_window()</c>. A start meant to
 ///       show the user something, or to print into the caller's own console, is on <see cref="ShownList"/> with its reason;
 ///       an entry there that matches nothing fails, so a removed site leaves the list.
@@ -63,9 +63,7 @@ internal static class NoConsoleWindowGuard
     ];
 
     // Folders that are not SkyWright's source are FenceGuard.NotSource's to name (one owner; the owner's notes
-    // repository _claude among them). This guard's own scope (summary, half 1) leaves out only the integration module:
-    // that is SkyWright source, but not this check's.
-    static readonly string[] OutOfScope = ["integration"];
+    // repository _claude among them). The integration module is source and is checked alongside the app.
 
     public static int RunGuard(string[] args)
     {
@@ -181,7 +179,7 @@ internal static class NoConsoleWindowGuard
         {
             var dir = stack.Pop();
             foreach (var d in Directory.GetDirectories(dir))
-                if (!FenceGuard.IsNotSource(d) && !OutOfScope.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)) stack.Push(d);
+                if (!FenceGuard.IsNotSource(d)) stack.Push(d);
             foreach (var f in Directory.GetFiles(dir, "*" + ext)) yield return f;
         }
     }

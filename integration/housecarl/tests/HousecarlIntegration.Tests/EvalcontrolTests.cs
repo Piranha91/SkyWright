@@ -26,7 +26,7 @@ public class EvalcontrolTests
 
     static (int exit, string stdout, string stderr) Run(params string[] args)
     {
-        var psi = new ProcessStartInfo(Exe()) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo(Exe()) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
         return ModuleTestProcess.Run(psi, "evalcontrol");
     }
