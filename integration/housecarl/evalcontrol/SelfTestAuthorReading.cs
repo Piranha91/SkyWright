@@ -5,11 +5,11 @@ namespace EvalControl;
 
 public static partial class SelfTest
 {
-    // The import boundary uses controlled child results here. Python's quote controls and the real pagetext ->
-    // verifier pipeline live in test_authorreading.py; this does not claim the stub interpreted any page.
+    // Boundary faults use controlled child results; the two real-pipeline cases run pagetext and Python through
+    // Import on a synthetic profile and synthetic model reading. Neither fixture claims to interpret an author's page.
     static void AuthorReadingCases()
     {
-        foreach (string shape in new[] { "accepted", "descriptor interpreter", "wrong target", "missing neighbour", "unavailable page",
+        foreach (string shape in new[] { "accepted", "descriptor interpreter", "real pipeline", "wrong facts hash", "wrong target", "missing neighbour", "unavailable page",
                      "profile mismatch", "changed prepared text", "unread page", "quote refused", "changed claims", "blocked prerequisite", "wrong arm" })
             Case("author-reading import: " + shape, () => AuthorReadingCase(shape));
     }
@@ -17,6 +17,7 @@ public static partial class SelfTest
     static string? AuthorReadingCase(string shape)
     {
         using var t = new Temp();
+        bool realPipeline = shape is "real pipeline" or "wrong facts hash";
         const string cid = "patch.author-advice", aid = "baseline";
         void Write(string path, object doc) => PyJson.WriteEvalFile(t.At(path), doc);
         t.Write("instance/mods/Alpha/Alpha.esp", new byte[] { 1, 2 });
@@ -44,7 +45,48 @@ public static partial class SelfTest
         if (shape == "missing neighbour") originalPages.RemoveAt(1);
         if (shape == "unavailable page") D(originalPages[1])["status"] = "unavailable";
         var pages = new PyDict { ["targetPageId"] = shape == "wrong target" ? 9009L : 9001L, ["pages"] = originalPages };
+        string? preparedFactsHash = null;
+        if (realPipeline)
+        {
+            void Text(string path, string text) => t.Write(path, System.Text.Encoding.UTF8.GetBytes(text));
+            Text("instance/ModOrganizer.ini", "[General]\nselected_profile=@ByteArray(P)\n");
+            Text("instance/profiles/P/modlist.txt", "+Alpha\n+Beta\n");
+            Text("instance/profiles/P/loadorder.txt", "Alpha.esp\nBeta.esp\n");
+            Text("instance/profiles/P/plugins.txt", "*Alpha.esp\n*Beta.esp\n");
+            Text("instance/mods/Alpha/meta.ini", "[General]\nmodid=9001\n");
+            Directory.CreateDirectory(t.At("game/Data"));
+            Directory.CreateDirectory(t.At("instance/overwrite"));
+            foreach (long id in new[] { 9001L, 9002L })
+                Write($"raw-{id}.json", new PyDict { ["modId"] = id, ["readDate"] = "2026-11-30", ["readAt"] = "2026-12-01T00:00:01.125Z",
+                    ["data"] = new PyDict { ["modFiles"] = new List<object?>(), ["mod"] = new PyDict { ["modId"] = id,
+                        ["name"] = $"Synthetic {id}", ["description"] = id == 9001 ? "Alpha.esp follows Beta.esp." : "A synthetic neighbour page.",
+                        ["updatedAt"] = "2026-11-01T00:00:00Z", ["modRequirements"] = new PyDict { ["nexusRequirements"] = new PyDict { ["nodes"] = new List<object?>() } } } } });
+            string exe = PlanIdentity.ProbeExe(ModuleRows.ProbeBuild(), "pagetext");
+            var prepare = ChildLaunch.RunJob("test-author-preparation", t.At("prepare-log"), ChildRunner.Now() + 120,
+                new ChildJob("prepare", new[] { exe, "--mod", "9001", "--with", "9002", "--page", "9001=" + t.At("raw-9001.json"),
+                    "--page", "9002=" + t.At("raw-9002.json"), "--instance", t.At("instance"), "--profile", "P", "--game", t.At("game"), "--out", t.At("initial") }, t.Root));
+            if (prepare.ExitCode != 0) return "real preparation failed: " + File.ReadAllText(t.At("prepare-log/prepare.txt"));
+            pages = D(PyJson.LoadEvalFile(t.At("initial/pages.json")));
+            preparedFactsHash = Hashing.Sha256File(t.At("initial/profile-facts.json"));
+            // Equivalent instance spelling must regenerate the same canonical facts bytes.
+            D(plan["options"])["instance"] = t.At("instance") + Path.DirectorySeparatorChar + ".";
+        }
         Write("pages.json", pages); Write("claims.json", new PyDict { ["model"] = "controlled boundary fixture" });
+        if (realPipeline)
+        {
+            var preparedPages = Ev.Items(pages["pages"]).OfType<PyDict>().ToList();
+            var targetPage = preparedPages.Single(p => Ev.Eq(p.Get("pageId"), 9001L));
+            var passage = Ev.Items(targetPage["passages"]).OfType<PyDict>().Single();
+            Write("claims.json", new PyDict { ["schemaVersion"] = 1L, ["targetPageId"] = 9001L, ["model"] = "synthetic model fixture",
+                ["profileSha256"] = shape == "wrong facts hash" ? new string('0', 64) : preparedFactsHash,
+                ["readings"] = preparedPages.Select(p => (object?)new PyDict { ["pageId"] = p["pageId"], ["textSha256"] = p["textSha256"], ["state"] = "read" }).ToList(),
+                ["claims"] = new List<object?> { new PyDict { ["id"] = "synthetic-order", ["pageId"] = 9001L, ["textSha256"] = targetPage["textSha256"],
+                    ["kind"] = "order", ["interpretation"] = "The synthetic reading places Beta before Alpha.",
+                    ["quotes"] = new List<object?> { new PyDict { ["passageId"] = passage["id"], ["start"] = passage["start"], ["end"] = passage["end"], ["quote"] = passage["text"] } },
+                    ["mentions"] = new List<object?> { new PyDict { ["id"] = "a", ["asWritten"] = "Alpha.esp", ["confidence"] = "high", ["reference"] = new PyDict { ["plugin"] = "Alpha.esp" } },
+                        new PyDict { ["id"] = "b", ["asWritten"] = "Beta.esp", ["confidence"] = "high", ["reference"] = new PyDict { ["plugin"] = "Beta.esp" } } },
+                    ["order"] = new List<object?> { "b", "a" } } } });
+        }
         var doc = new PyDict { ["armId"] = aid, ["pages"] = "pages.json", ["pagesSha256"] = Hashing.Sha256File(t.At("pages.json")),
             ["claims"] = "claims.json", ["claimsSha256"] = Hashing.Sha256File(t.At("claims.json")) };
         if (shape == "descriptor interpreter") doc["python"] = t.At("untrusted-checker.exe");
@@ -58,6 +100,11 @@ public static partial class SelfTest
         {
             children++;
             if (deadline is null || deadline <= ChildRunner.Now()) throw new Exception("child has no deadline");
+            if (realPipeline)
+            {
+                if (job.Id == "verify-author-reading") verifierPython = job.Argv[0];
+                return real(op, log, deadline, job);
+            }
             var args = job.Argv.ToList(); string outDir = args[args.IndexOf("--out") + 1];
             Directory.CreateDirectory(outDir); Directory.CreateDirectory(log);
             File.WriteAllText(Path.Combine(log, job.Id + ".txt"), "controlled child diagnostic");
@@ -87,10 +134,18 @@ public static partial class SelfTest
         (int exit, string stdout, string stderr) result;
         try { result = Captured(() => AuthorReadingImport.Import(opened, "test-reading", null, null)); }
         finally { ChildLaunch.RunJob = real; }
-        if (shape is not ("accepted" or "descriptor interpreter"))
+        if (shape is not ("accepted" or "descriptor interpreter" or "real pipeline"))
         {
             int expectedChildren = shape is "profile mismatch" or "changed prepared text" ? 1
-                : shape is "unread page" or "quote refused" or "changed claims" ? 2 : 0;
+                : shape is "unread page" or "quote refused" or "changed claims" or "wrong facts hash" ? 2 : 0;
+            if (shape == "wrong facts hash")
+            {
+                var diagnostic = Directory.EnumerateFiles(t.At("imports"), "verify-author-reading.txt", SearchOption.AllDirectories).SingleOrDefault();
+                if (diagnostic is null || !File.ReadAllText(diagnostic).Contains("profile-facts hash"))
+                    return "real verifier did not name the mismatched facts hash: " + result.stderr;
+                if (AuthorReadingImport.UncreditedAttempt(t.Root, plan, cid, aid)?.Get("credited") is not false)
+                    return "real refused import did not retain its uncredited attempt";
+            }
             if (shape is "unavailable page" or "quote refused" or "missing neighbour")
             {
                 var refusedRows = ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict());
@@ -116,6 +171,17 @@ public static partial class SelfTest
             || !Ev.Eq(interpreter.Get("pythonSha256"), Hashing.Sha256File(verifierPython)))
             return "the receipt did not bind the resolved verifier interpreter and its bytes";
         var files = Ev.Items(receipt.Get("outputs")).OfType<PyDict>().ToList();
+        if (realPipeline)
+        {
+            var facts = files.Single(f => Path.GetFileName(Ev.Str(f.Get("path"))) == "profile-facts.json");
+            var reportFile = files.Single(f => Path.GetFileName(Ev.Str(f.Get("path"))) == "report-9001.json");
+            var report = D(PyJson.LoadEvalFile(t.At(Ev.Str(reportFile["path"]))));
+            var rules = Ev.Items(report.Get("rules")).OfType<PyDict>().ToList();
+            if (!Ev.Eq(facts.Get("sha256"), preparedFactsHash) || Ev.Items(report.Get("claims")).Count() != 1
+                || rules.Count != 1 || !Ev.Eq(rules[0].Get("before"), "Beta.esp") || !Ev.Eq(rules[0].Get("after"), "Alpha.esp")
+                || !Ev.Eq(rules[0].Get("hardness"), "advice"))
+                return "real import lost canonical facts bytes, the verified claim or its advisory order";
+        }
         foreach (string file in new[] { "claims.json", "archive-9001.json", "archive-9002.json", "profile-facts.json", "report-9001.json", "rules-9001.json" })
             if (!files.Any(f => Path.GetFileName(Ev.Str(f.Get("path"))) == file && PlanArms.IsSha256(f.Get("sha256")))) return $"missing hashed evidence {file}";
         if (Ev.OrEmpty(receipt.Get("result")).Get("detector") is not "catalogue") return "a model reading was credited as a detector verdict";
