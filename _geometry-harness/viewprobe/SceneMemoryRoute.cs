@@ -7,18 +7,23 @@ namespace ViewProbe;
 /// and take the lean way; lean when the machine or a limit does not have it; never a bare failure).
 ///
 /// <para>The fast way reads a scene's distinct meshes on half the cores ahead of the build and keeps the session's resolver
-/// and mesh reads for its next scene (TexturedScene.ReadAhead, SceneSessionReuse). Measured on Markarth, Riverwood and a
-/// wilderness cell (scene-build-profile runs sb2 against sa2, three sessions each): the app's peak working set rose 0.7-1.0
-/// GB and its peak commit 0.6-1.2 GB over the one-thread build that keeps nothing. The lean way is that one-thread build:
-/// the read-ahead on one thread, a new resolver and nothing kept between scenes.</para>
+/// and mesh reads for its next scene (TexturedScene.ReadAhead, SceneSessionReuse), and keeps the archived files it read in
+/// memory, up to TexturedScene.ArchiveStoreBudgetBytes. The lean way is the one-thread build: the read-ahead on one
+/// thread, a new resolver, nothing kept between scenes, and archived files extracted to disk. What the fast way costs
+/// beyond it is <see cref="FastExtraBytes"/>, measured.</para>
 ///
 /// <para>Uses the readings MemoryRoute.cs takes (MemoryReadingsReader, which honours its test stand-in
 /// <see cref="MemoryReadingsReader.TestVariable"/>) and its list of the programs to close; the need is this build's own,
 /// not contactprobe's.</para></summary>
 internal static class SceneMemoryRoute
 {
-    /// <summary>What the fast way needs beyond the lean way: the largest measured rise of peak commit, 1.2 GB.</summary>
-    internal const long FastExtraBytes = 1_200_000_000L;
+    /// <summary>What the fast way needs beyond the lean way: the largest measured rise of the app's peak commit, 4.2 GB.
+    /// The fast way now also keeps archived files in memory (TexturedScene.ArchiveStoreBudgetBytes, 1536 MiB) where the
+    /// lean way extracts them, so this is measured on that build (scene-build-profile round 3, logs/budget-table.txt):
+    /// seven-scene sessions on the fast way peaked at 8,386 and 8,779 MiB commit (runs r1-s-c1536, r2-s-c1536) and the
+    /// lean way at 4,812 to 5,343 MiB (round 2's lean-s1 and mlean-s1, round 3's r3-s-lean); the largest rise is 8,779 -
+    /// 4,812 = 3,967 MiB, 4.16 GB, rounded up. Round 1's 1.2 GB was measured on the extracting build before part 2.</summary>
+    internal const long FastExtraBytes = 4_200_000_000L;
 
     /// <summary>The fast way's need with MemoryRoute's margin: memory that must be free for it.</summary>
     internal static long FastNeed => (long)Math.Ceiling(FastExtraBytes * (1 + MemoryRoute.Margin));

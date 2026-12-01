@@ -63,6 +63,24 @@ public sealed class SceneMemoryRouteTests
         finally { Environment.SetEnvironmentVariable(MemoryReadingsReader.TestVariable, before); }
     }
 
+    /// <summary>The line sits at the measured need (round 3: a 4.2 GB rise of peak commit with the 1536 MiB store, plus
+    /// MemoryRoute's margin): a byte under it takes the lean way, at or over it the fast way.</summary>
+    [Fact]
+    public void The_fast_way_starts_at_its_measured_need()
+    {
+        Assert.Equal(4_200_000_000L, SceneMemoryRoute.FastExtraBytes);
+        Assert.Equal(5_250_000_000L, SceneMemoryRoute.FastNeed);
+        long need = SceneMemoryRoute.FastNeed;
+        var under = SceneMemoryRoute.Decide(new MemoryReadings(64 * GB, need - 1, 2 * GB, null, "none"), Others, 12, "test");
+        Assert.True(under.Lean);
+        Assert.Equal(MemoryCase.Contended, under.Case);
+        var at = SceneMemoryRoute.Decide(new MemoryReadings(64 * GB, need, 2 * GB, null, "none"), Others, 12, "test");
+        Assert.False(at.Lean);
+        var over = SceneMemoryRoute.Decide(new MemoryReadings(64 * GB, need + 1, 2 * GB, null, "none"), Others, 12, "test");
+        Assert.False(over.Lean);
+        Assert.StartsWith("scene memory: fast (memory free)", over.Line);
+    }
+
     [Fact]
     public void The_lean_way_reads_ahead_on_one_thread()
     {
