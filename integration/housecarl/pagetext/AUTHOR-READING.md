@@ -54,9 +54,9 @@ availability, including unknown and inapplicable readings.
 For an evaluation row planned as `author-reading`, use `evalcontrol import --run AI
 --file reading-import.json`. Its schema-1 descriptor names `planId`, `checkId`,
 `armId`, `pages` and `claims` paths, and their exact `pagesSha256` and
-`claimsSha256`. Relative paths are relative to the descriptor. Optional `python`
-selects the interpreter executable; otherwise the documented `python` on PATH is
-used. The verifier script is always this module's owned script, not a supplied one.
+`claimsSha256`. Relative paths are relative to the descriptor. The module resolves
+`python` from its process PATH and records the executable's absolute path and hash;
+the descriptor cannot select it. The verifier script is this module's owned script.
 
 The import checks prerequisites, the baseline arm's ordered plugin identities and
 hashes, and the target plus every neighbouring mod page the frozen configuration

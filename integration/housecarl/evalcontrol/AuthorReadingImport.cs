@@ -28,6 +28,20 @@ public static class AuthorReadingImport
         return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, rel, "authorreading.py"));
     }
 
+    // Like the module's other Python launches, use python from the process environment. Resolve it before
+    // entering the descriptor's folder, so neither the descriptor nor a neighbour executable selects the checker.
+    static string Python()
+    {
+        foreach (string entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+        {
+            string folder = entry.Trim().Trim('"');
+            if (!Path.IsPathFullyQualified(folder)) continue;
+            string candidate = Path.Combine(folder, OperatingSystem.IsWindows() ? "python.exe" : "python");
+            if (File.Exists(candidate)) return Path.GetFullPath(candidate);
+        }
+        throw new Refusal("the author-reading verifier cannot find python on PATH; install Python or correct the module's launch environment and retry");
+    }
+
     static void Child(string op, IReadOnlyList<string> argv, string log, string cwd)
     {
         var got = ChildLaunch.RunJob("evalcontrol-" + op, log, ChildRunner.Now() + 120,
@@ -90,9 +104,10 @@ public static class AuthorReadingImport
             string pageExe = PlanIdentity.ProbeExe(ModuleRows.ProbeBuild(), "pagetext");
             string verifier = Verifier();
             Need(File.Exists(pageExe) && File.Exists(verifier), "pagetext or the owned quotation verifier is missing; build this module and retry");
+            string python = Python();
             var inputHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             void Bind(string path) { inputHashes[path] = Hashing.Sha256File(path); }
-            foreach (string p in new[] { pagesPath, claimsPath, verifier, Path.ChangeExtension(pageExe, ".dll") }) Bind(p);
+            foreach (string p in new[] { pagesPath, claimsPath, python, verifier, Path.ChangeExtension(pageExe, ".dll") }) Bind(p);
             File.WriteAllBytes(Path.Combine(pending, "import.json"), o.ManifestBytes);
             File.Copy(claimsPath, Path.Combine(pending, "claims.json"));
             File.Copy(pagesPath, Path.Combine(pending, "supplied-pages.json"));
@@ -133,7 +148,6 @@ public static class AuthorReadingImport
             CheckProfile(facts, arm);
             foreach (var input in Ev.Items(facts.Get("inputs")).OfType<PyDict>())
                 if (PlanArms.IsSha256(input.Get("sha256"))) inputHashes[Text(input, "path")] = Text(input, "sha256");
-            string python = doc.Get("python") is null ? "python" : Text(doc, "python");
             Child("verify-author-reading", [python, verifier, "--pages", Path.Combine(prepared, "pages.json"),
                 "--claims", Path.Combine(pending, "claims.json"), "--facts", factsPath, "--out", verified], logs, sourceFolder);
             string reportName = $"report-{Ev.Str(target)}.json";
@@ -159,7 +173,8 @@ public static class AuthorReadingImport
                     ["registrySha256"] = PyValue.Dict(plan["registry"])["sha256"], ["scopeSha256"] = PyValue.Dict(plan["scope"])["sha256"],
                     ["optionsSha256"] = Hashing.Sha256Text(PyJson.Canonical(plan["options"])), ["programs"] = o.Programs,
                     ["inputs"] = inputHashes.Select(x => (object?)new PyDict { ["path"] = x.Key, ["sha256"] = x.Value, ["part"] = Kind }).ToList(),
-                    ["authorReading"] = new PyDict { ["python"] = python, ["verifier"] = verifier, ["verifierSha256"] = inputHashes[verifier] } },
+                    ["authorReading"] = new PyDict { ["python"] = python, ["pythonSha256"] = inputHashes[python],
+                        ["verifier"] = verifier, ["verifierSha256"] = inputHashes[verifier] } },
                 validation: new PyDict { ["accepted"] = true, ["rejections"] = new List<object?>(), ["identityLimits"] = new List<object?>() },
                 result: new PyDict { ["execution"] = "completed", ["detector"] = "catalogue", ["findings"] = count,
                     ["coverage"] = new List<object?> { new PyDict { ["Population"] = "required author pages", ["Judged"] = (long)required.Count, ["Unjudgeable"] = 0L } },

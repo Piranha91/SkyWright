@@ -9,7 +9,7 @@ public static partial class SelfTest
     // verifier pipeline live in test_authorreading.py; this does not claim the stub interpreted any page.
     static void AuthorReadingCases()
     {
-        foreach (string shape in new[] { "accepted", "wrong target", "missing neighbour", "unavailable page",
+        foreach (string shape in new[] { "accepted", "descriptor interpreter", "wrong target", "missing neighbour", "unavailable page",
                      "profile mismatch", "changed prepared text", "unread page", "quote refused", "changed claims", "blocked prerequisite", "wrong arm" })
             Case("author-reading import: " + shape, () => AuthorReadingCase(shape));
     }
@@ -46,12 +46,14 @@ public static partial class SelfTest
         var pages = new PyDict { ["targetPageId"] = shape == "wrong target" ? 9009L : 9001L, ["pages"] = originalPages };
         Write("pages.json", pages); Write("claims.json", new PyDict { ["model"] = "controlled boundary fixture" });
         var doc = new PyDict { ["armId"] = aid, ["pages"] = "pages.json", ["pagesSha256"] = Hashing.Sha256File(t.At("pages.json")),
-            ["claims"] = "claims.json", ["claimsSha256"] = Hashing.Sha256File(t.At("claims.json")), ["python"] = "explicit-test-python" };
+            ["claims"] = "claims.json", ["claimsSha256"] = Hashing.Sha256File(t.At("claims.json")) };
+        if (shape == "descriptor interpreter") doc["python"] = t.At("untrusted-checker.exe");
         var ledger = ImportRows.OverlayLedger(t.Root, plan);
         ledger.Doc = new PyDict { ["schemaVersion"] = 1L, ["planId"] = plan["planId"], ["entries"] = new PyDict(), ["runIds"] = new List<object?>() };
         var opened = new ImportResults.Opened(t.Root, t.At("import.json"), plan, ledger, doc, PyJson.Utf8(PyJson.Dumps(doc)), new PyDict(), check, arm);
         var real = ChildLaunch.RunJob;
         int children = 0;
+        string? verifierPython = null;
         ChildLaunch.RunJob = (op, log, deadline, job) =>
         {
             children++;
@@ -71,7 +73,9 @@ public static partial class SelfTest
             }
             else
             {
-                if (args[0] != "explicit-test-python" || Path.GetFileName(args[1]) != "authorreading.py" || !args.Contains("--facts")) throw new Exception("wrong verifier command");
+                if (!Path.IsPathFullyQualified(args[0]) || !File.Exists(args[0]) || args[0] == doc.Get("python") as string
+                    || Path.GetFileName(args[1]) != "authorreading.py" || !args.Contains("--facts")) throw new Exception("verifier interpreter was not resolved independently of the descriptor");
+                verifierPython = args[0];
                 if (shape == "quote refused") return new ChildResult(job.Id, 2, 0, null, 1);
                 if (shape == "changed claims") File.AppendAllText(t.At("claims.json"), " ");
                 PyJson.WriteEvalFile(Path.Combine(outDir, "report-9001.json"), new PyDict { ["readingStatus"] = shape == "unread page" ? "incomplete" : "read",
@@ -83,7 +87,7 @@ public static partial class SelfTest
         (int exit, string stdout, string stderr) result;
         try { result = Captured(() => AuthorReadingImport.Import(opened, "test-reading", null, null)); }
         finally { ChildLaunch.RunJob = real; }
-        if (shape != "accepted")
+        if (shape is not ("accepted" or "descriptor interpreter"))
         {
             int expectedChildren = shape is "profile mismatch" or "changed prepared text" ? 1
                 : shape is "unread page" or "quote refused" or "changed claims" ? 2 : 0;
@@ -92,6 +96,10 @@ public static partial class SelfTest
         }
         if (result.exit != 0 || children != 2) return $"import failed: {result.exit}, {children} children, {result.stderr}";
         var receipt = ReadReceipt(t.At($"receipts/{cid}__{aid}.json"));
+        var interpreter = Ev.OrEmpty(Ev.OrEmpty(receipt.Get("consumed")).Get("authorReading"));
+        if (verifierPython is null || !Ev.Eq(interpreter.Get("python"), verifierPython)
+            || !Ev.Eq(interpreter.Get("pythonSha256"), Hashing.Sha256File(verifierPython)))
+            return "the receipt did not bind the resolved verifier interpreter and its bytes";
         var files = Ev.Items(receipt.Get("outputs")).OfType<PyDict>().ToList();
         foreach (string file in new[] { "claims.json", "archive-9001.json", "archive-9002.json", "profile-facts.json", "report-9001.json", "rules-9001.json" })
             if (!files.Any(f => Path.GetFileName(Ev.Str(f.Get("path"))) == file && PlanArms.IsSha256(f.Get("sha256")))) return $"missing hashed evidence {file}";
