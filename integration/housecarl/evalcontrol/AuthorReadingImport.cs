@@ -42,12 +42,26 @@ public static class AuthorReadingImport
         throw new Refusal("the author-reading verifier cannot find python on PATH; install Python or correct the module's launch environment and retry");
     }
 
-    static void Child(string op, IReadOnlyList<string> argv, string log, string cwd)
+    static void Child(string op, IReadOnlyList<string> argv, string log, string cwd, string run)
     {
         var got = ChildLaunch.RunJob("evalcontrol-" + op, log, ChildRunner.Now() + 120,
             new ChildJob(op, argv, cwd));
-        Need(got.ExitCode == 0 && string.IsNullOrEmpty(got.Stopped),
-            $"author reading {op} did not complete (see {Path.Combine(log, op + ".txt")}); correct the named evidence and import again");
+        if (got.ExitCode == 0 && string.IsNullOrEmpty(got.Stopped)) return;
+        string logPath = Path.Combine(log, op + ".txt");
+        string? cause = null;
+        bool stderr = false;
+        if (File.Exists(logPath))
+            foreach (string line in File.ReadLines(logPath))
+            {
+                // ChildRunner's log keeps stderr after stdout; never present stdout as the verifier's refusal.
+                if (line == "---- stderr ----") { stderr = true; continue; }
+                if (stderr && !string.IsNullOrWhiteSpace(line)) cause = line.Trim();
+            }
+        if (cause?.StartsWith("REFUSED: ", StringComparison.Ordinal) == true) cause = cause[9..];
+        cause = cause?.Replace(Path.GetFullPath(run), "<run>", StringComparison.OrdinalIgnoreCase);
+        if (cause?.Length > 8192) cause = cause[..8192];
+        throw new Refusal($"author reading {op} did not complete" + (cause is null ? "" : ": " + cause)
+            + "; correct the named evidence and import again (the child log is kept with the uncredited attempt)");
     }
 
     static string AttemptPath(string run, string cid, string aid) => Path.Combine(run, "imports", Ledger.Key(cid, aid, null) + "-attempt.json");
@@ -155,7 +169,7 @@ public static class AuthorReadingImport
                 if (source.Get("kind") is "named-catalogue") Need(source.Get("catalog") is string, $"page {id} has no named catalogue origin");
                 else argv.AddRange(["--page", id + "=" + raw]);
             }
-            Child("prepare-author-pages", argv, logs, sourceFolder);
+            Child("prepare-author-pages", argv, logs, sourceFolder, run);
             var regenerated = Read(Path.Combine(prepared, "pages.json"));
             var freshPages = Ev.Items(regenerated.Get("pages")).OfType<PyDict>().ToList();
             foreach (var before in originals)
@@ -172,7 +186,7 @@ public static class AuthorReadingImport
             foreach (var input in Ev.Items(facts.Get("inputs")).OfType<PyDict>())
                 if (PlanArms.IsSha256(input.Get("sha256"))) inputHashes[Text(input, "path")] = Text(input, "sha256");
             Child("verify-author-reading", [python, "-E", "-s", verifier, "--pages", Path.Combine(prepared, "pages.json"),
-                "--claims", Path.Combine(pending, "claims.json"), "--facts", factsPath, "--out", verified], logs, sourceFolder);
+                "--claims", Path.Combine(pending, "claims.json"), "--facts", factsPath, "--out", verified], logs, sourceFolder, run);
             string reportName = $"report-{Ev.Str(target)}.json";
             var report = Read(Path.Combine(verified, reportName));
             Need(Ev.Eq(report.Get("readingStatus"), "read") && Ev.Eq(report.Get("label"), Label),

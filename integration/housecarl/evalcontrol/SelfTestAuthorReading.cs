@@ -130,7 +130,11 @@ public static partial class SelfTest
                     || args[1] != "-E" || args[2] != "-s" || Path.GetFileName(args[3]) != "authorreading.py" || !args.Contains("--facts"))
                     throw new Exception("verifier interpreter was not isolated from Python startup hooks and resolved independently of the descriptor");
                 verifierPython = args[0];
-                if (shape == "quote refused") return new ChildResult(job.Id, 2, 0, null, 1);
+                if (shape == "quote refused")
+                {
+                    File.WriteAllText(Path.Combine(log, job.Id + ".txt"), "controlled stdout\n---- stderr ----\nREFUSED: claim 'quoted-line': quote is not verbatim\n");
+                    return new ChildResult(job.Id, 2, 0, null, 1);
+                }
                 if (shape == "changed claims") File.AppendAllText(t.At("claims.json"), " ");
                 PyJson.WriteEvalFile(Path.Combine(outDir, "report-9001.json"), new PyDict { ["readingStatus"] = shape == "unread page" ? "incomplete" : "read",
                     ["label"] = AuthorReadingImport.Label, ["claims"] = new List<object?>(), ["rules"] = new List<object?>(), ["clashes"] = new List<object?>() });
@@ -167,6 +171,9 @@ public static partial class SelfTest
                     return "real verifier did not name the mismatched facts hash: " + result.stderr;
                 if (AuthorReadingImport.UncreditedAttempt(t.Root, plan, cid, aid)?.Get("credited") is not false)
                     return "real refused import did not retain its uncredited attempt";
+                string note = Ev.Str(D(ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict()).Single()).Get("statementsNote"));
+                if (!note.Contains("profile-facts hash") || note.Contains(t.Root, StringComparison.OrdinalIgnoreCase))
+                    return "the real verifier's cause was lost or the run path reached the report";
             }
             if (shape is "unavailable page" or "quote refused" or "missing neighbour")
             {
@@ -179,6 +186,9 @@ public static partial class SelfTest
                     return "a refused import lost its uncredited attempt, page availability or one-line reason";
                 string cause = shape == "quote refused" ? "verify-author-reading did not complete" : "required";
                 if (!note.Contains(cause)) return "the refused attempt lost its cause";
+                if (shape == "quote refused" && (!note.Contains("claim 'quoted-line': quote is not verbatim")
+                    || note.Contains(t.Root, StringComparison.OrdinalIgnoreCase)))
+                    return "the quote refusal lost its claim-specific cause or exposed the run path";
                 if (shape is "unavailable page" or "missing neighbour"
                     && !keptPages.Any(p => Ev.Eq(p.Get("pageId"), 9002L) && Ev.Eq(p.Get("availability"), "unavailable")))
                     return "the refused attempt did not name the missing neighbour";
