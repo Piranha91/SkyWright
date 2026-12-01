@@ -224,7 +224,8 @@ public sealed class ParentGateTests : IDisposable
     }
 
     /// <summary>Review must-fix 4: one window per record. A second open of a record already open, or still being planned
-    /// (two quick clicks), brings that one forward; two states for one load order, patch and record never exist.</summary>
+    /// (two quick clicks), brings that one forward; two writable states for one load order and record never exist, whatever
+    /// patch each route plans it in (re-review must-fix 2).</summary>
     [Fact]
     public async Task ARecordAlreadyOpenIsBroughtForwardNotOpenedTwice()
     {
@@ -240,8 +241,19 @@ public sealed class ParentGateTests : IDisposable
                 var second = RecordConflictWindow.OpenAsync(Target, _cell, NewPatch);   // a second click while the first plans
                 await Task.WhenAll(first, second);
                 await RecordConflictWindow.OpenAsync(Target, _cell, NewPatch);          // and once it is open
+                // re-review must-fix 2: the repair desk's route plans the record in its own patch; it meets the same window
+                await RecordConflictWindow.OpenAsync(Target, _cell, Path.Combine(Output, "(new patch)", "WbNavRepair.esp"));
             });
             Assert.Single(made);
+            // read-only views keep their patch in the key: two written patches' copies are two windows, beside the writable one
+            await await ui.InvokeAsync(async () =>
+            {
+                await RecordConflictWindow.OpenAsync(Target, _cell, Path.Combine(Output, "A", "WbFixA.esp"), readOnlyWhy: RecordConflictState.WrittenWhy);
+                await RecordConflictWindow.OpenAsync(Target, _cell, Path.Combine(Output, "B", "WbFixB.esp"), readOnlyWhy: RecordConflictState.WrittenWhy);
+                await RecordConflictWindow.OpenAsync(Target, _cell, Path.Combine(Output, "B", "WbFixB.esp"), readOnlyWhy: RecordConflictState.WrittenWhy);
+            });
+            Assert.Equal(3, made.Count);
+            Assert.Equal(1, made.Count(s => s.ReadOnlyWhy is null));
         }
         finally { await ui.InvokeAsync(() => { RecordConflictWindow.CloseAll(); RecordConflictWindow.Present = before; }); }
     }

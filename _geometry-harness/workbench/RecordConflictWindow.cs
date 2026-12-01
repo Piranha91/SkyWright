@@ -10,9 +10,14 @@ namespace Workbench;
 /// closing keeps them.</summary>
 internal static class RecordConflictWindow
 {
-    /// <summary>The open views, one per load order, patch and record (null while one is being planned): a record is never
-    /// shown by two states whose choices would overwrite each other. Used on the window's thread only.</summary>
-    static readonly Dictionary<(WriteTarget Target, string Destination, FormKey Record), Window?> Opened = new();
+    /// <summary>The open views (null while one is being planned). A writable view is keyed as the choices are, by load order
+    /// and record, whatever patch it was opened for (the repair desk's and the write bar's routes to one record meet in one
+    /// window), so two states whose choices would overwrite each other never exist. A read-only view takes no choice and is
+    /// keyed by its patch too (each written patch's copy is its own). Used on the window's thread only.</summary>
+    static readonly Dictionary<(WriteTarget Target, string? Destination, FormKey Record), Window?> Opened = new();
+
+    static (WriteTarget, string?, FormKey) KeyOf(WriteTarget target, FormKey record, string destinationPath, bool readOnly) =>
+        (target, readOnly ? Path.GetFullPath(destinationPath).ToUpperInvariant() : null, record);
 
     /// <summary>What puts a planned state on screen (<see cref="Show"/>; a test puts it in a window it does not show).</summary>
     internal static Func<RecordConflictState, WriteTarget, Action?, Window> Present { get; set; } = Show;
@@ -20,10 +25,11 @@ internal static class RecordConflictWindow
     /// <summary>Open the view for <paramref name="record"/> planned in the patch at <paramref name="destinationPath"/> (a new
     /// patch when no file is there; the patch's own copy when it already holds the record). The plan is read off the window's
     /// thread; a refusal is said in the banner. <paramref name="closed"/> runs on the window's thread when it closes. A record
-    /// already open (or being opened) for that load order and patch is brought forward instead of opened again.</summary>
+    /// already open (or being opened) for that load order (writable) or that patch (read only) is brought forward instead of
+    /// opened again.</summary>
     internal static async Task OpenAsync(WriteTarget target, FormKey record, string destinationPath, Action? closed = null, string? readOnlyWhy = null)
     {
-        var key = (target, Path.GetFullPath(destinationPath).ToUpperInvariant(), record);
+        var key = KeyOf(target, record, destinationPath, readOnlyWhy is not null);
         if (Opened.TryGetValue(key, out var open))
         {
             if (open is not null)
@@ -61,9 +67,9 @@ internal static class RecordConflictWindow
         w.Closed += (_, _) => Opened.Remove(key);
     }
 
-    /// <summary>The open window and view of <paramref name="record"/> (the first, if several patches show it); null when none.</summary>
+    /// <summary>The open window and view of <paramref name="record"/> (the writable one first, then a read-only one); null when none.</summary>
     internal static (Window Window, RecordConflictView View)? Find(FormKey record) =>
-        Opened.Where(kv => kv.Key.Record == record && kv.Value is { Tag: RecordConflictView }).Select(kv => ((Window, RecordConflictView)?)(kv.Value!, (RecordConflictView)kv.Value!.Tag)).FirstOrDefault();
+        Opened.Where(kv => kv.Key.Record == record && kv.Value is { Tag: RecordConflictView }).OrderBy(kv => kv.Key.Destination is null ? 0 : 1).Select(kv => ((Window, RecordConflictView)?)(kv.Value!, (RecordConflictView)kv.Value!.Tag)).FirstOrDefault();
 
     /// <summary>Every record view closes: the scene closed, and the choices they hold were for its load order.</summary>
     internal static void CloseAll()
