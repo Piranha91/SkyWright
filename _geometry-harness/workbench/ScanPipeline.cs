@@ -371,9 +371,11 @@ internal static class ScanPipeline
     static string Plural(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n.ToString("N0", CultureInfo.InvariantCulture)} {many}";
 
     /// <summary>The two lines under the main button while a scan runs: what the selected mods change and who else touches
-    /// it; and, only when it is true, the disabled mods that also edit those cells. Null for a line there is nothing for.</summary>
-    internal static (string? First, string? Second) ScanLines(string mod, ScopeCounts? s) => s is null ? (null, null)
-        : ($"{mod} changes {Plural(s.Cells, "cell", "cells")}. " + (s.Others == 0 ? "No other enabled plugin touches the same cells." : $"{Plural(s.Others, "enabled plugin touches", "enabled plugins touch")} the same cells."),
+    /// it; and, only when it is true, the disabled mods that also edit those cells. Null for a line there is nothing for.
+    /// <paramref name="mods"/>: how many mods the scan checks together (<paramref name="mod"/> names them: "JK's Skyrim
+    /// and 1 more mod").</summary>
+    internal static (string? First, string? Second) ScanLines(string mod, ScopeCounts? s, int mods = 1) => s is null ? (null, null)
+        : ($"{mod} {(mods > 1 ? "change" : "changes")} {Plural(s.Cells, "cell", "cells")}. " + (s.Others == 0 ? "No other enabled plugin touches the same cells." : $"{Plural(s.Others, "enabled plugin touches", "enabled plugins touch")} the same cells."),
            s.Disabled > 0 ? $"{Plural(s.Disabled, "disabled mod also edits", "disabled mods also edit")} those cells." : null);
 
     /// <summary>The line under the buttons when a scan has finished: how many checks found clashes, and how many.</summary>

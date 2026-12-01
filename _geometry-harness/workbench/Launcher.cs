@@ -9,6 +9,8 @@ internal sealed record LauncherMod(string Name, int Priority, bool Enabled, bool
 {
     internal bool Selected { get; set; }
     internal bool Unmanaged { get; init; }
+    /// <summary>When the mod was ticked, counting up per launcher: the page names the first-ticked mod first.</summary>
+    internal long TickOrder { get; set; }
 }
 
 /// <summary>The launcher's state: the mode, the chosen instance, profile and game, the profile's
@@ -230,7 +232,24 @@ internal sealed class Launcher : IAsyncDisposable
     internal double? Usual(string? exe) => exe is not null && _first.TryGetValue(exe, out var e) && e.HasNumber ? e.Seconds : null;
 
     /// <summary>The scan's selected mod, for the page's lines.</summary>
-    internal string? ScanMod => Mods.Where(m => m.Selected).Select(m => m.Name).FirstOrDefault();
+    internal string? ScanMod => Phrase(ScanMods);
+
+    /// <summary>Mods named for the page: "JK's Skyrim", or "JK's Skyrim and 2 more mods"; null for none.</summary>
+    internal static string? Phrase(IReadOnlyList<string> mods) => mods.Count switch
+    {
+        0 => null,
+        1 => mods[0],
+        var n => $"{mods[0]} and {n - 1} more mod{(n == 2 ? "" : "s")}",
+    };
+
+    /// <summary>The mods the scan is about, the first ticked first: the last scan's once one has started (ticks changed
+    /// since do not change what it checked), else the mods ticked now.</summary>
+    internal IReadOnlyList<string> ScanMods => RunFolder is not null && RunMods.Count > 0 ? RunMods
+        : Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Name).ToList();
+
+    /// <summary>The mods the current (or last) scan was started with, the first ticked first.</summary>
+    internal List<string> RunMods { get; } = new();
+    long _ticks;
 
     /// <summary>The scan's own log, which holds its whole output.</summary>
     internal string? ScanLog => RunFolder is null ? null : Path.Combine(RunFolder, "pipeline.log");
@@ -368,7 +387,13 @@ internal sealed class Launcher : IAsyncDisposable
                 if (m.Separator) throw new InvalidOperationException($"'{n}' is a separator, not a mod folder; tick the mods under it.");
             }
             if (h == "set") foreach (var m in Mods) m.Selected = false;
-            foreach (var m in Mods.Where(x => want.Contains(x.Name, StringComparer.OrdinalIgnoreCase))) m.Selected = h != "remove";
+            // the order mods were ticked in: the first ticked is the mod the scan is about, the rest are added to it
+            foreach (var n in want)
+                foreach (var m in Mods.Where(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (h != "remove" && !m.Selected) m.TickOrder = ++_ticks;
+                    m.Selected = h != "remove";
+                }
         }
         int off = Mods.Count(x => x.Selected && !x.Enabled);
         return $"{Mods.Count(x => x.Selected)} mod(s) selected" + (off > 0 ? $"; {off} of them disabled in MO2, tested as if enabled" : "");
@@ -638,6 +663,7 @@ internal sealed class Launcher : IAsyncDisposable
         {
             RunState = "running"; RunRefusal = null; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunTally = null; RunFolder = dir;
             RunChecks.Clear(); RunChecks.AddRange(checks); AbortedChecks.Clear(); _groupAborted = false;
+            RunMods.Clear(); RunMods.AddRange(Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Name));
             RunStartedUtc = DateTimeOffset.UtcNow; RunEndedUtc = null;
             // the first guess per probe: the run-log estimator over earlier runs' histories (this Work Folder's runs and the default store)
             _first.Clear();

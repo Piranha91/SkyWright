@@ -79,7 +79,7 @@ internal static class LauncherView
     static int _pressCount;
     static readonly StackPanel ModsSection = new() { Margin = new Thickness(0, 20, 0, 0), Visibility = Visibility.Collapsed };
     static readonly TextBlock ModsHeading = new() { FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 0, 0, 8),
-        ToolTip = "Tick the mod to check. As in MO2, the mod at the bottom wins. A disabled mod you tick is checked as if enabled; its plugins load last, where MO2 puts a newly enabled plugin." };
+        ToolTip = "Tick the mod to check, and any disabled mods to check together with it. As in MO2, the mod at the bottom wins. A disabled mod you tick is checked as if enabled; its plugins load last, where MO2 puts a newly enabled plugin." };
     static readonly CheckBox EnabledOnly = new() { Content = "enabled only", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), ToolTip = "hide the mods MO2 has switched off" };
     static readonly StackPanel RecentList = new();
     static readonly Button RunEvery = new() { Content = "Run all", Margin = new Thickness(4), ToolTip = "run every check that can run here, switched on or not" };
@@ -507,8 +507,9 @@ internal static class LauncherView
         var scope = ScanPipeline.Scope(L.ScopeNote);
         if (running)
         {
-            (first, second) = ScanPipeline.ScanLines(mod, scope);
-            first ??= m.Phase == "preparing" ? $"Reading what {mod} changes." : null;
+            int mods = L.ScanMods.Count;
+            (first, second) = ScanPipeline.ScanLines(mod, scope, mods);
+            first ??= m.Phase == "preparing" ? $"Reading what {mod} {(mods > 1 ? "change" : "changes")}." : null;
             include = second is not null;
         }
         else if (done)
@@ -519,7 +520,7 @@ internal static class LauncherView
         }
         else if (L.RunState == "aborted") first = $"You stopped the scan after {m.Done} of {m.Planned} checks; the button starts a new one.";
         else if (L.RunState == "refused") first = StartPage.FailedLine;
-        else if (one) { first = "Every check runs unless you switch it off below."; details = false; }
+        else if (one) { first = StartPage.ReadyLine(L.Mods.Count(x => x.Selected)); details = false; }
         string key = $"{first}|{second}|{details}|{include}";
         if (key != _lines)
         {
@@ -589,13 +590,14 @@ internal static class LauncherView
             RunAll.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
             RunEvery.Visibility = RunAll.Visibility;
             var ticked = L.Mods.Where(m => m.Selected).ToList();
-            bool one = ticked.Count == 1 && L.Instance is not null;
+            // every ticked mod, enabled or disabled, is checked together (the owner's option A for Include some)
+            bool one = StartPage.CanStart(ticked.Count, L.Instance is not null);
             FullCheck.IsEnabled = one || running;
             ToolTipService.SetShowOnDisabled(FullCheck, true);
+            int off = ticked.Count(t => !t.Enabled);
             FullCheck.ToolTip = running ? "stop the scan: every check it started is stopped"
                 : ticked.Count == 0 ? "tick the mod you want to check"
-                : ticked.Count > 1 ? $"tick one mod to check ({ticked.Count} are ticked); Advanced runs checks on several"
-                : $"checks {ticked[0].Name}{(ticked[0].Enabled ? "" : " (disabled in MO2, checked as if enabled)")} against every mod enabled in this profile, with every check switched on below";
+                : $"checks {Launcher.Phrase(ticked.OrderBy(t => t.TickOrder).Select(t => t.Name).ToList())}{(off == 0 ? "" : ticked.Count == 1 ? " (disabled in MO2, checked as if enabled)" : $" together ({off} disabled in MO2, checked as if enabled)")} against every mod enabled in this profile, with every check switched on below";
             FullCheckReason.Text = one || running ? "" : (string)FullCheck.ToolTip;
             FullCheckReason.Visibility = one || running ? Visibility.Collapsed : Visibility.Visible;
             AbortAll.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
@@ -656,11 +658,20 @@ internal static class StartPage
     /// <summary>The failed state's one sentence; what the scan itself said is behind Details with its log.</summary>
     internal const string FailedLine = "The scan stopped before it finished; Details has what it said and its log, and the button starts a new scan.";
 
-    /// <summary>What Include some says: the main button checks one mod at a time, so checking the mod together with disabled
+    /// <summary>What Include some says: tick the disabled mods to check together with the scan's mod; the main button checks
     /// mods is a scan started from Advanced (Run all) with them ticked; the scan's named ones are listed.</summary>
     internal static string IncludeLine(string mod, IReadOnlyList<string> named) => named.Count == 0
-        ? $"The main button checks one mod at a time; to check {mod} together with disabled mods, tick them in the list and start the scan from Advanced with Run all."
-        : $"The main button checks one mod at a time; to check {mod} together with {string.Join(", ", named)}, tick them in the list and start the scan from Advanced with Run all.";
+        ? $"Tick the disabled mods to check together with {mod}; the main button checks every ticked mod together."
+        : $"Tick {string.Join(", ", named)} to check {(named.Count == 1 ? "it" : "them")} together with {mod}; the main button checks every ticked mod together.";
+
+    /// <summary>Whether the main button can start a scan: a profile is open and at least one mod is ticked. Every ticked mod
+    /// is checked together, enabled or disabled (the scan compares the load order without them against it with them all on).</summary>
+    internal static bool CanStart(int ticked, bool instance) => ticked >= 1 && instance;
+
+    /// <summary>The line under the main button before a scan.</summary>
+    internal static string ReadyLine(int ticked) => ticked > 1
+        ? $"Every check runs on the {ticked} ticked mods unless you switch it off below."
+        : "Every check runs unless you switch it off below.";
 
     internal const string BlockedTip ="This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";
 

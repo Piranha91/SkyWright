@@ -65,7 +65,7 @@ public sealed class LauncherViewTests
                     Assert.Contains(controls.OfType<CheckBox>(), c => Equals(c.Tag, "OnMod") && c.IsChecked == (selected > 0));
                     var scan = controls.OfType<Button>().Single(b => b.Content is TextBlock { Text: "Check compatibility with my load order" });
                     Assert.Equal("Check compatibility with my load order", new System.Windows.Automation.Peers.ButtonAutomationPeer(scan).GetName());
-                    Assert.Equal(selected == 1, scan.IsEnabled);
+                    Assert.Equal(selected >= 1, scan.IsEnabled);              // every ticked mod is checked together
                     if (!scan.IsEnabled)
                         Assert.Contains(Descendants(host).OfType<TextBlock>(), t => Drawn(t) && t.Text == (string)scan.ToolTip);
                     var overflow = controls.Where(c => c.TransformToAncestor(host).TransformBounds(new Rect(c.RenderSize)).Right > width + .5)

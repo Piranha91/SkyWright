@@ -283,8 +283,8 @@ public sealed class ScanPipelineTests : IDisposable
             Assert.DoesNotContain("workbench", s, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(1, s.Count(ch => ch == '.'));                  // one sentence
         }
-        // Include some is honest: the main button takes one mod, a scan of several starts from Advanced
-        Assert.Contains("one mod at a time", StartPage.IncludeLine(Mod, Array.Empty<string>()));
+        // Include some leads to the main button, which checks every ticked mod together (the owner's option A)
+        Assert.Contains("the main button checks every ticked mod together", StartPage.IncludeLine(Mod, Array.Empty<string>()));
     }
 
     /// <summary>The reader's cost per tick on a recorded scan's run folder (WB_MEASURE_RUN, its <c>run</c> folder): the
