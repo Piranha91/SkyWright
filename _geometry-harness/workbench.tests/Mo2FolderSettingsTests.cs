@@ -143,4 +143,39 @@ public sealed class Mo2FolderSettingsTests : IDisposable
         Assert.True(File.Exists(Path.Combine(output, "houseCARL - RelocatedWrite", "RelocatedWrite.esp")), answer);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Default_layout_preserves_recorded_configuration_spelling(bool forwardSlashes, bool explicitDefaults)
+    {
+        Ini(explicitDefaults
+            ? "mod_directory=%BASE_DIR%/mods\nprofiles_directory=%BASE_DIR%/profiles\noverwrite_directory=%BASE_DIR%/overwrite"
+            : "");
+        var spelling = forwardSlashes ? Instance.Replace('\\', '/') : Instance;
+        HarnessShared.ResolvedConfiguration Read(string mods, string profiles, string overwrite) =>
+            HarnessShared.HarnessOrderCli.Resolve("Default", Path.Combine(profiles, "Default"), mods,
+                _world.DataDir, overwrite, Game, null, null, null);
+        // The pre-S70 callers used these exact concatenations, including the caller's slash spelling.
+        var before = Read(Path.Combine(spelling, "mods"), Path.Combine(spelling, "profiles"), Path.Combine(spelling, "overwrite"));
+        var folders = Mo2Instance.Folders(spelling);
+        var after = Read(folders.ModsDir, folders.ProfilesDir, folders.OverwriteDir);
+        Assert.False(before.Refused, before.RefusedReason); Assert.False(after.Refused, after.RefusedReason);
+        static byte[] RecordedPlugins(HarnessShared.ResolvedConfiguration c) => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            c.Plugins.Select(p => new[] { p.Name, p.Path, p.Sha256 }).ToArray());
+        Assert.Equal(System.Security.Cryptography.SHA256.HashData(RecordedPlugins(before)),
+            System.Security.Cryptography.SHA256.HashData(RecordedPlugins(after)));
+        Assert.Equal(before.Plugins.Select(p => p.Path), after.Plugins.Select(p => p.Path));
+        Assert.Equal(RecordedPlugins(before), RecordedPlugins(after));
+        Assert.Equal(before.Identity("load-time", "baseline").Fingerprint, after.Identity("load-time", "baseline").Fingerprint);
+        Assert.Equal(Path.Combine(spelling, "mods"), folders.ModsDir);
+        Assert.Equal(Path.Combine(spelling, "profiles"), folders.ProfilesDir);
+        Assert.Equal(Path.Combine(spelling, "overwrite"), folders.OverwriteDir);
+        var derived = Mo2Instance.Resolve(spelling);
+        Assert.Equal(folders.ModsDir, derived.ModsDir);
+        Assert.Equal(Path.Combine(folders.ProfilesDir, "Default"), derived.ProfileDir);
+        Assert.Equal(folders.OverwriteDir, derived.OverwriteDir);
+    }
+
 }

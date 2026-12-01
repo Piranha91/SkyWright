@@ -69,7 +69,7 @@ public static class Mo2Instance
     {
         try
         {
-            var inst = FullFolder(instanceDir, "instance folder");
+            var inst = InstanceSpelling(instanceDir);
             var ini = IniPath(inst);
             return Folders(inst, File.Exists(ini) ? File.ReadAllLines(ini) : []);
         }
@@ -88,6 +88,13 @@ public static class Mo2Instance
         if (string.IsNullOrWhiteSpace(value) || !Path.IsPathFullyQualified(value))
             throw new InvalidOperationException($"{IniFileName} {key} needs an absolute folder path; set it in MO2 Settings > Paths");
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(value));
+    }
+
+    static string InstanceSpelling(string value)
+    {
+        var spelling = Path.TrimEndingDirectorySeparator(value.Trim());
+        _ = FullFolder(spelling, "instance folder"); // Validate without changing recorded default-layout paths.
+        return spelling;
     }
 
     static Mo2FolderPaths Folders(string instanceDir, string[] lines)
@@ -109,15 +116,29 @@ public static class Mo2Instance
             }
             return FullFolder(value, key);
         }
-        return new(instanceDir, validBase, Root("mod_directory", "mods"), Root("profiles_directory", "profiles"),
-            Root("overwrite_directory", "overwrite"));
+        var mods = Root("mod_directory", "mods");
+        var profiles = Root("profiles_directory", "profiles");
+        var overwrite = Root("overwrite_directory", "overwrite");
+        var normalizedInstance = FullFolder(instanceDir, "instance folder");
+        bool Default(string actual, string leaf) => string.Equals(actual, Path.Combine(normalizedInstance, leaf), StringComparison.OrdinalIgnoreCase);
+        if (Default(mods, "mods") && Default(profiles, "profiles") && Default(overwrite, "overwrite"))
+        {
+            // Ordinary configurations already record these exact concatenations. Canonicalizing a caller's slash
+            // spelling would change their plugin-list hashes despite reading the same files. Explicit relocated
+            // folders keep the normalized Settings paths above; ordinary defaults keep their historical spelling.
+            mods = Path.Combine(instanceDir, "mods");
+            profiles = Path.Combine(instanceDir, "profiles");
+            overwrite = Path.Combine(instanceDir, "overwrite");
+        }
+        if (string.Equals(validBase, normalizedInstance, StringComparison.OrdinalIgnoreCase)) validBase = instanceDir;
+        return new(instanceDir, validBase, mods, profiles, overwrite);
     }
 
     /// <summary>The single derive worker: it populates <paramref name="problems"/> when given one, and returns paths ONLY when every required piece resolves to a real folder.</summary>
     static Mo2InstancePaths? Derive(string instanceDir, List<string>? problems)
     {
         if (string.IsNullOrWhiteSpace(instanceDir)) { problems?.Add("no path was given"); return null; }
-        try { instanceDir = FullFolder(instanceDir.Trim(), "instance folder"); }
+        try { instanceDir = InstanceSpelling(instanceDir); }
         catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); problems?.Add(ex.Message); return null; }
         if (!Directory.Exists(instanceDir)) { problems?.Add($"the folder does not exist: '{instanceDir}'"); return null; }
 
