@@ -397,7 +397,15 @@ static class TexturedScene
     internal sealed record InlineMeshRead(List<NifMeshBuilder.BuiltMesh>? Built, string InputHash, Exception? Failure, bool Changed);
 
     /// <summary>What the read-ahead read for one distinct mesh: its identity and bounds, and on the whole-build path the mesh.</summary>
-    internal sealed record ReadAheadEntry((NifGeometryModel? Model, string Hash, string? Issue) Source, InlineMeshRead? Inline);
+    internal sealed record ReadAheadEntry((NifGeometryModel? Model, string Hash, string? Issue) Source, InlineMeshRead? Inline)
+    {
+        /// <summary>The identity and bounds were read (the scene had occlusion planes); without them a scene that needs them
+        /// must read the mesh again.</summary>
+        public bool BoundsRead { get; init; }
+        /// <summary>The source file's stamp when it was read (SceneSessionReuse.StampOf); a later scene whose stamp differs
+        /// reads it again.</summary>
+        public string? Stamp { get; init; }
+    }
 
     /// <summary>Distinct meshes read ahead of the reference loop of a build, in parallel (RenderToPng's THE READ-AHEAD): each
     /// mesh's identity and bounds through <paramref name="readSource"/>, on the whole-build path (<paramref name="inline"/>)
@@ -842,10 +850,26 @@ static class TexturedScene
         var reuse = interactive is not null && live is null && cellScene is null && depthMeasurement is null && graphicsCell is null
                     && meshReadHooks is null && Environment.GetEnvironmentVariable("VP_NIF_DUMP") is not { Length: > 0 }
             ? SceneSessionReuse.For(assets) : null;
+        // an archive changed since the session read it: its extracted files are stale, so the session starts over
+        if (reuse?.ArchiveChanged(ArchiveEntryTables.For(assets)) is { } changedArchive)
+        {
+            reuse.Restart();
+            Console.WriteLine($"   session reuse: {Path.GetFileName(changedArchive)} changed on disk since this session read it; its files are read again and nothing earlier scenes read is reused");
+        }
+        bool reusedAssets = false;
         var scopedAssets = live is not null ? live.Assets : cellScene is not null ? cellScene.Assets(MakeAssets)
-            : reuse is not null ? reuse.Assets(string.Join("|", dataDir, string.Join(";", folders), TexturePolicy.Current.Token), MakeAssets)
+            : reuse is not null ? reuse.Assets(string.Join("|", dataDir, string.Join(";", folders), TexturePolicy.Current.Token), () => { reusedAssets = true; return MakeAssets(); })
             : MakeAssets();
+        reusedAssets = reuse is not null && !reusedAssets;   // the factory ran only for a new session
         var (resolver, cache) = scopedAssets;
+        if (reusedAssets)
+        {
+            // a kept resolver: its mod folders are a per-flow setting (SkyRender's AsyncLocal), set again for this scene; and
+            // its decoded pixels are dropped, so a loose texture changed since the last scene is read again (the few the
+            // compressed route decodes on the CPU)
+            resolver.SetAdditionalFolders(folders);
+            cache.Clear();
+        }
         if (depthMeasurement?.VisibleBand == true)
         {
             depthMeasurement.Inputs = scopedAssets.MeasuredInputs ??= new DepthInputs(assets);
@@ -1186,15 +1210,21 @@ static class TexturedScene
         // NIF dump, whose calls must happen in reference order.
         var sceneRels = refs.Select(r => r.MeshRelPath.StartsWith("meshes", StringComparison.OrdinalIgnoreCase)
                                          ? r.MeshRelPath : Path.Combine("meshes", r.MeshRelPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        int reusedMeshes = reuse is null ? 0 : sceneRels.Count(reuse.Meshes.ContainsKey);
-        IReadOnlyDictionary<string, ReadAheadEntry> readAhead = ReadAhead(reuse is null ? sceneRels : sceneRels.Where(r => !reuse.Meshes.ContainsKey(r)),
+        // A kept read serves this scene only if its file is unchanged (its stamp) and it read what this scene needs (identity
+        // and bounds when the scene has occlusion planes); everything else is read now and replaces what was kept.
+        var archiveStamps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var stampNow = reuse is null ? null : sceneRels.ToDictionary(r => r, r => SceneSessionReuse.StampOf(assets, r, archiveStamps), StringComparer.OrdinalIgnoreCase);
+        var toRead = reuse is null ? sceneRels.ToList() : reuse.ToRead(sceneRels, needOcclusion, r => stampNow![r]);
+        int reusedMeshes = sceneRels.Count - toRead.Count;
+        IReadOnlyDictionary<string, ReadAheadEntry> readAhead = ReadAhead(toRead,
             enabled: meshReadHooks is null && nifDump is not { Length: > 0 },
             inline: cellScene is null && live is null, ReadSource, ReadInline, cache);
         if (reuse is not null)
         {
-            // a mesh read once in this session is the same read for every later scene: same resolver, same file
-            foreach (var (k, v) in readAhead) reuse.Keep(k, v);
-            readAhead = reuse.Meshes;
+            foreach (var (k, v) in readAhead) reuse.Keep(k, v with { BoundsRead = needOcclusion, Stamp = stampNow![k] });
+            // each kept read as this scene would have read it fresh (SceneSessionReuse.Project)
+            readAhead = sceneRels.Where(reuse.Meshes.ContainsKey)
+                .ToDictionary(r => r, r => SceneSessionReuse.Project(reuse.Meshes[r], needOcclusion), StringComparer.OrdinalIgnoreCase);
         }
         SceneBuildProfile.Phase("read-ahead");
 

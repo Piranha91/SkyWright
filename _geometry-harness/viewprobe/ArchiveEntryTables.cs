@@ -18,9 +18,17 @@ namespace ViewProbe;
 /// </summary>
 internal sealed class ArchiveEntryTables
 {
-    sealed class One { internal readonly ArchiveReadScope Scope = new(); }
+    sealed class One(SkyWright.Core.FileStamp stamp)
+    {
+        internal readonly ArchiveReadScope Scope = new();
+        /// <summary>The archive's size and write time when this table was started (before its table is read).</summary>
+        internal readonly SkyWright.Core.FileStamp Stamp = stamp;
+    }
 
     readonly ConcurrentDictionary<string, One> _archives = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Each archive this object read, with its stamp when its table was read (SceneSessionReuse.ArchiveChanged).</summary>
+    internal IEnumerable<(string Path, SkyWright.Core.FileStamp Stamp)> Stamps => _archives.Select(kv => (kv.Key, kv.Value.Stamp)).ToList();
 
     /// <summary>Archive tables read so far (one per archive used).</summary>
     internal int TablesRead => _archives.Values.Sum(a => { lock (a) return a.Scope.TablesRead; });
@@ -29,13 +37,13 @@ internal sealed class ArchiveEntryTables
     internal byte[]? TryRead(string archivePath, string entryPath)
     {
         var key = Path.GetFullPath(archivePath);
-        var one = _archives.GetOrAdd(key, _ => new One());
+        var one = _archives.GetOrAdd(key, k => new One(SkyWright.Core.FileStamp.Of(k)));
         try { lock (one) return one.Scope.TryRead(archivePath, entryPath); }
         catch (IOException)
         {
             // the archive changed since its table was read (a mod reinstalled while the window is open), or the read
             // failed: read its table again, once; a second failure is the read's own error
-            var fresh = new One();
+            var fresh = new One(SkyWright.Core.FileStamp.Of(key));
             _archives[key] = fresh;
             lock (fresh) return fresh.Scope.TryRead(archivePath, entryPath);
         }
