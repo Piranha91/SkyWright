@@ -99,8 +99,8 @@ public class FramePacerTests
         Assert.EndsWith(",pacer,compose_ms", FrameStats.CsvHeader);
     }
 
-    // functional checks through the test hook: a stand-in compositor, not the desktop's real slow state
-    [Theory]
+    // Timing measurements through the test hook; these also depend on how promptly Windows schedules both threads.
+    [PacingTimingTheory, Trait("resource", "exclusive-timing")]
     [InlineData(46.8, "clock")]
     [InlineData(Period, "compositor")]
     public void The_pacer_keeps_the_display_rate_whatever_the_stand_in_compositor_does(double composeMs, string by)
@@ -119,7 +119,7 @@ public class FramePacerTests
         return (iv[iv.Length / 2], by);
     }
 
-    [Fact]
+    [PacingTimingFact, Trait("resource", "exclusive-timing")]
     public void A_composition_that_comes_three_periods_late_holds_a_frame_back_a_period_and_a_quarter_at_most()
     {
         // a healthy stand-in compositor, except that every twentieth composition comes two refreshes late
@@ -138,7 +138,7 @@ public class FramePacerTests
         Assert.True(longOnes.Length <= 1, $"{longOnes.Length} intervals of 2.4 periods or more ({string.Join(", ", longOnes.Select(x => x.ToString("F1")))} ms); waiting for each late composition gives about {3 * Period:F0}");
     }
 
-    [Fact]
+    [PacingTimingFact, Trait("resource", "exclusive-timing")]
     public void A_watch_that_wakes_late_after_a_late_composition_keeps_the_compositor()
     {
         // the late-composition stand-in, and the watch's thread held 12 ms (over half a period) on the composition after each
@@ -152,6 +152,81 @@ public class FramePacerTests
         }
         var (_, by) = Intervals(Next, 1500, holdAfterLateMs: 12);
         Assert.Equal("compositor", by);
+    }
+
+    [Fact]
+    public void Compositor_counters_ignore_delayed_observation_and_average_skipped_frames()
+    {
+        var c = new PaceChoice(Period);
+        c.Observed(new(0, 100));
+        c.Observed(new(3 * Period, 101));       // one genuinely late composition
+        Assert.False(c.OnClock);
+        c.Observed(new(5 * Period, 103));       // watch woke late: two healthy compositions since the last observation
+        c.Observed(new(5 * Period, 103));       // unchanged counters do not count another composition
+        c.Observed(new(4 * Period, 102));       // neither do older counters
+        Assert.Equal(Period, c.LastIntervalMs, 6);
+        Assert.False(c.OnClock);
+        c.Observed(new(8 * Period, 104));
+        Assert.False(c.OnClock);
+        c.Observed(new(11 * Period, 105));
+        Assert.True(c.OnClock);                // two genuinely late compositions still select the clock
+        for (ulong frame = 106; frame < 136; frame++) c.Observed(new((11 + frame - 105) * Period, frame));
+        Assert.False(c.OnClock);
+    }
+
+    [Fact]
+    public void Pausing_or_failing_the_watch_starts_a_new_counter_series()
+    {
+        var c = new PaceChoice(Period);
+        c.Observed(new(0, 1)); c.Observed(new(3 * Period, 2));
+        c.Paused();
+        c.Observed(new(10_000, 3)); c.Observed(new(10_000 + Period, 4));
+        Assert.False(c.OnClock);
+        c.Failed();
+        c.Observed(new(20_000, 5));
+        for (ulong frame = 6; frame < 36; frame++) c.Observed(new(20_000 + (frame - 5) * Period, frame));
+        Assert.False(c.OnClock);
+    }
+
+    [Fact]
+    public void A_missing_composition_uses_the_one_and_a_quarter_period_timer_and_still_draws()
+    {
+        // Hold the compositor until three frames have been drawn: an unbounded compositor wait cannot pass.
+        // Judge the timer request and native completion, not when Windows schedules the frame's UI callback.
+        using var releaseComposer = new ManualResetEventSlim();
+        using var threeFrames = new ManualResetEventSlim();
+        using var ready = new ManualResetEventSlim();
+        var waits = new System.Collections.Concurrent.ConcurrentQueue<CompositionWait>();
+        Dispatcher? ui = null;
+        var thread = new Thread(() => { ui = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA); thread.Start();
+        FramePacer? pacer = null;
+        int frames = 0;
+        try
+        {
+            Assert.True(ready.Wait(TimeSpan.FromSeconds(15)), "the fixture UI thread did not start");
+            pacer = new FramePacer(ui!, () =>
+            {
+                if (Interlocked.Increment(ref frames) >= 3) threeFrames.Set(); else pacer!.Request();
+            }, () => { releaseComposer.Wait(); return new Composition(0, 1); }, Period, waits.Enqueue);
+            pacer.Request();
+            Assert.True(threeFrames.Wait(TimeSpan.FromSeconds(15)), "frames stopped behind a compositor that did not answer");
+            Assert.Equal(3, frames);
+            Assert.Equal(3, waits.Count);
+            Assert.All(waits, w =>
+            {
+                Assert.True(w.TimerArmed, "the high-resolution timer was not armed");
+                Assert.Equal(-208_333, w.Due100ns);   // 60 Hz, one and a quarter periods, in relative 100 ns units
+                Assert.Equal(1u, w.Result);          // the timer handle, not a compositor signal or the 200 ms escape
+            });
+        }
+        finally
+        {
+            releaseComposer.Set();
+            pacer?.Dispose();
+            ui?.BeginInvokeShutdown(DispatcherPriority.Send);
+            Assert.True(thread.Join(15_000), "the fixture UI thread did not stop");
+        }
     }
 
     /// <summary>Runs a pacer that always wants a frame for <paramref name="ms"/>, against a stand-in compositor whose next
@@ -189,5 +264,25 @@ public class FramePacerTests
         var iv = at.Zip(at.Skip(1), (a, b) => b - a).OrderBy(x => x).ToArray();
         Assert.True(iv.Length > 10, $"only {iv.Length} frame intervals were drawn");
         return (iv, by);
+    }
+}
+
+// These are measurements of the OS scheduler as well as the pacer. Keep their strict assertions, but run them only
+// through an exclusive machine hold; ordinary tests above exercise the counters, native timer and drawing path.
+public sealed class PacingTimingFactAttribute : FactAttribute
+{
+    public PacingTimingFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("SKYWRIGHT_PACER_TIMING") != "1")
+            Skip = "Timing measurement: set SKYWRIGHT_PACER_TIMING=1 and run resource=exclusive-timing under an exclusive machine hold.";
+    }
+}
+
+public sealed class PacingTimingTheoryAttribute : TheoryAttribute
+{
+    public PacingTimingTheoryAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("SKYWRIGHT_PACER_TIMING") != "1")
+            Skip = "Timing measurement: set SKYWRIGHT_PACER_TIMING=1 and run resource=exclusive-timing under an exclusive machine hold.";
     }
 }
