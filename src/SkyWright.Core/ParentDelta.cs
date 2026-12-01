@@ -67,6 +67,10 @@ public sealed record ParentRow(string Element, string Group, string? GroupSignat
     public string? Warning { get; init; }
 }
 
+/// <summary>A parent record a write carries, by its identity and its type in words ("cell", "worldspace", "dialogue topic"):
+/// what a caller may name in a <see cref="ParentTake"/>, known whether or not its plan could be made.</summary>
+public sealed record ParentRecord(FormKey Record, string RecordType);
+
 /// <summary>Why a row is held back: the plugins whose change to the element the patch does not carry, and one sentence in the
 /// modder's words saying so and why.</summary>
 public sealed record ParentHeldBack(IReadOnlyList<string> Plugins, string Sentence);
@@ -198,6 +202,9 @@ public static class ParentDelta
         IDialogTopicGetter => (typeof(DialogTopic), typeof(IDialogTopicGetter), "dialogue topic"),
         _ => null,
     };
+
+    /// <summary>A parent record's type in words ("cell", "worldspace", "dialogue topic"); null for any other record.</summary>
+    internal static string? TypeWords(IMajorRecordGetter record) => KindOf(record)?.Words;
 
     static Type? GetterOf(Type concrete) => concrete.Assembly.GetType($"{concrete.Namespace}.I{concrete.Name}Getter");
 

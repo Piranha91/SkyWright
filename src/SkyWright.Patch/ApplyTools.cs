@@ -251,8 +251,8 @@ public sealed record ParentTakeWire
 
     /// <summary>The choices a refused write left open, as the json the tools reply with (<c>parent_conflicts</c>,
     /// <c>parent_undecided</c>), one object: for a lane without a json reply of its own (navedit write) to print as data.</summary>
-    public static string RenderOpen(IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided, IReadOnlyList<ParentPlan> plans)
-        => JsonWire.RenderParentOpen(conflicts, undecided, plans);
+    public static string RenderOpen(IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided, IReadOnlyList<ParentRecord> records)
+        => JsonWire.RenderParentOpen(conflicts, undecided, records);
 
     /// <summary>Read <c>parent_takes=</c> (inline or "@file", as ops= is); null when it is not given.</summary>
     public static (IReadOnlyList<ParentTake>? Takes, string? Error) Read(JsonElement? el)

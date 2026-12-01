@@ -128,7 +128,7 @@ static class NavEditCli
     {
         Console.Error.WriteLine($"navedit write: the write engine refused the patch: {applied.Error}");
         if (applied.ParentConflicts.Count == 0 && applied.ParentUndecided.Count == 0) return 1;
-        Console.WriteLine(ParentOpenPrefix + JsonNode.Parse(ParentTakeWire.RenderOpen(applied.ParentConflicts, applied.ParentUndecided, applied.ParentPlans))!.ToJsonString());
+        Console.WriteLine(ParentOpenPrefix + JsonNode.Parse(ParentTakeWire.RenderOpen(applied.ParentConflicts, applied.ParentUndecided, applied.ParentRecords))!.ToJsonString());
         Console.Error.WriteLine("navedit write: choose each with --parent-takes TAKES.json, a JSON list of {\"formid\", \"property\", \"plugin\"} rows (the open choices are the line printed with \"" + ParentOpenPrefix.TrimEnd() + "\"), and write again, or write the repair from SkyWright's repair desk, where the record conflict view lets you choose.");
         return 1;
     }

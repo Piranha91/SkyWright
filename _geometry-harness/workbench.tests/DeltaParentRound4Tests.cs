@@ -2,6 +2,8 @@ using SkyWright.Core;
 using SkyWright.Patch;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Plugins.Records;
+using Noggog;
 using Mutagen.Bethesda.Skyrim;
 using Xunit;
 
@@ -57,5 +59,116 @@ public sealed partial class DeltaParentTests
         Assert.Contains("WaterMod.esp", WrittenCellMasters());
         using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
         Assert.Equal(ModWater, written.EnumerateMajorRecords<ICellGetter>().Single().WaterHeight);
+    }
+
+    // ---- MF3: a refused write still says which parents it carries ----
+
+    /// <summary>The cell made the persistent top cell of a worldspace, whose cloud model Lux sets in a copy saved at another
+    /// form version than the base's (ACloudModelFromAnotherFormVersionNamesARemedyThatWorks's shape): the model cannot be
+    /// copied, so a write that carries the worldspace refuses after planning.</summary>
+    void MakeCloudModelWorld(FormKey worldKey)
+    {
+        foreach (var path in Directory.GetFiles(Mods, "*.es?", SearchOption.AllDirectories))
+        {
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            var cell = mod.EnumerateMajorRecords<Cell>().Single();
+            mod.Cells.Records.Clear(); cell.Flags &= ~Cell.Flag.IsInteriorCell; cell.MajorRecordFlagsRaw |= 0x400;
+            foreach (var child in cell.Temporary) { child.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(child); }
+            cell.Temporary.Clear();
+            var world = new Worldspace(worldKey, SkyrimRelease.SkyrimSE) { EditorID = "DeltaWorld", TopCell = cell, FormVersion = 44 };
+            if (mod.ModKey.Name == "Lux") { world.CloudModel = new Model { File = @"Sky\LuxClouds.nif" }; world.FormVersion = 43; }
+            mod.Worldspaces.Add(world);
+            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : new[] { Master };
+            mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
+                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+        }
+    }
+
+    /// <summary>MF3: with parent_takes [] the tools list every parent the write carries even when the write is refused after
+    /// the parents were reached: a value that cannot be copied (the cloud model), and a take naming no element of a carried
+    /// parent; on apply and on forward (WaterMod's cell, forwarded on request). The master limit is below, at the core.</summary>
+    [Theory]
+    [InlineData("uncopyable", false)]
+    [InlineData("uncopyable", true)]
+    [InlineData("stale take", false)]
+    [InlineData("stale take", true)]
+    public void ARefusedWriteStillListsTheParentsItCarries(string why, bool forward)
+    {
+        var worldKey = new FormKey(Master, 0x900);
+        var want = new List<string> { FormIdToken.Of(_cell) + " cell" };
+        if (why == "uncopyable") { MakeCloudModelWorld(worldKey); want.Add(FormIdToken.Of(worldKey) + " worldspace"); }
+        var takes = why == "stale take" ? new[] { Take(_cell.ToString(), "NotAnElement", "Lux.esp") } : Array.Empty<Dictionary<string, object?>>();
+        string answer;
+        if (forward)
+        {
+            using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "mf3-forward"), TestCorpus.Path);
+            answer = ForwardTools.Forward(svc, source: "WaterMod.esp", formids: new[] { _cell.ToString() }, patch: "DeltaMf3", format: "json",
+                                          parent_takes: System.Text.Json.JsonSerializer.SerializeToElement(takes));
+        }
+        else answer = BinderApplyWith(takes);
+        using var doc = System.Text.Json.JsonDocument.Parse(answer);
+        Assert.False(doc.RootElement.GetProperty("ok").GetBoolean(), answer);
+        Assert.Contains(why == "uncopyable" ? "form version" : "NotAnElement", answer);
+        Assert.Equal(want.OrderBy(x => x, StringComparer.Ordinal), ParentRecords(doc.RootElement).OrderBy(x => x, StringComparer.Ordinal));
+    }
+
+    /// <summary>The master-limit shape of MastersTheDeltaRuleAddsCountAgainstTheLimit: <paramref name="cells"/> cells, each
+    /// changed by LimitChange_i and won by an unaware LimitCopy_i, so carrying them needs 2 x cells + 1 masters.</summary>
+    (List<string> Order, List<WritePatchBuilder.PatchEdit> Edits, List<FormKey> Cells) LimitShape(int cells)
+    {
+        var masterPath = PluginPath("DeltaMaster.esm");
+        var master = SkyrimMod.CreateFromBinary(masterPath, SkyrimRelease.SkyrimSE);
+        var obj = master.Statics.Records.First();
+        var order = new List<string> { "DeltaMaster.esm" };
+        var edits = new List<WritePatchBuilder.PatchEdit>();
+        var keys = new List<FormKey>();
+        var mods = new List<SkyrimMod>();
+        for (int i = 0; i < cells; i++)
+        {
+            var cell = new Cell(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
+                { Flags = Cell.Flag.IsInteriorCell, WaterHeight = 1, Lighting = new Mutagen.Bethesda.Skyrim.CellLighting { FogNear = 1 } };
+            var child = new PlacedObject(master.GetNextFormKey(), SkyrimRelease.SkyrimSE) { Placement = new Placement { Position = new Noggog.P3Float(1, 2, 3) } };
+            child.Base.SetTo(obj); cell.Temporary.Add(child); PutCell(master, cell);
+            var changer = new SkyrimMod(new ModKey("LimitChange" + i, ModType.Plugin), SkyrimRelease.SkyrimSE);
+            var changed = cell.DeepCopy(); changed.Temporary.Clear(); changed.Lighting!.FogNear = 100 + i; PutCell(changer, changed);
+            var copy = new SkyrimMod(new ModKey("LimitCopy" + i, ModType.Plugin), SkyrimRelease.SkyrimSE);
+            var same = cell.DeepCopy(); same.Temporary.Clear(); PutCell(copy, same);
+            mods.Add(changer); mods.Add(copy);
+            keys.Add(cell.FormKey);
+            edits.Add(new WritePatchBuilder.PatchEdit { Target = child.FormKey, Path = new[] { "Placement", "Position" }, Verb = "Set", Value = "4,5,6" });
+        }
+        master.BeginWrite.ToPath(masterPath).WithNoLoadOrder().Write();
+        foreach (var m in mods) { Save(m, Master); order.Add(m.ModKey.FileName.String); }
+        Directory.CreateDirectory(Path.GetDirectoryName(PatchPath)!);
+        return (order, edits, keys);
+    }
+
+    /// <summary>MF3 at the master limit, at the tools: 127 cells need 255 masters, so apply (each cell's child moved) and a
+    /// forward of the cells from their defining plugin refuse, dry run and real; with parent_takes [] the refusal still lists
+    /// all 127 carried cells.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void TheMasterLimitRefusalStillListsTheParents(bool dryRun, bool forward)
+    {
+        var (order, edits, keys) = LimitShape(127);
+        Order(order.ToArray());
+        var empty = System.Text.Json.JsonDocument.Parse("[]").RootElement;
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "mf3-limit"), TestCorpus.Path);
+        string answer = forward
+            ? ForwardTools.Forward(svc, source: "DeltaMaster.esm", formids: keys.Select(k => k.ToString()).ToArray(), patch: "DeltaLimit", format: "json",
+                                   dry_run: dryRun, parent_takes: empty)
+            : HousecarlCalls.Invoke(svc, "housecarl_apply", new Dictionary<string, object?>
+            {
+                ["patch"] = "DeltaPatch", ["out_path"] = Output, ["format"] = "json", ["dry_run"] = dryRun, ["parent_takes"] = Array.Empty<object>(),
+                ["ops"] = edits.Select(e => new Dictionary<string, object?> { ["formid"] = e.Target.ToString(), ["field_path"] = "Placement.Position", ["value"] = "4,5,6" }).ToArray(),
+            }, default);
+        using var doc = System.Text.Json.JsonDocument.Parse(answer);
+        Assert.False(doc.RootElement.GetProperty("ok").GetBoolean(), answer);
+        Assert.Contains("requires 255 masters; this Skyrim writer supports at most 253", answer);
+        Assert.Equal(keys.Select(k => FormIdToken.Of(k) + " cell").OrderBy(x => x, StringComparer.Ordinal),
+                     ParentRecords(doc.RootElement).OrderBy(x => x, StringComparer.Ordinal));
     }
 }

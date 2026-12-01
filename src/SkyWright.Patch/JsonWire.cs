@@ -2303,14 +2303,14 @@ static class JsonWire
     /// <summary>The parent-record choices a refused write left open, as one json object with the tool's
     /// <c>parent_conflicts</c> and <c>parent_undecided</c> (each written only when non-empty): for a lane that has no json
     /// reply of its own (navedit write) to print as data.</summary>
-    internal static string RenderParentOpen(IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided, IReadOnlyList<ParentPlan> plans)
+    internal static string RenderParentOpen(IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided, IReadOnlyList<ParentRecord> records)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms, Opts))
         {
             w.WriteStartObject();
             WriteParentOpenRows(w, conflicts, undecided);
-            WriteParentRecords(w, plans);
+            WriteParentRecords(w, records);
             w.WriteEndObject();
             w.Flush();
         }
@@ -2320,10 +2320,10 @@ static class JsonWire
     /// <summary><c>parent_records</c>: every parent record the write carries (built by the parent rule), each its formid and
     /// record type, so a caller sends takes only for those (a take naming another is refused). Written when the call passed
     /// parent_takes (an empty list asks for it without choosing), so an answer without them is as it was.</summary>
-    static void WriteParentRecords(Utf8JsonWriter w, IReadOnlyList<ParentPlan> plans)
+    static void WriteParentRecords(Utf8JsonWriter w, IReadOnlyList<ParentRecord> records)
     {
         w.WriteStartArray("parent_records");
-        foreach (var p in plans)
+        foreach (var p in records)
         {
             w.WriteStartObject();
             w.WriteString("formid", FormIdToken.Of(p.Record));
@@ -2394,7 +2394,7 @@ static class JsonWire
             w.WriteBoolean("dry_run", o.DryRun);
             w.WriteString("lane", lane);
             WriteEpoch(w, o.Stamp);
-            if (parentRecords) WriteParentRecords(w, o.ParentPlans);   // asked for by passing parent_takes
+            if (parentRecords) WriteParentRecords(w, o.ParentRecords);   // asked for by passing parent_takes
             if (!o.Success)
             {
                 // NeedsAcknowledge carries its prompt in Error — labelled as a prompt, never as an error string.
@@ -2780,7 +2780,7 @@ static class JsonWire
             w.WriteBoolean("dry_run", o.DryRun);
             w.WriteString("lane", lane);
             WriteEpoch(w, o.Stamp);
-            if (parentRecords) WriteParentRecords(w, o.ParentPlans);   // asked for by passing parent_takes
+            if (parentRecords) WriteParentRecords(w, o.ParentRecords);   // asked for by passing parent_takes
             if (!o.Success)
             {
                 WriteNullable(w, o.NeedsAcknowledge ? "confirmation" : "error", o.Error);
