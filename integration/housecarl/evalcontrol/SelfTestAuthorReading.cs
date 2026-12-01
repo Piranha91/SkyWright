@@ -9,7 +9,7 @@ public static partial class SelfTest
     // Import on a synthetic profile and synthetic model reading. Neither fixture claims to interpret an author's page.
     static void AuthorReadingCases()
     {
-        foreach (string shape in new[] { "accepted", "descriptor interpreter", "real pipeline", "python environment", "wrong facts hash", "wrong target", "missing neighbour", "unavailable page",
+        foreach (string shape in new[] { "accepted", "descriptor interpreter", "real pipeline", "partial pipeline", "unread pipeline", "python environment", "wrong facts hash", "wrong target", "missing neighbour", "unavailable page",
                      "profile mismatch", "changed prepared text", "unread page", "quote refused", "changed claims", "blocked prerequisite", "wrong arm", "stale attempt" })
             Case("author-reading import: " + shape, () => AuthorReadingCase(shape));
     }
@@ -17,7 +17,8 @@ public static partial class SelfTest
     static string? AuthorReadingCase(string shape)
     {
         using var t = new Temp();
-        bool realPipeline = shape is "real pipeline" or "python environment" or "wrong facts hash";
+        bool realPipeline = shape is "real pipeline" or "partial pipeline" or "unread pipeline" or "python environment" or "wrong facts hash";
+        bool partial = shape is "partial pipeline" or "unread pipeline" or "missing neighbour" or "unavailable page" or "unread page";
         const string cid = "patch.author-advice", aid = "baseline";
         void Write(string path, object doc) => PyJson.WriteEvalFile(t.At(path), doc);
         t.Write("instance/mods/Alpha/Alpha.esp", new byte[] { 1, 2 });
@@ -62,10 +63,11 @@ public static partial class SelfTest
                         ["name"] = $"Synthetic {id}", ["description"] = id == 9001 ? "Alpha.esp follows Beta.esp." : "A synthetic neighbour page.",
                         ["updatedAt"] = "2026-11-01T00:00:00Z", ["modRequirements"] = new PyDict { ["nexusRequirements"] = new PyDict { ["nodes"] = new List<object?>() } } } } });
             string exe = PlanIdentity.ProbeExe(ModuleRows.ProbeBuild(), "pagetext");
+            if (shape == "partial pipeline") File.Delete(t.At("raw-9002.json"));
             var prepare = ChildLaunch.RunJob("test-author-preparation", t.At("prepare-log"), ChildRunner.Now() + 120,
                 new ChildJob("prepare", new[] { exe, "--mod", "9001", "--with", "9002", "--page", "9001=" + t.At("raw-9001.json"),
                     "--page", "9002=" + t.At("raw-9002.json"), "--instance", t.At("instance"), "--profile", "P", "--game", t.At("game"), "--out", t.At("initial") }, t.Root));
-            if (prepare.ExitCode != 0) return "real preparation failed: " + File.ReadAllText(t.At("prepare-log/prepare.txt"));
+            if (prepare.ExitCode != (shape == "partial pipeline" ? 2 : 0)) return "real preparation failed: " + File.ReadAllText(t.At("prepare-log/prepare.txt"));
             pages = D(PyJson.LoadEvalFile(t.At("initial/pages.json")));
             preparedFactsHash = Hashing.Sha256File(t.At("initial/profile-facts.json"));
             // Equivalent instance spelling must regenerate the same canonical facts bytes.
@@ -79,7 +81,7 @@ public static partial class SelfTest
             var passage = Ev.Items(targetPage["passages"]).OfType<PyDict>().Single();
             Write("claims.json", new PyDict { ["schemaVersion"] = 1L, ["targetPageId"] = 9001L, ["model"] = "synthetic model fixture",
                 ["profileSha256"] = shape == "wrong facts hash" ? new string('0', 64) : preparedFactsHash,
-                ["readings"] = preparedPages.Select(p => (object?)new PyDict { ["pageId"] = p["pageId"], ["textSha256"] = p["textSha256"], ["state"] = "read" }).ToList(),
+                ["readings"] = preparedPages.Where(p => !partial || Ev.Eq(p["pageId"], 9001L)).Select(p => (object?)new PyDict { ["pageId"] = p["pageId"], ["textSha256"] = p["textSha256"], ["state"] = "read" }).ToList(),
                 ["claims"] = new List<object?> { new PyDict { ["id"] = "synthetic-order", ["pageId"] = 9001L, ["textSha256"] = targetPage["textSha256"],
                     ["kind"] = "order", ["interpretation"] = "The synthetic reading places Beta before Alpha.",
                     ["quotes"] = new List<object?> { new PyDict { ["passageId"] = passage["id"], ["start"] = passage["start"], ["end"] = passage["end"], ["quote"] = passage["text"] } },
@@ -118,6 +120,7 @@ public static partial class SelfTest
             {
                 if (!args.Contains("--with") || !args.Contains("9002") || !args.Contains("--instance")) throw new Exception("preparation omitted neighbours or the planned profile");
                 var regenerated = D(PyJson.Loads(PyJson.Dumps(pages)));
+                if (shape == "missing neighbour") L(regenerated["pages"]).Add(new PyDict { ["pageId"] = 9002L, ["status"] = "unavailable" });
                 if (shape == "changed prepared text") D(L(regenerated["pages"])[0])["textSha256"] = new string('4', 64);
                 PyJson.WriteEvalFile(Path.Combine(outDir, "pages.json"), regenerated);
                 var facts = new PyDict { ["activePlugins"] = plugins, ["inputs"] = new List<object?>() };
@@ -136,7 +139,10 @@ public static partial class SelfTest
                     return new ChildResult(job.Id, 2, 0, null, 1);
                 }
                 if (shape == "changed claims") File.AppendAllText(t.At("claims.json"), " ");
-                PyJson.WriteEvalFile(Path.Combine(outDir, "report-9001.json"), new PyDict { ["readingStatus"] = shape == "unread page" ? "incomplete" : "read",
+                var reportPages = new[] { 9001L, 9002L }.Select(id => (object?)new PyDict { ["pageId"] = id,
+                    ["availability"] = id == 9002L && shape is "missing neighbour" or "unavailable page" ? "unavailable" : "available",
+                    ["reading"] = id == 9002L && partial ? "not-read" : "read" }).ToList();
+                PyJson.WriteEvalFile(Path.Combine(outDir, "report-9001.json"), new PyDict { ["readingStatus"] = partial ? "incomplete" : "read", ["pages"] = reportPages,
                     ["label"] = AuthorReadingImport.Label, ["claims"] = new List<object?>(), ["rules"] = new List<object?>(), ["clashes"] = new List<object?>() });
                 PyJson.WriteEvalFile(Path.Combine(outDir, "rules-9001.json"), new PyDict { ["rules"] = new List<object?>() });
             }
@@ -153,13 +159,14 @@ public static partial class SelfTest
         try { result = Captured(() => AuthorReadingImport.Import(opened, "test-reading", null, null)); }
         finally { ChildLaunch.RunJob = real; Environment.SetEnvironmentVariable("PYTHONPATH", oldPythonPath); }
         if (shape == "python environment" && File.Exists(t.At("startup-hook-ran"))) return "PYTHONPATH ran an unrecorded startup hook before the verifier";
-        if (shape is not ("accepted" or "descriptor interpreter" or "real pipeline" or "python environment"))
+        if (!partial && shape is not ("accepted" or "descriptor interpreter" or "real pipeline" or "python environment"))
         {
             if (shape == "stale attempt")
             {
                 var row = D(ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict()).Single());
                 if (AuthorReadingImport.UncreditedAttempt(t.Root, plan, cid, aid) is not null
-                    || Ev.Str(row.Get("statementsNote")).Contains("obsolete reading failure") || Ev.Items(row.Get("pages")).Any())
+                    || Ev.Str(row.Get("statementsNote")).Contains("obsolete reading failure")
+                    || Ev.Items(row.Get("pages")).OfType<PyDict>().Any(p => !Ev.Eq(p.Get("availability"), "unknown")))
                     return "an earlier attempt still describes the newer early refusal";
             }
             int expectedChildren = shape is "profile mismatch" or "changed prepared text" ? 1
@@ -217,12 +224,18 @@ public static partial class SelfTest
                 || !Ev.Eq(rules[0].Get("hardness"), "advice"))
                 return "real import lost canonical facts bytes, the verified claim or its advisory order";
         }
-        foreach (string file in new[] { "claims.json", "archive-9001.json", "archive-9002.json", "profile-facts.json", "report-9001.json", "rules-9001.json" })
+        foreach (string file in new[] { "claims.json", "archive-9001.json", "profile-facts.json", "report-9001.json", "rules-9001.json" }
+            .Concat(shape is "partial pipeline" or "missing neighbour" or "unavailable page" ? [] : new[] { "archive-9002.json" }))
             if (!files.Any(f => Path.GetFileName(Ev.Str(f.Get("path"))) == file && PlanArms.IsSha256(f.Get("sha256")))) return $"missing hashed evidence {file}";
         if (Ev.OrEmpty(receipt.Get("result")).Get("detector") is not "catalogue") return "a model reading was credited as a detector verdict";
         var receipts = new PyDict { [cid + "__" + aid] = receipt };
         var advice = ModuleRows.Advice(t.Root, plan, receipts, new PyDict());
-        if (advice.Count != 1 || !Ev.Eq(D(advice[0]).Get("readingStatus"), "read")) return "the disposition lost the accepted reading";
+        if (advice.Count != 1 || !Ev.Eq(D(advice[0]).Get("readingStatus"), partial ? "incomplete" : "read")) return "the disposition lost the accepted reading";
+        var coverage = D(Ev.Items(Ev.OrEmpty(receipt.Get("result")).Get("coverage")).Single());
+        if (!Ev.Eq(coverage.Get("Judged"), partial ? 1L : 2L)
+            || !Ev.Eq(D(coverage["Unjudgeable"]).Get("unassessed"), partial ? 1L : 0L)) return "unread pages were credited as assessed coverage";
+        if (partial && !Ev.Items(D(advice[0]).Get("pages")).OfType<PyDict>()
+            .Any(p => Ev.Eq(p.Get("pageId"), 9002L) && Ev.Eq(p.Get("reading"), "not-read"))) return "the partial reading dropped its unread neighbour";
         var stale = ModuleRows.Advice(t.Root, plan, receipts, new PyDict { [cid + "__" + aid] = "changed" });
         if (!Ev.Eq(D(stale[0]).Get("readingStatus"), "not-read") || D(stale[0]).Get("rules") is not null)
             return "a stale reading was credited as advice";

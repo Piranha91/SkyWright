@@ -667,7 +667,7 @@ internal static class Shell
         {
             bool here = h is not null && !h.ReadOnly && SceneDirector.Order?.Key == bo.Key;
             var p = ClickThrough.Plan(refKey, cell, here ? h!.SceneCell : null, cell is null ? Array.Empty<string>() : new[] { cell },
-                                      here ? h!.Session.Pending.Count : 0, k => here && h!.Session.IsDrawn(k));
+                                      here ? h!.Session.Pending.Count : 0, k => here && h!.Session.IsDrawn(k), here ? h!.Session.WriteRunning : null);
             switch (p)
             {
                 case ClickPlan.Land l: h!.Land(l.Ref); break;
@@ -682,7 +682,7 @@ internal static class Shell
         if (h is null) return;
         if (SceneDirector.Order is not null)
         { SetBanner("this window has moved to another load order, and the bundle's own was not named in full; restart the workbench with the bundle to open its rows."); return; }
-        var plan = ClickThrough.Plan(refKey, cell, h.SceneCell, WorklistCells, h.Session.Pending.Count, k => h.Session.IsDrawn(k));
+        var plan = ClickThrough.Plan(refKey, cell, h.SceneCell, WorklistCells, h.Session.Pending.Count, k => h.Session.IsDrawn(k), h.Session.WriteRunning);
         switch (plan)
         {
             case ClickPlan.Land l: h.Land(l.Ref); break;

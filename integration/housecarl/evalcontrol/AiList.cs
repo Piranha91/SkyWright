@@ -35,6 +35,22 @@ public static class AiList
     /// imported, never decided by hand.</summary>
     public static readonly string[] NeverCompletingKinds = ["mcp-only", "author-reading"];
 
+    /// <summary>The registry owns which optional AI readings do not gate evaluation completion.</summary>
+    public static IReadOnlyCollection<string> NonBlockingOptionalKinds(string? run = null)
+    {
+        string list = Shipped;
+        if (run is not null)
+        {
+            var (plan, why) = EvalStore.LoadPlan(run);
+            if (plan is null) throw new Refusal(why!);
+            if (EvalStore.PremiseRefusal(plan) is { } refusal) throw new Refusal(refusal);
+            list = Ev.Str(Ev.OrEmpty(plan.Get("registry")).Get("path"));
+        }
+        return Ev.Items(Registry.Load(list).Get("checks")).OfType<PyDict>()
+            .Where(c => c.Get("required") is false && c.Get("discretionaryReading") is true)
+            .Select(c => Ev.Str(Ev.OrEmpty(c.Get("adapter")).Get("kind"))).Distinct(StringComparer.Ordinal).ToArray();
+    }
+
     /// <summary>Every problem with the list: runcontrol's validator with this vocabulary, and each appPrerequisites
     /// entry naming a check of the app plan.</summary>
     public static List<string> Validate(PyDict list, PyDict appPlan)

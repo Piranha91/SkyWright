@@ -8959,10 +8959,12 @@ def author_reading_text(reading):
     if reading.get("model"):
         parts.append("Model: " + str(reading["model"]) + ".")
     for page in reading.get("pages") or []:
-        if page.get("availability") != "available":
-            parts.append(f"Page {page.get('pageId')} unavailable: {page.get('reason') or 'no saved page supplied'}.")
+        if page.get("availability") == "unknown":
+            parts.append(f"Page {page.get('pageId')} unassessed: saved page availability is unknown; {page.get('reason') or 'no current page evidence supplied'}.")
+        elif page.get("availability") != "available":
+            parts.append(f"Page {page.get('pageId')} unavailable and unassessed: {page.get('reason') or 'no saved page supplied'}.")
         elif page.get("reading") != "read":
-            parts.append(f"Page {page.get('pageId')} is available but no model reading has been accepted.")
+            parts.append(f"Page {page.get('pageId')} is available but no model reading has been accepted; unassessed.")
         else:
             parts.append(f"Page {page.get('pageId')} read; source {page.get('url') or 'unknown'}, saved {page.get('readDate') or 'date unknown'}.")
     for claim in reading.get("claims") or []:
@@ -9866,8 +9868,12 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
 
     completed_readings = {(r.get("checkId"), r.get("armId")) for r in ev.get("completedCatalogues") or []}
     for key, reading in advice_by.items():
-        if key not in completed_readings and reading.get("label") == AUTHOR_READING_LABEL:
-            un_add("author-reading", "Author advice unassessed", author_reading_text(reading),
+        unread_pages = [p for p in reading.get("pages") or [] if p.get("reading") != "read"]
+        if (key not in completed_readings or unread_pages) and reading.get("label") == AUTHOR_READING_LABEL:
+            unassessed_reading = ({**reading, "pages": unread_pages, "claims": [],
+                                  "statementsNote": "These pages remain unassessed; optional author reading does not block evaluation completion."}
+                                 if key in completed_readings else reading)
+            un_add("author-reading", "Author advice unassessed", author_reading_text(unassessed_reading),
                    {"readingStatus": reading.get("readingStatus"), "pages": reading.get("pages") or []},
                    reading.get("checkId"), reading.get("armId"))
 

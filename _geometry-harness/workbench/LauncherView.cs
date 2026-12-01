@@ -210,10 +210,12 @@ internal static class LauncherView
         advanced.Children.Add(Row("Profile", Profile, open));
         advanced.Children.Add(Row("Output", Output, Browse(Output, () => Try(() => L.SetOutput(Output.Text))), setOut));
         advanced.Children.Add(Row("Work folder", Work, Browse(Work, () => Try(() => L.SetWorkFolder(Work.Text))), setWork));
+        advanced.Children.Add(EditingSwitches.AllowEditing());
+        advanced.Children.Add(EditingSwitches.AutoBackups());
         advanced.Children.Add(DiskLine);
         // the settings only: each check's jobs are on the page (its tube's switch, right-click and tooltip; Details)
         panel.Children.Add(new Expander { Header = "Advanced", Content = advanced, IsExpanded = false, Margin = new Thickness(0, 16, 0, 0),
-                                          ToolTip = "the mode, the instance and profile fields, and where patches and working files go" });
+                                          ToolTip = "the mode, the instance and profile fields, where patches and working files go, and the Allow editing and Auto backups switches" });
         Mode.ToolTip = "free: open any MO2 instance; housecarl: the instance your houseCARL server manages";
         Output.ToolTip = "where SkyWright writes patch plugins";
         Work.ToolTip = "where SkyWright keeps its working files and run records";

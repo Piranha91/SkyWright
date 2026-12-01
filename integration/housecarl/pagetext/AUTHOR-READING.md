@@ -1,5 +1,11 @@
 # Recording an AI reading
 
+Author reading is an optional skill, never an evaluation completion gate. The
+evaluation can complete without `patch.author-advice`. Name every target or
+requested neighbour page not saved or not read as unassessed; distinguish missing
+archives, unknown availability and available pages without a reading. Partial
+readings may retain verified claims without crediting the unread pages.
+
 Read all of `pages.json`, including each requested neighbour's whole text and
 requirements. Keep whose page each passage belongs to: "this mod" refers to that
 page's mod. Record the model's reading separately from the saved author page.
@@ -67,10 +73,13 @@ The import checks prerequisites, the baseline arm's ordered plugin identities an
 hashes, and the target plus every neighbouring mod page the frozen configuration
 names. It regenerates preparation from each archive or its named catalogue origin
 using the plan's instance, profile and game folders. The reading's facts hash must
-match this regenerated export. Every required page must be available and marked
-read; zero claims is allowed only after those readings. Evidence is copied beside
+match this regenerated export. Every planned page is accounted for, including
+pages omitted from the supplied preparation. Only available pages marked read
+count as assessed; unavailable or unread pages remain unassessed. Zero claims
+does not assert an absence of advice on unread pages. Evidence is copied beside
 the run and hashed in a catalogue receipt, including full raw archives, claims,
 regenerated text/facts, verified report/rules and child logs. Refused imports keep
-their diagnostics as uncredited evidence and never complete the row. Once prepared
+their diagnostics as uncredited evidence and never credit the reading. Neither a
+missing reading nor a refused reading prevents evaluation completion. Once prepared
 page identities are bound, a refused attempt also keeps its reported page availability
 and one-line reason; the evaluation displays these as not credited.

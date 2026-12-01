@@ -275,16 +275,56 @@ def case_08_an_arm_refused_alone_too_is_refused(tmp):
 
 
 def case_09_a_deadline_is_named_and_not_retried(tmp):
+    check_deadline_overlap(tmp)
+
+
+def case_09b_a_slow_reader_still_overlaps_the_deadline_arm(tmp):
+    # Stagger starts without consuming most of the unchanged six-second deadline.
+    check_deadline_overlap(tmp, initialize_delay=1)
+
+
+def check_deadline_overlap(tmp, initialize_delay=0):
     lab = Lab(tmp / "a", arms=ARMS[:3])
-    p = lab.capture(workers=3, script={"candidate-01": {"hang": True}}, deadline=0.1)
+    # Hold the successful readers until all three have recorded their starts.
+    # A fixed sleep lets a loaded machine finish one reader before another starts.
+    script = {a: {"waitForReaders": 3} for a in lab.arm_ids}
+    script["candidate-01"]["hang"] = True
+    script["candidate-02"]["initializeDelay"] = initialize_delay
+    p = lab.capture(workers=3, script=script, deadline=0.1)
+    T.expect(p.returncode, 2, "09: the deadline makes the capture's exit 2")
     v = lab.summary().get("candidate-01", {})
     T.check("deadline" in str(v.get("refused")), f"09: the arm is refused at its deadline, got {v}")
     T.check(all("refused" not in lab.summary().get(a, {}) for a in ("baseline", "candidate-02")), "09: only that arm is refused")
     T.expect(len(lab.starts("candidate-01")), 1, "09: a deadline is not retried")
     T.check(lab.checkpoint("baseline") and lab.checkpoint("candidate-02"), "09: finished arms are kept")
     T.check(not lab.checkpoint("candidate-01"), "09: the stopped arm has no checkpoint")
-    if lab.most_at_once() < 2:
-        T.check(False, "09: arms did not overlap")
+    attempts = {a: lab.record().get("arms", {}).get(a, {}).get("attempts", []) for a in lab.arm_ids}
+    one_each = all(len(rows) == 1 for rows in attempts.values())
+    T.check(one_each, f"09: every worker has one recorded attempt, got {attempts}")
+    if not one_each:
+        return
+    workers = {a: (rows[0].get("startedEpoch"), rows[0].get("endedEpoch")) for a, rows in attempts.items()}
+    complete_workers = all(isinstance(start, (int, float)) and isinstance(end, (int, float)) and start < end
+                           for start, end in workers.values())
+    T.check(complete_workers, f"09: worker intervals have recorded starts and ends, got {workers}")
+
+    # A killed reader need not emit 'end'; counting its unmatched 'start' can
+    # report overlap with a later reader. Use complete intervals, and prove real
+    # reader execution as well as worker lifetime (which includes startup).
+    readers = {}
+    rows = lab.event_rows()
+    for arm in ("baseline", "candidate-02"):
+        starts = [r for r in rows if r["arm"] == arm and r["event"] == "start"]
+        ends = [r for r in rows if r["arm"] == arm and r["event"] == "end"]
+        complete = len(starts) == len(ends) == 1 and starts[0]["pid"] == ends[0]["pid"] and starts[0]["t"] < ends[0]["t"]
+        T.check(complete, f"09: {arm} has one complete reader interval, got {starts}, {ends}")
+        if complete:
+            readers[arm] = (starts[0]["t"], ends[0]["t"])
+    print(f"   09 intervals: {json.dumps({'workers': workers, 'readers': readers}, sort_keys=True)}", flush=True)
+    if complete_workers and len(readers) == 2:
+        worker_overlap = max(start for start, _ in workers.values()) < min(end for _, end in workers.values())
+        reader_overlap = max(start for start, _ in readers.values()) < min(end for _, end in readers.values())
+        T.check(worker_overlap and reader_overlap, "09: recorded worker and successful-reader intervals overlap")
 
 
 def case_10_a_reader_gone_between_calls_is_still_the_deadline(tmp):

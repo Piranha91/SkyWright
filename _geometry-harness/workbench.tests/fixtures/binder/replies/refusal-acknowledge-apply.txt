@@ -1,1 +1,1 @@
-threw System.InvalidOperationException: houseCARL's housecarl_apply was asked to edit a plugin in place, which SkyWright never does; this is a fault in SkyWright.
+threw System.InvalidOperationException: SkyWright was asked to write into a plugin itself outside Write to; it writes into a plugin only from Write to in an edit scene with Allow editing on (under Advanced on the Start page), so write a new patch instead.

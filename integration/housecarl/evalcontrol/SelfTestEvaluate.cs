@@ -76,6 +76,49 @@ public static partial class SelfTest
     // run, then this module's block and STATUS.md section, as `evalcontrol finalize` adds them.
     static void ImportedEvidenceCases(PyDict ka)
     {
+        foreach (string shape in new[] { "optional absent", "optional unknown", "required absent", "required unknown", "default caller unknown", "unlisted kind unknown", "damaged credited evidence" })
+            Case("finalize: discretionary reading " + shape, () =>
+            {
+                using var t = new Temp("optional");
+                BuildTree(t, ka["base"]);
+                var plan = D(PyJson.LoadEvalFile(t.At("plan.json")));
+                var check = D(Py.Copy(Registry.CheckById(Registry.Load(AiList.Shipped), "patch.author-advice")));
+                check["checkId"] = check["id"];
+                check["applicability"] = shape.Contains("unknown") ? "unknown" : "yes";
+                check["applicabilityEvidence"] = "synthetic scope unavailable";
+                check["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline", ["status"] = "author-reading" } };
+                if (shape.StartsWith("required")) check["required"] = true;
+                if (shape == "unlisted kind unknown") check["adapter"] = new PyDict { ["kind"] = "mcp-only" };
+                plan["checks"] = new List<object?> { check };
+                var ledger = new Ledger(t.Root, plan);
+                ledger.Doc["entries"] = new PyDict();
+                var bad = new PyDict();
+                var receipts = new PyDict();
+                // An accepted result still cannot settle a required check of unknown applicability. This isolates
+                // the unknown gate from the independent pending-result gate for the weakening negative control.
+                if (shape == "required unknown")
+                {
+                    string key = "patch.author-advice__baseline";
+                    D(ledger.Doc["entries"])[key] = new PyDict { ["checkId"] = check["id"], ["armId"] = "baseline", ["status"] = "completed", ["detector"] = "catalogue" };
+                    receipts[key] = new PyDict { ["result"] = new PyDict { ["findings"] = 0L } };
+                }
+                if (shape == "damaged credited evidence")
+                {
+                    string key = "patch.author-advice__baseline";
+                    D(ledger.Doc["entries"])[key] = new PyDict { ["checkId"] = check["id"], ["armId"] = "baseline", ["status"] = "completed", ["detector"] = "catalogue" };
+                    bad[key] = "changed-output";
+                }
+                var kinds = shape == "default caller unknown" ? null : AiList.NonBlockingOptionalKinds();
+                var disp = Disposition.Build(t.Root, plan, ledger, receipts, badKeys: bad,
+                    neverCompleting: AiList.NeverCompletingKinds, nonBlockingOptionalKinds: kinds);
+                var ev = D(disp["evaluation"]);
+                bool expectComplete = shape.StartsWith("optional");
+                if (!Ev.Eq(ev["complete"], expectComplete)) return $"completion was {ev["complete"]}, expected {expectComplete}";
+                if ((shape != "required unknown" && Ev.Items(ev["completedCatalogues"]).Any()) || Ev.Items(ev["completedNullChecks"]).Any()) return "unchecked advice was credited";
+                if (shape.Contains("unknown") && (!Ev.Items(ev["unknownApplicability"]).Any()
+                    || !StatusMd.Build(plan, disp).Contains("synthetic scope unavailable"))) return "unknown applicability was hidden";
+                return null;
+            });
         foreach (var c in L(ka["cases"]).Select(D))
             Case($"finalize: disposition and STATUS.md of '{S(c["name"])}'", () =>
             {

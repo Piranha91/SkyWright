@@ -428,6 +428,8 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         bool dryRun = false, IReadOnlyList<string?>? fromRecords = null, IReadOnlyList<string?>? opOrigins = null, string? outPath = null,
         IReadOnlyList<ParentTake>? parentTakes = null)
         => _writes.ApplyEdits(ops, patchName, into, fullReadback, target, inPlace, acknowledge, dryRun, fromRecords, opOrigins, outPath, parentTakes);
+    /// <summary>The file an in-place apply naming <paramref name="target"/> writes now, and its refusal before any byte changes.</summary>
+    internal InPlaceTarget InPlaceTargetOf(string target) => _writes.InPlaceTargetOf(target);
     public WritePatchBuilder.RemovalOutcome RemoveRecords(IReadOnlyList<string> formids, string? patch,
         string? target = null, bool inPlace = false, bool acknowledge = false)
         => _writes.RemoveRecords(formids, patch, target, inPlace, acknowledge);
