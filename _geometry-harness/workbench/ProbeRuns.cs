@@ -60,6 +60,19 @@ internal static class ProbeNames
         _ => "is not built yet",
     };
 
+    /// <summary>Why no scan runs a check the registry holds back, in one plain phrase for Details ("Title (why)"); null for a
+    /// check with no reason written here, which Details then leaves out. A check that is not a probe at all says
+    /// <see cref="NotAProbe"/> instead.</summary>
+    internal static string? HeldWhy(string id) => id switch
+    {
+        "loadability.dangling-references" or "loadability.missing-assets" or "records.registration-and-dialogue"
+            => "held back until it has found a real clash between two mods",
+        "geometry.stranded-object" => "held back until one of its results has been confirmed in the game",
+        "geometry.load-door" => "held back until how characters arrive through a door has been confirmed in the game",
+        "environment.occlusion" => "experimental: held back until it has been tested in the game and on load orders it was not built with; you can try it on its own",
+        _ => null,
+    };
+
     /// <summary>What a probe looks for, in game terms, for the Start tab's tiles; empty when none is written.</summary>
     internal static string Says(string id) => id switch
     {

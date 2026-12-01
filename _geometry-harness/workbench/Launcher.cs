@@ -237,11 +237,15 @@ internal sealed class Launcher : IAsyncDisposable
     internal string? ScanMod => Phrase(ScanMods);
 
     /// <summary>The checks a scan does not run here, each with its reason, for the page's Details: those the registry holds
-    /// back (its own sentence) and those that are not a check a scan runs (worked out from others, done by hand, not built).</summary>
+    /// back (their plain reason beside their title, <see cref="ProbeNames.HeldWhy"/>; the registry's own sentence is not
+    /// quoted) and those that are not a check a scan runs (worked out from others, done by hand, not built). A held check
+    /// with no plain reason written is left out rather than given one that may not be true.</summary>
     internal List<(string Id, string Title, string Why)> NotInAScan() => Registry()
         .Where(c => !ProbeKinds.Contains(c.Kind) || c.Held)
-        .Select(c => (c.Id, ProbeNames.Of(c.Id), !ProbeKinds.Contains(c.Kind) ? ProbeNames.NotAProbe(c.Kind) is var w && w.StartsWith("is ", StringComparison.Ordinal) ? w[3..] : ProbeNames.NotAProbe(c.Kind)
-                                                 : c.HeldReason ?? HeldWhy))
+        .Select(c => (c.Id, Title: ProbeNames.Of(c.Id), Why: !ProbeKinds.Contains(c.Kind) ? ProbeNames.NotAProbe(c.Kind) is var w && w.StartsWith("is ", StringComparison.Ordinal) ? w[3..] : ProbeNames.NotAProbe(c.Kind)
+                                                 : ProbeNames.HeldWhy(c.Id)))
+        .Where(n => n.Why is not null)
+        .Select(n => (n.Id, n.Title, n.Why!))
         .ToList();
 
     /// <summary>Mods named for the page: "JK's Skyrim", or "JK's Skyrim and 2 more mods"; null for none.</summary>

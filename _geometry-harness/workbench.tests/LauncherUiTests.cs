@@ -340,6 +340,25 @@ public sealed class LauncherUiTests : IDisposable
         Assert.Equal("Records: No Such Check", ProbeNames.Of("records.no-such-check"));                                    // an unknown id, in words
     }
 
+    /// <summary>Review of the Start page round 3, should-fix 7: Details lists the checks no scan runs here, each with a plain
+    /// one-line reason kept beside its title and description (ProbeNames), not the registry's own sentence quoted.</summary>
+    [Fact]
+    public void Every_check_no_scan_runs_has_a_plain_reason_for_Details()
+    {
+        var banned = new[] { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP", "admission", "held-out", "finite", "optIn", "opt-in" };
+        var not = new Launcher().NotInAScan();
+        var held = Launcher.Registry().Where(c => Launcher.ProbeKinds.Contains(c.Kind) && c.Held).Select(c => c.Id).ToList();
+        Assert.All(held, id => Assert.Contains(not, n => n.Id == id));          // every held check is listed, none dropped
+        foreach (var (id, title, why) in not)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(why), $"{id} has no reason");
+            Assert.Equal(ProbeNames.Of(id), title);
+            foreach (var b in banned) Assert.False(System.Text.RegularExpressions.Regex.IsMatch(why, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase), $"{id}'s reason says '{b}': {why}");
+            var reg = Launcher.Registry().First(c => c.Id == id);
+            if (reg.HeldReason is { } heldWhy) Assert.NotEqual(heldWhy, why);    // the page's own words, not the registry's quoted
+        }
+    }
+
     [Fact]
     public void Every_probe_is_described_in_game_terms()
     {
