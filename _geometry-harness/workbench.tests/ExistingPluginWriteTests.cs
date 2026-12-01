@@ -720,4 +720,66 @@ public sealed class ExistingPluginWriteTests : IDisposable
         finally { held?.Dispose(); }
         Assert.NotEqual(original, File.ReadAllBytes(_w.EditPath));
     }
+
+    [Fact]
+    public async Task The_writer_writing_another_file_for_the_plugins_name_is_refused_before_the_backup()
+    {
+        await using var w = Writer();
+        // the writer has read the load order (its index names EditMod's EditMe.esp) ...
+        await w.ReadPlacementAsync(EditWorld.Ref.ToString());
+        // ... then a copy of EditMe.esp lands in the overwrite folder, which MO2 (and SkyWright's own read) puts above every mod
+        var copy = Path.Combine(_w.Overwrite, EditWorld.Edit);
+        File.Copy(_w.EditPath, copy);
+        var (mine, theirs) = (Sha(copy), Sha(_w.EditPath));
+        var ex = await Record.ExceptionAsync(() => Into(w, Move(77f), EditWorld.Edit, dryRun: false, On));
+        Assert.Equal(ExistingPlugin.TwoFiles(EditWorld.Edit, copy, _w.EditPath), ex?.Message);
+        Assert.Equal((mine, theirs), (Sha(copy), Sha(_w.EditPath)));
+        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)), "a refused write left a backup");
+    }
+
+    [Fact]
+    public async Task The_writers_refusals_before_any_change_are_said_in_SkyWrights_words()
+    {
+        // what the writer says it would refuse, before the backup: each in SkyWright's sentence, nothing changed
+        var before = Sha(_w.EditPath);
+        var cases = new (SkyWright.Patch.InPlaceBlock Block, string Sentence)[]
+        {
+            (SkyWright.Patch.InPlaceBlock.Localized, ExistingPlugin.Localized(EditWorld.Edit)),
+            (SkyWright.Patch.InPlaceBlock.ReservedRecords, ExistingPlugin.ReservedRecords(EditWorld.Edit)),
+            (SkyWright.Patch.InPlaceBlock.FolderUnwritable, ExistingPlugin.FolderUnwritable(EditWorld.Edit, Path.GetDirectoryName(_w.EditPath)!)),
+            (SkyWright.Patch.InPlaceBlock.NotActive, ExistingPlugin.NotInWritersOrder(EditWorld.Edit)),
+        };
+        foreach (var (block, sentence) in cases)
+        {
+            bool wrote = false;
+            var path = block == SkyWright.Patch.InPlaceBlock.NotActive ? null : _w.EditPath;
+            var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+                _ => { wrote = true; return Task.FromResult("wrote"); },
+                writerTarget: n => Task.FromResult(new SkyWright.Patch.InPlaceTarget(path, n, block, "refused — the writer's own words"))));
+            Assert.Equal(sentence, ex?.Message);
+            Assert.DoesNotContain("refused —", ex!.Message);
+            Assert.False(wrote);
+        }
+        Assert.Equal(before, Sha(_w.EditPath));
+        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)), "a refused write left a backup");
+
+        // a refusal the writer raises at the write itself, before changing anything: SkyWright's sentence, the backup taken back
+        var late = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+            _ => throw new ExistingPlugin.WriterRefusedException("refused — a subrecord would be dropped")));
+        Assert.Equal(ExistingPlugin.WriterRefused(EditWorld.Edit), late?.Message);
+        Assert.Equal(before, Sha(_w.EditPath));
+        Assert.Empty(Directory.GetFiles(BackupDir));
+
+        // the writer's own check of a localized plugin reaches SkyWright as that block, through the real writer
+        var loc = new SkyrimMod(ModKey.FromFileName("SwAeLoc.esp"), SkyrimRelease.SkyrimSE);
+        loc.ModHeader.Flags |= SkyrimModHeader.HeaderFlag.Localized;
+        loc.Statics.Add(new Static(new FormKey(loc.ModKey, 0x800), SkyrimRelease.SkyrimSE) { EditorID = "OwnLoc" });
+        Directory.CreateDirectory(Path.Combine(_w.Mods, "LocMod"));
+        loc.BeginWrite.ToPath(Path.Combine(_w.Mods, "LocMod", "SwAeLoc.esp")).WithLoadOrder(EditWorld.Master)
+            .WithKnownMasters(new KeyedMasterStyle(EditWorld.Master, MasterStyle.Full)).Write();
+        _w.Enable("LocMod", "SwAeLoc.esp");
+        var lib = HousecarlLibrary.Open(Target(), Path.Combine(_w.Root, "hcdata-loc"), TestCorpus.Path);
+        try { Assert.Equal(SkyWright.Patch.InPlaceBlock.Localized, (await lib.InPlaceTargetAsync("SwAeLoc.esp")).Block); }
+        finally { await Task.Run(lib.Dispose); }
+    }
 }

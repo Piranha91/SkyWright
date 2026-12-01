@@ -70,6 +70,11 @@ public static class HousecarlCalls
         return Call(svc, ToolNames.Apply, args, editing: true, ct);
     }
 
+    /// <summary>The file <see cref="InvokeEditing"/> naming <paramref name="plugin"/> would write now, resolved by the
+    /// writer's own index, and the writer's refusal before any byte changes: the app compares that file with its own and
+    /// says the refusal in its own words before it backs the plugin up.</summary>
+    public static InPlaceTarget InPlaceTargetOf(LoadOrderService svc, string plugin) => svc.InPlaceTargetOf(plugin);
+
     /// <summary>The sentence every call naming in_place or acknowledge outside <see cref="InvokeEditing"/> is refused with.</summary>
     public static string InPlaceRefusal(string tool, object? plugin) =>
         $"SkyWright was asked to write into {(plugin is string { Length: > 0 } p ? p : "a plugin")} itself outside Write to; it writes into a plugin only from " +

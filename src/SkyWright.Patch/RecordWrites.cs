@@ -5,6 +5,13 @@ using Mutagen.Bethesda.Skyrim;
 
 namespace SkyWright.Patch;
 
+/// <summary>Which in-place refusal the writer raises before any byte changes, if any.</summary>
+public enum InPlaceBlock { None, NotActive, Localized, ReservedRecords, FolderUnwritable }
+
+/// <summary>The file an in-place write would go into (null when the plugin is not active in the writer's index), the
+/// plugin name it resolved, and its first refusal before any byte changes with the writer's own words.</summary>
+public sealed record InPlaceTarget(string? Path, string Name, InPlaceBlock Block, string? Words);
+
 /// <summary>What the writes area takes from the head beyond the shared door.</summary>
 internal interface IWriteHost : ILoadOrderHost
 {
@@ -373,8 +380,29 @@ internal sealed partial class RecordWrites
     /// <summary>The in-place pre-flight every lane behind the plugin consent prompt runs first: the first refusal (localized, then
     /// own records below 0x800), or null. <paramref name="reservedClause"/> defaults to <paramref name="laneClause"/>.</summary>
     static string? InPlacePreflight(string targetPath, string targetName, string? dataDir, string laneClause, string? reservedClause = null) =>
-        LocalizedStrings.RefusalFor(targetPath, targetName, dataDir, laneClause)
-        ?? ReservedOwnRecords.RefusalFor(targetPath, targetName, reservedClause ?? laneClause);
+        InPlacePreflightBlock(targetPath, targetName, dataDir, laneClause, reservedClause).Words;
+
+    /// <summary><see cref="InPlacePreflight"/>'s refusal with which check made it.</summary>
+    static (InPlaceBlock Block, string? Words) InPlacePreflightBlock(string targetPath, string targetName, string? dataDir, string laneClause, string? reservedClause = null) =>
+        LocalizedStrings.RefusalFor(targetPath, targetName, dataDir, laneClause) is { } localized ? (InPlaceBlock.Localized, localized)
+        : ReservedOwnRecords.RefusalFor(targetPath, targetName, reservedClause ?? laneClause) is { } reserved ? (InPlaceBlock.ReservedRecords, reserved)
+        : (InPlaceBlock.None, null);
+
+    /// <summary>The file an in-place apply naming <paramref name="target"/> writes, as <see cref="ApplyEditsInPlace"/>
+    /// resolves it now (under the write gate, through the same index), and the first of its refusals before any byte
+    /// changes: not an active plugin, the pre-flight, an unwritable folder. For a caller that backs the file up first.</summary>
+    internal InPlaceTarget InPlaceTargetOf(string target)
+    {
+        lock (_host.WriteGate)
+        {
+            var view = _host.Resolver.Capture();
+            var path = ResolveActivePluginPath(view, Path.GetFileName(target.Trim()), out var name);
+            if (path is null) return new(null, name, InPlaceBlock.NotActive, null);
+            var (block, words) = InPlacePreflightBlock(path, name, view.DataDir, LocalizedTargetUnsupportedException.RemedyDefaultLane);
+            if (block != InPlaceBlock.None) return new(path, name, block, words);
+            return InPlaceConsent.ParentUnwritable(path, out var why) ? new(path, name, InPlaceBlock.FolderUnwritable, why) : new(path, name, InPlaceBlock.None, null);
+        }
+    }
 
     /// <summary>The first-touch in-place consent prompt for a PLUGIN: the shared lead plus the plugin-specific trade-off, waiving the CONSENT axis only.</summary>
     static string InPlaceHandshakeText(string pluginName, string path) =>

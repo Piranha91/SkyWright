@@ -234,12 +234,24 @@ internal sealed class PatchWriter : IAsyncDisposable
         var masters = MastersOf(path!);
         var (said, done) = await ExistingPlugin.WriteAsync(Target, plugin, settings, dryRun, net.Select(e => e.Ref).Distinct().ToList(), async name =>
             {
-                var answer = HousecarlAnswer.Checked("housecarl_apply", await _library.CallEditingAsync(
-                    new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun, ["in_place"] = name, ["acknowledge"] = true }, ct));
-                Log("the core's answer to the write into " + name + ":\n" + answer);   // for the log; the modder hears SkyWright's sentences
-                return answer;
+                var raw = await _library.CallEditingAsync(
+                    new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun, ["in_place"] = name, ["acknowledge"] = true }, ct);
+                // the core's refusal is the log's; the modder hears SkyWright's sentence (ExistingPlugin.WriterRefused)
+                if (HousecarlAnswer.Refusal(raw) is { } refused)
+                {
+                    Log("the core refused the write into " + name + ": " + refused);
+                    throw new ExistingPlugin.WriterRefusedException(refused);
+                }
+                Log("the core's answer to the write into " + name + ":\n" + raw);   // for the log; the modder hears SkyWright's sentences
+                return raw;
             }, now,
-            check: written => ReadBackInto(written, net) + (MastersNote(name, masters, MastersOf(written)) is { Length: > 0 } m ? "\n" + m : ""));
+            check: written => ReadBackInto(written, net) + (MastersNote(name, masters, MastersOf(written)) is { Length: > 0 } m ? "\n" + m : ""),
+            writerTarget: async name =>
+            {
+                var t = await _library.InPlaceTargetAsync(name, ct);
+                if (t.Words is not null) Log("the core would refuse the write into " + name + ": " + t.Words);
+                return t;
+            });
         return (said, done);
     }
 

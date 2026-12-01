@@ -45,6 +45,42 @@ internal static class ExistingPlugin
         $"A write into {plugin} is already running, so this one was not started; wait for it to finish, then try again.";
     internal static string PutBack(string plugin, string failed, string backup) =>
         $"The write into {plugin} failed ({failed}), so SkyWright put {plugin} back as it was from its backup {backup}; nothing was written, so try again or write a new patch.";
+    internal static string TwoFiles(string plugin, string ours, string writers) =>
+        $"SkyWright reads {plugin} at {ours} but the write would go into {writers}, so nothing was written; keep one copy of {plugin} in the load order (or reopen the profile on the Start page) and try again.";
+    internal static string NotInWritersOrder(string plugin) =>
+        $"{plugin} is not in the load order SkyWright's writer has open, so nothing was written; reopen the profile on the Start page and try again.";
+    internal static string Localized(string plugin) =>
+        $"{plugin} keeps its text in separate string files (a localized plugin), which SkyWright cannot write into safely, so nothing was written; write a new patch instead.";
+    internal static string ReservedRecords(string plugin) =>
+        $"{plugin} has records of its own numbered below 0x800 with an older header (or could not be read to check), so writing into it could renumber them and nothing was written; write a new patch instead.";
+    internal static string FolderUnwritable(string plugin, string folder) =>
+        $"The folder {folder} that holds {plugin} cannot be written to, so nothing was written; make that folder writable or write a new patch.";
+    internal static string WriterRefused(string plugin) =>
+        $"SkyWright's writer refused to write into {plugin} (its reason is in the log), so nothing was written; write a new patch instead.";
+
+    /// <summary>The writer's refusal of a write into a plugin, raised before it changed anything or while checking its own
+    /// work: the words are the log's, the modder hears <see cref="WriterRefused"/> or the put-back sentence.</summary>
+    internal sealed class WriterRefusedException(string words) : InvalidOperationException("the writer refused it; its reason is in the log")
+    {
+        internal string Words { get; } = words;
+    }
+
+    /// <summary>The one sentence refusing the write when the writer would write another file than <paramref name="ours"/>,
+    /// or would refuse before changing anything; null when it would write <paramref name="ours"/>.</summary>
+    internal static string? WritersRefusal(string ours, string name, SkyWright.Patch.InPlaceTarget writer)
+    {
+        if (writer.Path is null) return NotInWritersOrder(name);
+        if (!RealPath(writer.Path).Equals(RealPath(ours), StringComparison.OrdinalIgnoreCase)) return TwoFiles(name, ours, writer.Path);
+        return writer.Block switch
+        {
+            SkyWright.Patch.InPlaceBlock.None => null,
+            SkyWright.Patch.InPlaceBlock.Localized => Localized(name),
+            SkyWright.Patch.InPlaceBlock.ReservedRecords => ReservedRecords(name),
+            SkyWright.Patch.InPlaceBlock.FolderUnwritable => FolderUnwritable(name, Path.GetDirectoryName(ours) ?? ours),
+            _ => NotInWritersOrder(name),
+        };
+    }
+
     internal const string OffTip = "Writing into an existing plugin is off; turn on Allow editing under Advanced on the Start page to choose one.";
     internal static string NoBackup(string plugin) =>
         $"No backup of {plugin} was made, because Auto backups is off.";
@@ -197,15 +233,22 @@ internal static class ExistingPlugin
     /// plugin's bytes differ from before, any failure (the write's own, the read-back's) puts the plugin back from its
     /// backup at once and says so; when that cannot be done, <see cref="PluginLeftChangedException"/> carries the write so
     /// Revert stays offered. Returns what to say and, for a real write, what undo needs.</summary>
+    /// <para><paramref name="writerTarget"/>: the file the writer itself would write for the plugin's name and its refusal
+    /// before any byte changes (<see cref="HousecarlLibrary.InPlaceTargetAsync"/>); another file than the one resolved here,
+    /// or a refusal, stops the write before the backup (<see cref="WritersRefusal"/>).</para>
     internal static async Task<(string Said, PluginEditWrite? Done)> WriteAsync(WriteTarget t, string spelled, EditingSettings s, bool dryRun,
-        IReadOnlyList<FormKey> refs, Func<string, Task<string>> write, DateTime? now = null, Func<string, string>? check = null)
+        IReadOnlyList<FormKey> refs, Func<string, Task<string>> write, DateTime? now = null, Func<string, string>? check = null,
+        Func<string, Task<SkyWright.Patch.InPlaceTarget>>? writerTarget = null)
     {
         var (path, why) = Resolve(t, spelled, s, checkOpen: false);
         if (why is not null) throw new InvalidOperationException(why);
         var name = Path.GetFileName(path!);
+        // the writer resolves the plugin by its name through its own index: it must name this very file, before any backup
+        if (writerTarget is not null && WritersRefusal(path!, name, await writerTarget(name)) is { } no) throw new InvalidOperationException(no);
         if (dryRun)
         {
-            await write(name);   // the core's dry run: its answer is the caller's log, never the modder's
+            try { await write(name); }   // the core's dry run: its answer is the caller's log, never the modder's
+            catch (WriterRefusedException ex) { throw new InvalidOperationException(WriterRefused(name), ex); }
             return ($"Dry run: {refs.Count} object(s) would be written into {name} itself, " + (s.AutoBackups ? "after a backup." : "with no backup, because Auto backups is off."), null);
         }
         // one write into a plugin at a time: a second one (a double click) is refused, never run beside the first
@@ -249,6 +292,7 @@ internal static class ExistingPlugin
             if (Untouched(path, before))
             {
                 if (backup is not null) try { File.Delete(backup); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                if (ex is WriterRefusedException) throw new InvalidOperationException(WriterRefused(name), ex);
                 throw;
             }
             throw AfterChange(name, path, backup, before, at, refs, Reason(ex));

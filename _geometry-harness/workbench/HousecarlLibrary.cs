@@ -67,6 +67,20 @@ internal sealed class HousecarlLibrary : IDisposable
         }, ct);
     }
 
+    /// <summary>The file the write into <paramref name="plugin"/> would go into, as the writer resolves it now, and its
+    /// refusal before any byte changes (<see cref="HousecarlCalls.InPlaceTargetOf"/>), off the calling thread.</summary>
+    internal Task<InPlaceTarget> InPlaceTargetAsync(string plugin, CancellationToken ct = default) => Task.Run(() =>
+    {
+        _use.EnterReadLock();
+        try
+        {
+            if (_disposed != 0)
+                throw new InvalidOperationException("The write into an existing plugin was asked for after its profile was closed; open the profile again.");
+            return HousecarlCalls.InPlaceTargetOf(_svc, plugin);
+        }
+        finally { _use.ExitReadLock(); }
+    }, ct);
+
     /// <summary>A fingerprint of houseCARL's code (<see cref="HousecarlCalls.IdentityOf"/>).</summary>
     internal static string IdentityOf(params string[] assemblies) => HousecarlCalls.IdentityOf(assemblies);
 
