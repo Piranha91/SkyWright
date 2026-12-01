@@ -267,4 +267,61 @@ public sealed partial class DeltaParentTests
         Assert.Contains(removed.Removed, x => x.Target == WorldKey);
         Assert.DoesNotContain("holds other records of the patch", removed.Note ?? "");
     }
+
+    /// <summary>Finding 3: undo under a worldspace's persistent top cell. With CityMod's NoSky flag carried (WaterMod, the
+    /// winner below, lacks it), the cell goes and the worldspace stays; with no such difference both go.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UndoUnderAPersistentTopCell(bool worldDiffers)
+    {
+        MakeWorld(top: true, noSky: worldDiffers ? "CityMod" : null);
+        var order = new[] { "DeltaMaster.esm", "CityMod.esp", "WaterMod.esp" };
+        Assert.True(CoreApply(null, false, order).Success);
+        WritePatchBuilder.RemovalOutcome removed;
+        using (var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
+            removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
+        Assert.True(removed.Success, removed.Error);
+        Assert.Contains(removed.Removed, x => x.Target == _cell);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.Empty(written.EnumerateMajorRecords<ICellGetter>());
+        if (worldDiffers)
+        {
+            Assert.DoesNotContain(removed.Removed, x => x.Target == WorldKey);
+            Assert.Contains($"the worldspace {FormIdToken.Of(WorldKey)} stays in the patch: it still carries CityMod.esp's", removed.Note);
+            Assert.Null(Assert.Single(written.Worldspaces).TopCell);
+            Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CityMod.esp");
+            return;
+        }
+        Assert.Contains(removed.Removed, x => x.Target == WorldKey);
+        Assert.Empty(written.Worldspaces);
+        Assert.Equal(0, removed.RemainingRecords);
+    }
+
+    /// <summary>Finding 4: explicit takes (each cell's fog from its changer) count their masters like the rule's own: 126
+    /// cells need 253 masters and are written; 127 need 255 and are refused, dry run and real, before anything is written.</summary>
+    [Theory]
+    [InlineData(126, false)]
+    [InlineData(127, true)]
+    [InlineData(127, false)]
+    public void ExplicitTakesCountAgainstTheMasterLimit(int cells, bool dryRun)
+    {
+        var (order, edits, keys) = LimitShape(cells);
+        var takes = keys.Select((k, i) => new ParentTake(k, "Lighting.FogNear", $"LimitChange{i}.esp")).ToList();
+        using var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList());
+        var o = WritePatchBuilder.Apply(r, Book.Value, edits, PatchPath, extend: false, dryRun: dryRun, parentTakes: takes);
+        int needed = 2 * cells + 1;
+        if (needed > 253)
+        {
+            Assert.False(o.Success);
+            Assert.Contains($"requires {needed} masters; this Skyrim writer supports at most 253", o.Error);
+            Assert.False(File.Exists(PatchPath));
+            return;
+        }
+        Assert.True(o.Success, o.Error);
+        Assert.Equal(needed, o.Masters.Count);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.Equal(needed, written.ModHeader.MasterReferences.Count);
+        Assert.Equal(100, written.EnumerateMajorRecords<ICellGetter>().Single(c => c.FormKey == keys[0]).Lighting!.FogNear);
+    }
 }
