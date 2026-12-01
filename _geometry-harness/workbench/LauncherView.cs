@@ -622,8 +622,8 @@ internal static class StartPage
     /// <summary>The failed state's one sentence; what the scan itself said is behind Details with its log.</summary>
     internal const string FailedLine = "The scan stopped before it finished; Details has what it said and its log, and the button starts a new scan.";
 
-    /// <summary>What Include some says: tick the disabled mods to check together with the scan's mod; the main button checks
-    /// mods is a scan started from Advanced (Run all) with them ticked; the scan's named ones are listed.</summary>
+    /// <summary>What Include some says: tick the disabled mods to check together with the scan's mod, and the main button
+    /// checks every ticked mod together; the disabled mods the scan named are listed.</summary>
     internal static string IncludeLine(string mod, IReadOnlyList<string> named) => named.Count == 0
         ? $"Tick the disabled mods to check together with {mod}; the main button checks every ticked mod together."
         : $"Tick {string.Join(", ", named)} to check {(named.Count == 1 ? "it" : "them")} together with {mod}; the main button checks every ticked mod together.";
