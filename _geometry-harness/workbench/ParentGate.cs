@@ -1,10 +1,11 @@
+using System.Text.Json;
 using Mutagen.Bethesda.Plugins;
 using SkyWright.Core;
 
 namespace Workbench;
 
-/// <summary>The load order index the record conflict view and the write gate plan with, one per write target: the same
-/// plugins the in-process houseCARL service reads (<see cref="ProfileView"/>).</summary>
+/// <summary>The load order index the record conflict view plans with, one per write target: the same plugins the in-process
+/// houseCARL service reads (<see cref="ProfileView"/>).</summary>
 internal static class ParentResolvers
 {
     static readonly object Gate = new();
@@ -20,21 +21,51 @@ internal static class ParentResolvers
     }
 }
 
-/// <summary>One parent record the write carries and what the core's plan says about it now.</summary>
-internal sealed record ParentCheck(FormKey Record, string DestinationPath, ParentPlan? Plan, string? Refusal)
-{
-    /// <summary>The plan was asked with the modder's choices for the record.</summary>
-    internal bool WithChoices { get; init; }
+/// <summary>One parent value a refused dry run left open, as the core's json names it (parent_conflicts, parent_undecided).</summary>
+internal sealed record OpenParent(FormKey Record, string RecordType, string Property);
 
-    /// <summary>Values the modder must choose before the write goes on: open conflicts, undecided changes, and values the
-    /// core says cannot be written as planned.</summary>
-    internal int Open => Plan is null ? 0 : Plan.Conflicts.Count + Plan.Undecided.Count + Plan.Rows.Count(r => r.CannotWrite is not null && r.Why is not ("conflict" or "undecided"));
+/// <summary>The core's answer about the parent records one write carries, read from its dry run in json: every parent it
+/// carries (<c>parent_records</c>), the values it leaves open (<c>parent_conflicts</c>, <c>parent_undecided</c>), and its
+/// refusal sentence, if it refused. The app keeps no list of its own of which parents a write carries.</summary>
+internal sealed record ParentAnswer(IReadOnlyList<(FormKey Record, string RecordType)> Carried, IReadOnlyList<OpenParent> Open, string? Refusal)
+{
+    /// <summary>The values waiting for a choice, counted as the view counts them (<see cref="ParentGate.Count"/>).</summary>
+    internal int OpenCount => ParentGate.Count(Open.Select(o => (o.Record, o.Property)));
+
+    /// <summary>The answer as data; a text answer (no json) carries no records and no open values, only its refusal.</summary>
+    internal static ParentAnswer Read(string answer)
+    {
+        var carried = new List<(FormKey, string)>();
+        var open = new List<OpenParent>();
+        var refusal = HousecarlAnswer.Refusal(answer);
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(answer); }
+        catch (JsonException) { return new ParentAnswer(carried, open, refusal); }
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return new ParentAnswer(carried, open, refusal);
+            static string? S(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            if (doc.RootElement.TryGetProperty("parent_records", out var recs) && recs.ValueKind == JsonValueKind.Array)
+                foreach (var r in recs.EnumerateArray())
+                    if (FormKey.TryFactory(S(r, "formid"), out var k)) carried.Add((k, S(r, "record_type") ?? "record"));
+            foreach (var key in new[] { "parent_conflicts", "parent_undecided" })
+                if (doc.RootElement.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Array)
+                    foreach (var e in list.EnumerateArray())
+                        if (FormKey.TryFactory(S(e, "formid"), out var k))
+                            open.Add(new OpenParent(k, S(e, "record_type") ?? "record", S(e, "property") ?? ""));
+        }
+        return new ParentAnswer(carried, open, refusal);
+    }
 }
 
-/// <summary>The write step's check of the parent records a commit carries: each is planned by the core
-/// (<see cref="ParentDelta.Plan(LoadOrderResolver, FormKey, string, IReadOnlyList{ParentTake}?, out string?)"/>) with the
-/// modder's takes for that load order (<see cref="ParentChoices"/>). While any value is open the write does not go on, and the
-/// refusal is one sentence that names what is open and the way into the record view.</summary>
+/// <summary>What the gate found for one write: the core's answer with the choices it sends, the answer without them, the
+/// choices themselves, and the one sentence the write is refused with (null: it may go on).</summary>
+internal sealed record ParentGateResult(ParentAnswer Answer, ParentAnswer Bare, SentChoices Sent, string? Refusal);
+
+/// <summary>The write step's gate on the parent records a write carries, from the core's own dry run (json): the core says
+/// which parents the write carries and which of their values are open with the modder's choices (<see cref="ParentChoices"/>);
+/// while any is open, or a choice no longer fits, the write does not go on, and the refusal is one sentence that names what
+/// is open and the way into the record view. The app plans no parent itself here.</summary>
 internal static class ParentGate
 {
     internal const string WayIn = "click \"Parent records\" beside Write patch to choose";
@@ -43,34 +74,53 @@ internal static class ParentGate
     internal const string StaleWayOut = "Your choices for that record may no longer fit your load order: click \"Parent records\" beside Write patch and open it, "
                                       + "and a choice that no longer fits is dropped there so you can choose again.";
 
-    /// <summary>Plan every parent for the patch at <paramref name="destinationPath"/>. Runs off the window's thread.</summary>
-    internal static IReadOnlyList<ParentCheck> Check(WriteTarget target, IEnumerable<FormKey> parents, string destinationPath)
+    /// <summary>The one count of values waiting for a choice: distinct (record, element) rows, whatever the reason each is
+    /// open for. The bar beside Write patch and the view's badge both count with it.</summary>
+    internal static int Count(IEnumerable<(FormKey Record, string Element)> open) => open.Distinct().Count();
+
+    /// <summary>One dry run of <c>housecarl_apply</c> with <paramref name="args"/>, in json, always asking for the parents the
+    /// write carries (<c>parent_takes</c>, empty when no choice is sent).</summary>
+    internal static async Task<ParentAnswer> AskAsync(PatchWriter w, Dictionary<string, object?> args, CancellationToken ct = default)
     {
-        var resolver = ParentResolvers.For(target);
-        return parents.Distinct().Select(p =>
-        {
-            var takes = ParentChoices.Of(target, p);
-            var plan = ParentDelta.Plan(resolver, p, destinationPath, takes, out var refusal);
-            return new ParentCheck(p, destinationPath, plan, refusal) { WithChoices = takes.Count > 0 };
-        }).ToList();
+        var dry = new Dictionary<string, object?>(args) { ["dry_run"] = true, ["format"] = "json" };
+        dry.TryAdd("parent_takes", new List<Dictionary<string, object?>>());
+        return ParentAnswer.Read(await w.CallRawAsync("housecarl_apply", dry, ct));
     }
 
-    /// <summary>Null when every parent can be written as planned; else the one sentence the write is refused with.</summary>
-    internal static string? Refusal(IReadOnlyList<ParentCheck> checks)
+    /// <summary>The gate for a write whose arguments <paramref name="args"/> builds with the choices it sends: the core is
+    /// asked which parents the write carries, the modder's choices for those are sent (a take for a record the write does not
+    /// carry would be refused), and the core is asked again with them. <paramref name="what"/> is "patch" or "repair".</summary>
+    internal static async Task<ParentGateResult> CheckAsync(PatchWriter w, Func<SentChoices, Dictionary<string, object?>> args, string what = "patch",
+                                                           string wayIn = WayIn, CancellationToken ct = default)
     {
-        if (checks.FirstOrDefault(c => c.Plan is null) is { } refused)
-            return (refused.Refusal ?? $"the parent record {FormIdToken.Of(refused.Record)} could not be planned; nothing was written.")
-                   + (refused.WithChoices ? " " + StaleWayOut : "");
-        int open = checks.Sum(c => c.Open);
-        if (open == 0) return null;
-        var parts = checks.Where(c => c.Open > 0).Select(c =>
-        {
-            var p = c.Plan!;
-            var names = p.Rows.Where(r => r.Why is "conflict" or "undecided" || r.CannotWrite is not null)
-                              .Select(r => RecordConflictNames.Name(r.Element)).Distinct().ToList();
-            return $"{p.RecordType} {FormIdToken.Of(c.Record)} ({string.Join(", ", names)})";
-        });
-        return $"The patch was not written: {open} {(open == 1 ? "value" : "values")} of the parent records it carries "
-               + $"{(open == 1 ? "waits" : "wait")} for your choice, in {string.Join("; ", parts)}; {WayIn}.";
+        var bare = await AskAsync(w, args(SentChoices.None(w.Target)), ct);
+        var sent = ParentChoices.ForWrite(w.Target, bare.Carried.Select(c => c.Record));
+        var answer = sent.Takes.Count == 0 ? bare : await AskAsync(w, args(sent), ct);
+        string? refusal = null;
+        if (answer.Open.Count > 0) refusal = Sentence(answer.Open, what, wayIn);
+        // refused with the choices and not without them: a choice no longer fits; the way out is the view, which drops it
+        else if (answer.Refusal is { } no && sent.Takes.Count > 0 && bare.Refusal != no) refusal = Capital(no) + " " + StaleWayOut;
+        return new ParentGateResult(answer, bare, sent, refusal);
     }
+
+    /// <summary>The choices a write of <paramref name="args"/> sends, for the parents the core says it carries; none asked
+    /// for when the modder made no choice in this load order.</summary>
+    internal static async Task<SentChoices> ChoicesForAsync(PatchWriter w, Dictionary<string, object?> args, CancellationToken ct = default)
+    {
+        if (ParentChoices.ForWrite(w.Target, null).Takes.Count == 0) return SentChoices.None(w.Target);
+        var bare = await AskAsync(w, args, ct);
+        return ParentChoices.ForWrite(w.Target, bare.Carried.Select(c => c.Record));
+    }
+
+    /// <summary>The one sentence a write is refused with while parent values are open.</summary>
+    internal static string Sentence(IReadOnlyList<OpenParent> open, string what, string wayIn)
+    {
+        int n = Count(open.Select(o => (o.Record, o.Property)));
+        var parts = open.GroupBy(o => (o.Record, o.RecordType))
+            .Select(g => $"{g.Key.RecordType} {FormIdToken.Of(g.Key.Record)} ({string.Join(", ", g.Select(o => RecordConflictNames.Name(o.Property)).Distinct())})");
+        return $"The {what} was not written: {n} {(n == 1 ? "value" : "values")} of the parent records it carries "
+               + $"{(n == 1 ? "waits" : "wait")} for your choice, in {string.Join("; ", parts)}; {wayIn}.";
+    }
+
+    static string Capital(string s) => s.Length > 0 && char.IsLower(s[0]) ? char.ToUpperInvariant(s[0]) + s[1..] : s;
 }

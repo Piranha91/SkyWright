@@ -86,22 +86,43 @@ public sealed class ParentGateTests : IDisposable
     string Plugin => _patch + ".esp";
     string NewPatch => Path.Combine(Output, "(new patch)", Plugin);
 
+    void Choose(string property, string plugin) => ParentChoices.Offer(Target, _cell, new[] { new ParentTake(_cell, property, plugin) });
+    void Forget() => ParentChoices.Offer(Target, _cell, Array.Empty<ParentTake>());   // never Clear(): other tests run beside this one
+
+    PendingEdit Move => new(_child, Before, Before with { Position = new Vec3(40, 50, 60) });
+
+    /// <summary>The commit's gate as the app runs it: the core's dry run of the staged edits.</summary>
+    Task<ParentGateResult> Gate(PatchWriter writer, string? patch = null) =>
+        ParentGate.CheckAsync(writer, s => writer.ApplyArgs(new[] { Move }, patch ?? _patch, dryRun: true, into: null, outPath: null, s));
+
+    /// <summary>Review S1, S2: the gate and the count are the core's (its dry run's parent_records, parent_conflicts,
+    /// parent_undecided); the app keeps no list of its own of the parents a write carries.</summary>
     [Fact]
-    public void AnOpenConflictStopsTheWriteInOneSentenceWithTheWayIn()
+    public async Task AnOpenConflictStopsTheWriteInOneSentenceWithTheWayIn()
     {
-        var checks = ParentGate.Check(Target, new[] { _cell }, NewPatch);
-        Assert.Equal(1, Assert.Single(checks).Open);
-        var said = ParentGate.Refusal(checks);
+        await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
+        var gate = await Gate(writer);
+        Assert.Equal(new[] { (_cell, "cell") }, gate.Answer.Carried);   // the core names the parent the write carries
+        Assert.Equal(1, gate.Answer.OpenCount);
+        var said = gate.Refusal;
         Assert.NotNull(said);
         Assert.Contains("Ambient Color", said);
         Assert.Contains(FormIdToken.Of(_cell), said);
         Assert.Contains("Parent records", said);
         Assert.Contains("not written", said);
         Assert.DoesNotContain("\n", said);
+        Assert.Empty(Directory.GetFiles(Output, Plugin, SearchOption.AllDirectories));   // the dry runs wrote nothing
     }
 
-    void Choose(string property, string plugin) => ParentChoices.Offer(Target, _cell, new[] { new ParentTake(_cell, property, plugin) });
-    void Forget() => ParentChoices.Offer(Target, _cell, Array.Empty<ParentTake>());   // never Clear(): other tests run beside this one
+    /// <summary>Review S2: one count, distinct rows: an element open twice over (two unreadable changes, or an open row the
+    /// core also says cannot be written) is one value to choose, on the bar as in the view.</summary>
+    [Fact]
+    public void TheCountIsOfDistinctRows()
+    {
+        var a = new OpenParent(_cell, "cell", "Name");
+        Assert.Equal(1, new ParentAnswer(Array.Empty<(FormKey, string)>(), new[] { a, a with { } }, null).OpenCount);
+        Assert.Equal(2, ParentGate.Count(new[] { (_cell, "Name"), (_cell, "Name"), (_cell, "WaterHeight") }));
+    }
 
     [Fact]
     public async Task TheViewsChoiceSettlesTheGateAndTheCommitWritesIt()
@@ -109,10 +130,12 @@ public sealed class ParentGateTests : IDisposable
         Choose("Lighting.AmbientColor", "CityMod.esp");
         try
         {
-            var checks = ParentGate.Check(Target, new[] { _cell }, NewPatch);
-            Assert.Null(ParentGate.Refusal(checks));
             await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
-            var answer = await writer.CommitAsync(new[] { new PendingEdit(_child, Before, Before with { Position = new Vec3(40, 50, 60) }) }, _patch, false);
+            var gate = await Gate(writer);
+            Assert.Null(gate.Refusal);
+            Assert.Equal(0, gate.Answer.OpenCount);
+            Assert.Equal("CityMod.esp", Assert.Single(gate.Sent.Takes).Plugin);
+            var answer = await writer.CommitAsync(new[] { Move }, _patch, false, choices: gate.Sent);
             var file = Directory.GetFiles(Output, Plugin, SearchOption.AllDirectories).Single();
             using var written = SkyrimMod.CreateFromBinaryOverlay(file, SkyrimRelease.SkyrimSE);
             var cell = written.EnumerateMajorRecords<ICellGetter>().Single();
@@ -125,12 +148,13 @@ public sealed class ParentGateTests : IDisposable
 
     /// <summary>Review must-fix 3: a write refused because of a choice the core no longer accepts names the way out.</summary>
     [Fact]
-    public void AStaleChoiceRefusesTheWriteWithTheWayOut()
+    public async Task AStaleChoiceRefusesTheWriteWithTheWayOut()
     {
         Choose("Lighting.AmbientColor", "Gone.esp");
         try
         {
-            var said = ParentGate.Refusal(ParentGate.Check(Target, new[] { _cell }, NewPatch));
+            await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
+            var said = (await Gate(writer)).Refusal;
             Assert.NotNull(said);
             Assert.Contains("Gone.esp", said);
             Assert.Contains("Parent records", said); Assert.Contains("dropped", said);
@@ -162,8 +186,6 @@ public sealed class ParentGateTests : IDisposable
         finally { await ui.InvokeAsync(() => { RecordConflictWindow.CloseAll(); RecordConflictWindow.Present = before; }); }
     }
 
-    PendingEdit Move => new(_child, Before, Before with { Position = new Vec3(40, 50, 60) });
-
     /// <summary>Review must-fix 2: a choice belongs to the load order and the record, so a nudge trial's and a batch proof's
     /// patch (their own names, their own folders) carry it as the commit does, and a write of another load order carries none.</summary>
     [Fact]
@@ -175,21 +197,23 @@ public sealed class ParentGateTests : IDisposable
             await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
             foreach (var (patch, outPath) in new[] { ("Workbench", (string?)null), ("WbTrial7", Path.Combine(_root, "trials", "t7")), ("WbBatch2", Path.Combine(_root, "trials", "b2")) })
             {
-                var args = writer.ApplyArgs(new[] { Move }, patch, dryRun: false, into: null, outPath, ParentChoices.ForWrite(Target, new[] { _child }));
+                var args = writer.ApplyArgs(new[] { Move }, patch, dryRun: false, into: null, outPath, ParentChoices.ForWrite(Target, new[] { _cell }));
                 Assert.True(args.ContainsKey("parent_takes"), $"the write of {patch} carries no parent_takes");
                 var row = Assert.Single((List<Dictionary<string, object?>>)args["parent_takes"]!);
                 Assert.Equal((_cell.ToString(), "Lighting.AmbientColor", "CityMod.esp"), ((string)row["formid"]!, (string)row["property"]!, (string)row["plugin"]!));
             }
-            // a trial write (its own name and folder, no choices passed by its caller) writes the chosen value
+            // a trial write (its own name and folder, no choices passed by its caller) writes the chosen value; a choice for a
+            // record it does not carry is not sent (the core would refuse it): the core names what the write carries
+            ParentChoices.Offer(Target, new FormKey(Master, 0xABC), new[] { new ParentTake(new FormKey(Master, 0xABC), "WaterHeight", "Skyrim.esm") });
             var trials = Path.Combine(_root, "trials", "t8"); Directory.CreateDirectory(trials);
             await writer.CommitAsync(new[] { Move }, "WbTrial8", dryRun: false, outPath: trials);
             using var written = SkyrimMod.CreateFromBinaryOverlay(Directory.GetFiles(trials, "WbTrial8.esp", SearchOption.AllDirectories).Single(), SkyrimRelease.SkyrimSE);
             Assert.Equal(CityAmbient.ToArgb(), written.EnumerateMajorRecords<ICellGetter>().Single().Lighting!.AmbientColor.ToArgb());
             // another load order's write carries none
             var other = Target with { Profile = "Other" };
-            Assert.Empty(ParentChoices.ForWrite(other, new[] { _child }).Takes);
+            Assert.Empty(ParentChoices.ForWrite(other, new[] { _cell }).Takes);
         }
-        finally { Forget(); }
+        finally { Forget(); ParentChoices.Offer(Target, new FormKey(Master, 0xABC), Array.Empty<ParentTake>()); }
     }
 
     /// <summary>Review S7: a write clears only the choices it sent, and a choice made after they were read stays.</summary>
@@ -257,8 +281,9 @@ public sealed class ParentGateTests : IDisposable
         try
         {
             await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
-            var sent = await RepairParentGate.ChoicesForAsync(writer, MoveOps(), Plugin, Output);
-            var args = RepairParentGate.Args(MoveOps(), Plugin, Output, sent);
+            var gate = await RepairParentGate.CheckAsync(writer, MoveOps(), Plugin, Output);
+            Assert.Null(gate.Refusal);
+            var args = RepairParentGate.Args(MoveOps(), Plugin, Output, gate.Sent);
             // the repair's own cell's choice is sent; a choice for a record the repair does not carry is not (the write refuses one)
             var row = Assert.Single((List<Dictionary<string, object?>>)args["parent_takes"]!);
             Assert.Equal((_cell.ToString(), "Lighting.AmbientColor", "Lux.esp"), ((string)row["formid"]!, (string)row["property"]!, (string)row["plugin"]!));
@@ -270,14 +295,14 @@ public sealed class ParentGateTests : IDisposable
     public async Task TheRepairIsRefusedWhileAParentValueIsOpenAndGoesOnOnceChosen()
     {
         await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
-        var open = await RepairParentGate.CheckAsync(writer, RepairParentGate.Args(MoveOps(), Plugin, Output, SentChoices.None(Target)));
+        var open = (await RepairParentGate.CheckAsync(writer, MoveOps(), Plugin, Output)).Answer.Open;
         var o = Assert.Single(open);
         Assert.Equal((_cell, "Lighting.AmbientColor"), (o.Record, o.Property));
         var said = new RepairParentsOpen(open, Plugin).Message;
         Assert.Contains("Ambient Color", said); Assert.Contains("Parent records", said); Assert.Contains("not written", said);
         Assert.Empty(Directory.GetFiles(Output, Plugin, SearchOption.AllDirectories));   // the dry run wrote nothing
         Choose("Lighting.AmbientColor", "Lux.esp");
-        try { Assert.Empty(await RepairParentGate.CheckAsync(writer, RepairParentGate.Args(MoveOps(), Plugin, Output, await RepairParentGate.ChoicesForAsync(writer, MoveOps(), Plugin, Output)))); }
+        try { Assert.Empty((await RepairParentGate.CheckAsync(writer, MoveOps(), Plugin, Output)).Answer.Open); }
         finally { Forget(); }
     }
 

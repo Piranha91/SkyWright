@@ -20,11 +20,6 @@ internal static class ParentChoices
     static readonly Dictionary<(WriteTarget Target, FormKey Record), (IReadOnlyList<ParentTake> Takes, long Version)> Held = new();
     static long _clock;
 
-    /// <summary>INTERIM (until the core reports the parents a write carries as data, board 20:07:48): the parent records a
-    /// write of these edited records carries, as the open scene can tell; a take for a record the write does not carry is
-    /// refused by the write, so it is not sent. Null (no scene): every choice for the target is sent.</summary>
-    internal static Func<IEnumerable<FormKey>, IReadOnlyCollection<FormKey>>? CarriedOf { get; set; }
-
     /// <summary>Raised when any choice is offered, dropped or cleared (the count beside Write patch follows it).</summary>
     internal static event Action? Changed;
 
@@ -46,11 +41,12 @@ internal static class ParentChoices
         lock (Gate) return Held.TryGetValue((target, record), out var h) ? h.Takes : Array.Empty<ParentTake>();
     }
 
-    /// <summary>What a write of <paramref name="edited"/> into <paramref name="target"/>'s load order sends: the choices for
-    /// the records it carries (<see cref="CarriedOf"/>), with their versions.</summary>
-    internal static SentChoices ForWrite(WriteTarget target, IEnumerable<FormKey>? edited)
+    /// <summary>What a write into <paramref name="target"/>'s load order sends: the choices for the parent records it carries,
+    /// as the core names them (<see cref="ParentGate.AskAsync"/>; a take for a record the write does not carry is refused by
+    /// the write), with their versions. <paramref name="parents"/> null: every choice for the target.</summary>
+    internal static SentChoices ForWrite(WriteTarget target, IEnumerable<FormKey>? parents)
     {
-        var carried = edited is not null && CarriedOf is { } of ? of(edited) : null;
+        var carried = parents?.ToHashSet();
         lock (Gate)
         {
             var mine = Held.Where(kv => kv.Key.Target == target && (carried is null || carried.Contains(kv.Key.Record))).ToList();

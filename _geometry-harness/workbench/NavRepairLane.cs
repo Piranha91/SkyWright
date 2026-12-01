@@ -269,10 +269,11 @@ internal static class NavRepairLane
         var ops = JsonSerializer.Deserialize<List<Dictionary<string, object?>>>(p.Ops.ToJsonString())!;
         // the carried parents first: while the core leaves a value open the repair is refused with the way into the record
         // view, and nothing is written; the write carries the view's choices
-        var args = RepairParentGate.Args(ops, plugin, outDir, await RepairParentGate.ChoicesForAsync(writer, ops, plugin, outDir, ct));
-        if (await RepairParentGate.CheckAsync(writer, args, ct) is { Count: > 0 } open) throw new RepairParentsOpen(open, plugin);
+        var gate = await RepairParentGate.CheckAsync(writer, ops, plugin, outDir, ct);
+        if (gate.Answer.Open.Count > 0) throw new RepairParentsOpen(gate.Answer.Open, plugin);
+        if (gate.Refusal is { } stale) throw new InvalidOperationException(stale);
         // the choices stay: they are the modder's for this load order's records, which the staged edits' commit may carry too
-        await writer.CallAsync("housecarl_apply", args, ct);
+        await writer.CallAsync("housecarl_apply", RepairParentGate.Args(ops, plugin, outDir, gate.Sent), ct);
         var folder = Path.GetFullPath(Recheck.PatchFolder(writer.Target.PatchRoot, plugin));
         var esp = Path.Combine(folder, plugin);
         placed?.Invoke(esp);                                 // the patch is in the Output Folder from here
@@ -467,9 +468,9 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
                 {
                     var plugin = WorkbenchHost.PluginName(patch);
                     var ops = JsonSerializer.Deserialize<List<Dictionary<string, object?>>>(p.Ops.ToJsonString())!;
-                    var asked = RepairParentGate.Args(ops, plugin, outDir, SentChoices.None(t));   // navedit writes without them, so the core is asked without them too
-                    if (await RepairParentGate.CheckAsync(await WriterFor(t), asked) is { Count: > 0 } open)
-                        throw new RepairParentsOpen(open, plugin, viaNavedit: true);
+                    // navedit writes without them, so the core is asked without them too
+                    var bare = await ParentGate.AskAsync(await WriterFor(t), RepairParentGate.Args(ops, plugin, outDir, SentChoices.None(t)));
+                    if (bare.Open.Count > 0) throw new RepairParentsOpen(bare.Open, plugin, viaNavedit: true);
                 }
                 var nexe = navedit?.Invoke() ?? NavRepairLane.NaveditExe((HarnessShared.CheckoutLayout.Locate(null, out var why) ?? throw new InvalidOperationException(why + "; build SkyWright first.")).Root);
                 var sdir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));

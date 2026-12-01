@@ -20,53 +20,59 @@ internal sealed partial class WorkbenchHost
     /// <summary>The path the next patch is planned at: a new patch, so no file is there yet.</summary>
     static string NewPatchPath(WriteTarget target, string patchName) => Path.Combine(target.PatchRoot, "(new patch)", PluginName(patchName));
 
-    /// <summary>The parent records a commit of <paramref name="net"/> carries: each edited reference's cell, and for an
-    /// exterior the worldspace (as <see cref="PatchWriter.ParentRecordsSentence"/> names them).</summary>
-    List<FormKey> CarriedParents(IEnumerable<PendingEdit> net) => CarriedParents(net.Select(e => e.Ref));
+    /// <summary>The core's last answer about the parents the staged edits' write carries (from the count or the gate); null
+    /// before the first. "Parent records" lists its records.</summary>
+    ParentAnswer? _lastParents;
+    int _countAsk;
 
-    /// <summary>INTERIM (until the core reports the parents a write carries, board 20:07:48): the parents a write of these
-    /// edited references carries, as the scene can tell.</summary>
-    List<FormKey> CarriedParents(IEnumerable<FormKey> refs)
+    /// <summary>The gate of a write of <paramref name="net"/> into <paramref name="patchName"/>: the core's dry run says which
+    /// parents it carries and which of their values are open with the modder's choices (<see cref="ParentGate.CheckAsync"/>);
+    /// the count beside Write patch is set from it.</summary>
+    async Task<ParentGateResult> AskParentsAsync(PatchWriter w, IReadOnlyList<PendingEdit> net, string patchName)
     {
-        var cells = _opt.RefCells ?? new Dictionary<FormKey, FormKey>();
-        var list = refs.Select(r => cells.TryGetValue(r, out var c) ? c : FormKey.Null).Where(c => !c.IsNull).Distinct().ToList();
-        if (list.Count > 0 && !_opt.Interior && !_opt.Worldspace.IsNull) list.Add(_opt.Worldspace);
-        return list;
+        var gate = await ParentGate.CheckAsync(w, s => w.ApplyArgs(net, patchName, dryRun: true, into: null, outPath: null, s));
+        _lastParents = gate.Answer;
+        ShowParentCount(gate.Answer.OpenCount);
+        return gate;
     }
 
-    /// <summary>The write step's gate: plan each carried parent with the modder's choices, show the count, and refuse in one
-    /// sentence while any value is open. Called by <see cref="CommitAsync"/> before anything is written.</summary>
-    async Task GateParentsAsync(PatchWriter w, IReadOnlyList<PendingEdit> net, string patchName)
-    {
-        var parents = CarriedParents(net);
-        if (parents.Count == 0) { ShowParentCount(0); return; }
-        var checks = await Task.Run(() => ParentGate.Check(w.Target, parents, NewPatchPath(w.Target, patchName)));
-        ShowParentCount(checks.Sum(c => c.Open));
-        if (ParentGate.Refusal(checks) is { } no) throw new InvalidOperationException(no);
-    }
-
-    void ShowParentCount(int open)
+    /// <summary>The count beside Write patch: the core's count of values open (<see cref="ParentAnswer.OpenCount"/>); hidden
+    /// while there is none; a count that could not be read says so, with its reason on hover.</summary>
+    void ShowParentCount(int open, string? unread = null)
     {
         void Set()
         {
-            _parentCount.Text = open == 1 ? "⚠ 1 parent value to choose" : $"⚠ {open} parent values to choose";
-            _parentCount.Visibility = open > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _parentCount.Text = unread is not null ? "⚠ parent values not counted" : open == 1 ? "⚠ 1 parent value to choose" : $"⚠ {open} parent values to choose";
+            _parentCount.ToolTip = unread is not null ? $"The parent values this patch carries could not be counted: {unread}"
+                                 : "values of the parent records this patch carries that wait for your choice; the write does not go on until each is chosen";
+            _parentCount.Visibility = open > 0 || unread is not null ? Visibility.Visible : Visibility.Collapsed;
         }
-        if (_parentCount.Dispatcher.CheckAccess()) Set(); else _parentCount.Dispatcher.Invoke(Set);
+        if (_parentCount.Dispatcher.CheckAccess()) Set(); else _parentCount.Dispatcher.BeginInvoke(Set);
     }
 
-    /// <summary>After the view closes: the count beside Write patch is planned again for the staged edits.</summary>
-    async Task RecountParentsAsync()
+    /// <summary>Count again, off the window's thread, a moment after the staged edits or the choices change (the last of a
+    /// burst of changes wins): the count beside Write patch follows an edit as soon as it is staged or removed.</summary>
+    void ScheduleParentCount()
     {
-        try
+        if (ReadOnly || _window is null) return;
+        if (!_window.Dispatcher.CheckAccess()) { _window.Dispatcher.BeginInvoke(ScheduleParentCount); return; }
+        int ask = Interlocked.Increment(ref _countAsk);
+        var net = _session.Net();
+        if (net.Count == 0 || TargetFromEnv() is null) { _lastParents = null; ShowParentCount(0); return; }
+        var writer = WriterAsync();   // asked for here, on the window's thread, where the writer is kept
+        _ = Task.Run(async () =>
         {
-            var net = _session.Net();
-            var parents = CarriedParents(net);
-            if (parents.Count == 0 || TargetFromEnv() is not { } target) { ShowParentCount(0); return; }
-            var checks = await Task.Run(() => ParentGate.Check(target, parents, NewPatchPath(target, "Workbench")));
-            ShowParentCount(checks.Sum(c => c.Open));
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException) { Say("the parent count could not be read: " + ex.Message); }
+            await Task.Delay(400);
+            if (ask != Volatile.Read(ref _countAsk)) return;
+            try { await AskParentsAsync(await writer, net, "Workbench"); }
+            catch (Exception ex)
+            {
+                MemoryFailure.ThrowIfOutOfMemory(ex);
+                var why = (ex is AggregateException ae ? ae.GetBaseException() : ex).Message;
+                Say("the parent values could not be counted: " + why);
+                ShowParentCount(0, why);
+            }
+        });
     }
 
     /// <summary>Open the record view for <paramref name="record"/>, planned in the next patch unless a written patch's path is given.</summary>
@@ -79,7 +85,7 @@ internal sealed partial class WorkbenchHost
         }
         // a written patch's record, or any record in a read-only scene, opens read only: no write would use a choice there
         string? readOnly = destinationPath is not null ? RecordConflictState.WrittenWhy : ReadOnly ? RecordConflictState.ReadOnlySceneWhy : null;
-        await RecordConflictWindow.OpenAsync(target, record, destinationPath ?? NewPatchPath(target, "Workbench"), () => _ = RecountParentsAsync(), readOnly);
+        await RecordConflictWindow.OpenAsync(target, record, destinationPath ?? NewPatchPath(target, "Workbench"), ScheduleParentCount, readOnly);
     }
 
     /// <summary>"Parent records": every parent the next patch carries, and every cell, worldspace and dialogue topic a patch
@@ -91,7 +97,20 @@ internal sealed partial class WorkbenchHost
         b.Click += async (_, _) =>
         {
             var items = new List<(string Words, FormKey Record, string? Path)>();
-            foreach (var p in CarriedParents(_session.Net())) items.Add(($"{FormIdToken.Of(p)}, as the next patch will carry it", p, null));
+            // the parents the next patch carries, as the core says now (its dry run of the staged edits)
+            var net = _session.Net();
+            ParentAnswer? carried = null;
+            if (net.Count > 0 && TargetFromEnv() is not null)
+            {
+                try { carried = (await AskParentsAsync(await WriterAsync(), net, "Workbench")).Bare; }
+                catch (Exception ex)
+                {
+                    MemoryFailure.ThrowIfOutOfMemory(ex);
+                    Shell.SetBanner($"The parent records the next patch carries could not be read: {(ex is AggregateException ae ? ae.GetBaseException() : ex).Message}");
+                }
+            }
+            foreach (var (p, type) in carried?.Carried ?? Array.Empty<(FormKey, string)>())
+                items.Add(($"{char.ToUpperInvariant(type[0])}{type[1..]} {FormIdToken.Of(p)}, as the next patch will carry it", p, null));
             if (TargetFromEnv() is { } target)
                 foreach (var plugin in _session.Edited().Where(k => !_session.Pending.Any(e => e.Ref == k)).Select(k => _session.Written[k].Patch).Distinct(StringComparer.OrdinalIgnoreCase))
                 {

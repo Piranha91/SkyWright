@@ -373,7 +373,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         Shell.Current = this;
         // the record view's choices belong to one scene's load order: a new scene starts with none
         ParentChoices.Clear();
-        ParentChoices.CarriedOf = CarriedParents;
+        // the count beside Write patch follows every staged or removed edit and every choice made in the record view
+        _session.Changed += _ => ScheduleParentCount();
+        ParentChoices.Changed += ScheduleParentCount;
         SceneDirector.SceneShown();
         if (!ReadOnly)
         {
@@ -435,7 +437,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (Shell.Closed && Environment.GetEnvironmentVariable("WB_DUMP") is { Length: > 0 } dump) Shell.Dump(this, dump);
         System.Windows.Media.CompositionTarget.Rendering -= tick;
         Shell.Current = null;
-        ParentChoices.CarriedOf = null;
+        ParentChoices.Changed -= ScheduleParentCount;
         ParentChoices.Clear();
         RecordConflictWindow.CloseAll();
         SceneDirector.SceneClosed();
@@ -3042,6 +3044,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal async Task<string?> CommitAsync(bool dryRun, string patchName, bool awaitRecheck = true)
     {
         CommitRefusal = null;
+        ParentGateResult? gate = null;
         try
         {
             var w = await WriterAsync();
@@ -3051,11 +3054,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var cells = _opt.RefCells ?? new Dictionary<FormKey, FormKey>();
             var parents = PatchWriter.ParentRecordsSentence(net.Select(e => (e.Ref, cells.TryGetValue(e.Ref, out var c) ? c : (FormKey?)null)),
                                                             _opt.Interior ? null : _opt.Worldspace);
-            // the carried parents' values the modder has not chosen yet stop the write here, with the way into the record view
-            await GateParentsAsync(w, net, patchName);
-            // the record view's choices for the parents this write carries, read once: the write sends exactly these
-            var sent = ParentChoices.ForWrite(w.Target, net.Select(e => e.Ref));
+            // the core's dry run of the carried parents with the modder's choices: the count, the choices the write sends, and
+            // for a real write the gate (values not chosen yet stop it here, with the way into the record view). A dry run is
+            // not gated: it shows what the write itself says.
+            if (net.Count > 0)
+            {
+                gate = await AskParentsAsync(w, net, patchName);
+                if (!dryRun && gate.Refusal is { } open) throw new InvalidOperationException(open);
+            }
             // the commit's refusals (a taken plugin name, Gate F) and the write, in the one place the tests drive too
+            var sent = gate?.Sent ?? SentChoices.None(w.Target);
             var text = parents + "\n" + await w.CommitStagedAsync(net, patchName, dryRun, _session.Proving, sent);
             Say((dryRun ? "dry run" : "write") + " answer:\n" + text);
             // A written edit stays drawn where the patch puts it, labelled (stage-4 review M-1), and the camera follows it.
@@ -3084,7 +3092,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             }
             return text;
         }
-        catch (Exception ex) { CommitRefusal = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message; Say("refused: " + CommitRefusal); return null; }
+        catch (Exception ex)
+        {
+            CommitRefusal = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
+            // a dry run the write refused while parent values are open: its sentence, and the way into the record view
+            if (dryRun && gate?.Answer.Open.Count > 0) CommitRefusal = CommitRefusal.TrimEnd() + " " + char.ToUpperInvariant(ParentGate.WayIn[0]) + ParentGate.WayIn[1..] + ".";
+            Say("refused: " + CommitRefusal);
+            return null;
+        }
     }
 
     /// <summary>The bar's Dry run and Write patch: the commit, and when it is refused (by the app's gate or by the write

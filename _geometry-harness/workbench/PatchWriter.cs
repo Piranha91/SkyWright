@@ -149,7 +149,9 @@ internal sealed class PatchWriter : IAsyncDisposable
             if (e.Disable && DisableRule.Refusal(await DisableRule.ReadAsync(Rules, e.Ref)) is { } no)
                 throw new InvalidOperationException(no);
         }
-        var args = ApplyArgs(net, patchName, dryRun, into, outPath, choices ?? ParentChoices.ForWrite(Target, net.Select(e => e.Ref)));
+        // the record view's choices for the parents this write carries (a trial's and a proof's as much as the commit's)
+        choices ??= await ParentGate.ChoicesForAsync(this, ApplyArgs(net, patchName, dryRun: true, into, outPath, SentChoices.None(Target)), ct);
+        var args = ApplyArgs(net, patchName, dryRun, into, outPath, choices);
         Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) ({net.Count(e => e.Disable)} disable(s)) to {Target}, {(into is not null ? $"into '{into}'" : $"new patch '{patchName}'")}");
         var answer = await CallAsync("housecarl_apply", args, ct);
         if (!dryRun && net.Any(e => e.Disable))

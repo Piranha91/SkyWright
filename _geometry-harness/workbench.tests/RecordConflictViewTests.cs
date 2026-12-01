@@ -149,6 +149,41 @@ public sealed class RecordConflictViewTests : IDisposable
         }
     }
 
+    /// <summary>An open conflict row the core also gives a cannot-write sentence (the first changer's value could not be
+    /// written if taken): one value to choose, not two.</summary>
+    sealed class OpenAndCannotSource : IParentRecordSource
+    {
+        readonly FormKey _cell;
+        internal OpenAndCannotSource(FormKey cell) => _cell = cell;
+        public string Title => "Cell WhiterunBanneredMare 000800:Skyrim.esm";
+        public string Destination => Patch;
+        public ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal)
+        {
+            refusal = null;
+            var values = new Dictionary<string, ParentValue>(StringComparer.OrdinalIgnoreCase)
+                { ["Skyrim.esm"] = new(true, "64"), ["Lux.esp"] = new(true, "220"), ["CityMod.esp"] = new(true, "300") };
+            var changes = new[] { new ParentChange(_cell, "cell", "Lighting.FogNear", "Lux.esp", "Skyrim.esm", new(true, "64"), new(true, "220"), true),
+                                  new ParentChange(_cell, "cell", "Lighting.FogNear", "CityMod.esp", "Skyrim.esm", new(true, "64"), new(true, "300"), true) };
+            var row = new ParentRow("Lighting.FogNear", "Lighting", "XCLL", "FogNear", values, new[] { "Lux.esp", "CityMod.esp" }, null, "conflict",
+                                    "cannot write cell 000800:Skyrim.esm Lighting.FogNear from 'Lux.esp': the copy it goes into has no Lighting.");
+            return new ParentPlan(_cell, "cell", Patch, "CityMod.esp", new[] { "Skyrim.esm", "Lux.esp", "CityMod.esp" }, changes,
+                                  new[] { new ParentConflict(_cell, "cell", "Lighting.FogNear", changes) }, Array.Empty<ParentChange>(), Array.Empty<ParentSource>(), Array.Empty<string>())
+                { Rows = new[] { row } };
+        }
+    }
+
+    /// <summary>Review S2: the view's badge counts distinct rows, as the bar beside Write patch counts the core's.</summary>
+    [Fact]
+    public void AnOpenRowThatAlsoCannotBeWrittenIsOneValueToChoose()
+    {
+        var s = new RecordConflictState(new OpenAndCannotSource(_cell));
+        Assert.Equal(1, s.OpenValues);
+        Assert.Equal(1, s.OpenConflicts);
+        Assert.Equal(0, s.CannotWriteRows);
+        Assert.Contains("1 conflict is open", s.OpenSentence);
+        Assert.EndsWith("for it.", s.OpenSentence);
+    }
+
     static RecordRow Row(RecordConflictState s, string property) => Assert.Single(s.Rows, r => r.Property == property);
     static RecordCell CellOf(RecordRow r, string plugin) => Assert.Single(r.Cells, c => c.Plugin == plugin);
 

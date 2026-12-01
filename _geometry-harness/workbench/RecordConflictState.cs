@@ -115,11 +115,16 @@ internal sealed class RecordConflictState
     internal IReadOnlyList<RecordRow> Shown => AllRows ? Rows
         : Rows.Where(r => r.Differs || r.Conflict || r.Undecided || r.CannotWrite is not null || r.Patch.From is PatchFrom.Chosen or PatchFrom.Own).ToList();
 
-    /// <summary>Rows the write cannot go on with until each is chosen: the core's conflicts and undecided changes.</summary>
-    internal int OpenConflicts => Plan.Conflicts.Count + Plan.Undecided.Count;
+    /// <summary>Rows the write cannot go on with until each is chosen: the core's conflicts and undecided changes, one per row
+    /// (two changes on one row whose text could not be read are one value to choose).</summary>
+    internal int OpenConflicts => Rows.Count(r => r.Conflict || r.Undecided);
 
-    /// <summary>Rows whose value, as planned, the write would refuse (the core's cannot-write sentence).</summary>
-    internal int CannotWriteRows => Rows.Count(r => r.CannotWrite is not null);
+    /// <summary>Settled rows whose value, as planned, the write would refuse (the core's cannot-write sentence).</summary>
+    internal int CannotWriteRows => Rows.Count(r => r.CannotWrite is not null && !r.Conflict && !r.Undecided);
+
+    /// <summary>The values waiting for a choice, counted as the bar beside Write patch counts the core's (<see cref="ParentGate.Count"/>):
+    /// distinct rows that are open or cannot be written as planned.</summary>
+    internal int OpenValues => ParentGate.Count(Rows.Where(r => r.Conflict || r.Undecided || r.CannotWrite is not null).Select(r => (Plan.Record, r.Property)));
 
     /// <summary>The modder's takes, for the write step (<see cref="ParentChoices"/>).</summary>
     internal IReadOnlyList<ParentTake> Takes => _takes.ToList();
@@ -213,13 +218,14 @@ internal sealed class RecordConflictState
     {
         get
         {
-            int n = OpenConflicts, w = CannotWriteRows;
             if (ReadOnlyWhy is { } ro) return ro;   // nothing here is written: never "can be written with these values"
-            if (n == 0 && w == 0) return "No conflicts are open: the patch can be written with these values.";
+            int c = Rows.Count(r => r.Conflict), u = Rows.Count(r => r.Undecided && !r.Conflict), w = CannotWriteRows, n = OpenValues;
+            if (n == 0) return "No conflicts are open: the patch can be written with these values.";
             var parts = new List<string>();
-            if (n > 0) parts.Add(n == 1 ? "1 conflict is open" : $"{n} conflicts are open");
+            if (c > 0) parts.Add(c == 1 ? "1 conflict is open" : $"{c} conflicts are open");
+            if (u > 0) parts.Add(u == 1 ? "1 value could not be read" : $"{u} values could not be read");
             if (w > 0) parts.Add(w == 1 ? "1 value cannot be written as planned" : $"{w} values cannot be written as planned");
-            return string.Join(" and ", parts) + ": the patch is not written until you choose a value for " + (n + w == 1 ? "it." : "each.");
+            return string.Join(" and ", parts) + ": the patch is not written until you choose a value for " + (n == 1 ? "it." : "each.");
         }
     }
 }

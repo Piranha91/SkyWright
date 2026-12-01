@@ -110,7 +110,7 @@ internal sealed class RecordConflictView
 
     FrameworkElement Badge()
     {
-        int n = _state.OpenConflicts + _state.CannotWriteRows;
+        int n = _state.OpenValues;
         var text = n == 0 ? "✓ No conflicts open" : n == 1 ? "⚠ 1 value to choose" : $"⚠ {n} values to choose";
         return new Border
         {
@@ -356,7 +356,7 @@ internal sealed class RecordConflictView
 
     FrameworkElement Footer()
     {
-        int n = _state.OpenConflicts + _state.CannotWriteRows;
+        int n = _state.OpenValues;
         var sp = new StackPanel();
         var line = new StackPanel { Orientation = Orientation.Horizontal };
         line.Children.Add(new TextBlock { Text = n == 0 ? "✓" : "⚠", FontWeight = FontWeights.Bold, Foreground = B(n == 0 ? Green : Red), Margin = new Thickness(0, 0, 6, 0) });
