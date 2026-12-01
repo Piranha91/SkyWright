@@ -30,9 +30,14 @@ internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBacku
     /// <summary>The one sentence saying the settings file could not be read, the first time it is asked for; then null.</summary>
     internal static string? TakeNote() => Pinned.Value is not null ? null : Store.TakeNote();
 
-    /// <summary>Run the calls of this async flow with <paramref name="s"/> as the switches, until disposed (tests).</summary>
+    /// <summary>Run the calls of this async flow with <paramref name="s"/> as the switches, until disposed. A TEST HOOK
+    /// ONLY: called from the app's own code it throws, so the app reads its switches from the file and nowhere else
+    /// (EditingSettingsHookTests also holds that no app source calls it).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     internal static IDisposable UseForTest(EditingSettings s)
     {
+        if (System.Reflection.Assembly.GetCallingAssembly() == typeof(EditingSettings).Assembly)
+            throw new InvalidOperationException("EditingSettings.UseForTest is a test hook and was called by SkyWright itself; this is a fault in SkyWright.");
         var was = Pinned.Value;
         Pinned.Value = s;
         return new Undo(() => Pinned.Value = was);
