@@ -234,9 +234,6 @@ public static class ApplyTools
 
 // ---- wire DTOs (the op + zip shapes) -------------------------------------------------------------------
 
-/// <summary>One field edit off housecarl_apply's wire — <see cref="BulkOp"/> with this surface's vocabulary:
-/// <c>verb</c> is <c>op</c> at the op level only, and the source plugin splits into <c>from</c> (the source RECORD)
-/// and <c>from_source</c> (the pole it is read at).</summary>
 /// <summary>One <c>parent_takes=</c> row on housecarl_apply and housecarl_forward: for this element of this carried parent
 /// record take this plugin's value (<see cref="ParentTake"/>).</summary>
 public sealed record ParentTakeWire
@@ -282,6 +279,9 @@ public sealed record ParentTakeWire
     }
 }
 
+/// <summary>One field edit off housecarl_apply's wire — <see cref="BulkOp"/> with this surface's vocabulary:
+/// <c>verb</c> is <c>op</c> at the op level only, and the source plugin splits into <c>from</c> (the source RECORD)
+/// and <c>from_source</c> (the pole it is read at).</summary>
 public sealed record ApplyOp
 {
     [JsonPropertyName("formid"), Description("The record to edit, as 'XXXXXX:Plugin.esp'.")]

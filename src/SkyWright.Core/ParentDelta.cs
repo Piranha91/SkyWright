@@ -566,7 +566,7 @@ public static class ParentDelta
             var on = MadeFrom.BuiltOn(providers, p, Closure(p));
             if (on.Count == 0)
             {
-                refusal = $"cannot build parent {id}: '{p}' holds it but masters none of the plugins below it that hold it, so what it changed cannot be told; check its masters in MO2 and retry, nothing was written.";
+                refusal = $"cannot build {kind.Words} {id}: '{p}' holds a copy of it but masters none of the plugins below it that hold it, so what '{p}' changed in it cannot be told; add '{definer}' to '{p}''s masters in xEdit, or disable '{p}', and write again, nothing was written.";
                 return null;
             }
             builtOn[p] = on;
