@@ -286,7 +286,7 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<NudgeScope>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var scopes = new NudgeScopes((seeds, ct) => { started.SetResult(); return release.Task; });
+        using var scopes = new NudgeScopes((seeds, ct) => { started.TrySetResult(); return release.Task; });
         _ = scopes.Start(() => SceneKeys);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(15));
         var press = scopes.ForAsync(SceneKeys[1], SceneKeys, CancellationToken.None);
