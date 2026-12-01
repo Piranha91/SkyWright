@@ -13,9 +13,11 @@ public static class ProfileFacts
     public sealed record Plugin(string name, string? path, string? sha256);
     public sealed record Input(string path, string? sha256);
     public sealed record DirectoryInput(string path, IReadOnlyList<string> files);
+    public sealed record DirectoryFilter(IReadOnlyList<string> names, IReadOnlyList<string> extensions);
+    static readonly DirectoryFilter Filter = new(["meta.ini"], [".esp", ".esm", ".esl"]);
     public sealed record Facts(int schemaVersion, string instance, string profile, bool complete,
         IReadOnlyList<Mod> mods, IReadOnlyList<Plugin> activePlugins, IReadOnlyList<Input> inputs,
-        IReadOnlyList<DirectoryInput> directories, IReadOnlyList<string> warnings);
+        IReadOnlyList<DirectoryInput> directories, DirectoryFilter directoryFilter, IReadOnlyList<string> warnings);
 
     public static Facts Read(string instance, string profile, string game)
     {
@@ -68,14 +70,14 @@ public static class ProfileFacts
             if (!Names(directory.path).SequenceEqual(directory.files, StringComparer.Ordinal))
                 throw new IOException("the profile's plugin files changed while they were being listed");
         return new Facts(1, instance, profile, warnings.Count == 0, mods, plugins,
-            inputs.Select(kv => new Input(kv.Key, kv.Value)).ToArray(), directories, warnings);
+            inputs.Select(kv => new Input(kv.Key, kv.Value)).ToArray(), directories, Filter, warnings);
     }
 
     static string? Hash(string path) => File.Exists(path)
         ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant() : null;
 
     static string[] Names(string path) => !Directory.Exists(path) ? [] : Directory.EnumerateFiles(path)
-        .Where(p => Path.GetFileName(p).Equals("meta.ini", StringComparison.OrdinalIgnoreCase)
-            || new[] { ".esp", ".esm", ".esl" }.Contains(Path.GetExtension(p), StringComparer.OrdinalIgnoreCase))
+        .Where(p => Filter.names.Contains(Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)
+            || Filter.extensions.Contains(Path.GetExtension(p), StringComparer.OrdinalIgnoreCase))
         .Select(p => Path.GetFileName(p)).OrderBy(n => n, StringComparer.Ordinal).ToArray();
 }

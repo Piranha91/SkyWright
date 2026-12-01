@@ -41,6 +41,7 @@ class AuthorReadingTests(unittest.TestCase):
         self.meta = self.root / "meta.ini"
         self.meta.write_text("synthetic profile input")
         self.facts = {"schemaVersion": 1, "complete": True,
+            "directoryFilter": {"names": ["meta.ini"], "extensions": [".esp", ".esm", ".esl"]},
             "inputs": [{"path": str(self.meta), "sha256": A.digest(self.meta.read_bytes())}],
             "directories": [{"path": str(self.root), "files": ["meta.ini"]}],
             "activePlugins": [{"name": "Alpha.esp"}, {"name": "Beta.esp"}],
@@ -122,6 +123,15 @@ class AuthorReadingTests(unittest.TestCase):
             A.verify(self.pages, self.claims, self.facts)
         self.meta.write_bytes(original)
         (self.root / "New.esp").write_bytes(b"new plugin")
+        with self.assertRaisesRegex(A.Refusal, "directory.*changed"):
+            A.verify(self.pages, self.claims, self.facts)
+
+    def test_directory_currentness_uses_the_exported_filter(self):
+        self.facts["directoryFilter"] = {"names": ["meta.ini"], "extensions": [".fixture"]}
+        (self.root / "Listed.fixture").write_bytes(b"listed")
+        self.facts["directories"][0]["files"].append("Listed.fixture")
+        A.verify(self.pages, self.claims, self.facts)
+        (self.root / "Added.fixture").write_bytes(b"added after preparation")
         with self.assertRaisesRegex(A.Refusal, "directory.*changed"):
             A.verify(self.pages, self.claims, self.facts)
 

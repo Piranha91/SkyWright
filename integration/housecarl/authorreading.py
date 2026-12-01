@@ -81,6 +81,13 @@ def current_facts(facts):
             and isinstance(facts.get("mods"), list) and isinstance(facts.get("activePlugins"), list)
             and isinstance(facts.get("inputs"), list) and facts["inputs"]
             and isinstance(facts.get("directories"), list), "profile facts are incomplete; run pagetext with the explicit profile")
+    directory_filter = facts.get("directoryFilter")
+    require(isinstance(directory_filter, dict)
+            and all(isinstance(directory_filter.get(key), list)
+                    and all(nonempty(value) for value in directory_filter[key]) for key in ("names", "extensions")),
+            "profile facts have no directory filter; prepare their facts again")
+    included_names = {name.lower() for name in directory_filter["names"]}
+    included_extensions = {extension.lower() for extension in directory_filter["extensions"]}
     for source in facts["inputs"]:
         require(isinstance(source, dict) and nonempty(source.get("path")), "a profile input has no path")
         path = Path(source["path"])
@@ -91,7 +98,7 @@ def current_facts(facts):
                 "a profile directory has no file list")
         path = Path(source["path"])
         names = {p.name for p in path.iterdir() if p.is_file()
-                 and (p.name.lower() == "meta.ini" or p.suffix.lower() in (".esp", ".esm", ".esl"))} if path.is_dir() else set()
+                 and (p.name.lower() in included_names or p.suffix.lower() in included_extensions)} if path.is_dir() else set()
         require(names == set(source["files"]), f"profile plugin directory {path.name} changed; prepare its facts again")
     return facts
 

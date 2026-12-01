@@ -128,6 +128,7 @@ class PageTextTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         facts = json.loads((out / doc["profileFacts"]).read_bytes())
         self.assertTrue(facts["complete"], facts["warnings"])
+        self.assertEqual({"names": ["meta.ini"], "extensions": [".esp", ".esm", ".esl"]}, facts["directoryFilter"])
         self.assertEqual(["Active.esp"], [x["name"] for x in facts["activePlugins"]])
         self.assertEqual(["Active.esp"], facts["mods"][0]["activePlugins"])
         self.assertEqual(9001, facts["mods"][0]["nexusId"])
