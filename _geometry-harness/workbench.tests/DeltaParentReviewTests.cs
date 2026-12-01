@@ -188,6 +188,34 @@ public sealed partial class DeltaParentTests
         Assert.True(taken.Success, taken.Error);
     }
 
+    // ---- S6: one place each for the storage bits and the grid's land flags ----
+
+    /// <summary>The field scope (data/record-field-scope.json, as the core embeds it) is the one list of the header's
+    /// storage bits, partial form included, and PartialForms' bit is the scope's; no storage bit is an element.</summary>
+    [Fact]
+    public void TheStorageBitsAreTheFieldScopesAndPartialFormIsOne()
+    {
+        using var s = typeof(ParentDelta).Assembly.GetManifestResourceStream("SkyWright.Core.record-field-scope.json")!;
+        using var d = System.Text.Json.JsonDocument.Parse(s);
+        var rf = d.RootElement.GetProperty("recordFlags");
+        Assert.Equal(new[] { "Compressed", "PartialForm" }, rf.GetProperty("storageOnly").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal(PartialForms.Flag, (uint)rf.GetProperty("bits").GetProperty("PartialForm").GetInt64());
+        var ids = ParentDelta.PropertiesOf(_vanilla)!;
+        Assert.DoesNotContain(ids, i => i is "RecordFlags.Compressed" or "RecordFlags.PartialForm" or "RecordFlags.0x00004000" or "RecordFlags.0x00040000");
+    }
+
+    /// <summary>A land-flag bit inside the byte the game reads (the scope's mask), above the four named quads, is game data
+    /// by that one rule: one plugin's change to it is carried like any other element.</summary>
+    [Fact]
+    public void ALandFlagBitTheGameReadsIsCarried()
+    {
+        Save(Variant("Lux", c => { c.Lighting!.AmbientColor = LuxAmbient; c.Grid!.Flags = (CellGrid.Flag)0x11; }), Master);
+        var o = CoreApply(null);
+        Assert.True(o.Success, o.Error);
+        Assert.Equal(0x11, (int)WrittenCell(out _).Grid!.Flags);
+        Assert.Contains(Assert.Single(o.ParentPlans).Sources, x => x.Property == "Grid.Flags.0x00000010" && x.Plugin == "Lux.esp");
+    }
+
     // ---- S2: every write lane accepts takes and returns the open conflicts as data ----
 
     /// <summary>In place, forward and create each meet the Lux/CityMod lighting conflict on the cell: each refuses with

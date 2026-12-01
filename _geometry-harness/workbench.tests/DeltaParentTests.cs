@@ -739,7 +739,10 @@ public sealed partial class DeltaParentTests : IDisposable
         // its own file; 53 distinct values in the 56 lab plugins that carry Tamriel's) are no elements; the water
         // velocity count goes with the velocities it counts
         Assert.DoesNotContain("LNAM", ids); Assert.DoesNotContain("XWCN", ids); Assert.DoesNotContain("XWCS", ids);
-        Assert.Contains("WaterVelocity", ids); Assert.DoesNotContain(ids, i => i.StartsWith("WaterVelocity.")); Assert.DoesNotContain(ids, i => i.StartsWith("Grid.Flags.0x") || i.StartsWith("Flags.0x")); Assert.DoesNotContain("Lighting.Versioning", ids);
+        Assert.Contains("WaterVelocity", ids); Assert.DoesNotContain(ids, i => i.StartsWith("WaterVelocity.")); Assert.DoesNotContain(ids, i => i.StartsWith("Flags.0x"));
+        // the grid's land flags: the bits the field scope's integerMasks keeps (the low byte), Quad1..Quad4 by name
+        Assert.Equal(new[] { "Quad1", "Quad2", "Quad3", "Quad4", "0x00000010", "0x00000020", "0x00000040", "0x00000080" }.Select(b => "Grid.Flags." + b),
+                     ids.Where(i => i.StartsWith("Grid.Flags.", StringComparison.Ordinal))); Assert.DoesNotContain("Lighting.Versioning", ids);
         Assert.DoesNotContain(ids, i => i.StartsWith("RecordFlags.Compressed") || i == "RecordFlags.0x00004000");
         foreach (var no in new[] { "Temporary", "Persistent", "NavigationMeshes", "Landscape", "Timestamp", "FormVersion", "VersionControl",
                                    "MajorFlags", "FormKey", "OcclusionData", "MaxHeightData", "UnknownGroupData" })

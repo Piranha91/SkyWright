@@ -88,8 +88,15 @@ public static class ParentDelta
     /// <summary>The head of the record header's flag elements ("RecordFlags.CantWait"); storage bits are not elements.</summary>
     public const string RecordFlags = "RecordFlags";
 
-    /// <summary>Header bits that say how a copy is stored, not what it means: compressed and partial form.</summary>
-    const long StorageBits = 0x40000 | 0x4000;
+    /// <summary>Header bits that say how a copy is stored, not what it means: the field scope's recordFlags.storageOnly
+    /// (compressed and partial form; data/record-field-scope.json is the one list, which the lost-edit check reads too;
+    /// what the partial-form bit means is PartialForms').</summary>
+    static readonly Lazy<long> StorageBits = new(() =>
+    {
+        var rf = Scope.Value.GetProperty("recordFlags");
+        var bits = rf.GetProperty("bits");
+        return rf.GetProperty("storageOnly").EnumerateArray().Aggregate(0L, (sum, n) => sum | bits.GetProperty(n.GetString()!).GetInt64());
+    });
 
     enum Kind { Whole, Bit, Header }
 
@@ -167,16 +174,23 @@ public static class ParentDelta
     static Type Bare(Type t) => Nullable.GetUnderlyingType(t) ?? t;
     static bool IsFlags(Type t) => Bare(t) is { IsEnum: true } e && e.IsDefined(typeof(FlagsAttribute), false);
 
-    /// <summary>Flags values the format defines that Mutagen models as a plain enum, with the format's bit names: the cell
-    /// grid's (XCLC) "force hide land" flags, one bit per quad (xEdit's "Force Hide Land" flags), which Mutagen 0.54.4 types
-    /// as CellGrid.Flag with Quad1..Quad4 = 0..3. Its other bits are unused and vary between plugins as they were saved.</summary>
-    static readonly IReadOnlyDictionary<(string Owner, string Member), string[]> FormatFlags = new Dictionary<(string, string), string[]>
+    /// <summary>A flags value the game reads only in part, which Mutagen models as a plain integer enum: the cell grid's
+    /// (XCLC) land flags, typed CellGrid.Flag with Quad1..Quad4 = 0..3. Which bits are game data is the field scope's
+    /// integerMasks (data/record-field-scope.json, one owner, which the lost-edit check reads too: the game reads the low
+    /// byte), and integerBitNames names them (Quad1..Quad4); a read bit without a name is named by its value. The bits
+    /// outside the mask are unused and vary between plugins as they were saved: no element. Null for any other field.</summary>
+    static string?[]? FormatBits(string recordType, string id)
     {
-        [("ICellGridGetter", "Flags")] = new[] { "Quad1", "Quad2", "Quad3", "Quad4" },
-    };
-
-    static string[]? FormatBits(PropertyInfo member) =>
-        member.DeclaringType is { } d && FormatFlags.TryGetValue((d.Name, member.Name), out var names) ? names : null;
+        if (!Scope.Value.TryGetProperty("integerMasks", out var masks) || !masks.TryGetProperty(recordType, out var forType)
+            || !forType.TryGetProperty(id, out var m) || m.ValueKind != JsonValueKind.Number) return null;
+        long mask = m.GetInt64();
+        var names = Scope.Value.TryGetProperty("integerBitNames", out var bn) && bn.TryGetProperty(recordType, out var bt) && bt.TryGetProperty(id, out var bl)
+            ? bl.EnumerateArray().Select(x => x.GetString()).ToArray() : Array.Empty<string?>();
+        var bits = new string?[32];
+        for (int b = 0; b < 32; b++)
+            if ((mask & (1L << b)) != 0) bits[b] = b < names.Length && names[b] is { Length: > 0 } nm ? nm : "0x" + (1L << b).ToString("X8", CultureInfo.InvariantCulture);
+        return bits;
+    }
 
     /// <summary>A concrete Loqui sub-object compared member by member: a non-abstract class with a getter interface, not a
     /// record, list, string, asset link or model (a model carries its texture-hash bytes; it stays whole).</summary>
@@ -208,7 +222,7 @@ public static class ParentDelta
             for (int b = 0; b < 32; b++)
             {
                 long bit = 1L << b;
-                if ((bit & StorageBits) != 0) continue;
+                if ((bit & StorageBits.Value) != 0) continue;
                 string name = majorNames is not null && Enum.IsDefined(majorNames, Enum.ToObject(majorNames, (int)bit)) ? Enum.GetName(majorNames, Enum.ToObject(majorNames, (int)bit))!
                     : Enum.IsDefined(typeof(SkyrimMajorRecord.SkyrimMajorRecordFlag), (int)bit) ? Enum.GetName(typeof(SkyrimMajorRecord.SkyrimMajorRecordFlag), (int)bit)!
                     : "";
@@ -224,17 +238,17 @@ public static class ParentDelta
                 if (skip.Contains(p.Name) || GroupedWith.ContainsKey((concrete, p.Name))) continue;
                 var gp = GetterProperty(getter, p.Name)
                     ?? throw new InvalidOperationException($"the {concrete.Name} record's '{p.Name}' has no getter; this is a fault in SkyWright, so report it.");
-                Expand(list, p.Name, new[] { gp }, new[] { p.Name }, p.PropertyType, p.Name, false, structSkip,
+                Expand(list, concrete.Name, p.Name, new[] { gp }, new[] { p.Name }, p.PropertyType, p.Name, false, structSkip,
                        grouped.TryGetValue(p.Name, out var gm) ? gm.ToArray() : Array.Empty<PropertyInfo>(), 0);
             }
             return Shapes[concrete] = list.ToArray();
         }
     }
 
-    static void Expand(List<Element> into, string id, PropertyInfo[] chain, string[] path, Type type, string head, bool expanded,
+    static void Expand(List<Element> into, string recordType, string id, PropertyInfo[] chain, string[] path, Type type, string head, bool expanded,
                        IReadOnlySet<string> structSkip, PropertyInfo[] group, int depth)
     {
-        var formatBits = FormatBits(chain[^1]);
+        var formatBits = FormatBits(recordType, id);
         if (group.Length == 0 && (IsFlags(type) || formatBits is not null))
         {
             var e = Bare(type);
@@ -242,7 +256,7 @@ public static class ParentDelta
             {
                 long bit = 1L << b;
                 object v = Enum.ToObject(e, bit);
-                string? name = formatBits is not null ? (b < formatBits.Length ? formatBits[b] : null)
+                string? name = formatBits is not null ? formatBits[b]
                              : Enum.IsDefined(e, v) ? Enum.GetName(e, v) : null;
                 if (name is null) continue;   // an unused bit is no element: nobody chooses it, the base keeps it
                 into.Add(new Element($"{id}.{name ?? "0x" + bit.ToString("X8", CultureInfo.InvariantCulture)}", Kind.Bit, chain, path, bit, name, false, head, true, group));
@@ -255,7 +269,7 @@ public static class ParentDelta
             {
                 if (m.Name is "StaticRegistration" or "Registration" || structSkip.Contains(m.Name)) continue;
                 if (GetterProperty(getter, m.Name) is not { } gm) continue;
-                Expand(into, $"{id}.{m.Name}", chain.Append(gm).ToArray(), path.Append(m.Name).ToArray(), m.PropertyType, head, true, structSkip, group, depth + 1);
+                Expand(into, recordType, $"{id}.{m.Name}", chain.Append(gm).ToArray(), path.Append(m.Name).ToArray(), m.PropertyType, head, true, structSkip, group, depth + 1);
             }
             return;
         }
@@ -706,7 +720,7 @@ public static class ParentDelta
         $"choose another plugin's value for it, such as the one '{into}' holds, which is written as it is (in the record conflict view, or as a parent take)";
 
     /// <summary>A bit the write owner's flag verbs take: a named bit of an enum marked [Flags].</summary>
-    static bool VerbBit(Element e) => e.BitName is not null && FormatBits(e.Chain[^1]) is null && IsFlags(e.Chain[^1].PropertyType);
+    static bool VerbBit(Element e) => e.BitName is not null && IsFlags(e.Chain[^1].PropertyType);
 
     /// <summary>A flag bit the write owner's verbs do not take (unnamed, or of an unmarked flags enum): the flags value is read on the copy, the bit set or cleared, and written back.</summary>
     static void SetUnnamedBit(IMajorRecord fresh, Element e, bool on)

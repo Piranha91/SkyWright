@@ -10,8 +10,12 @@ namespace SkyWright.Core;
 /// docs/architecture/load-order-resolver.md. The separate world-reading rules are not changed here.</summary>
 public static class PartialForms
 {
+    /// <summary>The record header's partial-form bit. The field scope lists it as a storage bit
+    /// (data/record-field-scope.json recordFlags; a test ties the two); what it means is this class's rule.</summary>
+    public const uint Flag = 0x4000;
+
     internal static bool InEffect(FormKey key, ModKey plugin, uint flags, string signature) =>
-        key.ModKey != plugin && (flags & 0x4000) != 0 && signature is "CELL" or "WRLD" or "DIAL";
+        key.ModKey != plugin && (flags & Flag) != 0 && signature is "CELL" or "WRLD" or "DIAL";
 
     public static bool InEffect(IModContext context, ModKey plugin)
     {
