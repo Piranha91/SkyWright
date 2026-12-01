@@ -622,9 +622,9 @@ public static class ParentDelta
         if (Same(Read(from, e), Read(got[basePlugin], e))) return null;   // nothing is copied
         string what = $"{words} {FormIdToken.Of(record)} {e.Id} from '{plugin}'";
         if (e.LayoutBound && from is ISkyrimMajorRecordGetter f && got[basePlugin] is ISkyrimMajorRecordGetter b && f.FormVersion != b.FormVersion)
-            return $"cannot write {what}: its bytes are laid out for form version {f.FormVersion} and the copy it goes into is version {b.FormVersion}; choose another plugin's value for it or forward the whole record from '{plugin}'.";
+            return $"cannot write {what}: its bytes are laid out for form version {f.FormVersion} and the copy it goes into is version {b.FormVersion}; {Remedy(into)}.";
         if (e.Kind != Kind.Header && e.Chain.Length > 1 && At(got[basePlugin], e.Chain.Take(e.Chain.Length - 1).ToArray()) is null)
-            return $"cannot write {what}: the copy it goes into has no {string.Join('.', e.Path[..^1])}; choose another plugin's value for it or forward the whole record from '{plugin}'.";
+            return $"cannot write {what}: the copy it goes into has no {string.Join('.', e.Path[..^1])}; {Remedy(into)}.";
         return null;
     }
 
@@ -632,7 +632,8 @@ public static class ParentDelta
     /// the write owner: <see cref="WriteEngine.CopyField"/> for a value, the Remove verb for an absent one, the flag verbs
     /// Add and Remove for a named bit. A header bit or an unnamed flag bit is set by SkyWright itself. A one-sentence
     /// refusal when an element cannot be written.</summary>
-    internal static string? Build(IMajorRecord fresh, ParentPlan plan, IReadOnlyDictionary<string, IMajorRecordGetter> bodies, bool freshIsBase = true)
+    internal static string? Build(IMajorRecord fresh, ParentPlan plan, IReadOnlyDictionary<string, IMajorRecordGetter> bodies, bool freshIsBase = true,
+                                  string? into = null)
     {
         if (KindOf(fresh) is not { } kind) return null;
         if (plan.Units is not List<Element> units || plan.Chosen is not { } chosen)
@@ -644,7 +645,7 @@ public static class ParentDelta
             if (freshIsBase && string.Equals(plugin, plan.BasePlugin, StringComparison.OrdinalIgnoreCase)) continue;   // the copy is the base's
             if (Same(Read(fresh, e), Read(from, e))) continue;   // already the planned value
             string what = $"{plan.RecordType} {FormIdToken.Of(plan.Record)} {e.Id} from '{plugin}'";
-            string Refuse(string why) => $"cannot write {what}: {why}; choose another plugin's value for it or forward the whole record from '{plugin}', nothing was written.";
+            string Refuse(string why) => $"cannot write {what}: {why}; {Remedy(into ?? plan.BasePlugin)}, nothing was written.";
             try
             {
                 switch (e.Kind)
@@ -682,6 +683,11 @@ public static class ParentDelta
         }
         return null;
     }
+
+    /// <summary>What to try when an element cannot be copied (the review's S4: a forward now carries only its source's
+    /// changes, so "forward the whole record" is no remedy): choose a value that needs no copy.</summary>
+    static string Remedy(string into) =>
+        $"choose another plugin's value for it, such as the one '{into}' holds, which is written as it is (in the record conflict view, or as a parent take)";
 
     /// <summary>A bit the write owner's flag verbs take: a named bit of an enum marked [Flags].</summary>
     static bool VerbBit(Element e) => e.BitName is not null && FormatBits(e.Chain[^1]) is null && IsFlags(e.Chain[^1].PropertyType);

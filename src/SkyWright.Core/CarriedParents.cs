@@ -119,7 +119,7 @@ internal static class CarriedParents
                         WriteEngine.RecordNeedsSourceCache(baseBody) ? session.LinkCacheFor(plan.BasePlugin) : null);
                     if (WriteEngine.RestoreChildGroup(target, carry, "Nothing was written.") is { } refusal) return refusal;
                 }
-                if (ParentDelta.Build(target, plan, bodies, freshIsBase: asked is null) is { } unwritable) return unwritable;
+                if (ParentDelta.Build(target, plan, bodies, freshIsBase: asked is null, into: asked?.Source) is { } unwritable) return unwritable;
                 // The patch loads after the version it builds on (even if the parent's fields link only to its definer)
                 // and after every plugin whose change it carries; the destination never masters itself.
                 foreach (var m in plan.Masters) if (!string.Equals(m, destinationName, StringComparison.OrdinalIgnoreCase)) masters.Add(ModKey.FromFileName(m));

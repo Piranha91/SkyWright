@@ -147,6 +147,47 @@ public sealed partial class DeltaParentTests
         }
     }
 
+    // ---- S4: the cannot-write remedy names something that works ----
+
+    /// <summary>Lux gives the worldspace a cloud model in a copy saved at another form version than the base's: the model's
+    /// bytes are laid out by form version, so it cannot be copied in. The view's row and the write say so, and the remedy is
+    /// a value that needs no copy (the base's), never "forward the whole record" (a forward carries only its changes now).</summary>
+    [Fact]
+    public void ACloudModelFromAnotherFormVersionNamesARemedyThatWorks()
+    {
+        var worldKey = new FormKey(Master, 0x900);
+        foreach (var path in Directory.GetFiles(Mods, "*.es?", SearchOption.AllDirectories))
+        {
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            var cell = mod.EnumerateMajorRecords<Cell>().Single();
+            mod.Cells.Records.Clear(); cell.Flags &= ~Cell.Flag.IsInteriorCell; cell.MajorRecordFlagsRaw |= 0x400;
+            foreach (var child in cell.Temporary) { child.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(child); }
+            cell.Temporary.Clear();
+            var world = new Worldspace(worldKey, SkyrimRelease.SkyrimSE) { EditorID = "DeltaWorld", TopCell = cell, FormVersion = 44 };
+            if (mod.ModKey.Name == "Lux") { world.CloudModel = new Model { File = @"Sky\LuxClouds.nif" }; world.FormVersion = 43; }
+            mod.Worldspaces.Add(world);
+            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : new[] { Master };
+            mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
+                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+        }
+        using (var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList()))
+        {
+            var row = ParentDelta.Plan(r, worldKey, PatchPath, null, out _)!.Rows.Single(x => x.Element == "CloudModel");
+            Assert.Equal("Lux.esp", row.Result);
+            Assert.NotNull(row.CannotWrite);
+            Assert.Contains("form version", row.CannotWrite);
+            Assert.Contains("such as the one 'WaterMod.esp' holds", row.CannotWrite);
+            Assert.DoesNotContain("forward the whole record", row.CannotWrite);
+        }
+        var o = CoreApply(null);
+        Assert.False(o.Success);
+        Assert.Contains("such as the one 'WaterMod.esp' holds", o.Error);
+        Assert.DoesNotContain("forward the whole record", o.Error);
+        // the remedy works: taking the base's value writes the patch
+        var taken = CoreApply(new[] { new ParentTake(worldKey, "CloudModel", "WaterMod.esp") });
+        Assert.True(taken.Success, taken.Error);
+    }
+
     // ---- S2: every write lane accepts takes and returns the open conflicts as data ----
 
     /// <summary>In place, forward and create each meet the Lux/CityMod lighting conflict on the cell: each refuses with
