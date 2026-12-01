@@ -134,7 +134,7 @@ def exe_of(cmd: str) -> Path:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Record a Nexus patch search for one plugin pair.")
-    ap.add_argument("--reader-cmd", required=True, help="the houseCARL server command")
+    ap.add_argument("--reader-cmd", help="houseCARL provider command; default: the app's installed client launch")
     ap.add_argument("--out", required=True, help="the folder the search is written to")
     ap.add_argument("--pair", action="append", required=True, help="PLUGIN=MODID=TERMS, once per mod of the pair")
     ap.add_argument("--known", help="PLUGIN_A,PLUGIN_B=PATCH.esp=PAGEID: the search's own known answer")
@@ -146,10 +146,19 @@ def main(argv=None) -> int:
     if len(mods) != 2 or any(len(m) != 3 for m in mods):
         print("--pair takes PLUGIN=MODID=TERMS and is given twice, once per mod of the pair.", file=sys.stderr)
         return 2
+    try:
+        launch = SW.housecarl_launch(a.reader_cmd)
+    except ValueError as ex:
+        print(f"REFUSED: houseCARL provider unavailable: {ex}", file=sys.stderr)
+        return 2
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     with Run("patchsearch", stage_source="counted") as run:
-        s = evalrecords.Session(a.reader_cmd, {}, "patch-search")
+        try:
+            s = evalrecords.Session(launch.get("argv", launch["cmd"]), launch["env"], "patch-search")
+        except (OSError, ValueError, evalrecords.Refusal) as ex:
+            print(f"REFUSED: houseCARL provider unavailable ({ex}); check the named provider command and retry.", file=sys.stderr)
+            return 2
         queries, n = [], [0]
 
         def call(tool, args):
@@ -198,7 +207,8 @@ def main(argv=None) -> int:
         doc["pairs"].append(pair)
         if a.known:
             doc["knownAnswer"] = known_answer(a.known, known_text, known_q)
-        doc["build"] = build_identity(exe_of(a.reader_cmd))
+        doc["build"] = build_identity(Path(launch["argv"][0]) if "argv" in launch else exe_of(launch["cmd"]))
+        doc["provider"] = launch["from"]
         doc["createdUtc"] = now()
         (out / "patch-search.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
         run.feature("queries", len(queries), "calls").feature("hits", len(pair["hits"]), "files")

@@ -37,12 +37,14 @@ using RunControl;
 //        runcontrol tool-replay --script FILE --out DIR   replay fixed houseCARL tool calls and configuration identities into DIR
 //                          (the decoupling recorder's instrument, ToolReplay.cs; writes only under DIR)
 //        runcontrol record-reader        answer records, check and asset_status over JSON-RPC stdio (explicit folder environment)
+//        runcontrol housecarl-launch [--client-config FILE] [--working-dir DIR]   read the installed client's launch as JSON; start nothing
 //
 // EXIT CODES: 0 done, 2 refused (one sentence on standard error), 3 a result that awaits judgement.
 
 if (args.Length >= 1 && args[0] == "ordersweep") return OrderSweep.Run(args[1..]);   // before the lines below: the sweep keeps the console code page its probes inherit, and its run-log records are ordersweep.py's
 ConsoleText.WriteUtf8();   // this program's own two streams; the console's code page is left as it is, because the probes inherit it
 if (args.Length >= 1 && args[0] == "record-reader") return RecordReader.Run(args[1..]);   // no run log or second process for an app scan
+if (args.Length >= 1 && args[0] == "housecarl-launch") return PrintHousecarlLaunch(args[1..]);
 if (RuleQueries.Handles(args)) return RuleQueries.Run(args);   // pure answers a caller may ask many times a run: no run-log record, whose opening costs seconds
 if (EvalCommands.Handles(args)) return EvalCommands.Run(args);   // evalrun's commands: before the process run below, so their run-log records are evalrun.py's
 string command = args.Length >= 1 ? args[0] : "";
@@ -200,3 +202,28 @@ static PlanArgs PlanFlags(string[] args)
     }
     return a.Checked();
 }
+
+// Read the client launch without starting a provider or opening a run log.
+static int PrintHousecarlLaunch(string[] args)
+    {
+        string config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude.json");
+        string working = Directory.GetCurrentDirectory();
+        try
+        {
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "--client-config" && i + 1 < args.Length) config = args[++i];
+                else if (args[i] == "--working-dir" && i + 1 < args.Length) working = args[++i];
+                else throw new InvalidOperationException($"housecarl-launch does not accept '{args[i]}' here; use --client-config FILE or --working-dir DIR.");
+            }
+            var launch = HarnessShared.HousecarlLaunch.Locate(Environment.GetEnvironmentVariable("WB_HOUSECARL_LAUNCH"), config, working);
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { command = launch.Command, args = launch.Args, env = launch.Env, from = launch.From }));
+            return Exit.Ok;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            string message = string.Join(" ", ex.Message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
+            Console.Error.WriteLine($"REFUSED: {message.TrimEnd('.')}; check the client launch JSON or WB_HOUSECARL_LAUNCH, then retry.");
+            return Exit.Refused;
+        }
+    }

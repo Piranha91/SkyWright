@@ -81,10 +81,40 @@ def reader_command(explicit: str | None = None) -> str:
     if command:
         return command
     import buildlayout
+    argv = [str(buildlayout.program("runcontrol")), "record-reader"]
+    return command_line(argv)
+
+
+def command_line(argv: list[str]) -> str:
+    """A command string for the module's existing Session interface."""
     import shlex
     import subprocess
-    argv = [str(buildlayout.program("runcontrol")), "record-reader"]
     return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+
+
+def housecarl_launch(explicit: str | None = None, *, client_config=None, working_dir=None) -> dict:
+    """An explicit provider command, else the app's installed houseCARL launch; never the record-reader override.
+
+    Resolves the descriptor only. The operation asking for houseCARL decides whether to start it.
+    """
+    if explicit:
+        return {"cmd": explicit, "env": {}, "from": "explicit command"}
+    import buildlayout
+    import subprocess
+    argv = [str(buildlayout.program("runcontrol")), "housecarl-launch"]
+    if client_config is not None:
+        argv += ["--client-config", str(client_config)]
+    if working_dir is not None:
+        argv += ["--working-dir", str(working_dir)]
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=20)
+        if result.returncode:
+            raise ValueError(result.stderr.strip() or "the installed houseCARL launch could not be read; set WB_HOUSECARL_LAUNCH and retry.")
+        launch = json.loads(result.stdout)
+        command = [launch["command"], *launch["args"]]
+        return {"cmd": command_line(command), "argv": command, "env": launch["env"], "from": launch["from"]}
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        raise ValueError(f"the installed houseCARL launch is unavailable ({ex}); build SkyWright (scripts/build.ps1) and set WB_HOUSECARL_LAUNCH, then retry.") from ex
 
 
 RUN_LOG = "SKYWRIGHT_RUNLOG_DIR"

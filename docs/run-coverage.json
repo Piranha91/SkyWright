@@ -7198,11 +7198,11 @@
       "path": "integration/housecarl/skywright_paths.py",
       "adapter": "none",
       "stageSource": "unknown",
-      "exempt": "Imported library with no executable entry point, no child process and no workload: it names SkyWright's checkout, tool folders and data as seen from the houseCARL integration module and puts the tools and run log on sys.path. The module's scripts that import it own the runlog lifecycle.",
+      "exempt": "Imported path and command-selection library with no executable entry point or workload; its installed-provider query calls runcontrol only to read the existing client descriptor, without starting a provider or opening a run log.",
       "answers": [
         "Where is SkyWright's checkout, seen from the houseCARL integration module?"
       ],
-      "useWhen": "Find SkyWright's Python tools, run log, data or the houseCARL pin from a script or suite inside integration/housecarl/.",
+      "useWhen": "Find the module and app builds, choose the owned record reader, or resolve an explicitly requested installed houseCARL provider.",
       "evidence": [
         {
           "path": "integration/housecarl/skywright_paths.py",
@@ -7309,7 +7309,9 @@
         "--mesh-reach": "plan: the combined arm's mesh reach (scope/mesh-reach.json); the placedMeshes trigger reads it, and the plan refuses a reach about other folders than its population credits.",
         "--probe-cmd": "plan: NAME=<argv prefix>, a program standing in for a probe (fixtures); frozen into the plan (repeatable)",
         "--diff-tolerance": "plan: the tolerance conflictdiff gets; frozen into the plan",
-        "--no-reverse": "plan: no reverse comparison of the swept probes"
+        "--no-reverse": "plan: no reverse comparison of the swept probes",
+        "--client-config": "Client configuration file for housecarl-launch; default: ~/.claude.json.",
+        "--working-dir": "Project directory for housecarl-launch's project-before-user resolution."
       },
       "capabilities": [
         {
@@ -7562,6 +7564,31 @@
               "anchor": "runcontrol record-reader: the owned read-only JSON-RPC conversation"
             }
           ]
+        },
+        {
+          "id": "runcontrol.housecarl-launch",
+          "answers": [
+            "Which installed houseCARL command, arguments and environment does the client name?"
+          ],
+          "useWhen": "Resolve an explicitly requested houseCARL provider using the same rule as the app; this command starts no server.",
+          "inputs": [
+            "WB_HOUSECARL_LAUNCH, else the project and user entries in ~/.claude.json; optional --client-config and --working-dir for a named client context."
+          ],
+          "outputs": [
+            "A JSON launch descriptor, or a refusal with its remedy."
+          ],
+          "selector": {
+            "kind": "cli",
+            "tokens": [
+              "housecarl-launch"
+            ]
+          },
+          "evidence": [
+            {
+              "path": "_geometry-harness/runcontrol/Program.cs",
+              "anchor": "Read the client launch without starting a provider or opening a run log"
+            }
+          ]
         }
       ]
     },
@@ -7600,7 +7627,7 @@
         "--no-catalog-add": "Do not read the pair's own pages' archive listings first.",
         "--out": "The folder the search is written to.",
         "--pair": "PLUGIN=MODID=TERMS, once per mod of the pair.",
-        "--reader-cmd": "The houseCARL server command."
+        "--reader-cmd": "Explicit houseCARL provider command; defaults to the app's installed client launch."
       }
     },
     {
@@ -11488,6 +11515,27 @@
         {
           "path": "integration/housecarl/tests/test_reader_defaults.py",
           "anchor": "Reader command selection through the module entry points"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_housecarl_launch.py",
+      "path": "integration/housecarl/tests/test_housecarl_launch.py",
+      "kind": "script",
+      "answers": [
+        "Do explicit houseCARL operations reuse the app launch resolver and keep arguments and environment intact?"
+      ],
+      "useWhen": "Qualify installed provider selection without starting any installed server.",
+      "inputs": [
+        "Private JSON client descriptors and a local stdio stub; the built runcontrol."
+      ],
+      "outputs": [
+        "Assertions for precedence, refusals, exact argument and environment transfer, and unavailable providers."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_housecarl_launch.py",
+          "anchor": "Installed provider resolution through the app's owner"
         }
       ]
     }

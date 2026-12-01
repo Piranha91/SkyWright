@@ -413,8 +413,10 @@ class TranscriptFile:
         os.replace(self.partial, self.path)
 
 
-def reader_argv(cmd: str) -> list[str]:
+def reader_argv(cmd: str | list[str]) -> list[str]:
     """Parse a named reader command the same way for launch, validation and its checkpoint identity."""
+    if isinstance(cmd, list):
+        return list(cmd)  # a client's structured descriptor needs no lossy quoting round trip
     return [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t for t in shlex.split(cmd, posix=os.name != "nt")]
 
 
@@ -422,10 +424,10 @@ class Session:
     """One record reader over stdio for one arm, every message kept for the import's transcripts: in memory, or as
     they arrive when `stream_to` names the session's folder."""
 
-    def __init__(self, cmd: str, env: dict, token: str, deadline_s: float | None = None, stream_to: Path | None = None):
+    def __init__(self, cmd: str | list[str], env: dict, token: str, deadline_s: float | None = None, stream_to: Path | None = None):
         argv = reader_argv(cmd)
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                  text=True, encoding="utf-8", env={**os.environ, **env})
+                                  text=True, encoding="utf-8", env={k: v for k, v in {**os.environ, **env}.items() if v is not None})
         self.req, self.resp, self.n = [], [], 0
         if stream_to is not None:
             stream_to.mkdir(parents=True, exist_ok=True)

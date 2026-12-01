@@ -17,6 +17,7 @@
     <Compile Include="..\_shared\Configuration.cs" Link="Configuration.cs" />
     <Compile Include="..\_shared\OcclusionCheck.cs" Link="OcclusionCheck.cs" />
     <Compile Include="..\_shared\CheckoutLayout.cs" Link="CheckoutLayout.cs" />
+    <Compile Include="..\_shared\HousecarlLaunch.cs" Link="HousecarlLaunch.cs" />
     <Compile Include="..\_shared\HarnessOrderCli.cs" Link="HarnessOrderCli.cs" />
     <Compile Include="..\_shared\SyntheticOrder.cs" Link="SyntheticOrder.cs" />
     <Compile Include="..\_shared\OrderMasters.cs" Link="OrderMasters.cs" />

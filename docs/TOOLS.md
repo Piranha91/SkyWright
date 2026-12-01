@@ -23,6 +23,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do a whole-order pass's leads name the records stage unassessed until the module's record pass reads it, and hold its rows after?](#tool-integration-housecarl-tests-test_orderpass_records.py) — `integration/housecarl/tests/test_orderpass_records.py`
 - [Do adjacent cells disagree at their landscape height or texture boundary?](#tool-seamprobe) — `seamprobe`
 - [Do contactprobe's anchor, surface, volume and motion outputs name the solid rule their results depend on, and say none when no solid rule applied?](#tool-_geometry-harness-tests-test_contact_solid_rule.py) — `_geometry-harness/tests/test_contact_solid_rule.py`
+- [Do explicit houseCARL operations reuse the app launch resolver and keep arguments and environment intact?](#tool-integration-housecarl-tests-test_housecarl_launch.py) — `integration/housecarl/tests/test_housecarl_launch.py`
 - [Do motionprobe sweep and lightprobe outputs name the solid rule their results depend on, and say none when no solid rule applied?](#tool-_geometry-harness-tests-test_solid_rule_named.py) — `_geometry-harness/tests/test_solid_rule_named.py`
 - [Do overlapprobe, contactprobe (default pass and --empty-space) and stateprobe with --population keep exactly the whole-order rows of the plan's population, in both arms?](#tool-_geometry-harness-tests-test_population_scope.py) — `_geometry-harness/tests/test_population_scope.py`
 - [Do patchfind, poolprobe and fomodprobe list every discovered patch with the sha256 of its bytes?](#tool-integration-housecarl-tests-test_discovery_probes.py) — `integration/housecarl/tests/test_discovery_probes.py`
@@ -416,6 +417,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which findings change across every enumerated switch flip?](#tool-stateprobe.all) — `stateprobe.all`
 - [Which fixture do the capture-fallback tests render?](#tool-viewprobe.write-capture-fixture) — `viewprobe.write-capture-fixture`
 - [Which helpers do the evaluation tools on both sides of the houseCARL integration fence share?](#tool-evalbase) — `evalbase`
+- [Which installed houseCARL command, arguments and environment does the client name?](#tool-runcontrol.housecarl-launch) — `runcontrol.housecarl-launch`
 - [Which installed plugins should one new mod be evaluated against, and why is each other plugin left out?](#tool-selectprobe) — `selectprobe`
 - [Which installer patch options were offered but not selected?](#tool-fomodprobe) — `fomodprobe`
 - [Which items did one mod add to a form list, or quest, dialogue, location and package fields did it change, that a later mod's plugin, not made with it, undoes?](#tool-recordprobe) — `recordprobe`
@@ -3984,6 +3986,21 @@ Outputs: Assertion results or generated fixture data for: Does the flip-plan gen
 Source: [integration/housecarl/tests/test_flipplan.py](../integration/housecarl/tests/test_flipplan.py) — `Known answers for the flip-plan generator (flipplan.py).`
 
 
+<a id="tool-integration-housecarl-tests-test_housecarl_launch.py"></a>
+
+### integration/housecarl/tests/test_housecarl_launch.py
+
+**Do explicit houseCARL operations reuse the app launch resolver and keep arguments and environment intact?**
+
+Qualify installed provider selection without starting any installed server.
+
+Inputs: Private JSON client descriptors and a local stdio stub; the built runcontrol.
+
+Outputs: Assertions for precedence, refusals, exact argument and environment transfer, and unavailable providers.
+
+Source: [integration/housecarl/tests/test_housecarl_launch.py](../integration/housecarl/tests/test_housecarl_launch.py) — `Installed provider resolution through the app's owner`
+
+
 <a id="tool-integration-housecarl-tests-test_import_empty_population.py"></a>
 
 ### integration/housecarl/tests/test_import_empty_population.py
@@ -5432,7 +5449,7 @@ Modifiers (do not select a separate mode):
 - `--no-catalog-add` — Do not read the pair's own pages' archive listings first.
 - `--out` — The folder the search is written to.
 - `--pair` — PLUGIN=MODID=TERMS, once per mod of the pair.
-- `--reader-cmd` — The houseCARL server command.
+- `--reader-cmd` — Explicit houseCARL provider command; defaults to the app's installed client launch.
 
 <a id="tool-placeprobe"></a>
 
@@ -6188,6 +6205,23 @@ Outputs: RUN/disposition.json and STATUS.md; exit 0, or 3 with a refusal disposi
 Source: [_geometry-harness/runcontrol/Finalize.cs](../_geometry-harness/runcontrol/Finalize.cs) — `derives disposition.json and STATUS.md from`
 
 
+<a id="tool-runcontrol.housecarl-launch"></a>
+
+### runcontrol.housecarl-launch
+
+**Which installed houseCARL command, arguments and environment does the client name?**
+
+Resolve an explicitly requested houseCARL provider using the same rule as the app; this command starts no server.
+
+Selector: `housecarl-launch`
+
+Inputs: WB_HOUSECARL_LAUNCH, else the project and user entries in ~/.claude.json; optional --client-config and --working-dir for a named client context.
+
+Outputs: A JSON launch descriptor, or a refusal with its remedy.
+
+Source: [_geometry-harness/runcontrol/Program.cs](../_geometry-harness/runcontrol/Program.cs) — `Read the client launch without starting a provider or opening a run log`
+
+
 <a id="tool-runcontrol.ordersweep"></a>
 
 ### runcontrol.ordersweep
@@ -6331,6 +6365,7 @@ Modifiers (do not select a separate mode):
 - `--alt` — plan: evaluate only these candidate files (repeatable)
 - `--budget-minutes` — plan: the wall-time limit each run or resume of this plan gets (0 or absent: none); run --run and resume: this invocation's limit in place of the plan's
 - `--candidates` — plan: the folder of candidate-*.json files, exactly one of them the baseline
+- `--client-config` — Client configuration file for housecarl-launch; default: ~/.claude.json.
 - `--depth` — plan: standard (the load-time state only) or deep (every switched state each arm's census yields); default deep
 - `--diff-tolerance` — plan: the tolerance conflictdiff gets; frozen into the plan
 - `--doors-self-test` — Run only the held-door registry and real differential integration controls; missing required probe builds fail instead of passing by omission.
@@ -6363,6 +6398,7 @@ Modifiers (do not select a separate mode):
 - `--states` — plan: name the states by hand (baseline[,NAME...]); overrides the depth
 - `--supplied` — plan: PLUGIN[,PLUGIN...]=candidate-NN.json, an ESP-only supplied-combination arm (repeatable)
 - `--through` — run: stop after this stage; census to bundle run here, report-plan and later are refused
+- `--working-dir` — Project directory for housecarl-launch's project-before-user resolution.
 
 <a id="tool-scopeprobe"></a>
 
@@ -6797,7 +6833,7 @@ Source: [_geometry-harness/viewprobe/tools/fake_viewprobe.py](../_geometry-harne
 
 **Where is SkyWright's checkout, seen from the houseCARL integration module?**
 
-Find SkyWright's Python tools, run log, data or the houseCARL pin from a script or suite inside integration/housecarl/.
+Find the module and app builds, choose the owned record reader, or resolve an explicitly requested installed houseCARL provider.
 
 Inputs: None: the module file's own location.
 

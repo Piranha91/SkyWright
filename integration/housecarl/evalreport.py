@@ -11684,10 +11684,7 @@ def resolve_mod_names(bundle: Path, siblings, a, out: Path) -> tuple[dict, dict]
         k, v = pair.split("=", 1)
         declared[k.strip()] = v.strip()
     nexus_mode = getattr(a, "nexus_names", None) or "offline"
-    reader_ = getattr(a, "nexus_reader_cmd", None) or os.environ.get("HOUSECARL_RECORD_READER_CMD") or None
-    if nexus_mode == "fetch" and not reader_:
-        exe_ = SW.server()
-        reader_ = f'"{exe_}"' if exe_.is_file() else None
+    reader_ = getattr(a, "nexus_reader_cmd", None)
     mod_names, names_doc = modnames.resolve([b.plan] + [x.plan for x in sbs],
                                             ((b.scope or {}).get("targets") or [])
                                             + [t for x in sbs for t in ((x.scope or {}).get("targets") or [])],
