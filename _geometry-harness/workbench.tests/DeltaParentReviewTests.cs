@@ -606,6 +606,41 @@ public sealed partial class DeltaParentTests
         Assert.Null(written.Worldspaces.Single().MaxHeight);
     }
 
+    /// <summary>The owner's ruling on the offset table (decisions row 161, "strip after one in game check"): a patch that
+    /// carries a worldspace whose winner below has an offset table (OFST, an index into that plugin's own file) writes the
+    /// worldspace with none; one whose winner has none writes none. Measured: this held before any change (the write
+    /// already drops the table), so this is a guard, with no code of its own.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACarriedWorldspaceHoldsNoOffsetTable(bool winnerHasTable)
+    {
+        var worldKey = new FormKey(Master, 0x900);
+        foreach (var path in Directory.GetFiles(Mods, "*.es?", SearchOption.AllDirectories))
+        {
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            var cell = mod.EnumerateMajorRecords<Cell>().Single();
+            mod.Cells.Records.Clear(); cell.Flags &= ~Cell.Flag.IsInteriorCell;
+            var world = new Worldspace(worldKey, SkyrimRelease.SkyrimSE) { EditorID = "DeltaWorld" };
+            if (winnerHasTable && mod.ModKey.Name == "WaterMod") world.OffsetData = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+            var sub = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+            sub.Items.Add(cell);
+            var block = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
+            block.Items.Add(sub); world.SubCells.Add(block);
+            mod.Worldspaces.Add(world);
+            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : new[] { Master };
+            mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
+                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+        }
+        using (var winner = SkyrimMod.CreateFromBinaryOverlay(PluginPath("WaterMod.esp"), SkyrimRelease.SkyrimSE))
+            Assert.Equal(winnerHasTable, winner.Worldspaces.Single().OffsetData is { Length: > 0 });
+        var o = CoreApply(null, false, "DeltaMaster.esm", "Lux.esp", "WaterMod.esp");
+        Assert.True(o.Success, o.Error);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.False(written.Worldspaces.Single().OffsetData is { Length: > 0 }, "the carried worldspace holds an offset table");
+        Assert.Equal(LuxAmbient.ToArgb(), written.EnumerateMajorRecords<ICellGetter>().Single().Lighting!.AmbientColor.ToArgb());
+    }
+
     /// <summary>The coordinator's ruling on a cell's region list (for the owner's review): it is compared as a set. The
     /// Dawnstar shape (the master's order, Lux's reversed, CityMod's rotated, WaterMod's the master's) plans clean and the
     /// patch keeps the base's order; Lux dropping a region while CityMod adds one is still a conflict.</summary>
