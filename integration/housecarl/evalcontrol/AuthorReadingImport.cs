@@ -9,7 +9,8 @@ namespace EvalControl;
 public static class AuthorReadingImport
 {
     public const string Kind = "author-reading";
-    public const string Label = "AI reading of the author's page";
+    public static string Label => Text(Read(Contract()), "label");
+    static string Contract() => Path.ChangeExtension(Verifier(), ".json");
 
     static void Need(bool yes, string why) { if (!yes) throw new Refusal(why); }
     static string Text(PyDict d, string key)
@@ -144,7 +145,7 @@ public static class AuthorReadingImport
             string python = Python();
             var inputHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             void Bind(string path) { inputHashes[path] = Hashing.Sha256File(path); }
-            foreach (string p in new[] { pagesPath, claimsPath, python, verifier, Path.ChangeExtension(pageExe, ".dll") }) Bind(p);
+            foreach (string p in new[] { pagesPath, claimsPath, python, verifier, Contract(), Path.ChangeExtension(pageExe, ".dll") }) Bind(p);
             File.WriteAllBytes(Path.Combine(pending, "import.json"), o.ManifestBytes);
             File.Copy(claimsPath, Path.Combine(pending, "claims.json"));
             File.Copy(pagesPath, Path.Combine(pending, "supplied-pages.json"));
@@ -211,7 +212,8 @@ public static class AuthorReadingImport
                     ["optionsSha256"] = Hashing.Sha256Text(PyJson.Canonical(plan["options"])), ["programs"] = o.Programs,
                     ["inputs"] = inputHashes.Select(x => (object?)new PyDict { ["path"] = x.Key, ["sha256"] = x.Value, ["part"] = Kind }).ToList(),
                     ["authorReading"] = new PyDict { ["python"] = python, ["pythonSha256"] = inputHashes[python],
-                        ["verifier"] = verifier, ["verifierSha256"] = inputHashes[verifier] } },
+                        ["verifier"] = verifier, ["verifierSha256"] = inputHashes[verifier],
+                        ["labelContract"] = Contract(), ["labelContractSha256"] = inputHashes[Contract()] } },
                 validation: new PyDict { ["accepted"] = true, ["rejections"] = new List<object?>(), ["identityLimits"] = new List<object?>() },
                 result: new PyDict { ["execution"] = "completed", ["detector"] = "catalogue", ["findings"] = count,
                     ["coverage"] = new List<object?> { new PyDict { ["Population"] = "required author pages", ["Judged"] = (long)required.Count, ["Unjudgeable"] = 0L } },

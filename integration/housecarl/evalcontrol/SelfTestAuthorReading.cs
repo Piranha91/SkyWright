@@ -202,6 +202,9 @@ public static partial class SelfTest
         if (verifierPython is null || !Ev.Eq(interpreter.Get("python"), verifierPython)
             || !Ev.Eq(interpreter.Get("pythonSha256"), Hashing.Sha256File(verifierPython)))
             return "the receipt did not bind the resolved verifier interpreter and its bytes";
+        string labelContract = Ev.Str(interpreter.Get("labelContract"));
+        if (!File.Exists(labelContract) || !Ev.Eq(interpreter.Get("labelContractSha256"), Hashing.Sha256File(labelContract)))
+            return "the receipt did not bind the shared label contract's bytes";
         var files = Ev.Items(receipt.Get("outputs")).OfType<PyDict>().ToList();
         if (realPipeline)
         {

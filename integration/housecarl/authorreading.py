@@ -14,7 +14,7 @@ import sys
 import skywright_paths as SW  # adds SkyWright's owned run-log module
 from runlog import Run
 
-LABEL = "AI reading of the author's page"
+LABEL = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))["label"]
 KINDS = {"order", "clash", "requirement", "patch", "asset-priority", "loot-group", "note"}
 
 
