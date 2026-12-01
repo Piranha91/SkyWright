@@ -274,7 +274,7 @@ public sealed class ParentGateTests : IDisposable
                 refused = await ParentRecordTools.ActAsync("take", _cell.ToString(), "Gone.esp", "Lighting.AmbientColor", null);
             });
             Assert.DoesNotContain("accepted", others);
-            Assert.Equal(new[] { "open", "take", "undo_all", "menu", "capture" }, ParentRecordTools.Ops);
+            Assert.Equal(new[] { "open", "take", "undo_all", "menu", "capture", "window_menu" }, ParentRecordTools.Ops);
             Assert.Contains("Gone.esp", refused);
             Assert.Empty(ParentChoices.Of(Target, _cell));
             await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });

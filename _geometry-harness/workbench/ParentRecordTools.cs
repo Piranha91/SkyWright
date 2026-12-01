@@ -12,18 +12,21 @@ namespace Workbench;
 /// modder uses it. op open (ref: the record) opens it as "Parent records" or "Cell record" does; take (ref, plugin, search:
 /// the property, or "all") makes the click's or the right-click menu's choice; undo_all; menu (ref, plugin, search) opens a
 /// value's right-click menu and its "Make PLUGIN the winner for" entries and writes both to path (a .png, beside it the
-/// entries' picture); capture (ref, path) writes the record view's window. Its arguments are documented with the state
+/// entries' picture, and the screen over the record window with the menu and submenu open); capture (ref, path) writes the
+/// record view's window; window_menu (search, path) opens the menu of a button in the main window whose tip holds the
+/// text, as its click does, and writes the screen over the main window with it open. Its arguments are documented with the state
 /// tools' (StateTools.Act). It writes no patch: every choice it makes is the view's own, and a write goes through the
 /// commit and its gate.</summary>
 internal static class ParentRecordTools
 {
     /// <summary>The verb's ops; none of them writes.</summary>
-    internal static readonly string[] Ops = { "open", "take", "undo_all", "menu", "capture" };
+    internal static readonly string[] Ops = { "open", "take", "undo_all", "menu", "capture", "window_menu" };
 
     internal static async Task<string> ActAsync(string? op, string? record, string? plugin, string? property, string? path)
     {
         var verb = (op ?? "").Trim().ToLowerInvariant();
-        if (!Ops.Contains(verb)) throw new InvalidOperationException("parents takes op open, take, undo_all, menu or capture.");
+        if (!Ops.Contains(verb)) throw new InvalidOperationException("parents takes op open, take, undo_all, menu, capture or window_menu.");
+        if (verb == "window_menu") return await WindowMenuAsync(property, path);
         if (!FormKey.TryFactory(record, out var key)) throw new InvalidOperationException("parents needs ref, the record as XXXXXX:Plugin.esp.");
         switch (verb)
         {
@@ -50,21 +53,51 @@ internal static class ParentRecordTools
             case "menu":
             {
                 if (plugin is null || property is null || path is null) throw new InvalidOperationException("menu needs plugin, search (the property) and path.");
-                var menu = view.OpenMenu(property, plugin) ?? throw new InvalidOperationException($"{plugin}'s value of {property} has no right-click menu in the view.");
-                await Task.Delay(300);
+                window.Activate();
+                var menu = view.OpenMenu(property, plugin)
+                           ?? throw new InvalidOperationException($"{plugin}'s value of {property} has no right-click menu in the view; values with one: {string.Join(", ", view.MenuCells.Take(12))}.");
+                await Task.Delay(500);
                 Save(menu, path);
                 if (menu.Items[0] is MenuItem head)
                 {
                     head.IsSubmenuOpen = true;
-                    await Task.Delay(300);
+                    await Task.Delay(500);
                     if (head.Template.FindName("PART_Popup", head) is Popup { Child: FrameworkElement entries }) Save(entries, Path.ChangeExtension(path, null) + "-entries.png");
                 }
+                // as the screen shows it: the record window's area with the menu and its submenu open over it
+                WindowCapture.SaveScreenArea(window, Path.ChangeExtension(path, null) + "-screen.png");
                 string words = string.Join(" | ", menu.Items.OfType<MenuItem>().SelectMany(m => new[] { m.Header?.ToString() ?? "" }.Concat(m.Items.OfType<MenuItem>().Select(s => "  " + s.Header))));
                 menu.IsOpen = false;
                 return $"menu captured to {path}: {words}";
             }
             default: throw new InvalidOperationException("parents takes op open, take, undo_all, menu or capture.");
         }
+    }
+
+    /// <summary>window_menu: the menu of the main window's button whose tip holds <paramref name="tip"/>, opened as its click
+    /// opens it, and the screen over the main window written to <paramref name="path"/> while it is open.</summary>
+    static async Task<string> WindowMenuAsync(string? tip, string? path)
+    {
+        if (tip is null || path is null) throw new InvalidOperationException("window_menu needs search (words of the button's tip) and path.");
+        var main = Shell.Window ?? throw new InvalidOperationException("the workbench window is not open.");
+        static IEnumerable<DependencyObject> All(DependencyObject d)
+        {
+            yield return d;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) foreach (var c in All(VisualTreeHelper.GetChild(d, i))) yield return c;
+        }
+        var button = All(main).OfType<Button>().FirstOrDefault(b => b.ContextMenu is not null && b.IsVisible && (b.ToolTip?.ToString() ?? "").Contains(tip, StringComparison.OrdinalIgnoreCase))
+                     ?? throw new InvalidOperationException($"no visible button with a menu has a tip holding '{tip}'.");
+        main.Activate();
+        var menu = button.ContextMenu!;
+        menu.PlacementTarget = button;
+        menu.IsOpen = true;
+        await Task.Delay(500);
+        try
+        {
+            var (w, h) = WindowCapture.SaveScreenArea(main, path);
+            return $"the menu of the button '{button.ToolTip}' captured on screen ({w}x{h}) to {path}: {string.Join(" | ", menu.Items.OfType<MenuItem>().Select(m => m.Header))}";
+        }
+        finally { menu.IsOpen = false; }
     }
 
     static void Save(FrameworkElement e, string path)

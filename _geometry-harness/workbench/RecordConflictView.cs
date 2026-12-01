@@ -95,9 +95,13 @@ internal sealed class RecordConflictView
     {
         if (!_cells.TryGetValue((property, plugin), out var cell) || cell.ContextMenu is not { } menu) return null;
         menu.PlacementTarget = cell;
+        menu.Placement = PlacementMode.Bottom;   // under the value, not at the mouse, which a tool does not move
         menu.IsOpen = true;
         return menu;
     }
+
+    /// <summary>The values that have a right-click menu now, as "plugin / property" (for a tool that names one).</summary>
+    internal IEnumerable<string> MenuCells => _cells.Where(kv => kv.Value.ContextMenu is not null).Select(kv => $"{kv.Key.Item2} / {kv.Key.Item1}");
 
     /// <summary>Show <paramref name="sentence"/> under the toolbar until the next choice.</summary>
     internal void Say(string sentence) { _said = sentence; Refresh(); }

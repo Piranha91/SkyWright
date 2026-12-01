@@ -50,6 +50,18 @@ public sealed partial class DeltaParentTests
         Assert.Null(Water(s).Warning);
     }
 
+    /// <summary>The held-back row drawn with the app's theme, and the same row taken with the core's warning: two PNGs when
+    /// WB_RECORD_VIEW_SHOTS names a folder (as the worked example's pictures).</summary>
+    [Fact, Trait("tier", "render")]
+    public void TheViewDrawsAHeldBackRowAndItsTake()
+    {
+        var shots = Environment.GetEnvironmentVariable("WB_RECORD_VIEW_SHOTS");
+        var s = WaterView();
+        RecordConflictViewTests.Draw(s, shots, "g-held-back-water-height.png");
+        Assert.Null(s.Take("WaterHeight", "WaterMod.esp"));
+        RecordConflictViewTests.Draw(s, shots, "h-held-back-water-height-taken.png");
+    }
+
     [Fact]
     public void AllPropertiesLeavesAHeldBackRowAsTheGameShowsItAndSaysSo()
     {

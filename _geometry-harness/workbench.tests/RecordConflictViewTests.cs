@@ -594,7 +594,7 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.True(entryText > 0.7, $"the submenu's entries are dark (luminance {entryText:0.00})");
     }
 
-    static void Draw(RecordConflictState state, string? folder, string file)
+    internal static void Draw(RecordConflictState state, string? folder, string file)
     {
         Exception? failed = null; int lit = 0;
         ShellCollection.Ui.Value.Invoke(() =>
