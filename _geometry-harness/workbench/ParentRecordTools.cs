@@ -94,6 +94,7 @@ internal static class ParentRecordTools
         main.Activate();
         var menu = button.ContextMenu!;
         menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;   // under the button, as its click opens it, not at the mouse, which a tool does not move
         menu.IsOpen = true;
         await Task.Delay(500);
         try
