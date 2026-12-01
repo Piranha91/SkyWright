@@ -588,6 +588,10 @@ internal static class StartPage
     {
         bool review = done && clashes > 0;
         string main = running ? "Stop" : review ? $"Review {clashes.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} clash{(clashes == 1 ? "" : "es")}" : "Check compatibility with my load order";
+        // a window that keeps results open cannot start another scan (one scene per window): no button offers one
+        if (!running && blocked is not null)
+            return review ? new Buttons(main, true, null, false, done ? AgainNote : ScanNote)
+                          : new Buttons(main, false, BlockedTip, false, done ? AgainNote : ScanNote);
         return new Buttons(main, one || running, null, review, null);
     }
 
