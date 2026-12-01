@@ -137,7 +137,10 @@ public sealed class CarriedParentWinnerTests : IDisposable
             var cell = mod.EnumerateMajorRecords<Cell>().Single();
             mod.Cells.Records.Clear(); cell.Flags &= ~Cell.Flag.IsInteriorCell;
             cell.IsCompressed = compressed;
-            var world = new Worldspace(worldKey, SkyrimRelease.SkyrimSE) { EditorID = "World" + mod.ModKey.Name, Name = "World " + mod.ModKey.Name };
+            // Only B changes the worldspace (decision 154: A's and the master's copies must agree, or A and B would be two
+            // different changes to its EditorID and name, a conflict the write rightly refuses).
+            string owner = mod.ModKey.Name == "CarriedB" ? "CarriedB" : "CarriedMaster";
+            var world = new Worldspace(worldKey, SkyrimRelease.SkyrimSE) { EditorID = "World" + owner, Name = "World " + owner };
             if (topCell)
             {
                 cell.MajorRecordFlagsRaw |= 0x400;
