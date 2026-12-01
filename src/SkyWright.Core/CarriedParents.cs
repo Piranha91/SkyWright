@@ -204,6 +204,15 @@ internal static class CarriedParents
                 stays.Add($"the {what} stays in the patch: no plugin below it holds the {kindWord}, so whether it equals the copy the game would use cannot be told");
                 continue;
             }
+            // Codex's review of core 3 (MF1): the winner below is the READABLE one; a plugin excluded as unreadable that holds
+            // the record below the patch may be the copy the game uses, and it was never compared, so that is doubt: it stays.
+            if (view.ExcludedTouchersBefore(parent, name) is { Count: > 0 } unreadable)
+            {
+                stays.Add($"the {what} stays in the patch: whether it equals the copy the game uses without it cannot be told, since "
+                          + $"{string.Join(", ", unreadable)} also {(unreadable.Count == 1 ? "holds" : "hold")} it below the patch and could not be read this session; "
+                          + $"fix or remove {(unreadable.Count == 1 ? "that plugin" : "those plugins")}, then remove the {kindWord} too if you no longer want it");
+                continue;
+            }
             heldMasters ??= ParentDelta.HeldMasters(view, patch);
             var plan = ParentDelta.PlanCore(view, session, parent, name, null, out var planBodies, out var refusal, body, heldMasters);
             if (plan is null)
