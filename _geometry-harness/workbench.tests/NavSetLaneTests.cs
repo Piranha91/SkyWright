@@ -448,6 +448,65 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         Assert.Equal(before, Listing(output));
     }
 
+    /// <summary>The review of view round 3 (MF3): the set route's own gate, which no fixture reached (the fixture's set plan
+    /// has no top-level ops, so the desk never asks it). A plan that carries the set and, beside it, edits of its own (here the
+    /// set's edits as top-level ops, handed to the desk by a stand-in navownprobe) reaches it: a choice for one record the
+    /// write carries that the load order no longer accepts (it names an element the record does not have) refuses the repair
+    /// in one sentence whose way out is the repair bar's own "Parent records", and the desk lists exactly that record for it;
+    /// nothing is written and navedit is never run.</summary>
+    [Fact]
+    public async Task A_stale_choice_refuses_a_set_repair_at_its_gate_with_the_repair_bars_way_out_for_exactly_that_record()
+    {
+        var output = Path.Combine(_w.Root, "out-stale");
+        Directory.CreateDirectory(output);
+        var target = new WriteTarget(_w.Instance, "P", _w.DataDir, output);
+        // the real plan of the set, with the set's edits also as the plan's own ops
+        var (real, _) = Desk(output, "stale-real");
+        var plan = JsonNode.Parse(File.ReadAllText((await real.PreviewAsync(Row())).Plan))!;
+        var edits = plan["plans"]!.AsArray().First(x => (string?)x!["class"] == "use_version" && x["edits"]!.AsArray().Count > 0)!["edits"]!.AsArray();
+        // navedit's spelling of a copy (from_plugin) is the houseCARL writer's from_source
+        var own = edits.DeepClone().AsArray();
+        foreach (var op in own.Select(o => o!.AsObject()))
+            if (op.Remove("from_plugin", out var from)) op["from_source"] = from;
+        plan["ops"] = own;
+        var prepared = Path.Combine(_w.Root, "plan-set-and-ops.json");
+        File.WriteAllText(prepared, plan.ToJsonString());
+        var probe = StubNavedit("probe-set-and-ops", $"echo stand-in navownprobe\n:next\nif \"%~1\"==\"\" exit /b 0\nif \"%~1\"==\"--repair-plan\" copy /y \"{prepared}\" \"%~2\" >nul\nshift\ngoto next\n");
+        var naveditRan = Path.Combine(_w.Root, "navedit-ran.txt");
+        var navedit = StubNavedit("navedit-never", $"echo ran > \"{naveditRan}\"\nexit /b 1\n");
+        var (desk, started) = Desk(output, "stale", () => probe, () => navedit);
+        var pv = await desk.PreviewAsync(Row());
+        Assert.NotNull(pv.Set);
+        Assert.NotEmpty(pv.Ops);
+        // the records the write carries, as the core names them; one of them gets a choice that no longer fits
+        await using var w = PatchWriter.OpenInProcess(target, Path.Combine(_w.Root, "hc-stale-ask"), TestCorpus.Path, _ => { });
+        var ops = JsonSerializer.Deserialize<List<Dictionary<string, object?>>>(pv.Ops.ToJsonString())!;
+        var asked = await RepairParentGate.CheckAsync(w, ops, "WbNavSetStale.esp", output);
+        var carried = asked.Bare.Carried.Select(c => c.Record).Distinct().ToList();
+        Assert.True(carried.Count > 0, $"the core names no parent this write carries (its refusal: {asked.Bare.Refusal ?? "none"}); ops: {pv.Ops.ToJsonString()[..Math.Min(1500, pv.Ops.ToJsonString().Length)]}");
+        var stale = carried[0];
+        var before = Listing(output);
+        ParentChoices.Offer(target, stale, new[] { new SkyWright.Core.ParentTake(stale, "NoSuchElement", "Skyrim.esm") });
+        try
+        {
+            var refused = await Assert.ThrowsAsync<RepairParentsOpen>(() => desk.WriteAsync(Row(), "WbNavSetStale"));
+            Assert.Contains("not written", refused.Message);
+            Assert.Contains("NoSuchElement", refused.Message);
+            Assert.Contains("\"Parent records\" beside Write repair", refused.Message);
+            Assert.DoesNotContain("Write patch", refused.Message);
+            Assert.DoesNotContain("\n", refused.Message);
+            var o = desk.OpenParents;
+            Assert.NotNull(o);
+            Assert.Equal((target, "WbNavSetStale.esp"), (o!.Value.Target, o.Value.Plugin));
+            Assert.Equal(new[] { stale }, o.Value.Open.Select(x => x.Record).Distinct());   // exactly the record with the stale choice
+            Assert.Null(desk.Made);
+            Assert.Equal(before, Listing(output));
+            Assert.False(File.Exists(naveditRan), "navedit ran although the gate refused the repair");
+            Assert.True(started() > 0, "the set route never asked the gate");
+        }
+        finally { ParentChoices.Offer(target, stale, Array.Empty<SkyWright.Core.ParentTake>()); }
+    }
+
     [Fact]
     public async Task C2695_a_set_write_navedit_refuses_shows_its_sentence_and_leaves_the_output_folder_as_it_was()
     {

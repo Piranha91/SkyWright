@@ -67,6 +67,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
+from runlog import no_window  # noqa: E402
 SHOTPLAN = SW.HARNESS / "viewprobe" / "tools" / "shotplan.py"
 
 EXIT_OK, EXIT_REFUSED = 0, 2
@@ -189,7 +190,7 @@ class Renderer:
         out = self.work / tag
         out.mkdir(parents=True, exist_ok=True)
         cmd = self.base + head + [str(f) for f in flags] + ["--out", str(out)] + self.passthrough
-        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=no_window())
         text = (p.stdout or "") + (p.stderr or "")
         (out / "console.txt").write_text(text, encoding="utf-8")
         self.calls.append({"tag": tag, "exitCode": p.returncode, "console": f"{tag}/console.txt"})

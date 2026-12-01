@@ -27,7 +27,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
-from runlog import Runner, store_dir  # noqa: E402
+from runlog import Runner, store_dir, no_window  # noqa: E402
 
 # what one arm's reader needs, in MB, from its evaluated plugins' bytes; fitted on serial captures, margins above the
 # worst under-estimate with one subject left out
@@ -94,7 +94,7 @@ def largest_programs(n=3) -> list:
     if os.name != "nt":
         return []
     try:
-        return programs_in(subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace", timeout=30).stdout, n)
+        return programs_in(subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace", timeout=30, creationflags=no_window()).stdout, n)
     except (OSError, subprocess.SubprocessError):
         return []
 

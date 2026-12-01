@@ -125,7 +125,15 @@ foreach (var root in roots)
         {
             foreach (var ini in Directory.EnumerateFiles(dir, "ModOrganizer.ini"))
             {
-                var mods = SkyWright.Core.Mo2Instance.Folders(Path.GetDirectoryName(ini)!).ModsDir;
+                string mods;
+                // an instance whose folder settings cannot be resolved is said, never skipped silently, and the walk goes on
+                try { mods = SkyWright.Core.Mo2Instance.Folders(Path.GetDirectoryName(ini)!).ModsDir; }
+                catch (InvalidOperationException ex) when (SkyWright.Core.MemoryFailure.Find(ex) is null)
+                {
+                    Console.WriteLine($"   not scanned: the MO2 instance {Path.GetDirectoryName(ini)} ({ex.Message.TrimEnd('.')}), so archives it installed may be listed as never installed; fix its folders in MO2 to include it.");
+                    hitList?.NotSearched("instance", Path.GetDirectoryName(ini)!, ex.Message);
+                    continue;
+                }
                 if (!Directory.Exists(mods)) continue;
                 instances++;
                 hitList?.Searched("instance", Path.GetDirectoryName(ini)!, Path.GetFileName(Path.GetDirectoryName(ini)!));
@@ -154,7 +162,7 @@ foreach (var root in roots)
                     stack.Push((sub, depth + 1));
                 }
         }
-        catch { }
+        catch (Exception ex) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); }
     }
 }
 Console.WriteLine($"   {instances} MO2 instances scanned; {everInstalled.Count:N0} distinct archives were installed by at least one of them  ({sw.Elapsed.TotalSeconds:0.0}s)");

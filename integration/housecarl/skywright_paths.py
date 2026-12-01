@@ -107,6 +107,7 @@ def housecarl_launch(explicit: str | None = None, *, client_config=None, working
         return {"cmd": explicit, "env": {}, "from": "explicit command"}
     import buildlayout
     import subprocess
+    from runlog import no_window
     # Capture this descriptor for launching, never echo its environment values into the tool's report.
     argv = [str(buildlayout.program("runcontrol")), "housecarl-launch", "--include-env"]
     if client_config is not None:
@@ -114,7 +115,7 @@ def housecarl_launch(explicit: str | None = None, *, client_config=None, working
     if working_dir is not None:
         argv += ["--working-dir", str(working_dir)]
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=20)
+        result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=20, creationflags=no_window())
         if result.returncode:
             cause = " ".join(result.stderr.splitlines()).strip().removeprefix("REFUSED: ")
             raise ValueError(cause or "the installed houseCARL launch could not be read; set WB_HOUSECARL_LAUNCH and retry.")

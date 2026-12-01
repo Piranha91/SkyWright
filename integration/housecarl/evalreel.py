@@ -47,7 +47,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
-from runlog import Run  # noqa: E402
+from runlog import Run, no_window  # noqa: E402
 import evalsettings  # noqa: E402
 from report_scenes import capture_requests
 
@@ -125,20 +125,20 @@ def ffmpeg_find(explicit: str | None = None, explicit_how: str = "--ffmpeg") -> 
 
 def run_ffmpeg(exe: str, args: list[str], cwd: Path | None = None, timeout: int = 600) -> subprocess.CompletedProcess:
     return subprocess.run([exe, "-hide_banner", "-nostdin", "-y"] + args, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", cwd=str(cwd) if cwd else None, timeout=timeout)
+                          encoding="utf-8", errors="replace", cwd=str(cwd) if cwd else None, timeout=timeout, creationflags=no_window())
 
 
 def ffmpeg_identity(exe: str) -> dict:
     """Version, and whether the filters and the encoder the reel needs are compiled in."""
-    v = subprocess.run([exe, "-version"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    v = subprocess.run([exe, "-version"], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=no_window())
     m = re.search(r"ffmpeg version (\S+)", v.stdout + v.stderr)
     version = m.group(1) if m else "unknown"
     filters = subprocess.run([exe, "-hide_banner", "-filters"], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace").stdout
+                             encoding="utf-8", errors="replace", creationflags=no_window()).stdout
     have = {name for name in ("ass", "subtitles", "drawbox", "overlay", "scale", "fps", "tile")
             if re.search(rf"^\s*\S+\s+{name}\s+", filters, re.M)}
     encoders = subprocess.run([exe, "-hide_banner", "-encoders"], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace").stdout
+                              encoding="utf-8", errors="replace", creationflags=no_window()).stdout
     return {"path": exe, "version": version, "filters": sorted(have),
             "libx264": bool(re.search(r"^\s*V\S*\s+libx264\s", encoders, re.M))}
 
@@ -152,7 +152,7 @@ def probe_header(exe: str, path: Path) -> dict:
     """What `ffmpeg -i` says about a file: duration, size, fps. No ffprobe is assumed to exist beside the
     binary (ShareX ships none), so the header is parsed from ffmpeg's own stderr."""
     r = subprocess.run([exe, "-hide_banner", "-i", str(path)], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+                       encoding="utf-8", errors="replace", creationflags=no_window())
     text = r.stderr
     out = {"durationSeconds": None, "width": None, "height": None, "fps": None,
            "hasAudio": bool(re.search(r"Audio:", text))}
@@ -177,7 +177,7 @@ def count_frames(exe: str, path: Path) -> int | None:
     not the container's claim."""
     r = subprocess.run([exe, "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0",
                         "-f", "null", "-nostats", "-progress", "pipe:1", "-"],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=no_window())
     frames = None
     for line in r.stdout.splitlines():
         if line.startswith("frame="):
@@ -191,7 +191,7 @@ def count_frames(exe: str, path: Path) -> int | None:
 def decodable(exe: str, path: Path) -> tuple[bool, str]:
     r = subprocess.run([exe, "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0",
                         "-frames:v", "1", "-f", "null", "-"], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+                       encoding="utf-8", errors="replace", creationflags=no_window())
     return r.returncode == 0, " ".join(r.stderr.split())[:300]
 
 
@@ -199,7 +199,7 @@ def probe_video(exe: str, path: Path) -> dict:
     h = probe_header(exe, path)
     h["frames"] = count_frames(exe, path)
     ar = subprocess.run([exe, "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0",
-                        "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+                        "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=no_window())
     h["audioDecoded"] = ar.returncode == 0
     h["bytes"] = path.stat().st_size if path.exists() else None
     return h
@@ -218,7 +218,7 @@ def synthesize_windows(text: str, out: Path, voice: str | None = None, parent_ru
     try:
         r = subprocess.run([dotnet, "run", "--project", str(project), "--", str(txt.resolve()), str(out.resolve()), voice or ""],
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
-                           env={**os.environ, "HC_REEL_PARENT_RUN_ID": parent_run_id or ""})
+                           env={**os.environ, "HC_REEL_PARENT_RUN_ID": parent_run_id or ""}, creationflags=no_window())
     except (OSError, subprocess.SubprocessError) as exc:
         out.unlink(missing_ok=True)
         return False, f"Windows speech synthesis could not finish: {exc}"

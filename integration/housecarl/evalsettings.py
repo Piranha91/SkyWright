@@ -49,7 +49,7 @@ from urllib.parse import parse_qs, urlparse
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
-from runlog import Run  # noqa: E402
+from runlog import Run, no_window  # noqa: E402
 
 SCHEMA_VERSION = 1
 FILE_NAME = "houseCARL.evaluation.json"
@@ -642,7 +642,7 @@ def serve_window(resolved: Resolved, opener: str | None, timeout_s: float) -> st
     t.start()
     try:
         if opener:
-            subprocess.Popen([sys.executable, opener, url])
+            subprocess.Popen([sys.executable, opener, url], creationflags=no_window())
             print(f"evaluation settings window: {url}")
         else:
             opened = False

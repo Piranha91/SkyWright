@@ -69,6 +69,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
+from runlog import no_window  # noqa: E402
 SHOTPLAN = SW.HARNESS / "viewprobe" / "tools" / "shotplan.py"
 import buildlayout  # noqa: E402  where the build put viewprobe
 import capture_navmesh as NAVCAM  # noqa: E402  the navmesh comparison's camera (its own file)
@@ -555,7 +556,7 @@ def call_planner(argv: list[str], receipts: Path) -> dict:
     calling `cmd_plan` in-process would quietly drop both.
     """
     proc = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", cwd=str(SW.HARNESS))
+                          errors="replace", cwd=str(SW.HARNESS), creationflags=no_window())
     log = receipts / "shotplan-stdout.txt"
     log.write_text((proc.stdout or "") + ("\n--- stderr ---\n" + proc.stderr if proc.stderr else ""),
                    encoding="utf-8")
@@ -753,7 +754,7 @@ def _vp_run(a, shotplan_mod, cell: str, flags: list[str], out: Path) -> tuple[in
     """One viewprobe render for the acquisition's own checks; its console is kept beside the frame."""
     out.mkdir(parents=True, exist_ok=True)
     cmd = shotplan_mod.vp_command(a.vp) + [cell, *[str(f) for f in flags], "--out", str(out), *a.passthrough]
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=no_window())
     text = (p.stdout or "") + "\n--stderr--\n" + (p.stderr or "")
     (out / "console.txt").write_text(" ".join(cmd) + "\n" + text, encoding="utf-8")
     return p.returncode, text
@@ -1879,7 +1880,7 @@ def _capture(a) -> int:
         build_argv = NAVCAM.capture_argv if navmesh else capture_argv
         argv = (vp_cmd + build_argv(request, cams[state], state, str(Path(orders[state]).resolve()), a.passthrough, a.size)
                 + ["--out", str(d)])
-        r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=no_window())
         text = r.stdout + "\n--stderr--\n" + r.stderr
         (d / "console.txt").write_text(" ".join(argv) + "\n" + text, encoding="utf-8")
         pngs = sorted(d.glob("*.png"), key=lambda f: f.stat().st_mtime)

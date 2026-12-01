@@ -161,7 +161,7 @@ public sealed class SkillCommandLinesTests
 
         static string Help(string script, params string[] verb)
         {
-            var psi = new ProcessStartInfo("python") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            var psi = new ProcessStartInfo("python") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             psi.Environment["PYTHONIOENCODING"] = "utf-8";
             psi.ArgumentList.Add(script);
             foreach (var v in verb) psi.ArgumentList.Add(v);
