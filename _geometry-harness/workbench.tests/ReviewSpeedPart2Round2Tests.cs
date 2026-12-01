@@ -241,6 +241,19 @@ public sealed class ReviewSpeedPart2Round2Tests
         Assert.Equal(50, open.Count(i => i.Kind == "finding"));
     }
 
+    /// <summary>Review of the Start page round 3, should-fix 4: a Findings row in the review list names its check by its
+    /// title (ProbeNames.Of), as every other place the app names a check, never by its id.</summary>
+    [Fact]
+    public void C4d_a_findings_row_names_its_check_by_its_title()
+    {
+        var rows = new[] { Row(1, "000801:HcWbTest.esp", C1) };
+        var findings = new[] { Finding(1, C1) };
+        var v = ReviewList.BuildScenesView(rows, findings, Policy(), Undecided, false, includeFindingsOnly: false);
+        var line = ReviewList.Items(v, findings.ToDictionary(f => f.Rank), ReviewList.FindingsFoldAt, new HashSet<int>()).Single(i => i.Kind == "finding").Text;
+        Assert.Contains($"[{ProbeNames.Of("geometry.navmesh-ownership")}]", line);
+        Assert.DoesNotContain("geometry.navmesh-ownership", line);
+    }
+
     // C4: one rebuild at the lab bundle's size, pinned by the number of items it builds
     [Fact]
     public void C4c_a_rebuild_at_the_bundles_size_builds_a_bounded_number_of_items()
