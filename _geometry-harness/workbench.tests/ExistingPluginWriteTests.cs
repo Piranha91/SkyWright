@@ -269,6 +269,31 @@ public sealed class ExistingPluginWriteTests : IDisposable
     }
 
     [Fact]
+    public void A_backup_copy_that_does_not_hold_the_plugins_bytes_is_removed_and_stops_the_write()
+    {
+        var before = Sha(_w.EditPath);
+        var (made, why) = ExistingPlugin.Backup(_w.EditPath, BackupDir, new DateTime(2026, 12, 1, 9, 30, 5), afterCopy: f => File.AppendAllText(f, "spoiled"));
+        Assert.Null(made);
+        Assert.StartsWith($"The backup of {EditWorld.Edit} could not be made (the copy does not hold the same bytes as the plugin)", why);
+        Assert.Empty(Directory.GetFiles(BackupDir));        // the spoiled copy is gone
+        Assert.Equal(before, Sha(_w.EditPath));
+    }
+
+    [Fact]
+    public async Task A_plugin_open_in_another_program_at_the_write_is_refused_before_anything_changes()
+    {
+        var before = Sha(_w.EditPath);
+        bool wrote = false;
+        Exception? ex;
+        using (new FileStream(_w.EditPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => { wrote = true; return Task.FromResult("wrote"); }));
+        Assert.Equal(ExistingPlugin.Open(EditWorld.Edit), ex?.Message);
+        Assert.False(wrote, "the write ran on a plugin another program holds");
+        Assert.Equal(before, Sha(_w.EditPath));
+        Assert.False(Directory.Exists(BackupDir) && Directory.GetFiles(BackupDir).Length > 0, "a refused write left a backup");
+    }
+
+    [Fact]
     public void A_mod_folder_that_is_a_junction_to_elsewhere_is_outside_the_instance()
     {
         var elsewhere = Path.Combine(_w.Root, "elsewhere");

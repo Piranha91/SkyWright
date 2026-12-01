@@ -158,7 +158,7 @@ internal static class ExistingPlugin
     /// <summary>Copy <paramref name="pluginPath"/> to a new file in <paramref name="dir"/> named
     /// &lt;plugin&gt;.backup.&lt;yyyy_MM_dd_HH_mm_ss&gt; (then _2, _3 … when that name is taken; never replacing a file),
     /// read the copy back and compare it with the original. The backup's path, or one sentence and no file.</summary>
-    internal static (string? Path, string? Refusal) Backup(string pluginPath, string dir, DateTime now)
+    internal static (string? Path, string? Refusal) Backup(string pluginPath, string dir, DateTime now, Action<string>? afterCopy = null)
     {
         var name = Path.GetFileName(pluginPath);
         string? made = null;
@@ -179,6 +179,7 @@ internal static class ExistingPlugin
                 }
                 catch (IOException) when (made is null && File.Exists(cand) && i < 1000) { }
             }
+            afterCopy?.Invoke(made);   // a test that spoils the copy, to prove the check below
             if (Sha(made) != want) throw new IOException("the copy does not hold the same bytes as the plugin");
             return (made, null);
         }
