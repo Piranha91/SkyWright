@@ -27,11 +27,6 @@ internal sealed record SpillState(SpillInfo? Spill, string? Failure, bool Manife
         "the response is truncated and the auto-spill artifact could NOT be written — " + error +
         " The complete result exists NOWHERE; re-run with a narrower filter, a higher max_chars, or to_file= at a writable path.", false);
 
-    /// <summary>The result has no spillable row form, so no artifact was attempted: thinner rows under a completeness claim would misrepresent the file.</summary>
-    public static SpillState NoRowForm() => new(null,
-        "the response is truncated and was NOT auto-spilled: conflict_tree=true has no JSONL row form (the same reason " +
-        "to_file= refuses it), and spilling thinner tree-less rows under a completeness claim would misrepresent the file. " +
-        "The complete trees exist only inline — raise max_chars, narrow the set, or drop conflict_tree (plain rows spill fine).", false);
 }
 
 /// <summary>The artifact layer for the bulk read lanes: per-lane builders writing the rows their json renders emit through the same row writers, plus the shared in-band emitter for the <c>spilled</c> marker.</summary>
