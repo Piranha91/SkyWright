@@ -86,7 +86,7 @@ internal static class ClickThrough
     /// <summary>Land on <paramref name="refKey"/> in this scene when it is drawn here; else rebuild the scene for its cell
     /// (the worklist's cell switch) when that cell is one the worklist holds and nothing is staged; else refuse in one sentence.</summary>
     internal static ClickPlan Plan(string refKey, string? refCell, string? sceneCell, IReadOnlyList<string> worklistCells,
-                                   int staged, Func<FormKey, bool> drawnHere)
+                                   int staged, Func<FormKey, bool> drawnHere, string? writing = null)
     {
         if (!FormKey.TryFactory(refKey, out var key)) return new ClickPlan.Refuse($"'{refKey}' is not a FormKey; pick a reference row.");
         if (drawnHere(key)) return new ClickPlan.Land(key);
@@ -96,6 +96,7 @@ internal static class ClickThrough
             return new ClickPlan.Refuse($"{refKey} is in this cell but the scene did not draw it (no model, a marker, or disabled); nothing to land on.");
         int i = worklistCells.Select((c, n) => (c, n)).FirstOrDefault(x => string.Equals(x.c, refCell, StringComparison.OrdinalIgnoreCase), (null!, -1)).n;
         if (i < 0) return new ClickPlan.Refuse($"{refKey}'s cell {refCell} is not one this session can load; reopen the bundle.");
+        if (staged > 0 && writing is not null) return new ClickPlan.Refuse(EditSession.WhileWriting(writing));
         if (staged > 0) return new ClickPlan.Refuse($"loading cell {refCell} would drop {staged} staged edit(s); write or undo them first.");
         return new ClickPlan.Switch(key, i, refCell);
     }

@@ -91,6 +91,8 @@ internal static class SceneDirector
         Requested?.Invoke(req);
         if (Shell.Current is { } h)
         {
+            if (h.Session.Pending.Count > 0 && h.Session.WriteRunning is { } writing)
+                throw new InvalidOperationException(EditSession.WhileWriting(writing));
             if (h.Session.Pending.Count > 0)
                 throw new InvalidOperationException($"opening cell {req.Cell} would drop {h.Session.Pending.Count} staged edit(s); write or undo them first.");
             bool same = Order is not null && Order.Key == req.Order.Key;

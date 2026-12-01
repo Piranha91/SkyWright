@@ -188,6 +188,15 @@ public class ShellTests
         Assert.IsType<ClickPlan.Refuse>(ClickThrough.Plan(K(0x805).ToString(), "000902:Hc.esp", "000900:Hc.esp", cells, 0, Drawn));
     }
 
+    [Fact]
+    public void A_click_into_another_cell_while_a_write_runs_says_the_write_is_running()
+    {
+        var cells = new[] { "000900:Hc.esp", "000901:Hc.esp" };
+        // the staged edits are being written: "write or undo them first" would be wrong, the modder is writing and Undo is held
+        var refused = Assert.IsType<ClickPlan.Refuse>(ClickThrough.Plan(K(0x805).ToString(), "000901:Hc.esp", "000900:Hc.esp", cells, 2, _ => false, writing: "EditMe.esp"));
+        Assert.Equal(EditSession.WhileWriting("EditMe.esp"), refused.Sentence);
+    }
+
     /// <summary>Stage 4 L-1: a script step naming a FormKey whose plugin name has spaces keeps it whole (run 1 of the
     /// CONTACT click-through compared against the first word only).</summary>
     [Fact]
