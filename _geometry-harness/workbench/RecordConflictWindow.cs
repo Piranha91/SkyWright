@@ -24,9 +24,13 @@ internal static class RecordConflictWindow
                 return new RecordConflictState(source, ParentTakesSeam.For(destination).Where(t => t.Record == record).ToList());
             });
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        catch (Exception ex)
         {
-            Shell.SetBanner($"The record view for {FormIdToken.Of(record)} could not open: {ex.Message}");
+            // any read the core could not make (an unreadable patch file included) is said, never swallowed
+            MemoryFailure.ThrowIfOutOfMemory(ex);
+            var why = (ex is AggregateException ae ? ae.GetBaseException() : ex).Message;
+            Shell.SetBanner($"The record view for {FormIdToken.Of(record)} could not open: {why}");
+            WorkbenchHost.Say($"record view refused for {FormIdToken.Of(record)} in {destinationPath}: {why}");
             return;
         }
         Show(state, closed);

@@ -251,6 +251,7 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.Equal("Ambient Color", RecordConflictNames.Name("Lighting.AmbientColor"));
         Assert.Equal("Water Height", RecordConflictNames.Name("WaterHeight"));
         Assert.Equal("Flags › Quad 1", RecordConflictNames.Name("Grid.Flags.Quad1"));
+        Assert.Equal("Flags › bit 4 (no name in the editor)", RecordConflictNames.Name("Grid.Flags.0x00000010"));   // never a bare hex id
         var v = new Dictionary<string, ParentValue>();
         Assert.Equal("XCLL - Lighting", RecordConflictNames.Group(new ParentRow("Lighting.FogNear", "Lighting", "XCLL", "FogNear", v, Array.Empty<string>(), null, "unchanged", null)));
         Assert.Equal("Flags", RecordConflictNames.Group(new ParentRow("Flags.HasWater", "Flags", null, "HasWater", v, Array.Empty<string>(), null, "unchanged", null)));

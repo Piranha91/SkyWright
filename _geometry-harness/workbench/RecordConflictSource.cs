@@ -59,7 +59,18 @@ internal static class RecordConflictNames
     internal static string Name(string element)
     {
         var parts = element.Split('.');
-        return parts.Length == 1 ? Words(parts[0]) : string.Join(" › ", parts.Skip(1).Select(Words));
+        return parts.Length == 1 ? Words(parts[0]) : string.Join(" › ", parts.Skip(1).Select(Segment));
+    }
+
+    /// <summary>A flag bit the editor gives no name (the core names it by its hex value, "0x00000010") reads as its bit number,
+    /// said to have no name; no meaning is made up for it.</summary>
+    static string Segment(string part)
+    {
+        if (part.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            && ulong.TryParse(part[2..], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var v)
+            && v != 0 && (v & (v - 1)) == 0)
+            return $"bit {System.Numerics.BitOperations.Log2(v)} (no name in the editor)";
+        return Words(part);
     }
 
     /// <summary>"AmbientColor" as "Ambient Color"; "Quad1" as "Quad 1".</summary>
