@@ -139,7 +139,30 @@ public sealed class ParentGateTests : IDisposable
         finally { Forget(); }
     }
 
-    PendingEdit Move =>new(_child, Before, Before with { Position = new Vec3(40, 50, 60) });
+    /// <summary>Review must-fix 4: one window per record. A second open of a record already open, or still being planned
+    /// (two quick clicks), brings that one forward; two states for one load order, patch and record never exist.</summary>
+    [Fact]
+    public async Task ARecordAlreadyOpenIsBroughtForwardNotOpenedTwice()
+    {
+        var made = new List<RecordConflictState>();
+        var ui = ShellCollection.Ui.Value;
+        var before = RecordConflictWindow.Present;
+        try
+        {
+            await await ui.InvokeAsync(async () =>
+            {
+                RecordConflictWindow.Present = (s, _, _) => { made.Add(s); return new System.Windows.Window(); };
+                var first = RecordConflictWindow.OpenAsync(Target, _cell, NewPatch);
+                var second = RecordConflictWindow.OpenAsync(Target, _cell, NewPatch);   // a second click while the first plans
+                await Task.WhenAll(first, second);
+                await RecordConflictWindow.OpenAsync(Target, _cell, NewPatch);          // and once it is open
+            });
+            Assert.Single(made);
+        }
+        finally { await ui.InvokeAsync(() => { RecordConflictWindow.CloseAll(); RecordConflictWindow.Present = before; }); }
+    }
+
+    PendingEdit Move => new(_child, Before, Before with { Position = new Vec3(40, 50, 60) });
 
     /// <summary>Review must-fix 2: a choice belongs to the load order and the record, so a nudge trial's and a batch proof's
     /// patch (their own names, their own folders) carry it as the commit does, and a write of another load order carries none.</summary>

@@ -10,11 +10,30 @@ namespace Workbench;
 /// closing keeps them.</summary>
 internal static class RecordConflictWindow
 {
+    /// <summary>The open views, one per load order, patch and record (null while one is being planned): a record is never
+    /// shown by two states whose choices would overwrite each other. Used on the window's thread only.</summary>
+    static readonly Dictionary<(WriteTarget Target, string Destination, FormKey Record), Window?> Opened = new();
+
+    /// <summary>What puts a planned state on screen (<see cref="Show"/>; a test puts it in a window it does not show).</summary>
+    internal static Func<RecordConflictState, WriteTarget, Action?, Window> Present { get; set; } = Show;
+
     /// <summary>Open the view for <paramref name="record"/> planned in the patch at <paramref name="destinationPath"/> (a new
     /// patch when no file is there; the patch's own copy when it already holds the record). The plan is read off the window's
-    /// thread; a refusal is said in the banner. <paramref name="closed"/> runs on the window's thread when it closes.</summary>
+    /// thread; a refusal is said in the banner. <paramref name="closed"/> runs on the window's thread when it closes. A record
+    /// already open (or being opened) for that load order and patch is brought forward instead of opened again.</summary>
     internal static async Task OpenAsync(WriteTarget target, FormKey record, string destinationPath, Action? closed = null)
     {
+        var key = (target, Path.GetFullPath(destinationPath).ToUpperInvariant(), record);
+        if (Opened.TryGetValue(key, out var open))
+        {
+            if (open is not null)
+            {
+                if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+                open.Activate();
+            }
+            return;
+        }
+        Opened[key] = null;
         RecordConflictState state;
         try
         {
@@ -31,11 +50,21 @@ internal static class RecordConflictWindow
             var why = (ex is AggregateException ae ? ae.GetBaseException() : ex).Message;
             Shell.SetBanner($"The record view for {FormIdToken.Of(record)} could not open: {why}");
             WorkbenchHost.Say($"record view refused for {FormIdToken.Of(record)} in {destinationPath}: {why}");
+            Opened.Remove(key);
             return;
         }
         // earlier choices the core no longer accepts were dropped on opening: the write no longer sends them either
         if (state.Dropped is not null) ParentChoices.Offer(target, record, state.Takes);
-        Show(state, target, closed);
+        var w = Present(state, target, closed);
+        Opened[key] = w;
+        w.Closed += (_, _) => Opened.Remove(key);
+    }
+
+    /// <summary>Every record view closes: the scene closed, and the choices they hold were for its load order.</summary>
+    internal static void CloseAll()
+    {
+        foreach (var w in Opened.Values.OfType<Window>().ToList()) w.Close();
+        Opened.Clear();
     }
 
     /// <summary>The window for a state already planned (also what a test or a capture opens).</summary>

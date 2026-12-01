@@ -437,6 +437,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         Shell.Current = null;
         ParentChoices.CarriedOf = null;
         ParentChoices.Clear();
+        RecordConflictWindow.CloseAll();
         SceneDirector.SceneClosed();
         Shell.Unmount();
         _view.Dispose();
