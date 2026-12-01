@@ -5,7 +5,7 @@
   "live-import",
   "media",
   "patchprobe",
-  "adviceprobe"
+  "author-reading"
  ],
  "aiSideRows": [
   "patch.discovery-installed",

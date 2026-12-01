@@ -61,7 +61,7 @@ sha256 is recorded in every plan; a plan whose registry hash no longer matches c
 ```
 
 **Adapter kinds** (closed): `scopeprobe`, `ordersweep-probe`, `probe-emit`, `probe-json`, `probe-target`, `derived`,
-`manual`, `unsupported`. The AI-side kinds (`media`, `mcp-only`, `live-import`, `adviceprobe`, `patchfind`) are the
+`manual`, `unsupported`. The AI-side kinds (`media`, `mcp-only`, `live-import`, `author-reading`, `patchfind`) are the
 integration module's: [`AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md). `patchprobe` is retired and
 appears only in older bundles (§8). A kind that runs a child carries `commonFlags` (whether
 the probe accepts `--instance/--profile/--game`; every child also receives them through `HOUSECARL_MO2_INSTANCE`,
@@ -241,7 +241,7 @@ check or an import), never copied from the plan.
 | `manual` | never run: execution `manual`; a `decisions/` file is read at finalize | as `inputs.arms` |
 | `unsupported` | never run; **accounted**, with `unsupportedReason` | as `inputs.arms` |
 
-The AI-side kinds (`adviceprobe`, `patchfind`, `media`, `mcp-only`, `live-import`) are run or accounted by the
+The AI-side kinds (`author-reading`, `patchfind`, `media`, `mcp-only`, `live-import`) are run or accounted by the
 integration module: [`AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md).
 
 The probe-specific FLAGS live in `adapter.args` as registry data, with placeholders the controller fills:
