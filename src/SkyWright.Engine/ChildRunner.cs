@@ -492,8 +492,11 @@ public sealed class ChildRunner
                 si.StartupInfo.hStdOutput = childOut;
                 si.StartupInfo.hStdError = childErr;
                 si.lpAttributeList = attrs;
-                // CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, and CREATE_SUSPENDED under a deadline
-                uint flags = 0x00000400 | 0x00080000 | (suspended ? 0x00000004u : 0u);
+                // CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, and CREATE_SUSPENDED under a
+                // deadline. CREATE_NO_WINDOW (learn.microsoft.com/windows/win32/procthread/process-creation-flags): the child
+                // gets a console with no window, so a probe started from a parent with no console (the app) opens no console
+                // window, and its own console children inherit that windowless console; its output is on the handles above.
+                uint flags = 0x00000400 | 0x00080000 | 0x08000000 | (suspended ? 0x00000004u : 0u);
                 var env = Encoding.Unicode.GetBytes(EnvironmentBlock(job.Env));
                 var commandLine = new StringBuilder(CommandLine(job.Argv));
                 if (!Native.CreateProcessW(null, commandLine, IntPtr.Zero, IntPtr.Zero, true, flags, env,

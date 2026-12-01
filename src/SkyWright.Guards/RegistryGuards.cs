@@ -69,7 +69,7 @@ internal static class RegistryGuards
     static string? GitHead(string dir)
     {
         if (!Directory.Exists(dir)) return null;
-        var start = new ProcessStartInfo("git") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var start = new ProcessStartInfo("git") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in new[] { "-C", dir, "rev-parse", "HEAD" }) start.ArgumentList.Add(a);
         using var git = Process.Start(start);
         if (git is null) return null;

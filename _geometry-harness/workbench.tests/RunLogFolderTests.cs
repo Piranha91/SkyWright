@@ -65,6 +65,16 @@ public sealed class RunLogFolderTests
     }
 
     [Fact]
+    public void The_owners_start_opens_no_console_window()
+    {
+        // the app has no console: a console program started without this opens a window of its own (SkyWright.Guards
+        // no-console-windows shows it live, from a parent with no console)
+        var psi = RunLogFolder.Start(Contactprobe, RunLogFolder.In(Path.GetTempPath()));
+        Assert.True(psi.CreateNoWindow, "RunLogFolder.Start leaves CreateNoWindow false, so every probe the app starts opens a console window");
+        Assert.False(psi.UseShellExecute, "with UseShellExecute the no-window setting is ignored");
+    }
+
+    [Fact]
     public void Every_program_the_app_starts_gets_its_start_from_the_owner()
     {
         var app = Path.Combine(CheckoutLayout.FindRoot()!, "_geometry-harness", "workbench");

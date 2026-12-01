@@ -14,7 +14,7 @@ public sealed class InProcessNamesTests
 {
     static (int Exit, string Text) Runcontrol(params string[] args)
     {
-        var psi = new ProcessStartInfo(R3Bundle.Runcontrol) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo(R3Bundle.Runcontrol) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment.Remove("HOUSECARL_RECORD_READER_CMD");           // no reader program named: houseCARL in process
         using var p = Process.Start(psi)!;
