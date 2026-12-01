@@ -71,13 +71,18 @@ internal static class ScanPipeline
     /// <summary>The order before a scan.</summary>
     internal static List<Launcher.RegistryCheck> RegistryOrder(IReadOnlyList<Launcher.RegistryCheck> reg) => Order(reg);
 
-    /// <summary>How full a check's tube is (0..1) and how much of it after the level shows the working stripes.</summary>
+    /// <summary>How full a check's tube is (0..1) and how much of it after the level shows the working stripes. The tube is
+    /// shared by the runs that exist: a setup the check has nothing to measure on ("na") takes no part of it, so a check
+    /// measured on one setup fills its whole tube from that run alone and its level agrees with its counter's words.</summary>
     internal static (double Level, double Working) Fill(PipeCheck c)
     {
-        double Share(PipeRun r) => r.Settled ? 0.5 : r.Fraction is { } f ? 0.5 * f : 0;
-        double k = c.State == "done" ? 1 : Share(c.Without) + Share(c.With);
-        bool working = c.Without.State == "running" && c.Without.Fraction is null || c.With.State == "running" && c.With.Fraction is null;
-        return (k, working ? 0.5 : 0);
+        if (c.State == "done") return (1, 0);
+        var runs = new[] { c.Without, c.With }.Where(r => r.State != "na").ToList();
+        if (runs.Count == 0) return (0, 0);
+        double share = 1.0 / runs.Count;
+        double level = runs.Sum(r => r.Settled ? share : r.Fraction is { } f ? share * f : 0);
+        bool working = runs.Any(r => r.State == "running" && r.Fraction is null);
+        return (level, working ? share : 0);
     }
 
     /// <summary>A check's name on its tube: the tile's name without its family ("Masters and Order").</summary>
@@ -113,7 +118,7 @@ internal static class ScanPipeline
         bool collecting = stage is "scenes" or "records" or "bundle";
 
         RunRecord? LiveProbe(DateTimeOffset since) => all.Where(r => r.EndedUtc is null && r.ParentRunId is null && probes.Contains(r.Op) && r.StartedUtc >= since)
-                                                          .OrderByDescending(r => r.StartedUtc).FirstOrDefault();
+                                                          .OrderBy(r => r.StartedUtc).FirstOrDefault();   // the run's own probe starts right after it
         PipeRun Running(RunRecord child, string? pass)
         {
             var probe = LiveProbe(child.StartedUtc);
