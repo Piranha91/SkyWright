@@ -159,6 +159,8 @@ public sealed class ParentGateTests : IDisposable
             Assert.Contains("Gone.esp", said);
             Assert.Contains("Parent records", said); Assert.Contains("dropped", said);
             Assert.DoesNotContain("\n", said);
+            // view round 3's review: the refusal is said once (the core's own "nothing was written" is not repeated)
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(said!, "written"));
         }
         finally { Forget(); }
     }

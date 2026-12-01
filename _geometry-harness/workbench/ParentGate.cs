@@ -112,6 +112,12 @@ internal static class ParentGate
     }
 
     /// <summary>The one sentence a write is refused with for a choice the core no longer accepts.</summary>
-    internal static string StaleSentence(string what, string coreSays, string wayOut) =>
-        $"The {what} was not written, as a choice of yours no longer fits your load order ({coreSays.Trim().TrimEnd('.')}): {wayOut}.";
+    internal static string StaleSentence(string what, string coreSays, string wayOut)
+    {
+        // the core ends a refusal with its own ", nothing was written": this sentence says that once, at its start
+        var why = coreSays.Trim().TrimEnd('.');
+        const string Tail = ", nothing was written";
+        if (why.EndsWith(Tail, StringComparison.Ordinal)) why = why[..^Tail.Length];
+        return $"The {what} was not written because a choice of yours no longer fits your load order: {why}; {wayOut}.";
+    }
 }
