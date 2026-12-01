@@ -7,10 +7,13 @@ namespace Workbench;
 internal static class Theme
 {
     internal const string Back = "#1E1E1E", Panel = "#252526", Tile = "#2D2D33", Line = "#3F3F46", Text = "#E6E6E6", Dim = "#9A9A9A", Accent = "#3D8BFD";
+    // The brighter accent marks borders; filled surfaces need a darker blue for small white text.
+    internal const string AccentFill = "#286AC4";
 
-    const string Xaml = """
+    const string Xaml = $$$"""
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="AccentFill" Color="{{{AccentFill}}}"/>
   <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="#1E1E1E"/>
   <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#E6E6E6"/>
   <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#2D2D30"/>
@@ -135,7 +138,7 @@ internal static class Theme
           <Border x:Name="Bd" Background="Transparent" Padding="6,3"><ContentPresenter/></Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Bd" Property="Background" Value="#264F78"/></Trigger>
-            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="#3D8BFD"/><Setter Property="Foreground" Value="#FFFFFF"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentFill}"/><Setter Property="Foreground" Value="#FFFFFF"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>

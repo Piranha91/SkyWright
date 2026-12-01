@@ -14,11 +14,11 @@ namespace Workbench;
 /// and an ETA read from the run's own run log (never a made-up bar).</summary>
 internal static class LauncherView
 {
-    static readonly ComboBox Mode = new() { ItemsSource = new[] { "free", "housecarl" }, SelectedIndex = 0, Width = 110 };
-    static readonly TextBox Instance = new() { Width = 300 }, Output = new() { Width = 300 }, Work = new() { Width = 300 };
-    static readonly ComboBox Profile = new() { MinWidth = 160, IsEditable = true };
+    static readonly ComboBox Mode = new() { ItemsSource = new[] { "free", "housecarl" }, SelectedIndex = 0, Width = 110, HorizontalAlignment = HorizontalAlignment.Left };
+    static readonly TextBox Instance = new(), Output = new(), Work = new();
+    static readonly ComboBox Profile = new() { IsEditable = true };
     static readonly StackPanel ModList = new(), ProbeGroups = new();
-    static readonly TextBox ModSearch = new() { MinWidth = 150, Margin = new Thickness(0, 0, 12, 0), ToolTip = "find a mod by name" };
+    static readonly TextBox ModSearch = new() { Width = 150, Margin = new Thickness(0, 0, 12, 0), ToolTip = "find a mod by name" };
     static readonly TextBlock ModCount = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Dim) };
     static readonly ScrollViewer ModScroll = new() { Content = ModList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 320, Margin = new Thickness(2) };
     static readonly Dictionary<string, CheckBox> ModBoxes = new(StringComparer.OrdinalIgnoreCase);
@@ -52,9 +52,11 @@ internal static class LauncherView
     // the one check a modder runs: always shown once a profile is loaded, greyed out with the reason in its tooltip
     static readonly Button FullCheck = new()
     {
-        Content = "Check compatibility with my load order", FontWeight = FontWeights.SemiBold, FontSize = 14, Padding = new Thickness(16, 8, 16, 8),
-        Margin = new Thickness(0, 10, 0, 4), Background = Theme.Brush(Theme.Accent), Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left,
+        Content = new TextBlock { Text = "Check compatibility with my load order", TextWrapping = TextWrapping.Wrap },
+        FontWeight = FontWeights.SemiBold, FontSize = 14, Padding = new Thickness(16, 8, 16, 8),
+        Margin = new Thickness(0, 10, 0, 4), Background = Theme.Brush(Theme.AccentFill), Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left,
     };
+    static readonly TextBlock FullCheckReason = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Visibility = Visibility.Collapsed };
     static readonly StackPanel ModsSection = new() { Margin = new Thickness(0, 20, 0, 0), Visibility = Visibility.Collapsed };
     static readonly TextBlock ModsHeading = new() { FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 0, 0, 8),
         ToolTip = "Tick the mod to check. As in MO2, the mod at the bottom wins. A disabled mod you tick is checked as if enabled; its plugins load last, where MO2 puts a newly enabled plugin." };
@@ -106,11 +108,28 @@ internal static class LauncherView
         FullCheck.Click += (_, _) => Try(() => L.RunAll());
         AbortAll.Click += (_, _) => Try(() => L.AbortRun());
         ContinueRun.Click += (_, _) => Try(() => L.Continue());
-        StackPanel Row(string label, params UIElement[] els)
+        Grid Row(string label, params UIElement[] els)
         {
-            var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 2, 4, 2) };
-            r.Children.Add(new TextBlock { Text = label, Width = 90, VerticalAlignment = VerticalAlignment.Center });
-            foreach (var e in els) r.Children.Add(e);
+            var r = new Grid { Margin = new Thickness(4, 2, 4, 2) };
+            r.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            r.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            r.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
+            var caption = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
+            r.Children.Add(caption);
+            for (int i = 0; i < els.Length; i++)
+            {
+                r.ColumnDefinitions.Add(new ColumnDefinition { Width = i == 0 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+                Grid.SetColumn(els[i], i + 1); r.Children.Add(els[i]);
+            }
+            System.Windows.Automation.AutomationProperties.SetLabeledBy(els[0], caption);
+            r.SizeChanged += (_, _) =>
+            {
+                bool narrow = r.ActualWidth < 340;
+                r.ColumnDefinitions[0].Width = new GridLength(narrow ? 0 : 90);
+                Grid.SetColumnSpan(caption, narrow ? els.Length + 1 : 1);
+                caption.Margin = new Thickness(0, 0, 0, narrow ? 4 : 0);
+                foreach (var e in els) Grid.SetRow(e, narrow ? 1 : 0);
+            };
             return r;
         }
         TextBlock Heading(string text, string? tip = null) =>
@@ -121,32 +140,41 @@ internal static class LauncherView
         panel.SetValue(TextElement.ForegroundProperty, Theme.Brush(Theme.Text));
         panel.Children.Add(Settings);
         panel.Children.Add(Heading("Load"));
-        foreach (var c in LoadMenu.Choices) panel.Children.Add(LoadMenu.Button(c, 280));
+        foreach (var c in LoadMenu.Choices)
+        {
+            var button = LoadMenu.Button(c, 280);
+            button.SetBinding(FrameworkElement.MaxWidthProperty, new System.Windows.Data.Binding(nameof(FrameworkElement.ActualWidth)) { Source = panel });
+            panel.Children.Add(button);
+        }
         RecentList.Margin = new Thickness(0, 4, 0, 0);
         panel.Children.Add(RecentList);
         // the mods of the loaded profile and the one check a modder runs
         ModsSection.Children.Add(ModsHeading);
-        var find = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+        var find = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
         var findLabel = new TextBlock { Text = "Find", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-        DockPanel.SetDock(findLabel, Dock.Left); DockPanel.SetDock(ModSearch, Dock.Left); DockPanel.SetDock(EnabledOnly, Dock.Left);
-        find.Children.Add(findLabel); find.Children.Add(ModSearch); find.Children.Add(EnabledOnly); find.Children.Add(ModCount);
+        var search = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+        search.Children.Add(findLabel); search.Children.Add(ModSearch);
+        var filters = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+        filters.Children.Add(EnabledOnly); filters.Children.Add(ModCount);
+        find.Children.Add(search); find.Children.Add(filters);
+        System.Windows.Automation.AutomationProperties.SetLabeledBy(ModSearch, findLabel);
         ModSearch.TextChanged += (_, _) => FilterMods();
         EnabledOnly.Click += (_, _) => FilterMods();
         ModsSection.Children.Add(find);
         ModsSection.Children.Add(new Border { BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = ModScroll });
         ModsSection.Children.Add(FullCheck);
+        ModsSection.Children.Add(FullCheckReason);
         panel.Children.Add(ModsSection);
         panel.Children.Add(RunLine);
         panel.Children.Add(DiskLine);
         panel.Children.Add(Status);
         // everything else the launcher does, for whoever needs it
-        var head = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        var head = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var buttons = new WrapPanel { Margin = new Thickness(-4, 4, 0, 0) };
         buttons.Children.Add(RunEvery); buttons.Children.Add(RunAll); buttons.Children.Add(ContinueRun); buttons.Children.Add(AbortAll);
-        DockPanel.SetDock(buttons, Dock.Right);
-        head.Children.Add(buttons);
         head.Children.Add(new TextBlock { Text = "Checks", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
                                           ToolTip = "each check on its own: switch the ones Run selected runs, or run one with its own Run" });
+        head.Children.Add(buttons);
         var advanced = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
         advanced.Children.Add(Row("Mode", Mode));
         advanced.Children.Add(Row("Instance", Instance, Browse(Instance, () => FillProfiles())));
@@ -241,7 +269,12 @@ internal static class LauncherView
         RecentList.Tag = key; RecentList.Children.Clear();
         if (recent.Count == 0) return;
         RecentList.Children.Add(new TextBlock { Text = "Recent", Foreground = Theme.Brush(Theme.Dim), Margin = new Thickness(0, 8, 0, 4) });
-        foreach (var r in recent) RecentList.Children.Add(LoadMenu.RecentButton(r, 280));
+        foreach (var r in recent)
+        {
+            var button = LoadMenu.RecentButton(r, 280);
+            button.SetBinding(FrameworkElement.MaxWidthProperty, new System.Windows.Data.Binding(nameof(FrameworkElement.ActualWidth)) { Source = RecentList });
+            RecentList.Children.Add(button);
+        }
     }
 
     /// <summary>The profile picker: the profiles folder of the instance typed or browsed to.</summary>
@@ -346,6 +379,8 @@ internal static class LauncherView
                 : ticked.Count == 0 ? "tick the mod you want to check"
                 : ticked.Count > 1 ? $"tick one mod to check ({ticked.Count} are ticked); Advanced runs checks on several"
                 : $"checks {ticked[0].Name}{(ticked[0].Enabled ? "" : " (disabled in MO2, checked as if enabled)")} against every mod enabled in this profile, with every check that can run here";
+            FullCheckReason.Text = one ? "" : (string)FullCheck.ToolTip;
+            FullCheckReason.Visibility = one ? Visibility.Collapsed : Visibility.Visible;
             AbortAll.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
             ContinueRun.Visibility = L.CanContinue ? Visibility.Visible : Visibility.Collapsed;
             RunLine.Text = L.RunState switch
