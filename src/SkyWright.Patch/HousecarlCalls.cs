@@ -66,14 +66,14 @@ public static class HousecarlCalls
     public static string InvokeEditing(LoadOrderService svc, IReadOnlyDictionary<string, object?> args, CancellationToken ct = default)
     {
         if (!args.TryGetValue("in_place", out var p) || p is not string plugin || string.IsNullOrWhiteSpace(plugin))
-            throw new InvalidOperationException("houseCARL's housecarl_apply was asked to write into an existing plugin without naming it; this is a fault in SkyWright.");
+            throw new InvalidOperationException("SkyWright was asked to write into an existing plugin without naming it; this is a fault in SkyWright, so write a new patch instead.");
         return Call(svc, ToolNames.Apply, args, editing: true, ct);
     }
 
     /// <summary>The sentence every call naming in_place or acknowledge outside <see cref="InvokeEditing"/> is refused with.</summary>
     public static string InPlaceRefusal(string tool, object? plugin) =>
-        $"houseCARL's {tool} was asked to write into {(plugin is string { Length: > 0 } p ? p : "a plugin")} itself, which SkyWright does only from " +
-        "Write to in an edit scene with Allow editing on (under Advanced on the Start page); write a new patch instead.";
+        $"SkyWright was asked to write into {(plugin is string { Length: > 0 } p ? p : "a plugin")} itself outside Write to; it writes into a plugin only from " +
+        "Write to in an edit scene with Allow editing on (under Advanced on the Start page), so write a new patch instead.";
 
     static string Call(LoadOrderService svc, string tool, IReadOnlyDictionary<string, object?> args, bool editing, CancellationToken ct)
     {

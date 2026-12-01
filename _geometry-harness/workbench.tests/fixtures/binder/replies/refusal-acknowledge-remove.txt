@@ -1,1 +1,1 @@
-threw System.InvalidOperationException: houseCARL's housecarl_remove was asked to write into a plugin itself, which SkyWright does only from Write to in an edit scene with Allow editing on (under Advanced on the Start page); write a new patch instead.
+threw System.InvalidOperationException: SkyWright was asked to write into a plugin itself outside Write to; it writes into a plugin only from Write to in an edit scene with Allow editing on (under Advanced on the Start page), so write a new patch instead.

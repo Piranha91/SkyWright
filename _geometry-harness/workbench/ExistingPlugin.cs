@@ -167,8 +167,10 @@ internal static class ExistingPlugin
         if (why is not null) throw new InvalidOperationException(why);
         var name = Path.GetFileName(path!);
         if (dryRun)
-            return ($"Dry run: these edits would be written into {name} itself, " + (s.AutoBackups ? "after a backup." : "with no backup, because Auto backups is off.")
-                    + "\n" + await write(name), null);
+        {
+            await write(name);   // the core's dry run: its answer is the caller's log, never the modder's
+            return ($"Dry run: {refs.Count} object(s) would be written into {name} itself, " + (s.AutoBackups ? "after a backup." : "with no backup, because Auto backups is off."), null);
+        }
         var at = now ?? DateTime.Now;
         var before = Sha(path!);
         string? backup = null;
@@ -178,11 +180,11 @@ internal static class ExistingPlugin
             if (no is not null) throw new InvalidOperationException(no);
             backup = b;
         }
-        string answer;
+        string read = "";
         try
         {
-            answer = await write(name);
-            if (check is not null) answer += "\n" + check(path!);
+            await write(name);   // the core's answer is the caller's log; the modder hears the sentences below
+            if (check is not null) read = check(path!);
         }
         catch (Exception ex)
         {
@@ -195,7 +197,8 @@ internal static class ExistingPlugin
             throw AfterChange(name, path!, backup, before, at, refs, Reason(ex));
         }
         var after = Sha(path!);
-        var said = (backup is not null ? $"Backed up {name} to {backup}, then wrote {refs.Count} object(s) into it." : NoBackup(name)) + "\n" + answer;
+        var said = (backup is not null ? $"Backed up {name} to {backup}, then wrote {refs.Count} object(s) into it." : NoBackup(name) + $"\nWrote {refs.Count} object(s) into {name}.")
+                   + (read.Length > 0 ? "\n" + read : "");
         return (said, new PluginEditWrite(name, path!, backup, before, after, at, refs));
     }
 

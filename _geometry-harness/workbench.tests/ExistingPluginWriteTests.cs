@@ -185,6 +185,31 @@ public sealed class ExistingPluginWriteTests : IDisposable
     static string Sha(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
     [Fact]
+    public async Task The_modder_hears_SkyWrights_sentences_never_the_cores_own_answer()
+    {
+        await using var w = Writer();
+        var (dry, _) = await w.CommitIntoAsync(Move(86f), EditWorld.Edit, dryRun: true, On);
+        var (said, done) = await w.CommitIntoAsync(Move(87f), EditWorld.Edit, dryRun: false, On);
+        Assert.NotNull(done);
+        foreach (var text in new[] { dry, said })
+        {
+            Assert.DoesNotContain("IN PLACE", text);
+            Assert.DoesNotContain("houseCARL", text);
+            Assert.DoesNotContain("ORIGINAL", text);
+        }
+        Assert.StartsWith($"Dry run: 1 object(s) would be written into {EditWorld.Edit} itself, after a backup.", dry);
+        Assert.StartsWith($"Backed up {EditWorld.Edit} to ", said);
+    }
+
+    [Fact]
+    public void A_master_the_write_adds_is_said_in_the_modders_words()
+    {
+        Assert.Equal("", PatchWriter.MastersNote(EditWorld.Edit, ["Skyrim.esm", "SwAeWorld.esm"], ["Skyrim.esm", "SwAeWorld.esm"]));
+        Assert.Equal($"{EditWorld.Edit} now also lists Dawnguard.esm as a master, so keep Dawnguard.esm enabled and loading before {EditWorld.Edit}.",
+                     PatchWriter.MastersNote(EditWorld.Edit, ["Skyrim.esm"], ["Skyrim.esm", "Dawnguard.esm"]));
+    }
+
+    [Fact]
     public void Write_to_goes_back_to_a_new_patch_when_the_staged_objects_change()
     {
         var c = new WriteToChoice();

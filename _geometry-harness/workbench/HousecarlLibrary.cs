@@ -55,7 +55,7 @@ internal sealed class HousecarlLibrary : IDisposable
             try
             {
                 if (_disposed != 0)
-                    throw new InvalidOperationException("houseCARL's housecarl_apply was called after its profile was closed; open the profile again.");
+                    throw new InvalidOperationException("The write into an existing plugin was asked for after its profile was closed; open the profile again.");
                 return HousecarlCalls.InvokeEditing(_svc, args, ct);
             }
             finally { _use.ExitReadLock(); }

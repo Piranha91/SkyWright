@@ -207,7 +207,8 @@ internal sealed class PatchWriter : IAsyncDisposable
     /// <summary>Write (or dry-run) the net edits into the existing plugin <paramref name="plugin"/> itself instead of a new
     /// patch (<see cref="ExistingPlugin"/>: the Allow editing switch and the refusals first, then each edit's
     /// <c>Before</c> checked against the winner as for a patch, then the backup, then houseCARL's in-place write, whose
-    /// touched-record verify is always on), and the written plugin read back by Mutagen. What to say, and what undo needs.</summary>
+    /// touched-record verify is always on), and the written plugin read back by Mutagen. What to say, in SkyWright's own
+    /// sentences (the core's answer goes to the log), and what undo needs.</summary>
     internal async Task<(string Said, PluginEditWrite? Done)> CommitIntoAsync(IReadOnlyList<PendingEdit> net, string plugin, bool dryRun,
                                                                              EditingSettings settings, CancellationToken ct = default, DateTime? now = null)
     {
@@ -228,11 +229,34 @@ internal sealed class PatchWriter : IAsyncDisposable
             if (!winners.TryGetValue(e.Ref, out var winner) || !string.Equals(winner, name, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(ExistingPlugin.NotWinner(e.Ref.ToString(), name, winner is { Length: > 0 } ? winner : null));
         Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) into the existing plugin '{plugin}' of {Target}");
+        var masters = MastersOf(path!);
         var (said, done) = await ExistingPlugin.WriteAsync(Target, plugin, settings, dryRun, net.Select(e => e.Ref).Distinct().ToList(), async name =>
-            HousecarlAnswer.Checked("housecarl_apply", await _library.CallEditingAsync(
-                new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun, ["in_place"] = name, ["acknowledge"] = true }, ct)), now,
-            check: path => ReadBackInto(path, net));
+            {
+                var answer = HousecarlAnswer.Checked("housecarl_apply", await _library.CallEditingAsync(
+                    new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun, ["in_place"] = name, ["acknowledge"] = true }, ct));
+                Log("the core's answer to the write into " + name + ":\n" + answer);   // for the log; the modder hears SkyWright's sentences
+                return answer;
+            }, now,
+            check: written => ReadBackInto(written, net) + (MastersNote(name, masters, MastersOf(written)) is { Length: > 0 } m ? "\n" + m : ""));
         return (said, done);
+    }
+
+    /// <summary>The masters a write into <paramref name="plugin"/> added, in the modder's words, or "" when it added none.</summary>
+    internal static string MastersNote(string plugin, IReadOnlyList<string> before, IReadOnlyList<string> after)
+    {
+        var added = after.Where(m => !before.Contains(m, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (added.Count == 0) return "";
+        var list = added.Count == 1 ? added[0] : string.Join(", ", added.Take(added.Count - 1)) + " and " + added[^1];
+        return added.Count == 1
+            ? $"{plugin} now also lists {list} as a master, so keep {list} enabled and loading before {plugin}."
+            : $"{plugin} now also lists {list} as masters, so keep them enabled and loading before {plugin}.";
+    }
+
+    /// <summary>The masters a plugin's header lists, read by Mutagen.</summary>
+    internal static IReadOnlyList<string> MastersOf(string file)
+    {
+        using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(file, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
+        return mod.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
     }
 
     /// <summary>The written plugin read back by Mutagen, a reader that is not the writer: each edited reference's placement
