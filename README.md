@@ -10,9 +10,13 @@ place the objects you moved, beside "a new patch". The game's own files (Skyrim.
 files), plugins not in the profile's load order, plugins outside the instance's mods and overwrite folders, and read-only
 or open files are always refused. With **Auto backups** on (the default), SkyWright first saves a copy of the plugin to
 `overwrite\SkyWright Backups\<mod folder>\<plugin>.backup.<date_time>` (xEdit's naming; MO2 shows it under Overwrite, and
-neither the game nor MO2 loads it) and checks the copy is identical before changing anything. Revert on a written object
-takes back that whole write by returning the plugin to the backup; without a backup, or once the plugin changed again,
-restore the mod from MO2 instead.
+neither the game nor MO2 loads it) and checks the copy is identical before changing anything. A plugin is written into
+only for the objects it wins in the load order: if a later plugin places one of them, the whole write is refused and the
+banner names that plugin. If a write fails after the plugin has changed, SkyWright puts the plugin back from the backup at
+once and says so. Revert on a written object takes back that whole write by returning the plugin to the backup, newest
+write first (an older write waits until the later ones are reverted); without a backup, once the plugin changed again, or
+after SkyWright was restarted, Revert says where the backup is so you can copy it back by hand, or to restore the mod from
+MO2.
 
 SkyWright is in development. It is not released, and this repository is not yet public.
 
