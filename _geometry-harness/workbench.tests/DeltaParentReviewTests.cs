@@ -307,6 +307,33 @@ public sealed partial class DeltaParentTests
         Assert.Equal(VanillaAmbient.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
     }
 
+    // ---- a compressed parent and the post-write decompression check ----
+
+    /// <summary>Every copy of the cell is stored compressed: the rule builds the patch's cell into the base's compressed
+    /// copy (storage bits are the base's), and the written file passes the writer's post-write decompression check
+    /// (PluginCompression.Verify, which the write runs before publishing); read again here, with the record compressed.</summary>
+    [Fact]
+    public void APatchBuiltFromCompressedParentsPassesTheDecompressionCheck()
+    {
+        foreach (var name in new[] { "Lux", "WaterMod", "CityMod" })
+        {
+            var path = PluginPath(name + ".esp");
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            mod.EnumerateMajorRecords<Cell>().Single().IsCompressed = true;
+            mod.BeginWrite.ToPath(path).WithLoadOrder(new[] { Master })
+                .WithKnownMasters(new[] { new KeyedMasterStyle(Master, MasterStyle.Full) }).Write();
+        }
+        var o = CoreApply(null);
+        Assert.True(o.Success, o.Error);
+        var check = PluginCompression.Verify(PatchPath);
+        Assert.True(check.CompressedRecords >= 1, $"{check.CompressedRecords} compressed of {check.Records}");
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        var cell = written.EnumerateMajorRecords<ICellGetter>().Single();
+        Assert.True(cell.IsCompressed);
+        Assert.Equal(LuxAmbient.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
+        Assert.Equal(ModWater, cell.WaterHeight);
+    }
+
     // ---- S2: every write lane accepts takes and returns the open conflicts as data ----
 
     /// <summary>In place, forward and create each meet the Lux/CityMod lighting conflict on the cell: each refuses with
