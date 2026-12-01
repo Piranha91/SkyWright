@@ -57,7 +57,34 @@ public static class LostEditRule
     public const string RemovalUnsettled = "a removal whose master's copy could not be settled";
     public const string Derived = "a field the field scope names derived data (a cell's occlusion data and height map), which the editor regenerates: no change a modder acts on (counted per field)";
 
+    public const string BuiltOnDisagree = "a field the plugins a version was built on hold differently, which is not judged for that version: SkyWright does not guess which of them it was made from (counted per field)";
+
     public static bool IsNavmesh(string rtype) => rtype == "NavigationMesh";
+
+    /// <summary>The fields the plugins a version was built on (<c>MadeFrom.BuiltOn</c>, the parent rule's measure: the final
+    /// review's SF4) hold differently, read off the record's tree (each provider's lines against the winner; no line is the
+    /// winner's value). The version's own change to such a field depends on which of them it took, so it is not judged. With
+    /// one plugin (or none) built on, none. A provider the tree marks incomplete, or one it does not list, counts as holding
+    /// every field differently from the others it names (null: none can be told).</summary>
+    public static IReadOnlySet<string>? Disagreeing(IReadOnlyList<string> builtOn,
+        IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)> providers, IReadOnlyList<string> plugins)
+    {
+        var fields = new HashSet<string>(StringComparer.Ordinal);
+        if (builtOn.Count < 2) return fields;
+        var held = new List<Dictionary<string, string>>();
+        foreach (var p in builtOn)
+        {
+            if (!providers.TryGetValue(p.ToLowerInvariant(), out var pr) || !pr.Complete) return null;
+            var d = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var line in pr.Lines)
+                if (RecordDelta.Parse(line, plugins) is { } x && x.Kind != DeltaKind.Order)
+                    d[x.Field] = x.Kind == DeltaKind.OwnAbsent ? "\u0000absent" : x.Own ?? "";
+            held.Add(d);
+        }
+        foreach (var f in held.SelectMany(d => d.Keys).Distinct(StringComparer.Ordinal))
+            if (held.Select(d => d.TryGetValue(f, out var v) ? v : "\u0000winner").Distinct(StringComparer.Ordinal).Skip(1).Any()) fields.Add(f);
+        return fields;
+    }
 
     /// <summary>Whether one version (the loser's copy, the winner's on top) is judged. <paramref name="mastersUnread"/>:
     /// a header in either plugin's masters could not be read. <paramref name="registrationCheck"/>: the registration and
@@ -123,7 +150,7 @@ public static class LostEditRule
     public static VersionResult Judge(string rtype, IReadOnlyList<string> authoredLines, IReadOnlyList<string> vsWinnerLines, IReadOnlyList<string> plugins,
         RecordFieldScope scope, bool complete = true, bool defines = false, IReadOnlySet<string>? masters = null,
         IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)>? providers = null, bool mastersUnread = false, bool angles = true,
-        bool tolerances = true, IReadOnlyDictionary<string, ListItems>? items = null)
+        bool tolerances = true, IReadOnlyDictionary<string, ListItems>? items = null, IReadOnlySet<string>? builtOnDisagree = null)
     {
         bool ItemMode(string field) => items is not null && scope.ItemList(rtype, RecordDelta.Top(field));
         var itemFields = new List<string>();
@@ -132,6 +159,9 @@ public static class LostEditRule
         var unjudged = new Dictionary<string, long>(StringComparer.Ordinal);
         void Count(string why) => unjudged[why] = unjudged.GetValueOrDefault(why) + 1;
         if (!complete) { Count(Incomplete); return new VersionResult(Array.Empty<LostField>(), 0, unjudged); }
+        // a field the plugins it was built on hold differently: not judged, once per field (Disagreeing)
+        var disagree = builtOnDisagree ?? new HashSet<string>();
+        foreach (var _ in disagree) Count(BuiltOnDisagree);
         var authored = new Ordered<Authored>();
         var against = new Ordered<DeltaLine>();
         var lacking = new List<DeltaLine>();
@@ -150,6 +180,7 @@ public static class LostEditRule
         {
             var p = RecordDelta.Parse(line, plugins);
             if (p is null) { Count(Unreadable); continue; }
+            if (disagree.Contains(p.Field)) continue;
             if (p.Kind == DeltaKind.Order)
             {
                 if (RecordFieldScope.OrderIsRead(rtype, p.Field) && scope.Excluded(rtype, p.Field) is null) Count(OrderRead);

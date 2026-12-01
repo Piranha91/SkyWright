@@ -47,7 +47,7 @@ mod folder: houseCARL - WbBinder
   - PlacedObject 000810:HcWbWorld.esm  HcWbRef
   - Cell 000802:HcWbWorld.esm  HcWbCell
 masters: (none)
-note: also removed the carried parent cell 000802:HcWbWorld.esm, since the patch held nothing else of it and no value of its own.
+note: also removed the carried parent cell 000802:HcWbWorld.esm, since the patch held nothing else of it and it was identical to the copy the game uses without it.
 this patch now carries no records — it's inert; disable or delete the mod folder in MO2 if you don't need it.
 epoch=<epoch>
 == files

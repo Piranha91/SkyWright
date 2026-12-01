@@ -161,7 +161,10 @@ static class LostEditCheck
             bool Partial(JsonElement n) => n.TryGetProperty("is_partial", out var p) && p.ValueKind == JsonValueKind.True;
             var fullProviders = nodes.Where(n => !Partial(n) && S(n, "plugin") is not null).ToList();
             var fullNames = fullProviders.Select(n => S(n, "plugin")!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            touchers = touchers.Where(fullNames.Contains).ToList();
+            // the providers by the parent rule's own predicate (MadeFrom.FullCopies; the final review's SF5): no partial copy
+            var partialNames = nodes.Where(Partial).Select(n => RecordDelta.Spelling(S(n, "plugin"), names) ?? S(n, "plugin") ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var listed = touchers;
+            touchers = MadeFrom.FullCopies(listed, i => partialNames.Contains(listed[i])).Where(fullNames.Contains).ToList();
             var providers = fullProviders.GroupBy(n => S(n, "plugin")!.ToLowerInvariant())
                 .ToDictionary(g => g.Key, g => ((IReadOnlyList<string>)Lines(g.First(), "deltas"), Complete(g.First())));
             foreach (var n in nodes)
@@ -237,9 +240,14 @@ static class LostEditCheck
                 else { authored = Lines(row, "deltas"); complete &= Complete(row); }
             }
             var lm = MastersOf(v.Loser);
+            // the parent rule's measure (the final review's SF4): the version's change is read against its newest master's copy
+            // only where every plugin it was built on holds that field alike; a field they hold differently is not judged
+            IReadOnlySet<string>? disagree = ctx.Instrument || defines ? new HashSet<string>()
+                : LostEditRule.Disagreeing(MadeFrom.BuiltOn(v.Touchers, v.Loser, lm.Closure), v.Providers, names);
+            if (disagree is null) { Add(unjudged, LostEditRule.Incomplete); continue; }
             // the instrument is the Python capture's rule, which compared rotations and positions as plain numbers and listed derived data
             var r = LostEditRule.Judge(v.Type, authored, v.VsWinner, names, scope, complete, defines, lm.Closure, v.Providers, lm.Blind, angles: !ctx.Instrument, tolerances: !ctx.Instrument,
-                                       items: ItemsFor(v));
+                                       items: ItemsFor(v), builtOnDisagree: disagree);
             foreach (var (why, n) in r.NotJudged) Add(unjudged, why, n);
             foreach (var (why, n) in r.SetAside ?? new Dictionary<string, long>()) Add(setAside, why, n);
             if (!complete) continue;

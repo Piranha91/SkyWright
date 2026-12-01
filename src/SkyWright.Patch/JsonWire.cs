@@ -2292,10 +2292,6 @@ static class JsonWire
     }
 
     // ---- housecarl_apply ----------------------------------------------------------------------------
-    /// <summary>The machine-readable twin of <see cref="WriteTools.Render"/>: ONE write outcome, the SAME data the text
-    /// render states, with what the text lane treats as prose typed here. A REFUSAL is a document too, and the
-    /// first-touch in-place consent prompt is its own flag.</summary>
-    /// <param name="lane">the lane the call named, passed in rather than derived off the outcome's defaulted flags.</param>
     /// <summary>The parent-record choices a refused write left open, as data (ParentDelta): parent_conflicts, each element two
     /// or more plugins changed differently with each plugin's change, and parent_undecided, the changes whose text could not
     /// be read. Settled by passing parent_takes. Written only when non-empty.</summary>
@@ -2382,6 +2378,10 @@ static class JsonWire
         }
     }
 
+    /// <summary>The machine-readable twin of <see cref="WriteTools.Render"/>: ONE write outcome, the SAME data the text
+    /// render states, with what the text lane treats as prose typed here. A REFUSAL is a document too, and the
+    /// first-touch in-place consent prompt is its own flag.</summary>
+    /// <param name="lane">the lane the call named, passed in rather than derived off the outcome's defaulted flags.</param>
     public static string RenderPatchOutcome(WritePatchBuilder.PatchOutcome o, int maxChars, bool readback, string lane, bool parentRecords = false)
     {
         int cap = WriteSentences.Cap(maxChars);   // the WRITE budget rule, shared with the text twin

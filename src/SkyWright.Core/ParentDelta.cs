@@ -372,7 +372,7 @@ public static class ParentDelta
     };
 
     /// <summary>How a localized text whose strings files were not read shows as a value.</summary>
-    const string UnreadText = "a localized text whose strings files were not read";
+    internal const string UnreadText = "a localized text whose strings files were not read";
 
     /// <summary>What to try for a text that could not be read (the review's S8): put the plugin's strings files back. The
     /// strings are read in English, loose or from the plugin's archive.</summary>
@@ -400,7 +400,14 @@ public static class ParentDelta
                                    IReadOnlyList<ParentTake>? takes, out string? refusal)
     {
         if (!File.Exists(destinationPath)) return PlanIn(resolver, parent, Path.GetFileName(destinationPath), null, takes, out refusal);
-        var mod = LoadOrderResolver.OpenOverlay(destinationPath, resolver.Capture().DataDir);
+        ISkyrimModGetter mod;
+        try { mod = LoadOrderResolver.OpenOverlay(destinationPath, resolver.Capture().DataDir); }
+        catch (Exception ex)
+        {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
+            refusal = $"the plugin at '{destinationPath}' could not be read ({ex.Message.TrimEnd('.')}), so how {FormIdToken.Of(parent)} would be built in it cannot be told; check that it is a whole plugin and not being written, and ask again.";
+            return null;
+        }
         try { return PlanIn(resolver, parent, mod.ModKey.FileName.String, mod, takes, out refusal); }
         finally { (mod as IDisposable)?.Dispose(); }
     }
@@ -477,6 +484,17 @@ public static class ParentDelta
         return new ParentReadBack(plan, differences, fixes);
     }
 
+    /// <summary>An element as the record conflict view names its row, for a sentence: its label in words, with the field it
+    /// sits in where that is another ("Ambient Color (Lighting)", "Water Height", "Small World (Flags)"); the element path
+    /// where the plan has no row for it.</summary>
+    internal static string RowName(ParentPlan plan, string element)
+    {
+        if (plan.Rows.FirstOrDefault(r => r.Element == element) is not { } row) return element;
+        static string Words(string s) => System.Text.RegularExpressions.Regex.Replace(s, "(?<=[a-z0-9])(?=[A-Z])", " ");
+        string label = Words(row.Label), group = Words(row.Group);
+        return string.Equals(label, group, StringComparison.Ordinal) ? label : $"{label} ({group})";
+    }
+
     /// <summary>For undo (the final review's SF1): the elements where <paramref name="held"/>, the patch's copy of a parent it
     /// is about to drop, differs from <paramref name="winner"/>'s copy below it, which the game takes once the patch's copy is
     /// gone. Each: the element, the copy's value, whose value it was (the plan's result; null where none settled it) and the
@@ -529,13 +547,9 @@ public static class ParentDelta
         }
         int before = view.OrderIndexOf(destination);
         var touching = view.TouchingPlugins(parent) ?? Array.Empty<string>();
-        var providers = new List<string>();
-        for (int pos = 0; pos < touching.Count; pos++)
-        {
-            if (before >= 0 && view.OrderIndexOf(touching[pos]) >= before) continue;
-            if (touching.Count > 1 && view.IsPartialProvider(parent, pos)) continue;   // a partial copy contributes none of its data
-            providers.Add(touching[pos]);
-        }
+        // a partial copy contributes none of its data (MadeFrom.FullCopies, the one predicate the lost-edit check uses too)
+        var providers = MadeFrom.FullCopies(touching, pos => view.IsPartialProvider(parent, pos))
+            .Where(p => before < 0 || view.OrderIndexOf(p) < before).ToList();
         foreach (var p in providers) got[p] = view.FetchRecord(session, p, parent);
         if (!got.ContainsKey(selected.WinnerPlugin)) got[selected.WinnerPlugin] = view.FetchRecord(session, selected.WinnerPlugin, parent);
         // A parent the destination already holds: the destination is the top provider and its own copy the base.
@@ -566,7 +580,7 @@ public static class ParentDelta
             var on = MadeFrom.BuiltOn(providers, p, Closure(p));
             if (on.Count == 0)
             {
-                refusal = $"cannot build parent {id}: '{p}' holds it but masters none of the plugins below it that hold it, so what it changed cannot be told; check its masters in MO2 and retry, nothing was written.";
+                refusal = $"cannot build {kind.Words} {id}: '{p}' holds a copy of it but masters none of the plugins below it that hold it, so what '{p}' changed in it cannot be told; add '{definer}' to '{p}''s masters in xEdit, or disable '{p}', and write again, nothing was written.";
                 return null;
             }
             builtOn[p] = on;
