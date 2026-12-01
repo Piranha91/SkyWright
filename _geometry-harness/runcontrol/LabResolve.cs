@@ -24,7 +24,7 @@ public static class LabResolve
             foreach (var p in plugins)
                 if (Py.Truthy(p) && Py.Truthy(role.Get("mod"))) named.TryAdd(PyText.Lower(Py.S(p)), Py.S(role["mod"]));
         }
-        string mods = PyPath.Join(ctx.Instance, "mods");
+        string mods = ctx.Folders.ModsDir;
         if (named.TryGetValue(PyText.Lower(plugin), out var mod))
         {
             string f = PyPath.Join(mods, mod, plugin);
@@ -43,7 +43,7 @@ public static class LabResolve
     /// <summary>The source profile's load order, read by the profile reader the probes use.</summary>
     public static List<string> SourceOrder(RunContext ctx)
     {
-        string profile = PyPath.Join(ctx.SourceInstance, "profiles", ctx.SourceProfile);
+        string profile = PyPath.Join(ctx.SourceFolders.ProfilesDir, ctx.SourceProfile);
         string lo = PyPath.Join(profile, "loadorder.txt");
         if (!File.Exists(lo)) throw new Refusal($"the source profile has no loadorder.txt at {PyOrder.Fwd(lo)}.");
         return Py.Strs(ctx.Names.Many(Mo2LoadOrder.ReadComposition(profile).OrderedPluginNames));

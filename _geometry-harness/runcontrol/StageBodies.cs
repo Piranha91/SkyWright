@@ -84,7 +84,7 @@ public static class StageBodies
             });
         }
         var files = new PyDict();
-        string pdir = PyPath.Join(ctx.Instance, "profiles", ctx.Profile);   // an in-place profile is read where it is, never written
+        string pdir = PyPath.Join(ctx.Folders.ProfilesDir, ctx.Profile);   // an in-place profile is read where it is, never written
         if (ctx.InPlace == null)
         {
             files = Candidates.ProfilePayload(ctx, res);

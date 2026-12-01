@@ -880,8 +880,8 @@ def folder_listing(folder: Path) -> str:
     return hashlib.sha256(json.dumps(sorted(rows)).encode("utf-8")).hexdigest()
 
 
-def arm_inputs(arm: dict, data, mods, memo: dict) -> dict:
-    """What the arm reads from disk now: each plugin's bytes, and the listing of Data, overwrite and the arm's mods."""
+def arm_inputs(arm: dict, data, mods, memo: dict, overwrite=None) -> dict:
+    """Plugin bytes and explicit asset roots; an isolated view never infers an overwrite folder."""
     def once(key, fn):
         if key not in memo:
             memo[key] = fn()
@@ -892,10 +892,11 @@ def arm_inputs(arm: dict, data, mods, memo: dict) -> dict:
         path = Path(str(p.get("path") or ""))
         plugins[p.get("name")] = once(("file", str(path)), lambda: sha256_file(path) if path.is_file() else None)
     view = {"data": once(("dir", str(data)), lambda: folder_listing(Path(data)))} if data else {}
+    if overwrite:
+        view["overwrite"] = once(("dir", str(overwrite)), lambda: folder_listing(Path(overwrite)))
     if mods:
-        view["overwrite"] = once(("dir", "overwrite"), lambda: folder_listing(Path(mods).parent / "overwrite"))
         for m in arm.get("mods") or []:
-            view["mod:" + m] = once(("dir", m), lambda m=m: folder_listing(Path(mods) / m))
+            view["mod:" + m] = once(("dir", str(Path(mods) / m)), lambda m=m: folder_listing(Path(mods) / m))
     return {"plugins": plugins, "assetView": view}
 
 
@@ -959,7 +960,8 @@ def cmd_capture(a) -> int:
         r.stage("arms", "arm captures", len(arms), "arms")
 
         def key_of(arm):
-            return arm_key(plan, arm, baseline, inis, code, reader, arm_inputs(arm, a.data, a.mods, memo))
+            return arm_key(plan, arm, baseline, inis, code, reader,
+                           arm_inputs(arm, a.data, a.mods, memo, overwrite=getattr(a, "overwrite", None)))
 
         def kept_of(arm, key):
             return reusable_checkpoint(ckpts / arm["armId"], key) if ckpts is not None else None
@@ -981,6 +983,7 @@ def cmd_capture(a) -> int:
                     argv = [sys.executable, str(Path(__file__).resolve()), "capture", "--run", a.run, "--arm", arm["armId"], "--baseline-from", a.baseline_from,
                             "--reader-cmd", a.reader_cmd, "--data", a.data, "--mods", a.mods, "--out", a.out, "--workers", "1", "--summary-to", str(doc_path)]
                     argv += ["--profile-dir", a.profile_dir] if a.profile_dir else []
+                    argv += ["--overwrite", a.overwrite] if getattr(a, "overwrite", None) else []
                     argv += ["--reader-data", str(Path(a.reader_data) / arm["armId"])] if a.reader_data else []
                     argv += ["--checkpoints", a.checkpoints] if ckpts is not None else []
                     argv += ["--arm-deadline-min", str(a.arm_deadline_min)] if getattr(a, "arm_deadline_min", None) else []
@@ -1011,6 +1014,8 @@ def cmd_capture(a) -> int:
             view = out / "views" / arm["armId"]
             write_view(view, arm, Path(a.profile_dir) if a.profile_dir else None)
             env = {"HouseCarl__DataDir": a.data, "HouseCarl__ModsDir": a.mods, "HouseCarl__ProfileDir": str(view)}
+            if getattr(a, "overwrite", None):
+                env["HouseCarl__OverwriteDir"] = a.overwrite
             if a.reader_data:
                 env["HOUSECARL_DATA_DIR"] = a.reader_data
             captured = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
@@ -1061,6 +1066,7 @@ def main(argv=None) -> int:
     p.add_argument("--reader-cmd", required=True, help="the houseCARL server command line")
     p.add_argument("--data", required=True, help="the game's Data folder")
     p.add_argument("--mods", required=True, help="the lab instance's mods folder")
+    p.add_argument("--overwrite", help="the instance's resolved overwrite folder; omitted for an isolated view")
     p.add_argument("--profile-dir", help="the base profile, whose INIs every view copies")
     p.add_argument("--reader-data", help="a private HOUSECARL_DATA_DIR for the reader")
     p.add_argument("--arm", action="append")

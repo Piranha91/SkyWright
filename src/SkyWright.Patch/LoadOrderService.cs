@@ -933,7 +933,8 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     Mo2Roots RootsLocked() => new(ProfileDir: _profileDir, DataDir: _dataDir, ModsDir: _modsDir, OverwriteDir: _overwriteDir, InstanceRoots: _outputInstanceRoots);
 
     static bool PathEq(string a, string b) =>
-        string.Equals(a.TrimEnd('\\', '/'), b.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        string.Equals(string.IsNullOrEmpty(a) ? a : OutputFolderPolicy.Full(a),
+            string.IsNullOrEmpty(b) ? b : OutputFolderPolicy.Full(b), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether houseCARL has an MO2 location to resolve against.</summary>
     public bool IsConfigured { get { lock (_gate) { return _configured; } } }

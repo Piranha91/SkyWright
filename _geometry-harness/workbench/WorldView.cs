@@ -658,7 +658,7 @@ internal sealed class ProfileReader : IInputReader
         var dir = File.Exists(path) ? Path.GetDirectoryName(Path.GetFullPath(path))! : Path.GetFullPath(path);
         dir = dir.TrimEnd('\\', '/');
         if (knownInstance is { } known && File.Exists(Path.Combine(dir, "modlist.txt"))
-            && string.Equals(Path.GetDirectoryName(dir), Mo2Instance.Folders(known).ProfilesDir, StringComparison.OrdinalIgnoreCase))
+            && string.Equals(Path.GetDirectoryName(dir), OutputFolderPolicy.Full(Mo2Instance.Folders(known).ProfilesDir), StringComparison.OrdinalIgnoreCase))
             return (known, Path.GetFileName(dir));
         if (File.Exists(Path.Combine(dir, "modlist.txt")) && Path.GetDirectoryName(dir) is { } profiles
             && string.Equals(Path.GetFileName(profiles), "profiles", StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(profiles) is { } inst)
