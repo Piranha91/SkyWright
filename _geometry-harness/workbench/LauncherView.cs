@@ -149,7 +149,7 @@ internal static class LauncherView
                                           ToolTip = "each check on its own: switch the ones Run selected runs, or run one with its own Run" });
         var advanced = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
         advanced.Children.Add(Row("Mode", Mode));
-        advanced.Children.Add(Row("Instance", Instance, Browse(Instance, FillProfiles)));
+        advanced.Children.Add(Row("Instance", Instance, Browse(Instance, () => FillProfiles())));
         advanced.Children.Add(Row("Profile", Profile, open));
         advanced.Children.Add(Row("Output", Output, Browse(Output, () => Try(() => L.SetOutput(Output.Text))), setOut));
         advanced.Children.Add(Row("Work folder", Work, Browse(Work, () => Try(() => L.SetWorkFolder(Work.Text))), setWork));
@@ -245,14 +245,14 @@ internal static class LauncherView
     }
 
     /// <summary>The profile picker: the profiles folder of the instance typed or browsed to.</summary>
-    static void FillProfiles()
+    internal static void FillProfiles(Launcher? launcher = null)
     {
-        try { Profile.ItemsSource = Directory.Exists(Instance.Text) ? Launcher.ProfilesOf(Instance.Text) : Array.Empty<string>(); }
+        try { Profile.ItemsSource = Directory.Exists(Instance.Text) ? (launcher ?? L).ProfilesFor(Instance.Text) : Array.Empty<string>(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
             Profile.ItemsSource = Array.Empty<string>();
-            Say(ex is InvalidOperationException ? ex.Message : "The profiles could not be read; wait for MO2 to finish updating its settings and try again.");
+            Say(ex.Message);
         }
     }
 

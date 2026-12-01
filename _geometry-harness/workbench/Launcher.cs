@@ -26,7 +26,6 @@ internal sealed class Launcher : IAsyncDisposable
     // The check table describes the mod list opened with these roots; a later MO2 settings write must not mix
     // new roots with the old mod list, or make a repaint read a file MO2 currently holds. Reopen replaces both.
     Mo2FolderPaths? _folders;
-    string[] _profiles = Array.Empty<string>();
     internal List<LauncherMod> Mods { get; } = new();
     internal string? Output { get; private set; }
     internal string? WorkFolder { get; private set; }
@@ -119,7 +118,7 @@ internal sealed class Launcher : IAsyncDisposable
         Loading.Set("profile", "Opening the profile" + (string.IsNullOrWhiteSpace(profile) ? "" : $" '{profile.Trim()}'"));
         try { return await OpenProfileCoreAsync(mode, instance, profile, game); }
         catch (Exception ex) when (SettingsReadFailed(ex))
-        { throw new InvalidOperationException("The profile's files could not be read; wait for MO2 to finish updating them and try again.", ex); }
+        { throw new InvalidOperationException(ReadFailure("The profile's files", ex), ex); }
         finally { Loading.Clear("profile"); }
     }
 
@@ -150,13 +149,12 @@ internal sealed class Launcher : IAsyncDisposable
         else if (Mo2Instance.TryResolve(inst, out var paths) && paths is not null) g = OutputFolderPolicy.Full(paths.GamePath);
         else g = GamePathFromIni(inst) ?? throw new InvalidOperationException($"'{inst}' names no game folder in its ModOrganizer.ini (gamePath); give game, the game's folder.");
         var lines = File.ReadAllLines(modlist).Where(l => l.Length > 1 && (l[0] == '+' || l[0] == '-' || l[0] == '*')).ToList();
-        var profiles = ProfilesIn(folders.ProfilesDir);
         // a new profile: every houseCARL writer of the old one is closed (on the pool), and the next use opens the new one
         await HousecarlWriters.RetireAll();
         lock (_gate)
         {
             Mode = m; Instance = inst; Profile = prof; Game = g;
-            _folders = folders; _profiles = profiles;
+            _folders = folders;
             Mods.Clear();
             // modlist.txt lists the strongest folder first; that is the order kept (priority counts up from the weakest)
             for (int i = 0; i < lines.Count; i++)
@@ -634,7 +632,7 @@ internal sealed class Launcher : IAsyncDisposable
             return new
             {
                 mode = Mode, instance = Instance, game = Game, profile = Profile,
-                profiles = _profiles,
+                profiles = _folders is { } f ? ProfilesIn(f.ProfilesDir) : Array.Empty<string>(),
                 mods = Mods.Select(m => new { name = m.Name, priority = m.Priority, enabled = m.Enabled, separator = m.Separator, unmanaged = m.Unmanaged, selected = m.Selected }).ToList(),
                 probes = Registry().Where(c => ProbeKinds.Contains(c.Kind)).Select(c => new
                 {
@@ -655,7 +653,15 @@ internal sealed class Launcher : IAsyncDisposable
     {
         try { return ProfilesIn(Mo2Instance.Folders(inst).ProfilesDir); }
         catch (Exception ex) when (SettingsReadFailed(ex))
-        { throw new InvalidOperationException("The profiles could not be read; wait for MO2 to finish updating its settings and try again.", ex); }
+        { throw new InvalidOperationException(ReadFailure("The profiles", ex), ex); }
+    }
+
+    /// <summary>Repaint the opened instance's picker without rereading the INI; new profile folders remain visible.</summary>
+    internal string[] ProfilesFor(string inst)
+    {
+        lock (_gate)
+            return _folders is { } f && string.Equals(OutputFolderPolicy.Full(inst), Instance, StringComparison.OrdinalIgnoreCase)
+                ? ProfilesIn(f.ProfilesDir) : ProfilesOf(inst);
     }
 
     static string[] ProfilesIn(string dir) => Directory.Exists(dir)
@@ -665,6 +671,13 @@ internal sealed class Launcher : IAsyncDisposable
     static bool SettingsReadFailed(Exception ex) => ex is IOException or UnauthorizedAccessException
         || ex is InvalidOperationException { InnerException: IOException or UnauthorizedAccessException };
 
+    static bool SharingViolation(Exception ex) => ex is IOException && (ex.HResult == unchecked((int)0x80070020) || ex.HResult == unchecked((int)0x80070021))
+        || ex is InvalidOperationException { InnerException: { } inner } && SharingViolation(inner);
+
+    static string ReadFailure(string what, Exception ex) => SharingViolation(ex)
+        ? $"{what} could not be read because a file is in use; let the program updating it finish and try again."
+        : $"{what} could not be read ({ex.Message.TrimEnd('.')}); check the named path and its access permissions.";
+
     string? OutputVerdict()
     {
         if (Instance is null || Output is null) return null;
@@ -673,7 +686,9 @@ internal sealed class Launcher : IAsyncDisposable
         catch (InvalidOperationException ex)
         {
             MemoryFailure.ThrowIfOutOfMemory(ex);
-            return "The Output Folder could not be checked against MO2's current settings; check MO2 Settings > Paths and try again.";
+            return SharingViolation(ex)
+                ? "The Output Folder could not be checked while MO2's settings file is in use; let the program updating it finish and try again."
+                : ex.Message;
         }
     }
 }

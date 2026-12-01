@@ -64,6 +64,31 @@ public sealed class LauncherFolderReadTests : IAsyncLifetime
     }
 
     [Fact]
+    public void New_profiles_appear_without_reopening_or_reading_locked_settings()
+    {
+        Directory.CreateDirectory(Path.Combine(Profiles("first"), "new-profile"));
+        using var held = LockIni();
+        var state = JsonSerializer.SerializeToElement(_launcher.Project());
+        Assert.Equal(new[] { "first", "new-profile" }, state.GetProperty("profiles").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal(new[] { "first", "new-profile" }, _launcher.ProfilesFor(Instance));
+    }
+
+    [Fact]
+    public void Invalid_settings_keep_the_named_setting_and_remedy_in_the_output_verdict()
+    {
+        _launcher.SetOutput(Mods("first"));
+        File.WriteAllText(Ini, "[Settings]\nmod_directory=relative-folder\n");
+        var state = JsonSerializer.SerializeToElement(_launcher.Project());
+        string? verdict = state.GetProperty("outputVerdict").GetString();
+        Assert.Contains("mod_directory", verdict);
+        Assert.Contains("absolute folder path", verdict);
+        Assert.Contains("Settings > Paths", verdict);
+        Assert.DoesNotContain("try again", verdict);
+        var error = Assert.Throws<InvalidOperationException>(() => Launcher.ProfilesOf(Instance));
+        Assert.Contains("mod_directory", error.Message);
+    }
+
+    [Fact]
     public void A_locked_output_recheck_is_reported_and_never_called_allowed()
     {
         // Choosing the mods root leaves no default Work Folder, so no background world read starts.
@@ -140,16 +165,54 @@ public sealed class LauncherFolderPickerTests
                 const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
                 var input = (System.Windows.Controls.TextBox)typeof(LauncherView).GetField("Instance", flags)!.GetValue(null)!;
                 var status = (System.Windows.Controls.TextBlock)typeof(LauncherView).GetField("Status", flags)!.GetValue(null)!;
+                var picker = (System.Windows.Controls.ComboBox)typeof(LauncherView).GetField("Profile", flags)!.GetValue(null)!;
                 string before = input.Text, priorStatus = status.Text;
+                var priorItems = picker.ItemsSource; string priorProfile = picker.Text;
                 try
                 {
                     input.Text = instance;
                     input.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.UIElement.LostFocusEvent));
                     Assert.Contains("try again", status.Text, StringComparison.OrdinalIgnoreCase);
                 }
-                finally { input.Text = before; status.Text = priorStatus; }
+                finally { input.Text = before; status.Text = priorStatus; picker.ItemsSource = priorItems; picker.Text = priorProfile; }
             });
         }
         finally { Directory.Delete(instance, true); }
+    }
+
+    [Fact]
+    public async Task Repainting_the_opened_picker_keeps_the_action_status_when_the_ini_is_locked()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "sw-open-picker-" + Guid.NewGuid().ToString("N"));
+        var instance = Path.Combine(root, "instance");
+        Directory.CreateDirectory(Path.Combine(instance, "profiles", "Example"));
+        File.WriteAllText(Path.Combine(instance, "profiles", "Example", "modlist.txt"), "");
+        var ini = Path.Combine(instance, "ModOrganizer.ini");
+        File.WriteAllText(ini, "[General]\n");
+        try
+        {
+            await using var launcher = new Launcher { SettingsPath = Path.Combine(root, "settings.json") };
+            await launcher.OpenProfileAsync("free", instance, "Example", Path.Combine(root, "game"));
+            using var held = new FileStream(ini, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            ShellCollection.Ui.Value.Invoke(() =>
+            {
+                LauncherView.Build();
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+                var input = (System.Windows.Controls.TextBox)typeof(LauncherView).GetField("Instance", flags)!.GetValue(null)!;
+                var status = (System.Windows.Controls.TextBlock)typeof(LauncherView).GetField("Status", flags)!.GetValue(null)!;
+                var picker = (System.Windows.Controls.ComboBox)typeof(LauncherView).GetField("Profile", flags)!.GetValue(null)!;
+                string before = input.Text, priorStatus = status.Text, priorProfile = picker.Text;
+                var priorItems = picker.ItemsSource;
+                try
+                {
+                    input.Text = instance; status.Text = "the Output Folder is set";
+                    LauncherView.FillProfiles(launcher);
+                    Assert.Equal("the Output Folder is set", status.Text);
+                    Assert.Equal(new[] { "Example" }, picker.Items.Cast<string>());
+                }
+                finally { input.Text = before; status.Text = priorStatus; picker.ItemsSource = priorItems; picker.Text = priorProfile; }
+            });
+        }
+        finally { Directory.Delete(root, true); }
     }
 }
