@@ -100,8 +100,15 @@ internal static class ScanPipeline
         return (level, working ? share : 0);
     }
 
-    /// <summary>A check's name on its tube: the tile's name without its family ("Masters and Order").</summary>
-    internal static string ShortName(string id) { var n = ProbeNames.Of(id); int c = n.IndexOf(": ", StringComparison.Ordinal); return c < 0 ? n : n[(c + 2)..]; }
+    /// <summary>A check's name on its tube: its title (<see cref="ProbeNames.Title"/>), the same everywhere the app names it;
+    /// a check with no title, its id in words without the family.</summary>
+    internal static string ShortName(string id)
+    {
+        var n = ProbeNames.Of(id);
+        if (ProbeNames.Title(id) is not null) return n;
+        int c = n.IndexOf(": ", StringComparison.Ordinal);
+        return c < 0 ? n : n[(c + 2)..];
+    }
 
     /// <summary>The channel before a scan, or for a scan with no record yet: every planned check waiting.</summary>
     internal static PipeModel Ready(IReadOnlyList<PipePlanned> plan) =>

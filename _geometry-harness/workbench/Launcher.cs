@@ -119,7 +119,7 @@ internal sealed class Launcher : IAsyncDisposable
         if (RunTask is { IsCompleted: false }) throw new InvalidOperationException("A scan is running; switch checks on or off when it has finished.");
         var c = Registry().FirstOrDefault(x => string.Equals(x.Id, check?.Trim(), StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidOperationException($"'{check}' is not a check; read workbench_state project launcher for the checks.");
-        if (!ProbeKinds.Contains(c.Kind) || c.Held) throw new InvalidOperationException($"{ScanPipeline.ShortName(c.Id)} is not one of the checks a scan runs, so it has no switch.");
+        if (!ProbeKinds.Contains(c.Kind) || c.Held) throw new InvalidOperationException($"\"{ScanPipeline.ShortName(c.Id)}\" is not one of the checks a scan runs, so it has no switch.");
         string name = ScanPipeline.ShortName(c.Id);
         lock (_gate)
         {
@@ -127,13 +127,13 @@ internal sealed class Launcher : IAsyncDisposable
             {
                 SwitchedOff.Remove(c.Id);
                 if (c.Id == Conditional && SwitchedOff.Remove(Census))
-                    return $"{name} is on, and {ScanPipeline.ShortName(Census)} with it: {name} needs its list of enable markers.";
-                return $"{name} is on.";
+                    return $"\"{name}\" is on, and \"{ScanPipeline.ShortName(Census)}\" with it: it makes the list of enable markers \"{name}\" needs.";
+                return $"\"{name}\" is on.";
             }
             SwitchedOff.Add(c.Id);
             if (c.Id == Census && SwitchedOff.Add(Conditional))
-                return $"{name} is off, and {ScanPipeline.ShortName(Conditional)} with it: it needs {name}'s list of enable markers.";
-            return $"{name} is off.";
+                return $"\"{name}\" is off, and \"{ScanPipeline.ShortName(Conditional)}\" with it: it needs the list of enable markers \"{name}\" makes.";
+            return $"\"{name}\" is off.";
         }
     }
 
@@ -430,7 +430,7 @@ internal sealed class Launcher : IAsyncDisposable
             foreach (var c in hits)
             {
                 if (!ProbeKinds.Contains(c.Kind))
-                    throw new InvalidOperationException($"{ProbeNames.Of(c.Id)} is not a check a scan runs (it {ProbeNames.NotAProbe(c.Kind)}), so it is not run from here.");
+                    throw new InvalidOperationException($"\"{ProbeNames.Of(c.Id)}\" is not a check a scan runs (it {ProbeNames.NotAProbe(c.Kind)}), so it is not run from here.");
                 if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"'{c.Id}' cannot run here: {why}.");
                 picked.Add(c.Id);
             }
@@ -441,9 +441,9 @@ internal sealed class Launcher : IAsyncDisposable
             Probes.Clear(); Probes.AddRange(picked.Distinct()); AddedFor.Clear();
             // conditional geometry reads the switch census's receipt ({switchMap}), and runs only at depth deep
             if (Probes.Contains("state.conditional-geometry") && !Probes.Contains("state.switch-census"))
-            { Probes.Add("state.switch-census"); AddedFor["state.switch-census"] = $"{ProbeNames.Of("state.conditional-geometry")} needs its list of enable markers"; }
+            { Probes.Add("state.switch-census"); AddedFor["state.switch-census"] = $"\"{ProbeNames.Of("state.conditional-geometry")}\" needs its list of enable markers"; }
             if (Probes.Contains("state.conditional-geometry"))
-                extra = $"; {ProbeNames.Of("state.conditional-geometry")} runs only in a thorough run, so the whole run is thorough" + (AddedFor.Count > 0 ? $", and {ProbeNames.Of("state.switch-census")} was added for it" : "");
+                extra = $"; \"{ProbeNames.Of("state.conditional-geometry")}\" runs only in a thorough run, so the whole run is thorough" + (AddedFor.Count > 0 ? $", and \"{ProbeNames.Of("state.switch-census")}\" was added for it" : "");
         }
         return $"{Probes.Count} check(s) selected" + extra;
     }
@@ -547,7 +547,7 @@ internal sealed class Launcher : IAsyncDisposable
         {
             var c = reg.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException($"'{id}' is not a check of the registry; read workbench_state project launcher for the checks.");
-            if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"{ProbeNames.Of(c.Id)} cannot run here: {why}.");
+            if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"\"{ProbeNames.Of(c.Id)}\" cannot run here: {why}.");
             list.Add(c.Id);
         }
         if (list.Contains("state.conditional-geometry") && !list.Contains("state.switch-census")) list.Add("state.switch-census");

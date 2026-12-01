@@ -314,11 +314,30 @@ public sealed class LauncherUiTests : IDisposable
     }
 
     [Fact]
-    public void Probe_names_read_as_words()
+    public void Every_check_has_one_plain_title_used_wherever_the_app_names_it()
     {
-        Assert.Equal("Loadability: Masters and Order", ProbeNames.Of("loadability.masters-and-order"));
-        Assert.Equal("Geometry: BOS Overlay", ProbeNames.Of("geometry.bos-overlay"));
-        Assert.Equal("State: Switch Census", ProbeNames.Of("state.switch-census"));
+        // the owner's titles (decisions rows 185 and 186), kept in one place beside the descriptions
+        Assert.Equal("Missing masters and load order", ProbeNames.Of("loadability.masters-and-order"));
+        Assert.Equal("Base Object Swapper swaps", ProbeNames.Of("geometry.bos-overlay"));
+        Assert.Equal("Objects that switch on and off", ProbeNames.Of("state.switch-census"));
+        Assert.Equal("Objects left floating in removed rooms", ProbeNames.Of("geometry.fixture-empty-space"));
+        Assert.Equal("Quest markers and objects moved apart", ProbeNames.Of("functional.quest-alias-split"));
+        // no word a lay modder would have to look up, in a title or in the description that is its tube's tooltip
+        var banned = new[] { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP", "emit", "arm " };
+        foreach (var c in Launcher.Registry())
+        {
+            var title = ProbeNames.Title(c.Id);
+            Assert.False(title is null, $"{c.Id} has no title");
+            Assert.Equal(title, ProbeNames.Of(c.Id));
+            Assert.Equal(title, ScanPipeline.ShortName(c.Id));      // the channel, the Findings tab and the sentences agree
+            foreach (var b in banned)
+            {
+                Assert.DoesNotContain(b, title!, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(b, ProbeNames.Says(c.Id), StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        Assert.Equal(Launcher.Registry().Count, Launcher.Registry().Select(c => ProbeNames.Of(c.Id)).Distinct().Count());   // no two alike
+        Assert.Equal("Records: No Such Check", ProbeNames.Of("records.no-such-check"));                                    // an unknown id, in words
     }
 
     [Fact]

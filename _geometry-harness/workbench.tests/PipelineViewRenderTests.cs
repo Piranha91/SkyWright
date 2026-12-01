@@ -37,10 +37,10 @@ public sealed class PipelineViewRenderTests
             if (c.Bypass is not null) return c;
             i++;
             return i < 5 ? c with { State = "done", Without = done, With = done }
-                : c.Name == "Land Seams" ? c with { State = "running", Without = done, With = new PipeRun("running", 2, Exe: "seamprobe", Pass: "pass 1 of 3") }
-                : c.Name == "Water Boundaries" ? c with { Without = done } : c;
+                : c.Id == "environment.land-seams" ? c with { State = "running", Without = done, With = new PipeRun("running", 2, Exe: "seamprobe", Pass: "pass 1 of 3") }
+                : c.Id == "environment.water-boundaries" ? c with { Without = done } : c;
         }).ToList();
-        return new PipeModel("checking", 4, "waiting", checks, 4, 15, "Land Seams", 294);
+        return new PipeModel("checking", 4, "waiting", checks, 4, 15, "Gaps in the landscape", 294);
     }
 
     [Fact]
@@ -80,8 +80,8 @@ public sealed class PipelineViewRenderTests
         });
         Assert.True(failed is null, "the channel did not draw: " + failed);
         Assert.Contains("12 to review", said);
-        Assert.Contains("BOS Overlay · not needed, no swap files here", said);
-        Assert.Contains("Quest Alias Split · switched off", said);
+        Assert.Contains("Base Object Swapper swaps · not needed, no swap files here", said);
+        Assert.Contains("Quest markers and objects moved apart · switched off", said);
         Assert.Contains("with JK's Skyrim · pass 1 of 3 · 0:02 · usually about 0:22", said);
     }
 

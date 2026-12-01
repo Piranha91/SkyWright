@@ -69,6 +69,13 @@ public sealed class StartPageWordsTests
         });
         Assert.True(failed is null, "the Start tab did not build: " + failed);
         Assert.Contains("Conflict Detection Workflow", words!);
+        // each check's tube is named by its title and says what it looks for in its tooltip
+        Assert.Contains("Overlapping objects", words!);
+        Assert.Contains(ProbeNames.Says("geometry.object-overlap"), words!);
+        string? tip = null, bypassTip = null;
+        ShellCollection.Ui.Value.Invoke(() => { tip = PipelineView.TipOf("geometry.route-cut"); bypassTip = PipelineView.TipOf("geometry.bos-overlay"); });
+        Assert.Equal(ProbeNames.Says("geometry.route-cut"), tip);
+        Assert.Equal(ProbeNames.Says("geometry.bos-overlay"), bypassTip);
         var probe = words!.Where(w => w.Contains("probe", StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
         Assert.True(probe.Count == 0, "the page says probe: " + string.Join(" | ", probe));
     }

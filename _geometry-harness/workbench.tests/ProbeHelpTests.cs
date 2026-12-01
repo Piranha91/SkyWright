@@ -96,7 +96,7 @@ public sealed class ProbeHelpTests
         });
         Assert.True(failed is null, "a check line did not build: " + failed);
         // CORRECTED (r12, defect 4): the check is named in words (ProbeNames), its state in plain words, and the line wraps
-        Assert.Contains("Geometry: Object Overlap: ran, 3 row(s)", probeText);
+        Assert.Contains("Overlapping objects: ran, 3 row(s)", probeText);
         Assert.Equal("geometry.object-overlap", probeTag);
         Assert.Equal("Records: No Such Check: could not run: it needs the game running", otherContent);
         Assert.Equal(0, otherButtons);
@@ -136,11 +136,11 @@ public sealed class ProbeHelpTests
             catch (Exception ex) { failed = ex; }
         });
         Assert.True(failed is null, "a line did not build: " + failed);
-        Assert.Equal("Geometry: BOS Overlay: does not apply here: the configuration lists no overlay (BOS ini) files.", seen[0].Text);
-        Assert.Equal("Environment: Occlusion: cannot be checked yet: no natural-defect occlusion detector exists to adapt.", seen[1].Text);
-        Assert.Equal("Environment: Generated Output Regeneration: a step done by hand: regenerating LOD is outside the controller's scope.", seen[2].Text);
-        Assert.Equal("Geometry: Object Overlap: could not run: it needs the game running", seen[3].Text);
-        Assert.Equal("Geometry: Object Overlap: its result was refused: receipt-invalid: the emit has no rows", seen[4].Text);
+        Assert.Equal("Base Object Swapper swaps: does not apply here: the configuration lists no overlay (BOS ini) files.", seen[0].Text);
+        Assert.Equal("Wrongly hidden objects (experimental): cannot be checked yet: no natural-defect occlusion detector exists to adapt.", seen[1].Text);
+        Assert.Equal("Generated files to rebuild: a step done by hand: regenerating LOD is outside the controller's scope.", seen[2].Text);
+        Assert.Equal("Overlapping objects: could not run: it needs the game running", seen[3].Text);
+        Assert.Equal("Overlapping objects: its result was refused: receipt-invalid: the emit has no rows", seen[4].Text);
         Assert.Equal(new[] { Brushes.DarkGray, Brushes.DarkGray, Brushes.DarkGray, Brushes.Salmon, Brushes.Salmon }, seen.Take(5).Select(x => x.Fore));
         Assert.All(seen, x => Assert.Equal(TextWrapping.Wrap, x.Wrap));
         Assert.StartsWith("183. xxx", seen[5].Text);

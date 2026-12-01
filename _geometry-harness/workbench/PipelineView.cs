@@ -48,6 +48,14 @@ internal static class PipelineView
 
     static SolidColorBrush B(string hex) => Theme.Brush(hex);
 
+    /// <summary>A tube's tooltip: what its check looks for (<see cref="ProbeNames.Says"/>); none for the steps around them.</summary>
+    static string? Says(string id) => ProbeNames.Says(id) is { Length: > 0 } s ? s : null;
+
+    /// <summary>The tooltip a check's tube shows now, for the state tools and tests; null when it shows none.</summary>
+    internal static string? TipOf(string id) =>
+        Tubes.TryGetValue(id, out var t) ? (t.Shell.Parent as FrameworkElement)?.ToolTip as string
+        : Lines.TryGetValue(id, out var l) ? (l.Parent as FrameworkElement)?.ToolTip as string : null;
+
     /// <summary>Draw <paramref name="m"/>. The rows are rebuilt only when the checks or their bypasses change; otherwise
     /// each tube's fill, stripes, words and colours are set in place.</summary>
     internal static void Show(PipeModel m, string mod, Func<string?, double?> usual)
@@ -176,7 +184,7 @@ internal static class PipelineView
 
     static FrameworkElement BypassLine(string id, string label, string? switchFor, double h)
     {
-        var g = new Grid { Height = h };
+        var g = new Grid { Height = h, ToolTip = Says(id), Background = Brushes.Transparent };
         var line = new Border { Height = 6, CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center, Background = B(Grey) };
         Lines[id] = line;
         g.Children.Add(line);
@@ -229,7 +237,7 @@ internal static class PipelineView
         words.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(pill, 1);
         words.Children.Add(nameText); words.Children.Add(pill);
-        var g = new Grid { Height = h };
+        var g = new Grid { Height = h, ToolTip = Says(id) };
         g.Children.Add(shell); g.Children.Add(words);
         ToggleButton? sw = null;
         if (switchFor is not null) { sw = MakeSwitch(switchFor, lane, h); g.Children.Add(sw); }

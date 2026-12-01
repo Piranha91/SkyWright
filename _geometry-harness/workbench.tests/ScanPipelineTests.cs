@@ -212,8 +212,8 @@ public sealed class ScanPipelineTests : IDisposable
         Rec("contactprobe-candidate-01", t, t + 10, parent: "ordersweep-x"); Rec("diff-contactprobe-candidate-01", t + 10, t + 11, parent: "ordersweep-x");
         Rec("navownprobe-candidate-01", t + 12, null, parent: "ordersweep-x");
         var m = Read(t + 20);
-        Assert.Equal("done", m.Checks.Single(c => c.Name == "Placement Contact").With.State);
-        Assert.Equal("pass 1 of 2", m.Checks.Single(c => c.Name == "Navmesh Ownership").With.Pass);
+        Assert.Equal("done", m.Checks.Single(c => c.Id == "geometry.placement-contact").With.State);
+        Assert.Equal("pass 1 of 2", m.Checks.Single(c => c.Id == "geometry.navmesh-ownership").With.Pass);
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public sealed class ScanPipelineTests : IDisposable
         Row("geometry.route-cut", "baseline", "not-applicable");
         Check("geometry.route-cut", "candidate-01", "blockprobe", 1500, null, stage: new RunStage { Id = "scan", Processed = 14, Total = 14, Unit = "plugins" });
         Row("geometry.route-cut", "candidate-01", "running");
-        var route = Read(1510).Checks.Single(c => c.Name == "Route Cut");
+        var route = Read(1510).Checks.Single(c => c.Id == "geometry.route-cut");
         Assert.Equal("na", route.Without.State);
         Assert.Equal((0.0, 1.0), ScanPipeline.Fill(route));            // no level, and the working stripes fill the tube
 
@@ -236,7 +236,7 @@ public sealed class ScanPipelineTests : IDisposable
         Row("geometry.route-cut", "baseline", "not-applicable"); Row("geometry.route-cut", "candidate-01", "completed", "finding");
         Check("environment.lighting", "candidate-01", "lightprobe", 1600, null, stage: new RunStage { Id = "cells", Processed = 298, Total = 360, Unit = "scenes" });
         Row("environment.lighting", "candidate-01", "running");
-        var light = Read(1620).Checks.Single(c => c.Name == "Lighting");
+        var light = Read(1620).Checks.Single(c => c.Id == "environment.lighting");
         Assert.Equal("na", light.Without.State);
         var (level, working) = ScanPipeline.Fill(light);
         Assert.Equal(298.0 / 360, level, 6);
@@ -313,7 +313,7 @@ public sealed class ScanPipelineTests : IDisposable
     {
         Pipe("evaluate");
         Check("geometry.declared-dependencies", "candidate-01", "overlapprobe", 1500, null, stage: new RunStage { Id = "emit-artifact", Processed = 0, Total = 1, Unit = "artifacts" });
-        var deps = Read(1510).Checks.Single(c => c.Name == "Declared Dependencies");
+        var deps = Read(1510).Checks.Single(c => c.Id == "geometry.declared-dependencies");
         Assert.Equal("running", deps.With.State);
         Assert.Null(deps.With.Fraction);
         Assert.Null(deps.With.Count);
@@ -333,8 +333,8 @@ public sealed class ScanPipelineTests : IDisposable
         gone.ProcessStartUtc = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
         File.WriteAllText(Path.Combine(_run, "runlog", "active", gone.RunId + ".json"), JsonSerializer.Serialize(gone, RunContract.Json));
         var m = Read(950);
-        Assert.Equal("done", m.Checks.Single(c => c.Name == "Placement Contact").Without.State);
-        var quest = m.Checks.Single(c => c.Name == "Quest Alias Split");
+        Assert.Equal("done", m.Checks.Single(c => c.Id == "geometry.placement-contact").Without.State);
+        var quest = m.Checks.Single(c => c.Id == "functional.quest-alias-split");
         Assert.Equal("failed", quest.State);
     }
 
@@ -437,16 +437,16 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("checking", m.Phase);
         Assert.Equal(4, m.Done);
         Assert.Equal(15, m.Planned);
-        var seams = m.Checks.Single(c => c.Name == "Land Seams");
+        var seams = m.Checks.Single(c => c.Id == "environment.land-seams");
         Assert.Equal("running", seams.State);
         Assert.Equal("done", seams.Without.State);
         Assert.Equal("running", seams.With.State);
         Assert.Null(seams.With.Fraction);                         // a plugin read is not the probe's work: no level
         Assert.Equal("pass 1 of 3", seams.With.Pass);
-        Assert.Equal("done", m.Checks.Single(c => c.Name == "Masters and Order").State);   // the ledger accepts scopeprobe's exit 1
-        Assert.Equal("waiting", m.Checks.Single(c => c.Name == "Water Boundaries").With.State);
-        Assert.Equal("bypass", m.Checks.Single(c => c.Name == "BOS Overlay").State);
-        Assert.Equal("Check 5 of 15 · Land Seams · 5:02 so far", ScanPipeline.TopLine(m));
+        Assert.Equal("done", m.Checks.Single(c => c.Id == "loadability.masters-and-order").State);   // the ledger accepts scopeprobe's exit 1
+        Assert.Equal("waiting", m.Checks.Single(c => c.Id == "environment.water-boundaries").With.State);
+        Assert.Equal("bypass", m.Checks.Single(c => c.Id == "geometry.bos-overlay").State);
+        Assert.Equal("Check 5 of 15 · Gaps in the landscape · 5:02 so far", ScanPipeline.TopLine(m));
         Assert.Equal($"with {Mod} · pass 1 of 3 · 0:02 · usually about 0:22", ScanPipeline.RunWords(Mod, true, seams.With, 22));
         Assert.Equal($"with {Mod} · pass 1 of 3 · 0:02", ScanPipeline.RunWords(Mod, true, seams.With, null));
     }
@@ -457,7 +457,7 @@ public sealed class ScanPipelineTests : IDisposable
         Pipe("evaluate");
         Check("environment.lighting", "candidate-01", "lightprobe", 1600, null, stage: new RunStage { Id = "cells", Processed = 298, Total = 360, Unit = "scenes" });
         Row("environment.lighting", "candidate-01", "running");
-        var light = Read(1620).Checks.Single(c => c.Name == "Lighting");
+        var light = Read(1620).Checks.Single(c => c.Id == "environment.lighting");
         Assert.Equal("running", light.State);
         Assert.Equal(298.0 / 360, light.With.Fraction!.Value, 6);
         Assert.Equal("298 of 360 scenes", light.With.Count);
@@ -472,9 +472,9 @@ public sealed class ScanPipelineTests : IDisposable
         Row("records.contested-fields", "baseline", "completed", "no-finding");
         Check("records.contested-fields", "candidate-01", "recordprobe", 1502, null);
         var m = Read(1510);
-        Assert.Equal("running", m.Checks.Single(c => c.Name == "Contested Fields").State);
-        Assert.Equal("done", m.Checks.Single(c => c.Name == "Contested Fields").Without.State);
-        var cell = m.Checks.Single(c => c.Name == "Cell Attributes");
+        Assert.Equal("running", m.Checks.Single(c => c.Id == "records.contested-fields").State);
+        Assert.Equal("done", m.Checks.Single(c => c.Id == "records.contested-fields").Without.State);
+        var cell = m.Checks.Single(c => c.Id == "records.cell-attributes");
         Assert.Equal("waiting", cell.State);
         Assert.Equal("waiting", cell.Without.State);
     }
@@ -487,7 +487,7 @@ public sealed class ScanPipelineTests : IDisposable
         Rec("seamprobe-candidate-01", 300, null, parent: "ordersweep-x");
         var m = Read(310, ended: true, stopped: true);
         Assert.Equal("stopped", m.Phase);
-        Assert.Equal("stopped", m.Checks.Single(c => c.Name == "Land Seams").State);
+        Assert.Equal("stopped", m.Checks.Single(c => c.Id == "environment.land-seams").State);
         Assert.Equal("Stopped after 4 checks of 15 · 5:10", ScanPipeline.TopLine(m));
     }
 
@@ -501,10 +501,10 @@ public sealed class ScanPipelineTests : IDisposable
         Check("geometry.route-cut", "candidate-01", "blockprobe", 850, 899);
         Row("geometry.route-cut", "candidate-01", "completed", "finding");
         var m = Read(915);
-        var quest = m.Checks.Single(c => c.Name == "Quest Alias Split");
+        var quest = m.Checks.Single(c => c.Id == "functional.quest-alias-split");
         Assert.Equal("failed", quest.State);
         Assert.Equal("did not finish", quest.Result);
-        var route = m.Checks.Single(c => c.Name == "Route Cut");
+        var route = m.Checks.Single(c => c.Id == "geometry.route-cut");
         Assert.Equal("na", route.Without.State);
         Assert.Equal("done", route.State);
         Assert.Equal("found something", route.Result);
@@ -519,8 +519,8 @@ public sealed class ScanPipelineTests : IDisposable
         var m = Read(1500, ended: true, found: new Dictionary<string, int> { ["geometry.route-cut"] = 4 });
         Assert.Equal("done", m.Phase);
         Assert.Equal(15, m.Done);
-        Assert.Equal(4, m.Checks.Single(c => c.Name == "Route Cut").Found);
-        Assert.Equal("nothing found", m.Checks.Single(c => c.Name == "Lighting").Result);
+        Assert.Equal(4, m.Checks.Single(c => c.Id == "geometry.route-cut").Found);
+        Assert.Equal("nothing found", m.Checks.Single(c => c.Id == "environment.lighting").Result);
         Assert.Equal("Finished in 25:00", ScanPipeline.TopLine(m));
     }
 
@@ -532,7 +532,7 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("preparing", m.Phase);
         Assert.Equal(3, m.PrepPart);
         Assert.Equal(14, m.Planned);
-        Assert.Equal("switched off", m.Checks.Single(c => c.Name == "Quest Alias Split").Bypass);
+        Assert.Equal("switched off", m.Checks.Single(c => c.Id == "functional.quest-alias-split").Bypass);
         Assert.Equal("Getting ready · planning the checks · 1:00 so far", ScanPipeline.TopLine(m));
     }
 
@@ -562,11 +562,11 @@ public sealed class ScanPipelineTests : IDisposable
         var l = new Launcher();
         Assert.Contains("state.switch-census", l.SwitchedOn());
         var said = l.SetSwitch("state.switch-census", false);
-        Assert.Equal("Switch Census is off, and Conditional Geometry with it: it needs Switch Census's list of enable markers.", said);
+        Assert.Equal("\"Objects that switch on and off\" is off, and \"Clashes after objects switch on\" with it: it needs the list of enable markers \"Objects that switch on and off\" makes.", said);
         Assert.DoesNotContain("state.switch-census", l.SwitchedOn());
         Assert.DoesNotContain("state.conditional-geometry", l.SwitchedOn());
         Assert.Equal("switched off", l.Planned().Single(p => p.Id == "state.conditional-geometry").Bypass);
-        Assert.Equal("Conditional Geometry is on, and Switch Census with it: Conditional Geometry needs its list of enable markers.", l.SetSwitch("state.conditional-geometry", true));
+        Assert.Equal("\"Clashes after objects switch on\" is on, and \"Objects that switch on and off\" with it: it makes the list of enable markers \"Clashes after objects switch on\" needs.", l.SetSwitch("state.conditional-geometry", true));
         Assert.Contains("state.switch-census", l.SwitchedOn());
         Assert.Throws<InvalidOperationException>(() => l.SetSwitch("loadability.dangling-references", false));   // held: not in a scan
     }
