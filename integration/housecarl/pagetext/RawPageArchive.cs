@@ -3,21 +3,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace AdviceProbe;
+namespace PageText;
 
-/// <summary>A full provider archive, validated before the advice extractor sees it; never writes or fetches.</summary>
+/// <summary>A full provider archive, validated before page preparation; never writes or fetches.</summary>
 internal sealed record RawPageArchive(JsonElement Data, string ReadDate, string Provenance, DateTimeOffset? ReadAt,
     string SourcePath, string Sha256)
 {
-    internal static string DefaultCatalog()
-    {
-        string? direct = Environment.GetEnvironmentVariable("HOUSECARL_NEXUS_CATALOG_DIR");
-        if (!string.IsNullOrWhiteSpace(direct)) return direct.Trim();
-        string? data = Environment.GetEnvironmentVariable("HOUSECARL_DATA_DIR");
-        if (!string.IsNullOrWhiteSpace(data)) return Path.Combine(data.Trim(), "nexus-catalog");
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "houseCARL", "nexus-catalog");
-    }
-
     internal static RawPageArchive Read(int id, string file)
     {
         try
@@ -97,5 +88,5 @@ internal sealed record RawPageArchive(JsonElement Data, string ReadDate, string 
     static bool Errors(JsonElement e) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty("errors", out var errors)
         && errors.ValueKind != JsonValueKind.Null && (errors.ValueKind != JsonValueKind.Array || errors.GetArrayLength() != 0);
     static string OneLine(string text) => string.Join(" ", text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
-    static InvalidDataException Bad(int id, string why) => new($"mod {id}'s advice provider is unavailable: {why}; pass --page {id}=FILE with a full raw response and its source date (--offline, no catalogue writes).");
+    static InvalidDataException Bad(int id, string why) => new($"mod {id}'s saved page is unavailable: {why}; pass --page {id}=FILE with a full raw response and its source date (no catalogue writes).");
 }

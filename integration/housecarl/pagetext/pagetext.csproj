@@ -11,8 +11,6 @@
   <ItemGroup>
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
-    <!-- One archive validator during the consumer migration; it moves here when the extractor is removed. -->
-    <Compile Include="..\adviceprobe\RawPageArchive.cs" Link="RawPageArchive.cs" />
     <Compile Include="$(SkyWrightHarness)_shared\HarnessTarget.cs" Link="HarnessTarget.cs" />
     <Compile Include="$(SkyWrightHarness)_shared\Configuration.cs" Link="Configuration.cs" />
     <Compile Include="$(SkyWrightHarness)_shared\SyntheticOrder.cs" Link="SyntheticOrder.cs" />

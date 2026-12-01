@@ -46,8 +46,8 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do the model claims quote the exact saved page, and do their proposed references and conditions match the named profile facts?](#tool-authorreading) — `authorreading`
 - [Do the module entry points default to the owned reader and preserve explicit command precedence?](#tool-integration-housecarl-tests-test_reader_defaults.py) — `integration/housecarl/tests/test_reader_defaults.py`
 - [Do the report and reel give a verdict and next step per patch, say unfinished testing first, name one patch per outcome, show every produced picture, and plan the reel's counts, labels, pages and closing in the report's terms?](#tool-integration-housecarl-tests-test_reader_rules.py) — `integration/housecarl/tests/test_reader_rules.py`
+- [Do the report and reel retain shared record flags and names, patch-search provenance, AI reading claims and absent readings, and joined sibling media?](#tool-integration-housecarl-tests-test_report_reel_batch_2.py) — `integration/housecarl/tests/test_report_reel_batch_2.py`
 - [Do the report and reel say a single case in the singular, one reason per unchecked check, offline renders as renders, the location list's share of the load order, places by name or grid, forward-versus-carry-both, worse patch placements, a patch's lines on its own pair only, and relative PDF links?](#tool-integration-housecarl-tests-test_report_reel_batch.py) — `integration/housecarl/tests/test_report_reel_batch.py`
-- [Do the report lane and orderleads read the shared record-flag table, do the report and reel name a mod the same way, does the patch search keep its unread listings, hub paths and build, does the author-advice count include stated clashes, and does the reel read media from every joined sibling?](#tool-integration-housecarl-tests-test_report_reel_batch_2.py) — `integration/housecarl/tests/test_report_reel_batch_2.py`
 - [Do the winning mesh bounds disagree with the plugin's stored bounds?](#tool-geoprobe) — `geoprobe`
 - [Do two tier-2 recordings differ, and is each difference one a stage was expected to make?](#tool-tier2-compare) — `tier2-compare`
 - [Do viewprobe's point queries (--nav-at, --clear-at, --inside-at, --refs-at) answer or refuse in one sentence, never print nothing, on a run without an eye or with a malformed value?](#tool-_geometry-harness-tests-test_point_queries_answer_or_refuse.py) — `_geometry-harness/tests/test_point_queries_answer_or_refuse.py`
@@ -62,7 +62,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does a named compatibility patch cover the exact records a detector reported in conflict?](#tool-patchprobe) — `patchprobe`
 - [Does a navmesh comparison request get its measured top-down camera, both states and its refusals offline?](#tool-integration-housecarl-tests-test_capture_navmesh.py) — `integration/housecarl/tests/test_capture_navmesh.py`
 - [Does a navmesh vignette's earlier-version caption, on the reel strip and in the report, name the plugin the historical frame's own --nav-version draws (never the plan's re-cut history, and none when the frame names none), say which mod replaced that version, and keep a name ending in s free of an "s's" possessive, in the narration too?](#tool-integration-housecarl-tests-test_navmesh_caption.py) — `integration/housecarl/tests/test_navmesh_caption.py`
-- [Does a neighbour mod's page state a clash with the evaluated mod?](#tool-adviceprobe) — `adviceprobe`
 - [Does a placed light shine through an opaque surface, sit behind a wall or inside a solid, and how many lights reach each drawn shape?](#tool-lightprobe) — `lightprobe`
 - [Does a placed-object geometry row that holds in one order of a free pair and not the other reach the report as a load-order risk, with rows in both orders left out, unmeasured rows counted, drifted plugins named and mismatched orders refused?](#tool-integration-housecarl-tests-test_order_geometry.py) — `integration/housecarl/tests/test_order_geometry.py`
 - [Does a refused camera plan leave a labelled top-down fallback and keep its refusal?](#tool-_geometry-harness-viewprobe-tools-test_shotplan_fallback.py) — `_geometry-harness/viewprobe/tools/test_shotplan_fallback.py`
@@ -71,8 +70,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does a scene import skip a declared cell whose owning plugin the setup neither loads nor masters?](#tool-_geometry-harness-tests-test_declared_cell_presence.py) — `_geometry-harness/tests/test_declared_cell_presence.py`
 - [Does a shot in a batch equal the same shot rendered in a fresh process?](#tool-rendertwin) — `rendertwin`
 - [Does a vignette's capture camera pass the measured state's camera checks (inside test, the sightlines of the participants that setup places) in every other state it renders, try the next pose of the chain when one fails, refuse naming the state and the object when none passes, and keep its single camera when every state is clear?](#tool-integration-housecarl-tests-test_capture_every_state.py) — `integration/housecarl/tests/test_capture_every_state.py`
-- [Does adviceprobe find a clash stated on a neighbour's page, and does the evaluation pass the neighbours and record the clash rows?](#tool-integration-housecarl-tests-test_adviceprobe.py) — `integration/housecarl/tests/test_adviceprobe.py`
-- [Does adviceprobe read a full captured response beyond the rendering limit and refuse wrong, stale or incomplete provider identities without catalogue writes?](#tool-integration-housecarl-tests-test_advice_archive.py) — `integration/housecarl/tests/test_advice_archive.py`
 - [Does an evaluation plan run the same way from any working folder?](#tool-_geometry-harness-tests-test_plan_paths.py) — `_geometry-harness/tests/test_plan_paths.py`
 - [Does an exterior camera station stand on navmesh at its own level, eye at that level plus the eye height, while interiors keep one floor?](#tool-integration-housecarl-tests-test_exterior_stations.py) — `integration/housecarl/tests/test_exterior_stations.py`
 - [Does any record of a plugin file refer to a given object (its FormID through the plugin's masters, compressed records and script properties included)?](#tool-refscan) — `refscan`
@@ -111,6 +108,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does overlap attribution satisfy the independent acceptance controls?](#tool-_geometry-harness-tests-test_overlap_attribution_contract.py) — `_geometry-harness/tests/test_overlap_attribution_contract.py`
 - [Does overlap triage preserve locality, counterpart identity and incomplete reviews?](#tool-integration-housecarl-tests-test_overlap_triage.py) — `integration/housecarl/tests/test_overlap_triage.py`
 - [Does overlapprobe --reverse-of give the full reverse's emit, and refuse a baseline emit that is not this run's own?](#tool-_geometry-harness-tests-test_reverse_reconcile.py) — `_geometry-harness/tests/test_reverse_reconcile.py`
+- [Does pagetext refuse wrong, stale or incomplete saved-page identities without source-store writes?](#tool-integration-housecarl-tests-test_advice_archive.py) — `integration/housecarl/tests/test_advice_archive.py`
 - [Does patch.candidate-qualification qualify a supplied patch by its bytes without discovery, and read not-applicable on a plan with no supplied patch?](#tool-_geometry-harness-tests-test_candidate_qualification.py) — `_geometry-harness/tests/test_candidate_qualification.py`
 - [Does planeassess class plane edits, read placed primitives and test the frustum and rule shapes correctly?](#tool-_geometry-harness-planeassess-test_planeassess.py) — `_geometry-harness/planeassess/test_planeassess.py`
 - [Does reading a capture's arms side by side keep each arm's evidence its own, choose workers from memory, and report failure, stop and resume as one worker does?](#tool-integration-housecarl-tests-test_records_parallel.py) — `integration/housecarl/tests/test_records_parallel.py`
@@ -239,7 +237,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How can I read world coordinates from a top-down view?](#tool-viewprobe.grid) — `viewprobe.grid`
 - [How can I render report evidence without inspection overlays?](#tool-viewprobe.report-mode) — `viewprobe.report-mode`
 - [How can I render the same declared shots reproducibly?](#tool-viewprobe.worklist) — `viewprobe.worklist`
-- [How can I substitute adviceprobe in the AI-side overlay's fixture tests?](#tool-integration-housecarl-tests-fixtures-fakeprobes-adviceprobe.py) — `integration/housecarl/tests/fixtures/fakeprobes/adviceprobe.py`
 - [How can I substitute blockprobe in evaluation-controller fixture tests?](#tool-_geometry-harness-tests-fixtures-evalrun-fakeprobes-blockprobe.py) — `_geometry-harness/tests/fixtures/evalrun/fakeprobes/blockprobe.py`
 - [How can I substitute bosprobe in evaluation-controller fixture tests?](#tool-_geometry-harness-tests-fixtures-evalrun-fakeprobes-bosprobe.py) — `_geometry-harness/tests/fixtures/evalrun/fakeprobes/bosprobe.py`
 - [How can I substitute contactprobe in evaluation-controller fixture tests?](#tool-_geometry-harness-tests-fixtures-evalrun-fakeprobes-contactprobe.py) — `_geometry-harness/tests/fixtures/evalrun/fakeprobes/contactprobe.py`
@@ -365,7 +362,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [What is the package identity digest of a probe's or the controller's build folder, without starting Python?](#tool-runcontrol) — `runcontrol`
 - [What is the winning placement state without rendering frames?](#tool-viewprobe.winning-refs-dump) — `viewprobe.winning-refs-dump`
 - [What moves in this mesh, through which animations, and what space does the moving part sweep?](#tool-motionprobe) — `motionprobe`
-- [What ordering rules does the mod author's catalogue text actually support?](#tool-adviceprobe) — `adviceprobe`
 - [What placed geometry surrounds this candidate camera point?](#tool-viewprobe.clear-at) — `viewprobe.clear-at`
 - [What placement records does the extractor read from this plugin or cell?](#tool-placeprobe) — `placeprobe`
 - [What presentation plan can be built from this verified evaluation bundle?](#tool-evalreport.plan) — `evalreport.plan`
@@ -1943,39 +1939,6 @@ Outputs: Assertion results or generated fixture data for: Does shotplan resolve 
 Source: [_geometry-harness/viewprobe/tools/test_shotplan_vp.py](../_geometry-harness/viewprobe/tools/test_shotplan_vp.py) — `Which viewprobe a plan launches, and what it says when it cannot use the built one.`
 
 
-<a id="tool-adviceprobe"></a>
-
-### adviceprobe
-
-**What ordering rules does the mod author's catalogue text actually support?**
-
-**Does a neighbour mod's page state a clash with the evaluated mod?**
-
-Read author-stated ordering advice from a full saved provider archive or the exact raw origin in a houseCARL catalogue, without fetching or writing the catalogue.
-
-Inputs: Catalogued or archived author page and target mod identity.
-
-Outputs: OrderRules advice with source evidence and unresolved constraints.; Clashes the author states (S4), on the page or on a --with neighbour's page, each with its source page.
-
-Source: [integration/housecarl/adviceprobe/Program.cs](../integration/housecarl/adviceprobe/Program.cs) — `// ADVICEPROBE — turn a mod page's own words into ordering rules for orderprobe`
-
-
-Modifiers (do not select a separate mode):
-
-- `--catalog` — Read-only catalogue store; read the exact raw origin behind its current snapshot.
-- `--game` — Set game for this invocation; consult the linked parser for accepted values.
-- `--instance` — Set instance for this invocation; consult the linked parser for accepted values.
-- `--max-requests` — Only 0 is accepted; this program has no live fetch.
-- `--mod` — Set mod for this invocation; consult the linked parser for accepted values.
-- `--no-import` — Accepted for compatibility; no invocation imports into the catalogue.
-- `--offline` — Accepted for compatibility; all reads are offline.
-- `--out` — Set out for this invocation; consult the linked parser for accepted values.
-- `--page` — Full raw provider archive with page identity and original readDate/readAt; repeat as ID=FILE.
-- `--plugin-map` — Set plugin map for this invocation; consult the linked parser for accepted values.
-- `--profile` — Set profile for this invocation; consult the linked parser for accepted values.
-- `--refresh` — Only offline is accepted; fetch newer evidence through an installed provider separately.
-- `--with` — Name a neighbour mod (repeatable): its page name becomes known, and its page is read for clashes and rules naming the --mod mod.
-
 <a id="tool-authorreading"></a>
 
 ### authorreading
@@ -3501,21 +3464,6 @@ Outputs: Assertion results or generated fixture data for: How can a test stand i
 Source: [integration/housecarl/tests/fixtures/evalsettings/stub_opener.py](../integration/housecarl/tests/fixtures/evalsettings/stub_opener.py) — `The browser stand-in for test_evalsettings.py: 'evalsettings.py ensure|window --opener THIS' runs 'python THIS URL'.`
 
 
-<a id="tool-integration-housecarl-tests-fixtures-fakeprobes-adviceprobe.py"></a>
-
-### integration/housecarl/tests/fixtures/fakeprobes/adviceprobe.py
-
-**How can I substitute adviceprobe in the AI-side overlay's fixture tests?**
-
-Route the controller's ordering-advice invocation to controlled data during offline evaluation tests.
-
-Inputs: Controlled fixtures for adviceprobe.
-
-Outputs: Assertion results or generated fixture data for: How can I substitute adviceprobe in the AI-side overlay's fixture tests?
-
-Source: [integration/housecarl/tests/fixtures/fakeprobes/adviceprobe.py](../integration/housecarl/tests/fixtures/fakeprobes/adviceprobe.py) — `Fixture stand-in for adviceprobe, the module's probe (moved with patch.author-advice from SkyWright's evalrun fixtures,`
-
-
 <a id="tool-integration-housecarl-tests-fixtures-fakeprobes-discovery_fake.py"></a>
 
 ### integration/housecarl/tests/fixtures/fakeprobes/discovery_fake.py
@@ -3627,7 +3575,7 @@ Source: [integration/housecarl/tests/fixtures/standin_hold.py](../integration/ho
 
 **Which commands stand in the module's own probes when its suites plan the AI-side overlay?**
 
-A module suite plans the overlay over the shipped list: pass module_fakes.probe_cmds() so no suite launches the module build's real adviceprobe.
+A module suite plans the overlay over the shipped list: pass module_fakes.probe_cmds() so no suite launches the module build's real patch-discovery probes.
 
 Inputs: The module's fakes under integration/housecarl/tests/fixtures/fakeprobes.
 
@@ -3640,30 +3588,15 @@ Source: [integration/housecarl/tests/module_fakes.py](../integration/housecarl/t
 
 ### integration/housecarl/tests/test_advice_archive.py
 
-**Does adviceprobe read a full captured response beyond the rendering limit and refuse wrong, stale or incomplete provider identities without catalogue writes?**
+**Does pagetext refuse wrong, stale or incomplete saved-page identities without source-store writes?**
 
 Qualify the offline raw-archive input contract and its original source dates.
 
-Inputs: An unchanged captured full provider archive and controlled scratch copies; the built adviceprobe.
+Inputs: Authored synthetic full provider archives and controlled scratch catalogue snapshots; the built pagetext.
 
-Outputs: Identity refusals, full-text and report assertions, and source-store byte checks.
+Outputs: Identity and date refusals, explicit unavailable-page states, and source-store byte checks.
 
-Source: [integration/housecarl/tests/test_advice_archive.py](../integration/housecarl/tests/test_advice_archive.py) — `Full raw advice archives: provider identity`
-
-
-<a id="tool-integration-housecarl-tests-test_adviceprobe.py"></a>
-
-### integration/housecarl/tests/test_adviceprobe.py
-
-**Does adviceprobe find a clash stated on a neighbour's page, and does the evaluation pass the neighbours and record the clash rows?**
-
-Qualify a change to adviceprobe's --with pages, to S4 in integration/housecarl/adviceprobe/OrderAdvice.cs (the overlay's advice wiring is evalcontrol's own `advice:` cases).
-
-Inputs: adviceprobe built from the module's folder; a scratch MO2 instance of two mods and two hand-written archived pages.
-
-Outputs: Assertion results for: Does adviceprobe find a clash stated on a neighbour's page, and does the evaluation pass the neighbours and record the clash rows?
-
-Source: [integration/housecarl/tests/test_adviceprobe.py](../integration/housecarl/tests/test_adviceprobe.py) — `Known answers for adviceprobe's neighbour pages ('--with') and the evaluation's wiring of them.`
+Source: [integration/housecarl/tests/test_advice_archive.py](../integration/housecarl/tests/test_advice_archive.py) — `Full synthetic page archives: provider identity`
 
 
 <a id="tool-integration-housecarl-tests-test_alpha_card_capture.py"></a>
@@ -4561,13 +4494,13 @@ Source: [integration/housecarl/tests/test_report_reel_batch.py](../integration/h
 
 ### integration/housecarl/tests/test_report_reel_batch_2.py
 
-**Do the report lane and orderleads read the shared record-flag table, do the report and reel name a mod the same way, does the patch search keep its unread listings, hub paths and build, does the author-advice count include stated clashes, and does the reel read media from every joined sibling?**
+**Do the report and reel retain shared record flags and names, patch-search provenance, AI reading claims and absent readings, and joined sibling media?**
 
-Qualify changes to the record-flag rule in the report lane, the reel's mod and patch names, the patch-search recorder and sentences, the author-advice count, or the reel's sibling media (C1800-C1814).
+Qualify shared record flags, naming, patch-search provenance, quoted AI readings, missing-page/reading states and sibling media (C1800-C1816).
 
 Inputs: Synthetic bundles from test_evalreport_prediction's builder, test_recordrows', test_reader_rules' and test_evalreport_siblings' fixtures, a stub houseCARL server.
 
-Outputs: One PASS or FAIL line per case (C1800-C1814).
+Outputs: One PASS or FAIL line per selected case (C1800-C1816).
 
 Source: [integration/housecarl/tests/test_report_reel_batch_2.py](../integration/housecarl/tests/test_report_reel_batch_2.py) — `Known answers for the second report and reel batch`
 
