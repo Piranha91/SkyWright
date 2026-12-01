@@ -252,8 +252,13 @@ public sealed record ParentTakeWire
     [JsonPropertyName("plugin"), Description("The plugin whose value to take, e.g. 'Lux.esp' or 'Skyrim.esm'.")]
     public string? Plugin { get; init; }
 
+    /// <summary>The choices a refused write left open, as the json the tools reply with (<c>parent_conflicts</c>,
+    /// <c>parent_undecided</c>), one object: for a lane without a json reply of its own (navedit write) to print as data.</summary>
+    public static string RenderOpen(IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided)
+        => JsonWire.RenderParentOpen(conflicts, undecided);
+
     /// <summary>Read <c>parent_takes=</c> (inline or "@file", as ops= is); null when it is not given.</summary>
-    internal static (IReadOnlyList<ParentTake>? Takes, string? Error) Read(JsonElement? el)
+    public static (IReadOnlyList<ParentTake>? Takes, string? Error) Read(JsonElement? el)
     {
         if (el is not { } e || e.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return (null, null);
         var (rows, err) = ListParams.Read<ParentTakeWire>(e, "parent_takes", "{formid, property, plugin}");

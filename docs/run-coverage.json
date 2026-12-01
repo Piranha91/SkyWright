@@ -7596,10 +7596,12 @@
         }
       ],
       "inputs": [
-        "An edits, repair-plan or markers file and the MO2 instance, game folder and profile."
+        "An edits, repair-plan or markers file and the MO2 instance, game folder and profile.",
+        "For a write, optionally --parent-takes TAKES.json: the choices for the carried cells and worldspaces, as housecarl_apply's parent_takes rows."
       ],
       "outputs": [
-        "A plan file, or a new patch plugin with its read-back verdict."
+        "A plan file, or a new patch plugin with its read-back verdict.",
+        "A write that a parent record's conflict refuses prints the open choices as one line of data, \"parent choices open: {json}\"."
       ]
     },
     {

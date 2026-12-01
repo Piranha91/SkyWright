@@ -2301,6 +2301,27 @@ static class JsonWire
     /// be read. Settled by passing parent_takes. Written only when non-empty.</summary>
     static void WriteParentOpen(Utf8JsonWriter w, IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided)
     {
+        WriteParentOpenRows(w, conflicts, undecided);
+    }
+
+    /// <summary>The parent-record choices a refused write left open, as one json object with the tool's
+    /// <c>parent_conflicts</c> and <c>parent_undecided</c> (each written only when non-empty): for a lane that has no json
+    /// reply of its own (navedit write) to print as data.</summary>
+    internal static string RenderParentOpen(IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, Opts))
+        {
+            w.WriteStartObject();
+            WriteParentOpenRows(w, conflicts, undecided);
+            w.WriteEndObject();
+            w.Flush();
+        }
+        return Finish(ms);
+    }
+
+    static void WriteParentOpenRows(Utf8JsonWriter w, IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided)
+    {
         void Change(ParentChange c)
         {
             w.WriteStartObject();

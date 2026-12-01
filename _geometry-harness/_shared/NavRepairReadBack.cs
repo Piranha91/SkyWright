@@ -536,7 +536,8 @@ public static class NavRepairReadBack
     /// state navedit write --repair-plan re-plans it to (GeometryDifferences, and its NAVI entries); without that map the row
     /// fails, saying where it is checked, since this read alone cannot re-plan it.</summary>
     public static int Run(string planPath, string patchPath, string outPath,
-                          IReadOnlyDictionary<FormKey, (NavmeshGeometry Geom, int[] OldIndex, string WinnerPath, bool Rebuilt)>? expect = null)
+                          IReadOnlyDictionary<FormKey, (NavmeshGeometry Geom, int[] OldIndex, string WinnerPath, bool Rebuilt)>? expect = null,
+                          IReadOnlyList<ParentTake>? takes = null)
     {
         JsonNode plan;
         try { plan = JsonNode.Parse(File.ReadAllText(planPath))!; }
@@ -603,7 +604,7 @@ public static class NavRepairReadBack
         if (navi?["entries"] is not JsonArray { Count: > 0 } && uvNavi.Count > 0) navi = uvNavi[0];
         if (uvNavi.Count > 1 || (uvNavi.Count == 1 && !ReferenceEquals(navi, uvNavi[0])))
         { Console.Error.WriteLine("the plan carries more than one change to the navmesh info map, which one patch cannot be held to; write the plan again with a current navownprobe --repair-plan."); return 2; }
-        try { (carried, fixes, carriedFailed) = Carried(patch, order, naviPlanned); }
+        try { (carried, fixes, carriedFailed) = Carried(patch, order, naviPlanned, takes); }
         catch (Exception ex) { Console.Error.WriteLine($"the plan's order could not be read to find the carried records' winners ({ex.Message}); check the plugins it names are on disk."); return 2; }
         failed += carriedFailed;
         if (naviPlanned)
