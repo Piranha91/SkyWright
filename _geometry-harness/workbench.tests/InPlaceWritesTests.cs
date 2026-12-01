@@ -197,6 +197,32 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_write_whose_record_cannot_be_saved_is_refused_before_any_byte_changes()
+    {
+        var before = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var staged = s.Pending.ToList();
+        bool wrote = false;
+        // the session file cannot be written (a full disk, a read-only Work Folder) when the write is noted, after the backup
+        var ex = await Record.ExceptionAsync(() => ledger.WriteAsync(s, EditWorld.Edit, async (net, noted) =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: x => { noted(x); wrote = true; });
+        }, journal: () => throw new IOException("There is not enough space on the disk.")));
+        Assert.Equal(InPlaceWrites.JournalUnsaved(EditWorld.Edit, "There is not enough space on the disk."), ex?.Message);
+        Assert.False(wrote, "the write went on after its record could not be saved");
+        Assert.Equal(before, Sha(_w.EditPath));
+        var backups = Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder);
+        Assert.False(Directory.Exists(backups) && Directory.EnumerateFiles(backups, "*", SearchOption.AllDirectories).Any(), "a refused write left a backup");
+        Assert.Equal(staged, s.Pending);
+        Assert.Null(s.WriteUnderWay);
+        Assert.Null(s.WriteRunning);
+    }
+
+    [Fact]
     public async Task An_undo_pressed_during_a_write_changes_nothing_and_the_scene_the_list_and_the_file_agree()
     {
         var s = Scene();

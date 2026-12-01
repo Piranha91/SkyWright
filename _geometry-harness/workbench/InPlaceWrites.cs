@@ -30,13 +30,19 @@ internal sealed class InPlaceWrites
         ? $"{key} was written into {mark.Plugin} before SkyWright was last closed, so this session cannot undo that write; to undo it by hand, close the game and MO2 and copy {b} over {mark.PluginPath}, which returns {mark.Plugin} to what it was before that write and so also undoes every later write into {mark.Plugin}."
         : $"{key} was written into {mark.Plugin} before SkyWright was last closed, with Auto backups off, so there is no backup to undo it from; restore {mark.Plugin} from your mod manager (reinstall the mod).";
 
+    /// <summary>The session file, which keeps the record of a write under way, could not be saved: the write is not started.</summary>
+    internal static string JournalUnsaved(string plugin, string why) =>
+        $"The session file could not be written ({why.Trim().TrimEnd('.')}), so the write into {plugin} was not started and nothing was written; make sure the Work Folder can be written to, then try again.";
+
     /// <summary>A write into <paramref name="plugin"/> of the staged edits, start to end, as the window's Write and the
     /// script's commitinto run it: the staged edits are held as they are while it runs (<see cref="EditSession.HoldStaging"/>),
     /// <paramref name="write"/> is given exactly the net edits taken at its start and a way to note the write once its backup
     /// is made, and exactly those edits are marked written at the poses written. <paramref name="save"/> (the session file)
-    /// runs when the write is noted and once it has ended, so the file never keeps a write that was recorded or refused.</summary>
+    /// runs when the write is noted and once it has ended, so the file never keeps a write that was recorded or refused.
+    /// <paramref name="journal"/>, when given, saves the session file when the write is noted instead, and may throw.</summary>
     internal async Task<(string Said, PluginEditWrite? Done)> WriteAsync(EditSession session, string plugin,
-        Func<IReadOnlyList<PendingEdit>, Action<PluginEditWrite>, Task<(string Said, PluginEditWrite? Done)>> write, Action? save = null)
+        Func<IReadOnlyList<PendingEdit>, Action<PluginEditWrite>, Task<(string Said, PluginEditWrite? Done)>> write, Action? save = null,
+        Action? journal = null)
     {
         try
         {
@@ -46,7 +52,17 @@ internal sealed class InPlaceWrites
                 var net = session.Net();
                 try
                 {
-                    var r = await write(net, w => { session.NoteWriteUnderWay(w); save?.Invoke(); });
+                    var r = await write(net, w =>
+                    {
+                        session.NoteWriteUnderWay(w);
+                        // without its record the write could not be said after a stop: it is refused before any byte changes
+                        try { (journal ?? save)?.Invoke(); }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            session.NoteWriteUnderWay(null);
+                            throw new InvalidOperationException(JournalUnsaved(w.Plugin, ex.Message), ex);
+                        }
+                    });
                     if (r.Done is { } done) Written(session, done, net, staged);
                     return r;
                 }

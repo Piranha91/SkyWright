@@ -3029,7 +3029,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             {
                 written = net;
                 return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf, beforeWrite: noted);
-            }, SaveSession);
+            }, SaveSession, journal: () => SessionFile.Save(new LiveSurface()));   // a record that cannot be saved refuses the write
             Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
             if (done is not null && (written.FirstOrDefault(e => e.Ref == _session.Selected) ?? written.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
             Shell.SetBanner(said.Split('\n')[0]);
