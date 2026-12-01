@@ -114,7 +114,11 @@ internal static class NoConsoleWindowGuard
 
     // ------------------------------------------------------------------ source --
 
-    static readonly Regex CsStart = new(@"new\s+(System\.Diagnostics\.)?ProcessStartInfo\s*\(|ProcessStartInfo\s+\w+\s*=\s*new\s*\(|Process\.Start\s*\(\s*(""|@""|\$""|Path\.)");
+    // a ProcessStartInfo made with or without parentheses or target-typed, and Process.Start given a program by name or
+    // a program and its arguments (no ProcessStartInfo to carry the setting)
+    static readonly Regex CsStart = new(@"new\s+(System\.Diagnostics\.)?ProcessStartInfo\s*[({]|ProcessStartInfo\s+\w+\s*=\s*new\s*[({]|Process\.Start\s*\(\s*(""|@""|\$""|Path\.|[^,()""]+,)");
+    // subprocess imported under another name hides its starts from PyStart
+    static readonly Regex PyAlias = new(@"^[ \t]*(from[ \t]+subprocess[ \t]+import\b|import[ \t]+[^\n#]*\bsubprocess[ \t]+as\b)", RegexOptions.Multiline);
     static readonly Regex CsNoWindow = new(@"CreateNoWindow\s*=\s*true");
     static readonly Regex PyStart = new(@"\bsubprocess\.(run|Popen|call|check_call|check_output)\s*\(|\bos\.(system|popen|spawn\w*|startfile)\s*\(|\basyncio\.create_subprocess_\w+\s*\(");
 
@@ -130,12 +134,15 @@ internal static class NoConsoleWindowGuard
             {
                 var code = lines[i].TrimStart();
                 if (code.StartsWith("//", StringComparison.Ordinal) || code.StartsWith("*", StringComparison.Ordinal)) continue;
-                if (!CsStart.IsMatch(lines[i])) continue;
+                var start = CsStart.Match(lines[i]);
+                if (!start.Success) continue;
                 var listed = ShownList.FirstOrDefault(s => s.File == rel && lines[i].Contains(s.Snippet, StringComparison.Ordinal)
                     || s.File == rel && Statement(lines, i).Contains(s.Snippet, StringComparison.Ordinal));
                 if (listed is not null) { used.Add(listed); continue; }
                 if (CsNoWindow.IsMatch(Statement(lines, i))) continue;
-                findings.Add($"{rel}:{i + 1} starts a program without CreateNoWindow = true, so it opens its own console window when SkyWright has none; add CreateNoWindow = true to that ProcessStartInfo (a start meant to show the user something goes on NoConsoleWindowGuard's named list with its reason).");
+                findings.Add(start.Value.StartsWith("Process.", StringComparison.Ordinal) && !start.Value.Contains("ProcessStartInfo")
+                    ? $"{rel}:{i + 1} starts a program with Process.Start and no ProcessStartInfo, so it opens its own console window when SkyWright has none; start it through a ProcessStartInfo with CreateNoWindow = true (a start meant to show the user something goes on NoConsoleWindowGuard's named list with its reason)."
+                    : $"{rel}:{i + 1} starts a program without CreateNoWindow = true, so it opens its own console window when SkyWright has none; add CreateNoWindow = true to that ProcessStartInfo (a start meant to show the user something goes on NoConsoleWindowGuard's named list with its reason).");
             }
         }
         foreach (var file in Walk(root, ".py"))
@@ -145,6 +152,9 @@ internal static class NoConsoleWindowGuard
             if (name.StartsWith("test_", StringComparison.Ordinal) || name == "conftest.py" || rel.Split('/').Contains("tests")) continue;
             var text = File.ReadAllText(file);
             var code = PythonCode(text);
+            foreach (Match a in PyAlias.Matches(code))
+                findings.Add($"{rel}:{1 + text.Take(a.Index).Count(c => c == '\n')} imports subprocess under another name, so this guard cannot see its starts; "
+                             + "use import subprocess and call subprocess.run/Popen with creationflags=runlog.no_window() (scripts/runlog.py).");
             foreach (Match m in PyStart.Matches(code))
             {
                 int line = 1 + text.Take(m.Index).Count(c => c == '\n');
