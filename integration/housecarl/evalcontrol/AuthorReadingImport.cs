@@ -168,7 +168,7 @@ public static class AuthorReadingImport
             CheckProfile(facts, arm);
             foreach (var input in Ev.Items(facts.Get("inputs")).OfType<PyDict>())
                 if (PlanArms.IsSha256(input.Get("sha256"))) inputHashes[Text(input, "path")] = Text(input, "sha256");
-            Child("verify-author-reading", [python, verifier, "--pages", Path.Combine(prepared, "pages.json"),
+            Child("verify-author-reading", [python, "-E", "-s", verifier, "--pages", Path.Combine(prepared, "pages.json"),
                 "--claims", Path.Combine(pending, "claims.json"), "--facts", factsPath, "--out", verified], logs, sourceFolder);
             string reportName = $"report-{Ev.Str(target)}.json";
             var report = Read(Path.Combine(verified, reportName));

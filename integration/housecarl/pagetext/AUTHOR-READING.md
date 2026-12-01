@@ -58,6 +58,11 @@ For an evaluation row planned as `author-reading`, use `evalcontrol import --run
 `python` from its process PATH and records the executable's absolute path and hash;
 the descriptor cannot select it. The verifier script is this module's owned script.
 
+The interpreter comes from the operator's PATH; its recorded path and hash identify
+what ran, without pinning an interpreter. Import uses `-E -s` to ignore Python
+environment variables and the user site folder. This check catches a wrong reading;
+it is not a defence against the person who controls the machine and runs the tools.
+
 The import checks prerequisites, the baseline arm's ordered plugin identities and
 hashes, and the target plus every neighbouring mod page the frozen configuration
 names. It regenerates preparation from each archive or its named catalogue origin

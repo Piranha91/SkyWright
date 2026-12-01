@@ -9,7 +9,7 @@ public static partial class SelfTest
     // Import on a synthetic profile and synthetic model reading. Neither fixture claims to interpret an author's page.
     static void AuthorReadingCases()
     {
-        foreach (string shape in new[] { "accepted", "descriptor interpreter", "real pipeline", "wrong facts hash", "wrong target", "missing neighbour", "unavailable page",
+        foreach (string shape in new[] { "accepted", "descriptor interpreter", "real pipeline", "python environment", "wrong facts hash", "wrong target", "missing neighbour", "unavailable page",
                      "profile mismatch", "changed prepared text", "unread page", "quote refused", "changed claims", "blocked prerequisite", "wrong arm" })
             Case("author-reading import: " + shape, () => AuthorReadingCase(shape));
     }
@@ -17,7 +17,7 @@ public static partial class SelfTest
     static string? AuthorReadingCase(string shape)
     {
         using var t = new Temp();
-        bool realPipeline = shape is "real pipeline" or "wrong facts hash";
+        bool realPipeline = shape is "real pipeline" or "python environment" or "wrong facts hash";
         const string cid = "patch.author-advice", aid = "baseline";
         void Write(string path, object doc) => PyJson.WriteEvalFile(t.At(path), doc);
         t.Write("instance/mods/Alpha/Alpha.esp", new byte[] { 1, 2 });
@@ -121,7 +121,8 @@ public static partial class SelfTest
             else
             {
                 if (!Path.IsPathFullyQualified(args[0]) || !File.Exists(args[0]) || args[0] == doc.Get("python") as string
-                    || Path.GetFileName(args[1]) != "authorreading.py" || !args.Contains("--facts")) throw new Exception("verifier interpreter was not resolved independently of the descriptor");
+                    || args[1] != "-E" || args[2] != "-s" || Path.GetFileName(args[3]) != "authorreading.py" || !args.Contains("--facts"))
+                    throw new Exception("verifier interpreter was not isolated from Python startup hooks and resolved independently of the descriptor");
                 verifierPython = args[0];
                 if (shape == "quote refused") return new ChildResult(job.Id, 2, 0, null, 1);
                 if (shape == "changed claims") File.AppendAllText(t.At("claims.json"), " ");
@@ -132,9 +133,17 @@ public static partial class SelfTest
             return new ChildResult(job.Id, 0, 0, null, 1);
         };
         (int exit, string stdout, string stderr) result;
+        string? oldPythonPath = Environment.GetEnvironmentVariable("PYTHONPATH");
+        if (shape == "python environment")
+        {
+            t.Write("python-environment/sitecustomize.py", System.Text.Encoding.UTF8.GetBytes(
+                "open(" + System.Text.Json.JsonSerializer.Serialize(t.At("startup-hook-ran")) + ", 'w').write('ran')\n"));
+            Environment.SetEnvironmentVariable("PYTHONPATH", t.At("python-environment"));
+        }
         try { result = Captured(() => AuthorReadingImport.Import(opened, "test-reading", null, null)); }
-        finally { ChildLaunch.RunJob = real; }
-        if (shape is not ("accepted" or "descriptor interpreter" or "real pipeline"))
+        finally { ChildLaunch.RunJob = real; Environment.SetEnvironmentVariable("PYTHONPATH", oldPythonPath); }
+        if (shape == "python environment" && File.Exists(t.At("startup-hook-ran"))) return "PYTHONPATH ran an unrecorded startup hook before the verifier";
+        if (shape is not ("accepted" or "descriptor interpreter" or "real pipeline" or "python environment"))
         {
             int expectedChildren = shape is "profile mismatch" or "changed prepared text" ? 1
                 : shape is "unread page" or "quote refused" or "changed claims" or "wrong facts hash" ? 2 : 0;
