@@ -300,7 +300,10 @@ public sealed class ExistingPluginWriteTests : IDisposable
         EditWorld.OwnPlugin(elsewhere, "Linked.esp");
         Junction(Path.Combine(_w.Mods, "LinkedMod"), elsewhere);
         _w.Enable("LinkedMod", "Linked.esp");
-        Assert.Equal(ExistingPlugin.Outside("Linked.esp"), ExistingPlugin.Resolve(Target(), "Linked.esp", On).Refusal);
+        // refused (the owner has not ruled otherwise), saying the mod folder leads elsewhere and where
+        Assert.Equal(ExistingPlugin.LeadsElsewhere("Linked.esp", Path.Combine(_w.Mods, "LinkedMod"), ExistingPlugin.RealPath(elsewhere)),
+                     ExistingPlugin.Resolve(Target(), "Linked.esp", On).Refusal);
+        Assert.Contains(ExistingPlugin.RealPath(elsewhere), ExistingPlugin.Resolve(Target(), "Linked.esp", On).Refusal);
         // an instance reached through a junction is still itself: its own mods are inside
         var link = Path.Combine(_w.Root, "instance-link");
         Junction(link, _w.Instance);

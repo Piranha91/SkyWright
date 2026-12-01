@@ -45,6 +45,8 @@ internal static class ExistingPlugin
         $"A write into {plugin} is already running, so this one was not started; wait for it to finish, then try again.";
     internal static string PutBack(string plugin, string failed, string backup) =>
         $"The write into {plugin} failed ({failed}), so SkyWright put {plugin} back as it was from its backup {backup}; nothing was written, so try again or write a new patch.";
+    internal static string LeadsElsewhere(string plugin, string folder, string real) =>
+        $"{plugin}'s mod folder {folder} leads to {real}, outside this instance's mods and overwrite folders, so SkyWright does not edit it; write a new patch instead.";
     internal static string TwoFiles(string plugin, string ours, string writers) =>
         $"SkyWright reads {plugin} at {ours} but the write would go into {writers}, so nothing was written; keep one copy of {plugin} in the load order (or reopen the profile on the Start page) and try again.";
     internal static string NotInWritersOrder(string plugin) =>
@@ -118,7 +120,10 @@ internal static class ExistingPlugin
             if (loaded is null || !Full(loaded).Equals(full, StringComparison.OrdinalIgnoreCase)) return (null, NotInOrder(name, t.Profile));
         }
         if (loaded is null) return (null, NotInOrder(name, t.Profile));
-        if (!Inside(t, Full(loaded))) return (null, Outside(name));
+        if (!Inside(t, Full(loaded)))
+            // a mod folder the instance lists, that the file system leads somewhere else (a junction): say where
+            return (null, InModsByName(t, Full(loaded)) && Path.GetDirectoryName(Full(loaded)) is { } folder
+                          ? LeadsElsewhere(name, folder, RealPath(folder)) : Outside(name));
         try
         {
             if ((File.GetAttributes(loaded) & FileAttributes.ReadOnly) != 0) return (null, ReadOnly(name));
@@ -150,6 +155,10 @@ internal static class ExistingPlugin
         if (dir is not null && Path.GetDirectoryName(dir) is { } parent && parent.Equals(mods, StringComparison.OrdinalIgnoreCase)) return true;
         return full.StartsWith(over + "\\", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>Directly inside one mod folder of the instance's mods folder by its spelled path, links not followed.</summary>
+    static bool InModsByName(WriteTarget t, string full) =>
+        Path.GetDirectoryName(Path.GetDirectoryName(full) ?? "") is { } parent && parent.Equals(Full(t.ModsDir), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The path as the file system finally resolves it (every junction, link and short name followed), or the
     /// full path when the file or folder does not exist.</summary>
