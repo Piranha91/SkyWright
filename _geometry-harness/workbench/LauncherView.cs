@@ -501,6 +501,8 @@ internal static class LauncherView
         // finish: the page's own sentence (the reason is in the log)
         foreach (var c in m.Checks.Where(c => c.State == "blocked")) said.Add(StartPage.BlockedLine(c.Name, c.Why));
         foreach (var c in m.Checks.Where(c => c.State == "failed")) said.Add(StartPage.UnfinishedLine(c.Name));
+        // an unfinished search Continue cannot reach in this window (a scene holds it): say so, and what can be done
+        if (!running && L.CanContinue && !L.CanContinueHere) said.Add(StartPage.UnfinishedSearchLine);
         if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
         if (NotHereLine() is { } nh) said.Add(nh);
         DetailsText.Text = string.Join(Environment.NewLine + Environment.NewLine, said);
@@ -657,6 +659,12 @@ internal static class StartPage
     /// check's receipt), or the title alone when the receipt gives none.</summary>
     internal static string BlockedLine(string title, string? why) =>
         why is { Length: > 0 } w ? $"\"{title}\" could not run here: {w}" : $"\"{title}\" could not run here.";
+
+    /// <summary>Details' line when the search for wrongly hidden objects ran out of its allowance and a scene holds the
+    /// window: Continue cannot act here, and a SkyWright opened again does not know this scan (its run folder is set only by
+    /// the scan it starts), so the only way on is a new search.</summary>
+    internal static readonly string UnfinishedSearchLine =
+        $"\"{ProbeNames.Of("environment.occlusion")}\" did not finish its search; it cannot be continued while these results are open, nor after SkyWright is opened again, so to search further close SkyWright, open it again and try it again from Details.";
 
     /// <summary>"Stop this check" on a check that is not running now (its menu opened while it ran): nothing is stopped.</summary>
     internal static string NotRunningLine(string title) => $"\"{title}\" is not running now, so there was nothing to stop.";

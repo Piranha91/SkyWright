@@ -368,6 +368,7 @@ public sealed class StartPageWordsTests
     {
         var inst = Instance("continue");
         Exception? failed = null; var seen = new List<(string State, bool CanHere, Visibility Shown, string? Refusal)>();
+        var said = new List<List<string>>(); FrameworkElement ui = null!;
         var oldBundle = ShellCollection.Ui.Value.Invoke(() => Shell.Bundle);
         ShellCollection.Ui.Value.Invoke(() =>
         {
@@ -378,9 +379,10 @@ public sealed class StartPageWordsTests
                 l.SettingsPath = Path.Combine(inst, "settings.json");
                 l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
                 l.SelectMods(new[] { "OnMod" }, "set");
-                LauncherView.Build();
+                ui = (FrameworkElement)LauncherView.Build();
                 var bundle = Path.Combine(inst + "-work", "run", "bundle", "evidence");
                 Set(nameof(Launcher.RunFolder), inst + "-work"); Set(nameof(Launcher.RunBundle), bundle);
+                Set(nameof(Launcher.RunTask), Task.CompletedTask); Set(nameof(Launcher.RunState), "done");
                 Shell.Bundle = new BundleConflicts { Dir = bundle, PlanId = "stand-in", Arm = "baseline", Targets = [], VerifyPath = "", VerifySummary = "",
                     Rows = [], Notes = [], EmitsRead = [], OcclusionPending = true };
                 foreach (var (state, blocker) in new (string, Func<string?>?)[] { ("a scene is open", () => "a scene is open"), ("results open without a scene", null) })
@@ -390,6 +392,7 @@ public sealed class StartPageWordsTests
                     string? refusal = null;
                     if (blocker is not null) try { l.Continue(); } catch (InvalidOperationException ex) { refusal = ex.Message; }
                     seen.Add((state, l.CanContinueHere, LauncherView.ContinueRun.Visibility, refusal));
+                    said.Add(Words(ui));
                 }
             }
             catch (Exception ex) { failed = ex; }
@@ -397,6 +400,7 @@ public sealed class StartPageWordsTests
             {
                 l.RunBlocker = null; Shell.Bundle = oldBundle;
                 Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunBundle), null);
+                Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunState), "idle");
                 try { LauncherView.Fill(); } catch (InvalidOperationException) { }
             }
         });
@@ -408,6 +412,10 @@ public sealed class StartPageWordsTests
         // results open without a scene: Continue can act, and the button is there
         Assert.True(seen[1].CanHere);
         Assert.Equal(Visibility.Visible, seen[1].Shown);
+        // review of round 4, should-fix 4: with a scene open, Details says the search is unfinished and what the modder
+        // can do; without one, the Continue button says it
+        Assert.Contains(said[0], w => w.Contains(StartPage.UnfinishedSearchLine, StringComparison.Ordinal));
+        Assert.DoesNotContain(said[1], w => w.Contains(StartPage.UnfinishedSearchLine, StringComparison.Ordinal));
     }
 
     /// <summary>Review of round 3, should-fix 3: in a window that keeps results open, a tube's greyed "Run only this check"
