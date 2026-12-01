@@ -243,6 +243,21 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_second_write_while_one_runs_is_refused_as_not_started()
+    {
+        var s = Scene();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        using (s.HoldStaging("SwAePatch.esp"))
+        {
+            bool wrote = false;
+            var ex = await Record.ExceptionAsync(() => new InPlaceWrites().WriteAsync(s, EditWorld.Edit, (net, noted) => { wrote = true; return Task.FromResult(("", (PluginEditWrite?)null)); }));
+            Assert.Equal(ExistingPlugin.Busy("SwAePatch.esp"), ex?.Message);
+            Assert.False(wrote);
+            Assert.Equal(ExistingPlugin.Busy("SwAePatch.esp"), Record.Exception(() => s.HoldStaging("WbWire.esp"))?.Message);
+        }
+    }
+
+    [Fact]
     public async Task An_undo_pressed_during_a_write_changes_nothing_and_the_scene_the_list_and_the_file_agree()
     {
         var s = Scene();

@@ -210,7 +210,8 @@ internal sealed class EditSession
     /// Revert and dropping a nudge's objects are refused with <see cref="WhileWriting"/> until disposed.</summary>
     internal IDisposable HoldStaging(string plugin)
     {
-        HeldNot();
+        // a second write while one runs is not started (a write is one at a time), which is the writer's Busy sentence
+        if (WriteRunning is { } running) throw new InvalidOperationException(ExistingPlugin.Busy(running));
         WriteRunning = plugin;
         return new Release(() => { WriteRunning = null; WriteUnderWay = null; });
     }
