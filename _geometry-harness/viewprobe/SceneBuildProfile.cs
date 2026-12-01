@@ -16,6 +16,13 @@ namespace ViewProbe;
 /// <para>Parts nest where the libraries nest them, and the line says so: an archive locate and an extraction happen
 /// inside a mesh or texture resolve (SkyRender's resolver calls SkyWright's archive provider), so they are "of which"
 /// the resolve and texture times, not added to them. Phases are wall-clock spans of the stage, back to back.</para>
+///
+/// <para>Attribution, so the numbers are read for what they are: the totals are one set for the whole process, not one
+/// per build. A timed call from any thread while a build's stage is open counts towards that build: on the World tab's
+/// live path the background prefetch workers' archive reads and resolves made during a slice are in that slice's line.
+/// <see cref="Begin"/> clears the totals while such a worker may be adding to them (a call then lands in the old build or
+/// the new one, never torn). <see cref="EndedAt"/> is the last build's end, whichever build that was. Numbers only: no
+/// decision reads them.</para>
 /// </summary>
 internal static class SceneBuildProfile
 {
