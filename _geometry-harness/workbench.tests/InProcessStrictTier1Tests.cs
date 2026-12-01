@@ -191,7 +191,7 @@ public sealed partial class InProcessStrictTests
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CommitAsync(new[] { new PendingEdit(TiltedRefWorld.Ref, stale, stale with { Position = new Vec3(9f, 9f, 9f) }) }, "WbT1Stale", dryRun: false));
         Assert.Contains("not the same configuration", ex.Message);
         var inPlace = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CallAsync("housecarl_apply", new() { ["ops"] = PatchWriter.Ops(new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, Drawn with { Position = new Vec3(9f, 9f, 9f) }) }), ["in_place"] = TiltedRefWorld.Master.FileName.String }));
-        Assert.Contains("in place", inPlace.Message);
+        Assert.Contains("Allow editing", inPlace.Message);
         Assert.Empty(Diff(before, Contents(w.Instance, game, o)));
     }
 
