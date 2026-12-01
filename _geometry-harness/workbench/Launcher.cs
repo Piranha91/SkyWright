@@ -107,6 +107,101 @@ internal sealed class Launcher : IAsyncDisposable
         if (can.Count == 0) throw new InvalidOperationException("no probe can run on this profile and selection.");
         return Run(can) + (cannot.Count > 0 ? $"; left out because they need a separate selection or cannot run here: {string.Join(", ", cannot)}." : "");
     }
+    /// <summary>The checks the modder switched off on the Start page's channel; the main button runs every other check that
+    /// can run here (<see cref="RunChecked"/>).</summary>
+    internal HashSet<string> SwitchedOff { get; } = new(StringComparer.OrdinalIgnoreCase);
+    const string Census = "state.switch-census", Conditional = "state.conditional-geometry";
+
+    /// <summary>Switch one check of the channel on or off. Conditional Geometry needs Switch Census's list of enable
+    /// markers, so switching Switch Census off switches it off too, and switching it on switches Switch Census on; both say so.</summary>
+    internal string SetSwitch(string? check, bool on)
+    {
+        if (RunTask is { IsCompleted: false }) throw new InvalidOperationException("A scan is running; switch checks on or off when it has finished.");
+        var c = Registry().FirstOrDefault(x => string.Equals(x.Id, check?.Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException($"'{check}' is not a check; read workbench_state project launcher for the checks.");
+        if (!ProbeKinds.Contains(c.Kind) || c.Held) throw new InvalidOperationException($"{ScanPipeline.ShortName(c.Id)} is not one of the checks a scan runs, so it has no switch.");
+        string name = ScanPipeline.ShortName(c.Id);
+        lock (_gate)
+        {
+            if (on)
+            {
+                SwitchedOff.Remove(c.Id);
+                if (c.Id == Conditional && SwitchedOff.Remove(Census))
+                    return $"{name} is on, and {ScanPipeline.ShortName(Census)} with it: {name} needs its list of enable markers.";
+                return $"{name} is on.";
+            }
+            SwitchedOff.Add(c.Id);
+            if (c.Id == Census && SwitchedOff.Add(Conditional))
+                return $"{name} is off, and {ScanPipeline.ShortName(Conditional)} with it: it needs {name}'s list of enable markers.";
+            return $"{name} is off.";
+        }
+    }
+
+    /// <summary>The main button: run every check that can run here and is not switched off.</summary>
+    internal string RunChecked()
+    {
+        var can = SwitchedOn();
+        if (can.Count == 0) throw new InvalidOperationException("Every check is switched off; switch one on to scan.");
+        return Run(can);
+    }
+
+    /// <summary>The checks the main button runs: every check that can run here and is not switched off.</summary>
+    internal List<string> SwitchedOn() => Registry().Where(c => ProbeKinds.Contains(c.Kind) && SelectByDefault(c) && !SwitchedOff.Contains(c.Id)).Select(c => c.Id).ToList();
+
+    /// <summary>The Start page's main button: Stop while a scan runs (what Advanced's Abort does), else run the switched-on checks.</summary>
+    internal string Main() => RunTask is { IsCompleted: false } ? AbortRun() : RunChecked();
+
+    /// <summary>The channel's checks in the order a scan runs them: the probes a scan can run (held checks are not shown),
+    /// each bypassed with its reason when it does not apply here or is switched off. While a scan runs or after it, a check
+    /// that scan did not run is bypassed.</summary>
+    internal IReadOnlyList<PipePlanned> Planned()
+    {
+        bool ran = RunFolder is not null && RunChecks.Count > 0;
+        var list = new List<PipePlanned>();
+        foreach (var c in ScanPipeline.Order(Registry()))
+        {
+            if (!ProbeKinds.Contains(c.Kind) || c.Held) continue;
+            string? why = WhyNotHere(c) is null ? null : c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : "cannot run here";
+            string? bypass = why ?? (ran ? (RunChecks.Contains(c.Id, StringComparer.OrdinalIgnoreCase) ? null : "switched off")
+                                         : SwitchedOff.Contains(c.Id) ? "switched off" : null);
+            list.Add(new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe, bypass));
+        }
+        return list;
+    }
+
+    /// <summary>The channel now: the last scan's records read through <see cref="ScanPipeline"/>, or every check waiting.</summary>
+    internal PipeModel Pipeline(IReadOnlyDictionary<string, int>? found = null)
+    {
+        var plan = Planned();
+        if (RunFolder is null || RunState is "idle" or "refused" && RunChecks.Count == 0) return ScanPipeline.Ready(plan);
+        return ScanPipeline.Read(Path.Combine(RunFolder, "run"), plan, DateTimeOffset.UtcNow, ended: RunTask is not { IsCompleted: false }, stopped: _groupAborted, found);
+    }
+
+    /// <summary>The channel for the state tools: the top line and each check's state and runs.</summary>
+    object ChannelState()
+    {
+        try
+        {
+            var m = Pipeline();
+            return new
+            {
+                phase = m.Phase, top = ScanPipeline.TopLine(m), done = m.Done, planned = m.Planned,
+                checks = m.Checks.Select(c => new { checkId = c.Id, name = c.Name, state = c.State, bypass = c.Bypass, result = c.Result, found = c.Found,
+                    without = new { state = c.Without.State, fraction = c.Without.Fraction, count = c.Without.Count }, with = new { state = c.With.State, fraction = c.With.Fraction, count = c.With.Count } }).ToList(),
+            };
+        }
+        catch (InvalidOperationException ex) { return new { error = ex.Message }; }
+    }
+
+    /// <summary>How long one run of a probe usually takes, from earlier scans in this Work Folder; null with no history.</summary>
+    internal double? Usual(string? exe) => exe is not null && _first.TryGetValue(exe, out var e) && e.HasNumber ? e.Seconds : null;
+
+    /// <summary>The scan's selected mod, for the page's lines.</summary>
+    internal string? ScanMod => Mods.Where(m => m.Selected).Select(m => m.Name).FirstOrDefault();
+
+    /// <summary>The scan's own log, which holds its whole output.</summary>
+    internal string? ScanLog => RunFolder is null ? null : Path.Combine(RunFolder, "pipeline.log");
+
     System.Diagnostics.Process? _pipeline;
     System.Threading.Timer? _enforce;
     bool _groupAborted;
@@ -256,6 +351,9 @@ internal sealed class Launcher : IAsyncDisposable
         bool AllowExplicitSelection = false)
     {
         internal bool RequiresExplicitSelection => Held && AllowExplicitSelection;
+        /// <summary>The registry's `required` and `prerequisites`: where the check falls in a scan's order (ScanPipeline.Order).</summary>
+        internal bool Required { get; init; }
+        internal IReadOnlyList<string> Prerequisites { get; init; } = Array.Empty<string>();
     }
 
     /// <summary>The greyed line of a check the registry holds back (its `optIn` field, never its id) and gives no reason
@@ -275,7 +373,12 @@ internal sealed class Launcher : IAsyncDisposable
             string? S(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             bool held = c.TryGetProperty("optIn", out var oi) && oi.ValueKind == JsonValueKind.True;
             bool explicitSelection = c.TryGetProperty("allowExplicitSelection", out var es) && es.ValueKind == JsonValueKind.True;
-            return new RegistryCheck(c.GetProperty("id").GetString()!, S(ad, "kind") ?? "unsupported", S(c, "title") ?? "", S(ad, "exe"), held, S(c, "heldWhy"), explicitSelection);
+            return new RegistryCheck(c.GetProperty("id").GetString()!, S(ad, "kind") ?? "unsupported", S(c, "title") ?? "", S(ad, "exe"), held, S(c, "heldWhy"), explicitSelection)
+            {
+                Required = c.TryGetProperty("required", out var rq) && rq.ValueKind == JsonValueKind.True,
+                Prerequisites = c.TryGetProperty("prerequisites", out var pr) && pr.ValueKind == JsonValueKind.Array
+                    ? pr.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : Array.Empty<string>(),
+            };
         }).ToList();
         return _registry;
     }
@@ -645,6 +748,8 @@ internal sealed class Launcher : IAsyncDisposable
                 output = Output, outputVerdict = verdict, workFolder = WorkFolder,
                 depth = Depth,
                 run = new { state = RunState, refusal = RunRefusal, line = RunLine, folder = RunFolder, bundle = RunBundle, preparation = PrepNote, scope = ScopeNote, tally = RunTally, canContinue = CanContinue },
+                switchedOff = SwitchedOff.ToList(),
+                channel = ChannelState(),
             };
         }
     }

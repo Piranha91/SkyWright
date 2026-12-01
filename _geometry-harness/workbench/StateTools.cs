@@ -725,6 +725,8 @@ internal sealed class StateTools
             {
                 "open_profile" => await l.OpenProfileAsync(mode, instance, profile, game),
                 "select_mods" => l.SelectMods(mods, how),
+                // how "on"/"off": the Start page's switches on the channel, one check each, as the main button runs them
+                "select_probes" when how?.Trim().ToLowerInvariant() is "on" or "off" => string.Join(" ", (checks ?? []).Select(c => l.SetSwitch(c, how!.Trim().ToLowerInvariant() == "on"))),
                 "select_probes" => l.SelectProbes(checks),
                 "set_output" => l.SetOutput(path),
                 "set_work_folder" => l.SetWorkFolder(path),
@@ -735,6 +737,8 @@ internal sealed class StateTools
                 "search_mods" => LauncherView.Search(search),
                 "open" => OpenBar.Open(path),
                 _ => checks is [var only] && string.Equals(only, "all", StringComparison.OrdinalIgnoreCase) ? l.RunAll()
+                     // the Start page's main button: the switched-on checks, or Stop while a scan runs
+                     : checks is [var main] && string.Equals(main, "main", StringComparison.OrdinalIgnoreCase) ? l.Main()
                      : checks is { Length: > 0 } ? l.Run(checks) : l.Run(),
             };
         }
