@@ -589,6 +589,52 @@ public sealed class DeltaParentTests : IDisposable
         Assert.Equal(("DeltaMaster.esm", "taken"), (taken.Rows.Single(x => x.Element == "WaterHeight").Result, taken.Rows.Single(x => x.Element == "WaterHeight").Why));
     }
 
+    /// <summary>The masters the delta rule adds count against the writer's limit like any other, in the dry run and the
+    /// write: 127 cells, each changed by one plugin and won by a later unaware copy, need 2 x 127 + the master = 255 masters
+    /// (refused before anything is written); 126 cells need 253 (written).</summary>
+    [Theory]
+    [InlineData(126, true)]
+    [InlineData(127, true)]
+    [InlineData(127, false)]
+    public void MastersTheDeltaRuleAddsCountAgainstTheLimit(int cells, bool dryRun)
+    {
+        var masterPath = PluginPath("DeltaMaster.esm");
+        var master = SkyrimMod.CreateFromBinary(masterPath, SkyrimRelease.SkyrimSE);
+        var obj = master.Statics.Records.First();
+        var order = new List<string> { "DeltaMaster.esm" };
+        var edits = new List<WritePatchBuilder.PatchEdit>();
+        var mods = new List<SkyrimMod>();
+        for (int i = 0; i < cells; i++)
+        {
+            var cell = new Cell(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
+                { Flags = Cell.Flag.IsInteriorCell, WaterHeight = 1, Lighting = new Mutagen.Bethesda.Skyrim.CellLighting { FogNear = 1 } };
+            var child = new PlacedObject(master.GetNextFormKey(), SkyrimRelease.SkyrimSE) { Placement = new Placement { Position = new P3Float(1, 2, 3) } };
+            child.Base.SetTo(obj); cell.Temporary.Add(child); PutCell(master, cell);
+            var changer = new SkyrimMod(new ModKey("LimitChange" + i, ModType.Plugin), SkyrimRelease.SkyrimSE);
+            var changed = cell.DeepCopy(); changed.Temporary.Clear(); changed.Lighting!.FogNear = 100 + i; PutCell(changer, changed);
+            var copy = new SkyrimMod(new ModKey("LimitCopy" + i, ModType.Plugin), SkyrimRelease.SkyrimSE);
+            var same = cell.DeepCopy(); same.Temporary.Clear(); PutCell(copy, same);
+            mods.Add(changer); mods.Add(copy);
+            edits.Add(new WritePatchBuilder.PatchEdit { Target = child.FormKey, Path = new[] { "Placement", "Position" }, Verb = "Set", Value = "4,5,6" });
+        }
+        master.BeginWrite.ToPath(masterPath).WithNoLoadOrder().Write();
+        foreach (var m in mods) { Save(m, Master); order.Add(m.ModKey.FileName.String); }
+        Directory.CreateDirectory(Path.GetDirectoryName(PatchPath)!);
+        using var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList());
+        var o = WritePatchBuilder.Apply(r, Book.Value, edits, PatchPath, extend: false, dryRun: dryRun);
+        int needed = 2 * cells + 1;
+        if (needed > 253)
+        {
+            Assert.False(o.Success);
+            Assert.Contains($"requires {needed} masters; this Skyrim writer supports at most 253", o.Error);
+            Assert.False(File.Exists(PatchPath));
+            return;
+        }
+        Assert.True(o.Success, o.Error);
+        Assert.Equal(needed, o.Masters.Count);
+        Assert.Contains("LimitChange0.esp", o.Masters);
+    }
+
     [Fact]
     public void TheMadeFromOwnerPicksTheNewestMasterBelow()
     {
