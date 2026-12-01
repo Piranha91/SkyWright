@@ -103,14 +103,40 @@ internal static class ExistingPlugin
 
     static string Full(string p) => Path.GetFullPath(p).TrimEnd('\\', '.', ' ');
 
-    /// <summary>Directly inside one mod folder of the instance's mods folder, or inside its overwrite folder.</summary>
+    /// <summary>Directly inside one mod folder of the instance's mods folder, or inside its overwrite folder, each path
+    /// taken as the file system finally resolves it (a junction or link followed), so a mod folder that leads elsewhere,
+    /// such as into the game's Data folder, is not inside.</summary>
     static bool Inside(WriteTarget t, string full)
     {
-        var mods = Full(t.ModsDir); var over = Full(t.Folders.OverwriteDir);
+        full = RealPath(full);
+        var mods = RealPath(t.ModsDir); var over = RealPath(t.Folders.OverwriteDir);
         var dir = Path.GetDirectoryName(full);
         if (dir is not null && Path.GetDirectoryName(dir) is { } parent && parent.Equals(mods, StringComparison.OrdinalIgnoreCase)) return true;
         return full.StartsWith(over + "\\", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>The path as the file system finally resolves it (every junction, link and short name followed), or the
+    /// full path when the file or folder does not exist.</summary>
+    internal static string RealPath(string p)
+    {
+        var full = Full(p);
+        using var h = CreateFileW(full, 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, BackupSemantics, IntPtr.Zero);
+        if (h.IsInvalid) return full;
+        var buf = new char[32768];
+        var n = GetFinalPathNameByHandleW(h, buf, (uint)buf.Length, 0);
+        if (n == 0 || n >= buf.Length) return full;
+        var s = new string(buf, 0, (int)n);
+        s = s.StartsWith(@"\\?\UNC\", StringComparison.Ordinal) ? @"\\" + s[8..] : s.StartsWith(@"\\?\", StringComparison.Ordinal) ? s[4..] : s;
+        return s.TrimEnd('\\');
+    }
+
+    const uint BackupSemantics = 0x02000000;   // FILE_FLAG_BACKUP_SEMANTICS: lets a folder be opened too
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, FileShare share, IntPtr security, FileMode mode, uint flags, IntPtr template);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle handle, char[] buffer, uint length, uint flags);
 
     /// <summary>Where the backups of <paramref name="pluginPath"/> go: overwrite\SkyWright Backups\&lt;mod folder&gt;
     /// (Overwrite for a plugin in the overwrite folder).</summary>

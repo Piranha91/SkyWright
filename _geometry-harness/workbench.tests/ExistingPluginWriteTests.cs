@@ -269,6 +269,33 @@ public sealed class ExistingPluginWriteTests : IDisposable
     }
 
     [Fact]
+    public void A_mod_folder_that_is_a_junction_to_elsewhere_is_outside_the_instance()
+    {
+        var elsewhere = Path.Combine(_w.Root, "elsewhere");
+        EditWorld.OwnPlugin(elsewhere, "Linked.esp");
+        Junction(Path.Combine(_w.Mods, "LinkedMod"), elsewhere);
+        _w.Enable("LinkedMod", "Linked.esp");
+        Assert.Equal(ExistingPlugin.Outside("Linked.esp"), ExistingPlugin.Resolve(Target(), "Linked.esp", On).Refusal);
+        // an instance reached through a junction is still itself: its own mods are inside
+        var link = Path.Combine(_w.Root, "instance-link");
+        Junction(link, _w.Instance);
+        var viaLink = new WriteTarget(link, "SW-AllowEdit", _w.DataDir, Path.Combine(_w.Root, "out"));
+        var (path, why) = ExistingPlugin.Resolve(viaLink, EditWorld.Edit, On);
+        Assert.Null(why);
+        Assert.NotNull(path);
+    }
+
+    /// <summary>A directory junction at <paramref name="at"/> to <paramref name="target"/> (NTFS makes one without rights).</summary>
+    static void Junction(string at, string target)
+    {
+        var mk = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{at}\" \"{target}\"")
+                                                  { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
+        mk.StandardOutput.ReadToEnd();
+        mk.WaitForExit();
+        Assert.True(mk.ExitCode == 0 && Directory.Exists(at), "the test could not make a junction on this machine's temp folder");
+    }
+
+    [Fact]
     public void Write_to_goes_back_to_a_new_patch_when_the_staged_objects_change()
     {
         var c = new WriteToChoice();
