@@ -85,6 +85,9 @@ public static class AuthorReadingImport
         {
             var (run, plan, ledger, doc, check, arm) = (o.Run, o.Plan, o.Ledger, o.Doc, o.Check, o.Arm);
             string cid = Text(check, "checkId"), aid = Text(doc, "armId"), key = Ledger.Key(cid, aid, null);
+            // A newer refusal before page binding must never inherit an older attempt's pages or reason.
+            string previousAttempt = AttemptPath(run, cid, aid);
+            if (File.Exists(previousAttempt)) File.Delete(previousAttempt);
             Need(arm is not null && Ev.Items(check.Get("arms")).OfType<PyDict>()
                 .Any(a => Ev.Eq(a.Get("armId"), aid) && Ev.Eq(a.Get("status"), Kind)),
                 "the plan did not leave this arm open for an author reading; use its planned check and arm");

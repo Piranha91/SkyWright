@@ -10,7 +10,7 @@ public static partial class SelfTest
     static void AuthorReadingCases()
     {
         foreach (string shape in new[] { "accepted", "descriptor interpreter", "real pipeline", "python environment", "wrong facts hash", "wrong target", "missing neighbour", "unavailable page",
-                     "profile mismatch", "changed prepared text", "unread page", "quote refused", "changed claims", "blocked prerequisite", "wrong arm" })
+                     "profile mismatch", "changed prepared text", "unread page", "quote refused", "changed claims", "blocked prerequisite", "wrong arm", "stale attempt" })
             Case("author-reading import: " + shape, () => AuthorReadingCase(shape));
     }
 
@@ -90,6 +90,12 @@ public static partial class SelfTest
         var doc = new PyDict { ["armId"] = aid, ["pages"] = "pages.json", ["pagesSha256"] = Hashing.Sha256File(t.At("pages.json")),
             ["claims"] = "claims.json", ["claimsSha256"] = Hashing.Sha256File(t.At("claims.json")) };
         if (shape == "descriptor interpreter") doc["python"] = t.At("untrusted-checker.exe");
+        if (shape == "stale attempt")
+        {
+            Write($"imports/{cid}__{aid}-attempt.json", new PyDict { ["planId"] = plan["planId"], ["checkId"] = cid,
+                ["armId"] = aid, ["credited"] = false, ["reason"] = "obsolete reading failure", ["pages"] = originalPages });
+            doc["pagesSha256"] = new string('0', 64);
+        }
         var ledger = ImportRows.OverlayLedger(t.Root, plan);
         ledger.Doc = new PyDict { ["schemaVersion"] = 1L, ["planId"] = plan["planId"], ["entries"] = new PyDict(), ["runIds"] = new List<object?>() };
         var opened = new ImportResults.Opened(t.Root, t.At("import.json"), plan, ledger, doc, PyJson.Utf8(PyJson.Dumps(doc)), new PyDict(), check, arm);
@@ -145,6 +151,13 @@ public static partial class SelfTest
         if (shape == "python environment" && File.Exists(t.At("startup-hook-ran"))) return "PYTHONPATH ran an unrecorded startup hook before the verifier";
         if (shape is not ("accepted" or "descriptor interpreter" or "real pipeline" or "python environment"))
         {
+            if (shape == "stale attempt")
+            {
+                var row = D(ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict()).Single());
+                if (AuthorReadingImport.UncreditedAttempt(t.Root, plan, cid, aid) is not null
+                    || Ev.Str(row.Get("statementsNote")).Contains("obsolete reading failure") || Ev.Items(row.Get("pages")).Any())
+                    return "an earlier attempt still describes the newer early refusal";
+            }
             int expectedChildren = shape is "profile mismatch" or "changed prepared text" ? 1
                 : shape is "unread page" or "quote refused" or "changed claims" or "wrong facts hash" ? 2 : 0;
             if (shape == "wrong facts hash")
