@@ -287,6 +287,27 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Contains("one mod at a time", StartPage.IncludeLine(Mod, Array.Empty<string>()));
     }
 
+    /// <summary>The reader's cost per tick on a recorded scan's run folder (WB_MEASURE_RUN, its <c>run</c> folder): the
+    /// first read, which parses every file, and the reads after it, which parse only what changed (nothing here). Written
+    /// to WB_MEASURE_OUT; does nothing when WB_MEASURE_RUN is not set (a measurement, not a check).</summary>
+    [Fact]
+    public void TheReadersCostPerTickOnARecordedScan()
+    {
+        if (Environment.GetEnvironmentVariable("WB_MEASURE_RUN") is not { Length: > 0 } run || !Directory.Exists(run)) return;
+        var plan = Plan();
+        var at = DateTimeOffset.UtcNow;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var first = ScanPipeline.Read(run, plan, at, ended: false, stopped: false);
+        double cold = sw.Elapsed.TotalMilliseconds;
+        const int N = 60;
+        sw.Restart();
+        for (int i = 0; i < N; i++) ScanPipeline.Read(run, plan, at, ended: false, stopped: false);
+        double warm = sw.Elapsed.TotalMilliseconds / N;
+        var line = $"run {run}: first read {cold:F1} ms, then {warm:F2} ms per tick (mean of {N}); order {string.Join(", ", first.Checks.Select(c => c.Name))}";
+        if (Environment.GetEnvironmentVariable("WB_MEASURE_OUT") is { Length: > 0 } outFile) File.AppendAllText(outFile, line + Environment.NewLine);
+        Assert.Equal(16, first.Checks.Count);
+    }
+
     [Fact]
     public void AOneOfOneStageIsAStepNotALevel()
     {
