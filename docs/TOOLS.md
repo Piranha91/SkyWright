@@ -148,6 +148,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the live driver keep a launch's cleanup when the reading rule's owner cannot be asked?](#tool-integration-housecarl-tests-test_switchflip_rule_unavailable.py) — `integration/housecarl/tests/test_switchflip_rule_unavailable.py`
 - [Does the live driver refuse a bad flip plan and export one arm's reading correctly?](#tool-integration-housecarl-tests-test_switchflip_plan.py) — `integration/housecarl/tests/test_switchflip_plan.py`
 - [Does the live switch check's population rule keep unknowns open and answer not-applicable only when nothing driven touches a target?](#tool-integration-housecarl-tests-test_switchflip_scope.py) — `integration/housecarl/tests/test_switchflip_scope.py`
+- [Does the live switch-flip check require an explicit harness and identify exactly the script it loads?](#tool-integration-housecarl-tests-test_switchflip_provider.py) — `integration/housecarl/tests/test_switchflip_provider.py`
 - [Does the measured outward depth survey admit or block this candidate eye?](#tool-depthsurvey) — `depthsurvey`
 - [Does the mesh reuse ownership diagnostic satisfy its expected contract?](#tool-viewprobe.mesh-reuse-red) — `viewprobe.mesh-reuse-red`
 - [Does the module read the generated reference from its paired build, identify the bytes actually read and refuse a missing reference?](#tool-integration-housecarl-tests-test_record_reference.py) — `integration/housecarl/tests/test_record_reference.py`
@@ -4618,6 +4619,21 @@ Outputs: Assertion results or generated fixture data for: Does the live driver r
 Source: [integration/housecarl/tests/test_switchflip_plan.py](../integration/housecarl/tests/test_switchflip_plan.py) — `Known answers for switchflip.py's launch-free parts`
 
 
+<a id="tool-integration-housecarl-tests-test_switchflip_provider.py"></a>
+
+### integration/housecarl/tests/test_switchflip_provider.py
+
+**Does the live switch-flip check require an explicit harness and identify exactly the script it loads?**
+
+Qualify explicit script selection and refusal before output, locks or profile access.
+
+Inputs: Private script stubs; no game or profile is opened.
+
+Outputs: Provider validation, exact import, hash and launch argument assertions.
+
+Source: [integration/housecarl/tests/test_switchflip_provider.py](../integration/housecarl/tests/test_switchflip_provider.py) — `Explicit switch-flip script providers`
+
+
 <a id="tool-integration-housecarl-tests-test_switchflip_rule_unavailable.py"></a>
 
 ### integration/housecarl/tests/test_switchflip_rule_unavailable.py
@@ -7128,6 +7144,7 @@ Modifiers (do not select a separate mode):
 - `--block` — export: the block folder batch wrote
 - `--condition` — launch (a batch child): the condition id
 - `--crash-dir` — where the crash logger writes crash-*.log (default: the user's Documents game SKSE folder)
+- `--dbharness` — the calling DevBench skill's Python harness file, required for live launches
 - `--dry` — batch: print the schedule and the idle verdict; launch nothing
 - `--evalrun-plan` — the evaluation plan.json a bound flip plan is launched for
 - `--folder` — launch (a batch child): the launch folder

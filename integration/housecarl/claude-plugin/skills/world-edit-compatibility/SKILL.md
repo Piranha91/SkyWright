@@ -361,10 +361,12 @@ geometry of a flipped enable marker. It cannot show what the engine does while i
 A quest script that enables a garrison loads actors, objects and scripts in one go, and two mods that
 each work alone can, together, make that moment fail: a script stall, a freeze or a crash, with no
 record that looks wrong. The check `runtime.state-switch-flip` runs it: `evalcontrol plan --opt-in
-runtime.state-switch-flip` (the AI-side overlay over a finished app scan) (or a saved `liveSwitchCheck: always` under Deep), then `SW/integration/housecarl/switchflip.py batch` on a scratch game instance,
+runtime.state-switch-flip` (the AI-side overlay over a finished app scan) (or a saved `liveSwitchCheck: always` under Deep), then `SW/integration/housecarl/switchflip.py batch --dbharness FILE` on a scratch game instance,
 then `switchflip.py export`, and `evalcontrol import` imports that export, re-reading every launch
 it records; until then the check stays waiting for its live receipt. It is opt-in because it launches the game;
 an evaluation that did not opt in lists it as not opted in, and that list is part of the verdict.
+The calling DevBench skill supplies FILE, its Python harness script; without it, only this live check refuses,
+with a request to pass the script. Plan validation, dry scheduling and exporting earlier receipts still work.
 An opted-in arm whose census has no switch that a script drives and that touches a target (by plugin or
 by a target's cells) is answered not applicable by the controller; there is nothing to launch for it.
 

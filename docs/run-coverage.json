@@ -5937,6 +5937,7 @@
         "--block": "export: the block folder batch wrote",
         "--condition": "launch (a batch child): the condition id",
         "--crash-dir": "where the crash logger writes crash-*.log (default: the user's Documents game SKSE folder)",
+        "--dbharness": "the calling DevBench skill's Python harness file, required for live launches",
         "--dry": "batch: print the schedule and the idle verdict; launch nothing",
         "--evalrun-plan": "the evaluation plan.json a bound flip plan is launched for",
         "--folder": "launch (a batch child): the launch folder",
@@ -11578,6 +11579,27 @@
         {
           "path": "integration/housecarl/tests/test_record_reference.py",
           "anchor": "Owned reference data from the paired app build"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_switchflip_provider.py",
+      "path": "integration/housecarl/tests/test_switchflip_provider.py",
+      "kind": "script",
+      "answers": [
+        "Does the live switch-flip check require an explicit harness and identify exactly the script it loads?"
+      ],
+      "useWhen": "Qualify explicit script selection and refusal before output, locks or profile access.",
+      "inputs": [
+        "Private script stubs; no game or profile is opened."
+      ],
+      "outputs": [
+        "Provider validation, exact import, hash and launch argument assertions."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_switchflip_provider.py",
+          "anchor": "Explicit switch-flip script providers"
         }
       ]
     }
