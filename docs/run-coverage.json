@@ -11602,6 +11602,27 @@
           "anchor": "Explicit switch-flip script providers"
         }
       ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_settings_provenance.py",
+      "path": "integration/housecarl/tests/test_settings_provenance.py",
+      "kind": "script",
+      "answers": [
+        "Do evaluation settings identify the built SkyWright controller without claiming an unused server?"
+      ],
+      "useWhen": "Qualify settings provenance and legacy metadata compatibility.",
+      "inputs": [
+        "Private controller and build provenance fixtures."
+      ],
+      "outputs": [
+        "Built commit, provenance hash, missing-build and legacy settings assertions."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_settings_provenance.py",
+          "anchor": "Settings identify the owned build's provenance"
+        }
+      ]
     }
   ],
   "duplicateGroups": [

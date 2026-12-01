@@ -23,6 +23,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do a whole-order pass's leads name the records stage unassessed until the module's record pass reads it, and hold its rows after?](#tool-integration-housecarl-tests-test_orderpass_records.py) — `integration/housecarl/tests/test_orderpass_records.py`
 - [Do adjacent cells disagree at their landscape height or texture boundary?](#tool-seamprobe) — `seamprobe`
 - [Do contactprobe's anchor, surface, volume and motion outputs name the solid rule their results depend on, and say none when no solid rule applied?](#tool-_geometry-harness-tests-test_contact_solid_rule.py) — `_geometry-harness/tests/test_contact_solid_rule.py`
+- [Do evaluation settings identify the built SkyWright controller without claiming an unused server?](#tool-integration-housecarl-tests-test_settings_provenance.py) — `integration/housecarl/tests/test_settings_provenance.py`
 - [Do explicit houseCARL operations reuse the app launch resolver and keep arguments and environment intact?](#tool-integration-housecarl-tests-test_housecarl_launch.py) — `integration/housecarl/tests/test_housecarl_launch.py`
 - [Do motionprobe sweep and lightprobe outputs name the solid rule their results depend on, and say none when no solid rule applied?](#tool-_geometry-harness-tests-test_solid_rule_named.py) — `_geometry-harness/tests/test_solid_rule_named.py`
 - [Do overlapprobe, contactprobe (default pass and --empty-space) and stateprobe with --population keep exactly the whole-order rows of the plan's population, in both arms?](#tool-_geometry-harness-tests-test_population_scope.py) — `_geometry-harness/tests/test_population_scope.py`
@@ -4557,6 +4558,21 @@ Inputs: A temporary MO2 instance with two copies of one plugin, and hand-built r
 Outputs: Assertion results for: Is a same-named plugin from another folder planned and reported as itself, not as the measured copy?
 
 Source: [integration/housecarl/tests/test_same_name_variant.py](../integration/housecarl/tests/test_same_name_variant.py) — `A same-named plugin from another folder is planned and reported as itself (cases 451-459).`
+
+
+<a id="tool-integration-housecarl-tests-test_settings_provenance.py"></a>
+
+### integration/housecarl/tests/test_settings_provenance.py
+
+**Do evaluation settings identify the built SkyWright controller without claiming an unused server?**
+
+Qualify settings provenance and legacy metadata compatibility.
+
+Inputs: Private controller and build provenance fixtures.
+
+Outputs: Built commit, provenance hash, missing-build and legacy settings assertions.
+
+Source: [integration/housecarl/tests/test_settings_provenance.py](../integration/housecarl/tests/test_settings_provenance.py) — `Settings identify the owned build's provenance`
 
 
 <a id="tool-integration-housecarl-tests-test_stategen.py"></a>
