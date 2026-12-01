@@ -335,6 +335,11 @@ public sealed class StartPageWordsTests
         Assert.True(failed is null, "the Start page did not build: " + failed);
         Assert.Contains(said, s => s.Where.StartsWith("help of geometry.object-overlap", StringComparison.Ordinal) && s.Text == "How it works");
         Assert.Contains(said, s => s.Where.StartsWith("scanning, menu of", StringComparison.Ordinal));
+        // Advanced's two editing switches (from Allow editing) and their tooltips are among the words read
+        Assert.Contains(said, s => s.Text == "Allow editing");
+        Assert.Contains(said, s => s.Text == "Auto backups");
+        Assert.Contains(said, s => s.Text.StartsWith("let Write to write into a mod's own plugin", StringComparison.Ordinal));
+        Assert.Contains(said, s => s.Text.StartsWith("before writing into a mod's own plugin", StringComparison.Ordinal));
         var bad = said.Where(s => Banned.Any(b => System.Text.RegularExpressions.Regex.IsMatch(s.Text, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
                       .Select(s => $"[{s.Where}] {s.Text}").Distinct().ToList();
         Assert.True(bad.Count == 0, $"{bad.Count} thing(s) the page shows use a word a modder would not: " + string.Join(" || ", bad));
