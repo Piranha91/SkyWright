@@ -68,8 +68,9 @@ internal static class FenceGuard
                                   Crossing[]? TestPlants = null);
     internal sealed record Finding(string File, int Line, string Name, string Kind);
 
-    /// <summary>Folders not walked: not SkyWright's source (the pin, build output, git, editors, nested worktrees,
-    /// generated test output).</summary>
+    /// <summary>Folders that are not SkyWright's source (the pin, build output, git, editors, nested worktrees,
+    /// generated output, vendored packages, the owner's notes). The one owner of that list: every guard that walks the
+    /// checkout's source skips these through <see cref="IsNotSource"/> (this fence and no-console-windows).</summary>
     internal static readonly Exemption[] NotSource =
     [
         new("external", "the houseCARL pin, read-only here; its own code is not SkyWright's"),
@@ -78,12 +79,20 @@ internal static class FenceGuard
         new(".git", "git's own store"),
         new(".vs", "editor state"),
         new(".idea", "editor state"),
+        new(".claude", "agent session state and nested worktrees (ignored by git)"),
         new("worktrees", "nested git worktrees: other checkouts with their own fence"),
         new("_generated", "output the suites generate while they run"),
+        new("generated", "generated output, houseCARL's rulebook among it (ignored by git)"),
         new("__pycache__", "Python's compiled cache"),
         new("artifacts", "install and packaging output (ignored by git)"),
+        new("packages", "vendored NuGet packages: third-party builds, not SkyWright's code"),
+        new("node_modules", "third-party JavaScript packages"),
         new("_claude", "the owner's notes repository (ignored by git)"),
     ];
+
+    /// <summary>Whether a folder of this name is not SkyWright's source (<see cref="NotSource"/>), at any depth.</summary>
+    internal static bool IsNotSource(string folder) =>
+        NotSource.Any(x => string.Equals(x.Path, Path.GetFileName(folder.TrimEnd('\\', '/')), StringComparison.OrdinalIgnoreCase));
 
     internal static readonly Config SkyWright = new(
         Module: "integration/housecarl",
@@ -238,7 +247,7 @@ internal static class FenceGuard
             var dir = stack.Pop();
             foreach (var f in Directory.EnumerateFiles(dir)) yield return f;
             foreach (var d in Directory.EnumerateDirectories(dir))
-                if (!NotSource.Any(x => string.Equals(x.Path, Path.GetFileName(d), StringComparison.OrdinalIgnoreCase))) stack.Push(d);
+                if (!IsNotSource(d)) stack.Push(d);
         }
     }
 
@@ -391,7 +400,7 @@ internal static class FenceGuard
             foreach (var f in Directory.EnumerateFiles(dir)) yield return f;
             foreach (var d in Directory.EnumerateDirectories(dir))
             {
-                if (NotSource.Any(x => string.Equals(x.Path, Path.GetFileName(d), StringComparison.OrdinalIgnoreCase))) continue;
+                if (IsNotSource(d)) continue;
                 if (string.Equals(Path.GetFullPath(d).TrimEnd('\\', '/'), mod, StringComparison.OrdinalIgnoreCase)) continue;
                 stack.Push(d);
             }
