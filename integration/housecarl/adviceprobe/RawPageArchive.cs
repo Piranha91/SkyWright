@@ -45,9 +45,9 @@ internal sealed record RawPageArchive(JsonElement Data, string ReadDate, string 
                 if (!DateTimeOffset.TryParse(readAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
                     throw Bad(id, "the archive has an invalid source readAt date");
                 observedAt = at;
-                string day = at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                if (date is not null && date != day) throw Bad(id, "the archive's readDate and readAt disagree");
-                date ??= day;
+                // readDate is the source's local calendar label; readAt is an instant.
+                // Their dates may differ at midnight, and this machine need not share the source's zone.
+                date ??= at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             }
             if (date is null || !DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
                 throw Bad(id, "the archive has no valid source readDate/readAt");
@@ -76,8 +76,9 @@ internal sealed record RawPageArchive(JsonElement Data, string ReadDate, string 
             var raw = Read(id, Path.Combine(page, "raw", origin));
             var mod = raw.Data.GetProperty("mod");
             if (raw.ReadAt is not { } observed || !DateTimeOffset.TryParse(Text(snap, "fetchedAt"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var fetched)
-                || observed.ToUnixTimeSeconds() != fetched.ToUnixTimeSeconds()
-                || Text(snap, "readDate") != raw.ReadDate || Text(snap, "updatedAt") != Text(mod, "updatedAt")
+                || observed != fetched
+                || !DateOnly.TryParseExact(Text(snap, "readDate"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+                || Text(snap, "updatedAt") != Text(mod, "updatedAt")
                 || Text(snap, "name") != Text(mod, "name") || Text(snap, "descriptionRaw") != Text(mod, "description"))
                 throw Bad(id, "the catalogue origin is stale against its current snapshot");
             return raw with { Provenance = "catalogue origin, " + raw.Provenance };

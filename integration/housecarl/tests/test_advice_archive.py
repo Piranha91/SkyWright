@@ -70,6 +70,36 @@ class AdviceArchiveTests(unittest.TestCase):
                 result, out = self.run_probe(page=self.write_page(doc))
                 self.assert_unavailable(result, out, "identity")
 
+    def test_utc_midnight_archive_accepts_the_source_local_calendar_date(self):
+        doc = T.page(9002, "Beta", "A complete synthetic page.")
+        doc["readDate"] = "2026-11-30"
+        doc["readAt"] = "2026-12-01T00:00:01.125Z"
+        result, _ = self.run_probe(page=self.write_page(doc))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_catalog_matches_exact_instants_across_timezones(self):
+        doc = T.page(9002, "Beta", "A complete synthetic page.")
+        doc["readDate"] = "2026-11-30"
+        doc["readAt"] = "2026-12-01T00:00:01.125Z"
+        page = self.machine["catalog"] / "pages" / "9002"
+        (page / "raw").mkdir(parents=True, exist_ok=True)
+        (page / "raw" / "origin.json").write_text(json.dumps(doc), encoding="utf-8")
+        (page / "origin.txt").write_text("origin.json", encoding="utf-8")
+        mod = doc["data"]["mod"]
+        snapshot = {"schemaVersion": 1, "modId": 9002, "completeness": "complete",
+                    "readDate": "2026-12-01", "fetchedAt": "2026-11-30T16:00:01.125-08:00",
+                    "updatedAt": mod["updatedAt"], "name": mod["name"], "descriptionRaw": mod["description"]}
+        path = page / "snapshot.json"
+        path.write_text(json.dumps(snapshot), encoding="utf-8")
+        before = listing(self.machine["catalog"])
+        result, _ = self.run_probe()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(before, listing(self.machine["catalog"]))
+        snapshot["fetchedAt"] = "2026-11-30T16:00:01.250-08:00"
+        path.write_text(json.dumps(snapshot), encoding="utf-8")
+        result, out = self.run_probe()
+        self.assert_unavailable(result, out, "stale")
+
     def test_actual_full_provider_keeps_an_order_statement_after_the_render_limit(self):
         self.assertEqual(PROVIDER_SHA, hashlib.sha256(FIXTURE.read_bytes()).hexdigest())
         before = listing(self.machine["catalog"])
@@ -117,7 +147,7 @@ class AdviceArchiveTests(unittest.TestCase):
 
     def test_stale_or_wrong_snapshot_identity_and_escaping_origin_are_refused(self):
         page, snapshot = self.catalog()
-        for key, value in (("modId", 1), ("readDate", "2026-10-17"), ("updatedAt", "2026-11-30T00:00:00Z"), ("fetchedAt", "2026-10-16T08:50:35Z")):
+        for key, value in (("modId", 1), ("readDate", "not a date"), ("updatedAt", "2026-11-30T00:00:00Z"), ("fetchedAt", "2026-10-16T08:50:35Z")):
             with self.subTest(key=key):
                 changed = dict(snapshot, **{key: value})
                 (page / "snapshot.json").write_text(json.dumps(changed), encoding="utf-8")
@@ -139,7 +169,7 @@ class AdviceArchiveTests(unittest.TestCase):
                 if corruption == "description": del doc["data"]["mod"]["description"]
                 if corruption == "files": del doc["data"]["modFiles"]
                 if corruption == "date": doc["readDate"] = "not a date"
-                if corruption == "readAt": doc["readAt"] = "2026-11-09T00:00:00Z"
+                if corruption == "readAt": doc["readAt"] = "not an instant"
                 if corruption == "errors": doc["errors"] = [{"message": "incomplete"}]
                 result, out = self.run_probe(page=self.write_page(doc))
                 self.assert_unavailable(result, out, "unavailable")
