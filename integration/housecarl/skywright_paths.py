@@ -122,12 +122,23 @@ def housecarl_launch(explicit: str | None = None, *, client_config=None, working
     try:
         result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=20)
         if result.returncode:
-            raise ValueError(result.stderr.strip() or "the installed houseCARL launch could not be read; set WB_HOUSECARL_LAUNCH and retry.")
-        launch = json.loads(result.stdout)
-        command = [launch["command"], *launch["args"]]
-        return {"cmd": command_line(command), "argv": command, "env": launch["env"], "from": launch["from"]}
+            cause = " ".join(result.stderr.splitlines()).strip().removeprefix("REFUSED: ")
+            raise ValueError(cause or "the installed houseCARL launch could not be read; set WB_HOUSECARL_LAUNCH and retry.")
+        try:
+            launch = json.loads(result.stdout)
+            executable, arguments, env, source = (launch[k] for k in ("command", "args", "env", "from"))
+            if (not isinstance(executable, str) or not executable.strip()
+                    or not isinstance(arguments, list) or not all(isinstance(a, str) for a in arguments)
+                    or not isinstance(env, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str)) for k, v in env.items())
+                    or not isinstance(source, str)):
+                raise ValueError("invalid launch descriptor shape")
+            command = [executable, *arguments]
+        except (ValueError, KeyError, TypeError) as ex:
+            raise ValueError("the installed houseCARL launch descriptor is malformed; check the client launch JSON or WB_HOUSECARL_LAUNCH and retry.") from ex
+        return {"cmd": command_line(command), "argv": command, "env": env, "from": source}
     except (OSError, subprocess.TimeoutExpired) as ex:
-        raise ValueError(f"the installed houseCARL launch is unavailable ({ex}); build SkyWright (scripts/build.ps1) and set WB_HOUSECARL_LAUNCH, then retry.") from ex
+        cause = " ".join(str(ex).splitlines())
+        raise ValueError(f"the installed houseCARL launch is unavailable ({cause}); build SkyWright (scripts/build.ps1) and set WB_HOUSECARL_LAUNCH, then retry.") from ex
 
 
 RUN_LOG = "SKYWRIGHT_RUNLOG_DIR"

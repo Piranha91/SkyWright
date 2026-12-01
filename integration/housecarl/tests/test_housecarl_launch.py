@@ -85,6 +85,23 @@ class HousecarlLaunchTests(unittest.TestCase):
         os.environ["WB_HOUSECARL_LAUNCH"] = str(self.launch)
         self.assertEqual({"cmd": "named --stdio", "env": {}, "from": "explicit command"}, SW.housecarl_launch("named --stdio"))
 
+    def test_shared_resolver_returns_one_plain_refusal_to_every_caller(self):
+        reply = subprocess.CompletedProcess([], 2, "", "REFUSED: no configured provider;\nset WB_HOUSECARL_LAUNCH and retry.\n")
+        with patch.object(subprocess, "run", return_value=reply):
+            with self.assertRaises(ValueError) as refused:
+                self.locate()
+            self.assertEqual("no configured provider; set WB_HOUSECARL_LAUNCH and retry.", str(refused.exception))
+            rows = modnames.fetch_pages([44], None, self.root / "catalog", None)
+            self.assertNotIn("REFUSED:", rows[0]["result"])
+            self.assertEqual(1, rows[0]["result"].count("retry"))
+
+    def test_malformed_resolver_output_has_a_plain_descriptor_refusal(self):
+        for output in ("{bad", "[]", "{}", '{"command": 7, "args": [], "env": {}, "from": "fixture"}',
+                       '{"command":"must-not-start", "args": "wrong", "env": {}, "from": "fixture"}'):
+            with self.subTest(output=output), patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output, "")):
+                with self.assertRaisesRegex(ValueError, "launch descriptor is malformed;.*retry"):
+                    self.locate()
+
     def test_path_command_has_unknown_build_instead_of_checkout_identity(self):
         with patch.object(patchsearch.subprocess, "run") as git:
             git.return_value.returncode = 0
@@ -146,7 +163,7 @@ for line in sys.stdin:
         self.assertTrue(session.p.stdout.closed)
 
     def test_absent_provider_is_unavailable_and_explicit_fetch_uses_its_environment(self):
-        with patch.object(SW, "housecarl_launch", side_effect=ValueError("REFUSED: no configured provider; set WB_HOUSECARL_LAUNCH")):
+        with patch.object(SW, "housecarl_launch", side_effect=ValueError("no configured provider; set WB_HOUSECARL_LAUNCH")):
             rows = modnames.fetch_pages([44], None, self.root / "catalog", None)
             self.assertFalse(rows[0]["ok"])
             self.assertIn("unavailable", rows[0]["result"])

@@ -153,8 +153,7 @@ def main(argv=None) -> int:
     try:
         launch = SW.housecarl_launch(a.reader_cmd)
     except ValueError as ex:
-        cause = " ".join(str(ex).splitlines()).removeprefix("REFUSED: ")
-        print(f"REFUSED: houseCARL provider unavailable: {cause}", file=sys.stderr)
+        print(f"REFUSED: houseCARL provider unavailable: {ex}", file=sys.stderr)
         return 2
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
