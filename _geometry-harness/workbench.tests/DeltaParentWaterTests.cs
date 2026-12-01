@@ -74,7 +74,11 @@ public sealed partial class DeltaParentTests
         Assert.Equal(new[] { "WaterMod.esp" }, row.ChangedBy);
         Assert.Equal(new[] { "WaterMod.esp" }, row.NotTaken);
         Assert.Contains($"in cell {FormIdToken.Of(_cell)}, WaterMod.esp changed the water height of this cell; SkyWright keeps the water height the game shows today", o.Warning);
-        Assert.Contains("from Unaware.esp), because carrying it into one cell would leave a step in the water at the border with its neighbouring cells", o.Warning);
+        Assert.Contains("the game shows today (the worldspace's default level, from Unaware.esp), because carrying it into one cell would leave a step in the water at the border with its neighbouring cells", o.Warning);
+        // a special value is shown in words, never as a number (the coordinator's wording ruling, 2026-11-30)
+        Assert.Equal("the worldspace's default", row.Values["Unaware.esp"].Text);
+        Assert.Equal("-13600", row.Values["WaterMod.esp"].Text);
+        Assert.DoesNotContain("4294953216", o.Warning); Assert.DoesNotContain("E+09", o.Warning);
         Assert.Equal(new[] { "WaterMod.esp" }, row.HeldBack!.Plugins);   // [contract]
         Assert.StartsWith("WaterMod.esp changed the water height of this cell;", row.HeldBack.Sentence);   // [contract]
         Assert.Null(row.Warning);   // [contract]
@@ -130,6 +134,12 @@ public sealed partial class DeltaParentTests
         Assert.Equal(("Unaware.esp", "held back"), (row.Result, row.Why));
         Assert.Equal(new[] { "WaterMod.esp" }, row.ChangedBy);
         Assert.Equal(0x4F7FFFC9u, Bits(WrittenCell(out _).WaterHeight));
+        Assert.Equal("no water", row.Values["WaterMod.esp"].Text);
+        Assert.Equal("the worldspace's default", row.Values["DeltaMaster.esm"].Text);
+        // a take of "no water" warns in words too
+        var taken = CoreApply(new[] { new ParentTake(_cell, "WaterHeight", "WaterMod.esp") }, false, WaterOrder);
+        Assert.True(taken.Success, taken.Error);
+        Assert.Contains("the water height taken from WaterMod.esp (no water) is carried into this cell only", taken.Warning);
     }
 
     /// <summary>Undo compares an exterior cell's water height the same way: the patch's 3.4e38 equals the winner's

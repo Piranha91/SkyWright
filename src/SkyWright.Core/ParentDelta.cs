@@ -366,42 +366,52 @@ public static class ParentDelta
     });
 
     /// <summary>Values of an exterior cell's element that are one value to the game (exteriorSameValues), as "Type.Element":
-    /// the raw bits of each, whether absent is that value too, and what they mean in words.</summary>
-    static readonly Lazy<Dictionary<string, (HashSet<uint> Bits, bool Absent, string Means)>> SameValues = new(() =>
+    /// the raw bits of each, whether absent is that value too, how the modder reads them, and other special values by their
+    /// bits with their names (-2147483648: "no water").</summary>
+    static readonly Lazy<Dictionary<string, (HashSet<uint> Bits, bool Absent, string Means, Dictionary<uint, string> Named)>> SameValues = new(() =>
     {
-        var map = new Dictionary<string, (HashSet<uint>, bool, string)>(StringComparer.Ordinal);
+        static uint Bits(string hex) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(Convert.FromHexString(hex));
+        var map = new Dictionary<string, (HashSet<uint>, bool, string, Dictionary<uint, string>)>(StringComparer.Ordinal);
         if (Scope.Value.TryGetProperty("exteriorSameValues", out var s) && s.ValueKind == JsonValueKind.Object)
             foreach (var t in s.EnumerateObject())
                 foreach (var f in t.Value.EnumerateObject())
                 {
                     // each value as the file stores it: four bytes, little-endian
-                    var bits = f.Value.GetProperty("bytes").EnumerateArray()
-                        .Select(b => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(Convert.FromHexString(b.GetString()!))).ToHashSet();
+                    var bits = f.Value.GetProperty("bytes").EnumerateArray().Select(b => Bits(b.GetString()!)).ToHashSet();
+                    var named = f.Value.TryGetProperty("named", out var n) && n.ValueKind == JsonValueKind.Object
+                        ? n.EnumerateObject().ToDictionary(x => Bits(x.Name), x => x.Value.GetString() ?? "") : new Dictionary<uint, string>();
                     map[$"{t.Name}.{f.Name}"] = (bits, f.Value.TryGetProperty("absent", out var a) && a.GetBoolean(),
-                                                 f.Value.TryGetProperty("means", out var m) ? m.GetString() ?? "" : "");
+                                                 f.Value.TryGetProperty("means", out var m) ? m.GetString() ?? "" : "", named);
                 }
         return map;
     });
 
-    /// <summary>One of the scope's same values of an exterior cell's element (<see cref="SameValues"/>): equal to every other
-    /// one, whatever its bytes; <see cref="Raw"/> is the copy's own value (null where it holds none), for display only.</summary>
+    /// <summary>A special value of an exterior cell's element (<see cref="SameValues"/>), shown by its words and never as a
+    /// number (the coordinator's wording ruling of 2026-11-30): the scope's same values, equal to each other whatever their
+    /// bytes, or one named value, equal only to itself. <see cref="Raw"/> is the copy's stored value (null where it holds none).</summary>
     sealed class SameValue(object? raw, string means)
     {
         public object? Raw { get; } = raw;
         public string Means { get; } = means;
-        public override bool Equals(object? obj) => obj is SameValue;
-        public override int GetHashCode() => 1;
+        public override bool Equals(object? obj) => obj is SameValue o && o.Means == Means;
+        public override int GetHashCode() => Means.GetHashCode(StringComparison.Ordinal);
     }
 
-    /// <summary>An exterior cell's element read as the game reads it: one of the scope's same values becomes
+    /// <summary>An exterior cell's element read as the game reads it: one of the scope's same or named values becomes
     /// <see cref="SameValue"/>; anything else is as stored. The copy itself is never changed.</summary>
     static object? AsGameReads(IMajorRecordGetter record, Element e, object? value)
     {
         if (e.Kind != Kind.Whole || e.Group.Length != 0 || KindOf(record) is not { } k || !Exterior(record)
             || !SameValues.Value.TryGetValue($"{k.Concrete.Name}.{e.Id}", out var same)) return value;
         if (value is null) return same.Absent ? new SameValue(null, same.Means) : null;
-        return value is float f && same.Bits.Contains(BitConverter.SingleToUInt32Bits(f)) ? new SameValue(value, same.Means) : value;
+        if (value is not float f) return value;
+        uint bits = BitConverter.SingleToUInt32Bits(f);
+        return same.Bits.Contains(bits) ? new SameValue(value, same.Means)
+             : same.Named.TryGetValue(bits, out var name) ? new SameValue(value, name) : value;
     }
+
+    /// <summary>A value inside a sentence: a default marker reads "the worldspace's default level", never a number.</summary>
+    static string Say(object? v) => v is SameValue s && s.Means == "the worldspace's default" ? "the worldspace's default level" : Show(v);
 
     /// <summary>The top-level sub-object an expanded element sits in, for the appear-or-vanish rule; null for a header bit.</summary>
     static object? HeadValue(IMajorRecordGetter record, Element e) => e.Kind == Kind.Header ? true : At(record, e.Chain.Take(1).ToArray());
@@ -432,7 +442,7 @@ public static class ParentDelta
     {
         null => false,
         IFormLinkGetter f => !f.IsNull,
-        SameValue s => s.Raw is not null,
+        SameValue => true,   // a special value is a value, even where the copy stores none ("the worldspace's default")
         object[] xs => xs.Any(Present),
         _ => true,
     };
@@ -444,7 +454,7 @@ public static class ParentDelta
     internal static string Show(object? v, int depth = 0) => v switch
     {
         null => "none",
-        SameValue s => $"{Show(s.Raw, depth)} ({s.Means})",
+        SameValue s => s.Means,
         bool b => b ? "set" : "not set",
         object[] xs => string.Join(", ", xs.Select(x => Show(x, depth))),
         IFormLinkGetter f => f.IsNull ? "none" : FormIdToken.Of(f.FormKey),
@@ -855,13 +865,13 @@ public static class ParentDelta
     /// <summary>A held-back row in the modder's words (the coordinator's ruling of 2026-11-30, decisions row 167): who changed
     /// it, what the patch keeps and why.</summary>
     static string HeldBackSentence(Element e, IReadOnlyList<string> plugins, string keeper, object? kept, bool own) =>
-        $"{Plugins(plugins)} changed the {Words(e)} of this cell; SkyWright keeps the {Words(e)} the game shows today ({Show(kept)}, "
+        $"{Plugins(plugins)} changed the {Words(e)} of this cell; SkyWright keeps the {Words(e)} the game shows today ({Say(kept)}, "
         + (own ? "the patch's own" : $"from {keeper}") + $"), because carrying it into one cell would leave a step in the water at the border with its neighbouring cells; "
         + "to carry it anyway, take that plugin's value for it.";
 
     /// <summary>The warning a take of a held-back element carries: the neighbouring cells keep their own value.</summary>
     static string TakenWarning(Element e, string plugin, object? value) =>
-        $"the {Words(e)} taken from {plugin} ({Show(value)}) is carried into this cell only; its neighbouring cells keep their own, "
+        $"the {Words(e)} taken from {plugin} ({Say(value)}) is carried into this cell only; its neighbouring cells keep their own, "
         + "so the water may show a step at their borders; take the same value in the neighbouring cells to keep it level.";
 
     /// <summary>The subrecord signature of an element's top-level field where Mutagen's registration names one (a
