@@ -639,6 +639,28 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.True(entryText > 0.7, $"the submenu's entries are dark (luminance {entryText:0.00})");
     }
 
+    /// <summary>View round 3's review, theme detail: a disabled submenu entry dims its arrow with its text.</summary>
+    [Fact]
+    public void ADisabledSubmenusArrowDimsWithItsText()
+    {
+        double arrow = -1, text = -1; string? missing = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var menu = new ContextMenu();
+            menu.Resources.MergedDictionaries.Add(Theme.Copy());
+            var head = new MenuItem { Header = "Make Lux.esp the winner for", IsEnabled = false };
+            head.Items.Add(new MenuItem { Header = "this property" });
+            menu.Items.Add(head);
+            menu.Measure(new Size(400, 400)); menu.Arrange(new Rect(0, 0, 400, 400)); menu.UpdateLayout();
+            if (head.Template?.FindName("Arrow", head) is not System.Windows.Shapes.Path { Fill: SolidColorBrush fill }) { missing = "the submenu entry has no arrow"; return; }
+            static double L(System.Windows.Media.Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
+            arrow = L(fill.Color);
+            text = L(((SolidColorBrush)head.Foreground).Color);
+        });
+        Assert.Null(missing);
+        Assert.True(Math.Abs(arrow - text) < 0.05, $"a disabled entry's arrow (luminance {arrow:0.00}) is not dimmed with its text ({text:0.00})");
+    }
+
     internal static void Draw(RecordConflictState state, string? folder, string file)
     {
         Exception? failed = null; int lit = 0;

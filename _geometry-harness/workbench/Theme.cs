@@ -288,7 +288,7 @@ internal static class Theme
             <Trigger Property="Role" Value="SubmenuHeader"><Setter TargetName="Arrow" Property="Visibility" Value="Visible"/></Trigger>
             <Trigger Property="Role" Value="TopLevelHeader"><Setter TargetName="PART_Popup" Property="Placement" Value="Bottom"/></Trigger>
             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Bd" Property="Background" Value="#264F78"/></Trigger>
-            <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="#7A7A7A"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="#7A7A7A"/><Setter TargetName="Arrow" Property="Fill" Value="#7A7A7A"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
