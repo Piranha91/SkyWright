@@ -845,11 +845,25 @@ static class TexturedScene
             Console.WriteLine($"   texture policy: {TexturePolicy.Current.Label} ({TexturePolicy.Current.Source})");
             return new CellAssets(made, madeCache);
         }
+        // THE MEMORY ROUTE (SceneMemoryRoute.cs). A whole build reads its meshes ahead on half the cores and the window's
+        // builds keep their reads for the next scene only while the memory for that is free; short of it, the build takes
+        // the lean way: one read-ahead thread, a new resolver and nothing kept. Said in one line (the window's always; a
+        // probe's when it is lean), and on the window's status through SceneMemoryRoute.Last.
+        bool windowBuild = interactive is not null && live is null && cellScene is null && depthMeasurement is null && graphicsCell is null;
+        SceneMemoryRoute.Decision? memoryRoute = live is null ? SceneMemoryRoute.Read() : null;
+        if (memoryRoute is not null && (windowBuild || memoryRoute.Lean))
+        {
+            Console.WriteLine("   " + memoryRoute.Line);
+            if (memoryRoute.Warning is { } memoryWarning) Console.WriteLine("   " + memoryWarning);
+            SkyWright.RunLog.RunLog.Current?.Note(memoryRoute.Line);
+        }
+        if (windowBuild) SceneMemoryRoute.Last = memoryRoute;
         // The window's own whole-scene builds keep their resolver, pixel cache and mesh reads for the session's next scene
-        // (SceneSessionReuse.cs); every other kind of build keeps its own lifetime.
-        var reuse = interactive is not null && live is null && cellScene is null && depthMeasurement is null && graphicsCell is null
-                    && meshReadHooks is null && Environment.GetEnvironmentVariable("VP_NIF_DUMP") is not { Length: > 0 }
-            ? SceneSessionReuse.For(assets) : null;
+        // (SceneSessionReuse.cs); every other kind of build keeps its own lifetime. The lean way keeps nothing: what the
+        // session kept is dropped and this scene makes its own.
+        bool reuseKind = windowBuild && meshReadHooks is null && Environment.GetEnvironmentVariable("VP_NIF_DUMP") is not { Length: > 0 };
+        if (reuseKind && memoryRoute!.Lean) SceneSessionReuse.For(assets).Restart();
+        var reuse = reuseKind && !memoryRoute!.Lean ? SceneSessionReuse.For(assets) : null;
         // an archive changed since the session read it: its extracted files are stale, so the session starts over
         if (reuse?.ArchiveChanged(ArchiveEntryTables.For(assets)) is { } changedArchive)
         {
@@ -1218,7 +1232,7 @@ static class TexturedScene
         int reusedMeshes = sceneRels.Count - toRead.Count;
         IReadOnlyDictionary<string, ReadAheadEntry> readAhead = ReadAhead(toRead,
             enabled: meshReadHooks is null && nifDump is not { Length: > 0 },
-            inline: cellScene is null && live is null, ReadSource, ReadInline, cache);
+            inline: cellScene is null && live is null, ReadSource, ReadInline, cache, threads: memoryRoute?.Threads);
         if (reuse is not null)
         {
             foreach (var (k, v) in readAhead) reuse.Keep(k, v with { BoundsRead = needOcclusion, Stamp = stampNow![k] });

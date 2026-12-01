@@ -214,7 +214,9 @@ internal static class SceneDirector
         {
             RenderStages.FindCell => "finding the cell",
             RenderStages.RecordWalk => "reading the plugins",
-            RenderStages.SceneBuild => "building the meshes and textures",
+            // the lean way (SceneMemoryRoute.cs) is said while it builds
+            RenderStages.SceneBuild => "building the meshes and textures"
+                + (SceneMemoryRoute.Last is { Lean: true } ? " the slower, lean way (memory is short)" : ""),
             RenderStages.Report or RenderStages.Encode => "finishing",
             _ => stage?.Title,
         };
@@ -237,8 +239,16 @@ internal static class SceneDirector
             + (SceneBuildProfile.EndedAt is > 0 and var ended
                 ? FormattableString.Invariant($"; {(Stopwatch.GetTimestamp() - ended) * 1000.0 / Stopwatch.Frequency:0} ms of it after the build's breakdown line (the window's own set-up)")
                 : ""));
+        // a change of the memory route is said once on the banner: the lean way's reason, or that the fast way is back
+        if (SceneMemoryRoute.Last is { } route && route.Lean != _leanSaid)
+        {
+            _leanSaid = route.Lean;
+            Shell.SetBanner(route.Lean ? route.Warning ?? "Memory is short: scenes are built the slower, lean way (one thread, nothing kept between scenes) until it is free."
+                                       : "Memory is free again: scenes are built the fast way.");
+        }
         Showing?.Shown?.Invoke();
     }
+    static bool _leanSaid;
 
     /// <summary>A scene closed for another cell of the same run: the next build's clock starts.</summary>
     internal static void SceneClosed()
