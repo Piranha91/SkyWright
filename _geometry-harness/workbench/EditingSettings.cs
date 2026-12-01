@@ -6,7 +6,7 @@ namespace Workbench;
 /// 180): <see cref="AllowEditing"/>, off by default, lets a write go into a mod's own plugin instead of a new patch;
 /// <see cref="AutoBackups"/>, on by default, saves a verified copy of that plugin before one byte of it changes. Kept in
 /// their own file, <see cref="FileName"/>, beside the workbench's settings file; a missing file or a missing value is the
-/// ruled default.</summary>
+/// ruled default, and a file that cannot be read is said once (<see cref="TakeNote"/>).</summary>
 internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBackups = true)
 {
     internal const string FileName = "workbench-editing.json";
@@ -15,14 +15,17 @@ internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBacku
     /// <summary>The file beside the workbench's settings file (which WB_SETTINGS may name elsewhere).</summary>
     internal static string DefaultPath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(LauncherSettings.DefaultPath))!, FileName);
 
-    static EditingSettings? _current;
+    static EditingSettingsStore? _store;
     static readonly object Gate = new();
 
+    /// <summary>The session's store over <see cref="DefaultPath"/>.</summary>
+    internal static EditingSettingsStore Store { get { lock (Gate) return _store ??= new EditingSettingsStore(DefaultPath); } }
+
     /// <summary>The switches as this session has them: read once from <see cref="DefaultPath"/>, then as set.</summary>
-    internal static EditingSettings Current
-    {
-        get { lock (Gate) return _current ??= Load(DefaultPath).Settings; }
-    }
+    internal static EditingSettings Current => Store.Current;
+
+    /// <summary>The one sentence saying the settings file could not be read, the first time it is asked for; then null.</summary>
+    internal static string? TakeNote() => Store.TakeNote();
 
     /// <summary>The saved switches, or the defaults with one sentence when the file cannot be read.</summary>
     internal static (EditingSettings Settings, string? Note) Load(string path)
@@ -30,7 +33,7 @@ internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBacku
         if (!File.Exists(path)) return (new EditingSettings(), null);
         try { return (JsonSerializer.Deserialize<EditingSettings>(File.ReadAllText(path), Json) ?? new EditingSettings(), null); }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        { return (new EditingSettings(), $"the editing settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so Allow editing is off and Auto backups is on."); }
+        { return (new EditingSettings(), $"the editing settings at '{path}' could not be read ({ex.Message.TrimEnd('.')}), so Allow editing is off and Auto backups is on; set them again under Advanced on the Start page to write the file anew."); }
     }
 
     /// <summary>Write the switches; the one sentence saying why not, or null when they were written.</summary>
@@ -48,16 +51,53 @@ internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBacku
     }
 
     /// <summary>Change one or both switches for this session and save them; the sentence <see cref="Save"/> returns.</summary>
-    internal static string? Set(bool? allowEditing = null, bool? autoBackups = null, string? path = null)
+    internal static string? Set(bool? allowEditing = null, bool? autoBackups = null) => Store.Set(allowEditing, autoBackups);
+
+    /// <summary>Forget the session's switches, so the next read is from the file (a test's restart).</summary>
+    internal static void ForgetForTest() => Store.Forget();
+}
+
+/// <summary>The switches of one settings file for this session: read once, then as set; a file that could not be read
+/// keeps its sentence until it is said.</summary>
+internal sealed class EditingSettingsStore(string path)
+{
+    readonly object _gate = new();
+    EditingSettings? _current;
+    string? _note;
+
+    internal EditingSettings Current
     {
-        lock (Gate)
+        get
         {
-            var now = _current ?? Load(path ?? DefaultPath).Settings;
-            _current = now with { AllowEditing = allowEditing ?? now.AllowEditing, AutoBackups = autoBackups ?? now.AutoBackups };
-            return Save(path ?? DefaultPath, _current);
+            lock (_gate)
+            {
+                if (_current is null) (_current, _note) = EditingSettings.Load(path);
+                return _current;
+            }
         }
     }
 
-    /// <summary>Forget the session's switches, so the next read is from the file (a test's restart).</summary>
-    internal static void ForgetForTest() { lock (Gate) _current = null; }
+    /// <summary>The sentence saying the file could not be read, once; null after, and when it was read.</summary>
+    internal string? TakeNote()
+    {
+        lock (_gate)
+        {
+            _ = Current;
+            var n = _note;
+            _note = null;
+            return n;
+        }
+    }
+
+    internal string? Set(bool? allowEditing, bool? autoBackups)
+    {
+        lock (_gate)
+        {
+            var now = Current;
+            _current = now with { AllowEditing = allowEditing ?? now.AllowEditing, AutoBackups = autoBackups ?? now.AutoBackups };
+            return EditingSettings.Save(path, _current);
+        }
+    }
+
+    internal void Forget() { lock (_gate) { _current = null; _note = null; } }
 }

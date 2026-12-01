@@ -210,6 +210,21 @@ public sealed class ExistingPluginWriteTests : IDisposable
     }
 
     [Fact]
+    public void A_damaged_settings_file_is_said_once_not_silently_defaulted()
+    {
+        var path = Path.Combine(_w.Root, EditingSettings.FileName);
+        File.WriteAllText(path, "{ not json");
+        var store = new EditingSettingsStore(path);
+        Assert.Equal(new EditingSettings(), store.Current);
+        var note = store.TakeNote();
+        Assert.NotNull(note);
+        Assert.Contains(path, note);
+        Assert.Contains("Allow editing is off", note);
+        Assert.Null(store.TakeNote());                                             // said once
+        Assert.Null(new EditingSettingsStore(Path.Combine(_w.Root, "none.json")).TakeNote());   // a missing file is the defaults, said by no one
+    }
+
+    [Fact]
     public void Write_to_goes_back_to_a_new_patch_when_the_staged_objects_change()
     {
         var c = new WriteToChoice();

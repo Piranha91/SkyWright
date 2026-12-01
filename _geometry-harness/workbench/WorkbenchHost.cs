@@ -2952,6 +2952,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var keep = WriteToPlugin;
         while (_writeTo.Items.Count > 1) _writeTo.Items.RemoveAt(1);
         var s = EditingSettings.Current;
+        if (EditingSettings.TakeNote() is { } unread) Shell.SetBanner(char.ToUpperInvariant(unread[0]) + unread[1..]);   // said once
         _writeTo.ToolTip = s.AllowEditing ? "a new patch, or the plugin itself that places the staged objects (a backup is made first when Auto backups is on)" : ExistingPlugin.OffTip;
         if (!s.AllowEditing) { _writeTo.SelectedIndex = 0; return; }
         try
