@@ -15,6 +15,13 @@ namespace ViewProbe;
 /// <see cref="IOException"/>, as the scope does. One scope and one lock per archive: reads of different archives run in
 /// parallel, reads of one archive one at a time (nothing documents a Mutagen archive entry as safe to read from two
 /// threads at once). A table is a dictionary of entry names; no file handle is held between reads.</para>
+///
+/// <para>Unlike <see cref="ArchiveReadScope"/>'s own one-pass use, the tables here live as long as the session's asset view
+/// (one viewprobe run, the app's whole session): outside the session reuse's mesh budget, and never released before it
+/// ends. Measured 2026-12-01 (round2/logs/tablemem.log, one scope over the game's twelve base archives): 0.1 to 12.3 MiB
+/// per table, 48.6 MiB for the twelve, the meshes and misc archives largest (many small entries). After a table read
+/// each archive could be opened exclusively, so no handle is held: Mutagen's reader opens a stream through its stream
+/// getter on each access (the measure's stack shows BsaReader.GetStream), and a replaced archive is not locked.</para>
 /// </summary>
 internal sealed class ArchiveEntryTables
 {
