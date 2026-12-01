@@ -235,10 +235,12 @@ internal static class ExistingPlugin
     /// Revert stays offered. Returns what to say and, for a real write, what undo needs.</summary>
     /// <para><paramref name="writerTarget"/>: the file the writer itself would write for the plugin's name and its refusal
     /// before any byte changes (<see cref="HousecarlLibrary.InPlaceTargetAsync"/>); another file than the one resolved here,
-    /// or a refusal, stops the write before the backup (<see cref="WritersRefusal"/>).</para>
+    /// or a refusal, stops the write before the backup (<see cref="WritersRefusal"/>). <paramref name="beforeWrite"/>: told
+    /// the write (its hash after still "") once the backup is made and before the first byte can change, so a record of it
+    /// can be kept in case SkyWright stops before the write is recorded.</para>
     internal static async Task<(string Said, PluginEditWrite? Done)> WriteAsync(WriteTarget t, string spelled, EditingSettings s, bool dryRun,
         IReadOnlyList<FormKey> refs, Func<string, Task<string>> write, DateTime? now = null, Func<string, string>? check = null,
-        Func<string, Task<SkyWright.Patch.InPlaceTarget>>? writerTarget = null)
+        Func<string, Task<SkyWright.Patch.InPlaceTarget>>? writerTarget = null, Action<PluginEditWrite>? beforeWrite = null)
     {
         var (path, why) = Resolve(t, spelled, s, checkOpen: false);
         if (why is not null) throw new InvalidOperationException(why);
@@ -254,7 +256,7 @@ internal static class ExistingPlugin
         // one write into a plugin at a time: a second one (a double click) is refused, never run beside the first
         var key = Full(path!).ToUpperInvariant();
         if (!Running.TryAdd(key, 0)) throw new InvalidOperationException(Busy(name));
-        try { return await WriteOnceAsync(t, path!, name, s, refs, write, now, check); }
+        try { return await WriteOnceAsync(t, path!, name, s, refs, write, now, check, beforeWrite); }
         finally { Running.TryRemove(key, out _); }
     }
 
@@ -262,7 +264,7 @@ internal static class ExistingPlugin
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> Running = new();
 
     static async Task<(string Said, PluginEditWrite? Done)> WriteOnceAsync(WriteTarget t, string path, string name, EditingSettings s,
-        IReadOnlyList<FormKey> refs, Func<string, Task<string>> write, DateTime? now, Func<string, string>? check)
+        IReadOnlyList<FormKey> refs, Func<string, Task<string>> write, DateTime? now, Func<string, string>? check, Action<PluginEditWrite>? beforeWrite)
     {
         // another program holding the plugin is checked at the write itself, not when the destination was chosen
         if (OpenNow(path, name) is { } open) throw new InvalidOperationException(open);
@@ -276,9 +278,10 @@ internal static class ExistingPlugin
             backup = b;
         }
         // every step from here to the return can meet a plugin whose bytes changed, so each is inside the guard below:
-        // the write, the read-back, the hash after it and the words
+        // the record kept in case SkyWright stops, the write, the read-back, the hash after it and the words
         try
         {
+            beforeWrite?.Invoke(new PluginEditWrite(name, path, backup, before, "", at, refs));
             await write(name);   // the core's answer is the caller's log; the modder hears the sentences below
             var read = check is not null ? check(path) : "";
             var after = Sha(path);

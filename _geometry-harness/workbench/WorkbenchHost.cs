@@ -186,7 +186,12 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     ViewInput _input = null!;
     internal void OnPress(Vector2 px) => _input.OnPress(px);
     internal void OnMove(Vector2 px) => _input.OnMove(px);
-    internal void OnRelease(Vector2 px) => _input.OnRelease(px);
+    internal void OnRelease(Vector2 px)
+    {
+        // a drag the session refuses to stage (a write is running, or the object takes no move) is said, never thrown
+        try { _input.OnRelease(px); }
+        catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); Invalidate(); }
+    }
     void Select(FormKey? key) => _input.Select(key);
 
     static Vector3 ToV(Vec3 v) => new(v.X, v.Y, v.Z);
@@ -309,7 +314,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     void RunWindow()
     {
-        var undo = new Button { Content = "Undo (Ctrl+Z)", Margin = new Thickness(4) };
+        var undo = _undoButton;
         var dry = _dryButton;
         var write = _writeButton;
         undo.Click += (_, _) => { _session.Undo(); AfterStage(); };
@@ -2991,7 +2996,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>The Write to choice, kept for the objects staged when it was made.</summary>
     readonly WriteToChoice _writeChoice = new();
 
+    readonly Button _undoButton = new() { Content = "Undo (Ctrl+Z)", Margin = new Thickness(4) };
     readonly Button _dryButton = new() { Content = "Dry run", Margin = new Thickness(4) };
+
+    /// <summary>The bar's controls that change or write the staged edits, off while a write runs (the session refuses
+    /// a change to the staged edits then too, whatever asks: Ctrl+Z, the 3D view, a script).</summary>
+    void WriteControls(bool on)
+    {
+        void Set() => _undoButton.IsEnabled = _dryButton.IsEnabled = _writeButton.IsEnabled = _writeTo.IsEnabled = on;
+        if (_undoButton.Dispatcher.CheckAccess()) Set(); else _undoButton.Dispatcher.BeginInvoke(Set);
+    }
     readonly Button _writeButton = new() { Content = "Write patch", Margin = new Thickness(4) };
 
     IEnumerable<FormKey> StagedKeys() => _session.Pending.Select(e => e.Ref).Distinct();
@@ -3003,30 +3017,31 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     internal async Task<string?> CommitIntoAsync(bool dryRun, string plugin)
     {
         CommitRefusal = null;
-        _dryButton.IsEnabled = _writeButton.IsEnabled = _writeTo.IsEnabled = false;
+        WriteControls(false);
         try
         {
             var w = await WriterAsync();
-            var net = _session.Net();
-            var (said, done) = await w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf);
-            Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
-            if (done is not null)
+            IReadOnlyList<PendingEdit> written = [];
+            // the staged edits are held while the write runs, and exactly those it was given are marked written (the
+            // write is recorded for Revert inside, before anything else here can fail)
+            var (said, done) = await _inPlace.WriteAsync(_session, plugin, net =>
             {
-                _inPlace.Written(_session, done);
-                if ((net.FirstOrDefault(e => e.Ref == _session.Selected) ?? net.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
-            }
+                written = net;
+                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf);
+            });
+            Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
+            if (done is not null && (written.FirstOrDefault(e => e.Ref == _session.Selected) ?? written.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
             Shell.SetBanner(said.Split('\n')[0]);
             return said;
         }
         catch (Exception ex)
         {
-            if (ex is PluginLeftChangedException left) _inPlace.LeftChanged(_session, left.Standing);
             CommitRefusal = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
             Say("refused: " + CommitRefusal);
             Shell.SetBanner(CommitRefusal);
             return null;
         }
-        finally { _dryButton.IsEnabled = _writeButton.IsEnabled = _writeTo.IsEnabled = true; }
+        finally { WriteControls(true); }
     }
 
     /// <summary>Undo a written edit: its override is removed from the patch, and the view draws the load order's place. An
@@ -3034,6 +3049,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// returned to its backup, and its objects are drawn where the plugin's file then places them.</summary>
     internal async Task<string> RevertWrittenAsync(FormKey key)
     {
+        if (_session.WriteRunning is { } writing) throw new InvalidOperationException(EditSession.WhileWriting(writing));
         if (_inPlace.Routes(_session, key))
         {
             var into = _inPlace.ToRevert(_session, key);
@@ -3173,9 +3189,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         CommitRefusal = null;
         ParentGateResult? gate = null;
+        IDisposable? hold = null;
         try
         {
             var w = await WriterAsync();
+            // the staged edits are held while the write runs, and exactly those it was given are marked written
+            if (!dryRun) { hold = _session.HoldStaging(PluginName(patchName)); WriteControls(false); }
+            var staged = _session.Pending.ToList();
             // The re-check finds the patch by its plugin name, so a real write goes to a name no mod folder holds yet
             // (the server would otherwise write a second, renamed patch).
             var net = _session.Net();
@@ -3196,7 +3216,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             // A written edit stays drawn where the patch puts it, labelled (stage-4 review M-1), and the camera follows it.
             if (!dryRun && text.Contains("wrote ", StringComparison.Ordinal))
             {
-                _session.MarkWritten(PluginName(patchName));
+                _session.MarkWritten(PluginName(patchName), null, net, staged);
+                hold?.Dispose(); hold = null; WriteControls(true);
                 ParentChoices.Written(sent);   // the choices it sent are in the written patch now; any made since stay
                 if ((net.FirstOrDefault(e => e.Ref == _session.Selected) ?? net.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
                 // proposal 03 R4: the written patch read back against what was staged, after the session owns the write (so Undo
@@ -3229,6 +3250,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Shell.SetBanner(CommitRefusal);
             return null;
         }
+        finally { if (hold is not null) { hold.Dispose(); WriteControls(true); } }
     }
 
     /// <summary>Why the last commit was refused, in one sentence; null when it was not.</summary>

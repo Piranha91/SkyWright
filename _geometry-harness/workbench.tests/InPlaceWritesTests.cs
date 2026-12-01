@@ -167,4 +167,98 @@ public sealed class InPlaceWritesTests : IDisposable
         ledger.Revert(s, EditWorld.Ref);
         Assert.Equal(h0, Sha(_w.EditPath));
     }
+
+    // ---- round 3: what is recorded is what was written ----
+
+    /// <summary>The scene, the Edits list and the plugin's file agree: each object's drawn place is where the file places
+    /// it, it is listed as written into the plugin, and nothing of it is still staged.</summary>
+    void Agree(EditSession s, params FormKey[] keys)
+    {
+        foreach (var k in keys)
+        {
+            var (pose, _) = InPlaceWrites.ReadFromFile(_w.EditPath, k);
+            Placed(s, k, pose!.Value);
+            Assert.True(s.Written.ContainsKey(k) && s.InPlaceOf(k) is not null, $"{k} is in the file as written but the Edits list does not show it written into {EditWorld.Edit}");
+            Assert.DoesNotContain(s.Pending, e => e.Ref == k);
+            Assert.Contains(k, s.Edited());
+        }
+    }
+
+    /// <summary>The window's write route (<see cref="InPlaceWrites.WriteAsync"/>) with <paramref name="during"/> run while
+    /// the plugin is being written, as a click during the seconds a write takes.</summary>
+    async Task<PluginEditWrite?> WriteWith(PatchWriter w, EditSession s, InPlaceWrites ledger, Action during)
+    {
+        var (_, done) = await ledger.WriteAsync(s, EditWorld.Edit, async net =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: _ => during());
+        });
+        return done;
+    }
+
+    [Fact]
+    public async Task An_undo_pressed_during_a_write_changes_nothing_and_the_scene_the_list_and_the_file_agree()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        s.Stage(EditWorld.Ref3, At(EditWorld.Pos3, 20f));
+        string? said = null;
+        s.Undone += x => said = x;
+        PendingEdit? undone = null;
+        var done = await WriteWith(w, s, ledger, () => undone = s.Undo());
+        Assert.NotNull(done);
+        Assert.Null(undone);
+        Assert.Equal(EditSession.WhileWriting(EditWorld.Edit), said);
+        // both went into the file, and both are shown written there
+        Assert.Equal(new[] { EditWorld.Ref, EditWorld.Ref3 }, done!.Refs);
+        Agree(s, EditWorld.Ref, EditWorld.Ref3);
+        Placed(s, EditWorld.Ref3, At(EditWorld.Pos3, 20f));
+        Assert.Null(s.WriteRunning);
+    }
+
+    [Fact]
+    public async Task A_move_staged_during_a_write_is_refused_and_the_scene_the_list_and_the_file_agree()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        Exception? refused = null;
+        var done = await WriteWith(w, s, ledger, () => refused = Record.Exception(() => s.Stage(EditWorld.Ref, At(EditWorld.Pos, 120f))));
+        Assert.NotNull(done);
+        Assert.Equal(EditSession.WhileWriting(EditWorld.Edit), refused?.Message);
+        Agree(s, EditWorld.Ref);
+        Placed(s, EditWorld.Ref, At(EditWorld.Pos, 90f));
+        // the hold ends with the write: a move is staged again as usual
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 120f));
+        Placed(s, EditWorld.Ref, At(EditWorld.Pos, 120f));
+    }
+
+    [Fact]
+    public async Task An_undo_during_a_write_to_a_new_patch_changes_nothing_and_what_was_written_is_marked()
+    {
+        var s = Scene();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        s.Stage(EditWorld.Ref3, At(EditWorld.Pos3, 20f));
+        // the window's patch route: the staged edits held from the start of the write to their marking
+        using (s.HoldStaging("SwAePatch.esp"))
+        {
+            var staged = s.Pending.ToList();
+            var net = s.Net();
+            Assert.Null(s.Undo());
+            Assert.Throws<InvalidOperationException>(() => s.Revert(EditWorld.Ref3));
+            Assert.Null(await Record.ExceptionAsync(() => w.CommitAsync(net, "SwAePatch", dryRun: false)));
+            s.MarkWritten("SwAePatch.esp", null, net, staged);
+        }
+        var file = Path.Combine(Recheck.PatchFolder(Target().PatchRoot, "SwAePatch.esp"), "SwAePatch.esp");
+        foreach (var k in new[] { EditWorld.Ref, EditWorld.Ref3 })
+        {
+            Placed(s, k, InPlaceWrites.ReadFromFile(file, k).Pose!.Value);
+            Assert.Equal("SwAePatch.esp", s.Written[k].Patch);
+        }
+        Assert.Empty(s.Pending);
+    }
 }

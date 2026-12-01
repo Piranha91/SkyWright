@@ -210,10 +210,12 @@ internal sealed class PatchWriter : IAsyncDisposable
     /// touched-record verify is always on), and the written plugin read back by Mutagen. What to say, in SkyWright's own
     /// sentences (the core's answer goes to the log), and what undo needs. The switches are read here and again where the
     /// write is made (<see cref="HousecarlLibrary.CallEditingAsync"/>), never taken from a caller.</summary>
-    /// <para><paramref name="nameOf"/>: an object's name as the edit list shows it (the refusals name it so).</para>
+    /// <para><paramref name="nameOf"/>: an object's name as the edit list shows it (the refusals name it so);
+    /// <paramref name="beforeWrite"/>: told the write once the backup is made, before the first byte can change.</para>
     internal async Task<(string Said, PluginEditWrite? Done)> CommitIntoAsync(IReadOnlyList<PendingEdit> net, string plugin, bool dryRun,
                                                                              CancellationToken ct = default, DateTime? now = null,
-                                                                             Func<Mutagen.Bethesda.Plugins.FormKey, string>? nameOf = null)
+                                                                             Func<Mutagen.Bethesda.Plugins.FormKey, string>? nameOf = null,
+                                                                             Action<PluginEditWrite>? beforeWrite = null)
     {
         nameOf ??= k => k.ToString();
         var settings = EditingSettings.Current;
@@ -254,7 +256,8 @@ internal sealed class PatchWriter : IAsyncDisposable
                 var t = await _library.InPlaceTargetAsync(name, ct);
                 if (t.Words is not null) Log("the core would refuse the write into " + name + ": " + t.Words);
                 return t;
-            });
+            },
+            beforeWrite: beforeWrite);
         return (said, done);
     }
 

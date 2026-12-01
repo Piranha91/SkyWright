@@ -24,18 +24,49 @@ internal sealed class InPlaceWrites
         ? $"{key} was written into {mark.Plugin} before SkyWright was last closed, so this session cannot undo that write; to undo it by hand, close the game and MO2 and copy {b} over {mark.PluginPath}."
         : $"{key} was written into {mark.Plugin} before SkyWright was last closed, with Auto backups off, so there is no backup to undo it from; restore {mark.Plugin} from your mod manager (reinstall the mod).";
 
+    /// <summary>A write into <paramref name="plugin"/> of the staged edits, start to end, as the window's Write and the
+    /// script's commitinto run it: the staged edits are held as they are while it runs (<see cref="EditSession.HoldStaging"/>),
+    /// <paramref name="write"/> is given exactly the net edits taken at its start, and exactly those edits are marked
+    /// written at the poses written.</summary>
+    internal async Task<(string Said, PluginEditWrite? Done)> WriteAsync(EditSession session, string plugin,
+        Func<IReadOnlyList<PendingEdit>, Task<(string Said, PluginEditWrite? Done)>> write)
+    {
+        using (session.HoldStaging(plugin))
+        {
+            var staged = session.Pending.ToList();
+            var net = session.Net();
+            try
+            {
+                var r = await write(net);
+                if (r.Done is { } done) Written(session, done, net, staged);
+                return r;
+            }
+            catch (PluginLeftChangedException left)
+            {
+                LeftChanged(session, left.Standing, net, staged);
+                throw;
+            }
+        }
+    }
+
     /// <summary>After a write into a plugin: pushed onto that plugin's stack, and the staged objects shown as written into it.</summary>
-    internal void Written(EditSession session, PluginEditWrite w)
+    internal void Written(EditSession session, PluginEditWrite w) => Written(session, w, session.Net(), session.Pending.ToList());
+
+    /// <summary>After a write of exactly <paramref name="net"/> (staged as <paramref name="staged"/> when it started): pushed
+    /// onto its plugin's stack, and those objects shown as written into it at the poses written.</summary>
+    void Written(EditSession session, PluginEditWrite w, IReadOnlyList<PendingEdit> net, IReadOnlyList<PendingEdit> staged)
     {
         Push(w);
-        session.MarkWritten(w.Plugin, MarkOf(w));
+        session.MarkWritten(w.Plugin, MarkOf(w), net.Where(e => w.Refs.Contains(e.Ref)).ToList(), staged);
     }
 
     /// <summary>A write that failed and left its plugin changed (<see cref="PluginLeftChangedException"/>): kept as a write,
     /// so Revert is offered, and its objects drawn where the plugin's file now places them.</summary>
-    internal void LeftChanged(EditSession session, PluginEditWrite w)
+    internal void LeftChanged(EditSession session, PluginEditWrite w) => LeftChanged(session, w, session.Net(), session.Pending.ToList());
+
+    void LeftChanged(EditSession session, PluginEditWrite w, IReadOnlyList<PendingEdit> net, IReadOnlyList<PendingEdit> staged)
     {
-        Written(session, w);
+        Written(session, w, net, staged);
         foreach (var r in w.Refs) Redraw(session, w.PluginPath, r, w);
     }
 

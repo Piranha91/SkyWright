@@ -192,15 +192,41 @@ internal sealed class EditSession
     /// else where the scene was built from.</summary>
     internal RefPlacementEdit.Pose LoadOrderPose(FormKey key) => _placedBy.TryGetValue(key, out var p) ? p : RefPlacementEdit.BakedPose(RefOf(key).Ref);
 
+    /// <summary>The plugin a write is running into now (a new patch or an existing plugin), or null: while it runs the
+    /// staged edits do not change (<see cref="HoldStaging"/>), so what is marked written is what was written.</summary>
+    internal string? WriteRunning { get; private set; }
+
+    /// <summary>The one sentence a change to the staged edits is refused with while a write runs.</summary>
+    internal static string WhileWriting(string plugin) =>
+        $"A write into {plugin} is running, so the staged edits cannot change until it ends; wait for it to finish, then try again.";
+
+    void HeldNot() { if (WriteRunning is { } p) throw new InvalidOperationException(WhileWriting(p)); }
+
+    /// <summary>Hold the staged edits as they are while a write into <paramref name="plugin"/> runs: staging, Undo,
+    /// Revert and dropping a nudge's objects are refused with <see cref="WhileWriting"/> until disposed.</summary>
+    internal IDisposable HoldStaging(string plugin)
+    {
+        HeldNot();
+        WriteRunning = plugin;
+        return new Release(() => WriteRunning = null);
+    }
+
+    sealed class Release(Action a) : IDisposable { public void Dispose() => a(); }
+
     /// <summary>An object's name as the Edits list shows it: its base's EditorID, else its FormKey.</summary>
     internal string NameOf(FormKey key) => IsDrawn(key) ? RefOf(key).Ref.BaseEditorId ?? key.ToString() : key.ToString();
 
     /// <summary>After a write: the staged edits become written ones (stage-4 review M-1). <paramref name="into"/>: they were
     /// written into an existing plugin itself, so the load order places them there now.</summary>
-    internal void MarkWritten(string patch, InPlaceMark? into = null)
+    internal void MarkWritten(string patch, InPlaceMark? into = null) => MarkWritten(patch, into, Net(), _pending.ToList());
+
+    /// <summary>After a write of exactly <paramref name="written"/> (the net edits the write was given), staged as
+    /// <paramref name="staged"/> when it started: those objects become written at the poses written, those staged edits
+    /// leave the list, and every object is drawn where it now stands. An edit staged since stays staged.</summary>
+    internal void MarkWritten(string patch, InPlaceMark? into, IReadOnlyList<PendingEdit> written, IReadOnlyList<PendingEdit> staged)
     {
         Replacing?.Invoke();
-        var net = Net();
+        var net = written;
         foreach (var e in net)
         {
             _written[e.Ref] = (patch, e.After);
@@ -210,7 +236,9 @@ internal sealed class EditSession
             if (into is not null) { _inPlace[e.Ref] = into; _placedBy[e.Ref] = e.After; }
             else _inPlace.Remove(e.Ref);
         }
-        _pending.Clear();
+        // the same edit (a proof's words may have replaced its note since; its place is what counts)
+        _pending.RemoveAll(p => staged.Any(s => s.Ref == p.Ref && s.Before == p.Before && s.After == p.After && s.Disable == p.Disable && s.Batch == p.Batch));
+        foreach (var e in net) if (IsDrawn(e.Ref)) RefPlacementEdit.Apply(RefOf(e.Ref), Current(e.Ref));
         Changed?.Invoke(into is not null ? $"{net.Count} edit(s) written into {patch} itself; the view shows them where {patch} now places them"
                                          : $"{net.Count} edit(s) written to {patch}; the view keeps them where the patch puts them (the patch is not enabled)");
         WrittenChanged?.Invoke();
@@ -321,6 +349,7 @@ internal sealed class EditSession
     /// <summary>Stage one edit: re-place the reference and append it to the pending list.</summary>
     internal PendingEdit Stage(FormKey key, RefPlacementEdit.Pose after, string? nudge = null)
     {
+        HeldNot();
         RefOf(key);
         if (IsDisabled(key))
             throw new InvalidOperationException($"{key} is {(_pending.Any(e => e.Ref == key && e.Disable) ? "staged to be disabled" : $"written disabled to {_written[key].Patch}")}, and an object takes one fix, a move or a disable; undo the disable first to move it.");
@@ -339,6 +368,7 @@ internal sealed class EditSession
     /// A refusal names the first object that cannot take the move, and nothing is staged.</summary>
     internal IReadOnlyList<PendingEdit> StageBatch(IReadOnlyList<(FormKey Key, RefPlacementEdit.Pose After, string Note)> moves, string batch)
     {
+        HeldNot();
         if (moves.Count == 0) throw new InvalidOperationException("the nudge has no move to stage.");
         foreach (var (k, _, _) in moves)
         {
@@ -366,6 +396,7 @@ internal sealed class EditSession
     /// asked before this (<see cref="DisableAction"/>).</summary>
     internal PendingEdit StageDisable(FormKey key)
     {
+        HeldNot();
         RefOf(key);
         if (IsDisabled(key))
             throw new InvalidOperationException($"{key} is already {(_pending.Any(e => e.Ref == key && e.Disable) ? "staged to be disabled" : $"written disabled to {_written[key].Patch}")}; there is nothing more to stage.");
@@ -395,6 +426,8 @@ internal sealed class EditSession
     internal PendingEdit? Undo()
     {
         void Said(string words) { Changed?.Invoke(words); Undone?.Invoke(words); }
+        // a write is running: Undo (the button, Ctrl+Z, a script) changes nothing and says why
+        if (WriteRunning is { } writing) { Said(WhileWriting(writing)); return null; }
         if (_pending.Count == 0) { Said(_written.Count > 0 ? "nothing staged to undo; a written edit is undone by removing it from its patch" : "nothing to undo"); return null; }
         Replacing?.Invoke();
         var last = _pending[^1];
@@ -424,6 +457,7 @@ internal sealed class EditSession
     /// as one (first before, last after), or null when it has none.</summary>
     internal PendingEdit? Revert(FormKey key)
     {
+        HeldNot();
         var mine = _pending.Where(e => e.Ref == key).ToList();
         if (mine.Count == 0) return null;
         Replacing?.Invoke();
@@ -445,6 +479,7 @@ internal sealed class EditSession
     /// plan read it (an object dropped is no longer rejected, or a kept one is no longer the line the plan judged).</summary>
     internal bool DropFromBatch(string batch, NudgeDropPlan plan)
     {
+        HeldNot();
         var mine = _pending.Where(e => e.Batch == batch).ToList();
         if (mine.Count == 0 || plan.Dropped.Any(k => mine.LastOrDefault(e => e.Ref == k) is not { Nudge: { } n } || !NudgeRule.Rejected(n))
             || plan.StayProven.Any(k => mine.LastOrDefault(e => e.Ref == k) is not { Nudge: { } n } || NudgeRule.Unproven(n) || NudgeRule.Rejected(n)))
