@@ -327,7 +327,7 @@ internal sealed class RecordConflictState
             };
             string? why = g.Why switch
             {
-                "conflict" => $"{Join(g.ChangedBy)} each changed this differently, and neither was made from the other; choose which value the patch takes.",
+                "conflict" => $"{Join(g.ChangedBy)} each changed this differently, and neither has the other as a master; choose which value the patch takes.",
                 "undecided" => $"{Join(g.ChangedBy)} may change this, but its text could not be read from the string files; restore the plugins' string files and open the record again, or choose which value the patch takes.",
                 _ => null,
             };

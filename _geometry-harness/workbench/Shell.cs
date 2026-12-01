@@ -200,9 +200,12 @@ internal static class Shell
             var records = o.Open.Select(x => x.Record).Distinct().ToList();
             if (records.Count == 1) { await RecordConflictWindow.OpenAsync(o.Target, records[0], path); return; }
             var menu = new ContextMenu();
+            Dictionary<Mutagen.Bethesda.Plugins.FormKey, string>? titles = null;
+            try { titles = await CoreParentRecordSource.TitlesAsync(o.Target, records); }
+            catch (Exception ex) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); }   // the FormIDs stand
             foreach (var r in records)
             {
-                var mi = new MenuItem { Header = $"{o.Open.First(x => x.Record == r).RecordType} {SkyWright.Core.FormIdToken.Of(r)}" };
+                var mi = new MenuItem { Header = titles?[r] ?? $"{o.Open.First(x => x.Record == r).RecordType} {SkyWright.Core.FormIdToken.Of(r)}" };
                 mi.Click += async (_, _) => await RecordConflictWindow.OpenAsync(o.Target, r, path);
                 menu.Items.Add(mi);
             }

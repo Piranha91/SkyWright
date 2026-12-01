@@ -26,7 +26,8 @@ internal sealed class RecordConflictView
     /// owner's choice; Enter takes the focused value either way.</summary>
     internal static bool ClickToTake = true;
 
-    internal const string WinsTip = "This plugin wins the whole record in game today: it is the last plugin in the load order that holds it. "
+    internal const string WinsTip = "This plugin wins the whole record among the plugins before the patch: it is the last of them in the load order that holds it "
+                                  + "(a plugin loading after the patch is not shown here). "
                                   + "The patch can take each value from a different plugin, so a row's value may come from elsewhere.";
 
     readonly RecordConflictState _state;
@@ -161,11 +162,13 @@ internal sealed class RecordConflictView
             sp.Children.Add(one);
         }
         Item(Dot(Green), "the plugin's own change");
-        Item(new TextBlock { Text = "abc", Foreground = B("#7A7A7A"), FontStyle = FontStyles.Italic }, "carried from what it was built on");
+        Item(new TextBlock { Text = "abc", Foreground = B("#7A7A7A"), FontStyle = FontStyles.Italic }, "not changed by the plugin (the defining plugin's original, or carried from what it was built on)");
         Item(Dot(Red), "conflicting change");
         Item(Ring(), "a change the patch does not take");
         var wins = Tag("WINS", "#2E3B30", Green); wins.ToolTip = WinsTip;
-        Item(wins, "wins the whole record in game today");
+        Item(wins, "wins among the plugins before the patch");
+        Item(new Border { Width = 22, Height = 12, BorderBrush = B("#55555C"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center },
+             "the value the patch uses");
         Item(new TextBlock { Text = "►", Foreground = B(Theme.Accent), FontWeight = FontWeights.Bold }, "your choice");
         Item(new TextBlock { Text = "◆", Foreground = B(Violet) }, "your earlier decision in the patch");
         return sp;
@@ -307,6 +310,7 @@ internal sealed class RecordConflictView
         string against = c.MastersDisagree ? $"Its masters give different values here ({c.MastersSay}); its own value replaces them all. "
                        : c.MeasuredAgainst is { } m ? $"(Measured against {m}'s value.) " : "";
         string what = c.OwnChange ? (c.NotTaken ? $"{c.Plugin} changed this; the patch does not take its value. " : $"{c.Plugin} changed this. ") + against
+                                  : _state.BuiltOn(c.Plugin).Count == 0 ? $"{c.Plugin} defines this record: this is its original value. "
                                   : $"{c.Plugin} carries this from what it was built on. ";
         var cell = new Border
         {

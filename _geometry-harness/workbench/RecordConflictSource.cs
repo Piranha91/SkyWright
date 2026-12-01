@@ -37,18 +37,35 @@ internal sealed class CoreParentRecordSource : IParentRecordSource
     {
         _resolver = resolver; Record = record; DestinationPath = destinationPath;
         Destination = Path.GetFileName(destinationPath);
-        var current = resolver();
-        var view = current.Capture();
-        using var session = current.OpenSession();
-        var touching = view.TouchingPlugins(record);
-        var body = touching is { Count: > 0 } ? view.FetchRecord(session, touching[^1], record) : null;
-        string kind = body switch
-        {
-            Mutagen.Bethesda.Skyrim.ICellGetter => "Cell", Mutagen.Bethesda.Skyrim.IWorldspaceGetter => "Worldspace",
-            Mutagen.Bethesda.Skyrim.IDialogTopicGetter => "Dialogue topic", _ => "Record",
-        };
-        Title = string.Join(' ', new[] { kind, body?.EditorID, FormIdToken.Of(record) }.Where(s => !string.IsNullOrEmpty(s)));
+        Title = TitleOf(resolver(), record);
     }
+
+    /// <summary>A parent record's name as a modder reads it, its kind, EditorID and FormID ("Cell WhiterunBanneredMare
+    /// 000800:Skyrim.esm"), from the winning copy in the index (display only); the FormID alone where it cannot be read.</summary>
+    internal static string TitleOf(LoadOrderResolver resolver, FormKey record)
+    {
+        try
+        {
+            var view = resolver.Capture();
+            using var session = resolver.OpenSession();
+            var touching = view.TouchingPlugins(record);
+            var body = touching is { Count: > 0 } ? view.FetchRecord(session, touching[^1], record) : null;
+            string kind = body switch
+            {
+                Mutagen.Bethesda.Skyrim.ICellGetter => "Cell", Mutagen.Bethesda.Skyrim.IWorldspaceGetter => "Worldspace",
+                Mutagen.Bethesda.Skyrim.IDialogTopicGetter => "Dialogue topic", _ => "Record",
+            };
+            return string.Join(' ', new[] { kind, body?.EditorID, FormIdToken.Of(record) }.Where(s => !string.IsNullOrEmpty(s)));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException) { return "Record " + FormIdToken.Of(record); }
+    }
+
+    /// <summary><see cref="TitleOf"/> for several records of a target, off the window's thread, for a menu.</summary>
+    internal static Task<Dictionary<FormKey, string>> TitlesAsync(WriteTarget target, IEnumerable<FormKey> records) => Task.Run(() =>
+    {
+        var resolver = ProfileViews.For(target).Resolver();
+        return records.Distinct().ToDictionary(r => r, r => TitleOf(resolver, r));
+    });
 
     internal FormKey Record { get; }
     internal string DestinationPath { get; }

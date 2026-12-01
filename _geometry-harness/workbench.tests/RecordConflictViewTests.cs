@@ -297,6 +297,7 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.Equal(PatchFrom.Open, ambient.Patch.From);
         Assert.Null(ambient.Patch.Value);
         Assert.Contains("Lux.esp", ambient.Why); Assert.Contains("CityMod.esp", ambient.Why);
+        Assert.Contains("neither has the other as a master", ambient.Why);   // SSEEdit's words (review, owner item 4)
         Assert.True(CellOf(ambient, "Lux.esp").InConflict && CellOf(ambient, "CityMod.esp").InConflict);
         Assert.False(CellOf(ambient, "Skyrim.esm").InConflict);
         Assert.False(Row(s, "Lighting.FogNear").Conflict);   // Lux's other lighting change is still forwarded

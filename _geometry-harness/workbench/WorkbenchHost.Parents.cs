@@ -135,6 +135,16 @@ internal sealed partial class WorkbenchHost
                                         + "it may have been removed or be open in another program: check the Output Folder, then click Parent records again.");
                     }
                 }
+            // a menu names each record as a modder reads it: kind, EditorID and FormID
+            if (items.Count > 1 && TargetFromEnv() is { } named)
+            {
+                try
+                {
+                    var titles = await CoreParentRecordSource.TitlesAsync(named, items.Select(i => i.Record));
+                    items = items.Select(i => (i.Path is null ? $"{titles[i.Record]}, as the next patch will carry it" : $"{titles[i.Record]}, as {Path.GetFileName(i.Path)} holds it", i.Record, i.Path)).ToList();
+                }
+                catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); }   // the FormIDs stand
+            }
             if (items.Count == 0) { Shell.SetBanner("No parent record yet: stage an edit, or write a patch, and its cells and worldspace are listed here."); return; }
             if (items.Count == 1) { await OpenParentRecordAsync(items[0].Record, items[0].Path); return; }
             var menu = new ContextMenu();
