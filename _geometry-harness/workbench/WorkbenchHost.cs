@@ -337,7 +337,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var edits = PendingPanel(); var context = ContextPanel();
         Grid.SetColumn(context, 1);
         pendingPanel.Children.Add(edits); pendingPanel.Children.Add(context);
-        DockPanel.SetDock(pendingPanel, Dock.Bottom);
         _layerBar = new LayerBar(() => _layers, (l, on) => { try { Shell.SetBanner(SetLayer(l, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } },
                                  (o, on) => { try { Shell.SetBanner(SetBorderOption(o, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } });
         // the layer toggles, with the frame-rate switch at the row's right end and its readout under the row when shown
@@ -357,9 +356,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         bar.Children.Add(_fpsText);
         DockPanel.SetDock(_key, Dock.Top);
         bar.Children.Add(_key);
+        // the status line with the write buttons beside it has its own row under the layer toggles: the edits list fills what is
+        // left, so a fixed-height bar whose tools wrap onto more rows never squeezes Write patch and its count out of sight
+        var writeRow = new DockPanel();
+        writeRow.Children.Add(buttons); writeRow.Children.Add(_status);
+        DockPanel.SetDock(writeRow, Dock.Top);
+        bar.Children.Add(writeRow);
         bar.Children.Add(tools);
         if (!ReadOnly) bar.Children.Add(pendingPanel);
-        bar.Children.Add(buttons); bar.Children.Add(_status);
 
         // The view: a Win32 child window drawn with the scene's own context (NativeGlHost says why not GLWpfControl).
         _view = NewView(_opt.Window);
