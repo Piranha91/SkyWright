@@ -181,14 +181,10 @@
     </PropertyGroup>
     <WriteLinesToFile File="$(SkyWrightIntegrationLayoutRoot)$(SkyWrightIntegrationMarker)" Lines="$(_SwIntJson)" Overwrite="true" WriteOnlyWhenDifferent="true" ContinueOnError="WarnAndContinue" />
   </Target>
-  <!-- Retire the old bundled server and library copies on incremental builds too. Only evalcontrol runs this
-       cleanup, so the module's parallel project builds do not race to remove the same folder. -->
+  <!-- Retire only the old bundled server folder on incremental builds. Leave any pin DLL elsewhere visible to
+       the layout check. Only evalcontrol runs this cleanup, so parallel project builds do not race on the folder. -->
   <Target Name="SkyWrightIntegrationRetiredServer" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'evalcontrol'">
     <RemoveDir Directories="$(SkyWrightIntegrationLayoutRoot)$(SkyWrightTools)\housecarl-mcp" />
-    <ItemGroup>
-      <_SwIntRetiredLibraries Include="$(SkyWrightIntegrationLayoutRoot)**\housecarl-*.dll;$(SkyWrightIntegrationLayoutRoot)**\housecarl-*.pdb" />
-    </ItemGroup>
-    <Delete Files="@(_SwIntRetiredLibraries)" />
   </Target>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'SkyWright.Guards'">
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
