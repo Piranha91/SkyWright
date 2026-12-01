@@ -26,6 +26,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+import skywright_paths as SW  # noqa: E402  puts SkyWright's run log on sys.path
+from runlog import no_window  # noqa: E402
 
 OUTCOMES = ("complete", "fail", "not-measured")
 READINGS = ("finding", "no-finding", "unsettled")
@@ -44,7 +46,7 @@ def _ask(request: dict):
     exe = _exe()
     try:
         r = subprocess.run([str(exe), "switchflip-outcome"], input=json.dumps(request, default=str), capture_output=True,
-                           text=True, encoding="utf-8", timeout=120)
+                           text=True, encoding="utf-8", timeout=120, creationflags=no_window())
     except (OSError, subprocess.SubprocessError) as ex:
         raise RuntimeError(f"the switch-flip reading rule could not be asked: evalcontrol switchflip-outcome could not run "
                            f"({ex}); rebuild the module and try again.") from None
@@ -84,7 +86,7 @@ def owner_identity() -> str:
     exe = _exe()
     try:
         r = subprocess.run([str(evalpipeline.runcontrol_exe(None)), "identity", str(exe.parent)], capture_output=True, text=True, encoding="utf-8",
-                           timeout=300)
+                           timeout=300, creationflags=no_window())
         digest = json.loads(r.stdout).get("digest") if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError, evalpipeline.Refusal) as ex:
         raise RuntimeError(f"the switch-flip reading rule's build could not be identified ({ex}); rebuild the app "

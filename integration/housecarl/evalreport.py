@@ -46,7 +46,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
-from runlog import Run  # noqa: E402
+from runlog import Run, no_window  # noqa: E402
 import evalsettings  # noqa: E402
 from authorreading import LABEL as AUTHOR_READING_LABEL  # noqa: E402
 import recordrows  # noqa: E402
@@ -915,7 +915,7 @@ def browser_version(exe: Path) -> str:
         pass
     if os.name != "nt":
         try:
-            out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=20)
+            out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=20, creationflags=no_window())
             if out.stdout.strip():
                 return out.stdout.strip()
         except (OSError, subprocess.SubprocessError):
@@ -981,7 +981,7 @@ def print_pdf(browser: Path, html: Path, pdf: Path, timeout: int = 180) -> tuple
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions",
                 f"--user-data-dir={profile}", f"--print-to-pdf={pdf.resolve()}", html.resolve().as_uri()]
         try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, creationflags=no_window())
         except subprocess.TimeoutExpired:
             return False, f"the browser did not finish within {timeout}s"
         except OSError as ex:
@@ -1060,7 +1060,7 @@ def run_verify_bundle(bundle: Path, out: Path, ai: Path | None = None) -> tuple[
     except evalpipeline.Refusal as ex:
         return None, EXIT_REFUSED_INPUT, f"verify-bundle could not run: {ex}"
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=900)
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=900, creationflags=no_window())
     except (OSError, subprocess.SubprocessError) as ex:
         return None, EXIT_REFUSED_INPUT, f"verify-bundle could not run: {ex}"
     verify = load_json(result)

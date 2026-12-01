@@ -56,7 +56,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
 ROOT = SW.CHECKOUT
-from runlog import Run  # noqa: E402
+from runlog import Run, no_window  # noqa: E402
 
 SCOPE_FILE = ROOT / "data/record-field-scope.json"
 REGISTRATION_TYPES = {"Quest", "DialogTopic", "DialogResponses", "Scene", "FormList", "Location",
@@ -431,7 +431,7 @@ class Session:
         self._stderr = tempfile.TemporaryFile()
         try:
             self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._stderr,
-                                      text=True, encoding="utf-8", env={k: v for k, v in {**os.environ, **env}.items() if v is not None})
+                                      text=True, encoding="utf-8", env={k: v for k, v in {**os.environ, **env}.items() if v is not None}, creationflags=no_window())
         except BaseException:
             self._stderr.close()
             raise
