@@ -57,6 +57,16 @@ public static partial class SelfTest
 
     static void PlanCases()
     {
+        Case("plan diagnostic normalization preserves the refusal and exit code", () =>
+        {
+            const string before = "scene preflight wrote no verdict (exit 0): (exit 0, 0.0s); run it by hand\n";
+            string expected = NormPlanDiagnostic(before);
+            if (NormPlanDiagnostic(before.Replace("0.0s", "0.1s")) != expected) return "elapsed time changed the comparison";
+            if (NormPlanDiagnostic(before.Replace("(exit 0,", "(exit 1,")) == expected) return "the exit code was hidden";
+            if (NormPlanDiagnostic(before.Replace("no verdict", "a verdict")) == expected) return "the refusal was hidden";
+            if (NormPlanDiagnostic("water height 0.1s") != "water height 0.1s") return "unrelated text was changed";
+            return null;
+        });
         PyDict ka;
         using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("plan-command.json")!)
         using (var r = new StreamReader(s, Encoding.UTF8))
@@ -197,6 +207,9 @@ public static partial class SelfTest
     }
 
     static readonly Regex PlanIdLine = new("^plan [0-9a-f]{12}:", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+    static readonly Regex ChildElapsed = new(@"(\(exit -?[0-9]+, )[0-9]+\.[0-9]+(s\))", RegexOptions.CultureInvariant);
+    // A child's measured wall time is not a known answer. Keep its exit code and every diagnostic word.
+    static string NormPlanDiagnostic(string text) => ChildElapsed.Replace(text, "${1}<elapsed>${2}");
 
     // The plan as two controllers must agree on it: what names the controller, a moment or this folder is replaced.
     static string NormPlan(Temp t, PyDict plan)
@@ -248,7 +261,8 @@ public static partial class SelfTest
     // (they name this folder): each file is the one writer's bytes, and each hash and identity is of those bytes.
     static string? ComparePlan(Temp t, PyDict row, PlanRun got)
     {
-        string stderr = t.Mask(got.Stderr), head = row.Get("stderrHead") as string ?? S(row["stderr"]);
+        string stderr = NormPlanDiagnostic(t.Mask(got.Stderr));
+        string head = NormPlanDiagnostic(row.Get("stderrHead") as string ?? S(row["stderr"]));
         string? why = Same("exit", got.Exit.ToString(), PyText.Str(row["exit"]))
                       ?? SameText("stdout", PlanIdLine.Replace(t.Mask(got.Stdout), "plan <id>:"), S(row["stdout"]))
                       ?? (row.ContainsKey("stderrHead") ? SameText("stderr, up to the runtime's own words", stderr[..Math.Min(stderr.Length, head.Length)], head) : SameText("stderr", stderr, head))
