@@ -3267,6 +3267,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
             // (-1 = the quadrant had a real base). A quadrant with no BTXT states no ground at all;
             // the honest stand-in is the layer that covers most of it, not a blank slab.
             var landPromoted = new Dictionary<(int X, int Y), int[]>();
+            var waterRead = new ViewProbe.WaterRecordWalk();
+            var truthWaterRead = new ViewProbe.WaterRecordWalk();
             int terrIndex = -1;
             foreach (var path in order.OrderedPaths)
             {
@@ -3282,25 +3284,25 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                     bool truthPlugin = HarnessShared.PluginKinds.ByName(Path.GetFileName(path)) is HarnessShared.PluginKind.Bethesda or HarnessShared.PluginKind.Ussep;
                     foreach (var ws in m2.Worldspaces.Records)
                     {
-                        // --stations: EVERY worldspace's default AS READ (sentinels kept — the one
+                        // --stations: EVERY worldspace's effective default (sentinels kept — the one
                         // resolver classifies them, this does not) and its parent link, taken
                         // BEFORE the target filter, because the chain a city worldspace defers
                         // along runs through worldspaces that are not the target.
-                        if (stationsSpec is not null)
+                        bool takesWorld = waterRead.World(ws, m2.ModKey, out var waterFields);
+                        if (stationsSpec is not null && takesWorld)
                             worldChain[ws.FormKey.ToString()] =
-                                (ws.LandDefaults?.DefaultWaterHeight,
-                                 ws.Parent?.Worldspace.FormKeyNullable is { IsNull: false } wp
-                                     ? wp.ToString() : null);
+                                (waterFields.RawDefault, waterFields.Parent?.ToString());
                         if (ws.FormKey != targetWorldspace) continue;
-                        if (ws.EditorID is { Length: > 0 } wsed) stationWorldspaceEd = wsed;
-                        // The worldspace's own water, and the height its cells fall back to. Read
-                        // per plugin in load order, so the last one to state either of them wins.
-                        if (ws.Water.FormKeyNullable is { } wsw && !wsw.IsNull) wsWater = wsw;
-                        if (ws.LandDefaults?.DefaultWaterHeight is { } dwh && RealHeight(dwh)) wsDefaultWaterHeight = dwh;
-                        if (truthPlugin)
+                        if (takesWorld)
                         {
-                            if (ws.Water.FormKeyNullable is { } wswt && !wswt.IsNull) wsWaterTruth = wswt;
-                            if (ws.LandDefaults?.DefaultWaterHeight is { } dwht && RealHeight(dwht)) wsDefaultWaterHeightTruth = dwht;
+                            stationWorldspaceEd = waterFields.EditorId ?? stationWorldspaceEd;
+                            wsWater = waterFields.Water;
+                            wsDefaultWaterHeight = waterFields.DefaultHeight;
+                        }
+                        if (truthPlugin && truthWaterRead.World(ws, m2.ModKey, out var truthFields))
+                        {
+                            wsWaterTruth = truthFields.Water;
+                            wsDefaultWaterHeightTruth = truthFields.DefaultHeight;
                         }
                         IEnumerable<ICellGetter> Cells()
                         {
@@ -3318,15 +3320,17 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                                 || Math.Abs(gp.Y - tg.Y) > stationCellRadius)) continue;
                             // WHICH cell this grid square is, for --stations: a pose names the cell
                             // the STATION stands in, and one ladder reaches across a cell border.
-                            // In load order, so the last plugin to state the square wins it.
-                            if (stationsSpec is not null) cellAtGrid[(gp.X, gp.Y)] = (c.FormKey, c.EditorID);
+                            // Only a copy selected by the shared partial-form rule states the cell's water/name.
                             // Water is harvested BEFORE the LAND gate below: a cell can be all
                             // sea with no heightmap at all, and that is exactly the cell whose
                             // water matters most.
-                            cellWater[(gp.X, gp.Y)] = (c.Flags.HasFlag(Cell.Flag.HasWater),
-                                                       c.WaterHeight ?? float.MaxValue,
-                                                       c.Water.FormKeyNullable is { } cw && !cw.IsNull ? cw : null);
-                            if (truthPlugin) cellWaterTruth[(gp.X, gp.Y)] = cellWater[(gp.X, gp.Y)];
+                            if (waterRead.Cell(c, m2.ModKey, out var cellFields))
+                            {
+                                if (stationsSpec is not null) cellAtGrid[(gp.X, gp.Y)] = (c.FormKey, c.EditorID);
+                                cellWater[(gp.X, gp.Y)] = cellFields;
+                            }
+                            if (truthPlugin && truthWaterRead.Cell(c, m2.ModKey, out var truthCellFields))
+                                cellWaterTruth[(gp.X, gp.Y)] = truthCellFields;
                             // The TERRAIN stays at ring 1 whatever the water radius is: it is the
                             // renderer's, and --stations gets its heightmaps from FloorFeed's own
                             // filing instead. Widening it would decode a 7x7 block of LAND for a

@@ -375,7 +375,7 @@ internal sealed class WorldIndex : IDisposable
         using (var session = view.OpenSession())
         {
             float? WaterOf(IWorldspaceGetter ws) =>
-                ws.LandDefaults?.DefaultWaterHeight is { } dwh && float.IsFinite(dwh) && MathF.Abs(dwh) < 1e30f ? dwh : null;
+                SkyWright.Core.WorldWater.DefaultHeight(ws) is { } dwh && float.IsFinite(dwh) && MathF.Abs(dwh) < 1e30f ? dwh : null;
             IWorldspaceGetter? Winner(FormKey k) =>
                 view.ResolveWinner(k) is { } win ? view.GetRecord(session, win.WinnerPlugin, k, typeof(IWorldspaceGetter)) as IWorldspaceGetter : null;
             if (Winner(wk) is { } own)
@@ -384,6 +384,7 @@ internal sealed class WorldIndex : IDisposable
                 if (own.Parent is { } p && p.Worldspace.FormKeyNullable is { IsNull: false } pk)
                 {
                     if (p.Flags.HasFlag(WorldspaceParent.Flag.UseLandData)) parent = pk;
+                    // Preserve the existing parent fallback; the 2026-11-30 measurement did not establish its policy.
                     if (water is null && Winner(pk) is { } up) water = WaterOf(up);
                 }
             }

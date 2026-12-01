@@ -28,6 +28,7 @@ sealed class StationSceneSource
         cancel.ThrowIfCancellationRequested();
         if (_worlds is { } saved) return saved.Worlds;
         var worlds = new Dictionary<string, WorldFacts>(StringComparer.Ordinal);
+        var partial = new Dictionary<FormKey, bool>();
         var lists = new List<StationLargeList>();
         for (int p = 0; p < Paths.Count; p++)
         {
@@ -37,9 +38,15 @@ sealed class StationSceneSource
             foreach (var ws in mod.Worldspaces)
             {
                 cancel.ThrowIfCancellationRequested();
-                if (ws.IsDeleted) worlds.Remove(ws.FormKey.ToString());
-                else worlds[ws.FormKey.ToString()] = new(ws.LandDefaults?.DefaultWaterHeight,
-                    ws.Parent?.Worldspace.FormKeyNullable is { IsNull: false } parent ? parent.ToString() : null);
+                bool incoming = SkyWright.Core.PartialForms.InEffect(ws, mod.ModKey);
+                if (!partial.TryGetValue(ws.FormKey, out var earlier) || SkyWright.Core.PartialForms.LaterCopyWins(earlier, incoming))
+                {
+                    partial[ws.FormKey] = incoming;
+                    if (ws.IsDeleted) worlds.Remove(ws.FormKey.ToString());
+                    else worlds[ws.FormKey.ToString()] = new(SkyWright.Core.WorldWater.DefaultHeight(ws),
+                        ws.Parent?.Worldspace.FormKeyNullable is { IsNull: false } parent ? parent.ToString() : null);
+                }
+                // RNAM is still collected independently from every provider; its partial-form behavior is unmeasured.
                 lists.Add(new(ws.FormKey, Read.PluginNames[p], Array.AsReadOnly(LargeReferenceLists.ListedIn(ws).ToArray()),
                     !(ws.Parent?.Worldspace.FormKey ?? FormKey.Null).IsNull));
             }
