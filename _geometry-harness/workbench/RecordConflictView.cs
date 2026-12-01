@@ -61,9 +61,12 @@ internal sealed class RecordConflictView
         top.Children.Add(new TextBlock { Text = _state.Title, FontSize = 16, FontWeight = FontWeights.SemiBold });
         top.Children.Add(new TextBlock
         {
-            Text = "Each column is a plugin that holds this record, in load order; the last column is what the patch will hold. Click a plugin's value to use it in the patch.",
+            Text = "Each column is a plugin that holds this record, in load order; the last column is what the patch will hold."
+                   + (_state.ReadOnlyWhy is null ? " Click a plugin's value to use it in the patch." : ""),
             Foreground = B(Theme.Dim), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8),
         });
+        if (_state.ReadOnlyWhy is { } ro)
+            top.Children.Add(new TextBlock { Text = ro, Foreground = B(Amber), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
         top.Children.Add(Toolbar());
         if (_said is { } said)
             top.Children.Add(new TextBlock { Text = said, Foreground = B(Red), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
@@ -246,7 +249,8 @@ internal sealed class RecordConflictView
         bool feeds = r.Patch.Plugin is { } src && string.Equals(src, c.Plugin, StringComparison.OrdinalIgnoreCase);
         // a value the core says cannot be written is not offered. The core is asked ahead only on rows where it spoke (a
         // cannot-write sentence, or an open row); elsewhere a click asks it, and a refusal is shown, nothing taken.
-        string? cannot = feeds || c.Value is null || !(r.CannotWrite is not null || r.Conflict || r.Undecided) ? null : _state.WouldFail(r.Property, c.Plugin);
+        bool readOnly = _state.ReadOnlyWhy is not null;
+        string? cannot = readOnly || feeds || c.Value is null || !(r.CannotWrite is not null || r.Conflict || r.Undecided) ? null : _state.WouldFail(r.Property, c.Plugin);
         bool loser = c.NotTaken && LoserRed;
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
         if (c.OwnChange)
@@ -273,14 +277,15 @@ internal sealed class RecordConflictView
         var cell = new Border
         {
             Child = sp, Padding = new Thickness(6, 5, 6, 5), Margin = new Thickness(2), CornerRadius = new CornerRadius(3),
-            Cursor = cannot is null && !feeds ? Cursors.Hand : Cursors.Arrow, Focusable = cannot is null, Background = Brushes.Transparent, BorderThickness = new Thickness(1),
+            Cursor = cannot is null && !feeds && !readOnly ? Cursors.Hand : Cursors.Arrow, Focusable = cannot is null && !readOnly, Background = Brushes.Transparent, BorderThickness = new Thickness(1),
             BorderBrush = feeds ? B(r.Patch.From == PatchFrom.Chosen ? Theme.Accent : "#55555C") : Brushes.Transparent,
             ToolTip = what + (cannot is not null ? "The patch cannot use this value: " + cannot
                        : feeds ? "The patch takes this value."
+                       : readOnly ? _state.ReadOnlyWhy
                        : $"Click, or press Enter, to use {c.Plugin}'s value in the patch; Undo in the patch column takes it back."),
         };
         ToolTipService.SetShowDuration(cell, 20000);
-        if (cannot is not null) return cell;
+        if (cannot is not null || readOnly) return cell;   // no click takes a value here
         var rest = cell.BorderBrush;
         cell.MouseEnter += (_, _) => cell.BorderBrush = B(Theme.Accent);
         cell.MouseLeave += (_, _) => { if (!cell.IsKeyboardFocused) cell.BorderBrush = rest; };
@@ -322,7 +327,7 @@ internal sealed class RecordConflictView
             string fore = r.CannotWrite is not null ? "#FF9A94" : p.From == PatchFrom.Chosen ? Theme.Accent : p.From == PatchFrom.Own ? Violet : Theme.Dim;
             from.Children.Add(new TextBlock { Text = words, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Foreground = B(fore),
                                               FontWeight = p.From is PatchFrom.Chosen or PatchFrom.Own ? FontWeights.SemiBold : FontWeights.Normal });
-            if (_state.TakeOf(r.Property) is not null)
+            if (_state.TakeOf(r.Property) is not null && _state.ReadOnlyWhy is null)
             {
                 var undo = new Button { Content = "Undo", FontSize = 11, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(8, 0, 0, 0),
                                         ToolTip = "go back to SkyWright's proposal for this value" };

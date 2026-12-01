@@ -77,7 +77,9 @@ internal sealed partial class WorkbenchHost
             Shell.SetBanner("The record view needs the write target: open a profile in the launcher, or set WB_INSTANCE, WB_PROFILE and WB_GAME_DATA.");
             return;
         }
-        await RecordConflictWindow.OpenAsync(target, record, destinationPath ?? NewPatchPath(target, "Workbench"), () => _ = RecountParentsAsync());
+        // a written patch's record, or any record in a read-only scene, opens read only: no write would use a choice there
+        string? readOnly = destinationPath is not null ? RecordConflictState.WrittenWhy : ReadOnly ? RecordConflictState.ReadOnlySceneWhy : null;
+        await RecordConflictWindow.OpenAsync(target, record, destinationPath ?? NewPatchPath(target, "Workbench"), () => _ = RecountParentsAsync(), readOnly);
     }
 
     /// <summary>"Parent records": every parent the next patch carries, and every cell, worldspace and dialogue topic a patch

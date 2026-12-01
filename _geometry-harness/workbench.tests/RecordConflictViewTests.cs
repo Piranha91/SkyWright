@@ -263,6 +263,21 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.Null(Open().Dropped);        // nothing dropped where nothing was stale
     }
 
+    /// <summary>Review must-fix 5: a record of a patch already written (or in a read-only scene) is read only: no click takes
+    /// a value, one sentence says how to change it, and the footer never says the patch can be written with these values.</summary>
+    [Fact]
+    public void AWrittenPatchsRecordTakesNoChoiceAndSaysHowToChangeIt()
+    {
+        OpenHeld();   // the patch file holds the cell
+        var s = new RecordConflictState(new CoreParentRecordSource(_resolver!, _cell, PathOf(Patch)), null, RecordConflictState.WrittenWhy);
+        Assert.Equal(RecordConflictState.WrittenWhy, s.Take("WaterHeight", "Skyrim.esm"));
+        Assert.Equal(RecordConflictState.WrittenWhy, s.Undo("WaterHeight"));
+        Assert.Empty(s.Takes);
+        Assert.Equal(PatchFrom.Change, Row(s, "WaterHeight").Patch.From);
+        Assert.DoesNotContain("can be written", s.OpenSentence);
+        Assert.Contains("take the patch back", s.OpenSentence);
+    }
+
     [Fact]
     public void RowNamesReadAsSseEditGroupsAndWords()
     {

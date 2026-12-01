@@ -21,7 +21,7 @@ internal static class RecordConflictWindow
     /// patch when no file is there; the patch's own copy when it already holds the record). The plan is read off the window's
     /// thread; a refusal is said in the banner. <paramref name="closed"/> runs on the window's thread when it closes. A record
     /// already open (or being opened) for that load order and patch is brought forward instead of opened again.</summary>
-    internal static async Task OpenAsync(WriteTarget target, FormKey record, string destinationPath, Action? closed = null)
+    internal static async Task OpenAsync(WriteTarget target, FormKey record, string destinationPath, Action? closed = null, string? readOnlyWhy = null)
     {
         var key = (target, Path.GetFullPath(destinationPath).ToUpperInvariant(), record);
         if (Opened.TryGetValue(key, out var open))
@@ -40,7 +40,8 @@ internal static class RecordConflictWindow
             state = await Task.Run(() =>
             {
                 var source = new CoreParentRecordSource(ParentResolvers.For(target), record, destinationPath);
-                return new RecordConflictState(source, ParentChoices.Of(target, record));
+                // a read-only view (a patch already written, a read-only scene) shows no choice: nothing would write it
+                return new RecordConflictState(source, readOnlyWhy is null ? ParentChoices.Of(target, record) : null, readOnlyWhy);
             });
         }
         catch (Exception ex)

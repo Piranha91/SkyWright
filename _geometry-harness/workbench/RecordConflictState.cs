@@ -55,9 +55,10 @@ internal sealed class RecordConflictState
     /// <summary>The state for the record with the modder's earlier <paramref name="takes"/>. A take the core no longer accepts
     /// (its plugin left the load order, or the element it names changed with a mod's update) is dropped, never a dead end:
     /// the record opens with the takes it still accepts, and <see cref="Dropped"/> says in one sentence which went and why.</summary>
-    internal RecordConflictState(IParentRecordSource source, IReadOnlyList<ParentTake>? takes = null)
+    internal RecordConflictState(IParentRecordSource source, IReadOnlyList<ParentTake>? takes = null, string? readOnlyWhy = null)
     {
         _source = source;
+        ReadOnlyWhy = readOnlyWhy;
         if (takes is not null) _takes.AddRange(takes);
         var plan = source.Plan(_takes, out var refusal);
         if (plan is null && _takes.Count > 0 && source.Plan(Array.Empty<ParentTake>(), out _) is { } bare)
@@ -83,6 +84,16 @@ internal sealed class RecordConflictState
 
     /// <summary>The sentence saying which earlier choices the core no longer accepted and were dropped on opening; null when none.</summary>
     internal string? Dropped { get; }
+
+    /// <summary>Null where a write will use the modder's choices; else the one sentence saying why none is taken here and how
+    /// to change the value (a patch already written, a read-only scene). No value is taken while it is set.</summary>
+    internal string? ReadOnlyWhy { get; }
+
+    /// <summary>The words for a patch already written (its record views are read only).</summary>
+    internal const string WrittenWhy = "This patch is already written, so a choice here would change nothing: to change a value, take the patch back and write it again.";
+
+    /// <summary>The words for a read-only scene (nothing it shows is written).</summary>
+    internal const string ReadOnlySceneWhy = "This scene is read-only, so nothing here is written: open the row in an edit scene to choose the values its patch takes.";
 
     internal string Title => _source.Title;
     internal string Destination => _source.Destination;
@@ -120,12 +131,13 @@ internal sealed class RecordConflictState
     /// whose value the core says cannot be written is refused here with that sentence.</summary>
     internal string? Take(string property, string plugin)
     {
+        if (ReadOnlyWhy is { } ro) return ro;
         if (WouldFail(property, plugin) is { } no) return no;
         return Apply(_takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList());
     }
 
     /// <summary>Undo the take of <paramref name="property"/>: the row goes back to SkyWright's proposal.</summary>
-    internal string? Undo(string property) => _takes.Any(t => t.Property == property) ? Apply(_takes.Where(t => t.Property != property).ToList()) : null;
+    internal string? Undo(string property) => ReadOnlyWhy ?? (_takes.Any(t => t.Property == property) ? Apply(_takes.Where(t => t.Property != property).ToList()) : null);
 
     internal ParentTake? TakeOf(string property) => _takes.LastOrDefault(t => t.Property == property);
 
@@ -202,6 +214,7 @@ internal sealed class RecordConflictState
         get
         {
             int n = OpenConflicts, w = CannotWriteRows;
+            if (ReadOnlyWhy is { } ro) return ro;   // nothing here is written: never "can be written with these values"
             if (n == 0 && w == 0) return "No conflicts are open: the patch can be written with these values.";
             var parts = new List<string>();
             if (n > 0) parts.Add(n == 1 ? "1 conflict is open" : $"{n} conflicts are open");
