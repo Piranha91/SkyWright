@@ -368,7 +368,7 @@ def main(argv=None) -> int:
     p.add_argument("--instance", required=True)
     p.add_argument("--profile", required=True)
     p.add_argument("--game", required=True)
-    p.add_argument("--reader-cmd", default=SW.reader_command(), help="record reader command; default: SkyWright's read-only reader")
+    p.add_argument("--reader-cmd", help="record reader command; default: SkyWright's read-only reader")
     p.add_argument("--out", required=True)
     p.add_argument("--batch", type=int, default=12, help="candidates per scopeprobe launch")
     p.add_argument("--key-max-masters", type=int, default=10,
@@ -380,6 +380,8 @@ def main(argv=None) -> int:
     p.add_argument("--out", required=True)
     p.set_defaults(fn=run_novelty)
     a = ap.parse_args(argv)
+    if a.cmd == "run":
+        a.reader_cmd = SW.reader_command(a.reader_cmd)
     try:
         return a.fn(a)
     except Refusal as ex:

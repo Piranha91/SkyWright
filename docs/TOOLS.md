@@ -3015,7 +3015,7 @@ Modifiers (do not select a separate mode):
 - `--mod-name` — the name the review reel speaks for a plugin's mod (PLUGIN=NAME), over its Nexus page's name and its MO2 mod folder
 - `--mode` — Set mode for this invocation; consult the linked parser for accepted values.
 - `--nexus-names` — the review reel's mod names from the Nexus catalogue: offline reads stored pages only, fetch also asks once for each page the catalogue lacks and records each fetch in evidence/mod-names.json
-- `--nexus-reader-cmd` — the houseCARL server --nexus-names fetch asks through (default HOUSECARL_RECORD_READER_CMD, else the module's built server)
+- `--nexus-reader-cmd` — the houseCARL provider --nexus-names fetch asks through (default: the app's installed client launch)
 - `--no-print` — skip the browser; print.status is not-rendered
 - `--order-setup` — bind the record lane's rows measured on the setup without the patch with its plugins in another order (ARM@PLAN=ROWS); changes lost there between a pair whose order differs are said as a load-order risk
 - `--out` — Set out for this invocation; consult the linked parser for accepted values.

@@ -203,9 +203,10 @@ by rule (`SW/integration/housecarl/reel_plan.py`, called by `evalreport plan`); 
    could not judge, areas not measured) is in the report's gap sections and listed in the plan's `movedToReport`.
 
 Text appears only on the generated stills; evidence frames carry none (viewprobe `--report-mode`). Mod names come
-from `evalreport plan --mod-name PLUGIN=NAME`, else the mod's Nexus page name in houseCARL's Nexus catalogue (its Nexus
-id from the scope, else the MO2 mod folder's meta.ini; `--nexus-names fetch`, the pipeline's default, asks for a page
-the catalogue lacks once), else the MO2 mod folder's name with the reason no Nexus name was found. Each lookup is kept
+from `evalreport plan --mod-name PLUGIN=NAME`, else the mod's Nexus page name in houseCARL's Nexus catalogue, else the
+MO2 mod folder's name with the reason no Nexus name was found. The Nexus id comes from the scope, else the folder's
+meta.ini. The pipeline defaults to offline; an entry with `nexusNames: "fetch"` explicitly requests
+`--nexus-names fetch`, which asks for a page the catalogue lacks once. Each lookup is kept
 in the plan's `evidence/mod-names.json`, and the evidence index says each name's source in plain words. With no folder,
 the reel plan refuses naming the plugin, and a raw plugin file name is never spoken.
 

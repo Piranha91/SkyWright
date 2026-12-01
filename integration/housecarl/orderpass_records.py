@@ -76,10 +76,11 @@ def main(argv=None) -> int:
     ap.add_argument("--profile", required=True, help="the MO2 profile name")
     ap.add_argument("--game", required=True, help="the game folder")
     ap.add_argument("--order", default=None, help="the candidate order file the pass read, if it read one")
-    ap.add_argument("--reader", default=SW.reader_command(os.environ.get("HOUSECARL_READER")),
+    ap.add_argument("--reader",
                     help="record reader command; default: SkyWright's read-only reader")
     ap.add_argument("--deadline-min", type=float, default=150, help="the read's time limit")
     a = ap.parse_args(argv)
+    a.reader = SW.reader_command(a.reader, legacy_env="HOUSECARL_READER")
     out = Path(a.pass_dir)
     if not (out / "map.json").is_file() or not (out / "stages.json").is_file():
         print(f"REFUSED: {out} holds no map.json and stages.json: run orderpass.py on it first.", file=sys.stderr)

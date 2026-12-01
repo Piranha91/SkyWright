@@ -1071,7 +1071,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("capture", help="capture every planned arm's mcp-only checks and write import documents")
     p.add_argument("--run", required=True, help="the evalrun run folder (plan.json)")
     p.add_argument("--baseline-from", required=True, help="evalpipeline's preparation.json (its dependency baseline)")
-    p.add_argument("--reader-cmd", default=SW.reader_command(), help="record reader command; default: SkyWright's read-only reader")
+    p.add_argument("--reader-cmd", help="record reader command; default: SkyWright's read-only reader")
     p.add_argument("--data", required=True, help="the game's Data folder")
     p.add_argument("--mods", required=True, help="the lab instance's mods folder")
     p.add_argument("--overwrite", help="the instance's resolved overwrite folder; omitted for an isolated view")
@@ -1087,6 +1087,7 @@ def main(argv=None) -> int:
     p.add_argument("--summary-to", help="for one arm of a capture running several: write its result here and leave the capture's own files to the parent")
     p.set_defaults(fn=cmd_capture)
     a = ap.parse_args(argv)
+    a.reader_cmd = SW.reader_command(a.reader_cmd)
     try:
         return a.fn(a)
     except Refusal as ex:

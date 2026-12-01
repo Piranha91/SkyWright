@@ -829,8 +829,8 @@ def report_plan_argv(ctx, res, out: Path, captures=(), ai: Path | None = None, f
         argv += ["--declare-patch", k]
     for p, n in (ctx.entry.get("modNames") or {}).items():
         argv += ["--mod-name", f"{p}={n}"]
-    # the reel's mod names from the Nexus catalogue: a page it lacks is fetched once unless the entry says offline
-    nexus_names = ctx.entry.get("nexusNames") or "fetch"
+    # Stored names are read offline unless this entry explicitly requests a provider fetch.
+    nexus_names = ctx.entry.get("nexusNames") or "offline"
     argv += ["--nexus-names", nexus_names]
     # An explicit fetch resolves the same installed houseCARL launch as the app; readerCmd is for records only.
     if ctx.entry.get("patchSearch"):

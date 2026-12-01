@@ -49,6 +49,25 @@ class ReaderDefaultsTests(unittest.TestCase):
                     self.assertEqual(0, module.main(argv + (["--reader-cmd", override] if override else [])))
                     self.assertEqual(override or SW.reader_command(), call.call_args.args[0].reader_cmd)
 
+    def test_legacy_warning_names_the_variable_without_echoing_its_value(self):
+        os.environ["HOUSECARL_RECORD_READER_CMD"] = "private-command-value"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual("private-command-value", SW.reader_command())
+        self.assertEqual(1, len(err.getvalue().splitlines()))
+        self.assertIn("HOUSECARL_RECORD_READER_CMD", err.getvalue())
+        self.assertNotIn("private-command-value", err.getvalue())
+
+    def test_explicit_cli_reader_does_not_warn_about_an_unused_environment_default(self):
+        os.environ["HOUSECARL_RECORD_READER_CMD"] = "unused-command"
+        for module, target, argv in [
+            (ER, "cmd_capture", ["capture", "--run", "r", "--baseline-from", "b", "--data", "d", "--mods", "m", "--out", "o"]),
+            (MC, "run_census", ["run", "--candidates", "c", "--instance", "i", "--profile", "p", "--game", "g", "--out", "o"])]:
+            err = io.StringIO()
+            with patch.object(module, target, return_value=0), contextlib.redirect_stderr(err):
+                self.assertEqual(0, module.main(argv + ["--reader-cmd", "explicit"]))
+            self.assertEqual("", err.getvalue())
+
     def test_orderpass_preserves_legacy_environment_and_explicit_precedence(self):
         import orderleads
         with tempfile.TemporaryDirectory() as tmp:
@@ -65,9 +84,16 @@ class ReaderDefaultsTests(unittest.TestCase):
                         os.environ.pop(name, None)
                     else:
                         os.environ[name] = value
-                with patch.object(ORP, "read", return_value={}) as read, patch.object(orderleads, "main", return_value=0), contextlib.redirect_stdout(io.StringIO()):
+                err = io.StringIO()
+                with patch.object(ORP, "read", return_value={}) as read, patch.object(orderleads, "main", return_value=0), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
                     self.assertEqual(0, ORP.main(argv + (["--reader", explicit] if explicit else [])))
                     self.assertEqual(want, read.call_args.args[0].reader)
+                variable = None if explicit else "HOUSECARL_READER" if legacy else "HOUSECARL_RECORD_READER_CMD" if common else None
+                if variable:
+                    self.assertEqual(1, len(err.getvalue().splitlines()))
+                    self.assertIn(variable, err.getvalue())
+                else:
+                    self.assertEqual("", err.getvalue())
 
     def test_orderpass_validates_the_executable_separately_from_its_arguments(self):
         with tempfile.TemporaryDirectory() as tmp:

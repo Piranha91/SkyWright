@@ -84,11 +84,14 @@ def server(config: str | None = None) -> Path:
     return tool("housecarl-mcp", config)
 
 
-def reader_command(explicit: str | None = None) -> str:
+def reader_command(explicit: str | None = None, *, legacy_env: str | None = None) -> str:
     """An explicit record reader, the existing environment override, or SkyWright's owned read-only reader."""
-    command = explicit or os.environ.get("HOUSECARL_RECORD_READER_CMD")
-    if command:
-        return command
+    if explicit:
+        return explicit
+    for name in (legacy_env, "HOUSECARL_RECORD_READER_CMD"):
+        if name and (command := os.environ.get(name)):
+            print(f"WARNING: {name} selects a different record reader; unset it to use SkyWright's read-only reader.", file=sys.stderr)
+            return command
     import buildlayout
     argv = [str(buildlayout.program("runcontrol")), "record-reader"]
     return command_line(argv)
