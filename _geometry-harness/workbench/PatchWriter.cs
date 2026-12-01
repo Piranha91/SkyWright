@@ -204,6 +204,47 @@ internal sealed class PatchWriter : IAsyncDisposable
         return await CommitAsync(net, patchName, dryRun, ct: ct, choices: choices);
     }
 
+    /// <summary>Write (or dry-run) the net edits into the existing plugin <paramref name="plugin"/> itself instead of a new
+    /// patch (<see cref="ExistingPlugin"/>: the Allow editing switch and the refusals first, then each edit's
+    /// <c>Before</c> checked against the winner as for a patch, then the backup, then houseCARL's in-place write, whose
+    /// touched-record verify is always on), and the written plugin read back by Mutagen. What to say, and what undo needs.</summary>
+    internal async Task<(string Said, PluginEditWrite? Done)> CommitIntoAsync(IReadOnlyList<PendingEdit> net, string plugin, bool dryRun,
+                                                                             EditingSettings settings, CancellationToken ct = default, DateTime? now = null)
+    {
+        if (net.Count == 0) throw new InvalidOperationException("there are no staged edits to write; move, rotate or disable a reference first.");
+        if (ExistingPlugin.Resolve(Target, plugin, settings).Refusal is { } no) throw new InvalidOperationException(no);
+        foreach (var e in net)
+        {
+            var (pos, rot) = await ReadPlacementAsync(e.Ref.ToString(), ct: ct);
+            if (Mismatch(e.Ref, pos, rot, e.Before) is { } why) throw new InvalidOperationException(why);
+            if (e.Disable && DisableRule.Refusal(await DisableRule.ReadAsync(Rules, e.Ref)) is { } off) throw new InvalidOperationException(off);
+        }
+        Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) into the existing plugin '{plugin}' of {Target}");
+        var (said, done) = await ExistingPlugin.WriteAsync(Target, plugin, settings, dryRun, net.Select(e => e.Ref).Distinct().ToList(), async name =>
+            HousecarlAnswer.Checked("housecarl_apply", await _library.CallEditingAsync(
+                new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun, ["in_place"] = name, ["acknowledge"] = true }, ct)), now);
+        if (done is not null) said += "\n" + ReadBackInto(done.PluginPath, net);
+        return (said, done);
+    }
+
+    /// <summary>The written plugin read back by Mutagen, a reader that is not the writer: each edited reference's placement
+    /// as staged and, for a disable, the initially-disabled flag set; a difference is refused in one sentence.</summary>
+    internal static string ReadBackInto(string file, IReadOnlyList<PendingEdit> net)
+    {
+        using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(file, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
+        var refs = mod.EnumerateMajorRecords<Mutagen.Bethesda.Skyrim.IPlacedObjectGetter>().ToDictionary(r => r.FormKey);
+        foreach (var e in net)
+        {
+            if (!refs.TryGetValue(e.Ref, out var r) || r.Placement is not { } p)
+                throw new InvalidOperationException($"{Path.GetFileName(file)} does not hold {e.Ref} after the write; undo the write and try again.");
+            if (e.Disable ? (r.MajorRecordFlagsRaw & 0x800) == 0
+                          : !Near(new SkyWright.Engine.Vec3(p.Position.X, p.Position.Y, p.Position.Z), e.After.Position, 0.01f)
+                            || !NearAngles(new SkyWright.Engine.Vec3(p.Rotation.X, p.Rotation.Y, p.Rotation.Z), e.After.Rotation, 1e-4f))
+                throw new InvalidOperationException($"{Path.GetFileName(file)} does not hold {e.Ref} as staged after the write; undo the write and try again.");
+        }
+        return $"read back by Mutagen from {file}: {net.Count} edit(s), each as staged.";
+    }
+
     /// <summary>One sentence naming the parent records a write carries with it (stage-2 review L-b), as the core's dry run
     /// names them (<c>parent_records</c>, <see cref="ParentAnswer.Carried"/>): built from each plugin's own changes when the
     /// patch is written, so a patch loaded last masks any later edit to those records. Null when the core names none.</summary>

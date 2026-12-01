@@ -46,6 +46,21 @@ internal sealed class HousecarlLibrary : IDisposable
         finally { _use.ExitReadLock(); }
     }
 
+    /// <summary>The write into an existing plugin (<see cref="HousecarlCalls.InvokeEditing"/>), off the calling thread;
+    /// only <see cref="ExistingPlugin.WriteAsync"/>'s write reaches it, after the switch, the refusals and the backup.</summary>
+    internal Task<string> CallEditingAsync(IReadOnlyDictionary<string, object?> args, CancellationToken ct = default)
+        => Task.Run(() =>
+        {
+            _use.EnterReadLock();
+            try
+            {
+                if (_disposed != 0)
+                    throw new InvalidOperationException("houseCARL's housecarl_apply was called after its profile was closed; open the profile again.");
+                return HousecarlCalls.InvokeEditing(_svc, args, ct);
+            }
+            finally { _use.ExitReadLock(); }
+        }, ct);
+
     /// <summary>A fingerprint of houseCARL's code (<see cref="HousecarlCalls.IdentityOf"/>).</summary>
     internal static string IdentityOf(params string[] assemblies) => HousecarlCalls.IdentityOf(assemblies);
 

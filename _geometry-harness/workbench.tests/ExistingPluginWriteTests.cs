@@ -1,0 +1,405 @@
+using System.Security.Cryptography;
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Plugins.Binary.Parameters;
+using Mutagen.Bethesda.Plugins.Records;
+using Mutagen.Bethesda.Skyrim;
+using Noggog;
+using SkyWright.Core;
+using SkyWright.Engine;
+using ViewProbe;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>A synthetic MO2 instance for writing into an existing plugin: the game's Skyrim.esm and a loose plugin in the
+/// game's Data folder, a master in WorldMod placing one reference, EditMe.esp in EditMod overriding that reference (the
+/// plugin a write goes into), a copy of Skyrim.esm in a mod folder, a Creation Club file the game's Skyrim.ccc lists,
+/// a plugin not enabled, a read-only one and one another program holds open. One per test: writes change it.</summary>
+public sealed class EditWorld : IDisposable
+{
+    internal static readonly ModKey Master = new("SwAeWorld", ModType.Master);
+    internal static readonly FormKey Ref = new(Master, 0x810);
+    internal static readonly FormKey Cell = new(Master, 0x802);
+    internal static readonly Vec3 Pos = new(512f, -256f, 64f);
+    internal static readonly Vec3 Rot = new(0.25f, -0.4f, 4.78319f);
+    internal const string Edit = "EditMe.esp";
+    internal const string Cc = "ccBGSSSE001-Fish.esm";
+
+    public string Root { get; } = Path.Combine(Path.GetTempPath(), "sw-allowedit-" + Guid.NewGuid().ToString("N"));
+    public string Instance => Path.Combine(Root, "instance");
+    public string Mods => Path.Combine(Instance, "mods");
+    public string Overwrite => Path.Combine(Instance, "overwrite");
+    public string Game => Path.Combine(Root, "game");
+    public string DataDir => Path.Combine(Game, "Data");
+    public string Profile => Path.Combine(Instance, "profiles", "SW-AllowEdit");
+    public string EditPath => Path.Combine(Mods, "EditMod", Edit);
+    public string Path_(string mod, string plugin) => Path.Combine(Mods, mod, plugin);
+
+    public EditWorld()
+    {
+        Directory.CreateDirectory(Profile); Directory.CreateDirectory(Mods); Directory.CreateDirectory(DataDir); Directory.CreateDirectory(Overwrite);
+        var skyrim = new SkyrimMod(new ModKey("Skyrim", ModType.Master), SkyrimRelease.SkyrimSE);
+        Save(skyrim, DataDir);
+        var m = new SkyrimMod(Master, SkyrimRelease.SkyrimSE);
+        var stat = new Static(new FormKey(Master, 0x801), SkyrimRelease.SkyrimSE) { EditorID = "SwAeStatic" };
+        m.Statics.Add(stat);
+        var cell = new Cell(Cell, SkyrimRelease.SkyrimSE) { EditorID = "SwAeCell", Flags = Mutagen.Bethesda.Skyrim.Cell.Flag.IsInteriorCell };
+        var placed = new PlacedObject(Ref, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = "SwAeRef", Base = stat.ToNullableLink<IPlaceableObjectGetter>(),
+            Placement = new Placement { Position = new P3Float(1, 2, 3), Rotation = new P3Float(0, 0, 0) },
+        };
+        cell.Temporary.Add(placed);
+        PutCell(m, cell);
+        Save(m, Dir("WorldMod"));
+        // the plugin a write goes into: it moves the reference to Pos/Rot, and has a record of its own
+        var edit = new SkyrimMod(ModKey.FromFileName(Edit), SkyrimRelease.SkyrimSE);
+        edit.Statics.Add(new Static(new FormKey(edit.ModKey, 0x800), SkyrimRelease.SkyrimSE) { EditorID = "EditMeOwn" });
+        var over = cell.DeepCopy(); over.Temporary.Clear();
+        var moved = placed.DeepCopy(); moved.Placement = new Placement { Position = new P3Float(Pos.X, Pos.Y, Pos.Z), Rotation = new P3Float(Rot.X, Rot.Y, Rot.Z) };
+        over.Temporary.Add(moved);
+        PutCell(edit, over);
+        Save(edit, Dir("EditMod"), Master);
+        foreach (var (mod, name) in new[] { ("ReadOnlyMod", "ReadOnly.esp"), ("LockedMod", "Locked.esp"), ("OffMod", "OffOrder.esp") })
+        {
+            var p = new SkyrimMod(ModKey.FromFileName(name), SkyrimRelease.SkyrimSE);
+            var c = over.DeepCopy();
+            PutCell(p, c);
+            Save(p, Dir(mod), Master);
+        }
+        var loose = new SkyrimMod(ModKey.FromFileName("DataLoose.esp"), SkyrimRelease.SkyrimSE);
+        PutCell(loose, over.DeepCopy());
+        Save(loose, DataDir, Master);
+        Save(new SkyrimMod(ModKey.FromFileName(Cc), SkyrimRelease.SkyrimSE), Dir("CcCopy"));
+        Save(new SkyrimMod(new ModKey("Skyrim", ModType.Master), SkyrimRelease.SkyrimSE), Dir("CleanedMasters"));
+        File.WriteAllText(Path.Combine(Game, "Skyrim.ccc"), Cc + "\r\n");
+        File.WriteAllText(Path.Combine(Instance, "ModOrganizer.ini"),
+            "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(SW-AllowEdit)\ngamePath=@ByteArray(" + Game.Replace(@"\", @"\\") + ")\n");
+        var active = new[] { Master.FileName.String, Cc, Edit, "ReadOnly.esp", "Locked.esp", "DataLoose.esp" };
+        File.WriteAllText(Path.Combine(Profile, "loadorder.txt"), "# header\r\nSkyrim.esm\r\n" + string.Join("\r\n", active) + "\r\nOffOrder.esp\r\n");
+        File.WriteAllText(Path.Combine(Profile, "plugins.txt"), string.Concat(active.Select(a => "*" + a + "\r\n")) + "OffOrder.esp\r\n");
+        File.WriteAllText(Path.Combine(Profile, "modlist.txt"), "# header\r\n+OffMod\r\n+LockedMod\r\n+ReadOnlyMod\r\n+EditMod\r\n+CcCopy\r\n+CleanedMasters\r\n+WorldMod\r\n");
+    }
+
+    string Dir(string mod) { var d = Path.Combine(Mods, mod); Directory.CreateDirectory(d); return d; }
+
+    static void PutCell(SkyrimMod mod, Cell cell)
+    {
+        var block = new CellBlock { BlockNumber = 2, GroupType = GroupTypeEnum.InteriorCellBlock };
+        var sub = new CellSubBlock { BlockNumber = 0, GroupType = GroupTypeEnum.InteriorCellSubBlock };
+        sub.Cells.Add(cell); block.SubBlocks.Add(sub); mod.Cells.Records.Add(block);
+    }
+
+    static void Save(SkyrimMod mod, string dir, params ModKey[] masters) =>
+        mod.BeginWrite.ToPath(Path.Combine(dir, mod.ModKey.FileName)).WithLoadOrder(masters)
+            .WithKnownMasters(masters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+
+    public void Dispose()
+    {
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(Root, true);
+        }
+        catch { /* best effort */ }
+    }
+}
+
+/// <summary>The owner's rulings, decisions rows 161 and 180: with Allow editing off every route into an existing plugin
+/// leaves it byte-identical and says so in one sentence; with it on the plugin ends up exactly as a new patch of the same
+/// edits merged into it, nothing else in its mod folder changes but MO2's meta.ini marker, and the read-back passes; the
+/// backup is made and compared before the first byte changes, never overwrites one, and a backup that cannot be made
+/// stops the write; Auto backups off writes none and says so; the refusals that hold with the switch on; undo returns the
+/// plugin to its original bytes; the settings default as ruled and survive a restart.</summary>
+[Trait("tier", "integration")]
+public sealed class ExistingPluginWriteTests : IDisposable
+{
+    readonly EditWorld _w = new();
+    public void Dispose() => _w.Dispose();
+
+    static readonly EditingSettings On = new(AllowEditing: true, AutoBackups: true);
+    static readonly EditingSettings OnNoBackups = new(AllowEditing: true, AutoBackups: false);
+    static readonly EditingSettings Off = new();
+
+    WriteTarget Target() => new(_w.Instance, "SW-AllowEdit", _w.DataDir, Path.Combine(_w.Root, "out"));
+    string BackupDir => Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder, "EditMod");
+
+    PatchWriter Writer()
+    {
+        Directory.CreateDirectory(Path.Combine(_w.Root, "out"));
+        return PatchWriter.OpenInProcess(Target(), Path.Combine(_w.Root, "hcdata-" + Guid.NewGuid().ToString("N")[..6]), TestCorpus.Path, _ => { });
+    }
+
+    static readonly RefPlacementEdit.Pose Before = new(EditWorld.Pos, EditWorld.Rot, 1f);
+    static PendingEdit[] Move(float z) => [new PendingEdit(EditWorld.Ref, Before, new RefPlacementEdit.Pose(new Vec3(EditWorld.Pos.X, EditWorld.Pos.Y, z), EditWorld.Rot, 1f))];
+
+    static string Sha(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+
+    Dictionary<string, string> Folder(string dir) => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+        .ToDictionary(f => Path.GetRelativePath(dir, f), Sha, StringComparer.OrdinalIgnoreCase);
+
+    [Fact]
+    public void The_settings_default_as_ruled_and_survive_a_restart()
+    {
+        var path = Path.Combine(_w.Root, EditingSettings.FileName);
+        Assert.Equal((new EditingSettings(false, true), (string?)null), EditingSettings.Load(path));          // no file
+        File.WriteAllText(path, "{}");
+        Assert.Equal(new EditingSettings(false, true), EditingSettings.Load(path).Settings);                  // no values
+        Assert.False(new EditingSettings().AllowEditing); Assert.True(new EditingSettings().AutoBackups);
+        Assert.Null(EditingSettings.Save(path, new EditingSettings(AllowEditing: true, AutoBackups: false)));
+        Assert.Equal(new EditingSettings(true, false), EditingSettings.Load(path).Settings);                  // a restart reads them back
+        File.WriteAllText(path, "{ not json");
+        var (s, note) = EditingSettings.Load(path);
+        Assert.Equal(new EditingSettings(false, true), s);
+        Assert.NotNull(note);
+    }
+
+    [Fact]
+    public async Task With_the_switch_off_every_route_into_an_existing_plugin_leaves_it_byte_identical_and_says_the_sentence()
+    {
+        var before = Sha(_w.EditPath);
+        await using var w = Writer();
+        foreach (var dry in new[] { false, true })
+        {
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => w.CommitIntoAsync(Move(70f), EditWorld.Edit, dry, Off));
+            Assert.Equal(ExistingPlugin.Off(EditWorld.Edit), ex.Message);
+        }
+        Assert.Equal("Writing into an existing plugin is off; turn on Allow editing under Advanced on the Start page to write into EditMe.esp.", ExistingPlugin.Off(EditWorld.Edit));
+        // houseCARL's in-place routes, called the way every other caller calls them: apply, forward, remove
+        using var lib = HousecarlLibrary.Open(Target(), Path.Combine(_w.Root, "hcdata-off"), TestCorpus.Path);
+        var op = new Dictionary<string, object?> { ["formid"] = EditWorld.Ref.ToString(), ["field_path"] = "Placement.Position", ["value"] = "1,2,3" };
+        foreach (var (tool, args) in new (string, Dictionary<string, object?>)[]
+        {
+            (ToolNames.Apply, new() { ["ops"] = new[] { op }, ["in_place"] = EditWorld.Edit, ["acknowledge"] = true }),
+            (ToolNames.Forward, new() { ["formids"] = new[] { EditWorld.Ref.ToString() }, ["source"] = EditWorld.Master.FileName.String, ["in_place"] = EditWorld.Edit, ["acknowledge"] = true }),
+            (ToolNames.Remove, new() { ["formids"] = new[] { EditWorld.Ref.ToString() }, ["in_place"] = EditWorld.Edit, ["acknowledge"] = true }),
+            (ToolNames.Apply, new() { ["ops"] = new[] { op }, ["acknowledge"] = true }),
+        })
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() => lib.Invoke(tool, args));
+            Assert.Equal(SkyWright.Patch.HousecarlCalls.InPlaceRefusal(tool, args.GetValueOrDefault("in_place")), ex.Message);
+            Assert.Contains("Allow editing", ex.Message);
+            Assert.Contains("Advanced on the Start page", ex.Message);
+        }
+        Assert.Equal(before, Sha(_w.EditPath));
+        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)), "a refused write made a backup");
+    }
+
+    [Fact]
+    public async Task With_it_on_the_plugin_holds_a_new_patch_of_the_same_edits_merged_in_and_nothing_else_in_its_mod_folder_changes()
+    {
+        var original = Path.Combine(_w.Root, "original", EditWorld.Edit);      // the same file name: a plugin's records are keyed by it
+        Directory.CreateDirectory(Path.GetDirectoryName(original)!);
+        File.Copy(_w.EditPath, original);
+        var folderBefore = Folder(Path.GetDirectoryName(_w.EditPath)!);
+        var edits = Move(77f);
+        await using var w = Writer();
+        // the same edits as a new patch, for the comparison
+        await w.CommitAsync(edits, "SameEdits", dryRun: false, outPath: Path.Combine(_w.Root, "cmp"));
+        var patch = Directory.GetFiles(Path.Combine(_w.Root, "cmp"), "SameEdits.esp", SearchOption.AllDirectories).Single();
+        var (said, done) = await w.CommitIntoAsync(edits, EditWorld.Edit, dryRun: false, On);
+        Assert.NotNull(done);
+        Assert.Contains($"Backed up {EditWorld.Edit} to ", said);
+        Assert.Contains("read back by Mutagen from", said);
+        Assert.Contains("each as staged", said);
+
+        using var orig = SkyrimMod.CreateFromBinaryOverlay(original, SkyrimRelease.SkyrimSE);
+        using var edited = SkyrimMod.CreateFromBinaryOverlay(_w.EditPath, SkyrimRelease.SkyrimSE);
+        using var pat = SkyrimMod.CreateFromBinaryOverlay(patch, SkyrimRelease.SkyrimSE);
+        Assert.Equal(orig.ModHeader.MasterReferences.Select(m => m.Master), edited.ModHeader.MasterReferences.Select(m => m.Master));
+        var o = orig.EnumerateMajorRecords().ToDictionary(r => r.FormKey);
+        var e = edited.EnumerateMajorRecords().ToDictionary(r => r.FormKey);
+        var p = pat.EnumerateMajorRecords<IPlacedObjectGetter>().ToDictionary(r => r.FormKey);
+        Assert.Equal(o.Keys.OrderBy(k => k.ToString()), e.Keys.OrderBy(k => k.ToString()));
+        Assert.Contains(EditWorld.Ref, p.Keys);
+        int compared = 0;
+        foreach (var (key, rec) in e)
+        {
+            var want = p.TryGetValue(key, out var fromPatch) ? (IMajorRecordGetter)fromPatch : o[key];
+            Assert.True(Same(want, rec), $"{key} in the edited plugin is not {(p.ContainsKey(key) ? "the new patch's" : "the original's")} record");
+            compared++;
+        }
+        Assert.Equal(o.Count, compared);
+        var placed = (IPlacedObjectGetter)e[EditWorld.Ref];
+        Assert.Equal(77f, placed.Placement!.Position.Z);
+
+        var folderAfter = Folder(Path.GetDirectoryName(_w.EditPath)!);
+        var changed = folderAfter.Where(kv => !folderBefore.TryGetValue(kv.Key, out var b) || b != kv.Value).Select(kv => kv.Key).OrderBy(k => k).ToList();
+        Assert.Empty(folderBefore.Keys.Except(folderAfter.Keys));
+        Assert.Equal(new[] { EditWorld.Edit, "meta.ini" }, changed);
+        var meta = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(_w.EditPath)!, "meta.ini")).Where(l => l.Trim().Length > 0).ToList();
+        Assert.Equal(2, meta.Count);
+        Assert.Equal("[houseCARL]", meta[0]);
+        Assert.StartsWith("editedInPlace=", meta[1]);
+    }
+
+    /// <summary>Two records are the same when Mutagen's deep equality says so, after a copy out of the binary overlay.</summary>
+    static bool Same(IMajorRecordGetter a, IMajorRecordGetter b) =>
+        a.GetType().Name == b.GetType().Name && a switch
+        {
+            IPlacedObjectGetter x => ((IPlacedObjectGetter)b).DeepCopy().Equals(x.DeepCopy()),
+            ICellGetter x => SameCell(x, (ICellGetter)b),
+            IStaticGetter x => ((IStaticGetter)b).DeepCopy().Equals(x.DeepCopy()),
+            _ => false,
+        };
+
+    /// <summary>A cell's own fields, without its children (each child is compared as a record of its own).</summary>
+    static bool SameCell(ICellGetter a, ICellGetter b)
+    {
+        var x = a.DeepCopy(); var y = b.DeepCopy();
+        x.Temporary.Clear(); y.Temporary.Clear(); x.Persistent.Clear(); y.Persistent.Clear();
+        x.Timestamp = y.Timestamp = 0; x.TemporaryTimestamp = y.TemporaryTimestamp = 0; x.PersistentTimestamp = y.PersistentTimestamp = 0;
+        return x.Equals(y);
+    }
+
+    [Fact]
+    public async Task The_backup_exists_and_holds_the_original_bytes_before_the_first_changed_byte()
+    {
+        var before = File.ReadAllBytes(_w.EditPath);
+        bool reached = false;
+        var at = new DateTime(2026, 12, 1, 9, 30, 5);
+        var ex = await Assert.ThrowsAsync<IOException>(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, dryRun: false, [EditWorld.Ref], _ =>
+        {
+            // the writer, failing at its first write: by then the backup is on disk with the original bytes
+            reached = true;
+            var backups = Directory.GetFiles(BackupDir);
+            var one = Assert.Single(backups);
+            Assert.Equal("EditMe.esp.backup.2026_12_01_09_30_05", Path.GetFileName(one));
+            Assert.Equal(before, File.ReadAllBytes(one));
+            Assert.Equal(before, File.ReadAllBytes(_w.EditPath));
+            throw new IOException("the first write failed");
+        }, at));
+        Assert.True(reached);
+        Assert.Equal("the first write failed", ex.Message);
+        Assert.Equal(before, File.ReadAllBytes(_w.EditPath));
+        Assert.Empty(Directory.GetFiles(BackupDir));          // the backup of a plugin left untouched is taken back
+    }
+
+    [Fact]
+    public async Task A_backup_has_a_name_the_game_does_not_load_and_a_second_edit_makes_a_second_backup()
+    {
+        var at = new DateTime(2026, 12, 1, 9, 30, 5);
+        var first = File.ReadAllBytes(_w.EditPath);
+        var (_, a) = await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+            _ => { File.WriteAllBytes(_w.EditPath, [.. first, 1]); return Task.FromResult("wrote"); }, at);
+        var second = File.ReadAllBytes(_w.EditPath);
+        var (_, b) = await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+            _ => { File.WriteAllBytes(_w.EditPath, [.. second, 2]); return Task.FromResult("wrote"); }, at);   // the same second
+        Assert.NotEqual(a!.BackupPath, b!.BackupPath);
+        Assert.Equal(first, File.ReadAllBytes(a.BackupPath!));
+        Assert.Equal(second, File.ReadAllBytes(b.BackupPath!));
+        Assert.Equal(2, Directory.GetFiles(BackupDir).Length);
+        foreach (var f in new[] { a.BackupPath!, b.BackupPath! })
+        {
+            Assert.DoesNotContain(Path.GetExtension(f).ToLowerInvariant(), new[] { ".esp", ".esm", ".esl" });
+            Assert.StartsWith(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder) + "\\", f);    // in a subfolder, never Data's root
+        }
+        Assert.EndsWith("_2", b.BackupPath);
+    }
+
+    [Fact]
+    public async Task A_backup_that_cannot_be_written_stops_the_write_and_leaves_the_plugin_untouched()
+    {
+        var before = Sha(_w.EditPath);
+        Directory.CreateDirectory(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder));
+        File.WriteAllText(BackupDir, "a file where the backup folder goes");
+        bool wrote = false;
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+            _ => { wrote = true; return Task.FromResult("wrote"); }));
+        Assert.False(wrote, "the write ran without a backup");
+        Assert.StartsWith($"The backup of {EditWorld.Edit} could not be made (", ex.Message);
+        Assert.EndsWith("and try again.", ex.Message);
+        Assert.DoesNotContain('\n', ex.Message);
+        Assert.Equal(before, Sha(_w.EditPath));
+    }
+
+    [Fact]
+    public async Task Auto_backups_off_writes_no_backup_and_says_so()
+    {
+        await using var w = Writer();
+        var (said, done) = await w.CommitIntoAsync(Move(78f), EditWorld.Edit, dryRun: false, OnNoBackups);
+        Assert.StartsWith(ExistingPlugin.NoBackup(EditWorld.Edit), said);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(said, "Auto backups is off").Count);
+        Assert.Null(done!.BackupPath);
+        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)));
+        Assert.NotEqual(done.HashBefore, Sha(_w.EditPath));
+    }
+
+    public static TheoryData<string, string> Refused => new()
+    {
+        { "OffOrder.esp", ExistingPlugin.NotInOrder("OffOrder.esp", "SW-AllowEdit") },
+        { "DataLoose.esp", ExistingPlugin.Outside("DataLoose.esp") },
+        { EditWorld.Cc, ExistingPlugin.Official(EditWorld.Cc) },
+        { "ReadOnly.esp", ExistingPlugin.ReadOnly("ReadOnly.esp") },
+        { "Locked.esp", ExistingPlugin.Open("Locked.esp") },
+    };
+
+    [Theory]
+    [MemberData(nameof(Refused))]
+    public async Task What_stays_refused_with_the_switch_on_is_refused_in_one_sentence_and_left_byte_identical(string plugin, string sentence)
+    {
+        var path = new[] { Path.Combine(_w.DataDir, plugin) }.Concat(Directory.GetFiles(_w.Mods, plugin, SearchOption.AllDirectories)).First(File.Exists);
+        var before = Sha(path);
+        if (plugin == "ReadOnly.esp") File.SetAttributes(path, FileAttributes.ReadOnly);
+        using var held = plugin == "Locked.esp" ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
+        await using var w = Writer();
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => w.CommitIntoAsync(Move(79f), plugin, dryRun: false, On));
+        Assert.Equal(sentence, ex.Message);
+        held?.Dispose();
+        Assert.Equal(before, Sha(path));
+        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)));
+    }
+
+    [Fact]
+    public async Task The_games_masters_cannot_be_chosen_by_any_spelling_of_their_path()
+    {
+        var data = Path.Combine(_w.DataDir, "Skyrim.esm");
+        var copy = _w.Path_("CleanedMasters", "Skyrim.esm");
+        var (d0, c0) = (Sha(data), Sha(copy));
+        var spellings = new[]
+        {
+            "Skyrim.esm", "SKYRIM.ESM", "skyrim.esm ", " Skyrim.esm.", data, data.Replace('\\', '/'), data.ToUpperInvariant(),
+            Path.Combine(_w.DataDir, "..", "Data", "Skyrim.esm"), copy, copy.Replace('\\', '/'), "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm",
+        };
+        await using var w = Writer();
+        foreach (var s in spellings)
+        {
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => w.CommitIntoAsync(Move(80f), s, dryRun: false, On));
+            Assert.Equal(ExistingPlugin.Official(ExistingPlugin.NameOf(s)), ex.Message);
+            Assert.Contains("one of the game's own files", ex.Message);
+        }
+        Assert.Equal((d0, c0), (Sha(data), Sha(copy)));
+    }
+
+    [Fact]
+    public async Task Undo_returns_the_plugin_to_its_original_bytes_and_is_refused_when_it_cannot()
+    {
+        var original = File.ReadAllBytes(_w.EditPath);
+        await using var w = Writer();
+        var (_, done) = await w.CommitIntoAsync(Move(81f), EditWorld.Edit, dryRun: false, On);
+        Assert.NotEqual(original, File.ReadAllBytes(_w.EditPath));
+        var said = ExistingPlugin.Undo(done!);
+        Assert.StartsWith($"Returned {EditWorld.Edit} to its backup from ", said);
+        Assert.Equal(original, File.ReadAllBytes(_w.EditPath));
+
+        // changed after SkyWright's write: refused, untouched
+        var (_, again) = await w.CommitIntoAsync(Move(82f), EditWorld.Edit, dryRun: false, On);
+        var later = File.ReadAllBytes(_w.EditPath).Concat(new byte[] { 9 }).ToArray();
+        File.WriteAllBytes(_w.EditPath, later);
+        var ex = Assert.Throws<InvalidOperationException>(() => ExistingPlugin.Undo(again!));
+        Assert.StartsWith($"{EditWorld.Edit} changed after SkyWright wrote into it", ex.Message);
+        Assert.Equal(later, File.ReadAllBytes(_w.EditPath));
+
+        // no backup (Auto backups off) and a backup that is gone: refused, untouched
+        File.WriteAllBytes(_w.EditPath, original);
+        var (_, bare) = await w.CommitIntoAsync(Move(83f), EditWorld.Edit, dryRun: false, OnNoBackups);
+        var now = File.ReadAllBytes(_w.EditPath);
+        Assert.StartsWith($"No backup of {EditWorld.Edit} was made (Auto backups was off)", Assert.Throws<InvalidOperationException>(() => ExistingPlugin.Undo(bare!)).Message);
+        Assert.Equal(now, File.ReadAllBytes(_w.EditPath));
+        var gone = bare! with { BackupPath = Path.Combine(BackupDir, "EditMe.esp.backup.gone") };
+        Assert.StartsWith($"The backup of {EditWorld.Edit} at ", Assert.Throws<InvalidOperationException>(() => ExistingPlugin.Undo(gone)).Message);
+        Assert.Equal(now, File.ReadAllBytes(_w.EditPath));
+    }
+}
