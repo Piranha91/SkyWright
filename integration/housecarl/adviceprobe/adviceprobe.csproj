@@ -11,10 +11,6 @@
   <ItemGroup>
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
-    <!-- The shared Nexus transport and the persistent page catalogue (roadmap 4.21). This reference is why the
-         probe no longer carries a copy of the ModDetail POST, and why a page the MCP server read is a page this
-         probe already has: ONE store, ONE freshness rule. -->
-    <ProjectReference Include="$(HousecarlSrc)housecarl-nexus\housecarl-nexus.csproj" />
     <!-- SkyWright's shared readers (the module may use SkyWright); the advice extractor is this probe's own -->
     <Compile Include="$(SkyWrightHarness)_shared\HarnessTarget.cs" Link="HarnessTarget.cs" />
     <Compile Include="$(SkyWrightHarness)_shared\Configuration.cs" Link="Configuration.cs" />

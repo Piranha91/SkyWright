@@ -3,7 +3,7 @@ using System.Text.Json;
 using HarnessShared;
 using SkyWright.Core;
 using SkyWright.RunLog;
-using HousecarlNexus;
+using AdviceProbe;
 
 // ADVICEPROBE — turn a mod page's own words into ordering rules for orderprobe
 // (Q39, a roadmap 4.20 follow-up; the per-file ordering evidence roadmap 4.21's catalogue now supplies. 2026-09-11,
@@ -15,51 +15,23 @@ using HousecarlNexus;
 // probe reads it. The judgement about what a page does and does not state lives in _shared/OrderAdvice.cs (pure,
 // proof-pinned); this file does the I/O: get the page, read the MO2 instance, write the artifacts.
 //
-// WHERE THE PAGE COMES FROM (roadmap 4.21). The transport and the store are now HousecarlNexus — the SAME library
-// and the SAME store the MCP server's catalogue tools use, so a page one of them read is a page the other already
-// has. This probe no longer carries its own copy of the POST. A run that finds every page it needs in the store
-// makes ZERO requests and says so, per page, in the report's pagesRead lines.
+// WHERE THE PAGE COMES FROM. A full raw provider response, supplied as --page or read from the exact
+// origin.txt entry behind the catalogue's current snapshot. Page identity, source date and full shape are checked.
+// This probe starts no provider, makes no network request and never writes the catalogue.
 //
-// usage: adviceprobe --mod <id|url> [--page [<id>=]FILE]... [--out DIR] [--offline]
-//                    [--catalog DIR] [--refresh offline|if-stale|force] [--max-requests N] [--no-import]
+// usage: adviceprobe --mod <id|url> [--page [<id>=]FILE]... [--out DIR] [--catalog DIR]
 //                    [--plugin-map FILE] [--with <id|url>]... [--instance DIR] [--profile NAME] [--game DIR]
+//                    [--offline] [--refresh offline] [--max-requests 0] [--no-import]
 //
-//   --mod <id|url>   the page to read. A full Nexus URL is accepted and the id taken out of it.
-//   --with <id|url>  a NEIGHBOUR: another mod in the order. Its page name becomes a known name on the --mod page,
-//                    and its own page is read too: a clash it states against the --mod mod (S4) is reported in
-//                    `clashes`, and an order rule naming both mods enters the rules fragment with that page as its
-//                    source. A neighbour page that cannot be read is a warning naming it, never a quiet empty answer.
-//                    Repeatable.
-//   --page FILE      replay an ARCHIVED response instead of reading the catalogue. `--page 45686=file.json` says
-//                    which mod the file is for; a bare `--page file.json` reads the id out of the file. Repeatable.
-//                    The replay is byte-identical to what it always was; unless --no-import the archive is ALSO
-//                    imported into the catalogue, keeping its own read date.
-//   --catalog DIR    the catalogue store (default: HOUSECARL_NEXUS_CATALOG_DIR, else the plugin data dir, else
-//                    %LOCALAPPDATA%\houseCARL\nexus-catalog).
-//   --refresh MODE   force (the DEFAULT: ask Nexus for every page this run needs, and fall back to the stored
-//                    copy only when the source does not answer) | if-stale (accept a stored copy under 24 h)
-//                    | offline (never ask; a page with no stored copy is a refusal).
-//   --max-requests N a ceiling on HTTP attempts for the whole run. 0 proves a run makes none.
-//   --no-import      replay a --page archive WITHOUT putting it in the catalogue.
-//   --plugin-map F   JSON { "<fileId>": ["Plugin.esp", ...] } — which plugin(s) a Nexus file installs. The one
-//                    caller-supplied arm of D6's "this patch" resolution, for a mod folder that ships several.
-//   --offline        refuse every network call (implies --refresh offline). A page with neither an archive nor a
-//                    catalogue snapshot is then a REFUSAL naming the mod, the flag and the state, never a quietly
-//                    empty answer.
-//   --out DIR        where description-<id>.txt, rules-<id>.json, report-<id>.json and page-<id>.json go
-//                    (default: ./adviceprobe-out).
-//
-// WHAT IT WRITES
-//   (the raw page)         NOT written beside the output any more: the catalogue archives every observation itself,
-//                          verbatim, under <store>/pages/<modId>/raw/, with readAt/readDate/source beside the data
-//                          and never inside it. One archive, one owner. The report's pagesRead lines say which
-//                          route each page took and the catalogue's own request counts.
-//   description-<id>.txt   the page description with markup stripped — what the extractor actually read.
-//   rules-<id>.json        an OrderRules schema-1 fragment, ready for `orderprobe --rules`.
-//   report-<id>.json       every statement found, every rule with its resolution chain, every refusal with the
-//                          sentence it refused, the staleness line per named mod, the selected installed file per
-//                          named mod, the catalogue's request accounting, and the choices this implementation made
-//                          where the definition left one.
+// --page supplies a full saved response with readDate/readAt; a bare file's own modId identifies it.
+// --catalog selects the read-only houseCARL catalogue (existing HOUSECARL_NEXUS_CATALOG_DIR / data-dir defaults).
+// --with reads named neighbours too; an unavailable neighbour is a warning, never evidence of no advice.
+// --plugin-map supplies {"<fileId>":["Plugin.esp",...]} to resolve which plugin a Nexus file installs.
+// --offline and --no-import remain accepted; every invocation already has those properties.
+// --refresh accepts offline only and --max-requests accepts zero only; ask an installed provider separately
+// and supply its full archive when newer evidence is needed.
+// --out holds description-<id>.txt (the full cleaned text), rules-<id>.json and report-<id>.json, whose page
+// provenance retains the archive's original source date, path and hash. No page is stamped with today's date.
 //
 // WHAT IT DOES NOT DO
 //   * it does not decide whether the author is right. A rule from a page is `advice`, never `required`.
@@ -77,8 +49,6 @@ string GamePath = HarnessTarget.Game;
 string profileName = HarnessTarget.Profile;
 string outDir = Path.Combine(Directory.GetCurrentDirectory(), "adviceprobe-out");
 int? modId = null;
-bool offline = false;
-bool noImport = false;
 string? catalogDir = null;
 string? refreshWord = null;
 string? pluginMapPath = null;
@@ -96,14 +66,14 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--catalog" && i + 1 < args.Length) catalogDir = args[++i];
     else if (args[i] == "--refresh" && i + 1 < args.Length) refreshWord = args[++i];
     else if (args[i] == "--plugin-map" && i + 1 < args.Length) pluginMapPath = args[++i];
-    else if (args[i] == "--no-import") noImport = true;
+    else if (args[i] == "--no-import") { } // compatibility: the catalogue is always read-only
     else if (args[i] == "--max-requests" && i + 1 < args.Length)
     {
         if (!int.TryParse(args[++i], out var mr) || mr < 0)
         { Console.Error.WriteLine($"--max-requests needs a number of HTTP attempts (0 or more); got '{args[i]}'."); return 2; }
         maxRequests = mr;
     }
-    else if (args[i] == "--offline") offline = true;
+    else if (args[i] == "--offline") { } // compatibility: this program has no live fetch
     else if (args[i] == "--mod" && i + 1 < args.Length)
     {
         var raw = args[++i];
@@ -137,19 +107,13 @@ if (modId is null)
 }
 withIds.Remove(modId.Value);
 
-// --offline is the loud spelling of --refresh offline. Given both, offline wins: the flag that FORBIDS a request
-// beats the one that permits it, because the other way round a stray --refresh force would silently spend one.
-RefreshMode mode;
-if (offline) mode = RefreshMode.Offline;
-else switch ((refreshWord ?? "force").Trim().ToLowerInvariant())
+if (refreshWord is not null && !string.Equals(refreshWord.Trim(), "offline", StringComparison.OrdinalIgnoreCase)
+    || maxRequests is > 0)
 {
-    case "offline": mode = RefreshMode.Offline; offline = true; break;
-    case "if-stale" or "ifstale": mode = RefreshMode.IfStale; break;
-    case "force": mode = RefreshMode.Force; break;
-    default:
-        Console.Error.WriteLine($"--refresh '{refreshWord}' is not recognized — use offline, if-stale or force.");
-        return 2;
+    Console.Error.WriteLine("adviceprobe reads full archives only; ask an installed provider for the page and pass --page FILE, with --refresh offline and --max-requests 0 if those options are supplied.");
+    return 2;
 }
+maxRequests = 0;
 
 // A bare --page FILE has to say which mod it is for, and the file itself is the only place that can. A file that
 // cannot say is a refusal, not a guess — replaying the wrong page under the right id would be a silent wrong answer.
@@ -206,31 +170,14 @@ var warnings = new List<string>();
 var readLog = new List<string>();
 var importLog = new List<string>();
 
-// The page transport and the store, both from the shared library. The HttpClient is created even for an offline
-// run and never used by one: the catalogue only reaches its source when the MODE says it may, so "did this run
-// make a request" is answered by the accounting below rather than by whether a client exists.
-using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-http.DefaultRequestHeaders.UserAgent.ParseAdd("houseCARL-adviceprobe/1.0");
-http.DefaultRequestHeaders.Add("Application-Name", "houseCARL");
-http.DefaultRequestHeaders.Add("Application-Version", "adviceprobe");
-
-var catalogOptions = new NexusCatalogOptions
-{
-    Clock = () => DateTimeOffset.UtcNow,
-    Source = new NexusHttpSource(http),
-    RequestBudget = maxRequests,
-};
-if (catalogDir is not null) catalogOptions.Dir = catalogDir;
-using var catalog = new NexusCatalog(catalogOptions);
+catalogDir ??= RawPageArchive.DefaultCatalog();
 
 var pageCache = new Dictionary<int, PageRead>();
-int requestsAttempted = 0, requestsSucceeded = 0, pagesFromSnapshot = 0, pagesFetched = 0, pagesFromArchive = 0;
+int requestsAttempted = 0, requestsSucceeded = 0, pagesFromSnapshot = 0, pagesFetched = 0, pagesFromArchive = 0, pagesFromCatalogArchive = 0;
 long waitedMs = 0;
 
 Console.WriteLine($"adviceprobe — mod {modId} @ {profileName} / {Instance}");
-Console.WriteLine($"   catalogue: {catalogOptions.Dir}  (refresh {mode.ToString().ToLowerInvariant()}"
-                + (maxRequests is { } mrq ? $", at most {mrq} request(s)" : "") + ")");
-Console.WriteLine(offline ? "   --offline: no network call will be made; every page must come from an archive or the catalogue.\n" : "");
+Console.WriteLine($"   catalogue: {catalogDir} (read-only full archives; no network requests or imports)\n");
 
 // ---------------------------------------------------------------------------------------------------------
 //  The page.
@@ -641,17 +588,17 @@ var reportDoc = new Dictionary<string, object?>
     ["staleness"] = report.StalenessLines,
     ["noOrderStated"] = report.NothingStated,
     ["pagesRead"] = readLog,
-    // The catalogue's own accounting. A run that says "requests 0" here made none: the number is the library's,
-    // counted per attempt, not this file's opinion about what it thought it was doing.
+    // Compatibility counters stay explicit: there is no fetch or import path; raw origins have their own count.
     ["catalogue"] = new Dictionary<string, object?>
     {
-        ["dir"] = catalogOptions.Dir,
-        ["refresh"] = mode.ToString().ToLowerInvariant(),
+        ["dir"] = catalogDir,
+        ["refresh"] = "offline",
         ["maxRequests"] = maxRequests,
         ["requestsAttempted"] = requestsAttempted,
         ["requestsSucceeded"] = requestsSucceeded,
         ["waitedMs"] = waitedMs,
         ["pagesServedFromSnapshot"] = pagesFromSnapshot,
+        ["pagesServedFromCatalogueArchive"] = pagesFromCatalogArchive,
         ["pagesFetched"] = pagesFetched,
         ["pagesReplayedFromArchive"] = pagesFromArchive,
         ["imports"] = importLog,
@@ -695,12 +642,12 @@ __run.Feature("requestsAttempted", requestsAttempted, "requests", FeatureAt.Fina
 __run.Feature("pagesServedFromSnapshot", pagesFromSnapshot, "pages", FeatureAt.Final);
 __run.Feature("pagesFetched", pagesFetched, "pages", FeatureAt.Final);
 __run.Feature("waitedMs", waitedMs, "ms", FeatureAt.Final);
-__run.Note($"catalogue {catalogOptions.Dir}: {requestsAttempted} request(s) attempted, {pagesFromSnapshot} page(s) from a snapshot, "
-         + $"{pagesFetched} fetched, {pagesFromArchive} replayed from an archive, {waitedMs} ms waiting");
+__run.Note($"catalogue {catalogDir}: {requestsAttempted} request(s) attempted, {pagesFromSnapshot} page(s) from a snapshot, "
+         + $"{pagesFetched} fetched, {pagesFromArchive} explicit archives, {pagesFromCatalogArchive} catalogue raw archives, {waitedMs} ms waiting");
 
 Console.WriteLine($"wrote {rulesPath}, {reportPath} and description-{modId}.txt in {sw.Elapsed.TotalSeconds:F1}s");
 Console.WriteLine($"catalogue: {requestsAttempted} request(s) attempted, {requestsSucceeded} succeeded, {pagesFromSnapshot} page(s) served from a snapshot, "
-                + $"{pagesFetched} fetched, {pagesFromArchive} replayed from an archive, {waitedMs} ms waiting");
+                + $"{pagesFetched} fetched, {pagesFromArchive} explicit archives, {pagesFromCatalogArchive} catalogue raw archives, {waitedMs} ms waiting");
 __run.Progress(3);
 return 0;
 
@@ -734,7 +681,7 @@ static int? ArchiveModId(string path)
     return null;
 }
 
-/// <summary>One page, however it arrived: a --page archive replayed verbatim, or the shared catalogue's snapshot.
+/// <summary>One full raw page, from --page or the catalogue's validated origin archive.
 /// Both routes end here with the same five things the extractor needs, so the answer cannot depend on the route.</summary>
 PageRead ReadPage(int id, bool isPageMod = false)
 {
@@ -747,115 +694,13 @@ PageRead ReadPage(int id, bool isPageMod = false)
 
 PageRead ReadPageOnce(int id, bool isPageMod)
 {
-    // Only the page's OWN requirements become known names (D2), so only they can produce the
-    // "not a known name" warning. A base mod's requirement list is read and discarded, and warning about
-    // it would put a line in the report about a name nothing was ever going to match.
     var reqWarnings = isPageMod ? warnings : new List<string>();
-    // ---- the --page replay: byte-identical to what it always did ----------------------------------------
-    if (archives.TryGetValue(id, out var file))
-    {
-        using var doc = JsonDocument.Parse(File.ReadAllText(file));
-        var root = doc.RootElement;
-        var data = root.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object ? d : root;
-        var readDate = root.TryGetProperty("readDate", out var rd) && rd.ValueKind == JsonValueKind.String ? rd.GetString()
-                     : root.TryGetProperty("readAt", out var ra) && ra.ValueKind == JsonValueKind.String && ra.GetString() is { Length: >= 10 } s ? s[..10]
-                     : null;
-        if (string.IsNullOrWhiteSpace(readDate))
-            throw new InvalidDataException(
-                $"the archive '{Path.GetFileName(file)}' carries no readAt/readDate, so the date a rule's provenance would " +
-                "claim as 'checked' is unknown. An archive without its read date is refused rather than stamped with today's.");
-
-        var mod = data.TryGetProperty("mod", out var m) && m.ValueKind == JsonValueKind.Object ? m : default;
-        if (mod.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException($"the response for mod {id} carries no 'mod' object, so there is no page to read.");
-
-        // The archive is evidence the store should have too — the same envelope, keeping its OWN read date, so a
-        // later run of anything can serve this page without a request. It is an import, not a check: nothing here
-        // advances what the source was last verified at.
-        if (!noImport)
-        {
-            try
-            {
-                var imp = catalog.ImportFile(file);
-                importLog.Add($"mod {imp.ModId}: {imp.Outcome} from {Path.GetFileName(file)}"
-                            + (imp.Reason is null ? "" : $" — {imp.Reason}"));
-            }
-            catch (Exception ex)
-            {
-                warnings.Add($"the archive '{Path.GetFileName(file)}' replayed fine but could not be imported into the catalogue ({ex.Message}); "
-                           + "this run is unaffected, but the store does not have the page.");
-            }
-        }
-
-        pagesFromArchive++;
-        return new PageRead(
-            Str(mod, "name") ?? $"mod {id}",
-            Str(mod, "description") ?? "",
-            Str(mod, "updatedAt"),
-            RequirementsOf(mod, reqWarnings),
-            FilesOf(data),
-            readDate!,
-            $"archive {Path.GetFileName(file)}");
-    }
-
-    // ---- the catalogue -----------------------------------------------------------------------------------
-    var result = catalog.GetPageAsync(id, mode, CancellationToken.None).GetAwaiter().GetResult();
-    requestsAttempted += result.RequestsAttempted;
-    requestsSucceeded += result.RequestsSucceeded;
-    waitedMs += result.WaitedMs;
-
-    if (result.Snapshot is null)
-    {
-        var state = result.Provenance.State.ToString().ToLowerInvariant();
-        var detail = result.Provenance.StateDetail is null ? "" : $" — {result.Provenance.StateDetail}";
-        if (offline)
-            throw new InvalidOperationException(
-                $"mod {id}'s page is needed and --offline was given: the catalogue has no snapshot for it (state {state}{detail}), " +
-                $"and no --page archive for it was passed. Pass --page {id}=<file> with an archived response, put the page in the " +
-                $"catalogue first, or drop --offline.");
-        throw new InvalidOperationException(
-            $"mod {id}'s page could not be read — the catalogue has no snapshot for it (state {state}{detail}) after " +
-            $"{result.RequestsAttempted} request attempt(s).");
-    }
-
-    var snap = result.Snapshot;
-    if (result.ServedFrom == "fetch") pagesFetched++; else pagesFromSnapshot++;
-
-    // D7: the provenance date a rule claims as 'checked' is the SNAPSHOT's read date — an import's original date, a
-    // fetch's own date — and never today merely because today is when it was served out of the store.
-    var provenance = result.ServedFrom == "fetch"
-        ? $"fetched now ({result.RequestsAttempted} request(s))"
-        : $"catalogue snapshot, fetched {Iso(snap.FetchedAt)}, checked {Iso(snap.CheckedAt)}, "
-          + $"state {result.Provenance.State.ToString().ToLowerInvariant()}, requests {result.RequestsAttempted}";
-    // The state is computed from AGE alone, so a refresh that was refused (a spent budget, a rate limit) leaves a
-    // FRESH page with a failed attempt beside it. Printing the state without the attempt would read as "nothing
-    // needed doing" for a run where the fetch was actually stopped — the two are opposite answers.
-    if (result.Provenance.LastAttempt is { } la && la.Outcome != "complete")
-        provenance += $"; last attempt {Iso(la.At)} {la.Outcome}"
-                    + (la.Kind is null ? "" : $" ({la.Kind})") + $", {la.Requests} request(s)";
-
-    return new PageRead(
-        snap.Name,
-        snap.DescriptionRaw ?? "",
-        snap.UpdatedAt,
-        RequirementsOfSnapshot(snap, reqWarnings),
-        snap.Files.Select(f => new PageFile(f.FileId, f.Name, f.Version, f.Category, f.Date)).ToList(),
-        snap.ReadDate,
-        provenance);
-}
-
-/// <summary>The same read as <c>RequirementsOf</c>, off a catalogue snapshot instead of a raw `mod` object. Two
-/// readers because the two routes hold the page in two shapes; ONE rule, stated once here and once there: a
-/// requirement missing an id or a name is a warning and not a known name.</summary>
-static List<(int Id, string Name)> RequirementsOfSnapshot(PageSnapshot snap, List<string> warnings)
-{
-    var reqs = new List<(int, string)>();
-    foreach (var r in snap.Requirements)
-    {
-        if (int.TryParse(r.ModId, out var ri) && !string.IsNullOrWhiteSpace(r.ModName)) reqs.Add((ri, r.ModName));
-        else warnings.Add($"a requirement came back without a usable modId/modName (modId '{r.ModId}', modName '{r.ModName}') and is NOT a known name for this run.");
-    }
-    return reqs;
+    bool explicitArchive = archives.TryGetValue(id, out var file);
+    var raw = explicitArchive ? RawPageArchive.Read(id, file!) : RawPageArchive.FromCatalog(id, catalogDir);
+    if (explicitArchive) pagesFromArchive++; else pagesFromCatalogArchive++;
+    var mod = raw.Data.GetProperty("mod");
+    return new PageRead(Str(mod, "name")!, Str(mod, "description")!, Str(mod, "updatedAt"),
+        RequirementsOf(mod, reqWarnings), FilesOf(raw.Data), raw.ReadDate, raw.Provenance);
 }
 
 /// <summary>The page's Nexus requirements out of a raw `mod` object — the only names a mention may resolve to (D2).
@@ -936,7 +781,6 @@ static string DayIso(string iso) =>
         : (iso.Length >= 10 ? iso[..10] : iso);
 
 /// <summary>An instant as the provenance lines spell it.</summary>
-static string Iso(DateTimeOffset t) => t.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ");
 
 static string? Str(JsonElement e, string p) => e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 static int Int(JsonElement e, string p) => e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : 0;

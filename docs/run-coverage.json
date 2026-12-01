@@ -48,7 +48,7 @@
         "What ordering rules does the mod author's catalogue text actually support?",
         "Does a neighbour mod's page state a clash with the evaluated mod?"
       ],
-      "useWhen": "Turn catalogue descriptions into source-backed ordering constraints before trying alternative mod arrangements.",
+      "useWhen": "Read author-stated ordering advice from a full saved provider archive or the exact raw origin in a houseCARL catalogue, without fetching or writing the catalogue.",
       "evidence": [
         {
           "path": "integration/housecarl/adviceprobe/Program.cs",
@@ -67,18 +67,18 @@
         "path": "integration/housecarl/adviceprobe/Program.cs"
       },
       "modifiers": {
-        "--catalog": "Set catalog for this invocation; consult the linked parser for accepted values.",
+        "--catalog": "Read-only catalogue store; read the exact raw origin behind its current snapshot.",
         "--game": "Set game for this invocation; consult the linked parser for accepted values.",
         "--instance": "Set instance for this invocation; consult the linked parser for accepted values.",
-        "--max-requests": "Set max requests for this invocation; consult the linked parser for accepted values.",
+        "--max-requests": "Only 0 is accepted; this program has no live fetch.",
         "--mod": "Set mod for this invocation; consult the linked parser for accepted values.",
-        "--no-import": "Set no import for this invocation; consult the linked parser for accepted values.",
-        "--offline": "Set offline for this invocation; consult the linked parser for accepted values.",
+        "--no-import": "Accepted for compatibility; no invocation imports into the catalogue.",
+        "--offline": "Accepted for compatibility; all reads are offline.",
         "--out": "Set out for this invocation; consult the linked parser for accepted values.",
-        "--page": "Set page for this invocation; consult the linked parser for accepted values.",
+        "--page": "Full raw provider archive with page identity and original readDate/readAt; repeat as ID=FILE.",
         "--plugin-map": "Set plugin map for this invocation; consult the linked parser for accepted values.",
         "--profile": "Set profile for this invocation; consult the linked parser for accepted values.",
-        "--refresh": "Set refresh for this invocation; consult the linked parser for accepted values.",
+        "--refresh": "Only offline is accepted; fetch newer evidence through an installed provider separately.",
         "--with": "Name a neighbour mod (repeatable): its page name becomes known, and its page is read for clashes and rules naming the --mod mod."
       }
     },
@@ -11536,6 +11536,27 @@
         {
           "path": "integration/housecarl/tests/test_housecarl_launch.py",
           "anchor": "Installed provider resolution through the app's owner"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_advice_archive.py",
+      "path": "integration/housecarl/tests/test_advice_archive.py",
+      "kind": "script",
+      "answers": [
+        "Does adviceprobe read a full captured response beyond the rendering limit and refuse wrong, stale or incomplete provider identities without catalogue writes?"
+      ],
+      "useWhen": "Qualify the offline raw-archive input contract and its original source dates.",
+      "inputs": [
+        "An unchanged captured full provider archive and controlled scratch copies; the built adviceprobe."
+      ],
+      "outputs": [
+        "Identity refusals, full-text and report assertions, and source-store byte checks."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_advice_archive.py",
+          "anchor": "Full raw advice archives: provider identity"
         }
       ]
     }

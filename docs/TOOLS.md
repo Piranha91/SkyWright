@@ -69,6 +69,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does a shot in a batch equal the same shot rendered in a fresh process?](#tool-rendertwin) — `rendertwin`
 - [Does a vignette's capture camera pass the measured state's camera checks (inside test, the sightlines of the participants that setup places) in every other state it renders, try the next pose of the chain when one fails, refuse naming the state and the object when none passes, and keep its single camera when every state is clear?](#tool-integration-housecarl-tests-test_capture_every_state.py) — `integration/housecarl/tests/test_capture_every_state.py`
 - [Does adviceprobe find a clash stated on a neighbour's page, and does the evaluation pass the neighbours and record the clash rows?](#tool-integration-housecarl-tests-test_adviceprobe.py) — `integration/housecarl/tests/test_adviceprobe.py`
+- [Does adviceprobe read a full captured response beyond the rendering limit and refuse wrong, stale or incomplete provider identities without catalogue writes?](#tool-integration-housecarl-tests-test_advice_archive.py) — `integration/housecarl/tests/test_advice_archive.py`
 - [Does an evaluation plan run the same way from any working folder?](#tool-_geometry-harness-tests-test_plan_paths.py) — `_geometry-harness/tests/test_plan_paths.py`
 - [Does an exterior camera station stand on navmesh at its own level, eye at that level plus the eye height, while interiors keep one floor?](#tool-integration-housecarl-tests-test_exterior_stations.py) — `integration/housecarl/tests/test_exterior_stations.py`
 - [Does any record of a plugin file refer to a given object (its FormID through the plugin's masters, compressed records and script properties included)?](#tool-refscan) — `refscan`
@@ -1942,7 +1943,7 @@ Source: [_geometry-harness/viewprobe/tools/test_shotplan_vp.py](../_geometry-har
 
 **Does a neighbour mod's page state a clash with the evaluated mod?**
 
-Turn catalogue descriptions into source-backed ordering constraints before trying alternative mod arrangements.
+Read author-stated ordering advice from a full saved provider archive or the exact raw origin in a houseCARL catalogue, without fetching or writing the catalogue.
 
 Inputs: Catalogued or archived author page and target mod identity.
 
@@ -1953,18 +1954,18 @@ Source: [integration/housecarl/adviceprobe/Program.cs](../integration/housecarl/
 
 Modifiers (do not select a separate mode):
 
-- `--catalog` — Set catalog for this invocation; consult the linked parser for accepted values.
+- `--catalog` — Read-only catalogue store; read the exact raw origin behind its current snapshot.
 - `--game` — Set game for this invocation; consult the linked parser for accepted values.
 - `--instance` — Set instance for this invocation; consult the linked parser for accepted values.
-- `--max-requests` — Set max requests for this invocation; consult the linked parser for accepted values.
+- `--max-requests` — Only 0 is accepted; this program has no live fetch.
 - `--mod` — Set mod for this invocation; consult the linked parser for accepted values.
-- `--no-import` — Set no import for this invocation; consult the linked parser for accepted values.
-- `--offline` — Set offline for this invocation; consult the linked parser for accepted values.
+- `--no-import` — Accepted for compatibility; no invocation imports into the catalogue.
+- `--offline` — Accepted for compatibility; all reads are offline.
 - `--out` — Set out for this invocation; consult the linked parser for accepted values.
-- `--page` — Set page for this invocation; consult the linked parser for accepted values.
+- `--page` — Full raw provider archive with page identity and original readDate/readAt; repeat as ID=FILE.
 - `--plugin-map` — Set plugin map for this invocation; consult the linked parser for accepted values.
 - `--profile` — Set profile for this invocation; consult the linked parser for accepted values.
-- `--refresh` — Set refresh for this invocation; consult the linked parser for accepted values.
+- `--refresh` — Only offline is accepted; fetch newer evidence through an installed provider separately.
 - `--with` — Name a neighbour mod (repeatable): its page name becomes known, and its page is read for clashes and rules naming the --mod mod.
 
 <a id="tool-blockprobe"></a>
@@ -3588,6 +3589,21 @@ Inputs: The module's fakes under integration/housecarl/tests/fixtures/fakeprobes
 Outputs: Assertion results or generated fixture data for: Which commands stand in the module's own probes when its suites plan the AI-side overlay?
 
 Source: [integration/housecarl/tests/module_fakes.py](../integration/housecarl/tests/module_fakes.py) — `The module's own fixture stand-ins, for its suites: the 'evalcontrol plan' arguments that stand in each probe the`
+
+
+<a id="tool-integration-housecarl-tests-test_advice_archive.py"></a>
+
+### integration/housecarl/tests/test_advice_archive.py
+
+**Does adviceprobe read a full captured response beyond the rendering limit and refuse wrong, stale or incomplete provider identities without catalogue writes?**
+
+Qualify the offline raw-archive input contract and its original source dates.
+
+Inputs: An unchanged captured full provider archive and controlled scratch copies; the built adviceprobe.
+
+Outputs: Identity refusals, full-text and report assertions, and source-store byte checks.
+
+Source: [integration/housecarl/tests/test_advice_archive.py](../integration/housecarl/tests/test_advice_archive.py) — `Full raw advice archives: provider identity`
 
 
 <a id="tool-integration-housecarl-tests-test_adviceprobe.py"></a>

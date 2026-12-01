@@ -17,3 +17,6 @@ src/SkyWright.Engine.Tests/fixtures/runlog-oracle/** -text
 packages/local/** -text
 # The module's pinned reader replies and wire transcript retain their recorded bytes.
 integration/housecarl/tests/fixtures/owned_reader/** -text
+
+# The full captured advice provider archive is a byte-preserved test input.
+integration/housecarl/tests/fixtures/advice_archive/*.json -text
