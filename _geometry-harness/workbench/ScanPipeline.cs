@@ -116,12 +116,12 @@ internal static class ScanPipeline
     {
         var store = Path.Combine(runDir, "runlog");
         var active = ReadDir(Path.Combine(store, "active")).ToList();
-        var history = ProbeRuns.History(Path.Combine(store, "history.jsonl")).ToList();
+        var history = Cached(Path.Combine(store, "history.jsonl"), p => ProbeRuns.History(p).ToList());
         // a record in history is final; an active snapshot of the same run is older
         var finished = history.Select(r => r.RunId).ToHashSet(StringComparer.Ordinal);
         var all = history.Concat(active.Where(r => !finished.Contains(r.RunId))).ToList();
-        var ledger = Ledger(Path.Combine(runDir, "evaluation", "ledger.json"));
-        var pf = ReadPlan(Path.Combine(runDir, "evaluation", "plan.json"));
+        var ledger = Cached(Path.Combine(runDir, "evaluation", "ledger.json"), Ledger);
+        var pf = Cached(Path.Combine(runDir, "evaluation", "plan.json"), ReadPlan);
         var arms = pf.Arms;
         bool Base(string arm) => pf.BaselineArms.Contains(arm);
         // the sweep's passes per lane with the selected mods, from its own plan record: its candidates stage counts the
@@ -305,6 +305,21 @@ internal static class ScanPipeline
         return Done();
     }
 
+    // the scan's larger files (history, ledger, plan: about 0.5 MB on a 25-minute scan) are parsed again only when their
+    // size or time changes; a read during a write (the file changes under it) is not kept
+    static readonly Dictionary<string, (long Length, DateTime Written, object Value)> Parsed = new(StringComparer.OrdinalIgnoreCase);
+
+    static T Cached<T>(string path, Func<string, T> read) where T : class
+    {
+        static (long, DateTime) Stamp(string p) { var f = new FileInfo(p); return f.Exists ? (f.Length, f.LastWriteTimeUtc) : (-1, default); }
+        var before = Stamp(path);
+        lock (Parsed)
+            if (Parsed.TryGetValue(path, out var hit) && hit.Length == before.Item1 && hit.Written == before.Item2 && hit.Value is T v) return v;
+        var value = read(path);
+        if (Stamp(path) == before) lock (Parsed) Parsed[path] = (before.Item1, before.Item2, value);
+        return value;
+    }
+
     static IEnumerable<RunRecord> ReadDir(string dir)
     {
         if (!Directory.Exists(dir)) yield break;
@@ -358,6 +373,10 @@ internal static class ScanPipeline
     internal static string DoneLine(string mod, int checksWithClashes, int clashes) => clashes == 0
         ? $"No check found a clash between {mod} and your load order."
         : $"{Plural(checksWithClashes, "check", "checks")} found {Plural(clashes, "clash", "clashes")} between {mod} and your load order.";
+
+    /// <summary>The top strip's bar: the scan's steps done of its steps, a step being each planned check and, last,
+    /// collecting the results (so the bar is not full while the results are still being collected).</summary>
+    internal static double Bar(PipeModel m) => m.Planned == 0 ? 0 : (double)(m.Done + (m.CollectState == "done" ? 1 : 0)) / (m.Planned + 1);
 
     /// <summary>The top strip's line: where the scan is and its time since it started (not the time in the current step).</summary>
     internal static string TopLine(PipeModel m) => m.Phase switch

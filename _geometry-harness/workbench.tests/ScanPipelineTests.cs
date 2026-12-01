@@ -246,6 +246,48 @@ public sealed class ScanPipelineTests : IDisposable
     }
 
     [Fact]
+    public void TheTopBarIsNotFullWhileTheResultsAreStillBeingCollected()
+    {
+        Pipe("bundle");
+        foreach (var id in RecordedOrder.Where(i => i != "geometry.bos-overlay"))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
+        var collecting = Read(1400);
+        Assert.Equal("collecting", collecting.Phase);
+        Assert.Equal(15, collecting.Done);
+        Assert.InRange(ScanPipeline.Bar(collecting), 0.9, 0.99);
+        Assert.Equal(1, ScanPipeline.Bar(collecting with { Phase = "done", CollectState = "done" }));
+    }
+
+    [Fact]
+    public void AScanStartedFromAdvancedDrawsTheChecksItLeftOutAsNotInThisScan()
+    {
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        var l = new Launcher();
+        typeof(Launcher).GetProperty(nameof(Launcher.RunFolder), Any)!.SetValue(l, Path.GetDirectoryName(_run));
+        l.RunChecks.AddRange(new[] { "loadability.masters-and-order", "geometry.route-cut" });
+        l.SetSwitch("environment.lighting", false);
+        var plan = l.Planned();
+        Assert.Null(plan.Single(p => p.Id == "geometry.route-cut").Bypass);
+        Assert.Equal("switched off", plan.Single(p => p.Id == "environment.lighting").Bypass);
+        Assert.Equal("not in this scan", plan.Single(p => p.Id == "state.switch-census").Bypass);
+    }
+
+    [Fact]
+    public void ThePagesOwnSentencesAreOneSentenceInTheModdersWords()
+    {
+        var said = new[] { StartPage.FailedLine, StartPage.AgainNote, StartPage.ScanNote, StartPage.BlockedTip,
+            StartPage.IncludeLine(Mod, Array.Empty<string>()), StartPage.IncludeLine(Mod, new[] { "ZZ Midden ESP Fix" }) };
+        foreach (var s in said)
+        {
+            Assert.DoesNotContain("probe", s, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("workbench", s, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(1, s.Count(ch => ch == '.'));                  // one sentence
+        }
+        // Include some is honest: the main button takes one mod, a scan of several starts from Advanced
+        Assert.Contains("one mod at a time", StartPage.IncludeLine(Mod, Array.Empty<string>()));
+    }
+
+    [Fact]
     public void AOneOfOneStageIsAStepNotALevel()
     {
         Pipe("evaluate");

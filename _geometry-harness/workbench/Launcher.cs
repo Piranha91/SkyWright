@@ -160,6 +160,7 @@ internal sealed class Launcher : IAsyncDisposable
     }
 
     internal static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(1.5);
+    (string Key, PipeModel Model)? _endedModel;
 
     /// <summary>When the current (or last) scan started, and when the app saw it end (null while it runs).</summary>
     internal DateTimeOffset? RunStartedUtc { get; private set; }
@@ -185,7 +186,8 @@ internal sealed class Launcher : IAsyncDisposable
         {
             if (!ProbeKinds.Contains(c.Kind) || c.Held) continue;
             string? why = WhyNotHere(c) is null ? null : c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : "cannot run here";
-            string? bypass = why ?? (ran ? (RunChecks.Contains(c.Id, StringComparer.OrdinalIgnoreCase) ? null : "switched off")
+            // a check a scan did not run: switched off on the channel, or simply not chosen (a scan started from Advanced)
+            string? bypass = why ?? (ran ? (RunChecks.Contains(c.Id, StringComparer.OrdinalIgnoreCase) ? null : SwitchedOff.Contains(c.Id) ? "switched off" : "not in this scan")
                                          : SwitchedOff.Contains(c.Id) ? "switched off" : null);
             list.Add(new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe, bypass));
         }
@@ -200,7 +202,12 @@ internal sealed class Launcher : IAsyncDisposable
         bool ended = RunTask is not { IsCompleted: false };
         // once the scan has ended its time is read at the moment the app saw it end, so a stopped clock stands still
         var at = ended && RunEndedUtc is { } e && (now ?? DateTimeOffset.UtcNow) > e ? e : now ?? DateTimeOffset.UtcNow;
-        return ScanPipeline.Read(Path.Combine(RunFolder, "run"), plan, at, ended, stopped: _groupAborted, found);
+        // an ended scan's files no longer change: its channel is read once and kept (until the plan or the results change)
+        string key = $"{RunFolder}|{RunEndedUtc:O}|{_groupAborted}|{RunState}|{string.Join(",", plan.Select(p => p.Id + ":" + p.Bypass))}|{(found is null ? "" : string.Join(",", found.Select(kv => kv.Key + "=" + kv.Value)))}";
+        if (ended && RunEndedUtc is not null && _endedModel is { } kept && kept.Key == key) return kept.Model;
+        var m = ScanPipeline.Read(Path.Combine(RunFolder, "run"), plan, at, ended, stopped: _groupAborted, found);
+        _endedModel = ended && RunEndedUtc is not null ? (key, m) : null;
+        return m;
     }
 
     /// <summary>The channel for the state tools: the top line and each check's state and runs.</summary>
