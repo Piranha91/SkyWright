@@ -243,6 +243,36 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_write_whose_recording_fails_after_the_plugin_changed_stays_in_the_session_file_as_under_way()
+    {
+        var h0 = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var saves = new List<SavedWriting?>();
+        PluginEditWrite? noted = null;
+        bool armed = false;
+        // a view handler fails while the finished write is being marked (the plugin already holds the new bytes)
+        s.Replacing += () => { if (armed) throw new InvalidOperationException("a view handler failed"); };
+        var ex = await Record.ExceptionAsync(() => ledger.WriteAsync(s, EditWorld.Edit, async (net, note) =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: x => { note(x); noted = x; armed = true; });
+        }, save: () => saves.Add(SessionFile.WritingOf(s))));
+        Assert.Equal("a view handler failed", ex?.Message);
+        Assert.NotEqual(h0, Sha(_w.EditPath));
+        // the last save still keeps the write under way, and so does any later save, so the next start says it with its backup
+        Assert.NotEmpty(saves);
+        Assert.True(saves[^1] is { } last && last.Backup == noted!.BackupPath && last.HashBefore == h0,
+                    "the session file's last save lost the record of a write whose recording failed");
+        var later = SessionFile.WritingOf(s);
+        Assert.True(later is not null, "a later save of the session would lose the record of a write whose recording failed");
+        var note1 = Assert.Single(SessionFile.Restore(Scene(), new SessionData("plan", "arm", null, null, null, [], [], Writing: later), (_, _) => null));
+        Assert.Contains($"copy {noted!.BackupPath} over {_w.EditPath}", note1);
+    }
+
+    [Fact]
     public async Task A_second_write_while_one_runs_is_refused_as_not_started()
     {
         var s = Scene();

@@ -44,6 +44,10 @@ internal sealed class InPlaceWrites
         Func<IReadOnlyList<PendingEdit>, Action<PluginEditWrite>, Task<(string Said, PluginEditWrite? Done)>> write, Action? save = null,
         Action? journal = null, Func<bool>? live = null)
     {
+        // the write as noted, and whether recording it once it ended completed: a throw while recording (a handler of the
+        // marking) leaves the plugin written but neither marked nor kept, so it stays noted as under way
+        PluginEditWrite? noted = null;
+        bool recorded = true;
         try
         {
             using (session.HoldStaging(plugin))
@@ -54,27 +58,33 @@ internal sealed class InPlaceWrites
                 {
                     var r = await write(net, w =>
                     {
-                        session.NoteWriteUnderWay(w);
+                        session.NoteWriteUnderWay(noted = w);
                         // without its record the write could not be said after a stop: it is refused before any byte changes
                         try { (journal ?? save)?.Invoke(); }
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                         {
-                            session.NoteWriteUnderWay(null);
+                            session.NoteWriteUnderWay(noted = null);
                             throw new InvalidOperationException(JournalUnsaved(w.Plugin, ex.Message), ex);
                         }
                     });
-                    if (r.Done is { } done) Written(session, done, net, staged);
+                    if (r.Done is { } done) { recorded = false; Written(session, done, net, staged); recorded = true; }
                     return r;
                 }
                 catch (PluginLeftChangedException left)
                 {
-                    LeftChanged(session, left.Standing, net, staged);
+                    recorded = false; LeftChanged(session, left.Standing, net, staged); recorded = true;
                     throw;
                 }
             }
         }
-        // a write that ends after its window closed leaves the session file as the note saved it, so the next start says it
-        finally { if (live?.Invoke() ?? true) save?.Invoke(); }
+        finally
+        {
+            // recording failed: the write stays noted as under way (the hold's release cleared it), so this save and every
+            // later one keep its record and the next start says it with its backup
+            if (!recorded && noted is not null) session.NoteWriteUnderWay(noted);
+            // a write that ends after its window closed leaves the session file as the note saved it, so the next start says it
+            if (live?.Invoke() ?? true) save?.Invoke();
+        }
     }
 
     /// <summary>After a write into a plugin: pushed onto that plugin's stack, and the staged objects shown as written into it.</summary>
