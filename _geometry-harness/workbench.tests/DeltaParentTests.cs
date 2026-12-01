@@ -129,6 +129,7 @@ public sealed class DeltaParentTests : IDisposable
         Assert.Contains("Lux.esp", masters);
         Assert.Contains("WaterMod.esp", masters);
         Assert.DoesNotContain("CityMod.esp", masters);
+        Assert.Contains("also masters 'Lux.esp' for its Lighting.AmbientColor", answer);
     }
 
     [Fact]
@@ -205,14 +206,147 @@ public sealed class DeltaParentTests : IDisposable
     string PluginPath(string file) => Path.Combine(Mods, Path.GetFileNameWithoutExtension(file), file);
 
     WritePatchBuilder.PatchOutcome CoreApply(IReadOnlyList<ParentTake>? takes, bool dryRun = false, params string[] order)
+        => CoreWrite(takes, dryRun, extend: false, order);
+
+    WritePatchBuilder.PatchOutcome CoreWrite(IReadOnlyList<ParentTake>? takes, bool dryRun, bool extend, params string[] order)
     {
         if (order.Length == 0) order = new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" };
         Directory.CreateDirectory(Path.GetDirectoryName(PatchPath)!);
         using var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList());
         return WritePatchBuilder.Apply(r, Book.Value, new[]
         {
-            new WritePatchBuilder.PatchEdit { Target = _child, Path = new[] { "Placement", "Position" }, Verb = "Set", Value = "40,50,60" },
-        }, PatchPath, extend: false, dryRun: dryRun, parentTakes: takes);
+            new WritePatchBuilder.PatchEdit { Target = _child, Path = new[] { "Placement", "Position" }, Verb = "Set", Value = extend ? "70,80,90" : "40,50,60" },
+        }, PatchPath, extend: extend, dryRun: dryRun, parentTakes: takes);
+    }
+
+    /// <summary>Rewrite the written patch's cell (the patch as a user or an older SkyWright left it) and its masters.</summary>
+    void EditPatchCell(Action<Cell> change, params string[] masterFiles)
+    {
+        var mod = SkyrimMod.CreateFromBinary(PatchPath, SkyrimRelease.SkyrimSE);
+        change(mod.EnumerateMajorRecords<Cell>().Single());
+        var keys = masterFiles.Select(f => ModKey.FromNameAndExtension(f)).ToArray();
+        mod.BeginWrite.ToPath(PatchPath).WithLoadOrder(keys)
+            .WithKnownMasters(keys.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).WithExtraIncludedMasters(keys).Write();
+    }
+
+    // ---- hand-back 2: a parent the destination already holds, forward on request, the masters sentence, undo ----
+
+    /// <summary>A held cell that equals what the patch was made from changed nothing: a child-only extension brings in
+    /// Lux's lighting and WaterMod's water height from below (a stale carried copy no longer masks later edits).</summary>
+    [Fact]
+    public void AHeldCellThatChangedNothingTakesTheChangesFromBelow()
+    {
+        Assert.True(CoreApply(null).Success);
+        EditPatchCell(c => { c.Lighting!.AmbientColor = VanillaAmbient; c.WaterHeight = VanillaWater; }, "DeltaMaster.esm");
+        var o = CoreWrite(null, false, extend: true);
+        Assert.True(o.Success, o.Error);
+        var cell = WrittenCell(out var masters);
+        Assert.Equal(LuxAmbient.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
+        Assert.Equal(ModWater, cell.WaterHeight);
+        Assert.Contains("Lux.esp", masters); Assert.Contains("WaterMod.esp", masters);
+        Assert.Contains("also masters", o.Warning);
+    }
+
+    /// <summary>The destination's own change against what it was made from is kept; with Lux as its master it knew Lux's
+    /// lighting and overrules it; without, it is a conflict like any other.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHeldCellsOwnChangeIsKeptOrConflicts(bool mastersLux)
+    {
+        Assert.True(CoreApply(null).Success);
+        var own = Color.FromArgb(0, 7, 7, 7);
+        EditPatchCell(c => c.Lighting!.AmbientColor = own, mastersLux ? new[] { "DeltaMaster.esm", "Lux.esp", "WaterMod.esp" } : new[] { "DeltaMaster.esm", "WaterMod.esp" });
+        var o = CoreWrite(null, false, extend: true);
+        if (mastersLux)
+        {
+            Assert.True(o.Success, o.Error);
+            Assert.Equal(own.ToArgb(), WrittenCell(out _).Lighting!.AmbientColor.ToArgb());
+            return;
+        }
+        Assert.False(o.Success);
+        var conflict = Assert.Single(o.ParentConflicts);
+        Assert.Equal("Lighting.AmbientColor", conflict.Property);
+        Assert.Contains(conflict.Changes, c => c.Plugin == "DeltaPatch.esp");
+        Assert.Contains(conflict.Changes, c => c.Plugin == "Lux.esp");
+        // the user's choice settles it, the destination's own value included
+        var settled = CoreWrite(new[] { new ParentTake(_cell, "Lighting.AmbientColor", "DeltaPatch.esp") }, false, extend: true);
+        Assert.True(settled.Success, settled.Error);
+        Assert.Equal(own.ToArgb(), WrittenCell(out var masters).Lighting!.AmbientColor.ToArgb());
+        Assert.Contains("Lux.esp", masters);   // the choice overrules Lux's version: the patch loads after it
+    }
+
+    /// <summary>A manual take on a held cell is written as the destination's own change: the master's (vanilla) water.</summary>
+    [Fact]
+    public void AManualTakeOnAHeldCellIsWrittenAsItsOwnChange()
+    {
+        Assert.True(CoreApply(null).Success);
+        var o = CoreWrite(new[] { new ParentTake(_cell, "WaterHeight", "DeltaMaster.esm") }, false, extend: true);
+        Assert.True(o.Success, o.Error);
+        Assert.Equal(VanillaWater, WrittenCell(out _).WaterHeight);
+        // the next child-only write keeps it: against what the patch was made from it is now the patch's own change
+        var again = CoreWrite(null, false, extend: true);
+        Assert.True(again.Success, again.Error);
+        Assert.Equal(VanillaWater, WrittenCell(out _).WaterHeight);
+    }
+
+    /// <summary>Forwarding a cell on request carries only what its source changed: WaterMod's water height; the lighting is
+    /// Lux's, built from below, not WaterMod's vanilla copy.</summary>
+    [Fact]
+    public void AForwardedCellCarriesOnlyItsSourcesChanges()
+    {
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "forward-data"), TestCorpus.Path);
+        var answer = ForwardTools.Forward(svc, source: "WaterMod.esp", formids: new[] { _cell.ToString() }, patch: "DeltaForward");
+        Assert.True(!answer.Contains("error:"), answer);
+        Assert.Contains("forwarded only what 'WaterMod.esp' changed", answer);
+        Assert.Contains("WaterHeight", answer);
+        var path = Directory.GetFiles(Mods, "DeltaForward.esp", SearchOption.AllDirectories).Single();
+        using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
+        var cell = written.EnumerateMajorRecords<ICellGetter>().Single();
+        Assert.Equal(ModWater, cell.WaterHeight);
+        Assert.Equal(LuxAmbient.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
+        Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "Lux.esp");
+        // forwarding the defining plugin is the documented way back to vanilla: every element is its value
+        var vanilla = ForwardTools.Forward(svc, source: "DeltaMaster.esm", formids: new[] { _cell.ToString() }, patch: "DeltaVanilla");
+        Assert.True(!vanilla.Contains("error:"), vanilla);
+        using var back = SkyrimMod.CreateFromBinaryOverlay(Directory.GetFiles(Mods, "DeltaVanilla.esp", SearchOption.AllDirectories).Single(), SkyrimRelease.SkyrimSE);
+        var vc = back.EnumerateMajorRecords<ICellGetter>().Single();
+        Assert.Equal(VanillaWater, vc.WaterHeight);
+        Assert.Equal(VanillaAmbient.ToArgb(), vc.Lighting!.AmbientColor.ToArgb());
+    }
+
+    /// <summary>A compressed parent (the providers' cells stored compressed) is built and read back the same way.</summary>
+    [Fact]
+    public void CompressedProvidersAreBuiltTheSameWay()
+    {
+        foreach (var name in new[] { "Lux", "WaterMod", "CityMod" })
+        {
+            var path = PluginPath(name + ".esp");
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            mod.EnumerateMajorRecords<Cell>().Single().IsCompressed = true;
+            mod.BeginWrite.ToPath(path).WithLoadOrder(new[] { Master })
+                .WithKnownMasters(new[] { new KeyedMasterStyle(Master, MasterStyle.Full) }).Write();
+        }
+        AssertWorkedExample(BinderApply());
+    }
+
+    /// <summary>Undo (remove the child) keeps the built cell as it is and drops masters nothing references any more; the
+    /// answer of the app's revert says the copied parent stays.</summary>
+    [Fact]
+    public void RemovingTheChildKeepsTheBuiltCellAndDropsTheUnreferencedMasters()
+    {
+        Assert.True(CoreApply(null).Success);
+        var before = CellRecordBytes(PatchPath);
+        using (var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList()))
+        {
+            var removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
+            Assert.True(removed.Success, removed.Error);
+        }
+        Assert.Equal(before, CellRecordBytes(PatchPath));
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
+        var masters = written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
+        Assert.Equal(new[] { "DeltaMaster.esm" }, masters);   // lean header: Lux and WaterMod are no longer masters
     }
 
     ICellGetter WrittenCell(out List<string> masters)
@@ -239,6 +373,12 @@ public sealed class DeltaParentTests : IDisposable
         var plan = Assert.Single(o.ParentPlans);
         Assert.Contains(plan.Changes, c => c.Property == "WaterHeight" && c.Plugin == "WaterMod.esp");
         Assert.False(plan.Settled);
+        // the view's rows: the conflicted element has no result yet; every provider's value is there
+        var row = plan.Rows.Single(r => r.Element == "Lighting.AmbientColor");
+        Assert.Equal("conflict", row.Why); Assert.Null(row.Result);
+        Assert.Equal(new[] { "Lux.esp", "CityMod.esp" }, row.ChangedBy);
+        Assert.Equal(4, row.Values.Count);
+        Assert.Equal("Lighting", row.Group); Assert.Equal("AmbientColor", row.Label);
         // the dry run returns the same list
         var dry = CoreApply(null, dryRun: true);
         Assert.Equal(conflict.Changes.Select(c => c.Plugin), Assert.Single(dry.ParentConflicts).Changes.Select(c => c.Plugin));
@@ -378,6 +518,77 @@ public sealed class DeltaParentTests : IDisposable
         Assert.Contains("CityMod.esp", masters); Assert.Contains("Lux.esp", masters); Assert.Contains("WaterMod.esp", masters);
     }
 
+    /// <summary>Codex's review of hand-back 1 (finding 1): a localized name whose text could not be read is never equal to
+    /// anything, so two unreadable names are not "no change"; the write refuses until a value is chosen. Two readable,
+    /// equal names are no change.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void AnUnreadableLocalizedNameIsNeverInferred(bool luxUnreadable, bool cityUnreadable)
+    {
+        void Localized(string file, string text, bool dropStrings)
+        {
+            var path = PluginPath(file);
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            mod.UsingLocalization = true;
+            mod.EnumerateMajorRecords<Cell>().Single().Name = text;
+            var masters = file == "DeltaMaster.esm" ? Array.Empty<ModKey>() : new[] { Master };
+            mod.BeginWrite.ToPath(path).WithLoadOrder(masters)
+                .WithKnownMasters(masters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+            if (dropStrings) Directory.Delete(Path.Combine(Path.GetDirectoryName(path)!, "Strings"), true);
+        }
+        bool readable = !luxUnreadable && !cityUnreadable;
+        // the master's own name is unreadable too where a mod's is: then both sides of a mod's change are unreadable
+        if (!readable) Localized("DeltaMaster.esm", "Master name", true);
+        string Esp(string n) => n + ".esp";
+        void Localized2(string n, string text, bool drop) => Localized(Esp(n), text, drop);
+        Localized2("Lux", readable ? "Same name" : "Lux name", luxUnreadable);
+        Localized2("CityMod", readable ? "Same name" : "City name", cityUnreadable);
+        var o = CoreApply(null, false, "DeltaMaster.esm", "Lux.esp", "CityMod.esp");
+        if (readable)
+        {
+            Assert.True(o.Success, o.Error);
+            Assert.Equal("Same name", WrittenCell(out _).Name?.String);
+            return;
+        }
+        Assert.False(o.Success);
+        Assert.Contains("Name", o.Error);
+        Assert.Contains("could not be read", o.Error);
+        Assert.Contains("nothing was written", o.Error);
+        Assert.False(File.Exists(PatchPath));
+        Assert.NotEmpty(Assert.Single(o.ParentPlans).Undecided);
+    }
+
+    /// <summary>The read entry the record conflict view draws from: a row per element with every provider's value, the
+    /// result and why, the made-from of every provider; nothing for the app to recompute.</summary>
+    [Fact]
+    public void ThePlanGivesTheViewEveryRowAndWhy()
+    {
+        using var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList());
+        var view = r.Capture();
+        using var session = r.OpenSession();
+        var plan = ParentDelta.Plan(view, session, _cell, "DeltaPatch.esp", null, out var refusal);
+        Assert.Null(refusal);
+        Assert.NotNull(plan);
+        Assert.True(plan!.Settled);
+        Assert.Equal("DeltaMaster.esm", plan.MadeFromOf["Lux.esp"]);
+        Assert.Equal("DeltaMaster.esm", plan.MadeFromOf["CityMod.esp"]);
+        Assert.Null(plan.MadeFromOf["DeltaMaster.esm"]);
+        var light = plan.Rows.Single(x => x.Element == "Lighting.AmbientColor");
+        Assert.Equal(("Lux.esp", "change"), (light.Result, light.Why));
+        Assert.Null(light.CannotWrite);
+        Assert.Equal(plan.Rows.Count, plan.Rows.Select(x => x.Element).Distinct().Count());
+        var water = plan.Rows.Single(x => x.Element == "WaterHeight");
+        Assert.Equal(("WaterMod.esp", "change"), (water.Result, water.Why));
+        var hasWater = plan.Rows.Single(x => x.Element == "Flags.HasWater");
+        Assert.Equal(("DeltaMaster.esm", "unchanged"), (hasWater.Result, hasWater.Why));
+        Assert.Equal("HasWater", hasWater.Label);
+        Assert.Equal("not set", hasWater.Values["CityMod.esp"].Text);
+        var taken = ParentDelta.Plan(view, session, _cell, "DeltaPatch.esp", new[] { new ParentTake(_cell, "WaterHeight", "DeltaMaster.esm") }, out _)!;
+        Assert.Equal(("DeltaMaster.esm", "taken"), (taken.Rows.Single(x => x.Element == "WaterHeight").Result, taken.Rows.Single(x => x.Element == "WaterHeight").Why));
+    }
+
     [Fact]
     public void TheMadeFromOwnerPicksTheNewestMasterBelow()
     {
@@ -396,7 +607,12 @@ public sealed class DeltaParentTests : IDisposable
         Assert.Contains("WaterHeight", ids); Assert.Contains("Lighting.FogFar", ids); Assert.Contains("Lighting.AmbientColor", ids);
         Assert.Contains("Flags.HasWater", ids); Assert.Contains(ids, i => i.StartsWith("RecordFlags.")); Assert.Contains("Regions", ids);
         Assert.DoesNotContain("Lighting", ids); Assert.DoesNotContain("Flags", ids);
-        Assert.Contains("Grid.Flags.Quad4", ids); Assert.DoesNotContain(ids, i => i.StartsWith("Grid.Flags.0x") || i.StartsWith("Flags.0x")); Assert.DoesNotContain("Lighting.Versioning", ids);
+        Assert.Contains("Grid.Flags.Quad4", ids);
+        // the coordinator's 16:35 ruling: LNAM (leftover flags, xEdit: ignore) and WRLD OffsetData (an offset table into
+        // its own file; 53 distinct values in the 56 lab plugins that carry Tamriel's) are no elements; the water
+        // velocity count goes with the velocities it counts
+        Assert.DoesNotContain("LNAM", ids); Assert.DoesNotContain("XWCN", ids); Assert.DoesNotContain("XWCS", ids);
+        Assert.Contains("WaterVelocity", ids); Assert.DoesNotContain(ids, i => i.StartsWith("WaterVelocity.")); Assert.DoesNotContain(ids, i => i.StartsWith("Grid.Flags.0x") || i.StartsWith("Flags.0x")); Assert.DoesNotContain("Lighting.Versioning", ids);
         Assert.DoesNotContain(ids, i => i.StartsWith("RecordFlags.Compressed") || i == "RecordFlags.0x00004000");
         foreach (var no in new[] { "Temporary", "Persistent", "NavigationMeshes", "Landscape", "Timestamp", "FormVersion", "VersionControl",
                                    "MajorFlags", "FormKey", "OcclusionData", "MaxHeightData", "UnknownGroupData" })
@@ -404,7 +620,7 @@ public sealed class DeltaParentTests : IDisposable
         var topic = ParentDelta.PropertiesOf(new DialogTopic(_cell, SkyrimRelease.SkyrimSE))!;
         Assert.Contains("Subtype", topic); Assert.DoesNotContain("SubtypeName", topic); Assert.DoesNotContain("Responses", topic);
         var world = ParentDelta.PropertiesOf(new Worldspace(_cell, SkyrimRelease.SkyrimSE))!;
-        Assert.Contains(world, i => i.StartsWith("Parent.")); Assert.Contains("CloudModel", world);
+        Assert.Contains(world, i => i.StartsWith("Parent.")); Assert.DoesNotContain("OffsetData", world); Assert.Contains("CloudModel", world);
         // every field CarriedParents.BodyOnly masks (owned children and their group bookkeeping) is no element
         foreach (var (ids2, masked) in new[]
         {

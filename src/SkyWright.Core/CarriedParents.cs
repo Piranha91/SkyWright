@@ -7,7 +7,8 @@ namespace SkyWright.Core;
 
 /// <summary>The parent records needed to contain a write carry their own current full winners.
 /// A record explicitly edited by this call is not a carried record, even when it contains another edit.
-/// Existing parent records are kept; child groups survive when a newly carried parent is replaced.</summary>
+/// Each is built element by element from every plugin's own changes (ParentDelta): a fresh parent from the winner
+/// below the destination, a held one from the destination's own copy; child groups survive a replacement.</summary>
 internal static class CarriedParents
 {
     internal sealed record Result(IReadOnlyList<ModKey> Masters, string? Warning, IReadOnlyDictionary<FormKey, string> Hosts)
@@ -24,7 +25,8 @@ internal static class CarriedParents
 
     internal static string? Refresh(SkyrimMod destination, LoadOrderResolver.IndexView view,
         LoadOrderResolver.OverlaySession session, IEnumerable<FormKey> edited, IReadOnlySet<FormKey> existingParents,
-        out Result result, IReadOnlyList<ParentTake>? takes = null)
+        out Result result, IReadOnlyList<ParentTake>? takes = null,
+        IReadOnlyDictionary<FormKey, Forwarded>? forwarded = null)
     {
         var hosts = new Dictionary<FormKey, string>();
         result = new Result(Array.Empty<ModKey>(), null, hosts);
@@ -48,74 +50,78 @@ internal static class CarriedParents
                 visiting.Remove(parent);
             }
             foreach (var key in explicitKeys) Visit(key, new HashSet<FormKey> { key });
+            // A parent-type record forwarded on request is built by the same rule, carrying only the source's changes.
+            foreach (var key in forwarded?.Keys ?? Enumerable.Empty<FormKey>()) if (done.Add(key)) ordered.Add(key);
 
             // Existing header dependencies can include a winner carried by a previous call. An unrelated
             // extension must not silently remove that ordering guarantee while retaining the parent body.
             var masters = destination.ModHeader.MasterReferences.Select(m => m.Master).ToHashSet();
+            var headerBefore = masters.Select(m => m.FileName.String).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var plans = new List<ParentPlan>();
+            string destinationName = destination.ModKey.FileName.String;
+            IReadOnlySet<string>? heldMasters = null;
             foreach (var key in ordered)
             {
                 if (view.ExcludedWriteRefusal(key) is { } excluded) return excluded;
                 var existing = destination.EnumerateMajorRecords().Single(r => r.FormKey == key);
-                bool wasPresent = existingParents.Contains(key);
-                string destinationName = destination.ModKey.FileName.String;
-                var selected = view.ResolveWinnerBefore(key, destinationName);
-                if (wasPresent)
-                {
-                    // A byte-for-byte forward of an older version may be deliberate. Never replace an existing
-                    // parent. Compare with only the selected lower winner, solely to decide whether to explain it.
-                    string kept = $"kept existing parent {FormIdToken.Of(key)} in '{destinationName}'";
-                    hosts[key] = kept;
-                    if (selected is { } lower && !SameBody(BodyOnly(existing), BodyOnly(view.FetchRecord(session, lower.WinnerPlugin, key))))
-                    {
-                        string where = view.OrderIndexOf(destinationName) < 0 ? "the current load order's winner" : "the winner below it";
-                        warnings.Add($"{kept}; {where} is '{lower.WinnerPlugin}'. Forward that parent explicitly from '{lower.WinnerPlugin}' if the patch should carry that version.");
-                    }
-                    continue;
-                }
+                Forwarded? asked = forwarded is not null && forwarded.TryGetValue(key, out var fw) ? fw : null;
+                // The destination's own copy from before this call: a parent it already held, or the copy a forward replaced.
+                IMajorRecordGetter? held = asked is not null ? asked.Held : existingParents.Contains(key) ? existing : null;
                 if (view.ExcludedTouchRefusalBefore(key, destinationName) is { } blocked) return blocked;
-                if (selected is not { } chosen)
+                if (view.ResolveWinnerBefore(key, destinationName) is null)
                 {
                     if (key.ModKey == destination.ModKey) continue; // newly created destination-local parent
                     return $"cannot carry parent {FormIdToken.Of(key)} because no readable winner loads below '{destinationName}'; enable its defining plugin before the destination and retry, nothing was written.";
                 }
-                // Built property by property from each plugin's own changes (ParentDelta); the selected winner is the base.
-                var plan = ParentDelta.PlanCore(view, session, key, destinationName, takes, out var bodies, out var planRefusal);
+                if (held is not null) heldMasters ??= ParentDelta.HeldMasters(view, destination);
+                // Built element by element from each plugin's own changes (ParentDelta). A fresh parent's base is the
+                // selected winner below the destination; a held parent's base is the destination's own copy.
+                var plan = ParentDelta.PlanCore(view, session, key, destinationName, takes, out var bodies, out var planRefusal,
+                                                held, held is null ? null : heldMasters, asked?.Source);
                 if (plan is null) return planRefusal;
                 plans.Add(plan);
                 if (!plan.Settled) continue;   // refused below, with every open conflict listed
-                var winner = new ConflictNode(plan.BasePlugin, bodies[plan.BasePlugin]);
-                var winnerKey = ModKey.FromFileName(winner.Plugin);
-                hosts[key] = $"parent {FormIdToken.Of(key)} carries '{winner.Plugin}' from below the destination"
+                var baseBody = bodies[plan.BasePlugin];
+                hosts[key] = (held is null ? $"parent {FormIdToken.Of(key)} carries '{plan.BasePlugin}' from below the destination"
+                                           : $"parent {FormIdToken.Of(key)} kept with '{destinationName}''s own changes")
                     + (plan.Sources.Count == 0 ? "" : ", with " + string.Join(", ", plan.Sources.Select(s => $"{s.Property} from '{s.Plugin}'" + (s.Taken ? " (chosen)" : ""))));
-                var pending = new Stack<ModKey>(); pending.Push(winnerKey);
-                var checkedMasters = new HashSet<ModKey>();
-                while (pending.TryPop(out var dependency))
+                if (held is null)
                 {
-                    if (dependency == destination.ModKey)
-                        return $"cannot carry parent {FormIdToken.Of(key)} from '{winner.Plugin}' into '{destination.ModKey.FileName}' because that would create a circular master dependency; write a new patch instead, nothing was written.";
-                    if (!checkedMasters.Add(dependency)) continue;
-                    foreach (var plugin in session.MastersNamed(new[] { dependency.FileName.String }))
-                        foreach (var master in plugin.ModHeader.MasterReferences) pending.Push(master.Master);
+                    var pending = new Stack<ModKey>(); pending.Push(ModKey.FromFileName(plan.BasePlugin));
+                    var checkedMasters = new HashSet<ModKey>();
+                    while (pending.TryPop(out var dependency))
+                    {
+                        if (dependency == destination.ModKey)
+                            return $"cannot carry parent {FormIdToken.Of(key)} from '{plan.BasePlugin}' into '{destination.ModKey.FileName}' because that would create a circular master dependency; write a new patch instead, nothing was written.";
+                        if (!checkedMasters.Add(dependency)) continue;
+                        foreach (var plugin in session.MastersNamed(new[] { dependency.FileName.String }))
+                            foreach (var master in plugin.ModHeader.MasterReferences) pending.Push(master.Master);
+                    }
                 }
-                var body = winner.Record;
-                var carry = WriteEngine.CaptureChildGroup(existing);
-                // Mutagen's enumerable removal visits cell lists but does not clear Worldspace.TopCell,
-                // a single child slot. Detach that slot explicitly; the source context reconstructs it below.
-                var topWorld = existing is ICellGetter
-                    ? destination.Worldspaces.SingleOrDefault(w => w.TopCell?.FormKey == key) : null;
-                if (topWorld is not null) topWorld.TopCell = null;
-                else ((IMajorRecordEnumerable)destination).Remove(key, WriteEngine.RemovalTypeFor(existing), throwIfUnknown: true);
-                if (destination.EnumerateMajorRecords().Any(r => r.FormKey == key))
-                    return $"cannot replace carried parent {FormIdToken.Of(key)}; check the plugin for duplicate records and retry, nothing was written.";
-                var fresh = WriteEngine.GenericGetOrAddAsOverride(destination, body,
-                    WriteEngine.RecordNeedsSourceCache(body) ? session.LinkCacheFor(winner.Plugin) : null);
-                if (WriteEngine.RestoreChildGroup(fresh, carry, "Nothing was written.") is { } refusal) return refusal;
-                if (ParentDelta.Build(fresh, plan, bodies) is { } unwritable) return unwritable;
-                // The patch must load after the version it preserves, even if the parent's fields link only to its definer,
-                // and after every plugin whose change it carries.
-                masters.Add(winnerKey);
-                foreach (var m in plan.Masters) masters.Add(ModKey.FromFileName(m));
+                // A fresh parent starts again from the plan's base (so a record nobody else changed is written as before);
+                // a held parent, or a forwarded copy, is built where it stands: every element not yet its planned value is set.
+                IMajorRecord target = existing;
+                if (held is null && asked is null)
+                {
+                    var carry = WriteEngine.CaptureChildGroup(existing);
+                    // Mutagen's enumerable removal visits cell lists but does not clear Worldspace.TopCell,
+                    // a single child slot. Detach that slot explicitly; the source context reconstructs it below.
+                    var topWorld = existing is ICellGetter
+                        ? destination.Worldspaces.SingleOrDefault(w => w.TopCell?.FormKey == key) : null;
+                    if (topWorld is not null) topWorld.TopCell = null;
+                    else ((IMajorRecordEnumerable)destination).Remove(key, WriteEngine.RemovalTypeFor(existing), throwIfUnknown: true);
+                    if (destination.EnumerateMajorRecords().Any(r => r.FormKey == key))
+                        return $"cannot replace carried parent {FormIdToken.Of(key)}; check the plugin for duplicate records and retry, nothing was written.";
+                    target = WriteEngine.GenericGetOrAddAsOverride(destination, baseBody,
+                        WriteEngine.RecordNeedsSourceCache(baseBody) ? session.LinkCacheFor(plan.BasePlugin) : null);
+                    if (WriteEngine.RestoreChildGroup(target, carry, "Nothing was written.") is { } refusal) return refusal;
+                }
+                if (ParentDelta.Build(target, plan, bodies, freshIsBase: asked is null) is { } unwritable) return unwritable;
+                // The patch loads after the version it builds on (even if the parent's fields link only to its definer)
+                // and after every plugin whose change it carries; the destination never masters itself.
+                foreach (var m in plan.Masters) if (!string.Equals(m, destinationName, StringComparison.OrdinalIgnoreCase)) masters.Add(ModKey.FromFileName(m));
+                if (MastersSentence(plan, destinationName, headerBefore) is { } why) warnings.Add(why);
+                if (asked is not null) warnings.Add(ForwardSentence(plan, asked.Source));
             }
             var open = plans.Where(p => !p.Settled).ToList();
             if (open.Count > 0)
@@ -124,15 +130,49 @@ internal static class CarriedParents
                 return ParentDelta.OpenSentence(open);
             }
             if (takes?.FirstOrDefault(t => !plans.Any(p => p.Record == t.Record)) is { } stray)
-                return $"the choice for {FormIdToken.Of(stray.Record)} {stray.Property} names no parent record this write newly carries; drop it or name a carried parent, nothing was written.";
+                return $"the choice for {FormIdToken.Of(stray.Record)} {stray.Property} names no parent record this write carries; drop it or name a carried parent, nothing was written.";
             result = new Result(masters.ToArray(), warnings.Count == 0 ? null : string.Join(" ", warnings), hosts) { Plans = plans };
             return null;
         }
         catch (Exception ex)
         {
             MemoryFailure.ThrowIfOutOfMemory(ex);
-            return $"could not carry the parents' current winners ({WriteEngine.Describe(ex)}); check that the source plugins are readable and retry, nothing was written.";
+            return $"could not build the carried parents from their plugins ({WriteEngine.Describe(ex)}); check that the source plugins are readable and retry, nothing was written.";
         }
+    }
+
+    /// <summary>A parent-type record forwarded on request: the plugin it was forwarded from, and the destination's own copy
+    /// from before the forward replaced it (null when the destination did not hold it).</summary>
+    internal sealed record Forwarded(string Source, IMajorRecordGetter? Held);
+
+    /// <summary>Why the patch masters a plugin whose value it does not copy or which is not the base: no added master is a
+    /// surprise (decision 154's reading, the coordinator's 16:3x ask). Null when the plan adds none beyond its base.</summary>
+    static string? MastersSentence(ParentPlan plan, string destination, IReadOnlySet<string> headerBefore)
+    {
+        var added = plan.Masters.Where(m => !string.Equals(m, plan.BasePlugin, StringComparison.OrdinalIgnoreCase)
+                                            && !string.Equals(m, destination, StringComparison.OrdinalIgnoreCase)
+                                            && !headerBefore.Contains(m)).ToList();
+        if (added.Count == 0) return null;
+        var reasons = added.Select(m =>
+        {
+            var copied = plan.Sources.Where(s => string.Equals(s.Plugin, m, StringComparison.OrdinalIgnoreCase)).Select(s => s.Property).ToList();
+            var own = plan.Changes.Where(c => string.Equals(c.Plugin, m, StringComparison.OrdinalIgnoreCase)).Select(c => c.Property).Distinct().ToList();
+            return copied.Count > 0 ? $"'{m}' for its {string.Join(", ", copied)}"
+                 : own.Count > 0 ? $"'{m}' because its change to {string.Join(", ", own)} is carried (the copy below already holds that value, but was not made from '{m}')"
+                 : $"'{m}' because a choice overrules its value";
+        });
+        return $"{plan.RecordType} {FormIdToken.Of(plan.Record)} is built from each plugin's own changes, so '{destination}' also masters " + string.Join("; ", reasons) + ".";
+    }
+
+    /// <summary>What a forward of a parent-type record carried: only the source's own changes.</summary>
+    static string ForwardSentence(ParentPlan plan, string source)
+    {
+        if (string.Equals(plan.Record.ModKey.FileName.String, source, StringComparison.OrdinalIgnoreCase))
+            return $"forwarded every element of {plan.RecordType} {FormIdToken.Of(plan.Record)} from '{source}', the plugin that defines it, so the patch carries its own (vanilla) values.";
+        var own = plan.Changes.Where(c => string.Equals(c.Plugin, source, StringComparison.OrdinalIgnoreCase)).Select(c => c.Property).Distinct().ToList();
+        return own.Count == 0
+            ? $"forwarded {plan.RecordType} {FormIdToken.Of(plan.Record)} from '{source}', which changes none of its elements against what it was made from, so the patch carries the record built from the other plugins' changes; take a value from '{source}' by name in the record conflict view to carry one."
+            : $"forwarded only what '{source}' changed in {plan.RecordType} {FormIdToken.Of(plan.Record)}: {string.Join(", ", own)}; every other element is built from the other plugins' changes.";
     }
 
     // Generated deep copies and structural equality compare the complete parent record, including its

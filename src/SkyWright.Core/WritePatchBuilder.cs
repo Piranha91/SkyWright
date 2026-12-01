@@ -1509,12 +1509,17 @@ public static class WritePatchBuilder
             alreadyCarried[r.FormKey] = r;
 
         var forwarded = new List<ForwardedRecord>(resolved.Count);
+        // A cell, worldspace or topic forwarded on request carries only its source's own changes (decision 154).
+        var parentForwards = new Dictionary<FormKey, CarriedParents.Forwarded>();
         foreach (var (spec, body, priorWinner, wasWinner, offOrderBody) in resolved)
         {
             try
             {
                 bool replaced = false;
                 var carriedChildren = default(WriteEngine.ChildGroupCarry);
+                if (!offOrderBody && body is ICellGetter or IWorldspaceGetter or IDialogTopicGetter && view.ContainsPlugin(spec.FromPlugin))
+                    parentForwards[spec.Target] = new CarriedParents.Forwarded(spec.FromPlugin,
+                        alreadyCarried.TryGetValue(spec.Target, out var priorCopy) ? CarriedParents.BodyOnly(priorCopy) : null);
                 if (alreadyCarried.TryGetValue(spec.Target, out var existing))
                 {
                     // The drop takes the record's CHILD GROUP and the copy carries none back in, so lift them off first, re-attach after.
@@ -1543,7 +1548,8 @@ public static class WritePatchBuilder
             }
         }
 
-        if (CarriedParents.Refresh(targetMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult) is { } parentError)
+        if (CarriedParents.Refresh(targetMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult,
+                forwarded: parentForwards) is { } parentError)
             return ForwardOutcome.Fail(parentError);
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin block); WriteInPlace adds no baseline masters. ---
@@ -1922,12 +1928,17 @@ public static class WritePatchBuilder
                 alreadyCarried[r.FormKey] = r;
 
         var forwarded = new List<ForwardedRecord>(resolved.Count);
+        // A cell, worldspace or topic forwarded on request carries only its source's own changes (decision 154).
+        var parentForwards = new Dictionary<FormKey, CarriedParents.Forwarded>();
         foreach (var (spec, body, priorWinner, wasWinner, offOrderBody) in resolved)
         {
             try
             {
                 bool replaced = false;
                 var carriedChildren = default(WriteEngine.ChildGroupCarry);
+                if (!offOrderBody && body is ICellGetter or IWorldspaceGetter or IDialogTopicGetter && view.ContainsPlugin(spec.FromPlugin))
+                    parentForwards[spec.Target] = new CarriedParents.Forwarded(spec.FromPlugin,
+                        alreadyCarried.TryGetValue(spec.Target, out var priorCopy) ? CarriedParents.BodyOnly(priorCopy) : null);
                 if (alreadyCarried.TryGetValue(spec.Target, out var existing))
                 {
                     // The drop takes the record's CHILD GROUP and the copy carries none back in, so lift them off before the Remove.
@@ -1957,7 +1968,8 @@ public static class WritePatchBuilder
             }
         }
 
-        if (CarriedParents.Refresh(patchMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult) is { } parentError)
+        if (CarriedParents.Refresh(patchMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult,
+                forwarded: parentForwards) is { } parentError)
             return ForwardOutcome.Fail(parentError);
 
         // Same fork question Apply asks, off the same captured view: a forwarded body lands as an override like any other.

@@ -210,7 +210,8 @@ public sealed class CarriedParentWinnerTests : IDisposable
             var cell = stale.EnumerateMajorRecords<Cell>().Single(); cell.WaterHeight = 1; cell.Flags &= ~Cell.Flag.PublicArea;
             stale.BeginWrite.ToPath(existing).WithLoadOrder(new[] { ModKey.FromNameAndExtension("CarriedMaster.esm") })
                 .WithKnownMasters(new[] { new KeyedMasterStyle(ModKey.FromNameAndExtension("CarriedMaster.esm"), MasterStyle.Full) }).Write();
-            keptBody = CellBody(existing);
+            // Decision 154 (hand-back 2): the stale copy equals what the patch was made from (the master), so it changed
+            // nothing; B's water and flag are B's own changes and come in from below, and B becomes a master again.
             args.Remove("patch"); args["into"] = Path.GetDirectoryName(existing);
         }
         else if (lane == "copy")
@@ -227,7 +228,6 @@ public sealed class CarriedParentWinnerTests : IDisposable
         if (lane.EndsWith("in-place")) { args.Remove("patch"); args["in_place"] = "CarriedA.esp"; args["acknowledge"] = true; }
         string result = lane == "create" ? "" : Call(tool, args);
         Assert.DoesNotContain("error:", result);
-        if (lane == "extend") { Assert.Contains("kept", result); Assert.Contains("forward", result, StringComparison.OrdinalIgnoreCase); }
         var path = lane.EndsWith("in-place") ? _a : Directory.GetFiles(Mods, "CarriedPatch.esp", SearchOption.AllDirectories).Single();
         Assert.Equal(keptBody ?? CellBody(_b), CellBody(path));
         using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
@@ -335,11 +335,10 @@ public sealed class CarriedParentWinnerTests : IDisposable
                 ops: JsonSerializer.SerializeToElement(new[]
                     { new { formid = _child.ToString(), field_path = "Placement.Position", value = "70,80,90" } }));
         Assert.DoesNotContain("error:", result);
+        // Decision 154 (hand-back 2): the water height 777 is the destination's own change against what it was made from,
+        // so it is kept; nothing below changed anything else, so the cell's bytes stay and no notice is owed.
         Assert.Equal(before, CellBody(path));
-        Assert.Contains("kept", result, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(inPlace ? "CarriedMaster.esm" : "CarriedB.esp", result);
-        Assert.Contains("forward", result, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(_cell.ID.ToString("X6"), result, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("kept existing parent", result);
         using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
         if (lane != "create")
             Assert.Equal(lane == "apply" ? new P3Float(70, 80, 90) : new P3Float(10, 20, 30),
@@ -456,17 +455,20 @@ public sealed class CarriedParentWinnerTests : IDisposable
     {
         Order(true);
         using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "forward-keep"), TestCorpus.Path);
+        // Decision 154 (hand-back 2): a forward of a cell carries only what its source changed. A's copy equals the
+        // master's, so the forward says so and the patch carries the cell built from B's changes; a child-only extension
+        // then keeps it byte for byte.
         var seed = ForwardTools.Forward(svc, source: "CarriedA.esp", formids: new[] { _cell.ToString() }, patch: "KeepForward");
         Assert.DoesNotContain("error:", seed);
+        Assert.Contains("changes none of its elements", seed);
         var path = Directory.GetFiles(Mods, "KeepForward.esp", SearchOption.AllDirectories).Single();
+        using (var forwardedFile = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE))
+            Assert.Equal(123, forwardedFile.EnumerateMajorRecords<ICellGetter>().Single().WaterHeight);
         var before = CellBody(path);
         var result = ApplyTools.Apply(svc, into: Path.GetDirectoryName(path), ops: JsonSerializer.SerializeToElement(new[]
             { new { formid = _child.ToString(), field_path = "Placement.Position", value = "40,50,60" } }));
         Assert.DoesNotContain("error:", result);
         Assert.Equal(before, CellBody(path));
-        Assert.Contains("kept", result);
-        Assert.Contains("CarriedB.esp", result);
-        Assert.Contains("forward", result, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
