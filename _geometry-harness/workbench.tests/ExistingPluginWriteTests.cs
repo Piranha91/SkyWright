@@ -747,20 +747,34 @@ public sealed class ExistingPluginWriteTests : IDisposable
         var copy = Path.Combine(_w.Overwrite, EditWorld.Edit);
         var ours = Sha(_w.EditPath);
         string? theirs = null;
+        string? backup = null;
+        // the window's write route: the staged edit held, the write noted when its backup is made, the session saved at the end
+        var s = new EditSession(new[] { DisableTests.Drawn(EditWorld.Ref, EditWorld.Pos, EditWorld.Rot, 1f) });
+        s.Stage(EditWorld.Ref, Move(78f)[0].After);
+        var saves = new List<SavedWriting?>();
         // asked before the backup, the writer names EditMod's EditMe.esp; then, in the seconds after the backup, a copy of it
         // lands in the overwrite folder and MO2 rewrites the profile, so the writer's own index would now name the copy
-        var ex = await Record.ExceptionAsync(async () =>
+        var ex = await Record.ExceptionAsync(() => new InPlaceWrites().WriteAsync(s, EditWorld.Edit, async (net, noted) =>
         {
             using (EditingSettings.UseForTest(On))
-                await w.CommitIntoAsync(Move(78f), EditWorld.Edit, dryRun: false, beforeWrite: _ =>
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: x =>
                 {
+                    noted(x);
+                    backup = x.BackupPath;
                     File.Copy(_w.EditPath, copy);
                     theirs = Sha(copy);
                     File.SetLastWriteTimeUtc(Path.Combine(_w.Profile, "plugins.txt"), DateTime.UtcNow.AddMinutes(1));
                 });
-        });
+        }, save: () => saves.Add(SessionFile.WritingOf(s))));
         Assert.Equal(ExistingPlugin.TwoFiles(EditWorld.Edit, _w.EditPath, copy), ex?.Message);
         Assert.Equal((ours, theirs), (Sha(_w.EditPath), Sha(copy)));
+        // the backup of the untouched plugin was taken back, no write is under way, and the session's last save names none
+        Assert.NotNull(backup);
+        Assert.False(File.Exists(backup), "a refused write left its backup");
+        Assert.Null(s.WriteUnderWay);
+        Assert.Null(s.WriteRunning);
+        Assert.Null(saves[^1]);
+        Assert.Empty(s.Written);
     }
 
     [Fact]

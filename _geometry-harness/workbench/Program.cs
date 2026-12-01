@@ -94,8 +94,7 @@ internal static class Program
         string? game = l.Game ?? (Env("WB_GAME_DATA") is { } gd ? Path.GetDirectoryName(Path.GetFullPath(gd.TrimEnd('\\', '/'))) : null);
         if (inst is null || prof is null || game is null)
             throw new InvalidOperationException("a bundle's rows are shown on the load order they were measured on: open that profile on the Start tab first, then open the bundle.");
-        if (Shell.Current is { } h && h.Session.Pending.Count > 0)
-            throw new InvalidOperationException($"opening another bundle would drop {h.Session.Pending.Count} staged edit(s); write or undo them first.");
+        if (OpenBundleRefusal(Shell.Current?.Session) is { } no) throw new InvalidOperationException(no);
         // the launcher's profile is the bundle's order, and so its write target too: the navmesh repair reads the order and
         // writes under the launcher's Output Folder, as a run the launcher made does
         if (l.Instance is not null && l.Profile is not null && l.Game is not null)
@@ -107,6 +106,10 @@ internal static class Program
         var first = Shell.WorklistCells.FirstOrDefault() ?? throw new InvalidOperationException("the bundle names no cell to open.");
         return SceneDirector.Request(new SceneRequest(order, first, Shell.PendingLand, "the bundle's first row", ReadOnly: false));
     }
+    /// <summary>Why another bundle cannot be opened over the scene's session now (its staged edits would be dropped), or null.</summary>
+    internal static string? OpenBundleRefusal(EditSession? s) =>
+        s is { Pending.Count: > 0, WriteRunning: { } writing } ? EditSession.WhileWriting(writing)
+        : s is { Pending.Count: > 0 } ? $"opening another bundle would drop {s.Pending.Count} staged edit(s); write or undo them first." : null;
     static string? Env(string n) => Environment.GetEnvironmentVariable(n) is { Length: > 0 } v ? v : null;
 
     /// <summary>Show a sentence that would otherwise go only to the log: a message box when no parent is capturing the
