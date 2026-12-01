@@ -148,8 +148,18 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>The checks the main button runs: every check that can run here and is not switched off.</summary>
     internal List<string> SwitchedOn() => Registry().Where(c => ProbeKinds.Contains(c.Kind) && SelectByDefault(c) && !SwitchedOff.Contains(c.Id)).Select(c => c.Id).ToList();
 
-    /// <summary>The Start page's main button: Stop while a scan runs (what Advanced's Abort does), else run the switched-on checks.</summary>
-    internal string Main(bool seenStop = false, DateTimeOffset? now = null) => RunTask is { IsCompleted: false } ? AbortRun() : RunChecked();
+    /// <summary>The Start page's main button: Stop while a scan runs (what Advanced's Abort does), else run the switched-on checks.
+    /// A press within <see cref="StopGrace"/> of the start is taken as part of the start (a double click, or the state
+    /// tool's run ["main"] sent twice), unless the caller saw "Stop" drawn before the press (<paramref name="seenStop"/>).</summary>
+    internal string Main(bool seenStop = false, DateTimeOffset? now = null)
+    {
+        if (RunTask is not { IsCompleted: false }) return RunChecked();
+        if (!seenStop && RunStartedUtc is { } s && (now ?? DateTimeOffset.UtcNow) - s < StopGrace)
+            return "The scan has just started, so this did not stop it; press Stop again to stop it.";
+        return AbortRun();
+    }
+
+    internal static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(1.5);
 
     /// <summary>When the current (or last) scan started, and when the app saw it end (null while it runs).</summary>
     internal DateTimeOffset? RunStartedUtc { get; private set; }

@@ -73,6 +73,10 @@ internal static class LauncherView
     /// <summary>What the main button's last start said (the checks it runs, where its files go, what it left out): Details.</summary>
     static string? _started;
     static string? _lines;
+    // when the page drew "Stop" for the scan going now, and the last press on the main button (a double click's second
+    // press has ClickCount 2): Stop counts only for a single press after it was drawn
+    static DateTime? _stopDrawnAt, _pressAt;
+    static int _pressCount;
     static readonly StackPanel ModsSection = new() { Margin = new Thickness(0, 20, 0, 0), Visibility = Visibility.Collapsed };
     static readonly TextBlock ModsHeading = new() { FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 0, 0, 8),
         ToolTip = "Tick the mod to check. As in MO2, the mod at the bottom wins. A disabled mod you tick is checked as if enabled; its plugins load last, where MO2 puts a newly enabled plugin." };
@@ -121,6 +125,7 @@ internal static class LauncherView
         setWork.Click += (_, _) => Try(() => L.SetWorkFolder(Work.Text));
         RunAll.Click += (_, _) => Try(() => L.Run());
         RunEvery.Click += (_, _) => Try(() => L.RunAll());
+        FullCheck.PreviewMouseLeftButtonDown += (_, e) => { _pressAt = DateTime.UtcNow; _pressCount = e.ClickCount; };
         FullCheck.Click += (_, _) => MainButton();
         CheckAgain.Click += (_, _) => Start();
         PipelineView.Switched = (id, on) => Try(() => L.SetSwitch(id, on));
@@ -385,7 +390,16 @@ internal static class LauncherView
     /// clashes (the Conflicts tab), else start a scan of the checks switched on below.</summary>
     static void MainButton()
     {
-        if (L.RunTask is { IsCompleted: false }) { Try(() => L.Main()); return; }
+        if (L.RunTask is { IsCompleted: false })
+        {
+            // Stop counts only for a single press made after the page drew "Stop" for this scan
+            if (!StartPage.StopClickCounts(_stopDrawnAt, _pressAt ?? DateTime.UtcNow, _pressAt is null ? 1 : _pressCount)) { _pressAt = null; return; }
+            _pressAt = null;
+            Try(() => L.Main(seenStop: true));
+            Status.Text = "";                                        // the line under the button says the scan was stopped
+            return;
+        }
+        _pressAt = null;
         if (L.RunState == "done" && Clashes() is { Total: > 0 })
         {
             try { Status.Text = Shell.ShowTab("Conflicts"); } catch (InvalidOperationException ex) { Status.Text = ex.Message; }
@@ -431,7 +445,13 @@ internal static class LauncherView
         catch (InvalidOperationException ex) { Line1.Text = ex.Message; return; }
         bool done = !running && L.RunState == "done";
         var b = Buttons(running, done, clashes?.Total ?? 0, one, running ? null : L.RunBlocker?.Invoke());
-        if ((FullCheck.Content as TextBlock)?.Text != b.Main) FullCheck.Content = new TextBlock { Text = b.Main, TextWrapping = TextWrapping.Wrap };
+        if ((FullCheck.Content as TextBlock)?.Text != b.Main)
+        {
+            FullCheck.Content = new TextBlock { Text = b.Main, TextWrapping = TextWrapping.Wrap };
+            // "Stop" counts as drawn once the dispatcher has rendered it (ContextIdle runs after the render pass)
+            _stopDrawnAt = null;
+            if (running) FullCheck.Dispatcher.BeginInvoke(() => { if (L.RunTask is { IsCompleted: false }) _stopDrawnAt = DateTime.UtcNow; }, DispatcherPriority.ContextIdle);
+        }
         FullCheck.Background = Theme.Brush(running ? Theme.Tile : Theme.AccentFill);
         FullCheck.IsEnabled = b.MainEnabled;
         if (b.Tip is not null) FullCheck.ToolTip = b.Tip;
@@ -597,5 +617,6 @@ internal static class StartPage
 
     /// <summary>Whether a click on Stop counts: only a single click whose press began after the page drew "Stop" for the
     /// scan going now (the second click of a double click, or a click queued while the scan started, does not).</summary>
-    internal static bool StopClickCounts(DateTime? stopDrawnAt, DateTime pressAt, int clickCount) => true;
+    internal static bool StopClickCounts(DateTime? stopDrawnAt, DateTime pressAt, int clickCount) =>
+        stopDrawnAt is { } drawn && pressAt > drawn && clickCount == 1;
 }
