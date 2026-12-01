@@ -20,13 +20,13 @@ public static class ProfileFacts
     public static Facts Read(string instance, string profile, string game)
     {
         instance = Path.GetFullPath(instance);
+        var inputs = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        void Remember(string path) { path = Path.GetFullPath(path); inputs.TryAdd(path, Hash(path)); }
+        Remember(Path.Combine(instance, "ModOrganizer.ini"));
         var folders = HarnessTarget.Folders(instance);
         string profileDir = Path.GetFullPath(Path.Combine(folders.ProfilesDir, profile));
         if (!profileDir.StartsWith(Path.GetFullPath(folders.ProfilesDir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("the named profile leaves the instance's profiles folder");
-        var inputs = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        void Remember(string path) { path = Path.GetFullPath(path); inputs.TryAdd(path, Hash(path)); }
-        Remember(Path.Combine(instance, "ModOrganizer.ini"));
         foreach (string name in new[] { "modlist.txt", "plugins.txt", "loadorder.txt" })
         {
             string file = Path.Combine(profileDir, name);

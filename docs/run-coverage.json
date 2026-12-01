@@ -7887,6 +7887,40 @@
         "--profile": "Profile name within the instance.",
         "--game": "Game folder for profile facts; no game starts."
       }
+    },
+    {
+      "id": "authorreading",
+      "kind": "script",
+      "lang": "python",
+      "path": "integration/housecarl/authorreading.py",
+      "adapter": "python",
+      "stageSource": "counted",
+      "answers": [
+        "Do the model claims quote the exact saved page, and do their proposed references and conditions match the named profile facts?"
+      ],
+      "useWhen": "Verify a recorded whole-page model reading, or record explicitly that a page has not been read.",
+      "evidence": [
+        {
+          "path": "integration/housecarl/authorreading.py",
+          "anchor": "Verify model-authored page claims against exact passages and named profile facts."
+        }
+      ],
+      "inputs": [
+        "pagetext pages.json, optional model claims and hash-bound profile facts."
+      ],
+      "outputs": [
+        "An AI-labelled reading report and advisory rules from verified resolved applicable claims."
+      ],
+      "flagCoverage": {
+        "path": "integration/housecarl/authorreading.py",
+        "parser": "argparse"
+      },
+      "modifiers": {
+        "--facts": "Current profile facts exported by pagetext.",
+        "--claims": "The model reading with exact quotes and proposed identities; absent means not read.",
+        "--pages": "The complete pagetext page document.",
+        "--out": "A new or empty folder for the verified report and rules."
+      }
     }
   ],
   "supportingEntries": [
@@ -11701,6 +11735,27 @@
         {
           "path": "integration/housecarl/tests/test_pagetext.py",
           "anchor": "Whole saved pages and factual profile inputs"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_authorreading.py",
+      "path": "integration/housecarl/tests/test_authorreading.py",
+      "kind": "script",
+      "answers": [
+        "Does the verifier reject invented quotes and stale evidence while preserving unknown conditions and unread pages?"
+      ],
+      "useWhen": "Qualify quote integrity, model attribution, factual resolution and missing-reading accounting.",
+      "inputs": [
+        "Synthetic page text, model claims and profile facts."
+      ],
+      "outputs": [
+        "Assertions for exact quote spans, stale source refusal, advisory rules and explicit unavailable states."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_authorreading.py",
+          "anchor": "Quote integrity, explicit missing readings and profile checks for model-authored claims."
         }
       ]
     }

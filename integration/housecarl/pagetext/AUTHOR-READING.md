@@ -1,0 +1,51 @@
+# Recording an AI reading
+
+Read all of `pages.json`, including each requested neighbour's whole text and
+requirements. Keep whose page each passage belongs to: "this mod" refers to that
+page's mod. Record the model's reading separately from the saved author page.
+
+Run `python integration/housecarl/authorreading.py --pages pages.json --claims
+claims.json --facts profile-facts.json --out new-verified-folder`. Omit `--facts`
+when no profile was supplied; claims then remain unresolved. Omit `--claims` to
+record an explicit unassessed report. This command neither reads a provider nor
+starts houseCARL. An evaluation's import must regenerate preparation from the raw
+archives before accepting the reading; caller-edited prepared text is not an
+authority.
+
+The claims document has `schemaVersion: 1`, `targetPageId`, a nonempty `model`,
+`readings` and `claims` arrays. When facts are supplied, `profileSha256` binds their
+exact bytes. Each reading has `pageId`, `textSha256` and `state: "read"`. A missing
+page or reading stays explicit; it never means the author had no advice.
+
+Each claim has:
+
+- A unique `id`, `pageId`, matching `textSha256`, `kind` and `interpretation`.
+  Kinds are `order`, `clash`, `requirement`, `patch`, `asset-priority`, `loot-group`
+  and `note`. Preserve a stronger instruction in `qualifier` when needed.
+- One or more `quotes`, each with `passageId`, absolute `start` and `end` Unicode
+  code-point offsets, and the exact `quote`. Cite multiple passages separately.
+- `mentions`, each with a unique `id`, `asWritten` text present in a quote,
+  `confidence` (`high`, `medium`, `low`), and `reference`. A reference names exactly
+  one `plugin` filename, integer `nexusId`, or `pageMod: true`. These identities are
+  the model's proposed interpretation; code only confirms the named profile facts.
+- Optional `condition` with the author's condition `text` and structured `check`.
+  Check kinds: `plugin-active` (plugin), `nexus-active` (nexusId), `installed-file`
+  (nexusId/fileId), `unknown`, or `all`/`any` with nested `checks`. Leaf checks can
+  use boolean `value`, default true. Undecidable installer options stay unknown.
+- An `order` claim lists its mention ids in load-order sequence. A `clash` needs
+  a `symptom` and mentions of the other mod or plugin. Other claims remain in the
+  report without creating an ordering rule.
+
+The verifier rejects a changed quote, wrong page/passage/span/hash, stale archive,
+or changed profile inputs. It labels every accepted claim **AI reading of the
+author's page**. It does not assess whether an interpretation is correct.
+Resolution is `resolved`, `not-in-this-profile`, or `cannot-be-resolved`. An
+ambiguous Nexus mapping never selects one plugin on the model's behalf.
+
+Only quote-verified, resolved order claims with true conditions enter
+`rules-ID.json`, using the existing advisory OrderRules format. That checker
+measures relative precedence only; qualifiers such as "immediately" remain in
+`report-ID.json` without a claim of having checked them. Applicable clashes retain
+their symptom separately and do not imply that changing load order fixes them.
+The report retains all claims, conditions, quotes, resolution reasons and page
+availability, including unknown and inapplicable readings.

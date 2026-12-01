@@ -75,7 +75,8 @@ try
             File.WriteAllText(Path.Combine(output, textName), text, new UTF8Encoding(false));
             pageDocs.Add(new { pageId = id, status = "available", name = mod.GetProperty("name").GetString(),
                 url = $"https://www.nexusmods.com/skyrimspecialedition/mods/{id}", readDate = raw.ReadDate, readAt = raw.ReadAt,
-                source = new { kind = pages.ContainsKey(id) ? "saved-archive" : "named-catalogue", path = raw.SourcePath, sha256 = raw.Sha256 },
+                source = new { kind = pages.ContainsKey(id) ? "saved-archive" : "named-catalogue", path = raw.SourcePath,
+                    catalog = pages.ContainsKey(id) ? null : catalog, sha256 = raw.Sha256 },
                 text, textFile = textName, textSha256 = PageWords.Hash(text), spanUnit = "unicode-code-points",
                 passages = PageWords.Passages(text),
                 requirements = mod.GetProperty("modRequirements").GetProperty("nexusRequirements").GetProperty("nodes").Clone() });

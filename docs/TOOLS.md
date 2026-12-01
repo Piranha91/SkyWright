@@ -43,6 +43,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do the geometry probes leave out activators and doors whose base record has no model, set editor markers aside by name, and keep a marker carrying a collision primitive unjudged?](#tool-_geometry-harness-tests-test_modelless_activators_doors.py) — `_geometry-harness/tests/test_modelless_activators_doors.py`
 - [Do the island box rule and flag rule hold on every navmesh info map entry of the base game?](#tool-_geometry-harness-tests-navi_floor.py) — `_geometry-harness/tests/navi_floor.py`
 - [Do the load-order and geometry rules pass their constructed known-answer cases?](#tool-proofprobe) — `proofprobe`
+- [Do the model claims quote the exact saved page, and do their proposed references and conditions match the named profile facts?](#tool-authorreading) — `authorreading`
 - [Do the module entry points default to the owned reader and preserve explicit command precedence?](#tool-integration-housecarl-tests-test_reader_defaults.py) — `integration/housecarl/tests/test_reader_defaults.py`
 - [Do the report and reel give a verdict and next step per patch, say unfinished testing first, name one patch per outcome, show every produced picture, and plan the reel's counts, labels, pages and closing in the report's terms?](#tool-integration-housecarl-tests-test_reader_rules.py) — `integration/housecarl/tests/test_reader_rules.py`
 - [Do the report and reel say a single case in the singular, one reason per unchecked check, offline renders as renders, the location list's share of the load order, places by name or grid, forward-versus-carry-both, worse patch placements, a patch's lines on its own pair only, and relative PDF links?](#tool-integration-housecarl-tests-test_report_reel_batch.py) — `integration/housecarl/tests/test_report_reel_batch.py`
@@ -204,6 +205,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the surface-crossing primitive match hand-built known answers?](#tool-crossprobe) — `crossprobe`
 - [Does the unreadable mesh classification diagnostic satisfy its expected contract?](#tool-viewprobe.unreadable-asset-smoke) — `viewprobe.unreadable-asset-smoke`
 - [Does the unreadable plugin refusal diagnostic satisfy its expected contract?](#tool-viewprobe.plugin-read-selftest) — `viewprobe.plugin-read-selftest`
+- [Does the verifier reject invented quotes and stale evidence while preserving unknown conditions and unread pages?](#tool-integration-housecarl-tests-test_authorreading.py) — `integration/housecarl/tests/test_authorreading.py`
 - [Does the visibility mask evidence diagnostic satisfy its expected contract?](#tool-viewprobe.mask-evidence-selftest) — `viewprobe.mask-evidence-selftest`
 - [Does the winning reference selection diagnostic satisfy its expected contract?](#tool-viewprobe.winning-refs-selftest) — `viewprobe.winning-refs-selftest`
 - [Does this camera point sit inside placed physical geometry?](#tool-viewprobe.inside-at) — `viewprobe.inside-at`
@@ -1974,6 +1976,28 @@ Modifiers (do not select a separate mode):
 - `--refresh` — Only offline is accepted; fetch newer evidence through an installed provider separately.
 - `--with` — Name a neighbour mod (repeatable): its page name becomes known, and its page is read for clashes and rules naming the --mod mod.
 
+<a id="tool-authorreading"></a>
+
+### authorreading
+
+**Do the model claims quote the exact saved page, and do their proposed references and conditions match the named profile facts?**
+
+Verify a recorded whole-page model reading, or record explicitly that a page has not been read.
+
+Inputs: pagetext pages.json, optional model claims and hash-bound profile facts.
+
+Outputs: An AI-labelled reading report and advisory rules from verified resolved applicable claims.
+
+Source: [integration/housecarl/authorreading.py](../integration/housecarl/authorreading.py) — `Verify model-authored page claims against exact passages and named profile facts.`
+
+
+Modifiers (do not select a separate mode):
+
+- `--claims` — The model reading with exact quotes and proposed identities; absent means not read.
+- `--facts` — Current profile facts exported by pagetext.
+- `--out` — A new or empty folder for the verified report and rules.
+- `--pages` — The complete pagetext page document.
+
 <a id="tool-blockprobe"></a>
 
 ### blockprobe
@@ -3655,6 +3679,21 @@ Inputs: capture_acquire with its viewprobe call answered by a stand-in and its t
 Outputs: One GREEN, RED or CRASH line per case (C1890-C1899, C1930-C1933, C1935-C1939, C1960-C1961).
 
 Source: [integration/housecarl/tests/test_alpha_card_capture.py](../integration/housecarl/tests/test_alpha_card_capture.py) — `Known answers for the interim alpha-card capture rule and the stale image key`
+
+
+<a id="tool-integration-housecarl-tests-test_authorreading.py"></a>
+
+### integration/housecarl/tests/test_authorreading.py
+
+**Does the verifier reject invented quotes and stale evidence while preserving unknown conditions and unread pages?**
+
+Qualify quote integrity, model attribution, factual resolution and missing-reading accounting.
+
+Inputs: Synthetic page text, model claims and profile facts.
+
+Outputs: Assertions for exact quote spans, stale source refusal, advisory rules and explicit unavailable states.
+
+Source: [integration/housecarl/tests/test_authorreading.py](../integration/housecarl/tests/test_authorreading.py) — `Quote integrity, explicit missing readings and profile checks for model-authored claims.`
 
 
 <a id="tool-integration-housecarl-tests-test_capture_acquire.py"></a>
