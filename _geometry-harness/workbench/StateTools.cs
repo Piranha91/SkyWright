@@ -971,12 +971,12 @@ internal sealed class StateTools
                 {
                     @ref = k.ToString(), @base = ro.Ref.BaseEditorId, cell = sc.CellOf(k), parts = ro.Shapes.Count,
                     drawn = PoseJson(sc.Session.Current(k)),
-                    loadOrder = PoseJson(RefPlacementEdit.BakedPose(ro.Ref)),
+                    loadOrder = PoseJson(sc.Session.LoadOrderPose(k)),
                     written = written ? new { patch = w.Patch, pose = PoseJson(w.Pose) } : null,
                     stagedEdits = staged, disabled = sc.Session.IsDisabled(k),
                     view = sc.Session.IsDisabled(k) ? $"the view hides {k}: it is {(staged > 0 ? "staged" : $"written to {w.Patch}")} to be initially disabled"
                          : staged > 0 ? $"the view shows {k} at its staged pose, which is not written yet"
-                         : written ? EditSession.WrittenLabel(k, w.Patch)
+                         : written ? EditSession.WrittenLabel(k, w.Patch, sc.Session.InPlaceOf(k) is not null)
                          : $"the view shows {k} where the load order places it",
                 };
             }

@@ -266,7 +266,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             PartnerNote ?? "";
         string written = _session.Selected is { } dk && _session.IsDisabled(dk)
                            ? "\nthe view hides " + dk + ": it is " + (_session.WrittenDisabled.Contains(dk) ? $"written initially disabled to {_session.Written[dk].Patch}, not enabled" : "staged to be disabled") + " (hold Space to see it)"
-                       : _session.Selected is { } wk && _session.Written.TryGetValue(wk, out var wv) ? "\n" + EditSession.WrittenLabel(wk, wv.Patch)
+                       : _session.Selected is { } wk && _session.Written.TryGetValue(wk, out var wv) ? "\n" + EditSession.WrittenLabel(wk, wv.Patch, _session.InPlaceOf(wk) is not null)
                        : _session.Selected is { } sk2 && _session.Pending.Any(e => e.Ref == sk2) ? "\nthe view shows " + sk2 + " at its staged place" + (_session.IsNudged(sk2) ? " (a nudge)" : "") + " (hold Space to see where the load order places it)"
                        : _session.Selected is { } bk ? "\nthe view shows " + bk + " where the load order places it" : "";
         string recheck = Rechecking ? "re-checking" : LastRecheck is { } lr ? $"last re-check: {lr.Row.Word}, {lr.New.Count} new" : RecheckRefusal is { } rr ? "re-check refused: " + rr : "";
@@ -310,8 +310,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     void RunWindow()
     {
         var undo = new Button { Content = "Undo (Ctrl+Z)", Margin = new Thickness(4) };
-        var dry = new Button { Content = "Dry run", Margin = new Thickness(4) };
-        var write = new Button { Content = "Write patch", Margin = new Thickness(4) };
+        var dry = _dryButton;
+        var write = _writeButton;
         undo.Click += (_, _) => { _session.Undo(); AfterStage(); };
         // the bar's Dry run and Write patch: the commit, whose every refusal is said in the banner (CommitAsync)
         // Write to: a new patch, or (Allow editing on) the plugin itself that places the staged objects
@@ -2905,6 +2905,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                     ? _session.Line(new PendingEdit(k, _session.Pending.First(e => e.Ref == k).Before, _session.Current(k), _session.IsDisabled(k), _session.Pending.Last(e => e.Ref == k).Nudge), _session.RefOf(k).Ref.BaseEditorId)
                     : _session.WrittenDisabled.Contains(k) ? $"written to {_session.Written[k].Patch}: {_session.RefOf(k).Ref.BaseEditorId ?? k.ToString()}, initially disabled (the plugin is not enabled)"
                     : _session.WrittenNudged.Contains(k) ? NudgeRule.WrittenLine(_session.RefOf(k).Ref.BaseEditorId ?? k.ToString(), _session.Written[k].Patch, _session.NudgeRechecked(k))
+                    : _session.InPlaceOf(k) is not null ? $"written into {_session.Written[k].Patch} itself: {_session.RefOf(k).Ref.BaseEditorId ?? k.ToString()}"
                     : $"written to {_session.Written[k].Patch}: {_session.RefOf(k).Ref.BaseEditorId ?? k.ToString()}";
                 var revert = new Button { Content = "Revert", Margin = new Thickness(4, 0, 0, 0), ToolTip = staged ? "drop this object's staged edits" : "remove this object's override from its patch" };
                 var key = k;
@@ -2983,16 +2984,20 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         return item.IsEnabled ? $"Write to: {plugin}" : $"Write to offers {plugin} greyed: {item.ToolTip}";
     }
 
+    /// <summary>The writes into existing plugins this session made, a stack per plugin: what undo needs.</summary>
+    readonly InPlaceWrites _inPlace = new();
+
     /// <summary>The Write to choice, kept for the objects staged when it was made.</summary>
     readonly WriteToChoice _writeChoice = new();
 
+    readonly Button _dryButton = new() { Content = "Dry run", Margin = new Thickness(4) };
+    readonly Button _writeButton = new() { Content = "Write patch", Margin = new Thickness(4) };
+
     IEnumerable<FormKey> StagedKeys() => _session.Pending.Select(e => e.Ref).Distinct();
 
-    /// <summary>The writes into existing plugins this session made, by each object they changed: what undo needs.</summary>
-    readonly Dictionary<FormKey, PluginEditWrite> _intoWrites = new();
-
     /// <summary>Dry-run or write the staged edits into the existing plugin <paramref name="plugin"/> itself (Write to, the
-    /// script's <c>commitinto</c>): <see cref="PatchWriter.CommitIntoAsync"/>, every refusal said in the banner.</summary>
+    /// script's <c>commitinto</c>): <see cref="PatchWriter.CommitIntoAsync"/>, every refusal said in the banner. A write that failed and left the plugin changed is kept as a write, so its
+    /// objects show as written and Revert is offered.</summary>
     internal async Task<string?> CommitIntoAsync(bool dryRun, string plugin)
     {
         CommitRefusal = null;
@@ -3004,8 +3009,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
             if (done is not null)
             {
-                _session.MarkWritten(done.Plugin);
-                foreach (var r in done.Refs) _intoWrites[r] = done;
+                _inPlace.Written(_session, done);
                 if ((net.FirstOrDefault(e => e.Ref == _session.Selected) ?? net.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
             }
             Shell.SetBanner(said.Split('\n')[0]);
@@ -3013,6 +3017,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         }
         catch (Exception ex)
         {
+            if (ex is PluginLeftChangedException left) _inPlace.LeftChanged(_session, left.Standing);
             CommitRefusal = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
             Say("refused: " + CommitRefusal);
             Shell.SetBanner(CommitRefusal);
@@ -3021,19 +3026,23 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>Undo a written edit: its override is removed from the patch, and the view draws the load order's place. An
-    /// edit written into an existing plugin takes back that whole write: the plugin is returned to its backup.</summary>
+    /// edit written into an existing plugin takes back that whole write, the newest of its plugin first: the plugin is
+    /// returned to its backup, and its objects are drawn where the plugin's file then places them.</summary>
     internal async Task<string> RevertWrittenAsync(FormKey key)
     {
-        if (_intoWrites.TryGetValue(key, out var into))
+        if (_inPlace.Routes(_session, key))
         {
+            var into = _inPlace.ToRevert(_session, key);
             var back = await Task.Run(() => ExistingPlugin.Undo(into));
-            foreach (var r in into.Refs) { _intoWrites.Remove(r); _session.ForgetWritten(r); }
+            _inPlace.Reverted(_session, into);
             return back;
         }
         if (!_session.Written.TryGetValue(key, out var w)) throw new InvalidOperationException($"{key} has no written edit to undo.");
         var folder = PatchFolderOf(w.Patch) ?? throw new InvalidOperationException($"the folder holding {w.Patch} was not found under the write target, so its override cannot be removed.");
         var said = await (await WriterAsync()).RevertWrittenAsync(key, folder);
         _session.ForgetWritten(key);
+        // a write into a plugin that still holds the object: it points at that write again
+        _inPlace.Remark(_session, key);
         return said;
     }
 

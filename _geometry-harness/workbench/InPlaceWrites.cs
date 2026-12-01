@@ -1,0 +1,117 @@
+using Mutagen.Bethesda.Plugins;
+using ViewProbe;
+
+namespace Workbench;
+
+/// <summary>The writes into existing plugins this session made, kept per plugin as a stack, newest last (the review's
+/// must-fix 3). Revert takes back the newest write of a plugin: its backup is put back, and each of its objects is drawn
+/// where the plugin's file now places it, as written by the write before it when one still holds it. An older write is
+/// refused while a newer one into the same plugin stands. An object written to a new patch since points at that patch.</summary>
+internal sealed class InPlaceWrites
+{
+    readonly Dictionary<string, List<PluginEditWrite>> _stacks = new(StringComparer.OrdinalIgnoreCase);
+
+    static string KeyOf(string pluginPath) => Path.GetFullPath(pluginPath);
+
+    internal static InPlaceMark MarkOf(PluginEditWrite w) => new(w.Plugin, w.PluginPath, w.BackupPath);
+
+    /// <summary>A write's later write into the same plugin stands, so it cannot be taken back first.</summary>
+    internal static string LaterFirst(FormKey key, PluginEditWrite w, PluginEditWrite newest) =>
+        $"{key} was written into {w.Plugin} at {w.At:HH:mm:ss}, and a later write into {w.Plugin} at {newest.At:HH:mm:ss} stands, so revert the later write first.";
+
+    /// <summary>A write into a plugin made before SkyWright was last closed: this session has no record of it to undo.</summary>
+    internal static string EarlierSession(FormKey key, InPlaceMark mark) => mark.Backup is { } b
+        ? $"{key} was written into {mark.Plugin} before SkyWright was last closed, so this session cannot undo that write; to undo it by hand, close the game and MO2 and copy {b} over {mark.PluginPath}."
+        : $"{key} was written into {mark.Plugin} before SkyWright was last closed, with Auto backups off, so there is no backup to undo it from; restore {mark.Plugin} from your mod manager (reinstall the mod).";
+
+    /// <summary>After a write into a plugin: pushed onto that plugin's stack, and the staged objects shown as written into it.</summary>
+    internal void Written(EditSession session, PluginEditWrite w)
+    {
+        Push(w);
+        session.MarkWritten(w.Plugin, MarkOf(w));
+    }
+
+    /// <summary>A write that failed and left its plugin changed (<see cref="PluginLeftChangedException"/>): kept as a write,
+    /// so Revert is offered, and its objects drawn where the plugin's file now places them.</summary>
+    internal void LeftChanged(EditSession session, PluginEditWrite w)
+    {
+        Written(session, w);
+        foreach (var r in w.Refs) Redraw(session, w.PluginPath, r, w);
+    }
+
+    void Push(PluginEditWrite w)
+    {
+        if (!_stacks.TryGetValue(KeyOf(w.PluginPath), out var s)) _stacks[KeyOf(w.PluginPath)] = s = new();
+        s.Add(w);
+    }
+
+    /// <summary>The newest standing write into the plugin at <paramref name="pluginPath"/> that holds <paramref name="key"/>.</summary>
+    PluginEditWrite? Holding(string pluginPath, FormKey key) =>
+        _stacks.TryGetValue(KeyOf(pluginPath), out var s) ? s.LastOrDefault(w => w.Refs.Contains(key)) : null;
+
+    /// <summary>Revert of <paramref name="key"/> takes back a write into a plugin (not a patch's override).</summary>
+    internal bool Routes(EditSession session, FormKey key) => session.InPlaceOf(key) is not null;
+
+    /// <summary>The write Revert of <paramref name="key"/> takes back, or the one sentence refusing it.</summary>
+    internal PluginEditWrite ToRevert(EditSession session, FormKey key)
+    {
+        var mark = session.InPlaceOf(key) ?? throw new InvalidOperationException($"{key} has no write into a plugin to undo.");
+        var w = Holding(mark.PluginPath, key) ?? throw new InvalidOperationException(EarlierSession(key, mark));
+        var stack = _stacks[KeyOf(mark.PluginPath)];
+        if (!ReferenceEquals(stack[^1], w)) throw new InvalidOperationException(LaterFirst(key, w, stack[^1]));
+        return w;
+    }
+
+    /// <summary>After <paramref name="w"/> was undone (<see cref="ExistingPlugin.Undo"/>): taken off its stack, and each of its
+    /// objects drawn from the plugin's file, never from an earlier read.</summary>
+    internal void Reverted(EditSession session, PluginEditWrite w)
+    {
+        var stack = _stacks[KeyOf(w.PluginPath)];
+        if (stack.Count > 0 && ReferenceEquals(stack[^1], w)) stack.RemoveAt(stack.Count - 1);
+        foreach (var r in w.Refs) Redraw(session, w.PluginPath, r, Holding(w.PluginPath, r));
+    }
+
+    /// <summary>Revert of <paramref name="key"/>'s write into a plugin, start to end (the tests' and the state tools' route;
+    /// the window runs <see cref="ExistingPlugin.Undo"/> off its thread between <see cref="ToRevert"/> and <see cref="Reverted"/>).</summary>
+    internal string Revert(EditSession session, FormKey key)
+    {
+        var w = ToRevert(session, key);
+        var said = ExistingPlugin.Undo(w);
+        Reverted(session, w);
+        return said;
+    }
+
+    /// <summary>After a patch's override of <paramref name="key"/> was removed: when a write into a plugin still holds the
+    /// object, it is shown as written by that write again, where the plugin's file places it.</summary>
+    internal void Remark(EditSession session, FormKey key)
+    {
+        if (session.Written.ContainsKey(key)) return;
+        var w = _stacks.Values.Select(s => s.LastOrDefault(x => x.Refs.Contains(key))).OfType<PluginEditWrite>().OrderByDescending(x => x.At).FirstOrDefault();
+        if (w is not null) Redraw(session, w.PluginPath, key, w);
+    }
+
+    /// <summary>Draw <paramref name="key"/> where the plugin's file places it now: as written by <paramref name="standing"/>
+    /// when one still holds it, else as the load order places it; an object written to a new patch since keeps that patch.</summary>
+    static void Redraw(EditSession session, string pluginPath, FormKey key, PluginEditWrite? standing)
+    {
+        if (!session.IsDrawn(key)) return;
+        var (pose, disabled) = ReadFromFile(pluginPath, key);
+        bool toPatch = session.Written.ContainsKey(key) && session.InPlaceOf(key) is null;
+        if (pose is not { } p) { if (!toPatch) session.ForgetWritten(key); return; }
+        if (toPatch) session.PlacedBy(key, p, keepWritten: true);
+        else if (standing is not null) session.ShowWrittenInPlace(key, p, MarkOf(standing), disabled);
+        else session.PlacedBy(key, p);
+    }
+
+    /// <summary>The object's placement and initially-disabled flag in the plugin's file, read by Mutagen; null when the
+    /// file does not hold it.</summary>
+    internal static (RefPlacementEdit.Pose? Pose, bool Disabled) ReadFromFile(string pluginPath, FormKey key)
+    {
+        using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(pluginPath, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
+        var r = mod.EnumerateMajorRecords<Mutagen.Bethesda.Skyrim.IPlacedObjectGetter>().FirstOrDefault(x => x.FormKey == key);
+        if (r?.Placement is not { } p) return (null, false);
+        return (new RefPlacementEdit.Pose(new SkyWright.Engine.Vec3(p.Position.X, p.Position.Y, p.Position.Z),
+                                          new SkyWright.Engine.Vec3(p.Rotation.X, p.Rotation.Y, p.Rotation.Z), r.Scale ?? 1f),
+                (r.MajorRecordFlagsRaw & 0x800) != 0);
+    }
+}
