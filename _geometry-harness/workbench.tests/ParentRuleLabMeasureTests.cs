@@ -42,6 +42,8 @@ public sealed class ParentRuleLabMeasureTests
         var byElement = new Dictionary<string, (int Count, Dictionary<string, int> Sets)>(StringComparer.Ordinal);
         var refusals = new Dictionary<string, int>(StringComparer.Ordinal);
         var openByKind = new Dictionary<string, int>(StringComparer.Ordinal);
+        int heldBack = 0;
+        var heldBackSets = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var (key, kind) in held)
         {
             if (clock.Elapsed.TotalSeconds > budgetS) break;
@@ -56,6 +58,13 @@ public sealed class ParentRuleLabMeasureTests
                 var why = System.Text.RegularExpressions.Regex.Replace(refusal ?? "", "[0-9A-F]{6}:[^ ,;']+|'[^']*'", "X");
                 refusals[why] = refusals.GetValueOrDefault(why) + 1;
                 continue;
+            }
+            // held-back rows (an exterior cell's water height kept at today's level) never block a write: counted beside
+            foreach (var row in plan.Rows.Where(r => r.Why == "held back"))
+            {
+                heldBack++;
+                string set = string.Join(", ", row.NotTaken);
+                heldBackSets[set] = heldBackSets.GetValueOrDefault(set) + 1;
             }
             if (plan.Settled) { clean++; continue; }
             open++;
@@ -78,6 +87,8 @@ public sealed class ParentRuleLabMeasureTests
         };
         foreach (var (label, (count, sets)) in byElement.OrderByDescending(kv => kv.Value.Count))
             lines.Add($"  {count,6}  {label}: " + string.Join(" | ", sets.OrderByDescending(s => s.Value).Take(3).Select(s => $"{s.Value}x [{s.Key}]")));
+        lines.Add($"held-back rows (an exterior cell's water height kept at the level the game shows today; not a choice, never blocks a write) {heldBack}"
+                  + (heldBack == 0 ? "" : ", by the plugins whose change was not carried: " + string.Join(" | ", heldBackSets.OrderByDescending(s => s.Value).Take(5).Select(s => $"{s.Value}x [{s.Key}]"))));
         lines.Add("refusals before planning (record names masked):");
         foreach (var (why, n) in refusals.OrderByDescending(kv => kv.Value).Take(10)) lines.Add($"  {n,6}  {why}");
         File.WriteAllLines(outFile, lines);
