@@ -89,22 +89,54 @@ public sealed class ArchiveMemoryTests : IDisposable
         Assert.Equal(nif.LongLength, stats.MaterializedBytes);   // the one file, read once, into memory
     }
 
+    /// <summary>Through the scene's own start (SceneSessionReuse.Begin, which TexturedScene calls with the same arguments):
+    /// the session's kept resolver serves the old archive's bytes until the archive is replaced; the next scene then starts
+    /// the session over once, says so once, and its new resolver reads the new bytes; a later scene that reads nothing from
+    /// the archive keeps the session (the changed archive's table was dropped with the restart).</summary>
     [Fact]
-    public void An_archive_replaced_during_the_session_is_seen_by_the_next_resolver()
+    public void A_replaced_archive_restarts_the_session_once_through_the_scene_start()
     {
         var archive = WriteArchive(Box(32));
         using var assets = Assets(archive);
-        var session = new SceneSessionReuse();
-        var first = Resolver(assets, Path.Combine(_dir, "x1"));
-        string p1 = first.ResolveAssetPath(Rel)!;
-        Assert.Equal(Box(32), first.ReadResolvedBytes(p1));
-        Assert.Null(session.ArchiveChanged(ArchiveEntryTables.For(assets)));
+        var said = new List<string>();
+        int made = 0;
+        GameAssetResolver Scene()
+        {
+            var s = SceneSessionReuse.Begin(assets, reuseKind: true, lean: false, said.Add)!;
+            return s.Assets("k", () => { made++; return new CellAssets(Resolver(assets, Path.Combine(_dir, "x" + made)), null!); }).Resolver;
+        }
+        var first = Scene();
+        Assert.Equal(Box(32), first.ReadResolvedBytes(first.ResolveAssetPath(Rel)!));
+        Assert.Same(first, Scene());                                // an unchanged archive: the session keeps its resolver
+        Assert.Empty(said);
         var stamp = File.GetLastWriteTimeUtc(archive);
         WriteArchive(Box(64));
         File.SetLastWriteTimeUtc(archive, stamp.AddSeconds(5));
-        // the scene's stamp check sees the change and starts the session over with a new resolver, which reads the new bytes
-        Assert.Equal(Path.GetFullPath(archive), session.ArchiveChanged(ArchiveEntryTables.For(assets)), ignoreCase: true);
-        var next = Resolver(assets, Path.Combine(_dir, "x2"));
-        Assert.Equal(Box(64), next.ReadResolvedBytes(next.ResolveAssetPath(Rel)!));
+        var second = Scene();                                       // the modder replaced the archive: start over, once
+        Assert.NotSame(first, second);
+        Assert.Equal(2, made);
+        Assert.Single(said);
+        Assert.Contains("SwTest.bsa changed on disk since this session read it", said[0]);
+        Assert.Same(second, Scene());                               // a scene that reads nothing from it: no second restart
+        Assert.Single(said);
+        Assert.Equal(Box(64), second.ReadResolvedBytes(second.ResolveAssetPath(Rel)!));
+        Assert.Same(second, Scene());                               // read again: its new table carries the new stamp
+        Assert.Single(said);
+        Assert.Equal(2, made);
     }
+
+    /// <summary>The lean way through the same start: the session's kept reads are dropped and the scene keeps nothing.</summary>
+    [Fact]
+    public void The_lean_way_drops_what_the_session_kept_and_keeps_nothing()
+    {
+        using var assets = Assets(WriteArchive(Box(32)));
+        var kept = SceneSessionReuse.Begin(assets, reuseKind: true, lean: false, _ => { })!;
+        kept.Assets("k", () => new CellAssets(null!, null!));
+        Assert.Null(SceneSessionReuse.Begin(assets, reuseKind: true, lean: true, _ => { }));
+        int made = 0;
+        SceneSessionReuse.Begin(assets, reuseKind: true, lean: false, _ => { })!.Assets("k", () => { made++; return new CellAssets(null!, null!); });
+        Assert.Equal(1, made);
+        Assert.Null(SceneSessionReuse.Begin(assets, reuseKind: false, lean: false, _ => { }));
+    }
+
 }

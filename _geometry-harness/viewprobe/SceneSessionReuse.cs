@@ -88,11 +88,33 @@ internal sealed class SceneSessionReuse
     /// <summary>The first archive whose size or write time differs from when this session first read its table, or null.
     /// The session's resolver serves what it extracted from the old archive, so a change starts the session over
     /// (<see cref="Restart"/>).</summary>
-    internal string? ArchiveChanged(ArchiveEntryTables tables)
+    internal string? ArchiveChanged(ArchiveEntryTables tables) => ChangedArchives(tables).FirstOrDefault();
+
+    /// <summary>Every archive whose size or write time differs from when this session read its table.</summary>
+    internal static List<string> ChangedArchives(ArchiveEntryTables tables)
+        => tables.Stamps.Where(t => !SkyWright.Core.FileStamp.Of(t.Path).Equals(t.Stamp)).Select(t => t.Path).ToList();
+
+    /// <summary>The start of one of the window's scenes (TexturedScene calls this, and the tests call it the same way):
+    /// the session this scene keeps its reads in, or null when it keeps none. Not a reuse kind of build: null. The lean
+    /// way: what the session kept is dropped and null (the scene makes its own). An archive changed since the session read
+    /// its table: the session starts over, the changed archives' tables are dropped (so a later scene that reads nothing
+    /// from them does not start over again; one that does reads the new table), and <paramref name="say"/> is given one
+    /// line.</summary>
+    internal static SceneSessionReuse? Begin(SkyWright.Core.AssetResolver assets, bool reuseKind, bool lean, Action<string> say)
     {
-        foreach (var (path, stamp) in tables.Stamps)
-            if (!SkyWright.Core.FileStamp.Of(path).Equals(stamp)) return path;
-        return null;
+        if (!reuseKind) return null;
+        var session = For(assets);
+        if (lean) { session.Restart(); return null; }
+        var tables = ArchiveEntryTables.For(assets);
+        var changed = ChangedArchives(tables);
+        if (changed.Count > 0)
+        {
+            session.Restart();
+            foreach (var path in changed) tables.Forget(path);
+            string names = Path.GetFileName(changed[0]) + (changed.Count > 1 ? $" and {changed.Count - 1} other archive(s)" : "");
+            say($"session reuse: {names} changed on disk since this session read it; its files are read again and nothing earlier scenes read is reused");
+        }
+        return session;
     }
 
     /// <summary>Drop the resolver, its pixel cache and every kept read: the next scene makes new ones.</summary>

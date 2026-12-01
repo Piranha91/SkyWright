@@ -40,6 +40,11 @@ internal sealed class ArchiveEntryTables
     /// <summary>Archive tables read so far (one per archive used).</summary>
     internal int TablesRead => _archives.Values.Sum(a => { lock (a) return a.Scope.TablesRead; });
 
+    /// <summary>Drop an archive's table (a session starting over because the archive changed on disk,
+    /// SceneSessionReuse.Begin): its next read reads the table again and takes a new stamp; until then it is not among
+    /// <see cref="Stamps"/>, so a session that reads nothing more from it does not start over again.</summary>
+    internal void Forget(string archivePath) => _archives.TryRemove(Path.GetFullPath(archivePath), out _);
+
     /// <summary>As <see cref="SkyWright.Core.AssetResolver.TryReadArchiveEntry"/>, through this object's table of the archive.</summary>
     internal byte[]? TryRead(string archivePath, string entryPath)
     {

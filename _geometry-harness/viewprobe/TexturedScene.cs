@@ -945,16 +945,14 @@ static class TexturedScene
         }
         // The window's own whole-scene builds keep their resolver, pixel cache and mesh reads for the session's next scene
         // (SceneSessionReuse.cs); every other kind of build keeps its own lifetime. The lean way keeps nothing: what the
-        // session kept is dropped and this scene makes its own.
+        // session kept is dropped and this scene makes its own. An archive changed since the session read it starts the
+        // session over, once (SceneSessionReuse.Begin), said in the app log and the run log.
         bool reuseKind = windowBuild && meshReadHooks is null && Environment.GetEnvironmentVariable("VP_NIF_DUMP") is not { Length: > 0 };
-        if (reuseKind && memoryRoute!.Lean) SceneSessionReuse.For(assets).Restart();
-        var reuse = reuseKind && !memoryRoute!.Lean ? SceneSessionReuse.For(assets) : null;
-        // an archive changed since the session read it: its extracted files are stale, so the session starts over
-        if (reuse?.ArchiveChanged(ArchiveEntryTables.For(assets)) is { } changedArchive)
+        var reuse = SceneSessionReuse.Begin(assets, reuseKind, memoryRoute?.Lean == true, line =>
         {
-            reuse.Restart();
-            Console.WriteLine($"   session reuse: {Path.GetFileName(changedArchive)} changed on disk since this session read it; its files are read again and nothing earlier scenes read is reused");
-        }
+            Console.WriteLine("   " + line);
+            SkyWright.RunLog.RunLog.Current?.Note(line);
+        });
         bool reusedAssets = false;
         var scopedAssets = live is not null ? live.Assets : cellScene is not null ? cellScene.Assets(MakeAssets)
             : reuse is not null ? reuse.Assets(string.Join("|", dataDir, string.Join(";", folders), TexturePolicy.Current.Token), () => { reusedAssets = true; return MakeAssets(); })
