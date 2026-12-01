@@ -24,7 +24,7 @@ namespace ViewProbe;
 ///     them. Failing a run over these would fail every healthy render, which is why the rule below
 ///     turns on whether the READ succeeded and never on whether the result was empty.
 ///   * <b>present and unreadable</b> — the file was found and the read failed: the parser refused it,
-///     the decoder threw, the extraction failed, or it vanished between being resolved and being
+///     the decoder threw, reading it out of its archive failed, or it vanished between being resolved and being
 ///     opened. THIS is the one that must never be rendered around in silence.
 ///
 /// The third class fails the run (exit 3) unless the caller deliberately opts out. The opt-out is
@@ -74,7 +74,17 @@ static class UnreadableAssets
         }
     }
 
-    public static IReadOnlyList<Entry> Entries { get { lock (Gate) return Found.ToArray(); } }
+    /// <summary>Everything this process recorded, by kind and asset: an archive extraction failure is recorded by whichever
+    /// read-ahead worker met it (TexturedScene.ReadAhead), in the order the workers finish, so the order found is not
+    /// stable between runs and is not given out.</summary>
+    public static IReadOnlyList<Entry> Entries
+    {
+        get
+        {
+            lock (Gate)
+                return Found.OrderBy(e => e.Kind, StringComparer.Ordinal).ThenBy(e => e.Asset, StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+    }
     public static int Count { get { lock (Gate) return Found.Count; } }
 
     /// <summary>Remember one, for the exit code and the report. Returns the entry either way, so a
@@ -84,10 +94,11 @@ static class UnreadableAssets
     /// block and the run record all read what this returns — so a path too long for the library's
     /// reader is named once, in the reason, for whichever kind of asset hit it. See
     /// <see cref="AssetPathBudget"/> for what was measured and why an archive entry is left
-    /// alone.</summary>
-    public static Entry Record(string kind, string asset, string? resolved, string reason)
+    /// alone. An archived asset served from memory (<paramref name="inMemory"/>) has no file at its resolved path, so its
+    /// length is never the cause.</summary>
+    public static Entry Record(string kind, string asset, string? resolved, string reason, bool inMemory = false)
     {
-        var e = new Entry(kind, asset, resolved, reason + AssetPathBudget.Clause(kind, resolved));
+        var e = new Entry(kind, asset, resolved, reason + (inMemory ? null : AssetPathBudget.Clause(kind, resolved)));
         lock (Gate)
         {
             if (!Found.Any(f => f.Kind == kind && string.Equals(f.Asset, asset, StringComparison.OrdinalIgnoreCase)))
@@ -96,12 +107,14 @@ static class UnreadableAssets
         return e;
     }
 
-    /// <summary>An extraction that failed: the asset IS in an archive — it was located there — and
-    /// could not be written out. Recorded where it happens because the library turns it into the same
-    /// "not found" everything else collapses into.</summary>
-    public static void ExtractionFailed(string subpath, string archive, string? error)
+    /// <summary>An archived file that could not be read out: the asset IS in an archive — it was located there — and
+    /// its bytes could not be had, whether the scene reads archived files into memory (the fast way) or extracts them
+    /// to disk (the lean way, a depth measurement); the same sentence either way, the error saying what failed.
+    /// Recorded where it happens because the library turns it into the same "not found" everything else collapses
+    /// into.</summary>
+    public static void ArchiveReadFailed(string subpath, string archive, string? error)
         => Record("archive", subpath, archive,
-                  "found in an archive and the extraction failed: " + (error ?? "(no detail)"));
+                  "found in an archive and could not be read out of it: " + (error ?? "(no detail)"));
 
     /// <summary>What THIS SHOT found, as opposed to what the process has accumulated. A worklist
     /// runs many shots through one process: a census line, or a report block, that carried an
@@ -128,10 +141,25 @@ static class UnreadableAssets
 
     public static IReadOnlyList<Entry> ShotNotDrawnByRule { get { lock (Gate) return ThisShotByRule.Values.ToArray(); } }
 
-    /// <summary>What this shot found, in the order it was found.</summary>
+    /// <summary>What this shot found, in the order it was found: <see cref="Classify"/> adds to it on the build's own thread,
+    /// after the render, in the order of its inputs; no read-ahead worker adds here.</summary>
     public static IReadOnlyList<Entry> ShotEntries { get { lock (Gate) return ThisShot.Values.ToArray(); } }
 
     // ------------------------------------------------------------------ classification
+
+    /// <summary>Why a texture the decoder refused is unreadable: where it was found, the same on the fast way (an archived
+    /// texture read into memory) and the lean way (extracted to disk), not how this build read it out.</summary>
+    internal static string TextureReason(bool exists, bool archived)
+        => !exists ? "the resolver names a file that is not there"
+           : archived ? "found in an archive and the decoder would not read it"
+           : "found on disk and the decoder would not read it";
+
+    /// <summary>True when the resolver found <paramref name="rel"/> in an archive (read into memory or extracted).</summary>
+    static bool ArchivedSource(GameAssetResolver resolver, string rel)
+    {
+        try { return resolver.ResolveAssetSource(rel).Kind == AssetOriginKind.Bsa; }
+        catch (Exception) { return false; }
+    }
 
     /// <summary>Classify the paths a render swallowed. Every decision is made by REDOING the read
     /// that failed, so "found" is the resolver's own answer and "unreadable" is a read that failed
@@ -160,10 +188,11 @@ static class UnreadableAssets
                 continue;
             }
             if (path is null) continue;                       // absent: not ours
+            // the same sentence on the fast way (an archived texture read into memory) and the lean way (extracted to
+            // disk): where the texture was found, not how this build read it out
+            bool texInMemory = resolver.IsInMemoryPath(path);
             Add(Record("texture", tex, path,
-                       File.Exists(path)
-                           ? "found on disk and the decoder would not read it"
-                           : "the resolver names a file that is not there"));
+                       TextureReason(resolver.AssetFileExists(path), texInMemory || ArchivedSource(resolver, tex)), texInMemory));
         }
 
         foreach (var rel in meshesWithNoGeometry ?? Array.Empty<string>())
@@ -175,7 +204,7 @@ static class UnreadableAssets
                 // opinion says, so this does not need - and must not wait for - a re-parse.
                 string? p0 = null;
                 try { p0 = resolver.ResolveAssetPath(rel); } catch (Exception) { }
-                AddMesh(Record("mesh", rel, p0, thrown), null);
+                AddMesh(Record("mesh", rel, p0, thrown, resolver.IsInMemoryPath(p0)), null);
                 continue;
             }
             string? path;
@@ -187,14 +216,16 @@ static class UnreadableAssets
             }
             if (path is null) continue;                       // absent: not ours
             byte[] bytes;
-            try { bytes = File.ReadAllBytes(path); }
+            // an archived mesh served from memory is read through the resolver (no file is at its path)
+            bool inMemory = resolver.IsInMemoryPath(path);
+            try { bytes = resolver.ReadResolvedBytes(path); }
             catch (Exception ex)
             {
-                AddMesh(Record("mesh", rel, path, $"found and could not be opened: {ex.GetType().Name}: {ex.Message}"), null);
+                AddMesh(Record("mesh", rel, path, $"found and could not be opened: {ex.GetType().Name}: {ex.Message}", inMemory), null);
                 continue;
             }
             var verdict = ClassifyMesh(bytes, path);
-            if (verdict.Reason is not null) AddMesh(Record("mesh", rel, path, verdict.Reason), verdict.ModelRadius);
+            if (verdict.Reason is not null) AddMesh(Record("mesh", rel, path, verdict.Reason, inMemory), verdict.ModelRadius);
             else if (verdict.NotDrawnByRule is not null) AddByRule(new Entry("mesh", rel, path, verdict.NotDrawnByRule));
             else if (Environment.GetEnvironmentVariable("VP_CV_VERBOSE") == "1")
                 Console.Error.WriteLine($"   [unreadable] dismissed '{rel}': the parse agrees there is "
@@ -257,7 +288,8 @@ static class UnreadableAssets
         // every shape is one the library skips by rule turns the disagreement into "not drawn by
         // design"; a file that cannot be re-read this way, or any shape the rule would draw, leaves
         // the disagreement standing - so a torn read of a textured mesh still fails the run.
-        var rule = path is null ? null : RendererRule(path);
+        // the same bytes the measure read: an archived mesh served from memory has no file at its path
+        var rule = path is null ? null : RendererRule(bytes);
         if (rule is { AnyDrawn: false, Shapes.Count: > 0 })
             return new MeshVerdict(null, drawable, "None",
                 "the rendering library skips every shape of it by rule: "
@@ -281,12 +313,13 @@ static class UnreadableAssets
     /// Skyrim's placed water (<c>BSWaterShaderProperty</c>, no texture set) and its editor-marker
     /// shapes meet the third rule. This is a statement about the library, not about the game: the
     /// game draws a rain barrel's water, and the entry says what the picture lacks.</summary>
-    public static RuleResult? RendererRule(string path)
+    public static RuleResult? RendererRule(byte[] bytes)
     {
         try
         {
             var nif = new NiflySharp.NifFile();
-            int rc = nif.Load(path);
+            using var stream = new MemoryStream(bytes, writable: false);
+            int rc = nif.Load(stream);
             if (rc != 0) return new RuleResult(Array.Empty<RuleShape>(), false, $"the NIF reader's Load returned {rc}");
             var list = new List<RuleShape>();
             foreach (var shape in nif.Blocks.OfType<NiflySharp.INiShape>().Where(b => b is not NiflySharp.Blocks.NiParticleSystem))

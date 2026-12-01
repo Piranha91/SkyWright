@@ -31,6 +31,13 @@ namespace ViewProbe;
 /// at or past the limit, and the scratch refuses at claim time when its own prefix leaves an asset
 /// NO characters at all — which is arithmetic, not a guess, and the only case where a refusal
 /// cannot be wrong.
+///
+/// <para><b>Archived files read from memory (2026-12-01).</b> A scene build's resolver now serves an archived mesh or
+/// texture as bytes (TexturedScene.HcBsaByteProvider, SkyRender 4.1's in-memory mode): its resolved path is a key with
+/// no file behind it, the bytes reach the reader whatever its length, and the entry names no path cause for it
+/// (UnreadableAssets.Record's inMemory; test ArchiveMemoryTests). What is here still applies to loose files, to the lean
+/// way and a depth measurement (which extract to disk as before), and to the claim-time refusal of a root too long to
+/// extract into.</para>
 /// </summary>
 static class AssetPathBudget
 {
