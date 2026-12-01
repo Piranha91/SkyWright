@@ -314,6 +314,7 @@ class Reader:
     def __init__(self, cmd: str, env: dict):
         argv = [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t
                 for t in shlex.split(cmd, posix=os.name != "nt")]
+        # keeps the caller's console, no runlog.no_window(): its standard error is the caller's, which a windowless child would lose
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, text=True, encoding="utf-8", env={**os.environ, **env})
         self.req, self.resp, self.n = [], [], 0

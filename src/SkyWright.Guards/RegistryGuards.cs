@@ -59,6 +59,7 @@ internal static class RegistryGuards
                 : $"houseCARL's generator is not built at {exe}; run powershell -File scripts\\build.ps1.");
             return 1;
         }
+        // keeps the caller's console, no CreateNoWindow: the generator's output is not read, it is printed to the terminal
         var start = new ProcessStartInfo(exe) { WorkingDirectory = repo, UseShellExecute = false };
         foreach (var a in argsFor(repo)) start.ArgumentList.Add(a);
         using var child = Process.Start(start) ?? throw new InvalidOperationException("could not start " + exe);
