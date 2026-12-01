@@ -11559,6 +11559,27 @@
           "anchor": "Full raw advice archives: provider identity"
         }
       ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_record_reference.py",
+      "path": "integration/housecarl/tests/test_record_reference.py",
+      "kind": "script",
+      "answers": [
+        "Does the module read the generated reference from its paired build, identify the bytes actually read and refuse a missing reference?"
+      ],
+      "useWhen": "Qualify the record schema build-layout contract.",
+      "inputs": [
+        "Built owned reference files and private missing/custom reference fixtures."
+      ],
+      "outputs": [
+        "Byte-identity and missing-reference refusal assertions."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_record_reference.py",
+          "anchor": "Owned reference data from the paired app build"
+        }
+      ]
     }
   ],
   "duplicateGroups": [

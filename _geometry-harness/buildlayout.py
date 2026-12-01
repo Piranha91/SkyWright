@@ -118,7 +118,7 @@ def piece_under(build_root: Path | str, key: str) -> Path:
 # owns the real one; this copy only stands in so tests can plant programs without a build.
 _FALLBACK_MARKER = {
     "kind": "skywright-build", "configuration": "Release", "framework": "net10.0-windows10.0.19041.0", "app": "SkyWright.exe", "program": "Probes/{name}/{name}.exe",
-    "tool": "Tools/{name}/{name}.exe", "tools": ["runcontrol"], "corpus": "Data/corpus.json",
+    "tool": "Tools/{name}/{name}.exe", "tools": ["runcontrol"], "corpus": "Data/corpus.json", "reference": "Data/reference",
     "registry": "Data/check-registry.json", "severity": "Data/workbench-severity.json",
     "scenePolicy": "Data/scene-policy.json",
 }

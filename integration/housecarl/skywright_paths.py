@@ -70,6 +70,15 @@ def program(name: str, config: str | None = None) -> Path:
     return _place(name, config)
 
 
+def reference_dir(config: str | None = None) -> Path:
+    """The paired SkyWright build's generated record schema, located by its marker."""
+    import buildlayout
+    try:
+        return buildlayout.piece("reference", config)
+    except KeyError:
+        return buildlayout.root(config) / "no-reference-in-this-build-run-scripts-build.ps1"
+
+
 def server(config: str | None = None) -> Path:
     """houseCARL's server program in the module's build (Tools/housecarl-mcp/, its rulebook corpus.json beside it)."""
     return tool("housecarl-mcp", config)

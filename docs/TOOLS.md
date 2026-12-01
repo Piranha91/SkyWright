@@ -150,6 +150,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the live switch check's population rule keep unknowns open and answer not-applicable only when nothing driven touches a target?](#tool-integration-housecarl-tests-test_switchflip_scope.py) — `integration/housecarl/tests/test_switchflip_scope.py`
 - [Does the measured outward depth survey admit or block this candidate eye?](#tool-depthsurvey) — `depthsurvey`
 - [Does the mesh reuse ownership diagnostic satisfy its expected contract?](#tool-viewprobe.mesh-reuse-red) — `viewprobe.mesh-reuse-red`
+- [Does the module read the generated reference from its paired build, identify the bytes actually read and refuse a missing reference?](#tool-integration-housecarl-tests-test_record_reference.py) — `integration/housecarl/tests/test_record_reference.py`
 - [Does the module's pipeline reuse the census, prepare and scope the built-in controller accepted, black box, and refuse a changed entry?](#tool-integration-housecarl-tests-test_runcontrol_seam.py) — `integration/housecarl/tests/test_runcontrol_seam.py`
 - [Does the moved and deleted reference selection diagnostic satisfy its expected contract?](#tool-viewprobe.moved-ref-selftest) — `viewprobe.moved-ref-selftest`
 - [Does the names read of a manual-mode bundle read the plan's review arm, not the baseline or a union of arms?](#tool-_geometry-harness-tests-test_workbench_manual_names.py) — `_geometry-harness/tests/test_workbench_manual_names.py`
@@ -4315,6 +4316,21 @@ Inputs: Controlled fixtures for test_record_capture.
 Outputs: Assertion results or generated fixture data for: Does a lab run's record capture read the open arms, take the machine slot, import only rows that were open, and refuse in one sentence?
 
 Source: [integration/housecarl/tests/test_record_capture.py](../integration/housecarl/tests/test_record_capture.py) — `Known answers for a lab run's record capture`
+
+
+<a id="tool-integration-housecarl-tests-test_record_reference.py"></a>
+
+### integration/housecarl/tests/test_record_reference.py
+
+**Does the module read the generated reference from its paired build, identify the bytes actually read and refuse a missing reference?**
+
+Qualify the record schema build-layout contract.
+
+Inputs: Built owned reference files and private missing/custom reference fixtures.
+
+Outputs: Byte-identity and missing-reference refusal assertions.
+
+Source: [integration/housecarl/tests/test_record_reference.py](../integration/housecarl/tests/test_record_reference.py) — `Owned reference data from the paired app build`
 
 
 <a id="tool-integration-housecarl-tests-test_record_unexpanded_leaves.py"></a>

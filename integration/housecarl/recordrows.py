@@ -36,7 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is
-REF_DIR = SW.HOUSECARL / ".claude" / "skills" / "mutagen-reference" / "references"
+REF_DIR = SW.reference_dir()
 SCOPE_FILE = SW.DATA / "record-field-scope.json"
 HEAD = re.compile(r"^type=(\S+)\s+formid=(\S+)\s+editorid=(.*)$")
 INDEX = re.compile(r"\[\d+\]")
@@ -75,6 +75,8 @@ class Scope:
     """The field scope: the schema reference plus the skill's named exclusions."""
 
     def __init__(self, ref_dir: Path, scope_file: Path):
+        self.reference_dir, self.scope_file = Path(ref_dir), Path(scope_file)
+        self.schema_sha256, self.scope_sha256 = sha256(self.reference_dir / "records.jsonl"), sha256(self.scope_file)
         self.records = _jsonl(ref_dir / "records.jsonl")
         self.structs = _jsonl(ref_dir / "structs.jsonl")
         self.poly = _jsonl(ref_dir / "polymorphic.jsonl")
@@ -262,8 +264,21 @@ class Scope:
         return {"name": name, "fields": fields}
 
 
+class ReferenceUnavailable(ValueError):
+    """The requested record schema cannot be read; this is never an empty field scope."""
+
+
 def load_scope(ref_dir: Path | None = None, scope_file: Path | None = None) -> Scope:
-    return Scope(Path(ref_dir or REF_DIR), Path(scope_file or SCOPE_FILE))
+    refs, fields = Path(ref_dir or REF_DIR), Path(scope_file or SCOPE_FILE)
+    required = [refs / name for name in ("records.jsonl", "structs.jsonl", "polymorphic.jsonl", "arms.jsonl")] + [fields]
+    missing = next((p for p in required if not p.is_file()), None)
+    if missing is not None:
+        import buildlayout
+        raise ReferenceUnavailable(f"the record schema or field scope is missing at {missing}; build SkyWright {buildlayout.configuration()} with scripts/build.ps1 and retry.")
+    try:
+        return Scope(refs, fields)
+    except (OSError, ValueError) as ex:
+        raise ReferenceUnavailable(f"the record schema or field scope at {refs} / {fields} could not be read ({type(ex).__name__}); build SkyWright with scripts/build.ps1 or check the explicit files and retry.") from ex
 
 
 # ------------------------------------------------------------------------------------------ transcript
@@ -1109,8 +1124,8 @@ def derive(request: Path, response: Path, configuration: dict, scope: Scope, rel
     emit["derivedFrom"] = [{"path": str(rel.get(p, p)).replace("\\", "/"), "sha256": sha256(p), "role": role}
                            for role, p in (("request", Path(request)), ("response", Path(response)))]
     emit["tool"] = {"name": "recordrows", "sha256": sha256(Path(__file__)),
-                    "scopeSha256": sha256(SCOPE_FILE) if SCOPE_FILE.exists() else None,
-                    "schemaSha256": sha256(REF_DIR / "records.jsonl")}
+                    "scopeSha256": scope.scope_sha256,
+                    "schemaSha256": scope.schema_sha256}
     emit["ignored"] = parsed["ignored"]
     return emit
 
@@ -1125,7 +1140,12 @@ def main(argv=None) -> int:
     sys.path.insert(0, str(SW.SCRIPTS))
     from runlog import Run  # noqa: E402
     with Run("recordrows", stage_source="counted") as r:
-        sc = load_scope()
+        try:
+            sc = load_scope()
+        except ReferenceUnavailable as ex:
+            print(f"REFUSED: {ex}", file=sys.stderr)
+            r.refuse(str(ex))
+            return 2
         probs = sc.problems()
         if probs:
             msg = "the field scope names fields the schema does not have: " + "; ".join(probs)
