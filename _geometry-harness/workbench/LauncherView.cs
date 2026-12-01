@@ -82,7 +82,10 @@ internal static class LauncherView
         ToolTip = "Tick the mod to check. As in MO2, the mod at the bottom wins. A disabled mod you tick is checked as if enabled; its plugins load last, where MO2 puts a newly enabled plugin." };
     static readonly CheckBox EnabledOnly = new() { Content = "enabled only", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), ToolTip = "hide the mods MO2 has switched off" };
     static readonly StackPanel RecentList = new();
-    static readonly Button RunEvery = new() { Content = "Run all", Margin = new Thickness(4), ToolTip = "run every probe that can run here, switched on or not" };
+    static readonly Button RunEvery = new() { Content = "Run all", Margin = new Thickness(4), ToolTip = "run every check that can run here, switched on or not" };
+    /// <summary>The channel's heading (the owner's words), in the page's heading style; shown with the channel.</summary>
+    internal const string ChannelTitle = "Conflict Detection Workflow";
+    static readonly TextBlock ChannelHeading = new() { Text = ChannelTitle, FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 20, 0, 0) };
     static readonly Dictionary<string, Tile> Tiles = new(StringComparer.OrdinalIgnoreCase);
     static bool _filling;
 
@@ -193,6 +196,7 @@ internal static class LauncherView
         ModsSection.Children.Add(Line1);
         ModsSection.Children.Add(Line2);
         ModsSection.Children.Add(DetailsText);
+        ModsSection.Children.Add(ChannelHeading);
         ModsSection.Children.Add(PipelineView.Element);
         panel.Children.Add(ModsSection);
         panel.Children.Add(Status);
@@ -422,7 +426,7 @@ internal static class LauncherView
         {
             L.RunChecked();
             Status.Text = "";
-            // the page's own sentence for Details (the launcher's start sentence names probes), for this scan only
+            // the page's own sentence for Details, for this scan only
             _started = $"This scan runs {L.RunChecks.Count} check{(L.RunChecks.Count == 1 ? "" : "s")} on {L.ScanMod ?? "the selected mod"}; its files are in {L.RunFolder}.";
             _startedFolder = L.RunFolder;
         }
@@ -551,6 +555,7 @@ internal static class LauncherView
         if (running && L.RunFolder != _followFolder) { _followFolder = L.RunFolder; _follow = true; FollowChannel(start: true); }
         else if (running) FollowChannel(); else _follow = false;
         PipelineView.Element.Visibility = one || running || L.RunFolder is not null ? Visibility.Visible : Visibility.Collapsed;
+        ChannelHeading.Visibility = PipelineView.Element.Visibility;
         // the top strip: checks finished of checks planned, and the scan's time since it started
         if (running) Loading.Set("run", ScanPipeline.TopLine(m), ScanPipeline.Bar(m));
         else if (done && m.Phase == "done") Loading.Set("run", ScanPipeline.TopLine(m), 1);

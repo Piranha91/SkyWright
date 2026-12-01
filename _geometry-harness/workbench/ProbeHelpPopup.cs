@@ -42,7 +42,7 @@ internal static class ProbeHelpPopup
         {
             Content = "?", Width = 20, Height = 20, Padding = new Thickness(0), FontSize = 11, FontWeight = FontWeights.Bold,
             Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, Tag = id,
-            ToolTip = "What this probe does and how it works",
+            ToolTip = "What this check does and how it works",
         };
         b.Template = RoundTemplate();
         AutomationProperties.SetName(b, "Help: " + ProbeNames.Of(id));

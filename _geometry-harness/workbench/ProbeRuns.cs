@@ -88,8 +88,8 @@ internal sealed record PipelineAt(string? Stage, int Step, int Steps, DateTimeOf
         "prepare" => "setting up the load orders to compare",
         "scope" => "checking that each load order loads",
         "plan" => "planning the checks",
-        "evaluate" => "running the probes",
-        "records" or "scenes" => "gathering what the probes found",
+        "evaluate" => "running the checks",
+        "records" or "scenes" => "gathering what the checks found",
         "bundle" => "collecting the results",
         null => "starting",
         _ => stage,
@@ -237,7 +237,7 @@ internal static class ProbeRuns
                 string eta = rem.HasNumber ? $"about {Clock(rem.Seconds!.Value)} left ({Basis(rem.Basis)})" : "no time estimate yet";
                 return new("running", frac, $"{st.Title ?? st.Id} {st.Processed}/{st.Total} {st.Unit}; {Clock(elapsed)} elapsed{passes}", eta);
             }
-            return new("running", null, $"{stage?.Title ?? stage?.Id ?? "running"}: this probe does not report how far it is; {Clock(elapsed)} elapsed{passes}", null);
+            return new("running", null, $"{stage?.Title ?? stage?.Id ?? "running"}: this check does not report how far it is; {Clock(elapsed)} elapsed{passes}", null);
         }
         // between runs: a probe runs once per mod setup compared, so finished runs are not the end until the whole run ends
         if (done.Count > 0 && !runEnded)

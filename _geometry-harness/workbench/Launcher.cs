@@ -104,7 +104,7 @@ internal sealed class Launcher : IAsyncDisposable
         var reg = Registry().Where(c => ProbeKinds.Contains(c.Kind)).ToList();
         var can = reg.Where(SelectByDefault).Select(c => c.Id).ToList();
         var cannot = reg.Where(c => !SelectByDefault(c)).Select(c => ProbeNames.Of(c.Id)).ToList();
-        if (can.Count == 0) throw new InvalidOperationException("no probe can run on this profile and selection.");
+        if (can.Count == 0) throw new InvalidOperationException("no check can run on this profile and selection.");
         return Run(can) + (cannot.Count > 0 ? $"; left out because they need a separate selection or cannot run here: {string.Join(", ", cannot)}." : "");
     }
     /// <summary>The checks the modder switched off on the Start page's channel; the main button runs every other check that
@@ -426,11 +426,11 @@ internal sealed class Launcher : IAsyncDisposable
         {
             if (string.Equals(w, "all", StringComparison.OrdinalIgnoreCase)) { picked.AddRange(reg.Where(SelectByDefault).Select(c => c.Id)); continue; }
             var hits = reg.Where(c => string.Equals(c.Id, w, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Exe, w, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (hits.Count == 0) throw new InvalidOperationException($"'{w}' is not a check of the registry; read workbench_state project launcher for the probes.");
+            if (hits.Count == 0) throw new InvalidOperationException($"'{w}' is not a check of the registry; read workbench_state project launcher for the checks.");
             foreach (var c in hits)
             {
                 if (!ProbeKinds.Contains(c.Kind))
-                    throw new InvalidOperationException($"{ProbeNames.Of(c.Id)} is not a probe (it {ProbeNames.NotAProbe(c.Kind)}), so it is not run from here.");
+                    throw new InvalidOperationException($"{ProbeNames.Of(c.Id)} is not a check a scan runs (it {ProbeNames.NotAProbe(c.Kind)}), so it is not run from here.");
                 if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"'{c.Id}' cannot run here: {why}.");
                 picked.Add(c.Id);
             }
@@ -445,7 +445,7 @@ internal sealed class Launcher : IAsyncDisposable
             if (Probes.Contains("state.conditional-geometry"))
                 extra = $"; {ProbeNames.Of("state.conditional-geometry")} runs only in a thorough run, so the whole run is thorough" + (AddedFor.Count > 0 ? $", and {ProbeNames.Of("state.switch-census")} was added for it" : "");
         }
-        return $"{Probes.Count} probe(s) selected" + extra;
+        return $"{Probes.Count} check(s) selected" + extra;
     }
 
     /// <summary>The Output Folder, with the rule's verdict; the Work Folder defaults from it unless one was chosen.</summary>
@@ -495,7 +495,7 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>Why a check cannot run on this profile and selection, or null (the per-check table's greyed lines).</summary>
     internal string? WhyNotHere(RegistryCheck c)
     {
-        if (!ProbeKinds.Contains(c.Kind)) return $"it is not a probe; it {ProbeNames.NotAProbe(c.Kind)}";
+        if (!ProbeKinds.Contains(c.Kind)) return $"it is not a check a scan runs; it {ProbeNames.NotAProbe(c.Kind)}";
         if (c.Held && !c.RequiresExplicitSelection) return c.HeldReason ?? HeldWhy;
         if (Instance is null) return null;
         if (c.Id == "geometry.bos-overlay")
@@ -546,7 +546,7 @@ internal sealed class Launcher : IAsyncDisposable
         foreach (var id in only)
         {
             var c = reg.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase))
-                    ?? throw new InvalidOperationException($"'{id}' is not a check of the registry; read workbench_state project launcher for the probes.");
+                    ?? throw new InvalidOperationException($"'{id}' is not a check of the registry; read workbench_state project launcher for the checks.");
             if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"{ProbeNames.Of(c.Id)} cannot run here: {why}.");
             list.Add(c.Id);
         }
@@ -564,22 +564,22 @@ internal sealed class Launcher : IAsyncDisposable
         _groupAborted = true;
         try { _pipeline?.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
         lock (_gate) { RunState = "aborted"; RunRefusal = "this run segment was aborted; any earlier results are retained."; }
-        return "aborted the whole run: every probe it started was stopped.";
+        return "Stopped the scan and every check it started.";
     }
 
     /// <summary>Stop one probe of the running run and nothing else: its live process now, and any later pass of it in this run.
     /// A probe shared by two checks stops for both, and says so.</summary>
     internal string AbortProbe(string? check)
     {
-        if (RunTask is not { IsCompleted: false } || RunStore is not { } store) throw new InvalidOperationException("no run is going, so there is no probe to abort.");
+        if (RunTask is not { IsCompleted: false } || RunStore is not { } store) throw new InvalidOperationException("no scan is running, so there is no check to stop.");
         var id = RunChecks.FirstOrDefault(c => string.Equals(c, check?.Trim(), StringComparison.OrdinalIgnoreCase))
-                 ?? throw new InvalidOperationException($"'{check}' is not a probe of the running run; abort takes one of {string.Join(", ", RunChecks)}.");
-        var exe = ExeOf(id) ?? throw new InvalidOperationException($"{ProbeNames.Of(id)} names no probe exe in the registry.");
+                 ?? throw new InvalidOperationException($"'{check}' is not a check of the running scan; abort takes one of {string.Join(", ", RunChecks)}.");
+        var exe = ExeOf(id) ?? throw new InvalidOperationException($"{ProbeNames.Of(id)} names no program in the registry.");
         var sharing = RunChecks.Where(c => c != id && string.Equals(ExeOf(c), exe, StringComparison.OrdinalIgnoreCase)).ToList();
         lock (_gate) { AbortedChecks.Add(id); foreach (var c in sharing) AbortedChecks.Add(c); }
         var stopped = ProbeRuns.Abort(store, exe);
         return (stopped.Count > 0 ? $"aborted {ProbeNames.Of(id)}" : $"{ProbeNames.Of(id)} will be stopped as soon as it starts")
-               + (sharing.Count > 0 ? $"; {string.Join(", ", sharing.Select(ProbeNames.Of))} is part of the same probe and stops with it" : "")
+               + (sharing.Count > 0 ? $"; {string.Join(", ", sharing.Select(ProbeNames.Of))} is done by the same program and stops with it" : "")
                + "; the rest of the run goes on.";
     }
 
@@ -609,9 +609,9 @@ internal sealed class Launcher : IAsyncDisposable
         if (RunTask is { IsCompleted: false }) throw new InvalidOperationException("a run is already going; wait for it to end or abort it.");
         var sel = Mods.Where(m => m.Selected).Select(m => m.Name).ToList();
         if (sel.Count == 0) throw new InvalidOperationException("no mod is ticked; tick the mods to check.");
-        if (only is null && Probes.Count == 0) throw new InvalidOperationException("no probe is switched on; switch on the probes to run.");
+        if (only is null && Probes.Count == 0) throw new InvalidOperationException("no check is switched on; switch on the checks to run.");
         var (checks, depth) = only is null ? (Probes.ToList(), Depth) : Expand(only);
-        if (checks.Count == 0) throw new InvalidOperationException("run needs at least one probe.");
+        if (checks.Count == 0) throw new InvalidOperationException("run needs at least one check.");
         if (Output is null) throw new InvalidOperationException("choose an Output Folder first.");
         if (WorkFolder is null) throw new InvalidOperationException("with the Output Folder at the instance's mods folder there is no default Work Folder; choose one outside the instance and the game folder.");
         if (WorkFolderRule.Check(WorkFolder, Instance, Profile!, Game!) is { } bad) throw new InvalidOperationException(bad);
@@ -648,7 +648,7 @@ internal sealed class Launcher : IAsyncDisposable
             _prepGuess = ProbeRuns.PreparationGuess(histories);
         }
         StartCommands(dir, checks, new[] { (psi, new[] { 0 }) }, Path.Combine(run, "bundle", "evidence"), Path.Combine(dir, "pipeline.log"));
-        return $"running {(checks.Count == 1 ? ProbeNames.Of(checks[0]) : $"{checks.Count} probes")} on {sel.Count} mod(s){(depth == "deep" ? ", thorough" : "")} in profile '{Profile}'; its files go under '{dir}'";
+        return $"running {(checks.Count == 1 ? ProbeNames.Of(checks[0]) : $"{checks.Count} checks")} on {sel.Count} mod(s){(depth == "deep" ? ", thorough" : "")} in profile '{Profile}'; its files go under '{dir}'";
     }
 
     void StartCommands(string dir, IReadOnlyList<string> checks,

@@ -388,7 +388,7 @@ public sealed class ScanPipelineTests : IDisposable
         var twice = Going();
         Assert.Equal("The scan has just started, so this did not stop it; press Stop again to stop it.", twice.Main(now: start.AddMilliseconds(300)));
         Assert.NotEqual("aborted", twice.RunState);
-        Assert.Equal("aborted the whole run: every probe it started was stopped.", twice.Main(now: start.AddSeconds(2)));
+        Assert.Equal("Stopped the scan and every check it started.", twice.Main(now: start.AddSeconds(2)));
         // a click on the Stop the page has drawn stops it at once
         var seen = Going();
         seen.Main(seenStop: true, now: start.AddMilliseconds(300));
@@ -577,7 +577,7 @@ public sealed class ScanPipelineTests : IDisposable
         var l = new Launcher();
         var never = new TaskCompletionSource();
         typeof(Launcher).GetProperty(nameof(Launcher.RunTask), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(l, never.Task);
-        Assert.Equal("aborted the whole run: every probe it started was stopped.", l.Main());
+        Assert.Equal("Stopped the scan and every check it started.", l.Main());
         Assert.Equal("aborted", l.RunState);
         Assert.Throws<InvalidOperationException>(() => l.SetSwitch("geometry.route-cut", false));   // a running scan's switches stay
     }

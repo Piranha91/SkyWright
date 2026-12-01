@@ -385,7 +385,7 @@ public sealed class StateToolsTests : IAsyncLifetime
     {
         // Piranha's note: a registry kind name ("manual") means nothing to the modder; the refusal says it in words
         var why = await Refused("workbench_act", A(("verb", "select_probes"), ("checks", new[] { "environment.generated-output-regeneration" })));
-        Assert.Contains("Environment: Generated Output Regeneration is not a probe", why);
+        Assert.Contains("Environment: Generated Output Regeneration is not a check a scan runs", why);
         Assert.Contains("is a step done by hand", why);
         Assert.DoesNotContain("manual", why);
     }
@@ -539,7 +539,7 @@ public sealed class StateToolsTests : IAsyncLifetime
         {
             Assert.DoesNotContain(probes, p => P(p, "checkId").GetString() == P(o, "checkId").GetString());
             var refused = await Refused("workbench_act", A(("verb", "select_probes"), ("checks", new[] { P(o, "checkId").GetString() })));
-            Assert.Contains("is not a probe", refused);
+            Assert.Contains("is not a check a scan runs", refused);
             Assert.Contains(P(o, "why").GetString()!, refused);
         }
     }
