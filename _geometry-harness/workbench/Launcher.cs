@@ -156,7 +156,13 @@ internal sealed class Launcher : IAsyncDisposable
     internal DateTimeOffset? RunEndedUtc { get; private set; }
 
     /// <summary>The run's task: kept, and the moment it ends is noted.</summary>
-    void Track(Task t) => RunTask = t;
+    void Track(Task t)
+    {
+        RunEndedUtc = null;
+        RunTask = t;
+        // a stopped or crashed scan never closes its own record: its clock stops when the app sees the program end
+        t.ContinueWith(_ => RunEndedUtc = DateTimeOffset.UtcNow, TaskContinuationOptions.ExecuteSynchronously);
+    }
 
     /// <summary>The channel's checks in the order a scan runs them: the probes a scan can run (held checks are not shown),
     /// each bypassed with its reason when it does not apply here or is switched off. While a scan runs or after it, a check
@@ -181,7 +187,10 @@ internal sealed class Launcher : IAsyncDisposable
     {
         var plan = Planned();
         if (RunFolder is null || RunState is "idle" or "refused" && RunChecks.Count == 0) return ScanPipeline.Ready(plan);
-        return ScanPipeline.Read(Path.Combine(RunFolder, "run"), plan, now ?? DateTimeOffset.UtcNow, ended: RunTask is not { IsCompleted: false }, stopped: _groupAborted, found);
+        bool ended = RunTask is not { IsCompleted: false };
+        // once the scan has ended its time is read at the moment the app saw it end, so a stopped clock stands still
+        var at = ended && RunEndedUtc is { } e && (now ?? DateTimeOffset.UtcNow) > e ? e : now ?? DateTimeOffset.UtcNow;
+        return ScanPipeline.Read(Path.Combine(RunFolder, "run"), plan, at, ended, stopped: _groupAborted, found);
     }
 
     /// <summary>The channel for the state tools: the top line and each check's state and runs.</summary>
