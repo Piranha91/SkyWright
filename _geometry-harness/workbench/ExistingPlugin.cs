@@ -30,6 +30,9 @@ internal static class ExistingPlugin
         $"{plugin} is read-only, so it cannot be edited; clear its read-only attribute or write a new patch.";
     internal static string Open(string plugin) =>
         $"{plugin} is open in another program, so it cannot be edited; close that program and try again.";
+    internal static string NotWinner(string obj, string plugin, string? winner) => winner is null
+        ? $"{obj} has no winning plugin SkyWright can read, so nothing was written into {plugin}; reopen the scene, or write a new patch."
+        : $"{obj} is placed in game by {winner}, not {plugin}, so nothing was written into {plugin}; choose {winner} in Write to for it, or write a new patch.";
     internal const string OffTip = "Writing into an existing plugin is off; turn on Allow editing under Advanced on the Start page to choose one.";
     internal static string NoBackup(string plugin) =>
         $"No backup of {plugin} was made, because Auto backups is off.";

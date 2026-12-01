@@ -212,13 +212,21 @@ internal sealed class PatchWriter : IAsyncDisposable
                                                                              EditingSettings settings, CancellationToken ct = default, DateTime? now = null)
     {
         if (net.Count == 0) throw new InvalidOperationException("there are no staged edits to write; move, rotate or disable a reference first.");
-        if (ExistingPlugin.Resolve(Target, plugin, settings).Refusal is { } no) throw new InvalidOperationException(no);
+        var (path, no) = ExistingPlugin.Resolve(Target, plugin, settings);
+        if (no is not null) throw new InvalidOperationException(no);
+        var name = Path.GetFileName(path!);
         foreach (var e in net)
         {
             var (pos, rot) = await ReadPlacementAsync(e.Ref.ToString(), ct: ct);
             if (Mismatch(e.Ref, pos, rot, e.Before) is { } why) throw new InvalidOperationException(why);
             if (e.Disable && DisableRule.Refusal(await DisableRule.ReadAsync(Rules, e.Ref)) is { } off) throw new InvalidOperationException(off);
         }
+        // only each object's winner is written into, checked before any byte changes (the backup's included): an edit in a
+        // plugin a later one masks changes nothing in game, and one the plugin does not hold is no edit of it at all
+        var (winners, _) = await WinnersAsync(net.Select(e => (e.Ref, (ViewProbe.RefPlacementEdit.Pose?)null)).ToList(), ct);
+        foreach (var e in net)
+            if (!winners.TryGetValue(e.Ref, out var winner) || !string.Equals(winner, name, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(ExistingPlugin.NotWinner(e.Ref.ToString(), name, winner is { Length: > 0 } ? winner : null));
         Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) into the existing plugin '{plugin}' of {Target}");
         var (said, done) = await ExistingPlugin.WriteAsync(Target, plugin, settings, dryRun, net.Select(e => e.Ref).Distinct().ToList(), async name =>
             HousecarlAnswer.Checked("housecarl_apply", await _library.CallEditingAsync(

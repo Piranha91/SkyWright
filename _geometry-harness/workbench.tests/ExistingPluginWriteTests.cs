@@ -24,7 +24,12 @@ public sealed class EditWorld : IDisposable
     internal static readonly FormKey Cell = new(Master, 0x802);
     internal static readonly Vec3 Pos = new(512f, -256f, 64f);
     internal static readonly Vec3 Rot = new(0.25f, -0.4f, 4.78319f);
+    internal static readonly FormKey Ref2 = new(Master, 0x811);
+    internal static readonly Vec3 Pos2 = new(-128f, 300f, 32f);
+    internal static readonly FormKey Ref3 = new(Master, 0x812);
+    internal static readonly Vec3 Pos3 = new(640f, 64f, 16f);
     internal const string Edit = "EditMe.esp";
+    internal const string Later = "Later.esp";
     internal const string Cc = "ccBGSSSE001-Fish.esm";
 
     public string Root { get; } = Path.Combine(Path.GetTempPath(), "sw-allowedit-" + Guid.NewGuid().ToString("N"));
@@ -52,35 +57,74 @@ public sealed class EditWorld : IDisposable
             Placement = new Placement { Position = new P3Float(1, 2, 3), Rotation = new P3Float(0, 0, 0) },
         };
         cell.Temporary.Add(placed);
+        var placed2 = new PlacedObject(Ref2, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = "SwAeRef2", Base = stat.ToNullableLink<IPlaceableObjectGetter>(),
+            Placement = new Placement { Position = new P3Float(4, 5, 6), Rotation = new P3Float(0, 0, 0) },
+        };
+        cell.Temporary.Add(placed2);
+        var placed3 = new PlacedObject(Ref3, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = "SwAeRef3", Base = stat.ToNullableLink<IPlaceableObjectGetter>(),
+            Placement = new Placement { Position = new P3Float(7, 8, 9), Rotation = new P3Float(0, 0, 0) },
+        };
+        cell.Temporary.Add(placed3);
         PutCell(m, cell);
         Save(m, Dir("WorldMod"));
-        // the plugin a write goes into: it moves the reference to Pos/Rot, and has a record of its own
+        // the plugin a write goes into: it moves the reference to Pos/Rot (and the second one to Pos2), and has a record of its own
         var edit = new SkyrimMod(ModKey.FromFileName(Edit), SkyrimRelease.SkyrimSE);
         edit.Statics.Add(new Static(new FormKey(edit.ModKey, 0x800), SkyrimRelease.SkyrimSE) { EditorID = "EditMeOwn" });
         var over = cell.DeepCopy(); over.Temporary.Clear();
         var moved = placed.DeepCopy(); moved.Placement = new Placement { Position = new P3Float(Pos.X, Pos.Y, Pos.Z), Rotation = new P3Float(Rot.X, Rot.Y, Rot.Z) };
         over.Temporary.Add(moved);
+        var moved2 = placed2.DeepCopy(); moved2.Placement = new Placement { Position = new P3Float(Pos2.X, Pos2.Y, Pos2.Z), Rotation = new P3Float(Rot.X, Rot.Y, Rot.Z) };
+        over.Temporary.Add(moved2);
+        var moved3 = placed3.DeepCopy(); moved3.Placement = new Placement { Position = new P3Float(Pos3.X, Pos3.Y, Pos3.Z), Rotation = new P3Float(Rot.X, Rot.Y, Rot.Z) };
+        over.Temporary.Add(moved3);
         PutCell(edit, over);
         Save(edit, Dir("EditMod"), Master);
+        // Later.esp loads after EditMe.esp and places the second reference where EditMe.esp does: it wins that one only
+        var later = new SkyrimMod(ModKey.FromFileName(Later), SkyrimRelease.SkyrimSE);
+        var laterCell = cell.DeepCopy(); laterCell.Temporary.Clear(); laterCell.Temporary.Add(moved2.DeepCopy());
+        PutCell(later, laterCell);
+        Save(later, Dir("LaterMod"), Master);
+        // the plugins refused for what they are, not what they hold: a record of their own each
         foreach (var (mod, name) in new[] { ("ReadOnlyMod", "ReadOnly.esp"), ("LockedMod", "Locked.esp"), ("OffMod", "OffOrder.esp") })
         {
             var p = new SkyrimMod(ModKey.FromFileName(name), SkyrimRelease.SkyrimSE);
-            var c = over.DeepCopy();
-            PutCell(p, c);
+            p.Statics.Add(new Static(new FormKey(p.ModKey, 0x800), SkyrimRelease.SkyrimSE) { EditorID = "Own" + Path.GetFileNameWithoutExtension(name) });
             Save(p, Dir(mod), Master);
         }
         var loose = new SkyrimMod(ModKey.FromFileName("DataLoose.esp"), SkyrimRelease.SkyrimSE);
-        PutCell(loose, over.DeepCopy());
+        loose.Statics.Add(new Static(new FormKey(loose.ModKey, 0x800), SkyrimRelease.SkyrimSE) { EditorID = "OwnDataLoose" });
         Save(loose, DataDir, Master);
         Save(new SkyrimMod(ModKey.FromFileName(Cc), SkyrimRelease.SkyrimSE), Dir("CcCopy"));
         Save(new SkyrimMod(new ModKey("Skyrim", ModType.Master), SkyrimRelease.SkyrimSE), Dir("CleanedMasters"));
         File.WriteAllText(Path.Combine(Game, "Skyrim.ccc"), Cc + "\r\n");
         File.WriteAllText(Path.Combine(Instance, "ModOrganizer.ini"),
             "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(SW-AllowEdit)\ngamePath=@ByteArray(" + Game.Replace(@"\", @"\\") + ")\n");
-        var active = new[] { Master.FileName.String, Cc, Edit, "ReadOnly.esp", "Locked.esp", "DataLoose.esp" };
+        var active = new[] { Master.FileName.String, Cc, Edit, Later, "ReadOnly.esp", "Locked.esp", "DataLoose.esp" };
         File.WriteAllText(Path.Combine(Profile, "loadorder.txt"), "# header\r\nSkyrim.esm\r\n" + string.Join("\r\n", active) + "\r\nOffOrder.esp\r\n");
         File.WriteAllText(Path.Combine(Profile, "plugins.txt"), string.Concat(active.Select(a => "*" + a + "\r\n")) + "OffOrder.esp\r\n");
-        File.WriteAllText(Path.Combine(Profile, "modlist.txt"), "# header\r\n+OffMod\r\n+LockedMod\r\n+ReadOnlyMod\r\n+EditMod\r\n+CcCopy\r\n+CleanedMasters\r\n+WorldMod\r\n");
+        File.WriteAllText(Path.Combine(Profile, "modlist.txt"), "# header\r\n+OffMod\r\n+LockedMod\r\n+ReadOnlyMod\r\n+LaterMod\r\n+EditMod\r\n+CcCopy\r\n+CleanedMasters\r\n+WorldMod\r\n");
+    }
+
+    /// <summary>Add a plugin in its own mod folder to the end of the load order, enabled (a test's extra mod).</summary>
+    public void Enable(string mod, string plugin)
+    {
+        File.AppendAllText(Path.Combine(Profile, "loadorder.txt"), plugin + "\r\n");
+        File.AppendAllText(Path.Combine(Profile, "plugins.txt"), "*" + plugin + "\r\n");
+        var list = File.ReadAllText(Path.Combine(Profile, "modlist.txt")).Replace("# header\r\n", "# header\r\n+" + mod + "\r\n");
+        File.WriteAllText(Path.Combine(Profile, "modlist.txt"), list);
+    }
+
+    /// <summary>A plugin with one record of its own, mastered on the world's master, written to <paramref name="dir"/>.</summary>
+    public static void OwnPlugin(string dir, string name)
+    {
+        var p = new SkyrimMod(ModKey.FromFileName(name), SkyrimRelease.SkyrimSE);
+        p.Statics.Add(new Static(new FormKey(p.ModKey, 0x800), SkyrimRelease.SkyrimSE) { EditorID = "Own" + Path.GetFileNameWithoutExtension(name) });
+        Directory.CreateDirectory(dir);
+        Save(p, dir, Master);
     }
 
     string Dir(string mod) { var d = Path.Combine(Mods, mod); Directory.CreateDirectory(d); return d; }
@@ -135,7 +179,46 @@ public sealed class ExistingPluginWriteTests : IDisposable
     static readonly RefPlacementEdit.Pose Before = new(EditWorld.Pos, EditWorld.Rot, 1f);
     static PendingEdit[] Move(float z) => [new PendingEdit(EditWorld.Ref, Before, new RefPlacementEdit.Pose(new Vec3(EditWorld.Pos.X, EditWorld.Pos.Y, z), EditWorld.Rot, 1f))];
 
+    static readonly RefPlacementEdit.Pose Before2 = new(EditWorld.Pos2, EditWorld.Rot, 1f);
+    static PendingEdit Move2(float z) => new(EditWorld.Ref2, Before2, new RefPlacementEdit.Pose(new Vec3(EditWorld.Pos2.X, EditWorld.Pos2.Y, z), EditWorld.Rot, 1f));
+
     static string Sha(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+
+    [Fact]
+    public void Write_to_goes_back_to_a_new_patch_when_the_staged_objects_change()
+    {
+        var c = new WriteToChoice();
+        c.Choose(EditWorld.Edit, [EditWorld.Ref]);
+        Assert.False(c.Follow([EditWorld.Ref]));                 // the same objects: the choice stays
+        Assert.Equal(EditWorld.Edit, c.Plugin);
+        Assert.True(c.Follow([EditWorld.Ref, EditWorld.Ref2]));  // one more staged: back to a new patch
+        Assert.Null(c.Plugin);
+        c.Choose(EditWorld.Edit, [EditWorld.Ref, EditWorld.Ref2]);
+        Assert.True(c.Follow([EditWorld.Ref2]));                 // one fewer: back to a new patch too
+        Assert.Null(c.Plugin);
+        Assert.False(c.Follow([]));                              // a new patch stays a new patch
+    }
+
+    [Fact]
+    public async Task Only_each_objects_winning_plugin_is_written_into_checked_before_any_byte_changes()
+    {
+        var later = _w.Path_("LaterMod", EditWorld.Later);
+        var (e0, l0) = (Sha(_w.EditPath), Sha(later));
+        await using var w = Writer();
+        // the second reference is placed in game by Later.esp, which loads after EditMe.esp: the whole write is refused, naming it
+        var ex = await Record.ExceptionAsync(() => w.CommitIntoAsync([.. Move(84f), Move2(40f)], EditWorld.Edit, dryRun: false, On));
+        Assert.Equal(ExistingPlugin.NotWinner(EditWorld.Ref2.ToString(), EditWorld.Edit, EditWorld.Later), ex?.Message);
+        // Later.esp does not hold the first reference at all: SkyWright's sentence, not the core's own words
+        ex = await Record.ExceptionAsync(() => w.CommitIntoAsync(Move(85f), EditWorld.Later, dryRun: false, On));
+        Assert.Equal(ExistingPlugin.NotWinner(EditWorld.Ref.ToString(), EditWorld.Later, EditWorld.Edit), ex?.Message);
+        Assert.DoesNotContain("default patch lane", ex?.Message ?? "");
+        Assert.Equal((e0, l0), (Sha(_w.EditPath), Sha(later)));
+        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)), "a refused write made a backup");
+        // the winner itself takes the write
+        var (_, done) = await w.CommitIntoAsync([Move2(41f)], EditWorld.Later, dryRun: false, On);
+        Assert.NotNull(done);
+        Assert.Equal(e0, Sha(_w.EditPath));
+    }
 
     Dictionary<string, string> Folder(string dir) => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
         .ToDictionary(f => Path.GetRelativePath(dir, f), Sha, StringComparer.OrdinalIgnoreCase);

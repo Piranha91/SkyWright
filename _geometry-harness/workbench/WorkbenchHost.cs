@@ -318,6 +318,15 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _writeTo.Items.Add(NewPatchItem());
         _writeTo.SelectedIndex = 0;
         _writeTo.DropDownOpened += async (_, _) => await FillWriteToAsync();
+        // the choice is for the objects staged when it is made: a change of them puts it back to a new patch
+        _writeTo.SelectionChanged += (_, _) => _writeChoice.Choose(WriteToPlugin, StagedKeys());
+        _session.Changed += _ =>
+        {
+            var was = _writeChoice.Plugin;
+            if (!_writeChoice.Follow(StagedKeys())) return;
+            _writeTo.SelectedIndex = 0;
+            if (_session.Pending.Count > 0) Shell.SetBanner(WriteToChoice.Reset(was!));
+        };
         dry.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: true, p); else await CommitAsync(dryRun: true, "Workbench"); };
         write.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: false, p); else await CommitAsync(dryRun: false, "Workbench"); };
         // an edit scene's bar has a fixed height, so the 3D view keeps its size whatever the edits list holds; a read-only
@@ -2973,6 +2982,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (item.IsEnabled) _writeTo.SelectedItem = item;
         return item.IsEnabled ? $"Write to: {plugin}" : $"Write to offers {plugin} greyed: {item.ToolTip}";
     }
+
+    /// <summary>The Write to choice, kept for the objects staged when it was made.</summary>
+    readonly WriteToChoice _writeChoice = new();
+
+    IEnumerable<FormKey> StagedKeys() => _session.Pending.Select(e => e.Ref).Distinct();
 
     /// <summary>The writes into existing plugins this session made, by each object they changed: what undo needs.</summary>
     readonly Dictionary<FormKey, PluginEditWrite> _intoWrites = new();
