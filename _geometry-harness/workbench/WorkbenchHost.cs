@@ -2997,11 +2997,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     IEnumerable<FormKey> StagedKeys() => _session.Pending.Select(e => e.Ref).Distinct();
 
     /// <summary>Dry-run or write the staged edits into the existing plugin <paramref name="plugin"/> itself (Write to, the
-    /// script's <c>commitinto</c>): <see cref="PatchWriter.CommitIntoAsync"/>, every refusal said in the banner. A write that failed and left the plugin changed is kept as a write, so its
-    /// objects show as written and Revert is offered.</summary>
+    /// script's <c>commitinto</c>): <see cref="PatchWriter.CommitIntoAsync"/>, every refusal said in the banner. The write
+    /// controls are off while it runs (the write itself also refuses a second one). A write that failed and left the
+    /// plugin changed is kept as a write, so its objects show as written and Revert is offered.</summary>
     internal async Task<string?> CommitIntoAsync(bool dryRun, string plugin)
     {
         CommitRefusal = null;
+        _dryButton.IsEnabled = _writeButton.IsEnabled = _writeTo.IsEnabled = false;
         try
         {
             var w = await WriterAsync();
@@ -3024,6 +3026,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Shell.SetBanner(CommitRefusal);
             return null;
         }
+        finally { _dryButton.IsEnabled = _writeButton.IsEnabled = _writeTo.IsEnabled = true; }
     }
 
     /// <summary>Undo a written edit: its override is removed from the patch, and the view draws the load order's place. An

@@ -250,6 +250,25 @@ public sealed class ExistingPluginWriteTests : IDisposable
     }
 
     [Fact]
+    public async Task A_second_write_into_a_plugin_while_one_runs_is_refused()
+    {
+        var gate = new TaskCompletionSource();
+        bool reached = false;
+        var first = ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], async _ => { reached = true; await gate.Task; return "wrote"; });
+        Assert.True(reached);
+        bool second = false;
+        var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => { second = true; return Task.FromResult("wrote"); }));
+        Assert.Equal(ExistingPlugin.Busy(EditWorld.Edit), ex?.Message);
+        Assert.False(second, "the second write ran");
+        gate.SetResult();
+        await first;
+        Assert.Single(Directory.GetFiles(BackupDir));     // the refused one made no backup
+        // and once the first is done, the next one may run
+        var (_, again) = await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => Task.FromResult("wrote"));
+        Assert.NotNull(again);
+    }
+
+    [Fact]
     public void Write_to_goes_back_to_a_new_patch_when_the_staged_objects_change()
     {
         var c = new WriteToChoice();

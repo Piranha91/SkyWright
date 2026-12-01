@@ -41,6 +41,8 @@ internal static class ExistingPlugin
     internal static string NotWinner(string obj, string plugin, string? winner) => winner is null
         ? $"{obj} has no winning plugin SkyWright can read, so nothing was written into {plugin}; reopen the scene, or write a new patch."
         : $"{obj} is placed in game by {winner}, not {plugin}, so nothing was written into {plugin}; choose {winner} in Write to for it, or write a new patch.";
+    internal static string Busy(string plugin) =>
+        $"A write into {plugin} is already running, so this one was not started; wait for it to finish, then try again.";
     internal static string PutBack(string plugin, string failed, string backup) =>
         $"The write into {plugin} failed ({failed}), so SkyWright put {plugin} back as it was from its backup {backup}; nothing was written, so try again or write a new patch.";
     internal const string OffTip = "Writing into an existing plugin is off; turn on Allow editing under Advanced on the Start page to choose one.";
@@ -84,11 +86,19 @@ internal static class ExistingPlugin
         try
         {
             if ((File.GetAttributes(loaded) & FileAttributes.ReadOnly) != 0) return (null, ReadOnly(name));
-            if (checkOpen) { using var probe = new FileStream(loaded, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
         }
         catch (UnauthorizedAccessException) { return (null, ReadOnly(name)); }
         catch (IOException) { return (null, Open(name)); }
+        if (checkOpen && OpenNow(loaded, name) is { } open) return (null, open);
         return (loaded, null);
+    }
+
+    /// <summary>The refusal when another program holds the plugin open (or it cannot be opened for writing) now; else null.</summary>
+    static string? OpenNow(string path, string name)
+    {
+        try { using var probe = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); return null; }
+        catch (UnauthorizedAccessException) { return ReadOnly(name); }
+        catch (IOException) { return Open(name); }
     }
 
     static string Full(string p) => Path.GetFullPath(p).TrimEnd('\\', '.', ' ');
@@ -163,7 +173,7 @@ internal static class ExistingPlugin
     internal static async Task<(string Said, PluginEditWrite? Done)> WriteAsync(WriteTarget t, string spelled, EditingSettings s, bool dryRun,
         IReadOnlyList<FormKey> refs, Func<string, Task<string>> write, DateTime? now = null, Func<string, string>? check = null)
     {
-        var (path, why) = Resolve(t, spelled, s);
+        var (path, why) = Resolve(t, spelled, s, checkOpen: false);
         if (why is not null) throw new InvalidOperationException(why);
         var name = Path.GetFileName(path!);
         if (dryRun)
@@ -171,12 +181,27 @@ internal static class ExistingPlugin
             await write(name);   // the core's dry run: its answer is the caller's log, never the modder's
             return ($"Dry run: {refs.Count} object(s) would be written into {name} itself, " + (s.AutoBackups ? "after a backup." : "with no backup, because Auto backups is off."), null);
         }
+        // one write into a plugin at a time: a second one (a double click) is refused, never run beside the first
+        var key = Full(path!).ToUpperInvariant();
+        if (!Running.TryAdd(key, 0)) throw new InvalidOperationException(Busy(name));
+        try { return await WriteOnceAsync(t, path!, name, s, refs, write, now, check); }
+        finally { Running.TryRemove(key, out _); }
+    }
+
+    /// <summary>The plugins a write is running into now, by full path.</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> Running = new();
+
+    static async Task<(string Said, PluginEditWrite? Done)> WriteOnceAsync(WriteTarget t, string path, string name, EditingSettings s,
+        IReadOnlyList<FormKey> refs, Func<string, Task<string>> write, DateTime? now, Func<string, string>? check)
+    {
+        // another program holding the plugin is checked at the write itself, not when the destination was chosen
+        if (OpenNow(path, name) is { } open) throw new InvalidOperationException(open);
         var at = now ?? DateTime.Now;
-        var before = Sha(path!);
+        var before = Sha(path);
         string? backup = null;
         if (s.AutoBackups)
         {
-            var (b, no) = Backup(path!, BackupDir(t, path!), at);
+            var (b, no) = Backup(path, BackupDir(t, path), at);
             if (no is not null) throw new InvalidOperationException(no);
             backup = b;
         }
@@ -184,22 +209,22 @@ internal static class ExistingPlugin
         try
         {
             await write(name);   // the core's answer is the caller's log; the modder hears the sentences below
-            if (check is not null) read = check(path!);
+            if (check is not null) read = check(path);
         }
         catch (Exception ex)
         {
             // nothing changed: the backup of an untouched plugin is taken back, so the folder holds only real ones
-            if (Untouched(path!, before))
+            if (Untouched(path, before))
             {
                 if (backup is not null) try { File.Delete(backup); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                 throw;
             }
-            throw AfterChange(name, path!, backup, before, at, refs, Reason(ex));
+            throw AfterChange(name, path, backup, before, at, refs, Reason(ex));
         }
-        var after = Sha(path!);
+        var after = Sha(path);
         var said = (backup is not null ? $"Backed up {name} to {backup}, then wrote {refs.Count} object(s) into it." : NoBackup(name) + $"\nWrote {refs.Count} object(s) into {name}.")
                    + (read.Length > 0 ? "\n" + read : "");
-        return (said, new PluginEditWrite(name, path!, backup, before, after, at, refs));
+        return (said, new PluginEditWrite(name, path, backup, before, after, at, refs));
     }
 
     /// <summary>What failed, as the words inside a sentence.</summary>
@@ -269,6 +294,14 @@ internal static class ExistingPlugin
     /// then compared). Refused, with the plugin untouched, when it changed after SkyWright's write, when no backup was
     /// made, or when the backup is gone or no longer holds the plugin as it was.</summary>
     internal static string Undo(PluginEditWrite w)
+    {
+        var key = Full(w.PluginPath).ToUpperInvariant();
+        if (!Running.TryAdd(key, 0)) throw new InvalidOperationException(Busy(w.Plugin));
+        try { return UndoOnce(w); }
+        finally { Running.TryRemove(key, out _); }
+    }
+
+    static string UndoOnce(PluginEditWrite w)
     {
         string Restore() => $"restore {w.Plugin} from your mod manager (reinstall the mod) instead.";
         if (!File.Exists(w.PluginPath)) throw new InvalidOperationException($"{w.Plugin} is no longer at {w.PluginPath}, so SkyWright cannot undo its write; {Restore()}");
