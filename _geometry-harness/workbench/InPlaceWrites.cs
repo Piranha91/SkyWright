@@ -26,27 +26,32 @@ internal sealed class InPlaceWrites
 
     /// <summary>A write into <paramref name="plugin"/> of the staged edits, start to end, as the window's Write and the
     /// script's commitinto run it: the staged edits are held as they are while it runs (<see cref="EditSession.HoldStaging"/>),
-    /// <paramref name="write"/> is given exactly the net edits taken at its start, and exactly those edits are marked
-    /// written at the poses written.</summary>
+    /// <paramref name="write"/> is given exactly the net edits taken at its start and a way to note the write once its backup
+    /// is made, and exactly those edits are marked written at the poses written. <paramref name="save"/> (the session file)
+    /// runs when the write is noted and once it has ended, so the file never keeps a write that was recorded or refused.</summary>
     internal async Task<(string Said, PluginEditWrite? Done)> WriteAsync(EditSession session, string plugin,
-        Func<IReadOnlyList<PendingEdit>, Task<(string Said, PluginEditWrite? Done)>> write)
+        Func<IReadOnlyList<PendingEdit>, Action<PluginEditWrite>, Task<(string Said, PluginEditWrite? Done)>> write, Action? save = null)
     {
-        using (session.HoldStaging(plugin))
+        try
         {
-            var staged = session.Pending.ToList();
-            var net = session.Net();
-            try
+            using (session.HoldStaging(plugin))
             {
-                var r = await write(net);
-                if (r.Done is { } done) Written(session, done, net, staged);
-                return r;
-            }
-            catch (PluginLeftChangedException left)
-            {
-                LeftChanged(session, left.Standing, net, staged);
-                throw;
+                var staged = session.Pending.ToList();
+                var net = session.Net();
+                try
+                {
+                    var r = await write(net, w => { session.NoteWriteUnderWay(w); save?.Invoke(); });
+                    if (r.Done is { } done) Written(session, done, net, staged);
+                    return r;
+                }
+                catch (PluginLeftChangedException left)
+                {
+                    LeftChanged(session, left.Standing, net, staged);
+                    throw;
+                }
             }
         }
+        finally { save?.Invoke(); }
     }
 
     /// <summary>After a write into a plugin: pushed onto that plugin's stack, and the staged objects shown as written into it.</summary>
@@ -56,6 +61,7 @@ internal sealed class InPlaceWrites
     /// onto its plugin's stack, and those objects shown as written into it at the poses written.</summary>
     void Written(EditSession session, PluginEditWrite w, IReadOnlyList<PendingEdit> net, IReadOnlyList<PendingEdit> staged)
     {
+        session.NoteWriteUnderWay(null);   // recorded now: the session file keeps the write itself
         Push(w);
         session.MarkWritten(w.Plugin, MarkOf(w), net.Where(e => w.Refs.Contains(e.Ref)).ToList(), staged);
     }

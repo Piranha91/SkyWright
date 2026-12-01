@@ -3024,11 +3024,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             IReadOnlyList<PendingEdit> written = [];
             // the staged edits are held while the write runs, and exactly those it was given are marked written (the
             // write is recorded for Revert inside, before anything else here can fail)
-            var (said, done) = await _inPlace.WriteAsync(_session, plugin, net =>
+            var (said, done) = await _inPlace.WriteAsync(_session, plugin, (net, noted) =>
             {
                 written = net;
-                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf);
-            });
+                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf, beforeWrite: noted);
+            }, SaveSession);
             Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
             if (done is not null && (written.FirstOrDefault(e => e.Ref == _session.Selected) ?? written.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
             Shell.SetBanner(said.Split('\n')[0]);
@@ -3133,6 +3133,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         AfterStage();
         var said = $"restored the session from {path}: {_session.Pending.Count} staged edit(s), {_session.Written.Count} written" + (notes.Count > 0 ? "; " + string.Join(" ", notes) : "");
         Say(said); Shell.SetBanner(said);
+        if (d.Writing is not null) SaveSession();   // an unfinished write is said once: the file no longer keeps it
     }
 
     static RefPlacementEdit.Pose? ReadPatchPose(FormKey key, SavedWritten w)

@@ -196,6 +196,10 @@ internal sealed class EditSession
     /// staged edits do not change (<see cref="HoldStaging"/>), so what is marked written is what was written.</summary>
     internal string? WriteRunning { get; private set; }
 
+    /// <summary>The write into an existing plugin under way, as the session file keeps it until the write is recorded:
+    /// a record of it survives SkyWright stopping between the plugin's change and the session's save.</summary>
+    internal PluginEditWrite? WriteUnderWay { get; private set; }
+
     /// <summary>The one sentence a change to the staged edits is refused with while a write runs.</summary>
     internal static string WhileWriting(string plugin) =>
         $"A write into {plugin} is running, so the staged edits cannot change until it ends; wait for it to finish, then try again.";
@@ -208,10 +212,13 @@ internal sealed class EditSession
     {
         HeldNot();
         WriteRunning = plugin;
-        return new Release(() => WriteRunning = null);
+        return new Release(() => { WriteRunning = null; WriteUnderWay = null; });
     }
 
     sealed class Release(Action a) : IDisposable { public void Dispose() => a(); }
+
+    /// <summary>The write into an existing plugin is about to change it (its backup is made): kept for the session file.</summary>
+    internal void NoteWriteUnderWay(PluginEditWrite? w) => WriteUnderWay = w;
 
     /// <summary>An object's name as the Edits list shows it: its base's EditorID, else its FormKey.</summary>
     internal string NameOf(FormKey key) => IsDrawn(key) ? RefOf(key).Ref.BaseEditorId ?? key.ToString() : key.ToString();

@@ -188,10 +188,10 @@ public sealed class InPlaceWritesTests : IDisposable
     /// the plugin is being written, as a click during the seconds a write takes.</summary>
     async Task<PluginEditWrite?> WriteWith(PatchWriter w, EditSession s, InPlaceWrites ledger, Action during)
     {
-        var (_, done) = await ledger.WriteAsync(s, EditWorld.Edit, async net =>
+        var (_, done) = await ledger.WriteAsync(s, EditWorld.Edit, async (net, noted) =>
         {
             using (EditingSettings.UseForTest(On))
-                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: _ => during());
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: x => { noted(x); during(); });
         });
         return done;
     }
@@ -260,5 +260,36 @@ public sealed class InPlaceWritesTests : IDisposable
             Assert.Equal("SwAePatch.esp", s.Written[k].Patch);
         }
         Assert.Empty(s.Pending);
+    }
+
+    [Fact]
+    public async Task A_write_under_way_is_kept_in_the_session_file_until_it_is_recorded_and_said_after_a_restart()
+    {
+        var h0 = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        SavedWriting? kept = null;
+        int saves = 0;
+        var (_, done) = await ledger.WriteAsync(s, EditWorld.Edit, async (net, noted) =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: x => { noted(x); kept = SessionFile.WritingOf(s); });
+        }, () => saves++);
+        // noted once the backup was made, before the plugin changed: the backup and the plugin's bytes before
+        Assert.NotNull(kept);
+        Assert.Equal(done!.BackupPath, kept!.Backup);
+        Assert.Equal(h0, kept.HashBefore);
+        Assert.Equal(new[] { EditWorld.Ref.ToString() }, kept.Refs);
+        Assert.True(saves >= 2, "the session file was not saved when the write was noted and again when it ended");
+        Assert.Null(SessionFile.WritingOf(s));       // recorded: the session file keeps the write itself now
+
+        // SkyWright stopped before recording it: the next start says so once, naming the backup to copy back
+        var again = Scene();
+        var notes = SessionFile.Restore(again, new SessionData("plan", "arm", null, null, null, [], [], Writing: kept), (_, _) => null);
+        var note = Assert.Single(notes);
+        Assert.Equal(SessionFile.Unfinished(kept), note);
+        Assert.Contains($"copy {done.BackupPath} over {_w.EditPath}", note);
     }
 }
