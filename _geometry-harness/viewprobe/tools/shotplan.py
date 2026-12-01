@@ -369,7 +369,8 @@ class Probe:
         if self.echo:
             print("    $ " + " ".join(shlex.quote(c) for c in self.cmd[-14:]), file=sys.stderr)
         p = subprocess.run(self.cmd, cwd=self.cwd, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace")
+                           encoding="utf-8", errors="replace",
+                           creationflags=_RUNLOG.no_window() if _RUNLOG is not None else 0)
         self.stdout, self.rc, self.seconds = (p.stdout or "") + (p.stderr or ""), p.returncode, time.time() - t0
         if self.rc != 0:
             tail = "\n".join(self.stdout.strip().splitlines()[-12:])

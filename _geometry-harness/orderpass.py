@@ -29,7 +29,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "scripts"))
 sys.path.insert(0, str(HERE))
-from runlog import Runner  # noqa: E402
+from runlog import Runner, no_window  # noqa: E402
 import buildlayout  # noqa: E402  where the build put the probes
 
 PROBES = ("ordermap", "overlapprobe", "contactprobe", "switchprobe", "stateprobe", "navownprobe", "seamprobe", "waterprobe", "depprobe", "driftprobe", "blockprobe")
@@ -49,7 +49,8 @@ def _sampler(path, stop):
           "foreach ($x in $p) { '{0},{1},{2},{3},{4}' -f $x.Name,$x.WorkingSetSize,$x.PrivatePageCount,$x.ReadTransferCount,$o.FreePhysicalMemory }")
     with open(path, "a", encoding="utf-8") as f:
         while not stop.is_set():
-            r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                               creationflags=no_window())
             for line in r.stdout.splitlines():
                 f.write(f"{time.time():.0f},{line}\n")
             f.flush()

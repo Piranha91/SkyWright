@@ -31,6 +31,7 @@ sys.path.insert(0, str(HERE.parent))
 import buildlayout  # noqa: E402
 import toolidentity  # noqa: E402
 import mo2folders  # noqa: E402
+import runlog  # noqa: E402  (on the path through mo2folders; no_window keeps each probe windowless)
 
 CONTROL = HERE / "lab-control.json"
 
@@ -158,7 +159,8 @@ def script(c: dict) -> dict:
 
 
 def run(argv: list, env: dict | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run([str(a) for a in argv], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    return subprocess.run([str(a) for a in argv], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+                          creationflags=runlog.no_window())
 
 
 def verify_identities(replay: dict, runcontrol_dir: Path, package: dict, corpus: Path, files: dict[str, Path] | None = None) -> list[str]:

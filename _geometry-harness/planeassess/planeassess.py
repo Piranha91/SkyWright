@@ -605,7 +605,7 @@ def busy_processes(exempt=()):
     import io
     out = subprocess.run(["powershell", "-NoProfile", "-Command",
                           "Get-CimInstance Win32_Process | Select-Object Name,ExecutablePath | ConvertTo-Csv -NoTypeInformation"],
-                         capture_output=True, text=True, errors="replace").stdout
+                         capture_output=True, text=True, errors="replace", creationflags=runlog.no_window()).stdout
     heavy = {"viewprobe.exe", "skyrimse.exe", "skyrimvr.exe", "modorganizer.exe", "overlapprobe.exe", "contactprobe.exe",
              "floorgapprobe.exe", "lightprobe.exe", "obs64.exe"}
     ex = {e.lower().replace("/", "\\") for e in exempt}
@@ -917,7 +917,7 @@ def depth_measurement_problem(argv_prefix, cell="000000:Skyrim.esm", args=()):
     instance arguments and no --planes-report: a build with the flag refuses with its own sentence (exit 1), a build
     without it exits 2 naming the flag as unknown."""
     r = subprocess.run(list(argv_prefix) + [cell, DEPTH_FLAG] + list(args), capture_output=True, text=True,
-                       errors="replace", timeout=600)
+                       errors="replace", timeout=600, creationflags=runlog.no_window())
     if r.returncode == 2 and "does not recognise '%s'" % DEPTH_FLAG in (r.stdout + r.stderr):
         return ("refusing: %s does not accept --depth-measurement (an older viewprobe build); use a build that has it "
                 "or drop the flag." % " ".join(map(str, argv_prefix)))
@@ -928,7 +928,7 @@ def occlusion_query_problem(argv_prefix, cell="000000:Skyrim.esm", args=()):
     """None when this viewprobe accepts --occlusion-query; else one sentence. Asked as depth_measurement_problem is: a
     build with the flag refuses with the --planes-report sentence (exit 1), a build without it exits 2 naming the flag."""
     r = subprocess.run(list(argv_prefix) + [cell, DEPTH_FLAG, QUERY_FLAG] + list(args), capture_output=True, text=True,
-                       errors="replace", timeout=600)
+                       errors="replace", timeout=600, creationflags=runlog.no_window())
     if r.returncode == 2 and "does not recognise '%s'" % QUERY_FLAG in (r.stdout + r.stderr):
         return ("refusing: %s does not accept --occlusion-query (an older viewprobe build); use a build that has it "
                 "or drop the flag." % " ".join(map(str, argv_prefix)))
