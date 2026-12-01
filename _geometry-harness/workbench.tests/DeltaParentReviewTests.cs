@@ -495,13 +495,15 @@ public sealed partial class DeltaParentTests
         Assert.Equal(new[] { want }, ParentRecords(dry.RootElement));
     }
 
-    /// <summary>The final review's SF1: a cell forwarded on request (WaterMod's water over CityMod, an unaware later winner),
-    /// then extended with a child, then the child taken back. The cell holds no value of its own, so it goes (the 17:26:35
-    /// ruling), and the answer names each value that no longer applies in game, whose it was, and how to keep it.</summary>
-    [Fact]
-    public void UndoOfAForwardedCellSaysWhichValuesNoLongerApply()
+    /// <summary>The owner's undo rule, test (c): a cell forwarded on request (WaterMod's water), then extended with a child,
+    /// then the child taken back. Over CityMod, an unaware later winner, the cell differs (WaterMod's water, Lux's lighting)
+    /// and stays, saying what it still carries; with WaterMod the winner below, it is identical and goes.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UndoOfAForwardedCellKeepsItOnlyWhereItDiffersFromTheWinner(bool differs)
     {
-        var order = new[] { "DeltaMaster.esm", "Lux.esp", "WaterMod.esp", "CityMod.esp" };
+        var order = differs ? new[] { "DeltaMaster.esm", "Lux.esp", "WaterMod.esp", "CityMod.esp" } : new[] { "DeltaMaster.esm", "WaterMod.esp" };
         Directory.CreateDirectory(Path.GetDirectoryName(PatchPath)!);
         using (var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
         {
@@ -511,21 +513,87 @@ public sealed partial class DeltaParentTests
         }
         var extended = CoreWrite(null, false, extend: true, order);
         Assert.True(extended.Success, extended.Error);
-        Assert.Equal(ModWater, WrittenCell(out _).WaterHeight);
+        WritePatchBuilder.RemovalOutcome removed;
+        using (var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
+            removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
+        Assert.True(removed.Success, removed.Error);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
+        if (!differs)
+        {
+            Assert.Contains(removed.Removed, x => x.Target == _cell);
+            Assert.Empty(written.EnumerateMajorRecords<ICellGetter>());
+            Assert.Equal(0, removed.RemainingRecords);
+            return;
+        }
+        Assert.DoesNotContain(removed.Removed, x => x.Target == _cell);
+        Assert.Contains("stays in the patch: it still carries", removed.Note);
+        Assert.Contains("'WaterMod.esp''s WaterHeight 123, which differs from 'CityMod.esp''s 1", removed.Note);
+        Assert.Contains("'Lux.esp''s Lighting.AmbientColor RGB 200,150,100, which differs from 'CityMod.esp''s RGB 10,20,30", removed.Note);
+        Assert.Equal(ModWater, written.EnumerateMajorRecords<ICellGetter>().Single().WaterHeight);
+        var masters = written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
+        Assert.Contains("WaterMod.esp", masters); Assert.Contains("Lux.esp", masters);
+    }
+
+    /// <summary>The owner's undo rule, test (d): an exterior cell in a worldspace, where CityMod sets the worldspace's
+    /// small-world flag and WaterMod (the winner below) does not, while the cell is WaterMod's own. Undo of the cell's only
+    /// child removes the cell (identical to WaterMod's) and keeps the worldspace (CityMod's flag differs).</summary>
+    [Fact]
+    public void UndoRemovesOnlyTheParentThatEqualsItsWinner()
+    {
+        var worldKey = new FormKey(Master, 0x900);
+        foreach (var path in Directory.GetFiles(Mods, "*.es?", SearchOption.AllDirectories))
+        {
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            var cell = mod.EnumerateMajorRecords<Cell>().Single();
+            mod.Cells.Records.Clear(); cell.Flags &= ~Cell.Flag.IsInteriorCell;
+            var world = new Worldspace(worldKey, SkyrimRelease.SkyrimSE) { EditorID = "DeltaWorld" };
+            if (mod.ModKey.Name == "CityMod") world.Flags = Worldspace.Flag.SmallWorld;
+            var sub = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+            sub.Items.Add(cell);
+            var block = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
+            block.Items.Add(sub); world.SubCells.Add(block);
+            mod.Worldspaces.Add(world);
+            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : new[] { Master };
+            mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
+                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+        }
+        var order = new[] { "DeltaMaster.esm", "CityMod.esp", "WaterMod.esp" };
+        var o = CoreApply(null, false, order);
+        Assert.True(o.Success, o.Error);
         WritePatchBuilder.RemovalOutcome removed;
         using (var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
             removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
         Assert.True(removed.Success, removed.Error);
         Assert.Contains(removed.Removed, x => x.Target == _cell);
+        Assert.DoesNotContain(removed.Removed, x => x.Target == worldKey);
         Assert.Contains("also removed the carried parent cell", removed.Note);
-        Assert.Contains("is now 'CityMod.esp''s copy, so these values no longer apply:", removed.Note);
-        Assert.Contains("WaterHeight 123 ('WaterMod.esp''s), where 'CityMod.esp' has 1", removed.Note);
-        Assert.Contains("Lighting.AmbientColor RGB 200,150,100 ('Lux.esp''s), where 'CityMod.esp' has RGB 10,20,30", removed.Note);
-        Assert.Contains("to keep one, forward the cell from the plugin it was from into the patch again", removed.Note);
-        Assert.Equal(0, removed.RemainingRecords);
+        Assert.Contains($"the worldspace {FormIdToken.Of(worldKey)} stays in the patch: it still carries 'CityMod.esp''s Flags.SmallWorld set, which differs from 'WaterMod.esp''s not set", removed.Note);
         using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
         Assert.Empty(written.EnumerateMajorRecords<ICellGetter>());
-        Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
+        Assert.Single(written.EnumerateMajorRecords<IWorldspaceGetter>());
+        Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CityMod.esp");
+    }
+
+    /// <summary>The owner's undo rule, test (e): when a value cannot be read (the winner's localized name, its strings files
+    /// gone), whether the copy is identical cannot be told, so the cell stays and the answer says why.</summary>
+    [Fact]
+    public void UndoKeepsAParentWhoseComparisonCannotBeMade()
+    {
+        var order = new[] { "DeltaMaster.esm", "WaterMod.esp" };
+        Assert.True(CoreApply(null, false, order).Success);
+        var path = PluginPath("WaterMod.esp");
+        var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+        mod.UsingLocalization = true;
+        mod.EnumerateMajorRecords<Cell>().Single().Name = "Water name";
+        mod.BeginWrite.ToPath(path).WithLoadOrder(new[] { Master }).WithKnownMasters(new[] { new KeyedMasterStyle(Master, MasterStyle.Full) }).Write();
+        Directory.Delete(Path.Combine(Path.GetDirectoryName(path)!, "Strings"), true);
+        WritePatchBuilder.RemovalOutcome removed;
+        using (var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
+            removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
+        Assert.True(removed.Success, removed.Error);
+        Assert.DoesNotContain(removed.Removed, x => x.Target == _cell);
+        Assert.Contains("stays in the patch: whether it equals 'WaterMod.esp''s copy cannot be told, since its Name could not be read", removed.Note);
     }
 
     /// <summary>The final review's N4: a choice naming a record the write does not carry is refused in the same answer as

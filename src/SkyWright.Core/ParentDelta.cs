@@ -372,7 +372,7 @@ public static class ParentDelta
     };
 
     /// <summary>How a localized text whose strings files were not read shows as a value.</summary>
-    const string UnreadText = "a localized text whose strings files were not read";
+    internal const string UnreadText = "a localized text whose strings files were not read";
 
     /// <summary>What to try for a text that could not be read (the review's S8): put the plugin's strings files back. The
     /// strings are read in English, loose or from the plugin's archive.</summary>

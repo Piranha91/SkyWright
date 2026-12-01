@@ -336,26 +336,43 @@ public sealed partial class DeltaParentTests : IDisposable
         return WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
     }
 
-    /// <summary>The review's S5, as ruled (Transfer.MD 17:26:35): undo of the cell's last child, when the patch holds no
-    /// value of its own in the built cell, removes the cell as well, and the answer says so in one sentence.</summary>
+    /// <summary>The owner's undo rule (decisions row 162: "only remove the cell if it's identical to the current conflict
+    /// winner"), test (a): the worked example's cell carries Lux's lighting over WaterMod's copy, the winner below; undo of
+    /// its only child leaves the cell as it is, with Lux as a master, and says which value it still carries and whose.</summary>
     [Fact]
-    public void UndoOfTheLastChildRemovesABuiltCellWithNoValueOfItsOwn()
+    public void UndoKeepsTheWorkedExamplesCellWhoseLightingDiffersFromTheWinner()
     {
         Assert.True(CoreApply(null).Success);
+        var before = CellRecordBytes(PatchPath);
         var removed = RemoveChild();
+        Assert.True(removed.Success, removed.Error);
+        Assert.DoesNotContain(removed.Removed, x => x.Target == _cell);
+        Assert.Contains($"the cell {FormIdToken.Of(_cell)} stays in the patch: it still carries 'Lux.esp''s Lighting.AmbientColor RGB 200,150,100, which differs from 'WaterMod.esp''s RGB 10,20,30; remove it too if you no longer want that", removed.Note);
+        Assert.Equal(before, CellRecordBytes(PatchPath));
+        Assert.Contains("Lux.esp", WrittenCellMasters());
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
+        Assert.Equal(1, removed.RemainingRecords);
+    }
+
+    /// <summary>Test (b): a carried cell identical to its winner below (WaterMod's, the only change) goes with its last child,
+    /// and the patch is inert as before.</summary>
+    [Fact]
+    public void UndoRemovesACarriedCellIdenticalToTheWinner()
+    {
+        Assert.True(CoreApply(null, false, "DeltaMaster.esm", "WaterMod.esp").Success);
+        WritePatchBuilder.RemovalOutcome removed;
+        using (var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "WaterMod.esp" }.Select(PluginPath).ToList()))
+            removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
         Assert.True(removed.Success, removed.Error);
         Assert.Contains(removed.Removed, x => x.Target == _cell);
         Assert.Contains("also removed the carried parent cell", removed.Note);
-        // what stops applying in game (the final review's SF1): Lux's lighting, under WaterMod's copy, the winner below
-        Assert.Contains("is now 'WaterMod.esp''s copy, so this value no longer applies: Lighting.AmbientColor RGB 200,150,100 ('Lux.esp''s), where 'WaterMod.esp' has RGB 10,20,30; to keep it, forward the cell from 'Lux.esp' into the patch again", removed.Note);
-        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
-        Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
-        Assert.Empty(written.EnumerateMajorRecords<ICellGetter>());
         Assert.Equal(0, removed.RemainingRecords);
     }
 
-    /// <summary>A built cell that holds a value of the patch's own stays, as it is, and keeps the masters of what it
-    /// carries (Lux's lighting, WaterMod's water height): the next write does not mistake them for the patch's own.</summary>
+    /// <summary>A built cell that holds a value of the patch's own differs from the winner, so it stays, as it is, and keeps
+    /// the masters of what it carries (Lux's lighting, WaterMod's water height): the next write does not mistake them for
+    /// the patch's own.</summary>
     [Fact]
     public void UndoKeepsABuiltCellWithItsOwnValueAndTheMastersOfWhatItCarries()
     {
@@ -365,8 +382,8 @@ public sealed partial class DeltaParentTests : IDisposable
         var removed = RemoveChild();
         Assert.True(removed.Success, removed.Error);
         Assert.DoesNotContain(removed.Removed, x => x.Target == _cell);
-        Assert.Contains("kept the carried parent cell", removed.Note);
-        Assert.Contains("the patch's own value for Lighting.FogNear", removed.Note);
+        Assert.Contains("stays in the patch: it still carries", removed.Note);
+        Assert.Contains("the patch's own Lighting.FogNear 77, which differs from 'WaterMod.esp''s 5", removed.Note);
         Assert.Equal(before, CellRecordBytes(PatchPath));
         var masters = WrittenCellMasters();
         Assert.Contains("Lux.esp", masters); Assert.Contains("WaterMod.esp", masters);
@@ -378,7 +395,8 @@ public sealed partial class DeltaParentTests : IDisposable
         Assert.Equal("own", rows.Single(x => x.Element == "Lighting.FogNear").Why);
     }
 
-    /// <summary>The app's revert sentence (PatchWriter.RevertWrittenAsync) says what the undo did with the carried cell.</summary>
+    /// <summary>The app's revert sentence (PatchWriter.RevertWrittenAsync) carries the remove answer's note: the worked
+    /// example's cell differs from the winner below, with or without a value of the patch's own, so it stays.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -390,17 +408,9 @@ public sealed partial class DeltaParentTests : IDisposable
         Assert.True(File.Exists(PatchPath), answer);
         if (ownValue) EditPatchCell(c => c.Lighting!.FogNear = 77, "DeltaMaster.esm", "Lux.esp", "WaterMod.esp");
         var said = await writer.RevertWrittenAsync(_child, Path.GetDirectoryName(PatchPath)!);
-        if (ownValue)
-        {
-            Assert.Contains("kept the carried parent cell", said);
-            Assert.Contains("it keeps the carried cell", said);
-        }
-        else
-        {
-            Assert.Contains("also removed the carried parent cell", said);
-            Assert.DoesNotContain("nothing else went with it", said);
-            Assert.DoesNotContain("it keeps the", said);
-        }
+        Assert.Contains($"the cell {FormIdToken.Of(_cell)} stays in the patch: it still carries 'Lux.esp''s Lighting.AmbientColor", said);
+        Assert.Contains("it keeps the carried cell", said);
+        if (ownValue) Assert.Contains("the patch's own Lighting.FogNear 77", said);
     }
 
     List<string> WrittenCellMasters()
