@@ -60,7 +60,7 @@ try {
     }
 
     # houseCARL's generator, built in the pin only for the run-coverage and tool-index guards (SkyWright.Guards runs it;
-    # decoupling stage 5 moves their rules), and the module's navmesh write test. It makes no rulebook here.
+    # decoupling stage 5 moves their rules). It makes no rulebook here.
     $pinGenerator = 'external\houseCARL\src\housecarl-generator'
     $pinStamp = 'external\houseCARL\generated\generator.pin'
     $pin = (git -C external\houseCARL rev-parse HEAD).Trim()

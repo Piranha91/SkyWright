@@ -6,7 +6,7 @@ on sys.path after the module's own folder, so `import buildlayout`, `import tool
 work from every script and suite here. SkyWright's built programs are then found as everywhere else, through
 buildlayout.
 
-The module's own built programs (lookprobe, winrt-tts, houseCARL's server) are in its build, bin/<Configuration>/, named
+The module's own built programs (lookprobe, winrt-tts, evalcontrol) are in its build, bin/<Configuration>/, named
 by the marker housecarl-integration-layout.json that Directory.Build.props writes; tool() and program() read it, so no
 script here spells a path into that build. The configuration is the one buildlayout picks (SKYWRIGHT_CONFIG, else
 Release).
@@ -24,7 +24,6 @@ CHECKOUT = MODULE.parent.parent
 HARNESS = CHECKOUT / "_geometry-harness"
 SCRIPTS = CHECKOUT / "scripts"
 DATA = CHECKOUT / "data"
-HOUSECARL = CHECKOUT / "external" / "houseCARL"
 
 for _p in (MODULE, SCRIPTS, HARNESS):
     if str(_p) not in sys.path:
@@ -61,7 +60,7 @@ def _place(name: str, config: str | None) -> Path:
 
 
 def tool(name: str, config: str | None = None) -> Path:
-    """A tool of the module's build (winrt-tts, housecarl-mcp); without a build, a path whose folder says so."""
+    """A tool of the module's build (winrt-tts, evalcontrol); without a build, a path whose folder says so."""
     return _place(name, config)
 
 
@@ -77,11 +76,6 @@ def reference_dir(config: str | None = None) -> Path:
         return buildlayout.piece("reference", config)
     except KeyError:
         return buildlayout.root(config) / "no-reference-in-this-build-run-scripts-build.ps1"
-
-
-def server(config: str | None = None) -> Path:
-    """houseCARL's server program in the module's build (Tools/housecarl-mcp/, its rulebook corpus.json beside it)."""
-    return tool("housecarl-mcp", config)
 
 
 def reader_command(explicit: str | None = None, *, legacy_env: str | None = None) -> str:

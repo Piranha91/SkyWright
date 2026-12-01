@@ -19,7 +19,7 @@ reference, read 2026-11-25); each step names what it rests on.
 ## Steps
 
 1. **Build SkyWright** (`powershell -File scripts\build.ps1` in the checkout). The skills run its Python tools and
-   its Release build's programs; the module's own build (houseCARL's server, `winrt-tts`, `lookprobe`) is part of it.
+   its Release build's programs; the module's own build (`evalcontrol`, `winrt-tts`, `lookprobe`) is part of it.
 
 2. **Start a session with the plugin loaded in place**, beside houseCARL as you normally run it:
 

@@ -168,7 +168,7 @@ public sealed class BuildLayoutTests : IDisposable
 
     /// <summary>No folder of the build holds houseCARL's server program (step 4, item 6): no housecarl-mcp.exe, runtimeconfig
     /// or deps anywhere under it (the tests' own folder included), no Tools\housecarl-mcp\, and its marker names no server
-    /// and no housecarl-mcp tool. The program is the integration module's. Rejects the old layout, a project reference
+    /// and no housecarl-mcp tool. An installed houseCARL is named by its caller. Rejects the old layout, a project reference
     /// that carries the program into the tests' folder, and a build that leaves an older build's copy in place.</summary>
     [Fact]
     public void No_folder_of_the_build_holds_houseCARLs_server_program()
