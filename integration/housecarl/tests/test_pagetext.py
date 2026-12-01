@@ -79,6 +79,18 @@ class PageTextTests(unittest.TestCase):
         self.assertEqual(["Target text.", "Neighbour text."], [p["text"] for p in doc["pages"]])
         self.assertIsNone(doc["profileFacts"])
 
+    def test_bracketed_author_words_survive_known_bbcode_cleanup(self):
+        raw = "[b][ESL][/b] [SSE] [Optional] [REQUIRED] [custom=leave] [color=red]version[/color]"
+        result, _, doc = self.run_page(["--page", self.saved(page(description=raw))])
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("[ESL] [SSE] [Optional] [REQUIRED] [custom=leave] version", doc["pages"][0]["text"])
+
+    def test_literal_backslashes_survive_archive_json_decoding(self):
+        raw = r"Copy Data\textures\nordic and Data\rough\new; literal \n and \t are author text."
+        result, _, doc = self.run_page(["--page", self.saved(page(description=raw))])
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(raw, doc["pages"][0]["text"])
+
     def test_missing_page_is_explicit_and_no_reading_is_claimed(self):
         result, _, doc = self.run_page()
         self.assertEqual(2, result.returncode, result.stderr)

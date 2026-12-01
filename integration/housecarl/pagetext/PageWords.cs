@@ -13,13 +13,15 @@ public static class PageWords
 
     public static string Clean(string raw)
     {
-        var text = raw.Replace("\\r\\n", "\n").Replace("\\n", "\n").Replace("\\t", " ");
+        // The archive's JSON decoder already handles escapes. Literal backslashes are author text.
+        var text = raw;
         text = Regex.Replace(text, @"\[(img|youtube|video|media|embed)\b[^\]]*\].*?\[/\1\]", " ", IC | RegexOptions.Singleline);
         text = Regex.Replace(text, @"\[url\b[^\]]*\](.*?)\[/url\]", "$1", IC | RegexOptions.Singleline);
         text = Regex.Replace(text, @"\[\*\]", "\n• ", IC);
         text = Regex.Replace(text, @"\[/\*\]", "", IC);
         text = Regex.Replace(text, @"\[/?(?:h[1-6]|p|list)\b[^\]]*\]", "\n", IC);
-        text = Regex.Replace(text, @"\[/?[a-z][a-z0-9]*(=[^\]]*)?\]", "", IC);
+        // A closed markup list leaves bracketed words such as [ESL] and [Optional] intact.
+        text = Regex.Replace(text, @"\[/?(?:b|i|u|s|strike|color|size|font|quote|spoiler|code|center|left|right|align|table|tr|td|th|sup|sub)(=[^\]]*)?\]", "", IC);
         text = Regex.Replace(text, @"<\s*br\s*/?>", "\n", IC);
         text = Regex.Replace(text, @"<\s*/?\s*(p|div|li|ul|ol|h[1-6]|tr|table)\b[^>]*>", "\n", IC);
         text = Regex.Replace(text, @"<[^>]+>", "", RegexOptions.Singleline);
