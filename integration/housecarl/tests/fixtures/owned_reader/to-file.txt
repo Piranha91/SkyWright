@@ -1,0 +1,35 @@
+{
+  "form": "summary",
+  "source": "winner",
+  "count": 1,
+  "epoch": "<epoch>",
+  "records": [],
+  "rendered": 0,
+  "rows_read": 1,
+  "render_ms": 0,
+  "truncated": false,
+  "spilled": {
+    "path": "<world>\\rows.jsonl",
+    "reason": "to_file",
+    "row_count": 1,
+    "total": 1,
+    "complete": true,
+    "identity": "formid",
+    "row_schema": [
+      "formid",
+      "runtime_formid",
+      "type",
+      "editorid",
+      "winner",
+      "override_depth",
+      "source",
+      "matches?",
+      "fields"
+    ],
+    "sort": "input order",
+    "type_counts": {
+      "Static": 1
+    },
+    "epoch": "<epoch>"
+  }
+}

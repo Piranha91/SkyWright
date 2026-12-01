@@ -1,0 +1,3211 @@
+{
+  "form": "summary",
+  "source": "winner",
+  "total": 400,
+  "capped": false,
+  "epoch": "e2-327561ea60f2b66f",
+  "matches": [
+    {
+      "formid": "000800:ReaderFixture.esp",
+      "runtime_formid": "00000800",
+      "type": "Static",
+      "editorid": "ReaderFixture0000",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000801:ReaderFixture.esp",
+      "runtime_formid": "00000801",
+      "type": "Static",
+      "editorid": "ReaderFixture0001",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000802:ReaderFixture.esp",
+      "runtime_formid": "00000802",
+      "type": "Static",
+      "editorid": "ReaderFixture0002",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000803:ReaderFixture.esp",
+      "runtime_formid": "00000803",
+      "type": "Static",
+      "editorid": "ReaderFixture0003",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000804:ReaderFixture.esp",
+      "runtime_formid": "00000804",
+      "type": "Static",
+      "editorid": "ReaderFixture0004",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000805:ReaderFixture.esp",
+      "runtime_formid": "00000805",
+      "type": "Static",
+      "editorid": "ReaderFixture0005",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000806:ReaderFixture.esp",
+      "runtime_formid": "00000806",
+      "type": "Static",
+      "editorid": "ReaderFixture0006",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000807:ReaderFixture.esp",
+      "runtime_formid": "00000807",
+      "type": "Static",
+      "editorid": "ReaderFixture0007",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000808:ReaderFixture.esp",
+      "runtime_formid": "00000808",
+      "type": "Static",
+      "editorid": "ReaderFixture0008",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000809:ReaderFixture.esp",
+      "runtime_formid": "00000809",
+      "type": "Static",
+      "editorid": "ReaderFixture0009",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080A:ReaderFixture.esp",
+      "runtime_formid": "0000080A",
+      "type": "Static",
+      "editorid": "ReaderFixture0010",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080B:ReaderFixture.esp",
+      "runtime_formid": "0000080B",
+      "type": "Static",
+      "editorid": "ReaderFixture0011",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080C:ReaderFixture.esp",
+      "runtime_formid": "0000080C",
+      "type": "Static",
+      "editorid": "ReaderFixture0012",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080D:ReaderFixture.esp",
+      "runtime_formid": "0000080D",
+      "type": "Static",
+      "editorid": "ReaderFixture0013",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080E:ReaderFixture.esp",
+      "runtime_formid": "0000080E",
+      "type": "Static",
+      "editorid": "ReaderFixture0014",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080F:ReaderFixture.esp",
+      "runtime_formid": "0000080F",
+      "type": "Static",
+      "editorid": "ReaderFixture0015",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000810:ReaderFixture.esp",
+      "runtime_formid": "00000810",
+      "type": "Static",
+      "editorid": "ReaderFixture0016",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000811:ReaderFixture.esp",
+      "runtime_formid": "00000811",
+      "type": "Static",
+      "editorid": "ReaderFixture0017",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000812:ReaderFixture.esp",
+      "runtime_formid": "00000812",
+      "type": "Static",
+      "editorid": "ReaderFixture0018",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000813:ReaderFixture.esp",
+      "runtime_formid": "00000813",
+      "type": "Static",
+      "editorid": "ReaderFixture0019",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000814:ReaderFixture.esp",
+      "runtime_formid": "00000814",
+      "type": "Static",
+      "editorid": "ReaderFixture0020",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000815:ReaderFixture.esp",
+      "runtime_formid": "00000815",
+      "type": "Static",
+      "editorid": "ReaderFixture0021",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000816:ReaderFixture.esp",
+      "runtime_formid": "00000816",
+      "type": "Static",
+      "editorid": "ReaderFixture0022",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000817:ReaderFixture.esp",
+      "runtime_formid": "00000817",
+      "type": "Static",
+      "editorid": "ReaderFixture0023",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000818:ReaderFixture.esp",
+      "runtime_formid": "00000818",
+      "type": "Static",
+      "editorid": "ReaderFixture0024",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000819:ReaderFixture.esp",
+      "runtime_formid": "00000819",
+      "type": "Static",
+      "editorid": "ReaderFixture0025",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00081A:ReaderFixture.esp",
+      "runtime_formid": "0000081A",
+      "type": "Static",
+      "editorid": "ReaderFixture0026",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00081B:ReaderFixture.esp",
+      "runtime_formid": "0000081B",
+      "type": "Static",
+      "editorid": "ReaderFixture0027",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00081C:ReaderFixture.esp",
+      "runtime_formid": "0000081C",
+      "type": "Static",
+      "editorid": "ReaderFixture0028",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00081D:ReaderFixture.esp",
+      "runtime_formid": "0000081D",
+      "type": "Static",
+      "editorid": "ReaderFixture0029",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00081E:ReaderFixture.esp",
+      "runtime_formid": "0000081E",
+      "type": "Static",
+      "editorid": "ReaderFixture0030",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00081F:ReaderFixture.esp",
+      "runtime_formid": "0000081F",
+      "type": "Static",
+      "editorid": "ReaderFixture0031",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000820:ReaderFixture.esp",
+      "runtime_formid": "00000820",
+      "type": "Static",
+      "editorid": "ReaderFixture0032",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000821:ReaderFixture.esp",
+      "runtime_formid": "00000821",
+      "type": "Static",
+      "editorid": "ReaderFixture0033",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000822:ReaderFixture.esp",
+      "runtime_formid": "00000822",
+      "type": "Static",
+      "editorid": "ReaderFixture0034",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000823:ReaderFixture.esp",
+      "runtime_formid": "00000823",
+      "type": "Static",
+      "editorid": "ReaderFixture0035",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000824:ReaderFixture.esp",
+      "runtime_formid": "00000824",
+      "type": "Static",
+      "editorid": "ReaderFixture0036",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000825:ReaderFixture.esp",
+      "runtime_formid": "00000825",
+      "type": "Static",
+      "editorid": "ReaderFixture0037",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000826:ReaderFixture.esp",
+      "runtime_formid": "00000826",
+      "type": "Static",
+      "editorid": "ReaderFixture0038",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000827:ReaderFixture.esp",
+      "runtime_formid": "00000827",
+      "type": "Static",
+      "editorid": "ReaderFixture0039",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000828:ReaderFixture.esp",
+      "runtime_formid": "00000828",
+      "type": "Static",
+      "editorid": "ReaderFixture0040",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000829:ReaderFixture.esp",
+      "runtime_formid": "00000829",
+      "type": "Static",
+      "editorid": "ReaderFixture0041",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00082A:ReaderFixture.esp",
+      "runtime_formid": "0000082A",
+      "type": "Static",
+      "editorid": "ReaderFixture0042",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00082B:ReaderFixture.esp",
+      "runtime_formid": "0000082B",
+      "type": "Static",
+      "editorid": "ReaderFixture0043",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00082C:ReaderFixture.esp",
+      "runtime_formid": "0000082C",
+      "type": "Static",
+      "editorid": "ReaderFixture0044",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00082D:ReaderFixture.esp",
+      "runtime_formid": "0000082D",
+      "type": "Static",
+      "editorid": "ReaderFixture0045",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00082E:ReaderFixture.esp",
+      "runtime_formid": "0000082E",
+      "type": "Static",
+      "editorid": "ReaderFixture0046",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00082F:ReaderFixture.esp",
+      "runtime_formid": "0000082F",
+      "type": "Static",
+      "editorid": "ReaderFixture0047",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000830:ReaderFixture.esp",
+      "runtime_formid": "00000830",
+      "type": "Static",
+      "editorid": "ReaderFixture0048",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000831:ReaderFixture.esp",
+      "runtime_formid": "00000831",
+      "type": "Static",
+      "editorid": "ReaderFixture0049",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000832:ReaderFixture.esp",
+      "runtime_formid": "00000832",
+      "type": "Static",
+      "editorid": "ReaderFixture0050",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000833:ReaderFixture.esp",
+      "runtime_formid": "00000833",
+      "type": "Static",
+      "editorid": "ReaderFixture0051",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000834:ReaderFixture.esp",
+      "runtime_formid": "00000834",
+      "type": "Static",
+      "editorid": "ReaderFixture0052",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000835:ReaderFixture.esp",
+      "runtime_formid": "00000835",
+      "type": "Static",
+      "editorid": "ReaderFixture0053",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000836:ReaderFixture.esp",
+      "runtime_formid": "00000836",
+      "type": "Static",
+      "editorid": "ReaderFixture0054",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000837:ReaderFixture.esp",
+      "runtime_formid": "00000837",
+      "type": "Static",
+      "editorid": "ReaderFixture0055",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000838:ReaderFixture.esp",
+      "runtime_formid": "00000838",
+      "type": "Static",
+      "editorid": "ReaderFixture0056",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000839:ReaderFixture.esp",
+      "runtime_formid": "00000839",
+      "type": "Static",
+      "editorid": "ReaderFixture0057",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00083A:ReaderFixture.esp",
+      "runtime_formid": "0000083A",
+      "type": "Static",
+      "editorid": "ReaderFixture0058",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00083B:ReaderFixture.esp",
+      "runtime_formid": "0000083B",
+      "type": "Static",
+      "editorid": "ReaderFixture0059",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00083C:ReaderFixture.esp",
+      "runtime_formid": "0000083C",
+      "type": "Static",
+      "editorid": "ReaderFixture0060",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00083D:ReaderFixture.esp",
+      "runtime_formid": "0000083D",
+      "type": "Static",
+      "editorid": "ReaderFixture0061",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00083E:ReaderFixture.esp",
+      "runtime_formid": "0000083E",
+      "type": "Static",
+      "editorid": "ReaderFixture0062",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00083F:ReaderFixture.esp",
+      "runtime_formid": "0000083F",
+      "type": "Static",
+      "editorid": "ReaderFixture0063",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000840:ReaderFixture.esp",
+      "runtime_formid": "00000840",
+      "type": "Static",
+      "editorid": "ReaderFixture0064",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000841:ReaderFixture.esp",
+      "runtime_formid": "00000841",
+      "type": "Static",
+      "editorid": "ReaderFixture0065",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000842:ReaderFixture.esp",
+      "runtime_formid": "00000842",
+      "type": "Static",
+      "editorid": "ReaderFixture0066",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000843:ReaderFixture.esp",
+      "runtime_formid": "00000843",
+      "type": "Static",
+      "editorid": "ReaderFixture0067",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000844:ReaderFixture.esp",
+      "runtime_formid": "00000844",
+      "type": "Static",
+      "editorid": "ReaderFixture0068",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000845:ReaderFixture.esp",
+      "runtime_formid": "00000845",
+      "type": "Static",
+      "editorid": "ReaderFixture0069",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000846:ReaderFixture.esp",
+      "runtime_formid": "00000846",
+      "type": "Static",
+      "editorid": "ReaderFixture0070",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000847:ReaderFixture.esp",
+      "runtime_formid": "00000847",
+      "type": "Static",
+      "editorid": "ReaderFixture0071",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000848:ReaderFixture.esp",
+      "runtime_formid": "00000848",
+      "type": "Static",
+      "editorid": "ReaderFixture0072",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000849:ReaderFixture.esp",
+      "runtime_formid": "00000849",
+      "type": "Static",
+      "editorid": "ReaderFixture0073",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00084A:ReaderFixture.esp",
+      "runtime_formid": "0000084A",
+      "type": "Static",
+      "editorid": "ReaderFixture0074",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00084B:ReaderFixture.esp",
+      "runtime_formid": "0000084B",
+      "type": "Static",
+      "editorid": "ReaderFixture0075",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00084C:ReaderFixture.esp",
+      "runtime_formid": "0000084C",
+      "type": "Static",
+      "editorid": "ReaderFixture0076",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00084D:ReaderFixture.esp",
+      "runtime_formid": "0000084D",
+      "type": "Static",
+      "editorid": "ReaderFixture0077",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00084E:ReaderFixture.esp",
+      "runtime_formid": "0000084E",
+      "type": "Static",
+      "editorid": "ReaderFixture0078",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00084F:ReaderFixture.esp",
+      "runtime_formid": "0000084F",
+      "type": "Static",
+      "editorid": "ReaderFixture0079",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000850:ReaderFixture.esp",
+      "runtime_formid": "00000850",
+      "type": "Static",
+      "editorid": "ReaderFixture0080",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000851:ReaderFixture.esp",
+      "runtime_formid": "00000851",
+      "type": "Static",
+      "editorid": "ReaderFixture0081",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000852:ReaderFixture.esp",
+      "runtime_formid": "00000852",
+      "type": "Static",
+      "editorid": "ReaderFixture0082",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000853:ReaderFixture.esp",
+      "runtime_formid": "00000853",
+      "type": "Static",
+      "editorid": "ReaderFixture0083",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000854:ReaderFixture.esp",
+      "runtime_formid": "00000854",
+      "type": "Static",
+      "editorid": "ReaderFixture0084",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000855:ReaderFixture.esp",
+      "runtime_formid": "00000855",
+      "type": "Static",
+      "editorid": "ReaderFixture0085",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000856:ReaderFixture.esp",
+      "runtime_formid": "00000856",
+      "type": "Static",
+      "editorid": "ReaderFixture0086",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000857:ReaderFixture.esp",
+      "runtime_formid": "00000857",
+      "type": "Static",
+      "editorid": "ReaderFixture0087",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000858:ReaderFixture.esp",
+      "runtime_formid": "00000858",
+      "type": "Static",
+      "editorid": "ReaderFixture0088",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000859:ReaderFixture.esp",
+      "runtime_formid": "00000859",
+      "type": "Static",
+      "editorid": "ReaderFixture0089",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00085A:ReaderFixture.esp",
+      "runtime_formid": "0000085A",
+      "type": "Static",
+      "editorid": "ReaderFixture0090",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00085B:ReaderFixture.esp",
+      "runtime_formid": "0000085B",
+      "type": "Static",
+      "editorid": "ReaderFixture0091",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00085C:ReaderFixture.esp",
+      "runtime_formid": "0000085C",
+      "type": "Static",
+      "editorid": "ReaderFixture0092",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00085D:ReaderFixture.esp",
+      "runtime_formid": "0000085D",
+      "type": "Static",
+      "editorid": "ReaderFixture0093",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00085E:ReaderFixture.esp",
+      "runtime_formid": "0000085E",
+      "type": "Static",
+      "editorid": "ReaderFixture0094",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00085F:ReaderFixture.esp",
+      "runtime_formid": "0000085F",
+      "type": "Static",
+      "editorid": "ReaderFixture0095",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000860:ReaderFixture.esp",
+      "runtime_formid": "00000860",
+      "type": "Static",
+      "editorid": "ReaderFixture0096",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000861:ReaderFixture.esp",
+      "runtime_formid": "00000861",
+      "type": "Static",
+      "editorid": "ReaderFixture0097",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000862:ReaderFixture.esp",
+      "runtime_formid": "00000862",
+      "type": "Static",
+      "editorid": "ReaderFixture0098",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000863:ReaderFixture.esp",
+      "runtime_formid": "00000863",
+      "type": "Static",
+      "editorid": "ReaderFixture0099",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000864:ReaderFixture.esp",
+      "runtime_formid": "00000864",
+      "type": "Static",
+      "editorid": "ReaderFixture0100",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000865:ReaderFixture.esp",
+      "runtime_formid": "00000865",
+      "type": "Static",
+      "editorid": "ReaderFixture0101",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000866:ReaderFixture.esp",
+      "runtime_formid": "00000866",
+      "type": "Static",
+      "editorid": "ReaderFixture0102",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000867:ReaderFixture.esp",
+      "runtime_formid": "00000867",
+      "type": "Static",
+      "editorid": "ReaderFixture0103",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000868:ReaderFixture.esp",
+      "runtime_formid": "00000868",
+      "type": "Static",
+      "editorid": "ReaderFixture0104",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000869:ReaderFixture.esp",
+      "runtime_formid": "00000869",
+      "type": "Static",
+      "editorid": "ReaderFixture0105",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00086A:ReaderFixture.esp",
+      "runtime_formid": "0000086A",
+      "type": "Static",
+      "editorid": "ReaderFixture0106",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00086B:ReaderFixture.esp",
+      "runtime_formid": "0000086B",
+      "type": "Static",
+      "editorid": "ReaderFixture0107",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00086C:ReaderFixture.esp",
+      "runtime_formid": "0000086C",
+      "type": "Static",
+      "editorid": "ReaderFixture0108",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00086D:ReaderFixture.esp",
+      "runtime_formid": "0000086D",
+      "type": "Static",
+      "editorid": "ReaderFixture0109",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00086E:ReaderFixture.esp",
+      "runtime_formid": "0000086E",
+      "type": "Static",
+      "editorid": "ReaderFixture0110",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00086F:ReaderFixture.esp",
+      "runtime_formid": "0000086F",
+      "type": "Static",
+      "editorid": "ReaderFixture0111",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000870:ReaderFixture.esp",
+      "runtime_formid": "00000870",
+      "type": "Static",
+      "editorid": "ReaderFixture0112",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000871:ReaderFixture.esp",
+      "runtime_formid": "00000871",
+      "type": "Static",
+      "editorid": "ReaderFixture0113",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000872:ReaderFixture.esp",
+      "runtime_formid": "00000872",
+      "type": "Static",
+      "editorid": "ReaderFixture0114",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000873:ReaderFixture.esp",
+      "runtime_formid": "00000873",
+      "type": "Static",
+      "editorid": "ReaderFixture0115",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000874:ReaderFixture.esp",
+      "runtime_formid": "00000874",
+      "type": "Static",
+      "editorid": "ReaderFixture0116",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000875:ReaderFixture.esp",
+      "runtime_formid": "00000875",
+      "type": "Static",
+      "editorid": "ReaderFixture0117",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000876:ReaderFixture.esp",
+      "runtime_formid": "00000876",
+      "type": "Static",
+      "editorid": "ReaderFixture0118",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000877:ReaderFixture.esp",
+      "runtime_formid": "00000877",
+      "type": "Static",
+      "editorid": "ReaderFixture0119",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000878:ReaderFixture.esp",
+      "runtime_formid": "00000878",
+      "type": "Static",
+      "editorid": "ReaderFixture0120",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000879:ReaderFixture.esp",
+      "runtime_formid": "00000879",
+      "type": "Static",
+      "editorid": "ReaderFixture0121",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00087A:ReaderFixture.esp",
+      "runtime_formid": "0000087A",
+      "type": "Static",
+      "editorid": "ReaderFixture0122",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00087B:ReaderFixture.esp",
+      "runtime_formid": "0000087B",
+      "type": "Static",
+      "editorid": "ReaderFixture0123",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00087C:ReaderFixture.esp",
+      "runtime_formid": "0000087C",
+      "type": "Static",
+      "editorid": "ReaderFixture0124",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00087D:ReaderFixture.esp",
+      "runtime_formid": "0000087D",
+      "type": "Static",
+      "editorid": "ReaderFixture0125",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00087E:ReaderFixture.esp",
+      "runtime_formid": "0000087E",
+      "type": "Static",
+      "editorid": "ReaderFixture0126",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00087F:ReaderFixture.esp",
+      "runtime_formid": "0000087F",
+      "type": "Static",
+      "editorid": "ReaderFixture0127",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000880:ReaderFixture.esp",
+      "runtime_formid": "00000880",
+      "type": "Static",
+      "editorid": "ReaderFixture0128",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000881:ReaderFixture.esp",
+      "runtime_formid": "00000881",
+      "type": "Static",
+      "editorid": "ReaderFixture0129",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000882:ReaderFixture.esp",
+      "runtime_formid": "00000882",
+      "type": "Static",
+      "editorid": "ReaderFixture0130",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000883:ReaderFixture.esp",
+      "runtime_formid": "00000883",
+      "type": "Static",
+      "editorid": "ReaderFixture0131",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000884:ReaderFixture.esp",
+      "runtime_formid": "00000884",
+      "type": "Static",
+      "editorid": "ReaderFixture0132",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000885:ReaderFixture.esp",
+      "runtime_formid": "00000885",
+      "type": "Static",
+      "editorid": "ReaderFixture0133",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000886:ReaderFixture.esp",
+      "runtime_formid": "00000886",
+      "type": "Static",
+      "editorid": "ReaderFixture0134",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000887:ReaderFixture.esp",
+      "runtime_formid": "00000887",
+      "type": "Static",
+      "editorid": "ReaderFixture0135",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000888:ReaderFixture.esp",
+      "runtime_formid": "00000888",
+      "type": "Static",
+      "editorid": "ReaderFixture0136",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000889:ReaderFixture.esp",
+      "runtime_formid": "00000889",
+      "type": "Static",
+      "editorid": "ReaderFixture0137",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00088A:ReaderFixture.esp",
+      "runtime_formid": "0000088A",
+      "type": "Static",
+      "editorid": "ReaderFixture0138",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00088B:ReaderFixture.esp",
+      "runtime_formid": "0000088B",
+      "type": "Static",
+      "editorid": "ReaderFixture0139",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00088C:ReaderFixture.esp",
+      "runtime_formid": "0000088C",
+      "type": "Static",
+      "editorid": "ReaderFixture0140",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00088D:ReaderFixture.esp",
+      "runtime_formid": "0000088D",
+      "type": "Static",
+      "editorid": "ReaderFixture0141",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00088E:ReaderFixture.esp",
+      "runtime_formid": "0000088E",
+      "type": "Static",
+      "editorid": "ReaderFixture0142",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00088F:ReaderFixture.esp",
+      "runtime_formid": "0000088F",
+      "type": "Static",
+      "editorid": "ReaderFixture0143",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000890:ReaderFixture.esp",
+      "runtime_formid": "00000890",
+      "type": "Static",
+      "editorid": "ReaderFixture0144",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000891:ReaderFixture.esp",
+      "runtime_formid": "00000891",
+      "type": "Static",
+      "editorid": "ReaderFixture0145",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000892:ReaderFixture.esp",
+      "runtime_formid": "00000892",
+      "type": "Static",
+      "editorid": "ReaderFixture0146",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000893:ReaderFixture.esp",
+      "runtime_formid": "00000893",
+      "type": "Static",
+      "editorid": "ReaderFixture0147",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000894:ReaderFixture.esp",
+      "runtime_formid": "00000894",
+      "type": "Static",
+      "editorid": "ReaderFixture0148",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000895:ReaderFixture.esp",
+      "runtime_formid": "00000895",
+      "type": "Static",
+      "editorid": "ReaderFixture0149",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000896:ReaderFixture.esp",
+      "runtime_formid": "00000896",
+      "type": "Static",
+      "editorid": "ReaderFixture0150",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000897:ReaderFixture.esp",
+      "runtime_formid": "00000897",
+      "type": "Static",
+      "editorid": "ReaderFixture0151",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000898:ReaderFixture.esp",
+      "runtime_formid": "00000898",
+      "type": "Static",
+      "editorid": "ReaderFixture0152",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000899:ReaderFixture.esp",
+      "runtime_formid": "00000899",
+      "type": "Static",
+      "editorid": "ReaderFixture0153",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00089A:ReaderFixture.esp",
+      "runtime_formid": "0000089A",
+      "type": "Static",
+      "editorid": "ReaderFixture0154",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00089B:ReaderFixture.esp",
+      "runtime_formid": "0000089B",
+      "type": "Static",
+      "editorid": "ReaderFixture0155",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00089C:ReaderFixture.esp",
+      "runtime_formid": "0000089C",
+      "type": "Static",
+      "editorid": "ReaderFixture0156",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00089D:ReaderFixture.esp",
+      "runtime_formid": "0000089D",
+      "type": "Static",
+      "editorid": "ReaderFixture0157",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00089E:ReaderFixture.esp",
+      "runtime_formid": "0000089E",
+      "type": "Static",
+      "editorid": "ReaderFixture0158",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00089F:ReaderFixture.esp",
+      "runtime_formid": "0000089F",
+      "type": "Static",
+      "editorid": "ReaderFixture0159",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008A0:ReaderFixture.esp",
+      "runtime_formid": "000008A0",
+      "type": "Static",
+      "editorid": "ReaderFixture0160",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008A1:ReaderFixture.esp",
+      "runtime_formid": "000008A1",
+      "type": "Static",
+      "editorid": "ReaderFixture0161",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008A2:ReaderFixture.esp",
+      "runtime_formid": "000008A2",
+      "type": "Static",
+      "editorid": "ReaderFixture0162",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008A3:ReaderFixture.esp",
+      "runtime_formid": "000008A3",
+      "type": "Static",
+      "editorid": "ReaderFixture0163",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008A4:ReaderFixture.esp",
+      "runtime_formid": "000008A4",
+      "type": "Static",
+      "editorid": "ReaderFixture0164",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008A5:ReaderFixture.esp",
+      "runtime_formid": "000008A5",
+      "type": "Static",
+      "editorid": "ReaderFixture0165",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008A6:ReaderFixture.esp",
+      "runtime_formid": "000008A6",
+      "type": "Static",
+      "editorid": "ReaderFixture0166",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008A7:ReaderFixture.esp",
+      "runtime_formid": "000008A7",
+      "type": "Static",
+      "editorid": "ReaderFixture0167",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008A8:ReaderFixture.esp",
+      "runtime_formid": "000008A8",
+      "type": "Static",
+      "editorid": "ReaderFixture0168",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008A9:ReaderFixture.esp",
+      "runtime_formid": "000008A9",
+      "type": "Static",
+      "editorid": "ReaderFixture0169",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008AA:ReaderFixture.esp",
+      "runtime_formid": "000008AA",
+      "type": "Static",
+      "editorid": "ReaderFixture0170",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008AB:ReaderFixture.esp",
+      "runtime_formid": "000008AB",
+      "type": "Static",
+      "editorid": "ReaderFixture0171",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008AC:ReaderFixture.esp",
+      "runtime_formid": "000008AC",
+      "type": "Static",
+      "editorid": "ReaderFixture0172",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008AD:ReaderFixture.esp",
+      "runtime_formid": "000008AD",
+      "type": "Static",
+      "editorid": "ReaderFixture0173",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008AE:ReaderFixture.esp",
+      "runtime_formid": "000008AE",
+      "type": "Static",
+      "editorid": "ReaderFixture0174",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008AF:ReaderFixture.esp",
+      "runtime_formid": "000008AF",
+      "type": "Static",
+      "editorid": "ReaderFixture0175",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008B0:ReaderFixture.esp",
+      "runtime_formid": "000008B0",
+      "type": "Static",
+      "editorid": "ReaderFixture0176",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008B1:ReaderFixture.esp",
+      "runtime_formid": "000008B1",
+      "type": "Static",
+      "editorid": "ReaderFixture0177",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008B2:ReaderFixture.esp",
+      "runtime_formid": "000008B2",
+      "type": "Static",
+      "editorid": "ReaderFixture0178",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008B3:ReaderFixture.esp",
+      "runtime_formid": "000008B3",
+      "type": "Static",
+      "editorid": "ReaderFixture0179",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008B4:ReaderFixture.esp",
+      "runtime_formid": "000008B4",
+      "type": "Static",
+      "editorid": "ReaderFixture0180",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008B5:ReaderFixture.esp",
+      "runtime_formid": "000008B5",
+      "type": "Static",
+      "editorid": "ReaderFixture0181",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008B6:ReaderFixture.esp",
+      "runtime_formid": "000008B6",
+      "type": "Static",
+      "editorid": "ReaderFixture0182",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008B7:ReaderFixture.esp",
+      "runtime_formid": "000008B7",
+      "type": "Static",
+      "editorid": "ReaderFixture0183",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008B8:ReaderFixture.esp",
+      "runtime_formid": "000008B8",
+      "type": "Static",
+      "editorid": "ReaderFixture0184",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008B9:ReaderFixture.esp",
+      "runtime_formid": "000008B9",
+      "type": "Static",
+      "editorid": "ReaderFixture0185",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008BA:ReaderFixture.esp",
+      "runtime_formid": "000008BA",
+      "type": "Static",
+      "editorid": "ReaderFixture0186",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008BB:ReaderFixture.esp",
+      "runtime_formid": "000008BB",
+      "type": "Static",
+      "editorid": "ReaderFixture0187",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008BC:ReaderFixture.esp",
+      "runtime_formid": "000008BC",
+      "type": "Static",
+      "editorid": "ReaderFixture0188",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008BD:ReaderFixture.esp",
+      "runtime_formid": "000008BD",
+      "type": "Static",
+      "editorid": "ReaderFixture0189",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008BE:ReaderFixture.esp",
+      "runtime_formid": "000008BE",
+      "type": "Static",
+      "editorid": "ReaderFixture0190",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008BF:ReaderFixture.esp",
+      "runtime_formid": "000008BF",
+      "type": "Static",
+      "editorid": "ReaderFixture0191",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008C0:ReaderFixture.esp",
+      "runtime_formid": "000008C0",
+      "type": "Static",
+      "editorid": "ReaderFixture0192",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008C1:ReaderFixture.esp",
+      "runtime_formid": "000008C1",
+      "type": "Static",
+      "editorid": "ReaderFixture0193",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008C2:ReaderFixture.esp",
+      "runtime_formid": "000008C2",
+      "type": "Static",
+      "editorid": "ReaderFixture0194",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008C3:ReaderFixture.esp",
+      "runtime_formid": "000008C3",
+      "type": "Static",
+      "editorid": "ReaderFixture0195",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008C4:ReaderFixture.esp",
+      "runtime_formid": "000008C4",
+      "type": "Static",
+      "editorid": "ReaderFixture0196",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008C5:ReaderFixture.esp",
+      "runtime_formid": "000008C5",
+      "type": "Static",
+      "editorid": "ReaderFixture0197",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008C6:ReaderFixture.esp",
+      "runtime_formid": "000008C6",
+      "type": "Static",
+      "editorid": "ReaderFixture0198",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008C7:ReaderFixture.esp",
+      "runtime_formid": "000008C7",
+      "type": "Static",
+      "editorid": "ReaderFixture0199",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008C8:ReaderFixture.esp",
+      "runtime_formid": "000008C8",
+      "type": "Static",
+      "editorid": "ReaderFixture0200",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008C9:ReaderFixture.esp",
+      "runtime_formid": "000008C9",
+      "type": "Static",
+      "editorid": "ReaderFixture0201",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008CA:ReaderFixture.esp",
+      "runtime_formid": "000008CA",
+      "type": "Static",
+      "editorid": "ReaderFixture0202",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008CB:ReaderFixture.esp",
+      "runtime_formid": "000008CB",
+      "type": "Static",
+      "editorid": "ReaderFixture0203",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008CC:ReaderFixture.esp",
+      "runtime_formid": "000008CC",
+      "type": "Static",
+      "editorid": "ReaderFixture0204",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008CD:ReaderFixture.esp",
+      "runtime_formid": "000008CD",
+      "type": "Static",
+      "editorid": "ReaderFixture0205",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008CE:ReaderFixture.esp",
+      "runtime_formid": "000008CE",
+      "type": "Static",
+      "editorid": "ReaderFixture0206",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008CF:ReaderFixture.esp",
+      "runtime_formid": "000008CF",
+      "type": "Static",
+      "editorid": "ReaderFixture0207",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008D0:ReaderFixture.esp",
+      "runtime_formid": "000008D0",
+      "type": "Static",
+      "editorid": "ReaderFixture0208",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008D1:ReaderFixture.esp",
+      "runtime_formid": "000008D1",
+      "type": "Static",
+      "editorid": "ReaderFixture0209",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008D2:ReaderFixture.esp",
+      "runtime_formid": "000008D2",
+      "type": "Static",
+      "editorid": "ReaderFixture0210",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008D3:ReaderFixture.esp",
+      "runtime_formid": "000008D3",
+      "type": "Static",
+      "editorid": "ReaderFixture0211",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008D4:ReaderFixture.esp",
+      "runtime_formid": "000008D4",
+      "type": "Static",
+      "editorid": "ReaderFixture0212",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008D5:ReaderFixture.esp",
+      "runtime_formid": "000008D5",
+      "type": "Static",
+      "editorid": "ReaderFixture0213",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008D6:ReaderFixture.esp",
+      "runtime_formid": "000008D6",
+      "type": "Static",
+      "editorid": "ReaderFixture0214",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008D7:ReaderFixture.esp",
+      "runtime_formid": "000008D7",
+      "type": "Static",
+      "editorid": "ReaderFixture0215",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008D8:ReaderFixture.esp",
+      "runtime_formid": "000008D8",
+      "type": "Static",
+      "editorid": "ReaderFixture0216",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008D9:ReaderFixture.esp",
+      "runtime_formid": "000008D9",
+      "type": "Static",
+      "editorid": "ReaderFixture0217",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008DA:ReaderFixture.esp",
+      "runtime_formid": "000008DA",
+      "type": "Static",
+      "editorid": "ReaderFixture0218",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008DB:ReaderFixture.esp",
+      "runtime_formid": "000008DB",
+      "type": "Static",
+      "editorid": "ReaderFixture0219",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008DC:ReaderFixture.esp",
+      "runtime_formid": "000008DC",
+      "type": "Static",
+      "editorid": "ReaderFixture0220",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008DD:ReaderFixture.esp",
+      "runtime_formid": "000008DD",
+      "type": "Static",
+      "editorid": "ReaderFixture0221",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008DE:ReaderFixture.esp",
+      "runtime_formid": "000008DE",
+      "type": "Static",
+      "editorid": "ReaderFixture0222",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008DF:ReaderFixture.esp",
+      "runtime_formid": "000008DF",
+      "type": "Static",
+      "editorid": "ReaderFixture0223",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008E0:ReaderFixture.esp",
+      "runtime_formid": "000008E0",
+      "type": "Static",
+      "editorid": "ReaderFixture0224",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008E1:ReaderFixture.esp",
+      "runtime_formid": "000008E1",
+      "type": "Static",
+      "editorid": "ReaderFixture0225",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008E2:ReaderFixture.esp",
+      "runtime_formid": "000008E2",
+      "type": "Static",
+      "editorid": "ReaderFixture0226",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008E3:ReaderFixture.esp",
+      "runtime_formid": "000008E3",
+      "type": "Static",
+      "editorid": "ReaderFixture0227",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008E4:ReaderFixture.esp",
+      "runtime_formid": "000008E4",
+      "type": "Static",
+      "editorid": "ReaderFixture0228",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008E5:ReaderFixture.esp",
+      "runtime_formid": "000008E5",
+      "type": "Static",
+      "editorid": "ReaderFixture0229",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008E6:ReaderFixture.esp",
+      "runtime_formid": "000008E6",
+      "type": "Static",
+      "editorid": "ReaderFixture0230",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008E7:ReaderFixture.esp",
+      "runtime_formid": "000008E7",
+      "type": "Static",
+      "editorid": "ReaderFixture0231",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008E8:ReaderFixture.esp",
+      "runtime_formid": "000008E8",
+      "type": "Static",
+      "editorid": "ReaderFixture0232",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008E9:ReaderFixture.esp",
+      "runtime_formid": "000008E9",
+      "type": "Static",
+      "editorid": "ReaderFixture0233",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008EA:ReaderFixture.esp",
+      "runtime_formid": "000008EA",
+      "type": "Static",
+      "editorid": "ReaderFixture0234",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008EB:ReaderFixture.esp",
+      "runtime_formid": "000008EB",
+      "type": "Static",
+      "editorid": "ReaderFixture0235",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008EC:ReaderFixture.esp",
+      "runtime_formid": "000008EC",
+      "type": "Static",
+      "editorid": "ReaderFixture0236",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008ED:ReaderFixture.esp",
+      "runtime_formid": "000008ED",
+      "type": "Static",
+      "editorid": "ReaderFixture0237",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008EE:ReaderFixture.esp",
+      "runtime_formid": "000008EE",
+      "type": "Static",
+      "editorid": "ReaderFixture0238",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008EF:ReaderFixture.esp",
+      "runtime_formid": "000008EF",
+      "type": "Static",
+      "editorid": "ReaderFixture0239",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008F0:ReaderFixture.esp",
+      "runtime_formid": "000008F0",
+      "type": "Static",
+      "editorid": "ReaderFixture0240",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008F1:ReaderFixture.esp",
+      "runtime_formid": "000008F1",
+      "type": "Static",
+      "editorid": "ReaderFixture0241",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008F2:ReaderFixture.esp",
+      "runtime_formid": "000008F2",
+      "type": "Static",
+      "editorid": "ReaderFixture0242",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008F3:ReaderFixture.esp",
+      "runtime_formid": "000008F3",
+      "type": "Static",
+      "editorid": "ReaderFixture0243",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008F4:ReaderFixture.esp",
+      "runtime_formid": "000008F4",
+      "type": "Static",
+      "editorid": "ReaderFixture0244",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008F5:ReaderFixture.esp",
+      "runtime_formid": "000008F5",
+      "type": "Static",
+      "editorid": "ReaderFixture0245",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008F6:ReaderFixture.esp",
+      "runtime_formid": "000008F6",
+      "type": "Static",
+      "editorid": "ReaderFixture0246",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008F7:ReaderFixture.esp",
+      "runtime_formid": "000008F7",
+      "type": "Static",
+      "editorid": "ReaderFixture0247",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008F8:ReaderFixture.esp",
+      "runtime_formid": "000008F8",
+      "type": "Static",
+      "editorid": "ReaderFixture0248",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008F9:ReaderFixture.esp",
+      "runtime_formid": "000008F9",
+      "type": "Static",
+      "editorid": "ReaderFixture0249",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008FA:ReaderFixture.esp",
+      "runtime_formid": "000008FA",
+      "type": "Static",
+      "editorid": "ReaderFixture0250",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008FB:ReaderFixture.esp",
+      "runtime_formid": "000008FB",
+      "type": "Static",
+      "editorid": "ReaderFixture0251",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008FC:ReaderFixture.esp",
+      "runtime_formid": "000008FC",
+      "type": "Static",
+      "editorid": "ReaderFixture0252",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008FD:ReaderFixture.esp",
+      "runtime_formid": "000008FD",
+      "type": "Static",
+      "editorid": "ReaderFixture0253",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008FE:ReaderFixture.esp",
+      "runtime_formid": "000008FE",
+      "type": "Static",
+      "editorid": "ReaderFixture0254",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "0008FF:ReaderFixture.esp",
+      "runtime_formid": "000008FF",
+      "type": "Static",
+      "editorid": "ReaderFixture0255",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000900:ReaderFixture.esp",
+      "runtime_formid": "00000900",
+      "type": "Static",
+      "editorid": "ReaderFixture0256",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000901:ReaderFixture.esp",
+      "runtime_formid": "00000901",
+      "type": "Static",
+      "editorid": "ReaderFixture0257",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000902:ReaderFixture.esp",
+      "runtime_formid": "00000902",
+      "type": "Static",
+      "editorid": "ReaderFixture0258",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000903:ReaderFixture.esp",
+      "runtime_formid": "00000903",
+      "type": "Static",
+      "editorid": "ReaderFixture0259",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000904:ReaderFixture.esp",
+      "runtime_formid": "00000904",
+      "type": "Static",
+      "editorid": "ReaderFixture0260",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000905:ReaderFixture.esp",
+      "runtime_formid": "00000905",
+      "type": "Static",
+      "editorid": "ReaderFixture0261",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000906:ReaderFixture.esp",
+      "runtime_formid": "00000906",
+      "type": "Static",
+      "editorid": "ReaderFixture0262",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000907:ReaderFixture.esp",
+      "runtime_formid": "00000907",
+      "type": "Static",
+      "editorid": "ReaderFixture0263",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000908:ReaderFixture.esp",
+      "runtime_formid": "00000908",
+      "type": "Static",
+      "editorid": "ReaderFixture0264",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000909:ReaderFixture.esp",
+      "runtime_formid": "00000909",
+      "type": "Static",
+      "editorid": "ReaderFixture0265",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00090A:ReaderFixture.esp",
+      "runtime_formid": "0000090A",
+      "type": "Static",
+      "editorid": "ReaderFixture0266",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00090B:ReaderFixture.esp",
+      "runtime_formid": "0000090B",
+      "type": "Static",
+      "editorid": "ReaderFixture0267",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00090C:ReaderFixture.esp",
+      "runtime_formid": "0000090C",
+      "type": "Static",
+      "editorid": "ReaderFixture0268",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00090D:ReaderFixture.esp",
+      "runtime_formid": "0000090D",
+      "type": "Static",
+      "editorid": "ReaderFixture0269",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00090E:ReaderFixture.esp",
+      "runtime_formid": "0000090E",
+      "type": "Static",
+      "editorid": "ReaderFixture0270",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00090F:ReaderFixture.esp",
+      "runtime_formid": "0000090F",
+      "type": "Static",
+      "editorid": "ReaderFixture0271",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000910:ReaderFixture.esp",
+      "runtime_formid": "00000910",
+      "type": "Static",
+      "editorid": "ReaderFixture0272",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000911:ReaderFixture.esp",
+      "runtime_formid": "00000911",
+      "type": "Static",
+      "editorid": "ReaderFixture0273",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000912:ReaderFixture.esp",
+      "runtime_formid": "00000912",
+      "type": "Static",
+      "editorid": "ReaderFixture0274",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000913:ReaderFixture.esp",
+      "runtime_formid": "00000913",
+      "type": "Static",
+      "editorid": "ReaderFixture0275",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000914:ReaderFixture.esp",
+      "runtime_formid": "00000914",
+      "type": "Static",
+      "editorid": "ReaderFixture0276",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000915:ReaderFixture.esp",
+      "runtime_formid": "00000915",
+      "type": "Static",
+      "editorid": "ReaderFixture0277",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000916:ReaderFixture.esp",
+      "runtime_formid": "00000916",
+      "type": "Static",
+      "editorid": "ReaderFixture0278",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000917:ReaderFixture.esp",
+      "runtime_formid": "00000917",
+      "type": "Static",
+      "editorid": "ReaderFixture0279",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000918:ReaderFixture.esp",
+      "runtime_formid": "00000918",
+      "type": "Static",
+      "editorid": "ReaderFixture0280",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000919:ReaderFixture.esp",
+      "runtime_formid": "00000919",
+      "type": "Static",
+      "editorid": "ReaderFixture0281",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00091A:ReaderFixture.esp",
+      "runtime_formid": "0000091A",
+      "type": "Static",
+      "editorid": "ReaderFixture0282",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00091B:ReaderFixture.esp",
+      "runtime_formid": "0000091B",
+      "type": "Static",
+      "editorid": "ReaderFixture0283",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00091C:ReaderFixture.esp",
+      "runtime_formid": "0000091C",
+      "type": "Static",
+      "editorid": "ReaderFixture0284",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00091D:ReaderFixture.esp",
+      "runtime_formid": "0000091D",
+      "type": "Static",
+      "editorid": "ReaderFixture0285",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00091E:ReaderFixture.esp",
+      "runtime_formid": "0000091E",
+      "type": "Static",
+      "editorid": "ReaderFixture0286",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00091F:ReaderFixture.esp",
+      "runtime_formid": "0000091F",
+      "type": "Static",
+      "editorid": "ReaderFixture0287",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000920:ReaderFixture.esp",
+      "runtime_formid": "00000920",
+      "type": "Static",
+      "editorid": "ReaderFixture0288",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000921:ReaderFixture.esp",
+      "runtime_formid": "00000921",
+      "type": "Static",
+      "editorid": "ReaderFixture0289",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000922:ReaderFixture.esp",
+      "runtime_formid": "00000922",
+      "type": "Static",
+      "editorid": "ReaderFixture0290",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000923:ReaderFixture.esp",
+      "runtime_formid": "00000923",
+      "type": "Static",
+      "editorid": "ReaderFixture0291",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000924:ReaderFixture.esp",
+      "runtime_formid": "00000924",
+      "type": "Static",
+      "editorid": "ReaderFixture0292",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000925:ReaderFixture.esp",
+      "runtime_formid": "00000925",
+      "type": "Static",
+      "editorid": "ReaderFixture0293",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000926:ReaderFixture.esp",
+      "runtime_formid": "00000926",
+      "type": "Static",
+      "editorid": "ReaderFixture0294",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000927:ReaderFixture.esp",
+      "runtime_formid": "00000927",
+      "type": "Static",
+      "editorid": "ReaderFixture0295",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000928:ReaderFixture.esp",
+      "runtime_formid": "00000928",
+      "type": "Static",
+      "editorid": "ReaderFixture0296",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000929:ReaderFixture.esp",
+      "runtime_formid": "00000929",
+      "type": "Static",
+      "editorid": "ReaderFixture0297",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00092A:ReaderFixture.esp",
+      "runtime_formid": "0000092A",
+      "type": "Static",
+      "editorid": "ReaderFixture0298",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00092B:ReaderFixture.esp",
+      "runtime_formid": "0000092B",
+      "type": "Static",
+      "editorid": "ReaderFixture0299",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00092C:ReaderFixture.esp",
+      "runtime_formid": "0000092C",
+      "type": "Static",
+      "editorid": "ReaderFixture0300",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00092D:ReaderFixture.esp",
+      "runtime_formid": "0000092D",
+      "type": "Static",
+      "editorid": "ReaderFixture0301",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00092E:ReaderFixture.esp",
+      "runtime_formid": "0000092E",
+      "type": "Static",
+      "editorid": "ReaderFixture0302",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00092F:ReaderFixture.esp",
+      "runtime_formid": "0000092F",
+      "type": "Static",
+      "editorid": "ReaderFixture0303",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000930:ReaderFixture.esp",
+      "runtime_formid": "00000930",
+      "type": "Static",
+      "editorid": "ReaderFixture0304",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000931:ReaderFixture.esp",
+      "runtime_formid": "00000931",
+      "type": "Static",
+      "editorid": "ReaderFixture0305",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000932:ReaderFixture.esp",
+      "runtime_formid": "00000932",
+      "type": "Static",
+      "editorid": "ReaderFixture0306",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000933:ReaderFixture.esp",
+      "runtime_formid": "00000933",
+      "type": "Static",
+      "editorid": "ReaderFixture0307",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000934:ReaderFixture.esp",
+      "runtime_formid": "00000934",
+      "type": "Static",
+      "editorid": "ReaderFixture0308",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000935:ReaderFixture.esp",
+      "runtime_formid": "00000935",
+      "type": "Static",
+      "editorid": "ReaderFixture0309",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000936:ReaderFixture.esp",
+      "runtime_formid": "00000936",
+      "type": "Static",
+      "editorid": "ReaderFixture0310",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000937:ReaderFixture.esp",
+      "runtime_formid": "00000937",
+      "type": "Static",
+      "editorid": "ReaderFixture0311",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000938:ReaderFixture.esp",
+      "runtime_formid": "00000938",
+      "type": "Static",
+      "editorid": "ReaderFixture0312",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000939:ReaderFixture.esp",
+      "runtime_formid": "00000939",
+      "type": "Static",
+      "editorid": "ReaderFixture0313",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00093A:ReaderFixture.esp",
+      "runtime_formid": "0000093A",
+      "type": "Static",
+      "editorid": "ReaderFixture0314",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00093B:ReaderFixture.esp",
+      "runtime_formid": "0000093B",
+      "type": "Static",
+      "editorid": "ReaderFixture0315",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00093C:ReaderFixture.esp",
+      "runtime_formid": "0000093C",
+      "type": "Static",
+      "editorid": "ReaderFixture0316",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00093D:ReaderFixture.esp",
+      "runtime_formid": "0000093D",
+      "type": "Static",
+      "editorid": "ReaderFixture0317",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00093E:ReaderFixture.esp",
+      "runtime_formid": "0000093E",
+      "type": "Static",
+      "editorid": "ReaderFixture0318",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00093F:ReaderFixture.esp",
+      "runtime_formid": "0000093F",
+      "type": "Static",
+      "editorid": "ReaderFixture0319",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000940:ReaderFixture.esp",
+      "runtime_formid": "00000940",
+      "type": "Static",
+      "editorid": "ReaderFixture0320",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000941:ReaderFixture.esp",
+      "runtime_formid": "00000941",
+      "type": "Static",
+      "editorid": "ReaderFixture0321",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000942:ReaderFixture.esp",
+      "runtime_formid": "00000942",
+      "type": "Static",
+      "editorid": "ReaderFixture0322",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000943:ReaderFixture.esp",
+      "runtime_formid": "00000943",
+      "type": "Static",
+      "editorid": "ReaderFixture0323",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000944:ReaderFixture.esp",
+      "runtime_formid": "00000944",
+      "type": "Static",
+      "editorid": "ReaderFixture0324",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000945:ReaderFixture.esp",
+      "runtime_formid": "00000945",
+      "type": "Static",
+      "editorid": "ReaderFixture0325",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000946:ReaderFixture.esp",
+      "runtime_formid": "00000946",
+      "type": "Static",
+      "editorid": "ReaderFixture0326",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000947:ReaderFixture.esp",
+      "runtime_formid": "00000947",
+      "type": "Static",
+      "editorid": "ReaderFixture0327",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000948:ReaderFixture.esp",
+      "runtime_formid": "00000948",
+      "type": "Static",
+      "editorid": "ReaderFixture0328",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000949:ReaderFixture.esp",
+      "runtime_formid": "00000949",
+      "type": "Static",
+      "editorid": "ReaderFixture0329",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00094A:ReaderFixture.esp",
+      "runtime_formid": "0000094A",
+      "type": "Static",
+      "editorid": "ReaderFixture0330",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00094B:ReaderFixture.esp",
+      "runtime_formid": "0000094B",
+      "type": "Static",
+      "editorid": "ReaderFixture0331",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00094C:ReaderFixture.esp",
+      "runtime_formid": "0000094C",
+      "type": "Static",
+      "editorid": "ReaderFixture0332",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00094D:ReaderFixture.esp",
+      "runtime_formid": "0000094D",
+      "type": "Static",
+      "editorid": "ReaderFixture0333",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00094E:ReaderFixture.esp",
+      "runtime_formid": "0000094E",
+      "type": "Static",
+      "editorid": "ReaderFixture0334",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00094F:ReaderFixture.esp",
+      "runtime_formid": "0000094F",
+      "type": "Static",
+      "editorid": "ReaderFixture0335",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000950:ReaderFixture.esp",
+      "runtime_formid": "00000950",
+      "type": "Static",
+      "editorid": "ReaderFixture0336",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000951:ReaderFixture.esp",
+      "runtime_formid": "00000951",
+      "type": "Static",
+      "editorid": "ReaderFixture0337",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000952:ReaderFixture.esp",
+      "runtime_formid": "00000952",
+      "type": "Static",
+      "editorid": "ReaderFixture0338",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000953:ReaderFixture.esp",
+      "runtime_formid": "00000953",
+      "type": "Static",
+      "editorid": "ReaderFixture0339",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000954:ReaderFixture.esp",
+      "runtime_formid": "00000954",
+      "type": "Static",
+      "editorid": "ReaderFixture0340",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000955:ReaderFixture.esp",
+      "runtime_formid": "00000955",
+      "type": "Static",
+      "editorid": "ReaderFixture0341",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000956:ReaderFixture.esp",
+      "runtime_formid": "00000956",
+      "type": "Static",
+      "editorid": "ReaderFixture0342",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000957:ReaderFixture.esp",
+      "runtime_formid": "00000957",
+      "type": "Static",
+      "editorid": "ReaderFixture0343",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000958:ReaderFixture.esp",
+      "runtime_formid": "00000958",
+      "type": "Static",
+      "editorid": "ReaderFixture0344",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000959:ReaderFixture.esp",
+      "runtime_formid": "00000959",
+      "type": "Static",
+      "editorid": "ReaderFixture0345",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00095A:ReaderFixture.esp",
+      "runtime_formid": "0000095A",
+      "type": "Static",
+      "editorid": "ReaderFixture0346",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00095B:ReaderFixture.esp",
+      "runtime_formid": "0000095B",
+      "type": "Static",
+      "editorid": "ReaderFixture0347",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00095C:ReaderFixture.esp",
+      "runtime_formid": "0000095C",
+      "type": "Static",
+      "editorid": "ReaderFixture0348",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00095D:ReaderFixture.esp",
+      "runtime_formid": "0000095D",
+      "type": "Static",
+      "editorid": "ReaderFixture0349",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00095E:ReaderFixture.esp",
+      "runtime_formid": "0000095E",
+      "type": "Static",
+      "editorid": "ReaderFixture0350",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00095F:ReaderFixture.esp",
+      "runtime_formid": "0000095F",
+      "type": "Static",
+      "editorid": "ReaderFixture0351",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000960:ReaderFixture.esp",
+      "runtime_formid": "00000960",
+      "type": "Static",
+      "editorid": "ReaderFixture0352",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000961:ReaderFixture.esp",
+      "runtime_formid": "00000961",
+      "type": "Static",
+      "editorid": "ReaderFixture0353",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000962:ReaderFixture.esp",
+      "runtime_formid": "00000962",
+      "type": "Static",
+      "editorid": "ReaderFixture0354",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000963:ReaderFixture.esp",
+      "runtime_formid": "00000963",
+      "type": "Static",
+      "editorid": "ReaderFixture0355",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000964:ReaderFixture.esp",
+      "runtime_formid": "00000964",
+      "type": "Static",
+      "editorid": "ReaderFixture0356",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000965:ReaderFixture.esp",
+      "runtime_formid": "00000965",
+      "type": "Static",
+      "editorid": "ReaderFixture0357",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000966:ReaderFixture.esp",
+      "runtime_formid": "00000966",
+      "type": "Static",
+      "editorid": "ReaderFixture0358",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000967:ReaderFixture.esp",
+      "runtime_formid": "00000967",
+      "type": "Static",
+      "editorid": "ReaderFixture0359",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000968:ReaderFixture.esp",
+      "runtime_formid": "00000968",
+      "type": "Static",
+      "editorid": "ReaderFixture0360",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000969:ReaderFixture.esp",
+      "runtime_formid": "00000969",
+      "type": "Static",
+      "editorid": "ReaderFixture0361",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00096A:ReaderFixture.esp",
+      "runtime_formid": "0000096A",
+      "type": "Static",
+      "editorid": "ReaderFixture0362",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00096B:ReaderFixture.esp",
+      "runtime_formid": "0000096B",
+      "type": "Static",
+      "editorid": "ReaderFixture0363",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00096C:ReaderFixture.esp",
+      "runtime_formid": "0000096C",
+      "type": "Static",
+      "editorid": "ReaderFixture0364",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00096D:ReaderFixture.esp",
+      "runtime_formid": "0000096D",
+      "type": "Static",
+      "editorid": "ReaderFixture0365",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00096E:ReaderFixture.esp",
+      "runtime_formid": "0000096E",
+      "type": "Static",
+      "editorid": "ReaderFixture0366",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00096F:ReaderFixture.esp",
+      "runtime_formid": "0000096F",
+      "type": "Static",
+      "editorid": "ReaderFixture0367",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000970:ReaderFixture.esp",
+      "runtime_formid": "00000970",
+      "type": "Static",
+      "editorid": "ReaderFixture0368",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000971:ReaderFixture.esp",
+      "runtime_formid": "00000971",
+      "type": "Static",
+      "editorid": "ReaderFixture0369",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000972:ReaderFixture.esp",
+      "runtime_formid": "00000972",
+      "type": "Static",
+      "editorid": "ReaderFixture0370",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000973:ReaderFixture.esp",
+      "runtime_formid": "00000973",
+      "type": "Static",
+      "editorid": "ReaderFixture0371",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000974:ReaderFixture.esp",
+      "runtime_formid": "00000974",
+      "type": "Static",
+      "editorid": "ReaderFixture0372",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000975:ReaderFixture.esp",
+      "runtime_formid": "00000975",
+      "type": "Static",
+      "editorid": "ReaderFixture0373",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000976:ReaderFixture.esp",
+      "runtime_formid": "00000976",
+      "type": "Static",
+      "editorid": "ReaderFixture0374",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000977:ReaderFixture.esp",
+      "runtime_formid": "00000977",
+      "type": "Static",
+      "editorid": "ReaderFixture0375",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000978:ReaderFixture.esp",
+      "runtime_formid": "00000978",
+      "type": "Static",
+      "editorid": "ReaderFixture0376",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000979:ReaderFixture.esp",
+      "runtime_formid": "00000979",
+      "type": "Static",
+      "editorid": "ReaderFixture0377",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00097A:ReaderFixture.esp",
+      "runtime_formid": "0000097A",
+      "type": "Static",
+      "editorid": "ReaderFixture0378",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00097B:ReaderFixture.esp",
+      "runtime_formid": "0000097B",
+      "type": "Static",
+      "editorid": "ReaderFixture0379",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00097C:ReaderFixture.esp",
+      "runtime_formid": "0000097C",
+      "type": "Static",
+      "editorid": "ReaderFixture0380",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00097D:ReaderFixture.esp",
+      "runtime_formid": "0000097D",
+      "type": "Static",
+      "editorid": "ReaderFixture0381",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00097E:ReaderFixture.esp",
+      "runtime_formid": "0000097E",
+      "type": "Static",
+      "editorid": "ReaderFixture0382",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00097F:ReaderFixture.esp",
+      "runtime_formid": "0000097F",
+      "type": "Static",
+      "editorid": "ReaderFixture0383",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000980:ReaderFixture.esp",
+      "runtime_formid": "00000980",
+      "type": "Static",
+      "editorid": "ReaderFixture0384",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000981:ReaderFixture.esp",
+      "runtime_formid": "00000981",
+      "type": "Static",
+      "editorid": "ReaderFixture0385",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000982:ReaderFixture.esp",
+      "runtime_formid": "00000982",
+      "type": "Static",
+      "editorid": "ReaderFixture0386",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000983:ReaderFixture.esp",
+      "runtime_formid": "00000983",
+      "type": "Static",
+      "editorid": "ReaderFixture0387",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000984:ReaderFixture.esp",
+      "runtime_formid": "00000984",
+      "type": "Static",
+      "editorid": "ReaderFixture0388",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000985:ReaderFixture.esp",
+      "runtime_formid": "00000985",
+      "type": "Static",
+      "editorid": "ReaderFixture0389",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000986:ReaderFixture.esp",
+      "runtime_formid": "00000986",
+      "type": "Static",
+      "editorid": "ReaderFixture0390",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000987:ReaderFixture.esp",
+      "runtime_formid": "00000987",
+      "type": "Static",
+      "editorid": "ReaderFixture0391",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000988:ReaderFixture.esp",
+      "runtime_formid": "00000988",
+      "type": "Static",
+      "editorid": "ReaderFixture0392",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000989:ReaderFixture.esp",
+      "runtime_formid": "00000989",
+      "type": "Static",
+      "editorid": "ReaderFixture0393",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00098A:ReaderFixture.esp",
+      "runtime_formid": "0000098A",
+      "type": "Static",
+      "editorid": "ReaderFixture0394",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00098B:ReaderFixture.esp",
+      "runtime_formid": "0000098B",
+      "type": "Static",
+      "editorid": "ReaderFixture0395",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00098C:ReaderFixture.esp",
+      "runtime_formid": "0000098C",
+      "type": "Static",
+      "editorid": "ReaderFixture0396",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00098D:ReaderFixture.esp",
+      "runtime_formid": "0000098D",
+      "type": "Static",
+      "editorid": "ReaderFixture0397",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00098E:ReaderFixture.esp",
+      "runtime_formid": "0000098E",
+      "type": "Static",
+      "editorid": "ReaderFixture0398",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00098F:ReaderFixture.esp",
+      "runtime_formid": "0000098F",
+      "type": "Static",
+      "editorid": "ReaderFixture0399",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    }
+  ],
+  "rendered": 400,
+  "truncated": false
+}

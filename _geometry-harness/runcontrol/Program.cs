@@ -36,11 +36,13 @@ using RunControl;
 //        runcontrol population --plugin PATH... [--mod NAME...] [--instance DIR] [--target NAME...] --out FILE   (evalrun population)
 //        runcontrol tool-replay --script FILE --out DIR   replay fixed houseCARL tool calls and configuration identities into DIR
 //                          (the decoupling recorder's instrument, ToolReplay.cs; writes only under DIR)
+//        runcontrol record-reader        answer records, check and asset_status over JSON-RPC stdio (explicit folder environment)
 //
 // EXIT CODES: 0 done, 2 refused (one sentence on standard error), 3 a result that awaits judgement.
 
 if (args.Length >= 1 && args[0] == "ordersweep") return OrderSweep.Run(args[1..]);   // before the lines below: the sweep keeps the console code page its probes inherit, and its run-log records are ordersweep.py's
 ConsoleText.WriteUtf8();   // this program's own two streams; the console's code page is left as it is, because the probes inherit it
+if (args.Length >= 1 && args[0] == "record-reader") return RecordReader.Run(args[1..]);   // no run log or second process for an app scan
 if (RuleQueries.Handles(args)) return RuleQueries.Run(args);   // pure answers a caller may ask many times a run: no run-log record, whose opening costs seconds
 if (EvalCommands.Handles(args)) return EvalCommands.Run(args);   // evalrun's commands: before the process run below, so their run-log records are evalrun.py's
 string command = args.Length >= 1 ? args[0] : "";

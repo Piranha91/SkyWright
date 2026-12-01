@@ -499,6 +499,8 @@ class Session:
             self.p.wait(timeout=60)
         except (OSError, subprocess.TimeoutExpired):
             self.p.kill()
+        finally:
+            self.p.stdout.close()
 
     def write(self, folder: Path):
         if isinstance(self.req, TranscriptFile):

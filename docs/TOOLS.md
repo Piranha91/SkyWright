@@ -158,6 +158,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the occlusion scorer library count only in-band, visible, plane-culled pixels and split them by owner?](#tool-_geometry-harness-planeassess-test_occlscore.py) — `_geometry-harness/planeassess/test_occlscore.py`
 - [Does the order map give its hand-derived answers on a synthetic instance?](#tool-ordermap.self-test) — `ordermap.self-test`
 - [Does the owned extraction scratch cleanup diagnostic satisfy its expected contract?](#tool-viewprobe.extraction-scratch-sweep) — `viewprobe.extraction-scratch-sweep`
+- [Does the owned stdio reader preserve pinned read replies and refuse writes before dispatch?](#tool-integration-housecarl-tests-test_owned_reader.py) — `integration/housecarl/tests/test_owned_reader.py`
 - [Does the per-plane-edit verdict decide a new hide, a fix, the plane's owner, a visibility test that did not run and a held refusal correctly?](#tool-_geometry-harness-planeassess-test_verdict.py) — `_geometry-harness/planeassess/test_verdict.py`
 - [Does the planes report candidate joins diagnostic satisfy its expected contract?](#tool-viewprobe.planes-report-selftest) — `viewprobe.planes-report-selftest`
 - [Does the planes-report reader join both schema versions correctly and refuse malformed data?](#tool-_geometry-harness-viewprobe-tools-test_planes_report_rows.py) — `_geometry-harness/viewprobe/tools/test_planes_report_rows.py`
@@ -244,6 +245,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How can I substitute the module's discovery probes (patchfind, poolprobe, fomodprobe) in the AI-side overlay's fixture tests?](#tool-integration-housecarl-tests-fixtures-fakeprobes-discovery_fake.py) — `integration/housecarl/tests/fixtures/fakeprobes/discovery_fake.py`
 - [How can I synthesize a local WAV from text using a Windows voice?](#tool-evalreel-speech) — `evalreel-speech`
 - [How can I write the hand-derived expected evaluation outputs in a consistent schema?](#tool-_geometry-harness-tests-fixtures-evalrun-expected-make_expected.py) — `_geometry-harness/tests/fixtures/evalrun/expected/make_expected.py`
+- [How can a caller read records, checks and assets over stdio without a houseCARL server?](#tool-runcontrol.record-reader) — `runcontrol.record-reader`
 - [How can a test stand in for the browser on the settings window?](#tool-integration-housecarl-tests-fixtures-evalsettings-stub_opener.py) — `integration/housecarl/tests/fixtures/evalsettings/stub_opener.py`
 - [How can a test stand in for the machine's slot command with a real lock holder a hard kill leaves behind?](#tool-integration-housecarl-tests-fixtures-standin_hold.py) — `integration/housecarl/tests/fixtures/standin_hold.py`
 - [How can camera planning use this profile’s actual projection?](#tool-shotplan.profile) — `shotplan.profile`
@@ -453,6 +455,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which switch flips, in which order and where, should the live switch check launch for an evaluation?](#tool-flipplan) — `flipplan`
 - [Which switched world states does a Deep evaluation judge on an arm, and which can it not express?](#tool-stategen) — `stategen`
 - [Which switches is the runtime state-switch check about on an arm, and is it not applicable there?](#tool-switchflip_scope) — `switchflip_scope`
+- [Which synthetic inputs and volatile fields define the pinned reader reply comparison?](#tool-integration-housecarl-tests-fixtures-owned_reader-reader_fixture.py) — `integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py`
 - [Which terrain layers contribute to this rendered cell?](#tool-viewprobe.list-terrain) — `viewprobe.list-terrain`
 - [Which triangles of other navmeshes does a plugin's version of a navmesh record link to (its edge links)?](#tool-pluginread) — `pluginread`
 - [Which value does each evaluation option take, and from where?](#tool-evalsettings.show) — `evalsettings.show`
@@ -3524,6 +3527,21 @@ Outputs: Assertion results or generated fixture data for: How can I substitute p
 Source: [integration/housecarl/tests/fixtures/fakeprobes/poolprobe.py](../integration/housecarl/tests/fixtures/fakeprobes/poolprobe.py) — `Fixture stand-in for poolprobe, the module's probe -- see discovery_fake.py.`
 
 
+<a id="tool-integration-housecarl-tests-fixtures-owned_reader-reader_fixture.py"></a>
+
+### integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py
+
+**Which synthetic inputs and volatile fields define the pinned reader reply comparison?**
+
+Build isolated record-reader fixtures and compare the retained pin replies; no service or network call occurs in this helper.
+
+Inputs: An empty scratch folder and a tool reply body.
+
+Outputs: A synthetic plugin, profile and asset copies; a body with only the named volatile values replaced.
+
+Source: [integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py](../integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py) — `Synthetic, redistributable inputs for the real record-reader Session`
+
+
 <a id="tool-integration-housecarl-tests-fixtures-record_capture-fake_capture_mcp.py"></a>
 
 ### integration/housecarl/tests/fixtures/record_capture/fake_capture_mcp.py
@@ -4158,6 +4176,21 @@ Inputs: Controlled fixtures for test_overlap_triage.
 Outputs: Assertion results or generated fixture data for: Does overlap triage preserve locality, counterpart identity and incomplete reviews?
 
 Source: [integration/housecarl/tests/test_overlap_triage.py](../integration/housecarl/tests/test_overlap_triage.py) — `# 1||2 groups with 1||3; 3||4 cannot join through a transitive 1||3 link because it does not`
+
+
+<a id="tool-integration-housecarl-tests-test_owned_reader.py"></a>
+
+### integration/housecarl/tests/test_owned_reader.py
+
+**Does the owned stdio reader preserve pinned read replies and refuse writes before dispatch?**
+
+Qualify the read-only transport from the real Python Session, including large and file-backed replies, framing, ids, notifications, EOF and explicit overwrite.
+
+Inputs: Synthetic plugin, assets and protected input snapshots; pinned tool bodies in fixtures/owned_reader.
+
+Outputs: Assertion results; a mismatch or changed protected input fails the suite.
+
+Source: [integration/housecarl/tests/test_owned_reader.py](../integration/housecarl/tests/test_owned_reader.py) — `Known answers for SkyWright's read-only stdio reader`
 
 
 <a id="tool-integration-housecarl-tests-test_patch_clash_pictures.py"></a>
@@ -6188,6 +6221,23 @@ Inputs: One or more --plugin PATH, optionally --mod NAME (with --instance DIR), 
 Outputs: The population file at --out and one line naming its sha256 and identity; exit 0, or 2 with one sentence when the delta cannot be scoped.
 
 Source: [_geometry-harness/runcontrol/Population.cs](../_geometry-harness/runcontrol/Population.cs) — `the population file for an ad-hoc delta`
+
+
+<a id="tool-runcontrol.record-reader"></a>
+
+### runcontrol.record-reader
+
+**How can a caller read records, checks and assets over stdio without a houseCARL server?**
+
+Start the owned read-only JSON-RPC reader for an external caller; the app names read remains in process.
+
+Selector: `record-reader`
+
+Inputs: JSON-RPC lines on stdin and explicit HouseCarl__DataDir, HouseCarl__ModsDir, HouseCarl__ProfileDir, HOUSECARL_DATA_DIR; optional instance and overwrite folders.
+
+Outputs: JSON-RPC replies on stdout; only housecarl_records, housecarl_check and housecarl_asset_status are allowed, with file-backed reads preserved; EOF disposes the service.
+
+Source: [_geometry-harness/runcontrol/RecordReader.cs](../_geometry-harness/runcontrol/RecordReader.cs) — `runcontrol record-reader: the owned read-only JSON-RPC conversation`
 
 
 <a id="tool-runcontrol.resume"></a>

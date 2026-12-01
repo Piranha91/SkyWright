@@ -18,7 +18,7 @@ public static class InProcessReader
     public const string Source = "in-process";
 
     /// <summary>The name the reader gives itself in the transcript's initialize answer.</summary>
-    public const string ServerName = "houseCARL, in process (no program started)";
+    public const string ServerName = "SkyWright, in process (no program started)";
 
     /// <summary>What read the names: houseCARL's assemblies as this program loaded them, by content.</summary>
     public static string Identity => HousecarlCalls.Identity;
@@ -32,9 +32,11 @@ public sealed class InProcessWire : IReaderWire
 {
     readonly LoadOrderService _svc;
     readonly Queue<string> _out = new();
+    readonly string _serverName;
 
-    public InProcessWire(PyDict env)
+    public InProcessWire(PyDict env, string serverName = InProcessReader.ServerName)
     {
+        _serverName = serverName;
         string Need(string k) => env.Get(k) is { } v && PyValue.Truthy(v) ? Ev.Str(v)
             : throw new IOException($"the in-process reader needs {k} in its environment, which names the folder it reads");
         string corpus = Checkout.Corpus;
@@ -59,7 +61,7 @@ public sealed class InProcessWire : IReaderWire
                     w.WriteString("protocolVersion", m.GetProperty("params").TryGetProperty("protocolVersion", out var pv) ? pv.GetString() : "2025-06-18");
                     w.WriteStartObject("capabilities"); w.WriteEndObject();
                     w.WriteStartObject("serverInfo");
-                    w.WriteString("name", InProcessReader.ServerName);
+                    w.WriteString("name", _serverName);
                     w.WriteString("version", InProcessReader.Identity);
                     w.WriteEndObject();
                 });
@@ -71,7 +73,7 @@ public sealed class InProcessWire : IReaderWire
                 if (p.TryGetProperty("arguments", out var a) && a.ValueKind == JsonValueKind.Object)
                     foreach (var kv in a.EnumerateObject()) args[kv.Name] = kv.Value.Clone();
                 string answer; bool error = false;
-                try { answer = HousecarlCalls.Invoke(_svc, tool, args); }
+                try { answer = ReadToolCalls.Invoke(_svc, tool, args); }
                 catch (InvalidOperationException ex) { answer = "error: " + ex.Message; error = true; }
                 Answer(id, w =>
                 {

@@ -1,0 +1,43 @@
+from pathlib import Path
+import hashlib, json, sys
+stage = Path(__file__).resolve().parent
+checkout = Path('S:/Dev/SkyWright/.claude/worktrees/codex-decouple-2f')
+sys.path.insert(0, str(checkout / 'integration' / 'housecarl'))
+import skywright_paths as SW
+from evalrecords import Session
+from reader_fixture import make_world, calls, stable_body, snapshot
+out = stage / 'pin-reader'
+if out.exists():
+    raise SystemExit('pin reader answers already exist; preserve them and use a fresh named attempt folder only after examining the failure')
+root = stage / 'pin-reader-world'
+env = make_world(root)
+server = SW.server('Release')
+corpus = checkout / 'generated' / 'corpus.json'
+cmd = f'"{server}" "--HouseCarl:CorpusPath={corpus}"'
+out.mkdir()
+before = snapshot(root)
+s = Session(cmd, env, 'stage4-pin-capture', deadline_s=120)
+try:
+    for name, tool, args in calls(root):
+        text = s.tool(tool, args, want_json=False)
+        doc = json.loads(text)
+        if name == 'records': assert len(doc['records']) == 1, doc
+        if name == 'large': assert len(text) > 64000 and doc['total'] == 400, (len(text), doc.get('total'))
+        if name == 'asset-status': assert len(doc['results']) == 2, doc
+        if name == 'spill': assert 'results' in text and '.jsonl' in text, text
+        if name == 'to-file': assert (root / 'rows.jsonl').is_file(), text
+        (out / (name + '.raw.txt')).write_bytes(text.encode('utf-8'))
+        (out / (name + '.txt')).write_bytes(stable_body(text, root).encode('utf-8'))
+        print(name, len(text.encode('utf-8')), hashlib.sha256(text.encode('utf-8')).hexdigest(), flush=True)
+finally:
+    s.close()
+    s.write(out / 'transcript')
+assert s.p.returncode == 0, s.p.returncode
+assert snapshot(root) == before, 'reader changed a plugin, metadata, profile or overwrite file'
+meta = {'pin': '0ddd0592', 'sourceMain': '6211c84879fb787b72e4f088347436ff5d5fbd0a', 'command': cmd,
+        'environment': env, 'initialize': s.resp[0], 'inputs': before,
+        'binaries': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in server.parent.glob('housecarl-*.dll')},
+        'corpusSha256': hashlib.sha256(corpus.read_bytes()).hexdigest(),
+        'normalization': 'fixture path, epoch, render timing, generated spill filename and created timestamp only; raw bodies and whole wire transcript retained beside canonical bodies'}
+(out / 'provenance.json').write_text(json.dumps(meta, indent=2), encoding='utf-8')
+print('PIN CAPTURE COMPLETE: six calls, inputs unchanged, graceful EOF', flush=True)

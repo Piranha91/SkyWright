@@ -1,0 +1,178 @@
+{
+  "form": "summary",
+  "source": "winner",
+  "total": 400,
+  "capped": false,
+  "epoch": "e2-327561ea60f2b66f",
+  "matches": [
+    {
+      "formid": "000800:ReaderFixture.esp",
+      "runtime_formid": "00000800",
+      "type": "Static",
+      "editorid": "ReaderFixture0000",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000801:ReaderFixture.esp",
+      "runtime_formid": "00000801",
+      "type": "Static",
+      "editorid": "ReaderFixture0001",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000802:ReaderFixture.esp",
+      "runtime_formid": "00000802",
+      "type": "Static",
+      "editorid": "ReaderFixture0002",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000803:ReaderFixture.esp",
+      "runtime_formid": "00000803",
+      "type": "Static",
+      "editorid": "ReaderFixture0003",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000804:ReaderFixture.esp",
+      "runtime_formid": "00000804",
+      "type": "Static",
+      "editorid": "ReaderFixture0004",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000805:ReaderFixture.esp",
+      "runtime_formid": "00000805",
+      "type": "Static",
+      "editorid": "ReaderFixture0005",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000806:ReaderFixture.esp",
+      "runtime_formid": "00000806",
+      "type": "Static",
+      "editorid": "ReaderFixture0006",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000807:ReaderFixture.esp",
+      "runtime_formid": "00000807",
+      "type": "Static",
+      "editorid": "ReaderFixture0007",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000808:ReaderFixture.esp",
+      "runtime_formid": "00000808",
+      "type": "Static",
+      "editorid": "ReaderFixture0008",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000809:ReaderFixture.esp",
+      "runtime_formid": "00000809",
+      "type": "Static",
+      "editorid": "ReaderFixture0009",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080A:ReaderFixture.esp",
+      "runtime_formid": "0000080A",
+      "type": "Static",
+      "editorid": "ReaderFixture0010",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080B:ReaderFixture.esp",
+      "runtime_formid": "0000080B",
+      "type": "Static",
+      "editorid": "ReaderFixture0011",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080C:ReaderFixture.esp",
+      "runtime_formid": "0000080C",
+      "type": "Static",
+      "editorid": "ReaderFixture0012",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080D:ReaderFixture.esp",
+      "runtime_formid": "0000080D",
+      "type": "Static",
+      "editorid": "ReaderFixture0013",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080E:ReaderFixture.esp",
+      "runtime_formid": "0000080E",
+      "type": "Static",
+      "editorid": "ReaderFixture0014",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "00080F:ReaderFixture.esp",
+      "runtime_formid": "0000080F",
+      "type": "Static",
+      "editorid": "ReaderFixture0015",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000810:ReaderFixture.esp",
+      "runtime_formid": "00000810",
+      "type": "Static",
+      "editorid": "ReaderFixture0016",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    },
+    {
+      "formid": "000811:ReaderFixture.esp",
+      "runtime_formid": "00000811",
+      "type": "Static",
+      "editorid": "ReaderFixture0017",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1
+    }
+  ],
+  "rendered": 18,
+  "truncated": true,
+  "spilled": {
+    "path": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\store\\results\\records_20261201-050451_e2-327561ea60f2b66f.jsonl",
+    "reason": "over_inline_ceiling",
+    "row_count": 400,
+    "total": 400,
+    "complete": true,
+    "identity": "formid",
+    "row_schema": [
+      "formid",
+      "runtime_formid",
+      "type",
+      "editorid",
+      "winner",
+      "override_depth",
+      "matches?"
+    ],
+    "sort": "load-order scan order (deterministic within one epoch)",
+    "type_counts": {
+      "Static": 400
+    },
+    "epoch": "e2-327561ea60f2b66f"
+  },
+  "max_chars_overrun": "this response is 5141 chars, over the max_chars=4000 it was given: what it must carry whatever the budget — its header, the notices it owes, its accounting — does not fit in that many, so raise max_chars to at least 5141."
+}

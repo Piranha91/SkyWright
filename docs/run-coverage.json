@@ -7537,6 +7537,31 @@
               "anchor": "`runcontrol ordersweep`: ordersweep.py in C#."
             }
           ]
+        },
+        {
+          "id": "runcontrol.record-reader",
+          "answers": [
+            "How can a caller read records, checks and assets over stdio without a houseCARL server?"
+          ],
+          "useWhen": "Start the owned read-only JSON-RPC reader for an external caller; the app names read remains in process.",
+          "inputs": [
+            "JSON-RPC lines on stdin and explicit HouseCarl__DataDir, HouseCarl__ModsDir, HouseCarl__ProfileDir, HOUSECARL_DATA_DIR; optional instance and overwrite folders."
+          ],
+          "outputs": [
+            "JSON-RPC replies on stdout; only housecarl_records, housecarl_check and housecarl_asset_status are allowed, with file-backed reads preserved; EOF disposes the service."
+          ],
+          "selector": {
+            "kind": "cli",
+            "tokens": [
+              "record-reader"
+            ]
+          },
+          "evidence": [
+            {
+              "path": "_geometry-harness/runcontrol/RecordReader.cs",
+              "anchor": "runcontrol record-reader: the owned read-only JSON-RPC conversation"
+            }
+          ]
         }
       ]
     },
@@ -11401,6 +11426,48 @@
       ],
       "outputs": [
         "Assertion results or generated fixture data for: Which commands stand in the module's own probes when its suites plan the AI-side overlay?"
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_owned_reader.py",
+      "path": "integration/housecarl/tests/test_owned_reader.py",
+      "kind": "script",
+      "answers": [
+        "Does the owned stdio reader preserve pinned read replies and refuse writes before dispatch?"
+      ],
+      "useWhen": "Qualify the read-only transport from the real Python Session, including large and file-backed replies, framing, ids, notifications, EOF and explicit overwrite.",
+      "inputs": [
+        "Synthetic plugin, assets and protected input snapshots; pinned tool bodies in fixtures/owned_reader."
+      ],
+      "outputs": [
+        "Assertion results; a mismatch or changed protected input fails the suite."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_owned_reader.py",
+          "anchor": "Known answers for SkyWright's read-only stdio reader"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py",
+      "path": "integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py",
+      "kind": "script",
+      "answers": [
+        "Which synthetic inputs and volatile fields define the pinned reader reply comparison?"
+      ],
+      "useWhen": "Build isolated record-reader fixtures and compare the retained pin replies; no service or network call occurs in this helper.",
+      "inputs": [
+        "An empty scratch folder and a tool reply body."
+      ],
+      "outputs": [
+        "A synthetic plugin, profile and asset copies; a body with only the named volatile values replaced."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py",
+          "anchor": "Synthetic, redistributable inputs for the real record-reader Session"
+        }
       ]
     }
   ],
