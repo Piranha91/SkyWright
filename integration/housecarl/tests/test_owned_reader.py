@@ -60,8 +60,8 @@ class OwnedReaderTests(unittest.TestCase):
                     lines = path.read_text(encoding="utf-8-sig").splitlines()
                     self.assertEqual(spill["row_count"], len(lines) - 1)
                     self.assertTrue(spill["complete"])
-                    actual_rows = path.read_bytes().decode("utf-8-sig")
-                    expected_rows = (FIXTURES / (name + ".jsonl")).read_bytes().decode("utf-8-sig")
+                    actual_rows = path.read_bytes().decode("utf-8")
+                    expected_rows = (FIXTURES / (name + ".jsonl")).read_bytes().decode("utf-8")
                     provenance = json.loads((FIXTURES / "provenance.json").read_bytes())
                     pin_root = Path(provenance["environment"]["HouseCarl__DataDir"]).parent
                     self.assertEqual(stable_body(expected_rows, pin_root), stable_body(actual_rows, self.root))
