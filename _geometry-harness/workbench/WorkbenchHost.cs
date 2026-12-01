@@ -2952,7 +2952,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var (winners, _) = await w.WinnersAsync(net.Select(e => (e.Ref, (RefPlacementEdit.Pose?)e.Before)).ToList());
             foreach (var plugin in winners.Values.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
             {
-                var why = await Task.Run(() => ExistingPlugin.Resolve(w.Target, plugin, s).Refusal);
+                // not the open-file check: the scene's own reads can hold the plugin open while the list fills; the write checks it
+                var why = await Task.Run(() => ExistingPlugin.Resolve(w.Target, plugin, s, checkOpen: false).Refusal);
                 var item = new ComboBoxItem { Content = "Write to: " + plugin + " itself", Tag = plugin, IsEnabled = why is null,
                                               ToolTip = why ?? $"write the staged edits into {plugin} itself" + (s.AutoBackups ? ", after a backup" : ", with no backup (Auto backups is off)") };
                 ToolTipService.SetShowOnDisabled(item, true);
@@ -2969,7 +2970,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         await FillWriteToAsync();
         var item = _writeTo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag is string t && t.Equals(plugin, StringComparison.OrdinalIgnoreCase));
         if (item is null) return $"Write to does not offer {plugin}: {_writeTo.ToolTip}";
-        _writeTo.SelectedItem = item;
+        if (item.IsEnabled) _writeTo.SelectedItem = item;
         return item.IsEnabled ? $"Write to: {plugin}" : $"Write to offers {plugin} greyed: {item.ToolTip}";
     }
 

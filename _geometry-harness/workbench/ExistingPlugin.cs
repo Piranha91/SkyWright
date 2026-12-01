@@ -52,7 +52,7 @@ internal static class ExistingPlugin
 
     /// <summary>The path of the plugin <paramref name="spelled"/> names in <paramref name="t"/>'s load order, or the one
     /// sentence refusing it: the switch, the game's own files, the load order, the instance's folders, read-only, open.</summary>
-    internal static (string? Path, string? Refusal) Resolve(WriteTarget t, string spelled, EditingSettings s)
+    internal static (string? Path, string? Refusal) Resolve(WriteTarget t, string spelled, EditingSettings s, bool checkOpen = true)
     {
         var name = NameOf(spelled);
         if (!s.AllowEditing) return (null, Off(name));
@@ -71,7 +71,7 @@ internal static class ExistingPlugin
         try
         {
             if ((File.GetAttributes(loaded) & FileAttributes.ReadOnly) != 0) return (null, ReadOnly(name));
-            using var probe = new FileStream(loaded, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            if (checkOpen) { using var probe = new FileStream(loaded, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
         }
         catch (UnauthorizedAccessException) { return (null, ReadOnly(name)); }
         catch (IOException) { return (null, Open(name)); }
