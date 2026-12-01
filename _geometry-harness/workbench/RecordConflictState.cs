@@ -327,7 +327,7 @@ internal sealed class RecordConflictState
             };
             string? why = g.Why switch
             {
-                "conflict" => $"{Join(g.ChangedBy)} each changed this differently, and neither has the other as a master; choose which value the patch takes.",
+                "conflict" => ConflictWhy(plan.Conflicts.FirstOrDefault(c => c.Property == g.Element)?.Changes.Select(c => c.Plugin).ToList() ?? g.ChangedBy.ToList()),
                 "undecided" => $"{Join(g.ChangedBy)} may change this, but its text could not be read from the string files; restore the plugins' string files and open the record again, or choose which value the patch takes.",
                 _ => null,
             };
@@ -337,6 +337,12 @@ internal sealed class RecordConflictState
         }
         return rows;
     }
+
+    /// <summary>A conflict's sentence, naming the sides of the core's conflict (not every plugin that changed the row: a change
+    /// another side was built on is overruled, not a side).</summary>
+    static string ConflictWhy(IReadOnlyList<string> sides) => sides.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 2
+        ? $"{Join(sides)} each changed this differently, and none of them has another as a master; choose which value the patch takes."
+        : $"{Join(sides)} each changed this differently, and neither has the other as a master; choose which value the patch takes.";
 
     static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
