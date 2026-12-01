@@ -131,7 +131,9 @@ internal static class ScanPipeline
         PipeRun Judge(PipeRun fromRecords, IReadOnlyList<Row> rows)
         {
             if (rows.Count == 0) return fromRecords;
-            if (rows.Any(r => r.Status == "running")) return fromRecords.State is "running" or "stopped" ? fromRecords : fromRecords with { State = ended ? "stopped" : "running" };
+            // a row the ledger marks running is settled by the records: the sweep marks all its rows running at once, while
+            // its probes take turns
+            if (rows.Any(r => r.Status == "running")) return fromRecords;
             if (rows.All(r => r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "excluded")) return new PipeRun("na");
             if (rows.All(r => r.Status is "completed" or "reused" or "not-applicable")) return fromRecords with { State = "done", Fraction = null, Count = null, Pass = null };
             return fromRecords with { State = "failed" };

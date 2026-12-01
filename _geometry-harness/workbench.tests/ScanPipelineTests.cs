@@ -106,6 +106,9 @@ public sealed class ScanPipelineTests : IDisposable
         ThroughFourLanes();
         Rec("seamprobe-candidate-01", 300, null, parent: "ordersweep-x");
         Rec("seamprobe", 300.5, null, stage: new RunStage { Id = "scan", Processed = 13, Total = 14, Unit = "plugins" });
+        // the sweep marks every row of its five checks running at once (seen in a real scan); the records say which runs
+        foreach (var id in new[] { "geometry.placement-contact", "geometry.navmesh-ownership", "geometry.object-overlap", "environment.land-seams", "environment.water-boundaries" })
+            foreach (var (arm, part) in new[] { ("baseline", "arm"), ("candidate-01", "arm"), ("candidate-01", "reverse"), ("candidate-01", "diff") }) Row(id, arm, "running", part: part);
         var m = Read(302);
         Assert.Equal("checking", m.Phase);
         Assert.Equal(4, m.Done);
