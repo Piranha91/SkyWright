@@ -13,8 +13,8 @@ namespace Workbench;
 /// the property, or "all") makes the click's or the right-click menu's choice; undo_all; menu (ref, plugin, search) opens a
 /// value's right-click menu and its "Make PLUGIN the winner for" entries and writes both to path (a .png, beside it the
 /// entries' picture, and the screen over the record window with the menu and submenu open); capture (ref, path) writes the
-/// record view's window; window_menu (search, path) opens the menu of a button in the main window whose tip holds the
-/// text, as its click does, and writes the screen over the main window with it open. Its arguments are documented with the state
+/// record view's window; window_menu (search, path) opens the menu of a button in the main window whose tip or entries hold
+/// the text, as its click does, and writes the screen over the main window with it open. Its arguments are documented with the state
 /// tools' (StateTools.Act). It writes no patch: every choice it makes is the view's own, and a write goes through the
 /// commit and its gate.</summary>
 internal static class ParentRecordTools
@@ -54,6 +54,8 @@ internal static class ParentRecordTools
             {
                 if (plugin is null || property is null || path is null) throw new InvalidOperationException("menu needs plugin, search (the property) and path.");
                 window.Activate();
+                // every row, so every value has its menu (a record no plugin changed shows none under "Rows that differ")
+                if (!view.State.AllRows) { view.State.AllRows = true; view.Refresh(); window.UpdateLayout(); }
                 var menu = view.OpenMenu(property, plugin)
                            ?? throw new InvalidOperationException($"{plugin}'s value of {property} has no right-click menu in the view; values with one: {string.Join(", ", view.MenuCells.Take(12))}.");
                 await Task.Delay(500);
@@ -85,8 +87,10 @@ internal static class ParentRecordTools
             yield return d;
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) foreach (var c in All(VisualTreeHelper.GetChild(d, i))) yield return c;
         }
-        var button = All(main).OfType<Button>().FirstOrDefault(b => b.ContextMenu is not null && b.IsVisible && (b.ToolTip?.ToString() ?? "").Contains(tip, StringComparison.OrdinalIgnoreCase))
-                     ?? throw new InvalidOperationException($"no visible button with a menu has a tip holding '{tip}'.");
+        static string Words(Button b) => (b.ToolTip?.ToString() ?? "") + " | " + string.Join(" | ", b.ContextMenu!.Items.OfType<MenuItem>().Select(m => m.Header?.ToString()));
+        var withMenus = All(main).OfType<Button>().Where(b => b.ContextMenu is not null && b.IsVisible).ToList();
+        var button = withMenus.FirstOrDefault(b => Words(b).Contains(tip, StringComparison.OrdinalIgnoreCase))
+                     ?? throw new InvalidOperationException($"no visible button with a menu has '{tip}' in its tip or its entries; those with one: {string.Join("; ", withMenus.Select(Words))}.");
         main.Activate();
         var menu = button.ContextMenu!;
         menu.PlacementTarget = button;
@@ -95,7 +99,7 @@ internal static class ParentRecordTools
         try
         {
             var (w, h) = WindowCapture.SaveScreenArea(main, path);
-            return $"the menu of the button '{button.ToolTip}' captured on screen ({w}x{h}) to {path}: {string.Join(" | ", menu.Items.OfType<MenuItem>().Select(m => m.Header))}";
+            return $"the menu of the button '{button.ToolTip ?? button.Content}' captured on screen ({w}x{h}) to {path}: {string.Join(" | ", menu.Items.OfType<MenuItem>().Select(m => m.Header))}";
         }
         finally { menu.IsOpen = false; }
     }

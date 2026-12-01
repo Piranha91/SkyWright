@@ -137,7 +137,7 @@ internal sealed class StateTools
                  "parents (the record conflict view, as the modder uses it: `op` open with `ref` the parent record, as Parent records or Cell record opens it; " +
                  "take with `ref`, `plugin` and `search` the property's element id (Lighting.AmbientColor) or all, the click's or the right-click menu's choice, which the core may refuse; " +
                  "undo_all with `ref`; menu with `ref`, `plugin`, `search` and `path`, a value's right-click menu and its submenu opened in place and written as pictures; " +
-                 "capture with `ref` and `path`, the record window's picture; window_menu with `search` (words of a main-window button's tip) and `path`, that button's menu opened and the screen over the window written; " +
+                 "capture with `ref` and `path`, the record window's picture; window_menu with `search` (words of a main-window button's tip or of its menu's entries) and `path`, that button's menu opened and the screen over the window written; " +
                  "it never writes a patch: a write goes through commit and its gate). " +
                  "Manual mode (the launcher): open_profile (`mode` free with `instance`, `profile`, optional `game`), select_mods (`mods`, `how` " +
                  "set/add/remove), select_probes (`checks`: check ids, probe names or [\"all\"]), set_output (`path`, the Output Folder every " +
@@ -172,7 +172,7 @@ internal sealed class StateTools
         [Description("select_probes: check ids or probe names, or [\"all\"] for every available probe check (greyed checks and those requiring a separate selection are left out).")] string[]? checks = null,
         [Description("set_output or set_work_folder: the folder, by its full path. open: the folder or file to open. capture_window: the .png to write. frame_log: the .csv to write (absent: stop the log). parents menu, capture or window_menu: the .png to write.")] string? path = null,
         [Description("show_tab: the view to bring to the front (Start, Conflicts, Findings, Results, Records or World; or a tab's header, as Explore or In the world).")] string? tab = null,
-        [Description("search_mods: the text the Start tab's mod list is filtered by (any case; empty shows every mod). results: list only rows holding this text. world: part of a cell's EditorID or name, a FormKey, or a grid x,y. parents take or menu: the property's element id, or all for take; parents window_menu: words of the button's tip.")] string? search = null,
+        [Description("search_mods: the text the Start tab's mod list is filtered by (any case; empty shows every mod). results: list only rows holding this text. world: part of a cell's EditorID or name, a FormKey, or a grid x,y. parents take or menu: the property's element id, or all for take; parents window_menu: words of the button's tip or of its menu's entries.")] string? search = null,
         [Description("stage: a typed offset, such as \"+120 x\", \"-30 z\" or \"15°\" (a turn about the vertical).")] string? offset = null,
         [Description("stage: lock the move to x, y, z or xy.")] string? axis = null,
         [Description("stage: round the axes the edit moved to this grid, in units (0 or absent: off).")] float? snap = null,
