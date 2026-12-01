@@ -24,20 +24,21 @@ internal interface IParentRecordSource
 /// holds the record (its own copy is then the top provider) and refuses with the write's own sentence.</summary>
 internal sealed class CoreParentRecordSource : IParentRecordSource
 {
-    readonly Func<LoadOrderResolver> _resolver;
+    readonly Func<(LoadOrderResolver Resolver, IDisposable? Held)> _resolver;
     readonly ProfileView? _profile;
 
-    internal CoreParentRecordSource(LoadOrderResolver resolver, FormKey record, string destinationPath) : this(() => resolver, record, destinationPath) { }
+    internal CoreParentRecordSource(LoadOrderResolver resolver, FormKey record, string destinationPath) : this(() => (resolver, null), record, destinationPath) { }
 
     /// <summary>Over the app's one index of the target's load order (<see cref="ProfileViews"/>): each plan reads the load order
-    /// as it is on disk then, so an open view is never planned on an old one.</summary>
-    internal CoreParentRecordSource(ProfileView profile, FormKey record, string destinationPath) : this(profile.Resolver, record, destinationPath) => _profile = profile;
+    /// as it is on disk then, so an open view is never planned on an old one, and holds that index while it plans.</summary>
+    internal CoreParentRecordSource(ProfileView profile, FormKey record, string destinationPath) : this(() => { var r = profile.Read(); return (r.Resolver, r); }, record, destinationPath) => _profile = profile;
 
-    CoreParentRecordSource(Func<LoadOrderResolver> resolver, FormKey record, string destinationPath)
+    CoreParentRecordSource(Func<(LoadOrderResolver, IDisposable?)> resolver, FormKey record, string destinationPath)
     {
         _resolver = resolver; Record = record; DestinationPath = destinationPath;
         Destination = Path.GetFileName(destinationPath);
-        Title = TitleOf(resolver(), record);
+        var (r, held) = resolver();
+        using (held) Title = TitleOf(r, record);
     }
 
     /// <summary>A parent record's name as a modder reads it, its kind, EditorID and FormID ("Cell WhiterunBanneredMare
@@ -63,8 +64,8 @@ internal sealed class CoreParentRecordSource : IParentRecordSource
     /// <summary><see cref="TitleOf"/> for several records of a target, off the window's thread, for a menu.</summary>
     internal static Task<Dictionary<FormKey, string>> TitlesAsync(WriteTarget target, IEnumerable<FormKey> records) => Task.Run(() =>
     {
-        var resolver = ProfileViews.For(target).Resolver();
-        return records.Distinct().ToDictionary(r => r, r => TitleOf(resolver, r));
+        using var held = ProfileViews.For(target).Read();
+        return records.Distinct().ToDictionary(r => r, r => TitleOf(held.Resolver, r));
     });
 
     internal FormKey Record { get; }
@@ -72,11 +73,14 @@ internal sealed class CoreParentRecordSource : IParentRecordSource
     public string Title { get; }
     public string Destination { get; }
 
-    public ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal) =>
-        ParentDelta.Plan(_resolver(), Record, DestinationPath, takes, out refusal);
+    public ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal)
+    {
+        var (resolver, held) = _resolver();
+        using (held) return ParentDelta.Plan(resolver, Record, DestinationPath, takes, out refusal);
+    }
 
     /// <summary>The index's build now (read again from disk), when the source plans over the app's one index.</summary>
-    public object? Stamp { get { if (_profile is null) return null; _profile.Resolver(); return _profile.Stamp; } }
+    public object? Stamp { get { if (_profile is null) return null; using (_profile.Read()) return _profile.Stamp; } }
 }
 
 /// <summary>A row's words. The group is the core's subrecord signature where it has one, with the field's modeled name

@@ -7,13 +7,21 @@ namespace Workbench;
 /// that target (its profile's lists through <see cref="Mo2LoadOrder"/>, explicit Data and mods folders, and MO2's overwrite
 /// folder as the instance's settings name it, relocated or not), kept fresh the same way: the profile's lists are read
 /// again on every capture, a changed plugin list builds a new index, and a changed plugin file is re-read
-/// (<see cref="LoadOrderResolver.RefreshIfStale"/>). One per target for the whole app (<see cref="ProfileViews"/>).</summary>
+/// (<see cref="LoadOrderResolver.RefreshIfStale"/>). One per target for the whole app (<see cref="ProfileViews"/>). A reader
+/// holds the index it reads for as long as it reads (<see cref="Read"/>): an index replaced meanwhile (the plugin list
+/// changed, or the view was let go) is disposed only once its last reader is done, never under a plan.</summary>
 internal sealed class ProfileView : IDisposable
 {
     readonly WriteTarget _target;
     readonly object _gate = new();
     LoadOrderResolver? _resolver;
     IReadOnlyList<string> _paths = Array.Empty<string>();
+    // how many readers hold each index, and the indexes replaced while held (disposed when their last reader is done)
+    readonly Dictionary<LoadOrderResolver, int> _readers = new(ReferenceEqualityComparer.Instance);
+    readonly HashSet<LoadOrderResolver> _retired = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Raised as an index is disposed (a test watches that none is disposed while a reader holds it).</summary>
+    internal static event Action<LoadOrderResolver>? Disposing;
 
     internal ProfileView(WriteTarget target) => _target = target;
 
@@ -29,36 +37,55 @@ internal sealed class ProfileView : IDisposable
         return order.OrderedPaths;
     }
 
-    /// <summary>One captured build of the load order as it is on disk now.</summary>
-    internal LoadOrderResolver.IndexView Capture()
-    {
-        lock (_gate) return Resolver().Capture();
-    }
-
     /// <summary>The index of the load order as it is on disk now (built again when the plugin list changed, re-read where a
-    /// plugin file changed), for a read that takes the resolver itself (the record conflict view's <c>ParentDelta.Plan</c>).</summary>
-    internal LoadOrderResolver Resolver()
+    /// plugin file changed), held until the reader disposes what this returns (the record conflict view's plans, the doors).</summary>
+    internal Reader Read()
     {
         var paths = PathsNow();
         lock (_gate)
         {
             if (_resolver is null || !paths.SequenceEqual(_paths, StringComparer.OrdinalIgnoreCase))
             {
-                _resolver?.Dispose();
+                if (_resolver is { } old) Retire(old);
                 _resolver = LoadOrderResolver.Build(paths);
                 _paths = paths;
             }
             else _resolver.RefreshIfStale();
-            return _resolver;
+            _readers[_resolver] = _readers.GetValueOrDefault(_resolver) + 1;
+            return new Reader(this, _resolver);
         }
     }
 
-    /// <summary>What the last <see cref="Resolver"/> built on: a new value when the plugin list or a plugin file changed.</summary>
+    /// <summary>One reader's hold on an index; disposing it lets the index go once nothing else holds it.</summary>
+    internal sealed class Reader(ProfileView view, LoadOrderResolver resolver) : IDisposable
+    {
+        int _done;
+        internal LoadOrderResolver Resolver => resolver;
+        public void Dispose() { if (Interlocked.Exchange(ref _done, 1) == 0) view.Release(resolver); }
+    }
+
+    // under _gate: an index no longer current is disposed now, or when its last reader is done
+    void Retire(LoadOrderResolver r) { if (_readers.ContainsKey(r)) _retired.Add(r); else Free(r); }
+
+    void Release(LoadOrderResolver r)
+    {
+        lock (_gate)
+        {
+            if (!_readers.TryGetValue(r, out var n)) return;
+            if (n > 1) { _readers[r] = n - 1; return; }
+            _readers.Remove(r);
+            if (_retired.Remove(r)) Free(r);
+        }
+    }
+
+    static void Free(LoadOrderResolver r) { Disposing?.Invoke(r); r.Dispose(); }
+
+    /// <summary>What the last <see cref="Read"/> built on: a new value when the plugin list or a plugin file changed.</summary>
     internal object? Stamp { get { lock (_gate) return _resolver is null ? null : (_resolver, _resolver.Epoch); } }
 
     public void Dispose()
     {
-        lock (_gate) { _resolver?.Dispose(); _resolver = null; }
+        lock (_gate) { if (_resolver is { } r) Retire(r); _resolver = null; }
     }
 }
 

@@ -34,7 +34,8 @@ public sealed class ParentPlanMeasureTests
             proc.Refresh(); long privBefore = proc.PrivateMemorySize64, managedBefore = GC.GetTotalMemory(true);
             var clock = Stopwatch.StartNew();
             using var view = new ProfileView(target);
-            var resolver = view.Resolver();
+            using var held = view.Read();
+            var resolver = held.Resolver;
             var index = clock.Elapsed;
             proc.Refresh(); long privAfter = proc.PrivateMemorySize64, managedAfter = GC.GetTotalMemory(true);
             int plugins = view.PathsNow().Count;

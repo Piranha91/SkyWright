@@ -223,6 +223,33 @@ public sealed class ParentGateTests : IDisposable
         finally { Forget(); }
     }
 
+    /// <summary>Re-review S2: the app's one index of a load order is never disposed while a reader holds it. A plan holds the
+    /// index it reads; the plugin list changing (a second reader builds a new index) or the view being let go (the LRU) only
+    /// retires it, and it is disposed when that plan is done.</summary>
+    [Fact]
+    public void AnIndexIsNeverDisposedWhileAPlanReadsIt()
+    {
+        var freed = new System.Collections.Concurrent.ConcurrentBag<LoadOrderResolver>();
+        void Freed(LoadOrderResolver r) => freed.Add(r);
+        ProfileView.Disposing += Freed;
+        try
+        {
+            var view = new ProfileView(Target);
+            LoadOrderResolver first;
+            using (var plan = view.Read())
+            {
+                first = plan.Resolver;
+                File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*Skyrim.esm", "*Lux.esp", "CityMod.esp", "*WaterMod.esp" });
+                using (var second = view.Read()) Assert.NotSame(first, second.Resolver);   // the order changed: a new index
+                Assert.DoesNotContain(first, freed);                                       // the first plan still reads its own
+                view.Dispose();                                                            // the LRU lets the view go
+                Assert.DoesNotContain(first, freed);
+            }
+            Assert.Contains(first, freed);   // disposed once its reader is done
+        }
+        finally { ProfileView.Disposing -= Freed; }
+    }
+
     /// <summary>Review must-fix 4: one window per record. A second open of a record already open, or still being planned
     /// (two quick clicks), brings that one forward; two writable states for one load order and record never exist, whatever
     /// patch each route plans it in (re-review must-fix 2).</summary>

@@ -74,7 +74,8 @@ internal sealed class ServerContextSource : IContextSource
         return await Task.Run(() =>
         {
             var view = ProfileViews.For(target);   // the app's one index of this load order, shared with the record view
-            var a = DoorsNear.Of(view.Capture(), key, within, Cap);
+            using var held = view.Read();   // held while the doors are read: never disposed under this read
+            var a = DoorsNear.Of(held.Resolver.Capture(), key, within, Cap);
             if (a.Refusal is { } why) throw new InvalidOperationException(why);
             return ((IReadOnlyList<string>)a.Listed.Select(FormIdToken.Of).ToList(), a.Total - a.Listed.Count, a.Unread);
         }).ConfigureAwait(false);
