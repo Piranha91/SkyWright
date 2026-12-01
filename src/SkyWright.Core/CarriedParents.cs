@@ -18,6 +18,10 @@ internal static class CarriedParents
 
         /// <summary>The conflicts left open, as data; non-empty only when Refresh refused for them.</summary>
         public IReadOnlyList<ParentConflict> Conflicts { get; init; } = Array.Empty<ParentConflict>();
+
+        /// <summary>The undecided changes left open (a side that could not be read in full), as data; non-empty only when
+        /// Refresh refused for them.</summary>
+        public IReadOnlyList<ParentChange> Undecided { get; init; } = Array.Empty<ParentChange>();
     }
 
     internal static HashSet<FormKey> ExistingIn(SkyrimMod mod) => mod.EnumerateMajorRecords()
@@ -126,7 +130,7 @@ internal static class CarriedParents
             var open = plans.Where(p => !p.Settled).ToList();
             if (open.Count > 0)
             {
-                result = new Result(Array.Empty<ModKey>(), null, hosts) { Plans = plans, Conflicts = open.SelectMany(p => p.Conflicts).ToList() };
+                result = new Result(Array.Empty<ModKey>(), null, hosts) { Plans = plans, Conflicts = open.SelectMany(p => p.Conflicts).ToList(), Undecided = open.SelectMany(p => p.Undecided).ToList() };
                 return ParentDelta.OpenSentence(open);
             }
             if (takes?.FirstOrDefault(t => !plans.Any(p => p.Record == t.Record)) is { } stray)

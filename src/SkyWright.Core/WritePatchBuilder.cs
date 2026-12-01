@@ -95,6 +95,11 @@ public static class WritePatchBuilder
         /// <see cref="Error"/> says the same in one sentence. A call settles them with <see cref="ParentTake"/>s.</summary>
         public IReadOnlyList<ParentConflict> ParentConflicts { get; init; } = Array.Empty<ParentConflict>();
 
+        /// <summary>The parent-record changes that refused this call because a side of them could not be read in full (a
+        /// localized text whose strings were not found), as data (<see cref="ParentChange.Complete"/> false); empty
+        /// otherwise. A <see cref="ParentTake"/> on the element settles one as it settles a conflict.</summary>
+        public IReadOnlyList<ParentChange> ParentUndecided { get; init; } = Array.Empty<ParentChange>();
+
         /// <summary>How each parent record this call newly carries was built: its changes, sources and masters.</summary>
         public IReadOnlyList<ParentPlan> ParentPlans { get; init; } = Array.Empty<ParentPlan>();
 
@@ -468,7 +473,7 @@ public static class WritePatchBuilder
             return PatchOutcome.Fail($"refused — {syncErr} (no patch written).");
 
         if (CarriedParents.Refresh(patchMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult, parentTakes) is { } parentError)
-            return PatchOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentPlans = parentResult.Plans };
+            return PatchOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided, ParentPlans = parentResult.Plans };
 
         // --- DRY RUN: stop AT the point of no return, with the one Phase-4 hazard the halt skips re-checked by the same test. ---
         if (dryRun)

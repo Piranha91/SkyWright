@@ -558,6 +558,16 @@ public sealed partial class DeltaParentTests : IDisposable
         Assert.Contains("nothing was written", o.Error);
         Assert.False(File.Exists(PatchPath));
         Assert.NotEmpty(Assert.Single(o.ParentPlans).Undecided);
+        // the review's M2: the field a caller drives its chooser from holds them, with the unreadable plugin named
+        Assert.Empty(o.ParentConflicts);
+        Assert.NotEmpty(o.ParentUndecided);
+        Assert.All(o.ParentUndecided, u => Assert.Equal(("Name", false), (u.Property, u.Complete)));
+        Assert.Contains(o.ParentUndecided, u => u.Plugin == (luxUnreadable ? "Lux.esp" : "CityMod.esp"));
+        // the dry run returns the same, and a take of a readable value settles it
+        Assert.Equal(o.ParentUndecided.Select(u => u.Plugin), CoreApply(null, true, "DeltaMaster.esm", "Lux.esp", "CityMod.esp").ParentUndecided.Select(u => u.Plugin));
+        if (cityUnreadable) return;
+        var settled = CoreApply(new[] { new ParentTake(_cell, "Name", "CityMod.esp") }, false, "DeltaMaster.esm", "Lux.esp", "CityMod.esp");
+        Assert.True(settled.Success, settled.Error);
     }
 
     /// <summary>The read entry the record conflict view draws from: a row per element with every provider's value, the
