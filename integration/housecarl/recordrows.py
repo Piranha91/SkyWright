@@ -1,6 +1,6 @@
 """recordrows - record-lane rows derived from a record import's own MCP transcripts.
 
-  python _geometry-harness/recordrows.py --request REQ.jsonl --response RESP.jsonl --configuration CONF.json --out ROWS.json
+  python integration/housecarl/recordrows.py --request REQ.jsonl --response RESP.jsonl --configuration CONF.json --out ROWS.json
 
 A record import carries the raw `housecarl_read_plugin_file` requests and responses it was counted from. This reads
 them back and writes one row per record, field and losing plugin on the setup: a plugin wrote the field with a value
@@ -9,7 +9,7 @@ row names the losing plugin (A) and the winner (B), the field, the three values 
 conflict-file shape the report compiler reads. It measures nothing: the output is a pure function of the transcript
 bytes, the setup's plugin order and the field scope.
 
-The fields compared come from the generated schema reference (.claude/skills/mutagen-reference/references/): a field
+The fields compared come from the paired app build's generated schema reference (Data/reference, through its marker): a field
 whose type is, or transitively contains, another major record is a child record and is not a field of this one; the
 identity field is not compared; file bookkeeping, group bookkeeping and runtime-merged fields are named in skill data
 (data/record-field-scope.json) by their schema names. A field the

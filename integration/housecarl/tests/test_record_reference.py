@@ -29,6 +29,7 @@ class RecordReferenceTests(unittest.TestCase):
         generated = SW.CHECKOUT / "generated" / "reference"
         names = sorted(p.name for p in generated.glob("*.jsonl"))
         self.assertEqual(6, len(names))
+        self.assertEqual(names, sorted(p.name for p in built.glob("*.jsonl")), "obsolete generated references must not survive a build")
         for name in names:
             self.assertEqual(sha(generated / name), sha(built / name), name)
         self.assertEqual([], RR.load_scope().problems())

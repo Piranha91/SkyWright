@@ -139,11 +139,15 @@
     <ItemGroup>
       <_SwDataFiles Include="$(MSBuildThisFileDirectory)data\*" />
       <_SwReferenceFiles Include="$(MSBuildThisFileDirectory)generated\reference\*.jsonl" />
+      <_SwStaleReferenceFiles Include="$(SkyWrightLayoutRoot)$(SkyWrightData)\reference\*.jsonl"
+                              Exclude="@(_SwReferenceFiles->'$(SkyWrightLayoutRoot)$(SkyWrightData)\reference\%(Filename)%(Extension)')" />
     </ItemGroup>
     <Error Condition="'$([System.IO.Path]::GetFullPath($(OutDir)))' != '$([System.IO.Path]::GetFullPath($(SkyWrightLayoutRoot)))'" Text="the app was built to $(OutDir), but SkyWright's layout is $(SkyWrightLayoutRoot); build without -o or OutputPath (scripts\build.ps1), so the app, its programs and its marker stay together." />
     <RemoveDir Condition="Exists('$(SkyWrightLayoutRoot)$(SkyWrightTools)\housecarl-mcp')" Directories="$(SkyWrightLayoutRoot)$(SkyWrightTools)\housecarl-mcp" />
     <Warning Condition="!Exists('$(_SwCorpus)')" Text="the rulebook $(_SwCorpus) is missing, so SkyWright cannot write patches; run scripts\build.ps1, which makes it." />
     <Copy SourceFiles="@(_SwDataFiles)" DestinationFolder="$(SkyWrightLayoutRoot)$(SkyWrightData)\" SkipUnchangedFiles="true" />
+    <!-- Only generated JSONL references belong to this copy; leave other files alone. -->
+    <Delete Files="@(_SwStaleReferenceFiles)" />
     <Copy SourceFiles="@(_SwReferenceFiles)" DestinationFolder="$(SkyWrightLayoutRoot)$(SkyWrightData)\reference\" SkipUnchangedFiles="true" />
     <Delete Condition="!Exists('$(_SwCorpus)')" Files="$(SkyWrightLayoutRoot)$(SkyWrightData)\corpus.json" />
     <Copy Condition="Exists('$(_SwCorpus)')" SourceFiles="$(_SwCorpus)" DestinationFolder="$(SkyWrightLayoutRoot)$(SkyWrightData)\" SkipUnchangedFiles="true" />
