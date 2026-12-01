@@ -6915,6 +6915,7 @@
         "--reader-cmd": "the houseCARL server command line",
         "--data": "the game's Data folder",
         "--mods": "the lab instance's mods folder",
+        "--overwrite": "the instance's resolved overwrite folder, included in capture reuse keys; omit for an intentionally isolated view",
         "--profile-dir": "the base profile, whose INIs every view copies",
         "--reader-data": "a private HOUSECARL_DATA_DIR for the reader",
         "--arm": "capture only this arm (repeatable)",
@@ -7647,6 +7648,31 @@
       ],
       "outputs": [
         "corpus.json and corpus.summary.md in the output folder, and records, structs, arms, polymorphic, enums and index .jsonl files in the reference folder."
+      ]
+    },
+    {
+      "id": "mo2folders",
+      "kind": "script",
+      "lang": "python",
+      "path": "_geometry-harness/mo2folders.py",
+      "adapter": "none",
+      "stageSource": "unknown",
+      "exempt": "Imported read-only settings bridge, not a scan or standalone command: calls orderprobe or the caller's poolprobe once with --mo2-folders-json and a 30-second timeout. The caller owns its run; this bridge reads folder configuration and refuses an unavailable or incomplete answer without starting a workload.",
+      "answers": [
+        "How do Python callers obtain an MO2 instance's configured mods, profiles and overwrite folders without copying its INI rules?"
+      ],
+      "useWhen": "Read the folder configuration through SkyWright.Core's owner before resolving an instance or constructing capture inputs.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/mo2folders.py",
+          "anchor": "Read MO2 folder settings through SkyWright.Core's read-only CLI bridge."
+        }
+      ],
+      "inputs": [
+        "The instance path, optional profile and game, and a built orderprobe or explicitly supplied poolprobe."
+      ],
+      "outputs": [
+        "Resolved folder paths and optional configuration metadata, or a refusal naming what to check."
       ]
     },
     {

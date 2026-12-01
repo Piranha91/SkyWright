@@ -7,6 +7,8 @@ comparison cell, and no evaluated plugin touches it. Every request is appended t
 For the side-by-side tests: FAKE_CAPTURE_DIR gets one file of events per reader (start, requests, end) and a marker while
 it runs. FAKE_CAPTURE_SCRIPT is JSON, {armId: {switch: value}}, acted on at the arm's first tool call: delay (seconds),
 hang, exitOnce, refuse, refuseBeside (seconds to look for another reader), killParentOnce, killParent.
+initializeDelay delays the start observation; waitForReaders releases the first group together,
+with a bounded wait, instead of assuming every process starts within a fixed sleep.
 """
 import json
 import os
@@ -48,6 +50,17 @@ def act() -> bool:
         return False
     ARM["acted"] = True
     s = SCRIPT.get(ARM["id"]) or {}
+    count = int(s.get("waitForReaders") or 0)
+    if count:
+        released = DIR / f"readers-{count}-released"
+        deadline = time.monotonic() + 30
+        while not released.exists():
+            if len(list(DIR.glob("running-*"))) >= count:
+                released.write_text("ready", encoding="utf-8")
+                break
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"{count} readers did not reach the fixture barrier")
+            time.sleep(0.02)
     time.sleep(float(s.get("delay") or 0))
     if s.get("hang"):
         time.sleep(3600)
@@ -164,10 +177,12 @@ try:
                 f.write(json.dumps(m) + "\n")
         if m.get("method") == "initialize" and DIR is not None:
             ARM["id"] = str(m["params"]["clientInfo"]["name"]).rsplit(":", 1)[-1]
+            time.sleep(float((SCRIPT.get(ARM["id"]) or {}).get("initializeDelay") or 0))
             ARM["events"] = DIR / f"{ARM['id']}-{os.getpid()}.jsonl"
-            (DIR / f"running-{os.getpid()}").write_text("1", encoding="utf-8")
             event("start", ppid=os.getppid(), profile=str(PROFILE), dataDir=os.environ.get("HOUSECARL_DATA_DIR"),
                   runlogDir=os.environ.get("SKYWRIGHT_RUNLOG_DIR"), token=m["params"]["clientInfo"]["name"])
+            # A barrier may count this reader only after its start event is durable.
+            (DIR / f"running-{os.getpid()}").write_text("1", encoding="utf-8")
         if DIR is not None and "method" in m:
             event("request", method=m["method"])
         if "id" not in m:

@@ -1,7 +1,6 @@
 using System.Numerics;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
-using Mutagen.Bethesda.Plugins.Cache;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Skyrim;
 
@@ -252,21 +251,17 @@ public sealed class CellBoundaryIndex
     /// worldspace is one: every WRLD of the five base masters without DNAM has a parent). A copy with a parent keeps
     /// "unset": what the parent supplies is not measured and not modelled here.</summary>
     static float? DefaultWaterHeight(IWorldspaceGetter ws)
-        => ws.LandDefaults?.DefaultWaterHeight
-           ?? (ws.Parent?.Worldspace.FormKeyNullable is { IsNull: false } ? null : 0f);
+        => SkyWright.Core.WorldWater.DefaultHeight(ws);
 
     /// <summary>Whether this copy is a partial form in effect, asked of the rule's one owner,
-    /// <see cref="SkyWright.Core.PartialForms"/>. Its public question takes a record context; this walk holds the record
-    /// itself, so the record is wrapped in one (nothing is ever written through it).</summary>
+    /// <see cref="SkyWright.Core.PartialForms"/>, directly on the getter already being walked.</summary>
     static bool PartialInEffect(IMajorRecordGetter record, ModKey plugin)
-        => SkyWright.Core.PartialForms.InEffect(
-            new ModContext<ISkyrimMod, ISkyrimModGetter, IMajorRecord, IMajorRecordGetter>(plugin, record, NoWrite, NoDuplicate, null), plugin);
-    static IMajorRecord NoWrite(ISkyrimMod mod, IMajorRecordGetter record) => throw new NotSupportedException("the cell-boundary index never writes");
-    static IMajorRecord NoDuplicate(ISkyrimMod mod, IMajorRecordGetter record, string? edid, FormKey? key) => throw new NotSupportedException("the cell-boundary index never writes");
+        => SkyWright.Core.PartialForms.InEffect(record, plugin);
 
     /// <summary>Whether this copy becomes the record's effective statement, the resolver's stacking: a full copy always
     /// does, a partial one only while every earlier copy was partial too (the first copy always does).</summary>
-    static bool Takes(bool anyEarlier, bool earlierPartial, bool partial) => !anyEarlier || !partial || earlierPartial;
+    static bool Takes(bool anyEarlier, bool earlierPartial, bool partial)
+        => !anyEarlier || SkyWright.Core.PartialForms.LaterCopyWins(earlierPartial, partial);
 
     void IngestCell(int p, ISkyrimModGetter mod, ICellGetter c, FormKey worldspace, bool land, bool persistent = false)
     {
