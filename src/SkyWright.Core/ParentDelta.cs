@@ -38,6 +38,18 @@ public sealed record ParentSource(string Property, string Plugin, bool Taken)
     public bool Computed { get; init; }
 }
 
+/// <summary>One element of a parent record as the record conflict view draws it (read only; the core decides all of it).
+/// <see cref="Group"/> is the top-level field the element sits in, <see cref="GroupSignature"/> that field's subrecord
+/// signature where Mutagen's registration names one (a sub-object's triggering record type, e.g. "XCLL"; null where
+/// SkyWright has no source: SSEEdit's own labels are not available to it), <see cref="Label"/> the element's modeled name.
+/// <see cref="Values"/> holds every provider's value (each plugin's own copy, so a plugin that did not change it shows the
+/// value it carries from below), <see cref="ChangedBy"/> the providers that changed it against what they were made from,
+/// <see cref="Result"/> the plugin whose value the patch ends with (null while a conflict or undecided change is open),
+/// <see cref="Why"/> one of "unchanged", "change", "agreed", "taken", "own", "conflict", "undecided", and
+/// <see cref="CannotWrite"/> the sentence the write would refuse with for this element, before any write.</summary>
+public sealed record ParentRow(string Element, string Group, string? GroupSignature, string Label,
+    IReadOnlyDictionary<string, ParentValue> Values, IReadOnlyList<string> ChangedBy, string? Result, string Why, string? CannotWrite);
+
 /// <summary>How one parent record is built for a destination: its providers (below the destination, partial copies left
 /// out), every change each made, the conflicts and undecided changes left open, the elements taken from a plugin other
 /// than the base (the selected winner below the destination), and the masters this adds.</summary>
@@ -48,8 +60,17 @@ public sealed record ParentPlan(FormKey Record, string RecordType, string Destin
     /// <summary>No conflict and no undecided change is open: the record can be written.</summary>
     public bool Settled => Conflicts.Count == 0 && Undecided.Count == 0;
 
+    /// <summary>Every element in order, with every provider's value and the outcome: the record conflict view's rows.</summary>
+    public IReadOnlyList<ParentRow> Rows { get; init; } = Array.Empty<ParentRow>();
+
+    /// <summary>Each provider's made-from plugin (null for the defining plugin), in provider order.</summary>
+    public IReadOnlyDictionary<string, string?> MadeFromOf { get; init; } = new Dictionary<string, string?>();
+
     /// <summary>The elements this plan was made over (a sub-object that appears or vanishes is one), for the write.</summary>
     internal object? Units { get; init; }
+
+    /// <summary>For every settled element, the plugin whose value the built record holds (the base's included).</summary>
+    internal IReadOnlyDictionary<string, string>? Chosen { get; init; }
 }
 
 /// <summary>The parent-record rule (the owner's ruling of 2026-11-30, decisions 154 and 155, and the coordinator's
@@ -107,6 +128,9 @@ public static class ParentDelta
     static readonly IReadOnlyDictionary<(Type, string), string> GroupedWith = new Dictionary<(Type, string), string>
     {
         [(typeof(DialogTopic), "SubtypeName")] = "Subtype",
+        // xEdit (dev-4.1.6): XWCN and XWCS are the "Velocity Count" of the XWCU velocities, inside "Water Current Velocities"
+        [(typeof(Cell), "XWCN")] = "WaterVelocity",
+        [(typeof(Cell), "XWCS")] = "WaterVelocity",
     };
 
     /// <summary>The names a record type leaves out of its elements, each with its reason.</summary>
@@ -265,6 +289,9 @@ public static class ParentDelta
         if (a is IFormLinkGetter { IsNull: true } && b is null || b is IFormLinkGetter { IsNull: true } && a is null) return true;
         if (a is null || b is null) return a is null && b is null;
         if (a is object[] xa && b is object[] xb) return xa.Length == xb.Length && xa.Zip(xb).All(t => Same(t.First, t.Second));
+        // An unreadable localized text is equal to nothing, not even another unreadable one: its string id is not
+        // reachable through Mutagen's getter, so equal identity cannot be shown (Codex's review of hand-back 1, finding 1).
+        if (a is ITranslatedStringGetter { String: null } || b is ITranslatedStringGetter { String: null }) return false;
         if (a is ITranslatedStringGetter ta && b is ITranslatedStringGetter tb) return string.Equals(ta.String, tb.String, StringComparison.Ordinal);
         if (a is string sa && b is string sb) return string.Equals(sa, sb, StringComparison.Ordinal);
         if (a is IEnumerable<byte> ba && b is IEnumerable<byte> bb) return ba.SequenceEqual(bb);
@@ -321,9 +348,32 @@ public static class ParentDelta
                                    string destination, IReadOnlyList<ParentTake>? takes, out string? refusal)
         => PlanCore(view, session, parent, destination, takes, out _, out refusal);
 
+    /// <summary>The plan for a parent the destination already holds: <paramref name="held"/> is the destination's copy and
+    /// <paramref name="heldMasters"/> its transitive masters. The destination is the top provider: what it changed against
+    /// what it was made from is kept, everything else takes the merged value from below, and a change of its own that
+    /// differs from a lower change it does not master is a conflict. Nothing is written.</summary>
+    public static ParentPlan? Plan(LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session, FormKey parent,
+                                   string destination, IMajorRecordGetter held, IReadOnlySet<string> heldMasters,
+                                   IReadOnlyList<ParentTake>? takes, out string? refusal)
+        => PlanCore(view, session, parent, destination, takes, out _, out refusal, held, heldMasters);
+
+    /// <summary>The destination's transitive masters, read from its own header and the order's declared headers.</summary>
+    internal static IReadOnlySet<string> HeldMasters(LoadOrderResolver.IndexView view, ISkyrimModGetter destination)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in destination.ModHeader.MasterReferences.Select(r => r.Master.FileName.String))
+        {
+            set.Add(m);
+            if (view.OrderIndexOf(m) >= 0) set.UnionWith(MadeFrom.Closure(view, m));
+        }
+        return set;
+    }
+
     internal static ParentPlan? PlanCore(LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session, FormKey parent,
                                          string destination, IReadOnlyList<ParentTake>? takes,
-                                         out IReadOnlyDictionary<string, IMajorRecordGetter> bodies, out string? refusal)
+                                         out IReadOnlyDictionary<string, IMajorRecordGetter> bodies, out string? refusal,
+                                         IMajorRecordGetter? held = null, IReadOnlySet<string>? heldMasters = null,
+                                         string? forwardFrom = null)
     {
         var got = new Dictionary<string, IMajorRecordGetter>(StringComparer.OrdinalIgnoreCase);
         bodies = got;
@@ -345,7 +395,16 @@ public static class ParentDelta
         }
         foreach (var p in providers) got[p] = view.FetchRecord(session, p, parent);
         if (!got.ContainsKey(selected.WinnerPlugin)) got[selected.WinnerPlugin] = view.FetchRecord(session, selected.WinnerPlugin, parent);
-        var baseBody = got[selected.WinnerPlugin];
+        // A parent the destination already holds: the destination is the top provider and its own copy the base.
+        string basePlugin = selected.WinnerPlugin;
+        if (held is not null)
+        {
+            providers.RemoveAll(p => string.Equals(p, destination, StringComparison.OrdinalIgnoreCase));
+            providers.Add(destination);
+            got[destination] = held;
+            basePlugin = destination;
+        }
+        var baseBody = got[basePlugin];
         if (KindOf(baseBody) is not { } kind)
         {
             refusal = $"cannot build parent {id}: a {baseBody.GetType().Name} is not a cell, worldspace or dialogue topic; this is a fault in SkyWright, so report it.";
@@ -354,6 +413,7 @@ public static class ParentDelta
         var elements = ElementsOf(kind.Concrete, kind.Getter);
         string definer = parent.ModKey.FileName.String;
         var closures = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
+        if (held is not null) closures[destination] = heldMasters ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         IReadOnlySet<string> Closure(string p) => closures.TryGetValue(p, out var c) ? c : closures[p] = MadeFrom.Closure(view, p);
         var madeFrom = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in providers)
@@ -409,11 +469,19 @@ public static class ParentDelta
             }
             foreach (var h in hits) takeFor[h.Id] = t;
         }
+        // A forward of this record on request carries only what the named plugin changed (decision 154, item 1).
+        // The defining plugin authored every element (it was made from nothing): forwarding it is the way back to vanilla.
+        if (forwardFrom is not null && string.Equals(forwardFrom, definer, StringComparison.OrdinalIgnoreCase) && providers.Contains(definer, StringComparer.OrdinalIgnoreCase))
+            foreach (var u in units) takeFor.TryAdd(u.Id, new ParentTake(parent, u.Id, definer));
+        else if (forwardFrom is not null)
+            foreach (var c in changes.Where(c => string.Equals(c.Plugin, forwardFrom, StringComparison.OrdinalIgnoreCase)))
+                takeFor.TryAdd(c.Property, new ParentTake(parent, c.Property, forwardFrom));
 
         var conflicts = new List<ParentConflict>();
+        var chosen = new Dictionary<string, string>(StringComparer.Ordinal);
         var undecided = new List<ParentChange>();
         var sources = new List<ParentSource>();
-        var masters = new List<string> { selected.WinnerPlugin };
+        var masters = held is null ? new List<string> { selected.WinnerPlugin } : new List<string>();
         void Master(string p) { if (!masters.Contains(p, StringComparer.OrdinalIgnoreCase)) masters.Add(p); }
         foreach (var e in units)
         {
@@ -426,6 +494,7 @@ public static class ParentDelta
                 taken = true;
                 foreach (var c in cs) Master(c.Plugin);   // a choice supersedes their versions: the patch loads after them
                 Master(source);
+                masters.RemoveAll(m => string.Equals(m, destination, StringComparison.OrdinalIgnoreCase));
             }
             else
             {
@@ -437,39 +506,82 @@ public static class ParentDelta
                 else { conflicts.Add(new ParentConflict(parent, kind.Words, e.Id, live)); continue; }
             }
             if (!got.TryGetValue(source, out var from)) continue;
-            if (Same(Read(from, e), Read(baseBody, e)))
+            chosen[e.Id] = source;
+            if (string.Equals(source, basePlugin, StringComparison.OrdinalIgnoreCase) || Same(Read(from, e), Read(baseBody, e)))
             {
                 // the base already holds it: nothing to copy. The change is still carried, so its plugin is a master
                 // unless the base was made from it (then the load order already puts it first: contract item 9).
                 if (!taken && !string.Equals(source, definer, StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(source, selected.WinnerPlugin, StringComparison.OrdinalIgnoreCase)
-                    && !Closure(selected.WinnerPlugin).Contains(source)) Master(source);
+                    && !string.Equals(source, basePlugin, StringComparison.OrdinalIgnoreCase)
+                    && !Closure(basePlugin).Contains(source)) Master(source);
                 continue;
             }
             sources.Add(new ParentSource(e.Id, source, taken) { Computed = e.Kind == Kind.Header || e.Kind == Kind.Bit && !VerbBit(e) });
             Master(source);
         }
-        return new ParentPlan(parent, kind.Words, destination, selected.WinnerPlugin, providers, changes, conflicts, undecided, sources, masters)
-            { Units = units };
+        // the view's rows: every element, every provider's value, the outcome and why, and any cannot-write sentence
+        var rows = new List<ParentRow>(units.Count);
+        foreach (var e in units)
+        {
+            var values = providers.ToDictionary(p => p, p => Value(Read(got[p], e)), StringComparer.OrdinalIgnoreCase);
+            var by = changes.Where(c => c.Property == e.Id).Select(c => c.Plugin).ToList();
+            string why; string? result = chosen.TryGetValue(e.Id, out var r) ? r : null;
+            if (conflicts.Any(c => c.Property == e.Id)) why = "conflict";
+            else if (undecided.Any(c => c.Property == e.Id)) why = "undecided";
+            else if (takeFor.ContainsKey(e.Id)) why = "taken";
+            else if (by.Count == 0) why = "unchanged";
+            else if (held is not null && string.Equals(result, destination, StringComparison.OrdinalIgnoreCase)) why = "own";
+            else why = by.Count(b => Same(Read(got[b], e), Read(got[result!], e))) > 1 ? "agreed" : "change";
+            rows.Add(new ParentRow(e.Id, e.Head, GroupSignature(e), e.Kind == Kind.Bit ? e.BitName! : e.Kind == Kind.Header ? e.Id[(RecordFlags.Length + 1)..] : e.Path[^1],
+                values, by, result, why, result is null ? null : CannotWrite(e, kind.Words, parent, result, got, basePlugin)));
+        }
+        var madeFromOf = providers.ToDictionary(p => p, p => madeFrom.TryGetValue(p, out var m) ? m : (string?)null, StringComparer.OrdinalIgnoreCase);
+        return new ParentPlan(parent, kind.Words, destination, basePlugin, providers, changes, conflicts, undecided, sources, masters)
+            { Units = units, Chosen = chosen, Rows = rows, MadeFromOf = madeFromOf };
+    }
+
+    /// <summary>The subrecord signature of an element's top-level field where Mutagen's registration names one (a
+    /// sub-object's triggering record type); null otherwise.</summary>
+    static string? GroupSignature(Element e)
+    {
+        if (e.Kind == Kind.Header) return "Record Header";
+        var top = Bare(e.Chain[0].PropertyType);
+        var concrete = top.IsInterface && top.Name.StartsWith('I') && top.Name.EndsWith("Getter")
+            ? top.Assembly.GetType($"{top.Namespace}.{top.Name[1..^6]}") : top;
+        var reg = concrete?.Assembly.GetType($"{concrete.Namespace}.{concrete.Name}_Registration");
+        var field = reg?.GetField("TriggeringRecordType", BindingFlags.Public | BindingFlags.Static);
+        return field?.GetValue(null)?.ToString();
+    }
+
+    /// <summary>The sentence the write would refuse with for this element, decided before the write.</summary>
+    static string? CannotWrite(Element e, string words, FormKey record, string plugin, IReadOnlyDictionary<string, IMajorRecordGetter> got, string basePlugin)
+    {
+        if (string.Equals(plugin, basePlugin, StringComparison.OrdinalIgnoreCase) || !got.TryGetValue(plugin, out var from)) return null;
+        string what = $"{words} {FormIdToken.Of(record)} {e.Id} from '{plugin}'";
+        if (e.LayoutBound && from is ISkyrimMajorRecordGetter f && got[basePlugin] is ISkyrimMajorRecordGetter b && f.FormVersion != b.FormVersion)
+            return $"cannot write {what}: its bytes are laid out for form version {f.FormVersion} and the copy it goes into is version {b.FormVersion}; choose another plugin's value for it or forward the whole record from '{plugin}'.";
+        if (e.Kind != Kind.Header && e.Chain.Length > 1 && At(got[basePlugin], e.Chain.Take(e.Chain.Length - 1).ToArray()) is null)
+            return $"cannot write {what}: the copy it goes into has no {string.Join('.', e.Path[..^1])}; choose another plugin's value for it or forward the whole record from '{plugin}'.";
+        return null;
     }
 
     /// <summary>Write each planned element into <paramref name="fresh"/> (an override built from the plan's base) through
     /// the write owner: <see cref="WriteEngine.CopyField"/> for a value, the Remove verb for an absent one, the flag verbs
     /// Add and Remove for a named bit. A header bit or an unnamed flag bit is set by SkyWright itself. A one-sentence
     /// refusal when an element cannot be written.</summary>
-    internal static string? Build(IMajorRecord fresh, ParentPlan plan, IReadOnlyDictionary<string, IMajorRecordGetter> bodies)
+    internal static string? Build(IMajorRecord fresh, ParentPlan plan, IReadOnlyDictionary<string, IMajorRecordGetter> bodies, bool freshIsBase = true)
     {
-        if (KindOf(fresh) is not { } kind || plan.Sources.Count == 0) return null;
-        if (plan.Units is not List<Element> units)
+        if (KindOf(fresh) is not { } kind) return null;
+        if (plan.Units is not List<Element> units || plan.Chosen is not { } chosen)
             return $"cannot write parent {FormIdToken.Of(plan.Record)}: its plan was not made by this build; this is a fault in SkyWright, so report it.";
-        var byId = units.ToDictionary(u => u.Id, StringComparer.Ordinal);
-        var baseBody = bodies[plan.BasePlugin];
-        foreach (var s in plan.Sources)
+        var taken = plan.Sources.ToDictionary(s => s.Property, StringComparer.Ordinal);
+        foreach (var e in units)
         {
-            var e = byId[s.Property];
-            var from = bodies[s.Plugin];
-            string what = $"{plan.RecordType} {FormIdToken.Of(plan.Record)} {s.Property} from '{s.Plugin}'";
-            string Refuse(string why) => $"cannot write {what}: {why}; choose another plugin's value for it or forward the whole record from '{s.Plugin}', nothing was written.";
+            if (!chosen.TryGetValue(e.Id, out var plugin) || !bodies.TryGetValue(plugin, out var from)) continue;
+            if (freshIsBase && string.Equals(plugin, plan.BasePlugin, StringComparison.OrdinalIgnoreCase)) continue;   // the copy is the base's
+            if (Same(Read(fresh, e), Read(from, e))) continue;   // already the planned value
+            string what = $"{plan.RecordType} {FormIdToken.Of(plan.Record)} {e.Id} from '{plugin}'";
+            string Refuse(string why) => $"cannot write {what}: {why}; choose another plugin's value for it or forward the whole record from '{plugin}', nothing was written.";
             try
             {
                 switch (e.Kind)
@@ -479,13 +591,13 @@ public static class ParentDelta
                         break;
                     case Kind.Bit:
                         bool on = Read(from, e) is true;
-                        if (At(fresh, e.Chain.Take(e.Chain.Length - 1).ToArray()) is null && e.Chain.Length > 1) return Refuse("the copy it goes into has no " + string.Join('.', e.Path[..^1]));
+                        if (e.Chain.Length > 1 && At(fresh, e.Chain.Take(e.Chain.Length - 1).ToArray()) is null) return Refuse("the copy it goes into has no " + string.Join('.', e.Path[..^1]));
                         if (VerbBit(e))
                             WriteEngine.ApplyVerb(fresh, new WriteRequest { RecordType = kind.Concrete.Name, Path = e.Path, Verb = on ? "Add" : "Remove", Value = e.BitName });
                         else SetUnnamedBit(fresh, e, on);
                         break;
                     default:
-                        if (e.LayoutBound && from is ISkyrimMajorRecordGetter f && baseBody is ISkyrimMajorRecordGetter b && f.FormVersion != b.FormVersion)
+                        if (e.LayoutBound && from is ISkyrimMajorRecordGetter f && fresh is ISkyrimMajorRecordGetter b && f.FormVersion != b.FormVersion)
                             return Refuse($"its bytes are laid out for form version {f.FormVersion} and the copy it goes into is version {b.FormVersion}");
                         if (e.Chain.Length > 1 && At(fresh, e.Chain.Take(e.Chain.Length - 1).ToArray()) is null)
                             return Refuse("the copy it goes into has no " + string.Join('.', e.Path[..^1]));

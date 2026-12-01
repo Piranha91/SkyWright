@@ -15,8 +15,9 @@
     "IdleAnimation": ["RelatedIdles"]
   },
   "generatedBookkeeping": {
-    "about": "Generated bookkeeping, not authored game data, and not compared: a worldspace's LargeReferences is the list of large references by grid cell that the editing tools generate from the placed references (ruled not compared at the 4.24 phase-1 Gate C review, 2026-10-14; session 1's scorecard left it out with the worldspace container).",
-    "Worldspace": ["LargeReferences"]
+    "about": "Generated bookkeeping, not authored game data, and not compared: a worldspace's LargeReferences is the list of large references by grid cell that the editing tools generate from the placed references (ruled not compared at the 4.24 phase-1 Gate C review, 2026-10-14; session 1's scorecard left it out with the worldspace container). A worldspace's OffsetData (OFST) is an offset table into the plugin's own file (xEdit names the capability gcOffsetDataPerFile): of the 265 lab and base-game plugins that hold Tamriel, 56 carry it with 53 distinct values (coordinator's scan, 2026-11-30, coord-scratch/wrld_derived_scan.py). A cell's LNAM is, in xEdit's TES5 definitions (dev-4.1.6), leftover flags that now live in XCLC, with conflict priority ignore.",
+    "Worldspace": ["LargeReferences", "OffsetData"],
+    "Cell": ["LNAM"]
   },
   "runtimeMergedRecords": ["NavigationMeshInfoMap"],
   "anglesRadians": ["Placement.Rotation"],

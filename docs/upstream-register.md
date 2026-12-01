@@ -27,7 +27,7 @@ The owned index stores displaced winner positions and sparse effective-partial p
 
 The copied `bit14` display assertion was adapted to the existing public raw-header and named-read behavior; S02's named-flags feature stays declined. The new tests also cover duplicate plugin positions without claiming that distinct bodies with the same FormKey in one malformed plugin can be independently addressed. No catch loses the owned memory-failure behavior.
 
-Explicit forward and field CopyFrom refuse a partial source, naming the full winner; active sources use indexed facts and off-order sources use their actual containing contexts through the same predicate. The separate `CellBoundaryIndex` water rule treats carried fields as applying, its cell rule permits a partial cell to win whole, and `WorldspaceLargeReferences` unions every provider's list. Those world rules remain unchanged here; the coordinator's separate lane will align them after this record-rule change reaches main. Until then the record and world views can disagree.
+Explicit forward and field CopyFrom refuse a partial source, naming the full winner; active sources use indexed facts and off-order sources use their actual containing contexts through the same predicate. `CellBoundaryIndex` (the water and cell-boundary checks) asks the same predicate: a partial WRLD copy states none of the worldspace's water, and a partial CELL copy neither wins nor states its water (waterprobe self-test PD2-P3b and PD2-C1 to C3). It also reads an unflagged WRLD copy with no DNAM and no parent as the engine's default water height 0, as that run measured (PD2-P4). `WorldspaceLargeReferences` still unions every provider's list, partial copies included; that is not measured in game.
 
 ## S47 adaptation
 
