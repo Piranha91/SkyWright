@@ -27,14 +27,20 @@ internal sealed partial class WorkbenchHost
 
     /// <summary>The gate of a write of <paramref name="net"/> into <paramref name="patchName"/>: the core's dry run says which
     /// parents it carries and which of their values are open with the modder's choices (<see cref="ParentGate.CheckAsync"/>);
-    /// the count beside Write patch is set from it.</summary>
-    async Task<ParentGateResult> AskParentsAsync(PatchWriter w, IReadOnlyList<PendingEdit> net, string patchName)
+    /// the count beside Write patch is set from it, unless a newer ask started meanwhile (<paramref name="ask"/>, from
+    /// <see cref="NextAsk"/>): a slow older count never overwrites a newer one.</summary>
+    async Task<ParentGateResult> AskParentsAsync(PatchWriter w, IReadOnlyList<PendingEdit> net, string patchName, int ask)
     {
         var gate = await ParentGate.CheckAsync(w, s => w.ApplyArgs(net, patchName, dryRun: true, into: null, outPath: null, s));
         _lastParents = gate.Answer;
-        ShowParentCount(gate.Answer.OpenCount);
+        if (IsLatest(ask)) ShowParentCount(gate.Answer.OpenCount);
         return gate;
     }
+
+    /// <summary>A new ask of the core about the parents: every earlier one still running no longer sets the count.</summary>
+    int NextAsk() => Interlocked.Increment(ref _countAsk);
+
+    bool IsLatest(int ask) => ask == Volatile.Read(ref _countAsk);
 
     /// <summary>The count beside Write patch: the core's count of values open (<see cref="ParentAnswer.OpenCount"/>); hidden
     /// while there is none; a count that could not be read says so, with its reason on hover.</summary>
@@ -56,21 +62,21 @@ internal sealed partial class WorkbenchHost
     {
         if (ReadOnly || _window is null) return;
         if (!_window.Dispatcher.CheckAccess()) { _window.Dispatcher.BeginInvoke(ScheduleParentCount); return; }
-        int ask = Interlocked.Increment(ref _countAsk);
+        int ask = NextAsk();
         var net = _session.Net();
         if (net.Count == 0 || TargetFromEnv() is null) { _lastParents = null; ShowParentCount(0); return; }
         var writer = WriterAsync();   // asked for here, on the window's thread, where the writer is kept
         _ = Task.Run(async () =>
         {
             await Task.Delay(400);
-            if (ask != Volatile.Read(ref _countAsk)) return;
-            try { await AskParentsAsync(await writer, net, "Workbench"); }
+            if (!IsLatest(ask)) return;
+            try { await AskParentsAsync(await writer, net, "Workbench", ask); }
             catch (Exception ex)
             {
                 MemoryFailure.ThrowIfOutOfMemory(ex);
                 var why = (ex is AggregateException ae ? ae.GetBaseException() : ex).Message;
                 Say("the parent values could not be counted: " + why);
-                ShowParentCount(0, why);
+                if (IsLatest(ask)) ShowParentCount(0, why);
             }
         });
     }
@@ -102,7 +108,7 @@ internal sealed partial class WorkbenchHost
             ParentAnswer? carried = null;
             if (net.Count > 0 && TargetFromEnv() is not null)
             {
-                try { carried = (await AskParentsAsync(await WriterAsync(), net, "Workbench")).Bare; }
+                try { carried = (await AskParentsAsync(await WriterAsync(), net, "Workbench", NextAsk())).Bare; }
                 catch (Exception ex)
                 {
                     MemoryFailure.ThrowIfOutOfMemory(ex);

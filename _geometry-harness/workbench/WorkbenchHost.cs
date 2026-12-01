@@ -3068,7 +3068,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             // not gated: it shows what the write itself says.
             if (net.Count > 0)
             {
-                gate = await AskParentsAsync(w, net, patchName);
+                gate = await AskParentsAsync(w, net, patchName, NextAsk());
                 if (!dryRun && gate.Refusal is { } open) throw new InvalidOperationException(open);
             }
             // the commit's refusals (a taken plugin name, Gate F) and the write, in the one place the tests drive too
