@@ -91,6 +91,25 @@ public static class WritePatchBuilder
         /// <summary>True ⇒ a DRY RUN: the real pipeline ran and stopped at the serialize; contract in docs/architecture/write-path.md.</summary>
         public bool DryRun { get; init; }
 
+        /// <summary>The parent-record conflicts that refused this call, as data (<see cref="ParentDelta"/>); empty otherwise.
+        /// <see cref="Error"/> says the same in one sentence. A call settles them with <see cref="ParentTake"/>s.</summary>
+        public IReadOnlyList<ParentConflict> ParentConflicts { get; init; } = Array.Empty<ParentConflict>();
+
+        /// <summary>The parent-record changes that refused this call because a side of them could not be read in full (a
+        /// localized text whose strings were not found), as data (<see cref="ParentChange.Complete"/> false); empty
+        /// otherwise. A <see cref="ParentTake"/> on the element settles one as it settles a conflict.</summary>
+        public IReadOnlyList<ParentChange> ParentUndecided { get; init; } = Array.Empty<ParentChange>();
+
+        /// <summary>How each parent record this call carries was built: its changes, sources and masters. Set on success, dry
+        /// run and a refusal for open choices alike (the tools' parent_records); empty where the call refused before the parents
+        /// were planned.</summary>
+        public IReadOnlyList<ParentPlan> ParentPlans { get; init; } = Array.Empty<ParentPlan>();
+
+        /// <summary>Every parent record this call carries (the tools' parent_records), set wherever the parents were reached:
+        /// on success, dry run and every refusal after that, a parent whose plan could not be made (a take naming no element of
+        /// it) included (Codex's review of core 3, MF3). Empty where the call refused before the parents were reached.</summary>
+        public IReadOnlyList<ParentRecord> ParentRecords { get; init; } = Array.Empty<ParentRecord>();
+
         public static PatchOutcome Fail(string error) =>
             new(false, error, "", false, Array.Empty<string>(), Array.Empty<OpResult>(), 0);
 
@@ -204,6 +223,12 @@ public static class WritePatchBuilder
         /// <summary>The structural-shell report for the cells this call created, filled by the SERVICE post-write.</summary>
         public CellShellReport? CellShell { get; init; }
 
+        /// <summary>The parent-record conflicts that refused this call, as data; on <see cref="PatchOutcome.ParentConflicts"/>'s contract.</summary>
+        public IReadOnlyList<ParentConflict> ParentConflicts { get; init; } = Array.Empty<ParentConflict>();
+
+        /// <summary>The undecided parent-record changes that refused this call, as data; on <see cref="PatchOutcome.ParentUndecided"/>'s contract.</summary>
+        public IReadOnlyList<ParentChange> ParentUndecided { get; init; } = Array.Empty<ParentChange>();
+
         public static CreateOutcome Fail(string error) =>
             new(false, error, "", false, Array.Empty<CreatedRecord>(), Array.Empty<string>(), 0);
 
@@ -240,10 +265,11 @@ public static class WritePatchBuilder
     public static PatchOutcome Apply(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<PatchEdit> edits, string outPath, bool extend, bool fullReadback = false,
-        IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources = null, bool dryRun = false)
+        IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources = null, bool dryRun = false,
+        IReadOnlyList<ParentTake>? parentTakes = null)
     {
         OrderStamp? epoch = null;
-        var outcome = ApplyCore(resolver, rulebook, edits, outPath, extend, fullReadback, copyFromSources, dryRun, ref epoch);
+        var outcome = ApplyCore(resolver, rulebook, edits, outPath, extend, fullReadback, copyFromSources, dryRun, parentTakes, ref epoch);
         return epoch is null ? outcome : outcome with { Stamp = epoch };
     }
 
@@ -251,7 +277,8 @@ public static class WritePatchBuilder
     static PatchOutcome ApplyCore(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<PatchEdit> edits, string outPath, bool extend, bool fullReadback,
-        IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources, bool dryRun, ref OrderStamp? epoch)
+        IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources, bool dryRun, IReadOnlyList<ParentTake>? parentTakes,
+        ref OrderStamp? epoch)
     {
         if (edits.Count == 0) return PatchOutcome.Fail("no edits supplied.");
 
@@ -458,20 +485,24 @@ public static class WritePatchBuilder
         if (SyncEditedTopicMarkers(patchMod, edits, ops) is { } syncErr)
             return PatchOutcome.Fail($"refused — {syncErr} (no patch written).");
 
-        if (CarriedParents.Refresh(patchMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult) is { } parentError)
-            return PatchOutcome.Fail(parentError);
+        if (CarriedParents.Refresh(patchMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult, parentTakes) is { } parentError)
+            return PatchOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided, ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
+
+        // a refusal after the parents were planned still says which parents the write carries (Codex's review of core 3, MF3)
+        PatchOutcome AfterPlan(string error) => PatchOutcome.Fail(error) with { ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
 
         // --- DRY RUN: stop AT the point of no return, with the one Phase-4 hazard the halt skips re-checked by the same test. ---
         if (dryRun)
         {
             if (DryRunMastersPreview(patchMod, resolver, patchLane: true, out var wouldMasters, parentResult.Masters) is { } dryErr)
-                return PatchOutcome.Fail(dryErr);
+                return AfterPlan(dryErr);
             IReadOnlyList<FullReadback>? dryBack = fullReadback
                 ? ReadBackInFull(patchMod, resolved.Select(r => r.edit.Target), inMemory: true) : null;
             return new PatchOutcome(true, null, outPath, extend, wouldMasters, ops, 0)
             {
                 DryRun = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowWouldNote(fileName, mastersBefore, wouldMasters)),
+                ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records,
             };
         }
 
@@ -479,7 +510,7 @@ public static class WritePatchBuilder
         session.ReleaseOverlay(patchMod.ModKey.FileName.String);
         try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters); }
         catch (Exception ex)
-            { return PatchOutcome.Fail(SerializeFailure("writing the patch failed (serialize or commit; the existing file is untouched): ", ex, session)); }
+            { return AfterPlan(SerializeFailure("writing the patch failed (serialize or commit; the existing file is untouched): ", ex, session)); }
 
         // --- Phase 5: re-open the patch ONCE, report its masters and each op's re-read leaf, then dispose the overlay. ---
         IReadOnlyList<string> masters = Array.Empty<string>();
@@ -503,12 +534,24 @@ public static class WritePatchBuilder
             }
         }
         catch (Exception ex)
-            { return PatchOutcome.Fail($"patch written but could not be re-opened to confirm masters: {ex.Message}"); }
+            { return AfterPlan($"patch written but could not be re-opened to confirm masters: {ex.Message}"); }
         finally { (back as IDisposable)?.Dispose(); }
 
         return new PatchOutcome(true, null, outPath, extend, masters, reported, bytes)
             { ReadBack = readBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
-              Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters)) };
+              Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters)),
+              ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
+    }
+
+    /// <summary>A cell, worldspace or dialogue topic forwarded from a file outside the load order is copied whole: the user
+    /// named that file, and what a plugin outside the order changed cannot be told (the coordinator's ruling on the
+    /// predecessor's item 2). One sentence says so; null when no such record was forwarded.</summary>
+    static string? OffOrderParentNote(IEnumerable<(ForwardSpec spec, IMajorRecordGetter body, string? priorWinner, bool wasWinner, bool offOrderBody)> resolved)
+    {
+        var whole = resolved.Where(r => r.offOrderBody && r.body is ICellGetter or IWorldspaceGetter or IDialogTopicGetter).ToList();
+        if (whole.Count == 0) return null;
+        return $"forwarded {string.Join(", ", whole.Select(r => FormIdToken.Of(r.spec.Target)))} whole from '{whole[0].spec.FromPlugin}', a file outside the load order: "
+             + "every element is that file's, not built from each plugin's own changes, because what a plugin outside the order changed cannot be told.";
     }
 
     /// <summary>Two honesty notes on one outcome, in one string; two nulls stay null.</summary>
@@ -663,10 +706,11 @@ public static class WritePatchBuilder
     public static PatchOutcome ApplyInPlace(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<PatchEdit> edits, string targetPath, string targetName, bool fullReadback = true,
-        bool dryRun = false, IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources = null)
+        bool dryRun = false, IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources = null,
+        IReadOnlyList<ParentTake>? parentTakes = null)
     {
         OrderStamp? epoch = null;
-        var outcome = ApplyInPlaceCore(resolver, rulebook, edits, targetPath, targetName, fullReadback, dryRun, copyFromSources, ref epoch);
+        var outcome = ApplyInPlaceCore(resolver, rulebook, edits, targetPath, targetName, fullReadback, dryRun, copyFromSources, parentTakes, ref epoch);
         return epoch is null ? outcome : outcome with { Stamp = epoch };
     }
 
@@ -674,7 +718,7 @@ public static class WritePatchBuilder
     static PatchOutcome ApplyInPlaceCore(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<PatchEdit> edits, string targetPath, string targetName, bool fullReadback,
-        bool dryRun, IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources, ref OrderStamp? epoch)
+        bool dryRun, IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources, IReadOnlyList<ParentTake>? parentTakes, ref OrderStamp? epoch)
     {
         if (edits.Count == 0) return PatchOutcome.Fail("no edits supplied.");
 
@@ -863,20 +907,24 @@ public static class WritePatchBuilder
         if (SyncEditedTopicMarkers(targetMod, edits, ops) is { } syncErr)
             return PatchOutcome.Fail($"refused — {syncErr} ('{fileName}' is UNTOUCHED).");
 
-        if (CarriedParents.Refresh(targetMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult) is { } parentError)
-            return PatchOutcome.Fail(parentError);
+        if (CarriedParents.Refresh(targetMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult, parentTakes, inPlace: true) is { } parentError)
+            return PatchOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided, ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
+
+        // a refusal after the parents were planned still says which parents the write carries (Codex's review of core 3, MF3)
+        PatchOutcome AfterPlan(string error) => PatchOutcome.Fail(error) with { ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin). patchLane:false — in-place adds no baseline masters. ---
         if (dryRun)
         {
             if (DryRunMastersPreview(targetMod, resolver, patchLane: false, out var wouldMasters, parentResult.Masters) is { } dryErr)
-                return PatchOutcome.Fail(dryErr);
+                return AfterPlan(dryErr);
             IReadOnlyList<FullReadback>? dryBack = fullReadback
                 ? ReadBackInFull(targetMod, resolved.Select(r => r.edit.Target), inMemory: true) : null;
             return new PatchOutcome(true, null, targetPath, false, wouldMasters, ops, 0)
             {
                 DryRun = true, InPlace = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = JoinNotes(linkNote, MasterGrowWouldNote(fileName, mastersBefore, wouldMasters)),
+                ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records,
             };
         }
 
@@ -886,7 +934,7 @@ public static class WritePatchBuilder
         catch (MissingModException ex)
         {
             // This arm fires FIRST, so an unopenable-but-ACTIVE master lands here and prefers the named cause over "NOT active".
-            return PatchOutcome.Fail(UnopenableMasterClause(ex, session) is { Length: > 0 } why
+            return AfterPlan(UnopenableMasterClause(ex, session) is { Length: > 0 } why
                 ? $"writing '{fileName}' in place failed: the edited records reference a plugin the write cannot " +
                   $"resolve ({ex.Message}).{why} The existing file is untouched."
                 : $"writing '{fileName}' in place failed: the edited records reference a plugin that is NOT active in " +
@@ -894,7 +942,7 @@ public static class WritePatchBuilder
                   "Enable that plugin in MO2 (or reference an active one) and retry. The existing file is untouched.");
         }
         catch (Exception ex)
-            { return PatchOutcome.Fail(SerializeFailure($"writing '{fileName}' in place failed (serialize or commit; the existing file is untouched): ", ex, session)); }
+            { return AfterPlan(SerializeFailure($"writing '{fileName}' in place failed (serialize or commit; the existing file is untouched): ", ex, session)); }
 
         // --- Phase 5: re-open, report the master header, and run the touched-record verify (default ON for in-place). ---
         IReadOnlyList<string> masters = Array.Empty<string>();
@@ -919,12 +967,12 @@ public static class WritePatchBuilder
             }
         }
         catch (Exception ex)
-            { return PatchOutcome.Fail($"'{fileName}' was edited in place but could not be re-opened to verify: {ex.Message}"); }
+            { return AfterPlan($"'{fileName}' was edited in place but could not be re-opened to verify: {ex.Message}"); }
         finally { (back as IDisposable)?.Dispose(); }
 
         return new PatchOutcome(true, null, targetPath, false, masters, reported, bytes)
             { ReadBack = readBack, InPlace = true, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
-              Note = JoinNotes(linkNote, MasterGrowNote(fileName, mastersBefore, masters)) };
+              Note = JoinNotes(linkNote, MasterGrowNote(fileName, mastersBefore, masters)), ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
     }
 
     /// <summary>The re-sort note when a write GREW the target's master header, since a plugin loads only AFTER its masters.</summary>
@@ -1117,6 +1165,15 @@ public static class WritePatchBuilder
             return RemovalOutcome.Fail(
                 $"refused — {problems.Count} of {targets.Count} target(s) not carried by the patch; NOTHING removed:\n  - "
                 + string.Join("\n  - ", problems));
+        // A carried parent left with nothing of the patch goes too only when it equals the winner below; one that stays keeps its masters.
+        string? parentNote;
+        IReadOnlyList<ModKey> keptMasters;
+        try { parentNote = CarriedParents.Undo(patchMod, view, session, toRemove, out keptMasters); }
+        catch (Exception ex)
+        {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
+            return RemovalOutcome.Fail($"could not judge the carried parents of the removed records ({WriteEngine.Describe(ex)}); check that the source plugins are readable and retry, nothing was removed.");
+        }
         // The whole patch is re-serialized, so it runs the round-trip check; the removed records are not counted.
         if (RoundTripRefusal(patchMod, outPath, SubrecordInventory.Remedy.Remove, false, session,
                 DroppedWith(patchMod, toRemove.Select(rr => rr.Target))) is { } lost)
@@ -1141,7 +1198,8 @@ public static class WritePatchBuilder
 
         // Serialize ONCE with the full known-master set, behind the two-part self-lock; an orphaned master drops from the lean header.
         session.ReleaseOverlay(patchMod.ModKey.FileName.String);
-        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view)); }
+        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view),
+                                       carriedMasters: keptMasters.Count == 0 ? null : keptMasters); }
         catch (Exception ex) { return RemovalOutcome.Fail(SerializeFailure("writing the patch after removal failed (serialize or commit; the existing file is untouched): ", ex, session)); }
 
         // Re-open: report the master header and how many records remain (0 ⇒ an inert plugin). Dispose the overlay.
@@ -1158,7 +1216,7 @@ public static class WritePatchBuilder
         catch (Exception ex) { return RemovalOutcome.Fail($"records removed + written but the patch could not be re-opened to confirm: {ex.Message}"); }
         finally { (back as IDisposable)?.Dispose(); }
 
-        return new RemovalOutcome(true, null, outPath, toRemove, masters, remaining, bytes);
+        return new RemovalOutcome(true, null, outPath, toRemove, masters, remaining, bytes) { Note = parentNote };
     }
 
     /// <summary>Drop the targets the typed <c>Remove</c> could not reach by DETACHING them from the parent slot that holds them.</summary>
@@ -1435,11 +1493,11 @@ public static class WritePatchBuilder
     public static ForwardOutcome ForwardRecordsInPlace(
         LoadOrderResolver resolver, IReadOnlyList<ForwardSpec> specs, string targetPath, string targetName,
         string sourceParam, bool fullReadback = true, bool dryRun = false,
-        OffOrderForwardSource? offOrder = null)
+        OffOrderForwardSource? offOrder = null, IReadOnlyList<ParentTake>? parentTakes = null)
     {
         OrderStamp? epoch = null;
         bool usedOffOrder = false;
-        var outcome = ForwardRecordsInPlaceCore(resolver, specs, targetPath, targetName, fullReadback, dryRun, sourceParam, offOrder, ref epoch, ref usedOffOrder);
+        var outcome = ForwardRecordsInPlaceCore(resolver, specs, targetPath, targetName, fullReadback, dryRun, sourceParam, offOrder, parentTakes, ref epoch, ref usedOffOrder);
         outcome = StampOffOrderSource(outcome, offOrder, usedOffOrder);
         return epoch is null ? outcome : outcome with { Stamp = epoch };
     }
@@ -1451,7 +1509,8 @@ public static class WritePatchBuilder
     /// <summary>The body of <see cref="ForwardRecordsInPlace"/> — split for the same single-point epoch stamp as <see cref="ApplyCore"/>.</summary>
     static ForwardOutcome ForwardRecordsInPlaceCore(
         LoadOrderResolver resolver, IReadOnlyList<ForwardSpec> specs, string targetPath, string targetName,
-        bool fullReadback, bool dryRun, string sourceParam, OffOrderForwardSource? offOrder, ref OrderStamp? epoch, ref bool usedOffOrder)
+        bool fullReadback, bool dryRun, string sourceParam, OffOrderForwardSource? offOrder, IReadOnlyList<ParentTake>? parentTakes,
+        ref OrderStamp? epoch, ref bool usedOffOrder)
     {
         if (specs.Count == 0) return ForwardOutcome.Fail("no records to forward supplied.");
 
@@ -1473,7 +1532,7 @@ public static class WritePatchBuilder
         usedOffOrder = resolved.Any(r => r.offOrderBody);   // the arm ACTUALLY taken, not the one the caller planned
 
         // The same fork question the patch lane asks, on the POSITIONED arm: the target is an active plugin.
-        var forkWarning = ForkWarning.For(view, resolved.Select(r => r.spec.Target), fileName);
+        var forkWarning = JoinNotes(ForkWarning.For(view, resolved.Select(r => r.spec.Target), fileName), OffOrderParentNote(resolved));
 
         // --- Phase 2: open the TARGET mutably (EAGER, the single plugin only — never the order). ---
         if (!File.Exists(targetPath))
@@ -1498,12 +1557,17 @@ public static class WritePatchBuilder
             alreadyCarried[r.FormKey] = r;
 
         var forwarded = new List<ForwardedRecord>(resolved.Count);
+        // A cell, worldspace or topic forwarded on request carries only its source's own changes (decision 154).
+        var parentForwards = new Dictionary<FormKey, CarriedParents.Forwarded>();
         foreach (var (spec, body, priorWinner, wasWinner, offOrderBody) in resolved)
         {
             try
             {
                 bool replaced = false;
                 var carriedChildren = default(WriteEngine.ChildGroupCarry);
+                if (!offOrderBody && body is ICellGetter or IWorldspaceGetter or IDialogTopicGetter && view.ContainsPlugin(spec.FromPlugin))
+                    parentForwards[spec.Target] = new CarriedParents.Forwarded(spec.FromPlugin,
+                        alreadyCarried.TryGetValue(spec.Target, out var priorCopy) ? CarriedParents.BodyOnly(priorCopy) : null);
                 if (alreadyCarried.TryGetValue(spec.Target, out var existing))
                 {
                     // The drop takes the record's CHILD GROUP and the copy carries none back in, so lift them off first, re-attach after.
@@ -1532,20 +1596,25 @@ public static class WritePatchBuilder
             }
         }
 
-        if (CarriedParents.Refresh(targetMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult) is { } parentError)
-            return ForwardOutcome.Fail(parentError);
+        if (CarriedParents.Refresh(targetMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult, parentTakes,
+                forwarded: parentForwards, inPlace: true) is { } parentError)
+            return ForwardOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided, ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
+
+        // a refusal after the parents were planned still says which parents the write carries (Codex's review of core 3, MF3)
+        ForwardOutcome AfterPlan(string error) => ForwardOutcome.Fail(error) with { ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin block); WriteInPlace adds no baseline masters. ---
         if (dryRun)
         {
             if (DryRunMastersPreview(targetMod, resolver, patchLane: false, out var wouldMasters, parentResult.Masters) is { } dryErr)
-                return ForwardOutcome.Fail(dryErr);
+                return AfterPlan(dryErr);
             IReadOnlyList<FullReadback>? dryBack = fullReadback
                 ? ReadBackInFull(targetMod, resolved.Select(r => r.spec.Target), inMemory: true) : null;
             return new ForwardOutcome(true, null, targetPath, false, forwarded, wouldMasters, 0)
             {
                 DryRun = true, InPlace = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = MasterGrowWouldNote(fileName, mastersBefore, wouldMasters),
+                ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records,
             };
         }
 
@@ -1555,7 +1624,7 @@ public static class WritePatchBuilder
         catch (MissingModException ex)
         {
             // Same shadowing as the apply twin — see there.
-            return ForwardOutcome.Fail(UnopenableMasterClause(ex, session) is { Length: > 0 } why
+            return AfterPlan(UnopenableMasterClause(ex, session) is { Length: > 0 } why
                 ? $"writing '{fileName}' in place failed: the forwarded records reference a plugin the write cannot " +
                   $"resolve ({ex.Message}).{why} The existing file is untouched."
                 : $"writing '{fileName}' in place failed: the forwarded records reference a plugin that is NOT active in " +
@@ -1563,7 +1632,7 @@ public static class WritePatchBuilder
                   "Enable that plugin in MO2 and retry. The existing file is untouched.");
         }
         catch (Exception ex)
-            { return ForwardOutcome.Fail(SerializeFailure($"writing '{fileName}' in place failed (serialize or commit; the existing file is untouched): ", ex, session)); }
+            { return AfterPlan(SerializeFailure($"writing '{fileName}' in place failed (serialize or commit; the existing file is untouched): ", ex, session)); }
 
         // --- Phase 5: re-open + report masters/bytes + the touched-record verify (default ON for in-place). ---
         IReadOnlyList<string> masters = Array.Empty<string>();
@@ -1578,12 +1647,12 @@ public static class WritePatchBuilder
             if (fullReadback) readBack = ReadBackInFull(back, resolved.Select(r => r.spec.Target));
         }
         catch (Exception ex)
-            { return ForwardOutcome.Fail($"'{fileName}' was rewritten but could not be re-opened to verify: {ex.Message}"); }
+            { return AfterPlan($"'{fileName}' was rewritten but could not be re-opened to verify: {ex.Message}"); }
         finally { (back as IDisposable)?.Dispose(); }
 
         return new ForwardOutcome(true, null, targetPath, false, forwarded, masters, bytes)
             { ReadBack = readBack, InPlace = true, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
-              Note = MasterGrowNote(fileName, mastersBefore, masters) };
+              Note = MasterGrowNote(fileName, mastersBefore, masters), ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
     }
 
 
@@ -1780,6 +1849,18 @@ public static class WritePatchBuilder
         /// <summary>True ⇒ a DRY RUN: the real forward pipeline ran and stopped before the serialize, so nothing was written.</summary>
         public bool DryRun { get; init; }
 
+        /// <summary>The parent-record conflicts that refused this call, as data; on <see cref="PatchOutcome.ParentConflicts"/>'s contract.</summary>
+        public IReadOnlyList<ParentConflict> ParentConflicts { get; init; } = Array.Empty<ParentConflict>();
+
+        /// <summary>The undecided parent-record changes that refused this call, as data; on <see cref="PatchOutcome.ParentUndecided"/>'s contract.</summary>
+        public IReadOnlyList<ParentChange> ParentUndecided { get; init; } = Array.Empty<ParentChange>();
+
+        /// <summary>How each parent record this call carries was built; on <see cref="PatchOutcome.ParentPlans"/>'s contract.</summary>
+        public IReadOnlyList<ParentPlan> ParentPlans { get; init; } = Array.Empty<ParentPlan>();
+
+        /// <summary>Every parent record this call carries; on <see cref="PatchOutcome.ParentRecords"/>'s contract.</summary>
+        public IReadOnlyList<ParentRecord> ParentRecords { get; init; } = Array.Empty<ParentRecord>();
+
         public static ForwardOutcome Fail(string error) =>
             new(false, error, "", false, Array.Empty<ForwardedRecord>(), Array.Empty<string>(), 0);
 
@@ -1845,11 +1926,12 @@ public static class WritePatchBuilder
     /// <summary>FORWARD a NAMED plugin's version of each record INTO the patch as an override; contracts in docs/architecture/write-path.md.</summary>
     public static ForwardOutcome ForwardRecords(
         LoadOrderResolver resolver, IReadOnlyList<ForwardSpec> specs, string outPath, bool extend, string sourceParam,
-        bool fullReadback = false, bool dryRun = false, OffOrderForwardSource? offOrder = null)
+        bool fullReadback = false, bool dryRun = false, OffOrderForwardSource? offOrder = null,
+        IReadOnlyList<ParentTake>? parentTakes = null)
     {
         OrderStamp? epoch = null;
         bool usedOffOrder = false;
-        var outcome = ForwardRecordsCore(resolver, specs, outPath, extend, fullReadback, dryRun, sourceParam, offOrder, ref epoch, ref usedOffOrder);
+        var outcome = ForwardRecordsCore(resolver, specs, outPath, extend, fullReadback, dryRun, sourceParam, offOrder, parentTakes, ref epoch, ref usedOffOrder);
         outcome = StampOffOrderSource(outcome, offOrder, usedOffOrder);
         return epoch is null ? outcome : outcome with { Stamp = epoch };
     }
@@ -1863,7 +1945,8 @@ public static class WritePatchBuilder
     /// <summary>The body of <see cref="ForwardRecords"/> — split for the same single-point epoch stamp as <see cref="ApplyCore"/>.</summary>
     static ForwardOutcome ForwardRecordsCore(
         LoadOrderResolver resolver, IReadOnlyList<ForwardSpec> specs, string outPath, bool extend, bool fullReadback,
-        bool dryRun, string sourceParam, OffOrderForwardSource? offOrder, ref OrderStamp? epoch, ref bool usedOffOrder)
+        bool dryRun, string sourceParam, OffOrderForwardSource? offOrder, IReadOnlyList<ParentTake>? parentTakes,
+        ref OrderStamp? epoch, ref bool usedOffOrder)
     {
         if (specs.Count == 0) return ForwardOutcome.Fail("no records to forward supplied.");
 
@@ -1911,12 +1994,17 @@ public static class WritePatchBuilder
                 alreadyCarried[r.FormKey] = r;
 
         var forwarded = new List<ForwardedRecord>(resolved.Count);
+        // A cell, worldspace or topic forwarded on request carries only its source's own changes (decision 154).
+        var parentForwards = new Dictionary<FormKey, CarriedParents.Forwarded>();
         foreach (var (spec, body, priorWinner, wasWinner, offOrderBody) in resolved)
         {
             try
             {
                 bool replaced = false;
                 var carriedChildren = default(WriteEngine.ChildGroupCarry);
+                if (!offOrderBody && body is ICellGetter or IWorldspaceGetter or IDialogTopicGetter && view.ContainsPlugin(spec.FromPlugin))
+                    parentForwards[spec.Target] = new CarriedParents.Forwarded(spec.FromPlugin,
+                        alreadyCarried.TryGetValue(spec.Target, out var priorCopy) ? CarriedParents.BodyOnly(priorCopy) : null);
                 if (alreadyCarried.TryGetValue(spec.Target, out var existing))
                 {
                     // The drop takes the record's CHILD GROUP and the copy carries none back in, so lift them off before the Remove.
@@ -1946,23 +2034,28 @@ public static class WritePatchBuilder
             }
         }
 
-        if (CarriedParents.Refresh(patchMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult) is { } parentError)
-            return ForwardOutcome.Fail(parentError);
+        if (CarriedParents.Refresh(patchMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult, parentTakes,
+                forwarded: parentForwards) is { } parentError)
+            return ForwardOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided, ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
+
+        // a refusal after the parents were planned still says which parents the write carries (Codex's review of core 3, MF3)
+        ForwardOutcome AfterPlan(string error) => ForwardOutcome.Fail(error) with { ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
 
         // Same fork question Apply asks, off the same captured view: a forwarded body lands as an override like any other.
-        var forkWarning = ForkWarning.For(view, resolved.Select(r => r.spec.Target), fileName);
+        var forkWarning = JoinNotes(ForkWarning.For(view, resolved.Select(r => r.spec.Target), fileName), OffOrderParentNote(resolved));
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin block) — report what WOULD be forwarded, write nothing. ---
         if (dryRun)
         {
             if (DryRunMastersPreview(patchMod, resolver, patchLane: true, out var wouldMasters, parentResult.Masters) is { } dryErr)
-                return ForwardOutcome.Fail(dryErr);
+                return AfterPlan(dryErr);
             IReadOnlyList<FullReadback>? dryBack = fullReadback
                 ? ReadBackInFull(patchMod, resolved.Select(r => r.spec.Target), inMemory: true) : null;
             return new ForwardOutcome(true, null, outPath, extend, forwarded, wouldMasters, 0)
             {
                 DryRun = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = mastersBefore is null ? null : MasterGrowWouldNote(fileName, mastersBefore, wouldMasters),
+                ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records,
             };
         }
 
@@ -1972,7 +2065,7 @@ public static class WritePatchBuilder
         catch (MissingModException ex)
         {
             // Named, not just loud: the generic catch would render a disabled mod's missing master as a disk fault with no remedy.
-            return ForwardOutcome.Fail(UnopenableMasterClause(ex, session) is { Length: > 0 } why
+            return AfterPlan(UnopenableMasterClause(ex, session) is { Length: > 0 } why
                 ? $"writing the patch failed: the forwarded records reference a plugin the write cannot resolve " +
                   $"({ex.Message}).{why} Nothing was written."
                 : $"writing the patch failed: the forwarded records reference a plugin that is NOT active in the load " +
@@ -1980,7 +2073,7 @@ public static class WritePatchBuilder
                   "refused rather than written with a master nothing loads. Enable that plugin in MO2 and retry. Nothing was written.");
         }
         catch (Exception ex)
-            { return ForwardOutcome.Fail(SerializeFailure("writing the patch failed (serialize or commit; the existing file is untouched): ", ex, session)); }
+            { return AfterPlan(SerializeFailure("writing the patch failed (serialize or commit; the existing file is untouched): ", ex, session)); }
 
         // --- Phase 5: re-open, report the lean derived master header and bytes, and on request each record's read-back. ---
         IReadOnlyList<string> masters = Array.Empty<string>();
@@ -1995,12 +2088,12 @@ public static class WritePatchBuilder
             if (fullReadback) readBack = ReadBackInFull(back, resolved.Select(r => r.spec.Target));
         }
         catch (Exception ex)
-            { return ForwardOutcome.Fail($"patch written but could not be re-opened to confirm masters: {ex.Message}"); }
+            { return AfterPlan($"patch written but could not be re-opened to confirm masters: {ex.Message}"); }
         finally { (back as IDisposable)?.Dispose(); }
 
         return new ForwardOutcome(true, null, outPath, extend, forwarded, masters, bytes)
             { ReadBack = readBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
-              Note = mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters) };
+              Note = mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters), ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
     }
 
     /// <summary>Create an EMPTY, HEADER-ONLY plugin, re-read before success is reported; an empty master set forces no baseline.</summary>
@@ -2375,10 +2468,10 @@ public static class WritePatchBuilder
     public static CreateOutcome CreateRecords(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<CreateSpec> specs, string outPath, bool extend, bool fullReadback = false, string? inPlaceTarget = null,
-        bool replaceExisting = false)
+        bool replaceExisting = false, IReadOnlyList<ParentTake>? parentTakes = null)
     {
         OrderStamp? epoch = null;
-        var outcome = CreateRecordsCore(resolver, rulebook, specs, outPath, extend, fullReadback, inPlaceTarget, replaceExisting, ref epoch);
+        var outcome = CreateRecordsCore(resolver, rulebook, specs, outPath, extend, fullReadback, inPlaceTarget, replaceExisting, parentTakes, ref epoch);
         return epoch is null ? outcome : outcome with { Stamp = epoch };
     }
 
@@ -2386,7 +2479,7 @@ public static class WritePatchBuilder
     static CreateOutcome CreateRecordsCore(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<CreateSpec> specs, string outPath, bool extend, bool fullReadback, string? inPlaceTarget,
-        bool replaceExisting, ref OrderStamp? epoch)
+        bool replaceExisting, IReadOnlyList<ParentTake>? parentTakes, ref OrderStamp? epoch)
     {
         if (specs.Count == 0) return CreateOutcome.Fail("no records to create supplied.");
         bool inPlace = inPlaceTarget is not null;
@@ -2834,8 +2927,8 @@ public static class WritePatchBuilder
             { ParentHost = parentHosts[i], ParentContested = parentContested[i], ParentKey = parentKey });
         }
 
-        if (CarriedParents.Refresh(patchMod, view, session, created.Select(c => c.FormKey), existingParents, out var parentResult) is { } parentError)
-            return CreateOutcome.Fail(parentError);
+        if (CarriedParents.Refresh(patchMod, view, session, created.Select(c => c.FormKey), existingParents, out var parentResult, parentTakes, inPlace: inPlace) is { } parentError)
+            return CreateOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided };
         created = created.Select(c => c.ParentKey is { } key && parentResult.Hosts.TryGetValue(key, out var host)
             ? c with { ParentHost = host, ParentContested = false } : c).ToList();
 
@@ -2885,9 +2978,9 @@ public static class WritePatchBuilder
     public static CreateOutcome CreateRecordsInPlace(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<CreateSpec> specs, string targetPath, string targetName, bool fullReadback = true,
-        bool replaceExisting = false)
+        bool replaceExisting = false, IReadOnlyList<ParentTake>? parentTakes = null)
         => CreateRecords(resolver, rulebook, specs, targetPath, extend: false, fullReadback, inPlaceTarget: targetName,
-                         replaceExisting: replaceExisting);
+                         replaceExisting: replaceExisting, parentTakes: parentTakes);
 
     /// <summary>Report every CREATED record from the written file, off ONE walk, with the per-record verdicts no op can carry.</summary>
     static List<CreatedRecord> VerifyCreatedAgainstFile(

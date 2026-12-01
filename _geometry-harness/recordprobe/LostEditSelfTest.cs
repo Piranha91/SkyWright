@@ -358,7 +358,42 @@ static class LostEditSelfTest
             return looked.Judged == 2 && sa.Count == 2 && sa.GetValueOrDefault(RecordChecks.PluginNotLoaded) == 1 && sa.GetValueOrDefault(RecordChecks.ModNoPlugin) == 1
                 ? null : $"judged {looked.Judged}, no row: {Show(sa)}; not judged 2 with the plugin 1 and the mod folder 1";
         }),
+        ("LE-SF4 the final review's example: X masters Lux and WaterMod and keeps vanilla, Z masters Lux only and wins; the plugins X was built on hold the field differently, so X's version of it is not judged (no guess), and no row", () =>
+        {
+            var r = Run(BuiltOnExample(partialLux: false));
+            var un = r.Coverage[0].Unjudgeable ?? new Dictionary<string, long>();
+            return r.Rows.Count == 0 && un.GetValueOrDefault(LostEditRule.BuiltOnDisagree) == 1
+                ? null : $"want 0 rows and '{LostEditRule.BuiltOnDisagree}' 1; got {r.Rows.Count} rows, not judged: {Show(un)}";
+        }),
+        ("LE-SF5 a partial-form copy is not a plugin X was built on (MadeFrom.FullCopies, the parent rule's predicate): with Lux's copy partial, X is measured against WaterMod alone and changed nothing", () =>
+        {
+            var r = Run(BuiltOnExample(partialLux: true));
+            var un = r.Coverage[0].Unjudgeable ?? new Dictionary<string, long>();
+            return r.Rows.Count == 0 && !un.ContainsKey(LostEditRule.BuiltOnDisagree) && r.Coverage[0].Judged == 1
+                ? null : $"want 0 rows, 1 judged, nothing not judged for disagreement; got {r.Rows.Count} rows, judged {r.Coverage[0].Judged}, not judged: {Show(un)}";
+        }),
     };
+
+    /// <summary>The final review's SF4 example on a placed object's Scale: Skyrim.esm 1, Lux.esp 2, WaterMod.esp 1 (unchanged),
+    /// X.esp (masters Lux and WaterMod) 1, Z.esp (masters Lux only) 2 and wins; X is the selection. With
+    /// <paramref name="partialLux"/> Lux's copy is a partial form.</summary>
+    static Fx BuiltOnExample(bool partialLux)
+    {
+        const string id = "000820:Skyrim.esm";
+        var fx = new Fx
+        {
+            Order = new()
+            {
+                P("Skyrim.esm", null, false), P("Lux.esp", "Lux", false, "Skyrim.esm"), P("WaterMod.esp", "WaterMod", false, "Skyrim.esm"),
+                P("X.esp", "X", true, "Skyrim.esm", "Lux.esp", "WaterMod.esp"), P("Z.esp", "Z", false, "Skyrim.esm", "Lux.esp"),
+            },
+            Recs = { new Rec(id, "PlacedObject", new[] { "Skyrim.esm", "Lux.esp", "WaterMod.esp", "X.esp", "Z.esp" },
+                             new() { ["Skyrim.esm"] = new[] { "Scale=1 (Z.esp 2)" }, ["WaterMod.esp"] = new[] { "Scale=1 (Z.esp 2)" }, ["X.esp"] = new[] { "Scale=1 (Z.esp 2)" } },
+                             Partials: partialLux ? new HashSet<string> { "Lux.esp" } : null) },
+        };
+        fx.Auth[("X.esp", "WaterMod.esp", id)] = Array.Empty<string>();
+        return fx;
+    }
 
     /// <summary>LE3's emit, for runcontrol's self-test: one row between two mods.</summary>
     public static CheckResult CrossModEmit() => Run(Moved("Other.esp", "Base.esp"));

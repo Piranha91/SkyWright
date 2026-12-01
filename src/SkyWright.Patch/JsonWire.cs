@@ -2292,11 +2292,97 @@ static class JsonWire
     }
 
     // ---- housecarl_apply ----------------------------------------------------------------------------
+    /// <summary>The parent-record choices a refused write left open, as data (ParentDelta): parent_conflicts, each element two
+    /// or more plugins changed differently with each plugin's change, and parent_undecided, the changes whose text could not
+    /// be read. Settled by passing parent_takes. Written only when non-empty.</summary>
+    static void WriteParentOpen(Utf8JsonWriter w, IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided)
+    {
+        WriteParentOpenRows(w, conflicts, undecided);
+    }
+
+    /// <summary>The parent-record choices a refused write left open, as one json object with the tool's
+    /// <c>parent_conflicts</c> and <c>parent_undecided</c> (each written only when non-empty): for a lane that has no json
+    /// reply of its own (navedit write) to print as data.</summary>
+    internal static string RenderParentOpen(IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided, IReadOnlyList<ParentRecord> records)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, Opts))
+        {
+            w.WriteStartObject();
+            WriteParentOpenRows(w, conflicts, undecided);
+            WriteParentRecords(w, records);
+            w.WriteEndObject();
+            w.Flush();
+        }
+        return Finish(ms);
+    }
+
+    /// <summary><c>parent_records</c>: every parent record the write carries (built by the parent rule), each its formid and
+    /// record type, so a caller sends takes only for those (a take naming another is refused). Written when the call passed
+    /// parent_takes (an empty list asks for it without choosing), so an answer without them is as it was.</summary>
+    static void WriteParentRecords(Utf8JsonWriter w, IReadOnlyList<ParentRecord> records)
+    {
+        w.WriteStartArray("parent_records");
+        foreach (var p in records)
+        {
+            w.WriteStartObject();
+            w.WriteString("formid", FormIdToken.Of(p.Record));
+            w.WriteString("record_type", p.RecordType);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    static void WriteParentOpenRows(Utf8JsonWriter w, IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided)
+    {
+        void Change(ParentChange c)
+        {
+            w.WriteStartObject();
+            w.WriteString("plugin", c.Plugin);
+            WriteNullable(w, "measured_against", c.MadeFrom);
+            w.WriteString("was", c.Old.Present ? c.Old.Text : "none");
+            w.WriteString("value", c.New.Present ? c.New.Text : "none");
+            w.WriteBoolean("read_in_full", c.Complete);
+            w.WriteEndObject();
+        }
+        if (conflicts.Count > 0)
+        {
+            w.WriteStartArray("parent_conflicts");
+            foreach (var k in conflicts)
+            {
+                w.WriteStartObject();
+                w.WriteString("formid", FormIdToken.Of(k.Record));
+                w.WriteString("record_type", k.RecordType);
+                w.WriteString("property", k.Property);
+                w.WriteStartArray("changes");
+                foreach (var c in k.Changes) Change(c);
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+        if (undecided.Count > 0)
+        {
+            w.WriteStartArray("parent_undecided");
+            foreach (var u in undecided)
+            {
+                w.WriteStartObject();
+                w.WriteString("formid", FormIdToken.Of(u.Record));
+                w.WriteString("record_type", u.RecordType);
+                w.WriteString("property", u.Property);
+                w.WritePropertyName("change");
+                Change(u);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+    }
+
     /// <summary>The machine-readable twin of <see cref="WriteTools.Render"/>: ONE write outcome, the SAME data the text
     /// render states, with what the text lane treats as prose typed here. A REFUSAL is a document too, and the
     /// first-touch in-place consent prompt is its own flag.</summary>
     /// <param name="lane">the lane the call named, passed in rather than derived off the outcome's defaulted flags.</param>
-    public static string RenderPatchOutcome(WritePatchBuilder.PatchOutcome o, int maxChars, bool readback, string lane)
+    public static string RenderPatchOutcome(WritePatchBuilder.PatchOutcome o, int maxChars, bool readback, string lane, bool parentRecords = false)
     {
         int cap = WriteSentences.Cap(maxChars);   // the WRITE budget rule, shared with the text twin
         using var ms = new CharCountedStream();
@@ -2308,10 +2394,12 @@ static class JsonWire
             w.WriteBoolean("dry_run", o.DryRun);
             w.WriteString("lane", lane);
             WriteEpoch(w, o.Stamp);
+            if (parentRecords) WriteParentRecords(w, o.ParentRecords);   // asked for by passing parent_takes
             if (!o.Success)
             {
                 // NeedsAcknowledge carries its prompt in Error — labelled as a prompt, never as an error string.
                 WriteNullable(w, o.NeedsAcknowledge ? "confirmation" : "error", o.Error);
+                WriteParentOpen(w, o.ParentConflicts, o.ParentUndecided);
                 w.WriteEndObject();
                 // Flush BEFORE reading the stream: this return is INSIDE the writer's using-block.
                 w.Flush();
@@ -2414,6 +2502,7 @@ static class JsonWire
             if (!o.Success)
             {
                 WriteNullable(w, o.NeedsAcknowledge ? "confirmation" : "error", o.Error);
+                WriteParentOpen(w, o.ParentConflicts, o.ParentUndecided);
                 w.WriteEndObject();
                 w.Flush();          // INSIDE the using — without it the buffered document is unwritten and the
                 return Finish(ms);  // caller gets an EMPTY string.
@@ -2679,7 +2768,7 @@ static class JsonWire
     // ---- housecarl_forward --------------------------------------------------------------------------
     /// <summary>The machine-readable twin of <see cref="WriteTools.RenderForward"/>, on
     /// <see cref="RenderPatchOutcome"/>'s contract; the bracketed per-record facts are flags here.</summary>
-    public static string RenderForwardOutcome(WritePatchBuilder.ForwardOutcome o, int maxChars, bool readback, string lane)
+    public static string RenderForwardOutcome(WritePatchBuilder.ForwardOutcome o, int maxChars, bool readback, string lane, bool parentRecords = false)
     {
         int cap = WriteSentences.Cap(maxChars);   // the WRITE budget rule, shared with the text twin
         using var ms = new CharCountedStream();
@@ -2691,9 +2780,11 @@ static class JsonWire
             w.WriteBoolean("dry_run", o.DryRun);
             w.WriteString("lane", lane);
             WriteEpoch(w, o.Stamp);
+            if (parentRecords) WriteParentRecords(w, o.ParentRecords);   // asked for by passing parent_takes
             if (!o.Success)
             {
                 WriteNullable(w, o.NeedsAcknowledge ? "confirmation" : "error", o.Error);
+                WriteParentOpen(w, o.ParentConflicts, o.ParentUndecided);
                 w.WriteEndObject();
                 w.Flush();          // INSIDE the using — an unflushed refusal renders EMPTY. See RenderPatchOutcome.
                 return Finish(ms);

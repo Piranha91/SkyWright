@@ -15,19 +15,25 @@ using Mutagen.Bethesda.Skyrim;
 //       Reads the winning version of each named navmesh on the profile's load order and plans the edits (_shared/NavEdit.cs):
 //       per edit "planned" with the write ops for every navmesh it changes, or "refused" with why. Nothing is written but
 //       PLAN.json. Exit 0 when every edit is planned, 1 when any is refused, 2 when the inputs cannot be read.
-//   navedit write --plan PLAN.json --out PATCH.esp
+//   navedit write --plan PLAN.json --out PATCH.esp [--parent-takes TAKES.json]
 //       Plans the same edits again on the same load order (a plan that no longer comes out the same is refused), writes the
-//       ops into a NEW patch plugin through houseCARL core's write engine in this process (no server), forwards each
-//       carried cell and worldspace from its winner, and reads the patch back: every changed navmesh must hold exactly the
-//       planned geometry, links, doors and the grid NavGrid rebuilds, each kept triangle its cover fields, and every
-//       carried record must equal its winner. Refused when the load order differs, or PATCH.esp exists. Exit 0 on a
+//       ops into a NEW patch plugin through houseCARL core's write engine in this process (no server), builds each
+//       carried cell and worldspace from each plugin's own changes (ParentDelta), and reads the patch back: every changed navmesh must hold exactly the
+//       planned geometry, links, doors and the grid NavGrid rebuilds, each kept triangle its cover fields, every carried
+//       cell and worldspace must hold its parent plan, and any other carried record must equal its winner. Refused when the load order differs, or PATCH.esp exists. Exit 0 on a
 //       read-back that holds.
-//   navedit write --repair-plan PLAN.json --out PATCH.esp
+//   navedit write --repair-plan PLAN.json --out PATCH.esp [--parent-takes TAKES.json]
 //       houseCARL's request R1: writes a navownprobe --repair-plan (relink, follow the ground, NAVI) in this process, as a
 //       navedit plan is written: the plan's ops through the core write engine into a NEW patch, every carried cell and
-//       worldspace forwarded from its winner, then the plan's own read-back (_shared/NavRepairReadBack.cs, the one
+//       worldspace built from each plugin's own changes, then the plan's own read-back (_shared/NavRepairReadBack.cs, the one
 //       navownprobe --repair-readback runs) beside the patch as PATCH.readback.json. The order is the plan's. Refused
 //       navmeshes in the plan are not written, and are named. Exit 0 when the read-back holds.
+//   --parent-takes TAKES.json (either write): the choices for the parent records the patch carries, the rows of
+//       housecarl_apply's parent_takes: [{"formid": "XXXXXX:Plugin.esp", "property": "Lighting.AmbientColor", "plugin":
+//       "Lux.esp"}, ...]. When two plugins changed one element of a carried cell or worldspace differently (or its text
+//       could not be read), the write refuses, writes nothing, prints the open choices as one line of data on stdout,
+//       "parent choices open: {json}" (the tool's parent_conflicts, parent_undecided and parent_records), and says to choose with this
+//       option or in SkyWright's record conflict view. The read-back holds the parents to the plan with these takes.
 //   navedit marker --markers MARKERS.json --out RESULT.json [--instance DIR --game DIR --profile NAME] [--enable X.esp|PATH ...]
 //       The station marker check (_shared/NavMarker.cs): for each lab marker, the triangle it stands on, its nearest open
 //       edge over connected ground, what lies beyond that edge, and the step across each edge link near it, with a
@@ -61,7 +67,7 @@ using Mutagen.Bethesda.Skyrim;
 // other probes.
 
 if (args.Length >= 1 && args[0] == "--selftest") return NavEditSelfTest.Run();
-if (args.Length < 1 || args[0] is not ("plan" or "write" or "marker")) { Console.Error.WriteLine("usage: navedit plan --edits EDITS.json --out PLAN.json [--instance DIR --game DIR --profile NAME] | navedit write --plan PLAN.json --out PATCH.esp | navedit write --repair-plan PLAN.json --out PATCH.esp | navedit marker --markers MARKERS.json --out RESULT.json [--instance DIR --game DIR --profile NAME] | navedit --selftest"); return 2; }
+if (args.Length < 1 || args[0] is not ("plan" or "write" or "marker")) { Console.Error.WriteLine("usage: navedit plan --edits EDITS.json --out PLAN.json [--instance DIR --game DIR --profile NAME] | navedit write --plan PLAN.json --out PATCH.esp [--parent-takes TAKES.json] | navedit write --repair-plan PLAN.json --out PATCH.esp [--parent-takes TAKES.json] | navedit marker --markers MARKERS.json --out RESULT.json [--instance DIR --game DIR --profile NAME] | navedit --selftest"); return 2; }
 
 var flags = new Dictionary<string, string>(StringComparer.Ordinal);
 var enables = new List<string>();   // `marker` only: --enable may repeat (each a plugin name or a patch file's path)
@@ -75,7 +81,7 @@ string[] known = args[0] switch
 {
     "plan" => new[] { "--edits", "--out", "--instance", "--game", "--profile" },
     "marker" => new[] { "--markers", "--out", "--instance", "--game", "--profile" },
-    _ => new[] { "--plan", "--repair-plan", "--out" },
+    _ => new[] { "--plan", "--repair-plan", "--out", "--parent-takes" },
 };
 foreach (var k in flags.Keys)
     if (!known.Contains(k)) { Console.Error.WriteLine($"navedit {args[0]}: '{k}' is not one of its flags ({string.Join(", ", known)})."); return 2; }
@@ -99,6 +105,33 @@ static class NavEditCli
     }
 
     static string Need(Dictionary<string, string> f, string k, string what) => f.TryGetValue(k, out var v) ? v : throw new Refusal($"navedit: give {k} {what}.");
+
+    /// <summary>The prefix of the one stdout line that prints a refused write's open parent choices as data (json).</summary>
+    internal const string ParentOpenPrefix = "parent choices open: ";
+
+    /// <summary>The choices --parent-takes names, read by the tool's own reader (housecarl_apply's parent_takes rows); null
+    /// when the option is not given.</summary>
+    internal static IReadOnlyList<ParentTake>? ParentTakes(Dictionary<string, string> f)
+    {
+        if (!f.TryGetValue("--parent-takes", out var path)) return null;
+        JsonElement rows;
+        try { using var d = JsonDocument.Parse(File.ReadAllText(path)); rows = d.RootElement.Clone(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        { throw new Refusal($"navedit write: the --parent-takes file '{path}' could not be read ({ex.Message}); give a JSON list of {{\"formid\", \"property\", \"plugin\"}} rows."); }
+        var (takes, error) = ParentTakeWire.Read(rows);
+        return error is null ? takes : throw new Refusal($"navedit write: the --parent-takes file '{path}' is not a list of choices: {error}");
+    }
+
+    /// <summary>A write the engine refused: its sentence, and when parent records were left open, those choices as one line
+    /// of data on stdout (the tool's json) and the remedy that works here.</summary>
+    internal static int Refused(WritePatchBuilder.PatchOutcome applied)
+    {
+        Console.Error.WriteLine($"navedit write: the write engine refused the patch: {applied.Error}");
+        if (applied.ParentConflicts.Count == 0 && applied.ParentUndecided.Count == 0) return 1;
+        Console.WriteLine(ParentOpenPrefix + JsonNode.Parse(ParentTakeWire.RenderOpen(applied.ParentConflicts, applied.ParentUndecided, applied.ParentRecords))!.ToJsonString());
+        Console.Error.WriteLine("navedit write: choose each with --parent-takes TAKES.json, a JSON list of {\"formid\", \"property\", \"plugin\"} rows (the open choices are the line printed with \"" + ParentOpenPrefix.TrimEnd() + "\"), and write again, or write the repair from SkyWright's repair desk, where the record conflict view lets you choose.");
+        return 1;
+    }
 
     sealed record Target(string Instance, string Game, string Profile)
     {
@@ -649,7 +682,8 @@ static class NavEditCli
         if (!File.Exists(corpus)) throw new Refusal($"navedit write: the rulebook {corpus} is missing; generate it (see CLAUDE.md, Build and check).");
         var rulebook = CorpusRulebook.Load(corpus);
         HousecarlRulebook.Use(corpus);   // houseCARL's own reads in the write (its confirmation notes) take the same rulebook
-        return Staged(outPath, stage => WriteTo(stage, order, again, rulebook));
+        var takes = ParentTakes(f);
+        return Staged(outPath, stage => WriteTo(stage, order, again, rulebook, takes));
     }
 
     /// <summary>THE STAGED WRITE, both write paths' one owner (R7; Gate A section 4: a patch failing its read-back is left
@@ -685,7 +719,7 @@ static class NavEditCli
         }
     }
 
-    static int WriteTo(string outPath, IReadOnlyList<string> order, List<Planned> again, CorpusRulebook rulebook)
+    static int WriteTo(string outPath, IReadOnlyList<string> order, List<Planned> again, CorpusRulebook rulebook, IReadOnlyList<ParentTake>? takes)
     {
         var edits = again.SelectMany(p => p.Ops).Select(o => new WritePatchBuilder.PatchEdit
         {
@@ -694,8 +728,8 @@ static class NavEditCli
         }).ToList();
         using (var resolver = LoadOrderResolver.Build(order))
         {
-            var applied = WritePatchBuilder.Apply(resolver, rulebook, edits, outPath, extend: false);
-            if (!applied.Success) { Console.Error.WriteLine($"navedit write: the write engine refused the patch: {applied.Error}"); return 1; }
+            var applied = WritePatchBuilder.Apply(resolver, rulebook, edits, outPath, extend: false, parentTakes: takes);
+            if (!applied.Success) return Refused(applied);
             foreach (var op in applied.Ops.Where(o => !o.Applied)) { Console.Error.WriteLine($"navedit write: {op.Label} was not applied: {op.Error}"); return 1; }
 
             // The core writer carries parent winners; an explicitly edited NAVI stays the plan's version.
@@ -718,7 +752,7 @@ static class NavEditCli
             naviAll = (JsonObject)naviEntries[0].Row["navi"]!.DeepClone();
             naviAll["entries"] = new JsonArray(naviEntries.SelectMany(p => p.Row["navi"]!["entries"]!.AsArray()).Select(x => x!.DeepClone()).ToArray());
         }
-        return ReadBack(outPath, order, again, masters, naviAll);
+        return ReadBack(outPath, order, again, masters, naviAll, takes);
     }
 
     static StructSpec MapCompose(JsonObject c)
@@ -808,6 +842,7 @@ static class NavEditCli
         if (!File.Exists(corpus)) throw new Refusal($"navedit write: the rulebook {corpus} is missing; generate it (see CLAUDE.md, Build and check).");
         var rulebook = CorpusRulebook.Load(corpus);
         HousecarlRulebook.Use(corpus);   // houseCARL's own reads in the write (its confirmation notes) take the same rulebook
+        var takes = ParentTakes(f);
         // written and read back in a staging folder; moved to --out only when the read-back holds (Staged)
         return Staged(finalOut, outPath =>
         {
@@ -825,8 +860,8 @@ static class NavEditCli
             var uvNaviRow = uv.Select(x => x.Row["useVersion"]?["navi"]).FirstOrDefault(n => n?["entries"] is JsonArray { Count: > 0 });
             using (var resolver = LoadOrderResolver.Build(order))
             {
-                var applied = WritePatchBuilder.Apply(resolver, rulebook, edits, outPath, extend: false);
-                if (!applied.Success) { Console.Error.WriteLine($"navedit write: the write engine refused the patch: {applied.Error}"); return 1; }
+                var applied = WritePatchBuilder.Apply(resolver, rulebook, edits, outPath, extend: false, parentTakes: takes);
+                if (!applied.Success) return Refused(applied);
                 foreach (var op in applied.Ops.Where(o => !o.Applied)) { Console.Error.WriteLine($"navedit write: {op.Label} was not applied: {op.Error}"); return 1; }
                 // Parent winners are carried by the core; NAVI is an explicit plan edit, not a parent.
             }
@@ -848,7 +883,7 @@ static class NavEditCli
             Console.WriteLine($"patch written: {outPath} ({ops.Count + uv.Sum(x => x.U.Ops.Count)} ops, {plans.Count - refused.Count} navmesh plan(s)); its read-back:");
             var rbPath = Path.ChangeExtension(outPath, null) + ".readback.json";
             var uvExpect = uv.SelectMany(x => x.U.Expect).ToDictionary(kv => kv.Key, kv => kv.Value);
-            int rb = NavRepairReadBack.Run(planPath, outPath, rbPath, uvExpect);
+            int rb = NavRepairReadBack.Run(planPath, outPath, rbPath, uvExpect, takes);
             // R10: the carried sets' borders are two-way on the written patch
             var uvMembers = uv.SelectMany(x => NavRepairReadBack.Members(x.Row)).ToList();
             if (uvMembers.Count > 0)
@@ -888,7 +923,8 @@ static class NavEditCli
     /// <summary>The written patch against the plan: every changed navmesh's vertices, triangles (corners, edge fields, flags),
     /// links, doors, box and grid; each kept triangle's cover fields against its winner's; no other navmesh in the patch;
     /// every carried record equal to its winner. One line per check; 0 when all hold.</summary>
-    static int ReadBack(string patchPath, IReadOnlyList<string> order, List<Planned> planned, IReadOnlyList<string> masters, JsonObject? navi)
+    static int ReadBack(string patchPath, IReadOnlyList<string> order, List<Planned> planned, IReadOnlyList<string> masters, JsonObject? navi,
+                        IReadOnlyList<ParentTake>? takes)
     {
         int failed = 0;
         var expect = planned.SelectMany(p => p.Expect).ToDictionary(kv => kv.Key, kv => kv.Value);
@@ -912,7 +948,7 @@ static class NavEditCli
         }
         var extra = raw.Keys.Where(k => !expect.ContainsKey(k)).ToList();
         if (extra.Count > 0) { Console.WriteLine($"FAIL the patch carries navmeshes the plan does not: {string.Join(", ", extra)}"); failed++; }
-        var (recs, _, bad) = NavRepairReadBack.Carried(patch, order, naviPlanned: navi is not null);
+        var (recs, fixes, bad) = NavRepairReadBack.Carried(patch, order, naviPlanned: navi is not null, takes: takes);
         if (navi is not null)
         {
             var (ndiff, ncompared) = NavRepairReadBack.NaviCheck(navi, patch);
@@ -955,7 +991,8 @@ static class NavEditCli
             Console.WriteLine(d.Count == 0 ? $"ok   {key}'s island data, as the game takes it, is the planned one and its box its navmesh's, bit for bit" : $"FAIL {key}'s island data: {string.Join("; ", d)}");
             if (d.Count > 0) failed++;
         }
-        foreach (var c in recs) Console.WriteLine($"{((bool)c!["holds"]! ? "ok  " : "FAIL")} carried {c["type"]} {c["record"]} equals its winner {c["winner"]}" + ((bool)c["holds"]! ? "" : ": " + string.Join("; ", c["differences"]!.AsArray().Select(x => (string)x!))));
+        foreach (var c in recs) Console.WriteLine($"{((bool)c!["holds"]! ? "ok  " : "FAIL")} carried {c["type"]} {c["record"]} holds {NavRepairReadBack.CarriedHow(c)}" + ((bool)c["holds"]! ? "" : ": " + string.Join("; ", c["differences"]!.AsArray().Select(x => (string)x!))));
+        foreach (var line in NavRepairReadBack.FixLines(fixes)) Console.WriteLine("     " + line);
         failed += bad;
         Console.WriteLine(failed == 0 ? $"patch written and read back: {patchPath}" : $"navedit write: {failed} check(s) failed on {patchPath}; do not enable it.");
         return failed == 0 ? 0 : 1;

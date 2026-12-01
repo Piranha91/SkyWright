@@ -4838,9 +4838,9 @@ Source: [_geometry-harness/mutagenprobe/Program.cs](../_geometry-harness/mutagen
 
 Move, add or remove navmesh vertices and triangles, place navmesh markers, or write a repair plan that navownprobe produced.
 
-Inputs: An edits, repair-plan or markers file and the MO2 instance, game folder and profile.
+Inputs: An edits, repair-plan or markers file and the MO2 instance, game folder and profile.; For a write, optionally --parent-takes TAKES.json: the choices for the carried cells and worldspaces, as housecarl_apply's parent_takes rows.
 
-Outputs: A plan file, or a new patch plugin with its read-back verdict.
+Outputs: A plan file, or a new patch plugin with its read-back verdict.; A write that a parent record's conflict refuses prints the open choices as one line of data, "parent choices open: {json}".
 
 Source: [_geometry-harness/navedit/Program.cs](../_geometry-harness/navedit/Program.cs) — `// navedit — NAVMESH EDITING from the command line`
 

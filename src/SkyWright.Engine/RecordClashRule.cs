@@ -100,19 +100,5 @@ public static class RecordClashRule
     /// <summary>A plugin's masters, transitively, from each plugin's header (<paramref name="direct"/>: its masters, or null
     /// when its header could not be read or it is not in the order). Blind when any header on the way could not be read.</summary>
     public static (IReadOnlySet<string> Closure, bool Blind) Masters(string plugin, Func<string, IReadOnlyList<string>?> direct)
-    {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var first = direct(plugin);
-        bool blind = first is null;
-        var stack = new Stack<string>(first ?? Array.Empty<string>());
-        while (stack.Count > 0)
-        {
-            var m = stack.Pop();
-            if (!seen.Add(m)) continue;
-            var next = direct(m);
-            if (next is null) blind = true;
-            else foreach (var n in next) stack.Push(n);
-        }
-        return (seen, blind);
-    }
+        => SkyWright.Core.MadeFrom.Masters(plugin, direct);   // the one owner of the closure
 }

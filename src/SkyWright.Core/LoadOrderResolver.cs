@@ -815,6 +815,15 @@ public sealed class LoadOrderResolver : IDisposable
             return names.Count == 0 ? null : OrderDegraded.TouchRefusal(FormIdToken.Of(fk), names, selected is not null);
         }
 
+        /// <summary>The excluded plugins whose copy of <paramref name="fk"/> could take precedence over the readable winner
+        /// below <paramref name="destination"/> (the whole order for an off-order destination): the same plugins
+        /// <see cref="ExcludedTouchRefusalBefore"/> refuses a write for.</summary>
+        internal IReadOnlyList<string> ExcludedTouchersBefore(FormKey fk, string destination)
+        {
+            int before = OrderIndexOf(destination);
+            return ExcludedTouchers(fk, before, WinnerBefore(fk, before));
+        }
+
         /// <summary>O(1): the record that CONTAINS this one in THIS build — a DIAL over its INFO, a CELL over its placed references and navmeshes, a WRLD over its cells.</summary>
         public FormKey? ParentOf(FormKey fk) => _s.Containment.ParentOf(fk);
 

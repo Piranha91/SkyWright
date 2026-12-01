@@ -183,15 +183,16 @@ internal sealed class PatchWriter : IAsyncDisposable
     }
 
     /// <summary>One sentence naming the parent records a placement override carries with it (stage-2 review L-b): the
-    /// write path copies each edited reference's CELL, and for an exterior its WRLD, as they win when the patch is written,
-    /// so a patch loaded last masks any later edit to those records.</summary>
+    /// write path carries each edited reference's CELL, and for an exterior its WRLD, built from each plugin's own changes
+    /// when the patch is written (two plugins changing one property differently refuse the write), so a patch loaded last
+    /// masks any later edit to those records.</summary>
     internal static string ParentRecordsSentence(IEnumerable<(Mutagen.Bethesda.Plugins.FormKey Ref, Mutagen.Bethesda.Plugins.FormKey? Cell)> edits,
                                                  Mutagen.Bethesda.Plugins.FormKey? worldspace)
     {
         var cells = edits.Select(e => e.Cell is { } c ? c.ToString() : $"(the cell of {e.Ref}, not recorded by the scene)").Distinct().ToList();
         string parents = (cells.Count == 1 ? "cell " : "cells ") + string.Join(", ", cells)
                          + (worldspace is { IsNull: false } w ? $" and worldspace {w}" : "");
-        return $"The patch also carries {parents} as they win now, so loaded last it masks any later edit to those records.";
+        return $"The patch also carries {parents}, built from each plugin's own changes to them, so loaded last it masks any later edit to those records.";
     }
 
     static bool Near(SkyWright.Engine.Vec3 a, SkyWright.Engine.Vec3 b, float t) =>
@@ -355,11 +356,16 @@ internal sealed class PatchWriter : IAsyncDisposable
                 parents.AddRange(mod.Worldspaces.Select(w => $"worldspace {w.FormKey}"));
             }
         var first = text.Split('\n')[0].Trim();
+        // what the undo did with the carried parent records: a parent left with nothing of the patch and no value of its
+        // own went too, one that stays kept the masters of what it carries (the remove answer's note says which)
+        var parentNote = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("note: ", StringComparison.Ordinal))?[6..].TrimEnd('.');
         // the whole override goes, so nothing else of the reference stays (an object takes one fix, so no move of it was
-        // in the patch); the copied parent records stay
-        return $"removed {key}'s override from {Path.GetFileName(plugin) ?? patchFolder} ({first}); nothing else went with it"
+        // in the patch)
+        return $"removed {key}'s override from {Path.GetFileName(plugin) ?? patchFolder} ({first})"
+               + (parentNote is not null && parentNote.StartsWith("also removed", StringComparison.Ordinal) ? $"; {parentNote}"
+                  : "; nothing else went with it" + (parentNote is null ? "" : $"; {parentNote}"))
                + (left == 0 ? "; the patch now holds no placed reference, and the file is kept (delete it yourself if you no longer want it)" : left > 0 ? $"; {left} placed reference(s) remain in it" : "")
-               + (parents.Count > 0 ? $"; it keeps the copied {string.Join(", ", parents.Distinct())}, which mask later edits to them while it loads last." : ".");
+               + (parents.Count > 0 ? $"; it keeps the carried {string.Join(", ", parents.Distinct())}, which mask later edits to them while it loads last." : ".");
     }
 
     /// <summary>Closes the service, waiting for its calls; never on a window's thread (<see cref="HousecarlLibrary.Dispose"/>).</summary>
