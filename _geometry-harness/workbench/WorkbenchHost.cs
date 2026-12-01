@@ -314,14 +314,18 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var write = new Button { Content = "Write patch", Margin = new Thickness(4) };
         undo.Click += (_, _) => { _session.Undo(); AfterStage(); };
         // the bar's Dry run and Write patch: the commit, whose every refusal is said in the banner (CommitAsync)
-        dry.Click += async (_, _) => await CommitAsync(dryRun: true, "Workbench");
-        write.Click += async (_, _) => await CommitAsync(dryRun: false, "Workbench");
+        // Write to: a new patch, or (Allow editing on) the plugin itself that places the staged objects
+        _writeTo.Items.Add(NewPatchItem());
+        _writeTo.SelectedIndex = 0;
+        _writeTo.DropDownOpened += async (_, _) => await FillWriteToAsync();
+        dry.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: true, p); else await CommitAsync(dryRun: true, "Workbench"); };
+        write.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: false, p); else await CommitAsync(dryRun: false, "Workbench"); };
         // an edit scene's bar has a fixed height, so the 3D view keeps its size whatever the edits list holds; a read-only
         // scene's bar is as tall as its rows, so no empty band sits between the status line and the view tools
         var bar = new DockPanel { LastChildFill = true };
         if (!ReadOnly) bar.Height = 270;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        if (!ReadOnly) { buttons.Children.Add(undo); buttons.Children.Add(dry); buttons.Children.Add(ParentRecordsButton()); buttons.Children.Add(_parentCount); buttons.Children.Add(write); }
+        if (!ReadOnly) { buttons.Children.Add(undo); buttons.Children.Add(dry); buttons.Children.Add(ParentRecordsButton()); buttons.Children.Add(_parentCount); buttons.Children.Add(_writeTo); buttons.Children.Add(write); }
         // a results row's parent cell opens in the record conflict view
         ResultDetail.OpenParentCell = cell =>
         {
@@ -2922,9 +2926,85 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         try { return Recheck.PatchFolder(t.PatchRoot, PluginName(patch)); } catch (InvalidOperationException) { return null; }
     }
 
-    /// <summary>Undo a written edit: its override is removed from the patch, and the view draws the load order's place.</summary>
+    /// <summary>The bar's Write to list: "a new patch" first; with Allow editing on, the plugins the scene draws the staged
+    /// objects from, each refused one greyed with its sentence.</summary>
+    readonly ComboBox _writeTo = new() { MinWidth = 150, Margin = new Thickness(4), VerticalAlignment = VerticalAlignment.Center };
+
+    static ComboBoxItem NewPatchItem() => new() { Content = "Write to: a new patch", Tag = null, ToolTip = "write the staged edits into a new patch plugin" };
+
+    /// <summary>The existing plugin Write to names, or null for a new patch.</summary>
+    string? WriteToPlugin => (_writeTo.SelectedItem as ComboBoxItem)?.Tag as string;
+
+    /// <summary>Fill Write to when it opens: only "a new patch" while Allow editing is off (the list's tooltip says how to
+    /// turn it on); else also each staged object's winning plugin.</summary>
+    async Task FillWriteToAsync()
+    {
+        var keep = WriteToPlugin;
+        while (_writeTo.Items.Count > 1) _writeTo.Items.RemoveAt(1);
+        var s = EditingSettings.Current;
+        _writeTo.ToolTip = s.AllowEditing ? "a new patch, or the plugin itself that places the staged objects (a backup is made first when Auto backups is on)" : ExistingPlugin.OffTip;
+        if (!s.AllowEditing) { _writeTo.SelectedIndex = 0; return; }
+        try
+        {
+            var w = await WriterAsync();
+            var net = _session.Net();
+            if (net.Count == 0) return;
+            var (winners, _) = await w.WinnersAsync(net.Select(e => (e.Ref, (RefPlacementEdit.Pose?)e.Before)).ToList());
+            foreach (var plugin in winners.Values.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
+            {
+                var why = await Task.Run(() => ExistingPlugin.Resolve(w.Target, plugin, s).Refusal);
+                var item = new ComboBoxItem { Content = "Write to: " + plugin + " itself", Tag = plugin, IsEnabled = why is null,
+                                              ToolTip = why ?? $"write the staged edits into {plugin} itself" + (s.AutoBackups ? ", after a backup" : ", with no backup (Auto backups is off)") };
+                ToolTipService.SetShowOnDisabled(item, true);
+                _writeTo.Items.Add(item);
+            }
+            _writeTo.SelectedItem = _writeTo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag is string t && t == keep && i.IsEnabled) ?? _writeTo.Items[0];
+        }
+        catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
+    }
+
+    /// <summary>The writes into existing plugins this session made, by each object they changed: what undo needs.</summary>
+    readonly Dictionary<FormKey, PluginEditWrite> _intoWrites = new();
+
+    /// <summary>Dry-run or write the staged edits into the existing plugin <paramref name="plugin"/> itself (Write to, the
+    /// script's <c>commitinto</c>): <see cref="PatchWriter.CommitIntoAsync"/>, every refusal said in the banner.</summary>
+    internal async Task<string?> CommitIntoAsync(bool dryRun, string plugin)
+    {
+        CommitRefusal = null;
+        try
+        {
+            var w = await WriterAsync();
+            var net = _session.Net();
+            var (said, done) = await w.CommitIntoAsync(net, plugin, dryRun, EditingSettings.Current);
+            Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
+            if (done is not null)
+            {
+                _session.MarkWritten(done.Plugin);
+                foreach (var r in done.Refs) _intoWrites[r] = done;
+                if ((net.FirstOrDefault(e => e.Ref == _session.Selected) ?? net.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
+            }
+            Shell.SetBanner(said.Split('\n')[0]);
+            return said;
+        }
+        catch (Exception ex)
+        {
+            CommitRefusal = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
+            Say("refused: " + CommitRefusal);
+            Shell.SetBanner(CommitRefusal);
+            return null;
+        }
+    }
+
+    /// <summary>Undo a written edit: its override is removed from the patch, and the view draws the load order's place. An
+    /// edit written into an existing plugin takes back that whole write: the plugin is returned to its backup.</summary>
     internal async Task<string> RevertWrittenAsync(FormKey key)
     {
+        if (_intoWrites.TryGetValue(key, out var into))
+        {
+            var back = await Task.Run(() => ExistingPlugin.Undo(into));
+            foreach (var r in into.Refs) { _intoWrites.Remove(r); _session.ForgetWritten(r); }
+            return back;
+        }
         if (!_session.Written.TryGetValue(key, out var w)) throw new InvalidOperationException($"{key} has no written edit to undo.");
         var folder = PatchFolderOf(w.Patch) ?? throw new InvalidOperationException($"the folder holding {w.Patch} was not found under the write target, so its override cannot be removed.");
         var said = await (await WriterAsync()).RevertWrittenAsync(key, folder);

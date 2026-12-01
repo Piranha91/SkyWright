@@ -233,6 +233,9 @@ internal sealed class Script
             }
             case "ticks": Ticks(int.Parse(a[1])); break;
             case "commit": Async(() => _h.CommitAsync(a[1] == "dry", a[2])); break;
+            // commitinto dry|write <plugin>: the staged edits into an existing plugin (Allow editing), as Write to does
+            case "commitinto": Async(() => _h.CommitIntoAsync(a[1] == "dry", string.Join(' ', a.Skip(2)))); break;
+            case "undowrite": Async(async () => await _h.RevertWrittenAsync(Mutagen.Bethesda.Plugins.FormKey.Factory(a[1]))); break;
             case "recheck": Async(() => _h.RecheckAsync(a[1])); break;
             case "repairpreview": Async(async () => (await Shell.Repair.PreviewAsync(Finding(a[1]))).Sentence); break;
             case "repairwrite": Async(async () => (await Shell.Repair.WriteAsync(Finding(a[1]), a[2])).Sentence); break;
