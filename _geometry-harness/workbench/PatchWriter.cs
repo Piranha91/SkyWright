@@ -208,10 +208,12 @@ internal sealed class PatchWriter : IAsyncDisposable
     /// patch (<see cref="ExistingPlugin"/>: the Allow editing switch and the refusals first, then each edit's
     /// <c>Before</c> checked against the winner as for a patch, then the backup, then houseCARL's in-place write, whose
     /// touched-record verify is always on), and the written plugin read back by Mutagen. What to say, in SkyWright's own
-    /// sentences (the core's answer goes to the log), and what undo needs.</summary>
+    /// sentences (the core's answer goes to the log), and what undo needs. The switches are read here and again where the
+    /// write is made (<see cref="HousecarlLibrary.CallEditingAsync"/>), never taken from a caller.</summary>
     internal async Task<(string Said, PluginEditWrite? Done)> CommitIntoAsync(IReadOnlyList<PendingEdit> net, string plugin, bool dryRun,
-                                                                             EditingSettings settings, CancellationToken ct = default, DateTime? now = null)
+                                                                             CancellationToken ct = default, DateTime? now = null)
     {
+        var settings = EditingSettings.Current;
         if (net.Count == 0) throw new InvalidOperationException("there are no staged edits to write; move, rotate or disable a reference first.");
         var (path, no) = ExistingPlugin.Resolve(Target, plugin, settings);
         if (no is not null) throw new InvalidOperationException(no);

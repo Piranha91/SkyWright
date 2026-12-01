@@ -3006,7 +3006,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             var w = await WriterAsync();
             var net = _session.Net();
-            var (said, done) = await w.CommitIntoAsync(net, plugin, dryRun, EditingSettings.Current);
+            var (said, done) = await w.CommitIntoAsync(net, plugin, dryRun);
             Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
             if (done is not null)
             {

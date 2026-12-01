@@ -29,6 +29,9 @@ public sealed class InPlaceWritesTests : IDisposable
 
     static string Sha(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
+    static Task<(string Said, PluginEditWrite? Done)> Into(PatchWriter w, IReadOnlyList<PendingEdit> net, string plugin, bool dryRun, EditingSettings s) =>
+        ExistingPluginWriteTests.Into(w, net, plugin, dryRun, s);
+
     static EditSession Scene() => new(new[]
     {
         DisableTests.Drawn(EditWorld.Ref, EditWorld.Pos, EditWorld.Rot, 1f),
@@ -47,7 +50,7 @@ public sealed class InPlaceWritesTests : IDisposable
     async Task<PluginEditWrite> Write(PatchWriter w, EditSession s, InPlaceWrites ledger)
     {
         (string Said, PluginEditWrite? Done) r = default;
-        var ex = await Record.ExceptionAsync(async () => r = await w.CommitIntoAsync(s.Net(), EditWorld.Edit, dryRun: false, On));
+        var ex = await Record.ExceptionAsync(async () => r = await Into(w, s.Net(), EditWorld.Edit, dryRun: false, On));
         Assert.Null(ex);
         ledger.Written(s, r.Done!);
         return r.Done!;

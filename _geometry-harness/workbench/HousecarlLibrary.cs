@@ -47,9 +47,14 @@ internal sealed class HousecarlLibrary : IDisposable
     }
 
     /// <summary>The write into an existing plugin (<see cref="HousecarlCalls.InvokeEditing"/>), off the calling thread;
-    /// only <see cref="ExistingPlugin.WriteAsync"/>'s write reaches it, after the switch, the refusals and the backup.</summary>
+    /// only <see cref="ExistingPlugin.WriteAsync"/>'s write reaches it, after the switch, the refusals and the backup. The
+    /// one place every route into a plugin's own file passes, so the Allow editing switch is read here, from the settings
+    /// themselves: no caller can hand it a switch of its own.</summary>
     internal Task<string> CallEditingAsync(IReadOnlyDictionary<string, object?> args, CancellationToken ct = default)
-        => Task.Run(() =>
+    {
+        if (!EditingSettings.Current.AllowEditing)
+            return Task.FromException<string>(new InvalidOperationException(ExistingPlugin.Off(args.TryGetValue("in_place", out var p) && p is string { Length: > 0 } named ? named : "a plugin")));
+        return Task.Run(() =>
         {
             _use.EnterReadLock();
             try
@@ -60,6 +65,7 @@ internal sealed class HousecarlLibrary : IDisposable
             }
             finally { _use.ExitReadLock(); }
         }, ct);
+    }
 
     /// <summary>A fingerprint of houseCARL's code (<see cref="HousecarlCalls.IdentityOf"/>).</summary>
     internal static string IdentityOf(params string[] assemblies) => HousecarlCalls.IdentityOf(assemblies);

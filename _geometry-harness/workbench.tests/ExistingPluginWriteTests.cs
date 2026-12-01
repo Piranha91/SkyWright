@@ -184,12 +184,18 @@ public sealed class ExistingPluginWriteTests : IDisposable
 
     static string Sha(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
+    /// <summary>The write route with <paramref name="s"/> as the session's switches (the write reads them itself).</summary>
+    internal static async Task<(string Said, PluginEditWrite? Done)> Into(PatchWriter w, IReadOnlyList<PendingEdit> net, string plugin, bool dryRun, EditingSettings s)
+    {
+        using (EditingSettings.UseForTest(s)) return await w.CommitIntoAsync(net, plugin, dryRun);
+    }
+
     [Fact]
     public async Task The_modder_hears_SkyWrights_sentences_never_the_cores_own_answer()
     {
         await using var w = Writer();
-        var (dry, _) = await w.CommitIntoAsync(Move(86f), EditWorld.Edit, dryRun: true, On);
-        var (said, done) = await w.CommitIntoAsync(Move(87f), EditWorld.Edit, dryRun: false, On);
+        var (dry, _) = await Into(w, Move(86f), EditWorld.Edit, dryRun: true, On);
+        var (said, done) = await Into(w, Move(87f), EditWorld.Edit, dryRun: false, On);
         Assert.NotNull(done);
         foreach (var text in new[] { dry, said })
         {
@@ -207,6 +213,25 @@ public sealed class ExistingPluginWriteTests : IDisposable
         Assert.Equal("", PatchWriter.MastersNote(EditWorld.Edit, ["Skyrim.esm", "SwAeWorld.esm"], ["Skyrim.esm", "SwAeWorld.esm"]));
         Assert.Equal($"{EditWorld.Edit} now also lists Dawnguard.esm as a master, so keep Dawnguard.esm enabled and loading before {EditWorld.Edit}.",
                      PatchWriter.MastersNote(EditWorld.Edit, ["Skyrim.esm"], ["Skyrim.esm", "Dawnguard.esm"]));
+    }
+
+    [Fact]
+    public async Task The_switch_is_read_at_the_binder_so_no_route_into_a_plugin_skips_it()
+    {
+        var before = Sha(_w.EditPath);
+        using var lib = HousecarlLibrary.Open(Target(), Path.Combine(_w.Root, "hcdata-gate"), TestCorpus.Path);
+        var op = new Dictionary<string, object?> { ["formid"] = EditWorld.Ref.ToString(), ["field_path"] = "Placement.Position", ["value"] = "1,2,3" };
+        var args = new Dictionary<string, object?> { ["ops"] = new[] { op }, ["dry_run"] = false, ["in_place"] = EditWorld.Edit, ["acknowledge"] = true };
+        using (EditingSettings.UseForTest(Off))
+        {
+            var ex = await Record.ExceptionAsync(() => lib.CallEditingAsync(args));
+            Assert.Equal(ExistingPlugin.Off(EditWorld.Edit), ex?.Message);
+            // a route that hands the write its own "on" settings is still refused where the write is made
+            ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => lib.CallEditingAsync(args)));
+            Assert.Equal(ExistingPlugin.Off(EditWorld.Edit), ex?.Message);
+        }
+        Assert.Equal(before, Sha(_w.EditPath));
+        Assert.Empty(Directory.Exists(BackupDir) ? Directory.GetFiles(BackupDir) : []);
     }
 
     [Fact]
@@ -246,16 +271,16 @@ public sealed class ExistingPluginWriteTests : IDisposable
         var (e0, l0) = (Sha(_w.EditPath), Sha(later));
         await using var w = Writer();
         // the second reference is placed in game by Later.esp, which loads after EditMe.esp: the whole write is refused, naming it
-        var ex = await Record.ExceptionAsync(() => w.CommitIntoAsync([.. Move(84f), Move2(40f)], EditWorld.Edit, dryRun: false, On));
+        var ex = await Record.ExceptionAsync(() => Into(w, [.. Move(84f), Move2(40f)], EditWorld.Edit, dryRun: false, On));
         Assert.Equal(ExistingPlugin.NotWinner(EditWorld.Ref2.ToString(), EditWorld.Edit, EditWorld.Later), ex?.Message);
         // Later.esp does not hold the first reference at all: SkyWright's sentence, not the core's own words
-        ex = await Record.ExceptionAsync(() => w.CommitIntoAsync(Move(85f), EditWorld.Later, dryRun: false, On));
+        ex = await Record.ExceptionAsync(() => Into(w, Move(85f), EditWorld.Later, dryRun: false, On));
         Assert.Equal(ExistingPlugin.NotWinner(EditWorld.Ref.ToString(), EditWorld.Later, EditWorld.Edit), ex?.Message);
         Assert.DoesNotContain("default patch lane", ex?.Message ?? "");
         Assert.Equal((e0, l0), (Sha(_w.EditPath), Sha(later)));
         Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)), "a refused write made a backup");
         // the winner itself takes the write
-        var (_, done) = await w.CommitIntoAsync([Move2(41f)], EditWorld.Later, dryRun: false, On);
+        var (_, done) = await Into(w, [Move2(41f)], EditWorld.Later, dryRun: false, On);
         Assert.NotNull(done);
         Assert.Equal(e0, Sha(_w.EditPath));
     }
@@ -286,7 +311,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
         await using var w = Writer();
         foreach (var dry in new[] { false, true })
         {
-            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => w.CommitIntoAsync(Move(70f), EditWorld.Edit, dry, Off));
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Into(w, Move(70f), EditWorld.Edit, dry, Off));
             Assert.Equal(ExistingPlugin.Off(EditWorld.Edit), ex.Message);
         }
         Assert.Equal("Writing into an existing plugin is off; turn on Allow editing under Advanced on the Start page to write into EditMe.esp.", ExistingPlugin.Off(EditWorld.Edit));
@@ -322,7 +347,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
         // the same edits as a new patch, for the comparison
         await w.CommitAsync(edits, "SameEdits", dryRun: false, outPath: Path.Combine(_w.Root, "cmp"));
         var patch = Directory.GetFiles(Path.Combine(_w.Root, "cmp"), "SameEdits.esp", SearchOption.AllDirectories).Single();
-        var (said, done) = await w.CommitIntoAsync(edits, EditWorld.Edit, dryRun: false, On);
+        var (said, done) = await Into(w, edits, EditWorld.Edit, dryRun: false, On);
         Assert.NotNull(done);
         Assert.Contains($"Backed up {EditWorld.Edit} to ", said);
         Assert.Contains("read back by Mutagen from", said);
@@ -513,7 +538,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
     public async Task Auto_backups_off_writes_no_backup_and_says_so()
     {
         await using var w = Writer();
-        var (said, done) = await w.CommitIntoAsync(Move(78f), EditWorld.Edit, dryRun: false, OnNoBackups);
+        var (said, done) = await Into(w, Move(78f), EditWorld.Edit, dryRun: false, OnNoBackups);
         Assert.StartsWith(ExistingPlugin.NoBackup(EditWorld.Edit), said);
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(said, "Auto backups is off").Count);
         Assert.Null(done!.BackupPath);
@@ -539,7 +564,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
         if (plugin == "ReadOnly.esp") File.SetAttributes(path, FileAttributes.ReadOnly);
         using var held = plugin == "Locked.esp" ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
         await using var w = Writer();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => w.CommitIntoAsync(Move(79f), plugin, dryRun: false, On));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Into(w, Move(79f), plugin, dryRun: false, On));
         Assert.Equal(sentence, ex.Message);
         held?.Dispose();
         Assert.Equal(before, Sha(path));
@@ -560,7 +585,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
         await using var w = Writer();
         foreach (var s in spellings)
         {
-            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => w.CommitIntoAsync(Move(80f), s, dryRun: false, On));
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Into(w, Move(80f), s, dryRun: false, On));
             Assert.Equal(ExistingPlugin.Official(ExistingPlugin.NameOf(s)), ex.Message);
             Assert.Contains("one of the game's own files", ex.Message);
         }
@@ -572,14 +597,14 @@ public sealed class ExistingPluginWriteTests : IDisposable
     {
         var original = File.ReadAllBytes(_w.EditPath);
         await using var w = Writer();
-        var (_, done) = await w.CommitIntoAsync(Move(81f), EditWorld.Edit, dryRun: false, On);
+        var (_, done) = await Into(w, Move(81f), EditWorld.Edit, dryRun: false, On);
         Assert.NotEqual(original, File.ReadAllBytes(_w.EditPath));
         var said = ExistingPlugin.Undo(done!);
         Assert.StartsWith($"Returned {EditWorld.Edit} to its backup from ", said);
         Assert.Equal(original, File.ReadAllBytes(_w.EditPath));
 
         // changed after SkyWright's write: refused, untouched
-        var (_, again) = await w.CommitIntoAsync(Move(82f), EditWorld.Edit, dryRun: false, On);
+        var (_, again) = await Into(w, Move(82f), EditWorld.Edit, dryRun: false, On);
         var later = File.ReadAllBytes(_w.EditPath).Concat(new byte[] { 9 }).ToArray();
         File.WriteAllBytes(_w.EditPath, later);
         var ex = Assert.Throws<InvalidOperationException>(() => ExistingPlugin.Undo(again!));
@@ -588,7 +613,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
 
         // no backup (Auto backups off) and a backup that is gone: refused, untouched
         File.WriteAllBytes(_w.EditPath, original);
-        var (_, bare) = await w.CommitIntoAsync(Move(83f), EditWorld.Edit, dryRun: false, OnNoBackups);
+        var (_, bare) = await Into(w, Move(83f), EditWorld.Edit, dryRun: false, OnNoBackups);
         var now = File.ReadAllBytes(_w.EditPath);
         Assert.StartsWith($"No backup of {EditWorld.Edit} was made (Auto backups was off)", Assert.Throws<InvalidOperationException>(() => ExistingPlugin.Undo(bare!)).Message);
         Assert.Equal(now, File.ReadAllBytes(_w.EditPath));

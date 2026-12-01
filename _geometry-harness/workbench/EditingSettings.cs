@@ -21,11 +21,24 @@ internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBacku
     /// <summary>The session's store over <see cref="DefaultPath"/>.</summary>
     internal static EditingSettingsStore Store { get { lock (Gate) return _store ??= new EditingSettingsStore(DefaultPath); } }
 
+    /// <summary>A test's switches for the code it calls (this async flow only), in place of the file's.</summary>
+    static readonly AsyncLocal<EditingSettings?> Pinned = new();
+
     /// <summary>The switches as this session has them: read once from <see cref="DefaultPath"/>, then as set.</summary>
-    internal static EditingSettings Current => Store.Current;
+    internal static EditingSettings Current => Pinned.Value ?? Store.Current;
 
     /// <summary>The one sentence saying the settings file could not be read, the first time it is asked for; then null.</summary>
-    internal static string? TakeNote() => Store.TakeNote();
+    internal static string? TakeNote() => Pinned.Value is not null ? null : Store.TakeNote();
+
+    /// <summary>Run the calls of this async flow with <paramref name="s"/> as the switches, until disposed (tests).</summary>
+    internal static IDisposable UseForTest(EditingSettings s)
+    {
+        var was = Pinned.Value;
+        Pinned.Value = s;
+        return new Undo(() => Pinned.Value = was);
+    }
+
+    sealed class Undo(Action a) : IDisposable { public void Dispose() => a(); }
 
     /// <summary>The saved switches, or the defaults with one sentence when the file cannot be read.</summary>
     internal static (EditingSettings Settings, string? Note) Load(string path)
