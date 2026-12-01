@@ -73,10 +73,15 @@ sealed class HcBsaProvider(AssetResolver assets) : IBsaArchiveProvider
     public bool TryLocateInBsa(string subpath, out string? containingBsaPath)
     {
         containingBsaPath = null;
-        var res = assets.ResolveForPlacement(subpath);
-        foreach (var s in res.Sources)
-            if (s.ArchivePath is { Length: > 0 } bsa) { containingBsaPath = bsa; return true; }
-        return false;
+        long t0 = SceneBuildProfile.Start();
+        try
+        {
+            var res = assets.ResolveForPlacement(subpath);
+            foreach (var s in res.Sources)
+                if (s.ArchivePath is { Length: > 0 } bsa) { containingBsaPath = bsa; return true; }
+            return false;
+        }
+        finally { SceneBuildProfile.Stop(SceneBuildProfile.Part.ArchiveLocate, t0); }
     }
 
     public bool TryLocateInScopedBsa(string subpath, string folderPath, IReadOnlyList<string> modKeyFileNames, out string? containingBsaPath)
@@ -92,7 +97,9 @@ sealed class HcBsaProvider(AssetResolver assets) : IBsaArchiveProvider
         ExtractionScratch.RequireInside(destPath);
         try
         {
+            long t0 = SceneBuildProfile.Start();
             var bytes = AssetResolver.TryReadArchiveEntry(containingBsaPath, subpath);
+            SceneBuildProfile.Stop(SceneBuildProfile.Part.ArchiveRead, t0, bytes?.LongLength ?? 0);
             if (bytes is null)
             {
                 error = $"'{subpath}' not present in '{Path.GetFileName(containingBsaPath)}'";
@@ -102,8 +109,10 @@ sealed class HcBsaProvider(AssetResolver assets) : IBsaArchiveProvider
                 UnreadableAssets.ExtractionFailed(subpath, containingBsaPath, error);
                 return false;
             }
+            long t1 = SceneBuildProfile.Start();
             Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
             File.WriteAllBytes(destPath, bytes);
+            SceneBuildProfile.Stop(SceneBuildProfile.Part.ArchiveWrite, t1, bytes.LongLength);
             error = null;
             return true;
         }
@@ -318,6 +327,7 @@ static class TexturedScene
         List<NifMeshBuilder.BuiltMesh>? built = null;
         Exception? buildFailure = null, identityFailure = null;
         string hash = "";
+        long t0 = SceneBuildProfile.Start();
         try
         {
             built = build(abs);
@@ -325,8 +335,11 @@ static class TexturedScene
             built = NormalizeMeshes(built);
         }
         catch (Exception ex) { buildFailure = ex; built = null; }
-        try { hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(readBytes(abs))); }
+        SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshBuild, t0);
+        long t1 = SceneBuildProfile.Start(), read = 0;
+        try { var bytes = readBytes(abs); read = bytes.LongLength; hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)); }
         catch (Exception ex) { identityFailure = ex; }
+        SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshIdentity, t1, read);
         return (new MeshOutcome(built, hash, buildFailure, false), identityFailure);
     }
 
@@ -822,6 +835,12 @@ static class TexturedScene
 
         int LoadObservedTexture(string category, string gamePath)
         {
+            long t0 = SceneBuildProfile.Start();
+            try { return LoadObservedTextureCore(category, gamePath); }
+            finally { SceneBuildProfile.Stop(SceneBuildProfile.Part.TextureLoad, t0); }
+        }
+        int LoadObservedTextureCore(string category, string gamePath)
+        {
             bool isStatic = category.StartsWith("static-", StringComparison.Ordinal);
             var manager = isStatic && graphicsCell is not null ? graphicsCell.InstallTextures : textures;
             if (graphicsCell is null)
@@ -1014,6 +1033,18 @@ static class TexturedScene
         // The world state's paint: the refs the flip brought in and took out (StateView.cs).
         var stateView = new StateViewState(stateMode, stateName);
 
+        // the stage's breakdown (SceneBuildProfile.cs): the counters the libraries keep are read at the start and the end
+        var profileBsa = resolver.GetBsaAssetStats();
+        var profileManagers = new[] { textures, graphicsCell?.InstallTextures };
+        int profileUploads = profileManagers.OfType<GlTextureManager>().Distinct().Sum(m => m.UploadDiagnostics.Count);
+        double profileDecodeMs = cache.TotalDecodeMs; long profileDecodeCalls = cache.TotalDecodeCalls;
+        SceneBuildProfile.Begin(live is not null ? "one cell added to the live scene" : "whole scene");
+        string EndProfile()
+        {
+            SceneBuildProfile.Population(refs.Count, boundsCache.Count, shapes);
+            return SceneBuildProfile.End(profileManagers, cache, profileBsa, resolver.GetBsaAssetStats(),
+                profileUploads, profileDecodeMs, profileDecodeCalls);
+        }
         ViewProbe.RenderStages.Open(ViewProbe.RenderStages.SceneBuild,
             "resolving and building every reference's meshes and textures", refs.Count, "references");
         foreach (var r in refs)
@@ -1025,19 +1056,24 @@ static class TexturedScene
                 ? r.MeshRelPath : Path.Combine("meshes", r.MeshRelPath);
             if (!boundsCache.TryGetValue(rel, out var source))
             {
+                long tr = SceneBuildProfile.Start();
                 var boundPath = meshReadHooks is null ? resolver.ResolveAssetPath(rel) : meshReadHooks.Resolve(rel);
+                SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshResolve, tr);
                 source = (null, "", "model asset missing");
                 if (needOcclusion && boundPath is not null)
                 {
+                    long tb = SceneBuildProfile.Start(), boundBytes = 0;
                     try
                     {
                         var bytes = meshReadHooks?.ReadBytes(boundPath) ?? File.ReadAllBytes(boundPath);
+                        boundBytes = bytes.LongLength;
                         source = (null, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), null);
                         var measured = NifGeometry.Measure(bytes);
                         source = (measured.Model, source.Hash,
                                   measured.Model is null ? "NIF geometry unreadable" : null);
                     }
                     catch (Exception ex) { source = (null, source.Hash, $"asset read failed: {ex.GetType().Name}: {ex.Message}"); }
+                    SceneBuildProfile.Stop(SceneBuildProfile.Part.BoundsRead, tb, boundBytes);
                 }
                 boundsCache[rel] = source;
             }
@@ -1050,18 +1086,24 @@ static class TexturedScene
                 if (cellScene is null && live is null)
                 {
                     built = null;
+                    long tr = SceneBuildProfile.Start();
                     var abs = meshReadHooks is null ? resolver.ResolveAssetPath(rel) : meshReadHooks.Resolve(rel);
+                    SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshResolve, tr);
                     if (abs is not null)
                     {
                         try
                         {
                             NifDumpIfAsked(rel, abs);
+                            long tm = SceneBuildProfile.Start();
                             built = meshReadHooks is null ? builder.BuildFromFile(abs) : meshReadHooks.Build(abs);
                             StripNifRootTransform(abs, built);
+                            SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshBuild, tm);
                             if (needOcclusion && source.Hash.Length > 0)
                             {
+                                long ti = SceneBuildProfile.Start();
                                 var renderedBytes = meshReadHooks?.ReadBytes(abs) ?? File.ReadAllBytes(abs);
                                 rendererInputHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(renderedBytes));
+                                SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshIdentity, ti, renderedBytes.LongLength);
                                 if (rendererInputHash != source.Hash)
                                     geometryInputIssues[rel] = "model asset changed between bounds and renderer reads";
                             }
@@ -1078,7 +1120,9 @@ static class TexturedScene
                     MeshOutcome outcome;
                     if (!meshState.TryGet(rel, out outcome!))
                     {
+                        long tr = SceneBuildProfile.Start();
                         var abs = meshReadHooks is null ? resolver.ResolveAssetPath(rel) : meshReadHooks.Resolve(rel);
+                        SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshResolve, tr);
                         if (abs is not null) NifDumpIfAsked(rel, abs);
                         var (read, identityFailure) = ReadOutcome(abs,
                             meshReadHooks is null ? p => builder.BuildFromFile(p) : meshReadHooks.Build,
@@ -1241,6 +1285,7 @@ static class TexturedScene
                     continue;
                 }
                 PickShape? basePick = null;          // set when interactive; the covering links to it
+                long tPlace = SceneBuildProfile.Start();
                 var wp = new Vector3[n];
                 var wn = new Vector3[n];
                 var wt = new Vector3[n];
@@ -1284,6 +1329,7 @@ static class TexturedScene
                 }
 
                 var meshVertices = Interleave(wp, wn, b.TextureCoordinates, wt, wb, b.VertexColors);
+                SceneBuildProfile.Stop(SceneBuildProfile.Part.Place, tPlace);
                 var retainedMesh = builtScene?.AcquireMesh("static-ref", meshVertices, tri);
                 var mesh = retainedMesh?.Mesh ?? new GlMesh();
                 bool meshCreatedNow = retainedMesh?.CreatedNow ?? true;
@@ -1292,7 +1338,9 @@ static class TexturedScene
                     meshUploadHash = BuiltScene.HashArrays(meshVertices, tri);
                 if (meshCreatedNow)
                 {
+                    long tUp = SceneBuildProfile.Start();
                     mesh.Upload(meshVertices, tri);
+                    SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshUpload, tUp, (meshVertices.LongLength + tri.LongLength) * 4);
                     graphicsShot?.MeshUploaded("static-ref", mesh, meshVertices, tri);
                 }
                 mesh.ShapeName = b.ShapeName;
@@ -1470,7 +1518,9 @@ static class TexturedScene
                     && Environment.GetEnvironmentVariable("VP_NO_ENVMAP") != "1")
                 {
                     var envManager = graphicsCell is not null ? graphicsCell.InstallTextures : textures;
+                    long tEnv = SceneBuildProfile.Start();
                     var (envTex, envIsCube) = envManager.LoadEnvMap(envPath);
+                    SceneBuildProfile.Stop(SceneBuildProfile.Part.EnvMapLoad, tEnv);
                     if (envTex != 0)
                     {
                         mesh.EnvMapTexture = envTex;
@@ -1755,6 +1805,8 @@ static class TexturedScene
             }
         }
 
+        SceneBuildProfile.Phase("objects");
+
         // TERRAIN — drawn by SkyRender natively (SkyRender.World): one mesh per cell quadrant, its
         // painted layers (roads, paths, every ground blend) blended in the shader over the quadrant's
         // winning base texture (LTEX -> TXST). Opaque, depth-written, shadowed like any static.
@@ -1844,6 +1896,8 @@ static class TexturedScene
         graphicsCell?.CompleteStaticBindings(graphicsShot);
         graphicsShot?.Checkpoint("after-static");
 
+        SceneBuildProfile.Phase("terrain");
+
         // ---- WATER --------------------------------------------------------------------------
         // One grid per loaded cell that has water, at that cell's own surface height. A GRID and
         // not a quad for one reason that earns its cost: the shallow-to-deep colour is a function
@@ -1922,6 +1976,8 @@ static class TexturedScene
         if (waterSamples > 0)
             Console.WriteLine($"      {100.0 * waterSubmerged / waterSamples:0.0}% of the water footprint has LAND "
                             + $"BELOW the surface (the rest is dry ground, and correctly hides it)");
+
+        SceneBuildProfile.Phase("water");
 
         // ---- GRASS (default on, --no-grass; GrassLayer.cs) -------------------------------------
         // The GRAS the drawn cells' landscape textures list, placed by SkyRender.World's GrassPlacer on the
@@ -2004,8 +2060,10 @@ static class TexturedScene
 
         // A slice stops here: its references, terrain, water and grass are in the live renderer. What follows is drawn once
         // for the scene's target cell by its first build (LOD, actors, the navmesh, the overlays) or is the one-shot frame.
+        SceneBuildProfile.Phase("grass");
         if (live is not null)
         {
+            if (EndProfile() is { Length: > 0 } sliceLine) Console.WriteLine("   " + sliceLine);
             liveMeshes?.AddRange(meshes);
             meshes.Clear();                              // the caller owns them now; the shot scope must not free them
             if (interactive is not null) interactive.Occlusion = occl;
@@ -3578,6 +3636,7 @@ static class TexturedScene
             }
             UnreadableAssets.PrintCensus();
             UnreadableAssets.PrintNotDrawnByRule();
+            if (EndProfile() is { Length: > 0 } profileLine) Console.WriteLine("   " + profileLine);
         }
 
         // Idempotent within a render: the report sink and the census both need the answer, and the

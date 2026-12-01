@@ -233,7 +233,10 @@ internal static class SceneDirector
         BuildingCell = null;
         Loading.Clear("scene");
         WorkbenchHost.Say(FormattableString.Invariant(
-            $"scene build: {LastBuildSeconds:0.0} s; the window was answered {Pumps} time(s) meanwhile, longest wait {LastBuildLongestGapMs:0} ms"));
+            $"scene build: {LastBuildSeconds:0.0} s; the window was answered {Pumps} time(s) meanwhile, longest wait {LastBuildLongestGapMs:0} ms")
+            + (SceneBuildProfile.EndedAt is > 0 and var ended
+                ? FormattableString.Invariant($"; {(Stopwatch.GetTimestamp() - ended) * 1000.0 / Stopwatch.Frequency:0} ms of it after the build's breakdown line (the window's own set-up)")
+                : ""));
         Showing?.Shown?.Invoke();
     }
 
@@ -258,6 +261,7 @@ internal static class SceneDirector
         ShowProgress();
         Shell.Flush();
         _lastPump = Stopwatch.GetTimestamp();
+        SceneBuildProfile.Stop(SceneBuildProfile.Part.Window, now);   // counted only while a scene-build stage runs
         if (_abandon || Shell.Closed)
         {
             _abandon = false;
