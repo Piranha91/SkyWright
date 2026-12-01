@@ -94,6 +94,9 @@ public sealed class NavRepairWriteTests(NavRepairWriteWorld world) : IClassFixtu
         Assert.True(world.Control.Exit == 0 && (bool)world.Control.Doc["holds"]!, world.Control.Doc.ToJsonString());
         Assert.NotEmpty(world.Control.Doc["carried"]!.AsArray());
         Assert.All(world.Control.Doc["carried"]!.AsArray(), c => Assert.True((bool)c!["holds"]!, c.ToJsonString()));
+        var cell = Assert.Single(world.Control.Doc["carried"]!.AsArray().Where(c => (string?)c!["record"] == "000900:Skyrim.esm"));
+        Assert.True((bool)cell!["holds"]!, cell.ToJsonString());
+        Assert.True((int)cell["compared"]! > 10, cell.ToJsonString());
     }
 
     [Fact]
