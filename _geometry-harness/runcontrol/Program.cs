@@ -37,7 +37,7 @@ using RunControl;
 //        runcontrol tool-replay --script FILE --out DIR   replay fixed houseCARL tool calls and configuration identities into DIR
 //                          (the decoupling recorder's instrument, ToolReplay.cs; writes only under DIR)
 //        runcontrol record-reader        answer records, check and asset_status over JSON-RPC stdio (explicit folder environment)
-//        runcontrol housecarl-launch [--client-config FILE] [--working-dir DIR]   read the installed client's launch as JSON; start nothing
+//        runcontrol housecarl-launch [--client-config FILE] [--working-dir DIR] [--include-env]   inspect the client's launch; environment values hidden by default
 //
 // EXIT CODES: 0 done, 2 refused (one sentence on standard error), 3 a result that awaits judgement.
 
@@ -208,16 +208,19 @@ static int PrintHousecarlLaunch(string[] args)
     {
         string config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude.json");
         string working = Directory.GetCurrentDirectory();
+        bool includeEnv = false;
         try
         {
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--client-config" && i + 1 < args.Length) config = args[++i];
                 else if (args[i] == "--working-dir" && i + 1 < args.Length) working = args[++i];
-                else throw new InvalidOperationException($"housecarl-launch does not accept '{args[i]}' here; use --client-config FILE or --working-dir DIR.");
+                else if (args[i] == "--include-env") includeEnv = true;
+                else throw new InvalidOperationException($"housecarl-launch does not accept '{args[i]}' here; use --client-config FILE, --working-dir DIR or --include-env.");
             }
             var launch = HarnessShared.HousecarlLaunch.Locate(Environment.GetEnvironmentVariable("WB_HOUSECARL_LAUNCH"), config, working);
-            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { command = launch.Command, args = launch.Args, env = launch.Env, from = launch.From }));
+            var env = launch.Env.ToDictionary(kv => kv.Key, kv => includeEnv || kv.Value is null ? kv.Value : "<redacted>");
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { command = launch.Command, args = launch.Args, env, envIncluded = includeEnv, from = launch.From }));
             return Exit.Ok;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)

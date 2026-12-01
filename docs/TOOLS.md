@@ -6310,9 +6310,9 @@ Resolve an explicitly requested houseCARL provider using the same rule as the ap
 
 Selector: `housecarl-launch`
 
-Inputs: WB_HOUSECARL_LAUNCH, else the project and user entries in ~/.claude.json; optional --client-config and --working-dir for a named client context.
+Inputs: WB_HOUSECARL_LAUNCH, else the project and user entries in ~/.claude.json; optional --client-config and --working-dir for a named client context. --include-env explicitly includes environment values for a programmatic launch.
 
-Outputs: A JSON launch descriptor, or a refusal with its remedy.
+Outputs: A JSON launch descriptor with environment values redacted unless --include-env is supplied; envIncluded identifies that choice. No server starts. Or a refusal with its remedy.
 
 Source: [_geometry-harness/runcontrol/Program.cs](../_geometry-harness/runcontrol/Program.cs) — `Read the client launch without starting a provider or opening a run log`
 
@@ -6468,6 +6468,7 @@ Modifiers (do not select a separate mode):
 - `--exclude` — plan: CHECK=reason (repeatable); the reason is not optional
 - `--game` — plan: the game folder, whose Data is a layer the probes always walk
 - `--harness` — plan: the folder the probe builds are under (default: this checkout's _geometry-harness)
+- `--include-env` — housecarl-launch: include environment values for a programmatic launch; inspection hides them by default.
 - `--instance` — plan: the MO2 instance the arms resolve in; population: the instance its --mod folders are in
 - `--machine` — the machine file: lab, game, heavy-stage prefix, lock folder, disk figures
 - `--max-candidates` — plan: hold back the candidate arms after this many; a held-back arm stays in the plan as skipped-budget

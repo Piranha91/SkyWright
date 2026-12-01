@@ -113,7 +113,8 @@ def housecarl_launch(explicit: str | None = None, *, client_config=None, working
         return {"cmd": explicit, "env": {}, "from": "explicit command"}
     import buildlayout
     import subprocess
-    argv = [str(buildlayout.program("runcontrol")), "housecarl-launch"]
+    # Capture this descriptor for launching, never echo its environment values into the tool's report.
+    argv = [str(buildlayout.program("runcontrol")), "housecarl-launch", "--include-env"]
     if client_config is not None:
         argv += ["--client-config", str(client_config)]
     if working_dir is not None:

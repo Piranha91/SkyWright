@@ -7267,7 +7267,8 @@
         "--diff-tolerance": "plan: the tolerance conflictdiff gets; frozen into the plan",
         "--no-reverse": "plan: no reverse comparison of the swept probes",
         "--client-config": "Client configuration file for housecarl-launch; default: ~/.claude.json.",
-        "--working-dir": "Project directory for housecarl-launch's project-before-user resolution."
+        "--working-dir": "Project directory for housecarl-launch's project-before-user resolution.",
+        "--include-env": "housecarl-launch: include environment values for a programmatic launch; inspection hides them by default."
       },
       "capabilities": [
         {
@@ -7528,10 +7529,10 @@
           ],
           "useWhen": "Resolve an explicitly requested houseCARL provider using the same rule as the app; this command starts no server.",
           "inputs": [
-            "WB_HOUSECARL_LAUNCH, else the project and user entries in ~/.claude.json; optional --client-config and --working-dir for a named client context."
+            "WB_HOUSECARL_LAUNCH, else the project and user entries in ~/.claude.json; optional --client-config and --working-dir for a named client context. --include-env explicitly includes environment values for a programmatic launch."
           ],
           "outputs": [
-            "A JSON launch descriptor, or a refusal with its remedy."
+            "A JSON launch descriptor with environment values redacted unless --include-env is supplied; envIncluded identifies that choice. No server starts. Or a refusal with its remedy."
           ],
           "selector": {
             "kind": "cli",

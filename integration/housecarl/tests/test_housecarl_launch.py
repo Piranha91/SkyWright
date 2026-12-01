@@ -3,6 +3,7 @@ import json
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -45,6 +46,27 @@ class HousecarlLaunchTests(unittest.TestCase):
         os.environ["WB_HOUSECARL_LAUNCH"] = str(self.launch)
         self.assertEqual(["override.exe"], self.locate()["argv"])
         self.assertEqual({"REMOVE": None}, self.locate()["env"])
+
+    def test_launch_inspection_hides_environment_values_until_explicitly_requested(self):
+        import buildlayout
+        env = {"SW_SECRET": "synthetic-secret-value", "SW_REMOVE": None}
+        self.config.write_text(json.dumps({"mcpServers": {"housecarl": {
+            "command": "must-not-start.exe", "args": ["two words"], "env": env}}}), encoding="utf-8")
+        argv = [str(buildlayout.program("runcontrol")), "housecarl-launch", "--client-config", str(self.config),
+                "--working-dir", str(self.root)]
+        hidden = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=20)
+        self.assertEqual(0, hidden.returncode, hidden.stderr)
+        self.assertNotIn("synthetic-secret-value", hidden.stdout + hidden.stderr)
+        doc = json.loads(hidden.stdout)
+        self.assertFalse(doc["envIncluded"])
+        self.assertEqual({"SW_SECRET": "<redacted>", "SW_REMOVE": None}, doc["env"])
+        included = subprocess.run(argv + ["--include-env"], capture_output=True, text=True, encoding="utf-8", timeout=20)
+        self.assertEqual(0, included.returncode, included.stderr)
+        full = json.loads(included.stdout)
+        self.assertTrue(full["envIncluded"])
+        self.assertEqual(env, full["env"])
+        self.assertEqual(doc["command"], full["command"])
+        self.assertEqual(doc["args"], full["args"])
 
     def test_missing_unfilled_and_invalid_launches_are_refused_without_starting_anything(self):
         with self.assertRaisesRegex(ValueError, "WB_HOUSECARL_LAUNCH"):
