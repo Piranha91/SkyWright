@@ -605,6 +605,7 @@ def capture_records(ctx, res: dict, sdir: Path, run: Path | None = None) -> tupl
             *[x for a in open_arms for x in ("--arm", a)],
             "--baseline-from", fwd(ctx.out / "prepare" / "preparation.json"), "--reader-cmd", reader_cmd(ctx),
             "--data", fwd(ctx.game / "Data"), "--mods", fwd(folders["mods"]),
+            "--overwrite", fwd(folders["overwrite"]),
             "--profile-dir", fwd(folders["profiles"] / ctx.profile),
             "--reader-data", fwd(ctx.out / "reader-data"), "--out", fwd(cap)]
     # an arm's read is stopped at RECORDS_ARM_MINUTES (a hung reader); the stage's backstop scales with the open arms.

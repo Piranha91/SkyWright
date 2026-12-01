@@ -171,7 +171,7 @@ internal static class Recheck
     internal static string ModsEntry(string patchFolder, string instance)
     {
         var f = SkyWright.Core.OutputFolderPolicy.Full(patchFolder);
-        var mods = SkyWright.Core.Mo2Instance.Folders(instance).ModsDir;
+        var mods = SkyWright.Core.OutputFolderPolicy.Full(SkyWright.Core.Mo2Instance.Folders(instance).ModsDir);
         return string.Equals(Path.GetDirectoryName(f), mods, StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(f) : f;
     }
 

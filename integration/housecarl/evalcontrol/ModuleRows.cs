@@ -96,7 +96,7 @@ public static class ModuleRows
             if (!full.StartsWith(mods + "\\", StringComparison.Ordinal) || full[(mods.Length + 1)..].Split('\\').Length != 2) continue;
             string folder = PyPath.Name(Path.GetDirectoryName(abs)!);
             if (own.Contains(PyText.Lower(folder))) continue;
-            int? mid = ModNexus.ModNexusId(PyPath.Join(instance, "mods", folder));
+            int? mid = ModNexus.ModNexusId(PyPath.Join(mo2Folders.ModsDir, folder));
             if (mid is { } id && id != target) ids.Add(id);
         }
         return ids.ToList();

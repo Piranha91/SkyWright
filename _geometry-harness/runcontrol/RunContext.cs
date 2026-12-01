@@ -1,3 +1,5 @@
+using SkyWright.Core;
+
 namespace RunControl;
 
 /// <summary>A selection entry resolved against its instance: the entry, the machine file, the run folder and where
@@ -20,6 +22,16 @@ public sealed class RunContext
     public string SourceGame { get; } = "";
     public string Id { get; }
     public string Profile { get; } = "";
+    Mo2FolderPaths? _folders, _sourceFolders;
+    /// <summary>One resolved layout per run; later stages keep the folders the first read used.</summary>
+    public Mo2FolderPaths Folders => _folders ??= ResolveFolders(Instance);
+    public Mo2FolderPaths SourceFolders => SourceInstance == Instance ? Folders : _sourceFolders ??= ResolveFolders(SourceInstance);
+
+    internal static Mo2FolderPaths ResolveFolders(string instance)
+    {
+        try { return Mo2Instance.Folders(instance); }
+        catch (InvalidOperationException ex) when (MemoryFailure.Find(ex) is null) { throw new Refusal(ex.Message); }
+    }
 
     /// <summary>Test seam: what Resolve returns, in place of reading an instance.</summary>
     public Func<PyDict>? ResolveWith { get; init; }

@@ -572,6 +572,30 @@ def case_65_a_setup_with_no_mod_folder_gets_an_empty_modlist():
         assert (view / "modlist.txt").read_text(encoding="utf-8") == "+Mod A\n+Mod B\n", "a setup with mod folders keeps its mod list"
 
 
+def case_66_relocated_overwrite_invalidates_inputs():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        mods, overwrite = root / "separate-mods", root / "another-root" / "output"
+        (mods / "Selected").mkdir(parents=True)
+        overwrite.mkdir(parents=True)
+        arm = {"mods": ["Selected"]}
+        before = ER.arm_inputs(arm, None, mods, {}, overwrite=overwrite)
+        (overwrite / "changed.nif").write_bytes(b"changed")
+        after = ER.arm_inputs(arm, None, mods, {}, overwrite=overwrite)
+        assert before != after, "the real relocated overwrite changed but its reuse inputs did not"
+
+
+def case_67_isolated_inputs_do_not_infer_overwrite():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "mods").mkdir()
+        (root / "overwrite").mkdir()
+        got = ER.arm_inputs({"mods": []}, None, root / "mods", {})
+        assert "overwrite" not in got["assetView"], "an isolated view inferred overwrite from the mods parent"
+
+
 def main():
     for name, fn in sorted(((k, v) for k, v in globals().items() if k.startswith("case_")),
                            key=lambda kv: int(kv[0].split("_")[1])):

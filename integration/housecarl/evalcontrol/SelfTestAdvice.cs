@@ -10,6 +10,20 @@ public static partial class SelfTest
 {
     static void AdviceCases()
     {
+        Case("advice: relocated mod metadata supplies neighbour Nexus ids", () =>
+        {
+            using var t = new Temp();
+            t.Write("inst/ModOrganizer.ini", Encoding.UTF8.GetBytes("[Settings]\nmod_directory=" + t.At("separate-mods").Replace('\\', '/') + "\n"));
+            t.Write("separate-mods/Neighbour/meta.ini", Encoding.UTF8.GetBytes("[General]\nmodid=9001\n"));
+            var plan = new PyDict {
+                ["options"] = new PyDict { ["instance"] = t.At("inst") },
+                ["configuration"] = new PyDict { ["plugins"] = new List<object?> {
+                    new PyDict { ["name"] = "Neighbour.esp", ["path"] = t.At("separate-mods/Neighbour/Neighbour.esp") }
+                } }
+            };
+            var got = ModuleRows.AdviceNeighbourIds(plan);
+            return got.SequenceEqual(new long[] { 9001 }) ? null : $"relocated neighbour ids [{string.Join(", ", got)}], expected 9001";
+        });
         Case("advice: the --with list is every other instance mod folder the configuration loads a plugin from, by its meta.ini id", () =>
         {
             using var t = new Temp();
