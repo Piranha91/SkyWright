@@ -31,7 +31,7 @@ internal sealed class ProfileView : IDisposable
     internal IReadOnlyList<string> PathsNow()
     {
         // the overwrite folder too, as the service reads it (LoadOrderService.WithExplicitPaths takes it from the same folders)
-        var order = Mo2LoadOrder.Build(_target.ProfileDir, _target.ModsDir, _target.DataDir, _target.Folders.OverwriteDir);
+        var order = _target.LoadOrder();
         if (order.OrderedPaths.Count == 0)
             throw new InvalidOperationException($"the load order of {_target} lists no active plugins ({string.Join("; ", order.Warnings.DefaultIfEmpty("its plugins.txt and loadorder.txt list nothing"))}), so nothing near a reference can be read.");
         return order.OrderedPaths;

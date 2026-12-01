@@ -14,6 +14,11 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     internal SkyWright.Core.Mo2FolderPaths Folders { get; } = SkyWright.Core.Mo2Instance.Folders(Instance);
     internal string ModsDir => Folders.ModsDir;
     internal string ProfileDir => Path.Combine(Folders.ProfilesDir, Profile);
+
+    /// <summary>The target's load order as the in-process houseCARL service reads it: the profile's lists over the game's
+    /// Data folder, the mods folder and MO2's overwrite folder, relocated or not. Every read of the target's plugins in
+    /// order goes through this one, so none misses a plugin MO2 put in overwrite.</summary>
+    internal SkyWright.Core.Mo2OrderResult LoadOrder() => SkyWright.Core.Mo2LoadOrder.Build(ProfileDir, ModsDir, DataDir, Folders.OverwriteDir);
     public override string ToString() => $"instance '{Instance}', profile '{Profile}'" + (Output is null ? "" : $", output '{Output}'");
 }
 
@@ -160,7 +165,7 @@ internal sealed class PatchWriter : IAsyncDisposable
             var plugin = patchName.EndsWith(".esp", StringComparison.OrdinalIgnoreCase) ? patchName : patchName + ".esp";
             var folder = into ?? Recheck.PatchFolder(outPath ?? Target.PatchRoot, plugin);
             var file = into is not null ? Directory.EnumerateFiles(into, "*.esp").FirstOrDefault() ?? Path.Combine(into, plugin) : Path.Combine(folder, plugin);
-            var order = SkyWright.Core.Mo2LoadOrder.Build(Target.ProfileDir, Target.ModsDir, Target.DataDir).OrderedPaths;
+            var order = Target.LoadOrder().OrderedPaths;
             foreach (var e in net.Where(e => e.Disable)) DisableReadBack.Check(order, file, e.Ref);
             answer += $"\nread back by Mutagen from {file}: {net.Count(e => e.Disable)} disable(s), each the winner's flags with 0x800 added, in the winner's group, every other field equal.";
         }

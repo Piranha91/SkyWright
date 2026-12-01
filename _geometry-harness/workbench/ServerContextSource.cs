@@ -198,7 +198,7 @@ internal sealed class ServerContextSource : IContextSource
         var t = (await _writer.ConfigureAwait(false)).Target;
         return await Task.Run(() =>
         {
-            var paths = SkyWright.Core.Mo2LoadOrder.Build(t.ProfileDir, t.ModsDir, t.DataDir).OrderedPaths;
+            var paths = t.LoadOrder().OrderedPaths;
             var stamps = paths.Select(p => (p, File.GetLastWriteTimeUtc(p))).ToList();
             Dictionary<FormKey, LargeReferenceLists> lists;
             lock (this)

@@ -181,6 +181,9 @@ public sealed class ParentGateTests : IDisposable
         Assert.StartsWith(baseDir, target.ModsDir, StringComparison.OrdinalIgnoreCase);
         var view = ProfileViews.For(target);
         Assert.Contains(view.PathsNow(), p => string.Equals(p, Path.Combine(overwrite, "CityMod.esp"), StringComparison.OrdinalIgnoreCase));
+        // re-review S7: the target's one load-order read (the disable read-back, the large-reference lists at a commit and the
+        // written read-back read through it too) sees the overwrite copy
+        Assert.Contains(target.LoadOrder().OrderedPaths, p => string.Equals(p, Path.Combine(overwrite, "CityMod.esp"), StringComparison.OrdinalIgnoreCase));
         var state = new RecordConflictState(new CoreParentRecordSource(view, _cell, NewPatch));
         Assert.Equal(1, state.OpenConflicts);
         Assert.Contains("CityMod.esp", state.Plugins);
