@@ -5,7 +5,7 @@ using SkyWright.Engine;
 namespace EvalControl;
 
 /// <summary>An AI reading is imported evidence, not a prose detector. Regenerate preparation with pagetext, then ask
-/// the one Python quotation/profile checker. Only a complete reading of the required pages earns a catalogue receipt.</summary>
+/// the one Python quotation/profile checker. A receipt credits only read pages; the rest remain unassessed.</summary>
 public static class AuthorReadingImport
 {
     public const string Kind = "author-reading";
@@ -43,11 +43,16 @@ public static class AuthorReadingImport
         throw new Refusal("the author-reading verifier cannot find python on PATH; install Python or correct the module's launch environment and retry");
     }
 
-    static void Child(string op, IReadOnlyList<string> argv, string log, string cwd, string run)
+    static void Child(string op, IReadOnlyList<string> argv, string log, string cwd, string run, string? preparedPages = null)
     {
         var got = ChildLaunch.RunJob("evalcontrol-" + op, log, ChildRunner.Now() + 120,
             new ChildJob(op, argv, cwd));
         if (got.ExitCode == 0 && string.IsNullOrEmpty(got.Stopped)) return;
+        // pagetext writes its complete page manifest before returning 2 for unavailable archives. The caller
+        // still checks every page identity and saved origin; a failed preparation without that manifest is refused.
+        if (got.ExitCode == 2 && string.IsNullOrEmpty(got.Stopped) && preparedPages is not null
+            && PyJson.LoadEvalFile(preparedPages) is PyDict pages && Ev.Eq(pages.Get("producer"), "pagetext")
+            && Ev.Items(pages.Get("pages")).OfType<PyDict>().Any(p => Ev.Eq(p.Get("status"), "unavailable"))) return;
         string logPath = Path.Combine(log, op + ".txt");
         string? cause = null;
         bool stderr = false;
@@ -119,7 +124,7 @@ public static class AuthorReadingImport
             var pages = Read(pagesPath);
             object? target = ModuleRows.PlanNexusId(plan);
             Need(PyValue.IsInt(target) && Ev.Eq(pages.Get("targetPageId"), target), "the reading's target page differs from the plan's Nexus id");
-            var required = new HashSet<string>(ModuleRows.AdviceNeighbourIds(plan).Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture)), StringComparer.Ordinal) { Ev.Str(target) };
+            var required = new HashSet<string>(ModuleRows.AdvicePageIds(plan).Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture)), StringComparer.Ordinal);
             var originals = Ev.Items(pages.Get("pages")).OfType<PyDict>().ToList();
             attempt = new PyDict { ["schemaVersion"] = 1L, ["planId"] = plan.Get("planId"), ["checkId"] = cid,
                 ["armId"] = aid, ["credited"] = false, ["sourceSha256"] = Hashing.Sha256Bytes(o.ManifestBytes),
@@ -130,9 +135,9 @@ public static class AuthorReadingImport
                         ["reading"] = "not-read", ["url"] = page?.Get("url"), ["readDate"] = page?.Get("readDate"),
                         ["reason"] = page?.Get("reason") ?? (page is null ? "no prepared page supplied" : "page availability reported by the uncredited attempt") };
                 }).ToList() };
-            Need(originals.Count == required.Count && originals.Select(p => Ev.Str(p.Get("pageId"))).ToHashSet(StringComparer.Ordinal).SetEquals(required),
-                "the reading must include the target and every required neighbour page; prepare those pages and read them first");
-            Need(originals.All(p => Ev.Eq(p.Get("status"), "available")), "a required author page is unavailable; supply its full archive before importing a completed reading");
+            var suppliedIds = originals.Select(p => Ev.Str(p.Get("pageId"))).ToList();
+            Need(suppliedIds.Distinct(StringComparer.Ordinal).Count() == originals.Count && suppliedIds.All(required.Contains),
+                "the reading repeats a page or names a page outside the target and neighbours; prepare the planned pages");
             string imports = Path.Combine(run, "imports");
             Directory.CreateDirectory(imports);
             pending = Path.Combine(imports, key + "-pending-" + Guid.NewGuid().ToString("N"));
@@ -157,7 +162,8 @@ public static class AuthorReadingImport
             var catalogs = originals.Select(p => Ev.OrEmpty(p.Get("source")).Get("catalog")).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             Need(catalogs.Count <= 1, "one reading cannot mix catalogue roots; prepare from one named catalogue or explicit archives");
             if (catalogs.Count == 1) argv.AddRange(["--catalog", catalogs[0]]);
-            foreach (var page in originals)
+            foreach (string id in required.Where(id => id != Ev.Str(target)).OrderBy(id => id, StringComparer.Ordinal)) argv.AddRange(["--with", id]);
+            foreach (var page in originals.Where(p => Ev.Eq(p.Get("status"), "available")))
             {
                 string id = Ev.Str(page["pageId"]); var source = Ev.OrEmpty(page.Get("source"));
                 string raw = Path.GetFullPath(Text(source, "path"));
@@ -166,14 +172,15 @@ public static class AuthorReadingImport
                 File.Copy(raw, Path.Combine(pending, $"archive-{id}.json"));
                 Need(Hashing.Sha256File(Path.Combine(pending, $"archive-{id}.json")) == Text(source, "sha256"),
                     $"page {id}'s archive changed while being copied; prepare and import again");
-                if (id != Ev.Str(target)) argv.AddRange(["--with", id]);
                 if (source.Get("kind") is "named-catalogue") Need(source.Get("catalog") is string, $"page {id} has no named catalogue origin");
                 else argv.AddRange(["--page", id + "=" + raw]);
             }
-            Child("prepare-author-pages", argv, logs, sourceFolder, run);
+            Child("prepare-author-pages", argv, logs, sourceFolder, run, Path.Combine(prepared, "pages.json"));
             var regenerated = Read(Path.Combine(prepared, "pages.json"));
             var freshPages = Ev.Items(regenerated.Get("pages")).OfType<PyDict>().ToList();
-            foreach (var before in originals)
+            Need(freshPages.Count == required.Count && freshPages.Select(p => Ev.Str(p.Get("pageId"))).ToHashSet(StringComparer.Ordinal).SetEquals(required),
+                "page preparation did not account for every planned page; prepare the target and neighbours again");
+            foreach (var before in originals.Where(p => Ev.Eq(p.Get("status"), "available")))
             {
                 var after = freshPages.SingleOrDefault(p => Ev.Eq(p.Get("pageId"), before.Get("pageId")));
                 Need(after is not null && Ev.Eq(after.Get("status"), "available")
@@ -190,8 +197,11 @@ public static class AuthorReadingImport
                 "--claims", Path.Combine(pending, "claims.json"), "--facts", factsPath, "--out", verified], logs, sourceFolder, run);
             string reportName = $"report-{Ev.Str(target)}.json";
             var report = Read(Path.Combine(verified, reportName));
-            Need(Ev.Eq(report.Get("readingStatus"), "read") && Ev.Eq(report.Get("label"), Label),
-                "one or more required pages has no model reading; read every required page before importing");
+            Need(Ev.Eq(report.Get("label"), Label), "the reading report has no verified AI reading label; run the module's verifier");
+            var reportPages = Ev.Items(report.Get("pages")).OfType<PyDict>().ToList();
+            Need(reportPages.Count == required.Count && reportPages.Select(p => Ev.Str(p.Get("pageId"))).ToHashSet(StringComparer.Ordinal).SetEquals(required),
+                "the reading report omitted a planned page; run the module's verifier");
+            long readCount = reportPages.LongCount(p => Ev.Eq(p.Get("availability"), "available") && Ev.Eq(p.Get("reading"), "read"));
             foreach (var (path, sha) in inputHashes)
                 Need(File.Exists(path) && Hashing.Sha256File(path) == sha, $"author-reading input {Path.GetFileName(path)} changed during import; prepare and import again");
             string dest = Path.Combine(imports, key);
@@ -216,13 +226,14 @@ public static class AuthorReadingImport
                         ["labelContract"] = Contract(), ["labelContractSha256"] = inputHashes[Contract()] } },
                 validation: new PyDict { ["accepted"] = true, ["rejections"] = new List<object?>(), ["identityLimits"] = new List<object?>() },
                 result: new PyDict { ["execution"] = "completed", ["detector"] = "catalogue", ["findings"] = count,
-                    ["coverage"] = new List<object?> { new PyDict { ["Population"] = "required author pages", ["Judged"] = (long)required.Count, ["Unjudgeable"] = 0L } },
+                    ["coverage"] = new List<object?> { new PyDict { ["Population"] = "planned author pages", ["Judged"] = readCount,
+                        ["Unjudgeable"] = new PyDict { ["unassessed"] = (long)required.Count - readCount } } },
                     ["strength"] = "AI reading with verified quotations", ["note"] = Label + "; code checks quotations and profile facts, not the model's interpretation" },
                 extra: new PyDict { ["imported"] = new PyDict { ["sourceSha256"] = Hashing.Sha256Bytes(o.ManifestBytes), ["origin"] = "fresh", ["label"] = Label } });
             ledger.Transition(cid, aid, null, "completed", receiptId: (string?)receipt["receiptId"], detector: "catalogue",
                 extra: new PyDict { ["imported"] = true, ["importOrigin"] = "fresh" });
             outputs?.Invoke(copied.Count); imported?.Invoke(reportPath);
-            Console.WriteLine($"imported {cid} [{aid}]: {Label}, {required.Count} page(s), {count} quote-verified claim(s)");
+            Console.WriteLine($"imported {cid} [{aid}]: {Label}, {readCount} page(s) read, {required.Count - readCount} unassessed, {count} quote-verified claim(s)");
             return Exit.Ok;
         }
         catch (Exception ex) when (ex is Refusal or IOException or UnauthorizedAccessException or FormatException or ArgumentException or InvalidOperationException or PyError)

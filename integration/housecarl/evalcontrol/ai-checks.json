@@ -277,7 +277,8 @@
       "id": "patch.author-advice",
       "family": "patch",
       "title": "AI reading of the author's requirements and load order",
-      "required": true,
+      "required": false,
+      "discretionaryReading": true,
       "applicability": {
         "trigger": {
           "nexusId": true

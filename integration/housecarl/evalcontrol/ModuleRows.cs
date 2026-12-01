@@ -99,6 +99,14 @@ public static class ModuleRows
         return ids.ToList();
     }
 
+    /// <summary>Every known page in the reading's scope, even when no archive or reading was supplied.</summary>
+    public static List<long> AdvicePageIds(PyDict plan)
+    {
+        var ids = new SortedSet<long>(AdviceNeighbourIds(plan));
+        if (long.TryParse(Ev.Str(PlanNexusId(plan)), out long target) && target > 0) ids.Add(target);
+        return ids.ToList();
+    }
+
     /// <summary>Preserve the verified report, including unresolved claims, quotations and page availability.</summary>
     public static PyDict AdviceStatements(string run, PyDict receipt)
     {
@@ -136,6 +144,20 @@ public static class ModuleRows
             var unread = Unread(badKeys.ContainsKey(key)
                 ? "The imported reading is stale or rejected; author advice is unassessed."
                 : "No accepted model reading was supplied; page availability is unknown here and author advice is unassessed.");
+            List<long> pageIds;
+            try { pageIds = AdvicePageIds(plan); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+            {
+                pageIds = long.TryParse(Ev.Str(PlanNexusId(plan)), out long target) && target > 0 ? [target] : [];
+                unread["statementsNote"] += " Neighbour page identities could not be recovered; their advice is unassessed: "
+                    + e.Message.Replace('\r', ' ').Replace('\n', ' ');
+            }
+            unread["pages"] = pageIds.Select(id => (object?)new PyDict {
+                ["pageId"] = id, ["availability"] = "unknown", ["reading"] = "not-read",
+                ["reason"] = "No current saved page evidence or accepted reading was supplied; unassessed."
+            }).ToList();
+            if (Ev.Eq(check.Get("applicability"), "unknown"))
+                unread["statementsNote"] += " Applicability is unknown: " + Ev.Str(check.Get("applicabilityEvidence")) + ".";
             if (!accepted && !badKeys.ContainsKey(key) && AuthorReadingImport.UncreditedAttempt(run, plan, cid, aid) is { } attempt)
             {
                 unread["pages"] = attempt.Get("pages");

@@ -25,7 +25,7 @@ public static class Finalizer
     /// sections, and its kinds on which a decision never satisfies completion (Decisions.Load). runcontrol's own
     /// finalize passes none.</summary>
     public static int Run(string runFolder, Amend? amend, IReadOnlySet<string>? moreLaunchKinds, StatusMdSections? sections = null,
-        IReadOnlyCollection<string>? neverCompleting = null)
+        IReadOnlyCollection<string>? neverCompleting = null, IReadOnlyCollection<string>? nonBlockingOptionalKinds = null)
     {
         string run = PyPath.Str(runFolder);
         EvalStore.SetRunStore(run);
@@ -60,7 +60,7 @@ public static class Finalizer
             try
             {
                 (integrity, var badKeys) = EvidenceIntegrity.Check(run, plan, ledger, receipts, moreLaunchKinds);
-                disp = Disposition.Build(run, plan, ledger, receipts, integrity, badKeys, neverCompleting);
+                disp = Disposition.Build(run, plan, ledger, receipts, integrity, badKeys, neverCompleting, nonBlockingOptionalKinds);
                 amend?.Invoke(disp, run, plan, receipts, ledger, badKeys);
                 PyJson.WriteEvalFile(PyPath.Join(run, "disposition.json"), disp);
                 Ev.WriteText(PyPath.Join(run, "STATUS.md"), StatusMd.Build(plan, disp, sections));

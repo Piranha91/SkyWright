@@ -99,7 +99,7 @@ public static class Disposition
 
     /// <summary>The disposition: what is missing, what was found, each arm's order evaluation, what was not assessed.</summary>
     public static PyDict Build(string run, PyDict plan, Ledger ledger, PyDict receipts, PyDict? integrity = null, PyDict? badKeys = null,
-        IReadOnlyCollection<string>? neverCompleting = null)
+        IReadOnlyCollection<string>? neverCompleting = null, IReadOnlyCollection<string>? nonBlockingOptionalKinds = null)
     {
         integrity = PyValue.Truthy(integrity) ? integrity! : new PyDict { ["ok"] = true, ["defects"] = new List<object?>() };
         badKeys ??= new PyDict();
@@ -113,16 +113,23 @@ public static class Disposition
         var nullChecks = new List<object?>();
         var catalogues = new List<object?>();
         var unknownApp = new List<object?>();
+        bool blockingUnknown = false;
         var entries = ledger.Entries;
         foreach (var check in PyValue.Iter(plan["checks"]).Select(PyValue.Dict))
         {
             object? cid = check["checkId"];
             bool counted = PyValue.Truthy(check["required"]) && check["applicability"] is "yes" or "unknown";
+            // A caller may leave selected optional evidence unassessed; required checks and default callers
+            // retain the existing completion rule. Receipt integrity is checked independently below.
+            bool discretionary = !PyValue.Truthy(check["required"])
+                && nonBlockingOptionalKinds?.Contains(Ev.Str(Ev.OrEmpty(check.Get("adapter")).Get("kind"))) == true;
             if (Ev.Eq(check["applicability"], "unknown") && !Ev.Eq(check.Get("status"), EvalStore.NotOptedIn))
             {
-                unknownApp.Add(new PyDict { ["checkId"] = cid, ["evidence"] = check["applicabilityEvidence"], ["effect"] = "keeps evaluation.complete false" });
-                // listed under both unknownApplicability and missing: a check that ran on a target it may not apply to is not done
-                foreach (var armRow in PyValue.Iter(check["arms"]))
+                unknownApp.Add(new PyDict { ["checkId"] = cid, ["evidence"] = check["applicabilityEvidence"],
+                    ["effect"] = discretionary ? "optional check remains unassessed; does not block evaluation.complete" : "keeps evaluation.complete false" });
+                blockingUnknown |= !discretionary;
+                // Blocking unknowns are also missing; discretionary unknowns stay visible without gating completion.
+                foreach (var armRow in discretionary ? [] : PyValue.Iter(check["arms"]))
                     missing.Add(new PyDict
                     {
                         ["checkId"] = cid, ["armId"] = PyValue.Dict(armRow)["armId"], ["part"] = null,
@@ -209,7 +216,7 @@ public static class Disposition
             }
         }
 
-        bool complete = missing.Count == 0 && unknownApp.Count == 0;
+        bool complete = missing.Count == 0 && !blockingUnknown;
         string claim = !complete ? "incomplete" : findingsRows.Count > 0 ? "findings" : "no-findings-in-completed-checks";
 
         var arms = new PyDict();
