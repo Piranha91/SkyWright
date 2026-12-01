@@ -377,7 +377,7 @@ internal sealed class Launcher : IAsyncDisposable
         bool AllowExplicitSelection = false)
     {
         internal bool RequiresExplicitSelection => Held && AllowExplicitSelection;
-        /// <summary>The registry's `required` and `prerequisites`: where the check falls in a scan's order (ScanPipeline.Order).</summary>
+        /// <summary>The registry's `required` and `prerequisites`: read from the registry (runcontrol schedules by them; the Start page draws the order the scan's own files state).</summary>
         internal bool Required { get; init; }
         internal IReadOnlyList<string> Prerequisites { get; init; } = Array.Empty<string>();
     }

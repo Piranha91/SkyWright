@@ -70,7 +70,7 @@ internal static class PipelineView
                 var run = c.Without.State is "running" or "stopped" ? (c.Without, false) : (c.With, true);
                 string status = ready ? "" : c.State switch
                 {
-                    "running" => ScanPipeline.RunWords(mod, run.Item2, run.Item1, usual(run.Item1.Exe)),
+                    "running" => ScanPipeline.RunWords(mod, run.Item2, run.Item1, usual(run.Item1.Exe), run.Item2 ? m.WithSetup : m.WithoutSetup),
                     "done" when m.Phase == "done" => c.Found is { } n ? (n > 0 ? $"{n} to review" : "nothing found") : c.Result ?? "done",
                     "done" => "done",
                     "failed" => "did not finish",

@@ -108,6 +108,10 @@ public sealed class ScanPipelineTests : IDisposable
         Check("loadability.masters-and-order", "candidate-01", "scopeprobe", 114, 124);
         Row("loadability.masters-and-order", "baseline", "completed", "no-finding");
         Row("loadability.masters-and-order", "candidate-01", "completed", "no-finding");
+        // the sweep's own plan record, as the recorded scan wrote it: 5 probes, then 15 probe-arms (run, reverse, comparison)
+        var plan = Rec("ordersweep-plan", 124.5, null, parent: "evalrun-check-x", stage: new RunStage { Id = "baseline", Processed = 5, Total = 5, Unit = "probes" });
+        plan.Stages.Add(new RunStage { Id = "candidates", Processed = 9, Total = 15, Unit = "probe-arms" }); plan.Stage = "candidates";
+        File.WriteAllText(Path.Combine(_run, "runlog", "active", plan.RunId + ".json"), JsonSerializer.Serialize(plan, RunContract.Json));
         double t = 125;
         foreach (var exe in new[] { "contactprobe", "navownprobe", "overlapprobe", "seamprobe", "waterprobe" }) { Rec(exe + "-baseline", t, t + 10, parent: "ordersweep-x"); t += 11; }
         foreach (var exe in new[] { "contactprobe", "navownprobe", "overlapprobe" })
