@@ -13,7 +13,7 @@ internal sealed record ProbeHelpText(string What, string How)
 internal static class ProbeHelp
 {
     /// <summary>What the popup says for a check with no entry.</summary>
-    internal const string Missing = "This check has no help text yet; its tooltip says what it looks for.";
+    internal const string Missing = "This check has no help text yet.";
 
     internal static ProbeHelpText? Of(string id) => Table.TryGetValue(id, out var h) ? h : null;
 
@@ -77,9 +77,9 @@ internal static class ProbeHelp
             $"""
             A record often uses records of other plugins: a character's race, an item in a container, a door's destination. When a patch or an add-on was made for another version of the mod it uses, a record it relies on can be gone from the version you have, and the game then finds nothing where the patch expects something.
 
-            The check reads the links of every record in your load order and lists a record only when it is in one mod's plugin, the record it uses belongs to another mod's plugin that is loaded but does not have it, and one of the two is in your selection. A plugin in the game's Data folder or in MO2's overwrite counts as a mod of its own.
+            The check reads the links of every record in your load order and lists a record only when it is in one mod's plugin, the record it uses belongs to another mod's plugin that is loaded but does not have it, and one of the two is in a mod you ticked. A plugin in the game's Data folder or in MO2's overwrite counts as a mod of its own.
 
-            It does not list links in or into the game's own files (Bethesda's and Creation Club's), links within one plugin or one mod, or links into a plugin missing from the load order, which the {Named("loadability.masters-and-order")} check reports. It has not yet found a real clash between two mods, so a scan does not run it unless you tick it.
+            It does not list links in or into the game's own files (Bethesda's and Creation Club's), links within one plugin or one mod, or links into a plugin missing from the load order, which the {Named("loadability.masters-and-order")} check reports. It has not yet found a real clash between two mods, so a scan does not run it.
             """),
 
         ["loadability.missing-assets"] = new(
@@ -87,9 +87,9 @@ internal static class ProbeHelp
             """
             The game loads only one archive of each name: when two mods ship an archive with the same name, the copy from the mod with the higher priority is the one used, and every file in the other copy is gone in game. A record that uses one of those files then finds nothing.
 
-            The check reads each record a mod of your selection changes, as the winning plugin has it, and the files it uses, and asks whether the game finds each file. For a file it does not find, it asks again with only that plugin's own mod and the mods it was made with enabled. If none of them has the file, the mod simply does not ship it (or a mod it needs is not installed), which is counted, not listed. If one of them has it in an archive, the file is listed with the mod whose archive of that name wins.
+            The check reads each record a mod you ticked changes, as the winning plugin has it, and the files it uses, and asks whether the game finds each file. For a file it does not find, it asks again with only that plugin's own mod and the mods it was made with enabled. If none of them has the file, the mod simply does not ship it (or a mod it needs is not installed), which is counted, not listed. If one of them has it in an archive, the file is listed with the mod whose archive of that name wins.
 
-            Files the game finds, records of the game's own files, and archives that could not all be read are not listed. It has not yet found a real clash between two mods, so a scan does not run it unless you tick it.
+            Files the game finds, records of the game's own files, and archives that could not all be read are not listed. It has not yet found a real clash between two mods, so a scan does not run it.
             """),
 
         ["records.contested-fields"] = new(
@@ -97,7 +97,7 @@ internal static class ProbeHelp
             $"""
             When two mods change the same record, the game uses only the version of the mod with the higher priority, every field of it: a mod made without the other carries the values it was made with, and the other mod's change is gone in game.
 
-            The check reads every record a mod of your selection changes that another mod's plugin also changes. It compares each copy that does not win with what its own plugin was made with, to find what that mod really changed, then with the copy that wins. A field is listed when one mod changed it, the winning value differs in game, the two plugins are in different mods, and the winning plugin was not made with the other (it does not list it among its masters). It looks both ways, and says whether the winning mod changed the field itself or only carries an older value.
+            The check reads every record a mod you ticked changes that another mod's plugin also changes. It compares each copy that does not win with what its own plugin was made with, to find what that mod really changed, then with the copy that wins. A field is listed when one mod changed it, the winning value differs in game, the two plugins are in different mods, and the winning plugin was not made with the other (it does not list it among its masters). It looks both ways, and says whether the winning mod changed the field itself or only carries an older value.
 
             Values are compared as the game reads them; two positions less than half a unit apart are the same. Changes within one mod, the game's own files, cells and navmesh are not listed; quests, dialogue and form lists are the {Named("records.registration-and-dialogue")} check's.
             """),
@@ -115,9 +115,9 @@ internal static class ProbeHelp
             $"""
             A form list is a list of items that scripts and conditions check, such as the keys a lock accepts or the ingredients a recipe takes. When two mods change the same list, the game uses only the copy of the mod with the higher priority, so an item the other mod added is gone in game unless the winning copy holds it too.
 
-            The check reads every quest, topic, scene, form list, location, story-manager node and package a mod of your selection changes that another mod's plugin also changes, with the same rule as the {Named("records.contested-fields")} check: a change is listed when the two plugins are in different mods and the winning plugin was not made with the other one. A form list is read item by item: each item one mod added that the winning list lacks, or removed that it still holds, is its own row.
+            The check reads every quest, topic, scene, form list, location, story-manager node and package a mod you ticked changes that another mod's plugin also changes, with the same rule as the {Named("records.contested-fields")} check: a change is listed when the two plugins are in different mods and the winning plugin was not made with the other one. A form list is read item by item: each item one mod added that the winning list lacks, or removed that it still holds, is its own row.
 
-            Script properties left unfilled and dialogue lines with text the game cannot show are one mod's own, so they are counted, not listed. The order of a topic's lines between mods is not checked. It has not yet found a real clash between two mods, so a scan does not run it unless you tick it.
+            Script properties left unfilled and dialogue lines with text the game cannot show are one mod's own, so they are counted, not listed. The order of a topic's lines between mods is not checked. It has not yet found a real clash between two mods, so a scan does not run it.
             """),
 
         ["geometry.stranded-object"] = new(
@@ -155,7 +155,7 @@ internal static class ProbeHelp
             """
             The check reads your load order four ways: the files the selected mods need, the selected mods on those files, the rest of your load order on those files, and everything together. A row is listed only when everything together shows the problem and none of the other three does, so each row is something the two sides make together.
 
-            A light counts as sitting at its lamp when the lamp's burning part (a flame, an ember, a glowing window) is within 64 units of it; a lamp here is any object with a burning part, such as a candle, a torch or a fire. A light left with no lamp is one whose lamp another mod removed, disabled or moved away, with no other burning object near it. A light behind a wall is one whose rays mostly meet the back of a surface, read from 64 rays and only when at least 8 hit something. Some kinds are held until they have been checked in the game: they are counted, not listed. How many lights reach one surface is shown as a count, never as a clash.
+            A light counts as sitting at its source when an object's part that gives off light (a flame, an ember, a glowing window) is within 64 units of it; the check counts any object with such a part. A light left with no source is one whose source another mod removed, disabled or moved away, with no other object that gives off light near it. A light behind a wall is one whose rays mostly meet the back of a surface, read from 64 rays and only when at least 8 hit something. Some kinds are held until they have been checked in the game: they are counted, not listed. How many lights reach one surface is shown as a count, never as a clash.
 
             Base Object Swapper is not applied: a cell in which a swap file names one of its objects is shown as not judged. Whether a listed light looks wrong in the game has not yet been confirmed for every kind.
             """),
@@ -169,7 +169,7 @@ internal static class ProbeHelp
 
             A floor or wall here means a solid, fixed building part at least 64 units (a little under a metre) across that the object's own mod did not make; parts from the base game always count. That size is a chosen setting, not something measured in the game.
 
-            It works indoors only, because the outdoor ground is not read. Objects that appear only after a quest switches them on are judged by the {Named("state.conditional-geometry")} check. Racks left in empty space have been seen in the game, but no single result of this check has yet been confirmed in the game on its own.
+            It works indoors only, because the outdoor ground is not read. Objects fixed in place that appear only after a quest switches them on are judged by the {Named("state.conditional-geometry")} check. Racks left in empty space have been seen in the game, but no single result of this check has yet been confirmed in the game on its own.
             """),
 
         ["geometry.declared-dependencies"] = new(
@@ -187,9 +187,9 @@ internal static class ProbeHelp
             """
             Base Object Swapper lets a mod replace or adjust objects without editing the game data. A short settings file says, for example, "show this tree instead of that one" or "move this lamp a little". So the game data alone no longer tells you what stands in the world.
 
-            This check finds every swap settings file the game would read in your setup, in the order the game reads them, and reads each line the way the framework does. It then works out, for every placed object, which object the game will finally show and where it will stand, and reports which settings files were read and how much they change. Where a line picks at random between several options, the first is used and the choice is counted. Lines it cannot read as written are reported, never silently skipped.
+            This check finds every swap settings file the game would read in your load order, in the order the game reads them, and reads each line the way the framework does. It then works out, for every placed object, which object the game will finally show and where it will stand, and reports which settings files were read and how much they change. Where a line picks at random between several options, the first is used and the choice is counted. Lines it cannot read as written are reported, never silently skipped.
 
-            The other checks of placed objects use the same reading, so they judge the objects the game actually shows. On its own this check judges nothing as a conflict, and what the framework does beyond its written settings is not measured. It runs only when some mod in the setup has swap settings.
+            The other checks of placed objects use the same reading, so they judge the objects the game actually shows. On its own this check judges nothing as a conflict, and what the framework does beyond its written settings is not measured. It runs only when some mod in your load order has swap settings.
             """),
 
         ["geometry.route-cut"] = new(

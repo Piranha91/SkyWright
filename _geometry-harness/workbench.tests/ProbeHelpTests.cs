@@ -79,6 +79,26 @@ public sealed class ProbeHelpTests
         Assert.Contains($"\"{ProbeNames.Of("state.conditional-geometry")}\" check", ProbeHelp.Of("state.switch-census")!.How);
     }
 
+    /// <summary>Review of round 4, should-fix 6 and the help sentences whose meaning shifted: no "selection" or "setup"
+    /// (internal words); Missing points to nothing that can be empty; no "unless you tick it" (a held check has no tick); a
+    /// glowing window is not called a lamp; the floating-in-removed-rooms help keeps its old, narrower claim.</summary>
+    [Fact]
+    public void Help_keeps_to_the_modders_words_and_the_claims_it_made_before()
+    {
+        var bad = new List<string>();
+        foreach (var (id, h) in ProbeHelp.All)
+        {
+            var text = h.What + "\n" + h.How;
+            foreach (var w in new[] { "selection", "setup", "unless you tick it", "lamp here is" })
+                if (Regex.IsMatch(text, $@"\b{w}", RegexOptions.IgnoreCase)) bad.Add($"{id} says '{w}'");
+        }
+        if (ProbeHelp.Missing.Contains("tooltip", StringComparison.OrdinalIgnoreCase)) bad.Add("Missing points to the tooltip");
+        Assert.True(bad.Count == 0, string.Join("; ", bad));
+        Assert.Contains("Objects fixed in place that appear only after a quest", ProbeHelp.Of("geometry.fixture-empty-space")!.How);
+        Assert.Contains("so a scan does not run it.", ProbeHelp.Of("loadability.missing-assets")!.How);
+        Assert.Contains("any object with such a part", ProbeHelp.Of("environment.lighting")!.How);
+    }
+
     [Fact]
     public void Every_check_on_the_channel_offers_its_help_on_a_right_click()
     {
