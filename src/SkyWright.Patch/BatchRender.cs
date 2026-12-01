@@ -2,9 +2,9 @@ using System.Text;
 
 namespace SkyWright.Patch;
 
-/// <summary>The shared batch-render skeleton behind housecarl_asset_status, housecarl_nif_inspect and
+/// <summary>The shared batch-render skeleton behind housecarl_asset_status and
 /// housecarl_place: a header count line, the batch-level alarms once and first, a per-item loop that lays WHOLE
-/// items inside a budget, and an explicit omitted-count cut. Contract in docs/architecture/render-budget.md.</summary>
+/// items inside a budget, and an explicit omitted-count cut.</summary>
 static class BatchRender
 {
     /// <summary>Renders one batch. <paramref name="reserve"/> is room the caller will write AFTER this body, held
@@ -80,9 +80,6 @@ static class BatchRender
     /// <summary>The chars held back for whichever notice this render may end on, at its widest spelling.</summary>
     static int NoticeReserve(int count, string itemNoun, int cap) =>
         1 + Math.Max(Cut(count, itemNoun, cap).Length, Oversize(count, itemNoun, cap, int.MaxValue).Length);
-
-    /// <summary>The widest this cut marker can be spelled at <paramref name="cap"/>.</summary>
-    public static int CutReserve(string itemNoun, int cap) => Cut(int.MaxValue, itemNoun, cap).Length;
 
     /// <summary>The one cut marker: how many items were left out, and the max_chars that left them out.</summary>
     public static void AppendCut(StringBuilder sb, int remaining, string itemNoun, int cap) =>
@@ -233,21 +230,6 @@ static class BatchRender
         }
         int omitted = list.Items.Count - shown.Count;
         return (shown, omitted, used + (omitted > 0 ? Marker(shown.Count, list.Items.Count, list.Noun).Length : 0));
-    }
-
-    /// <summary>The text of a whole caveat block, each list cut by <see cref="CaveatBlockCut"/>.</summary>
-    public static string CaveatBlockLines(int cap, params CaveatList[] lists)
-    {
-        var cuts = CaveatBlockCut(cap, lists);
-        return string.Concat(lists.Select((l, i) => CaveatLines(l, cuts[i], "")));
-    }
-
-    /// <summary>One list's lines cut to <paramref name="room"/> chars by the caveat cut: whole with no marker when it
-    /// fits, else the marker's room held back and only the entries that fit named, so none when the first does not.</summary>
-    public static string CutLines(CaveatList list, int room)
-    {
-        var (shown, omitted, _) = CaveatCut(list, Demand(list), room, nameOne: false);
-        return CaveatLines(list, (shown, omitted), "");
     }
 
     static int LineWidth(CaveatList list, string item) => list.Lead.Length + item.Length + 1;   // + the line's own newline

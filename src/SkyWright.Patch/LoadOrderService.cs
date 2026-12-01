@@ -276,17 +276,9 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     public AssetStatusData AssetStatus(IReadOnlyList<string> relPaths, IReadOnlyList<string>? under = null, int limit = 0, int offset = 0,
                                        IReadOnlyList<FaceGenSeed>? seeds = null, bool wholeSelection = false, bool hash = false)
         => _assetLayers.AssetStatus(relPaths, under, limit, offset, seeds, wholeSelection, hash);
-    public SkseInventoryData SkseInventory(string? peekFilter = null) => _assetLayers.SkseInventory(peekFilter);
-    public SkseConfigAuditData SkseConfigAudit() => _assetLayers.SkseConfigAudit();
-    public NativePairingAuditData NativePairingAudit() => _assetLayers.NativePairingAudit();
-    public SkyPatcherLayerData SkyPatcherLayer() => _assetLayers.SkyPatcherLayer();
-    public NifInspectBatchData NifInspect(IReadOnlyList<string> relPaths, string? sourceProvider) => _assetLayers.NifInspect(relPaths, sourceProvider);
     public NifSetResult NifSet(string relPath, IReadOnlyList<NifSetOp> ops, string? sourceProvider, string? patchName, string? into, bool inPlace, bool acknowledge)
         => _assetLayers.NifSet(relPath, ops, sourceProvider, patchName, into, inPlace, acknowledge);
     public PlaceOutcome PlaceAssets(IReadOnlyList<PlaceRequest> requests, string? patchName, string? into) => _assetLayers.PlaceAssets(requests, patchName, into);
-
-    // The output area's tool-facing surface; the bodies are in OutputLocations.cs.
-    public SeqOutcome WriteSeq(string plugin, string? patchName, string? into, string? outputDir = null) => _outputLocations.WriteSeq(plugin, patchName, into, outputDir);
 
     /// <summary>The auto-spill results directory: <c>results</c> beside houseCARL.user.json.</summary>
     internal string ResultsDir { get; }
@@ -398,7 +390,6 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         => _reads.ResolveEffectChain(mgef, typesNarrow, limit);
 
     // The checks area's tool-facing surface; the bodies are in RecordChecks.cs.
-    public DialogueValidationReport ValidateDialogue(FormKey fk) => _checks.ValidateDialogue(fk);
     internal DialogueCheckResult CheckDialogue(IReadOnlyList<string>? seeds, int limit, bool countsOnly = false, RecordReads.PoleInfo? foldArm = null)
         => _checks.CheckDialogue(seeds, limit, countsOnly, foldArm);
     public ErrorCheckResult CheckErrors(IReadOnlyList<string>? plugins, int limit,
@@ -550,266 +541,6 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     /// <summary>Drop the asset resolver so the next asset query rebuilds it — the active mod/archive SET changed. Caller holds <see cref="_gate"/>.</summary>
     void InvalidateAssetResolver() { _assetResolver?.Dispose(); _assetResolver = null; }
 
-    /// <summary>The Papyrus source folders this modlist ships, in MO2's own VFS precedence off <see cref="AssetResolver.LooseRoots"/>; best-effort, and a read that threw sets <c>Failed</c>.</summary>
-    public (IReadOnlyList<PapyrusSourceRoot> Roots, string? GameDataSources, string? Warning, bool Failed) PapyrusSourceImportDirs()
-    {
-        IReadOnlyList<(string Name, string Dir)> roots;
-        string dataDir;
-        try { lock (_gate) { roots = Assets.LooseRoots; dataDir = _dataDir; } }
-        catch (Exception ex)
-        {
-            SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
-            // Says what failed and what it costs, and nothing about vanilla — this method cannot check the vanilla sources.
-            return (Array.Empty<PapyrusSourceRoot>(), null,
-                    "modlist scan: could not read the MO2 modlist to discover Papyrus source folders " +
-                    $"({ex.Message}) — none of your installed mods' source folders are on the import path for this compile.",
-                    true);
-        }
-        // The game's own Data root is split out here, where the data dir is known: a compiler-relative check would miss a Stock Game setup.
-        try
-        {
-            var (mods, gameData) = PapyrusSourceRoots.SplitGameData(PapyrusSourceRoots.Discover(roots), dataDir);
-            return (mods, gameData, null, false);
-        }
-        catch (Exception ex)
-        {
-            SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
-            return (Array.Empty<PapyrusSourceRoot>(), null,
-                    $"modlist scan: scanning the modlist for Papyrus source folders failed ({ex.Message}) — " +
-                    "pass the dependency source folders via import_dirs=/import_set= for this compile.",
-                    true);
-        }
-    }
-
-    // ---- decompiler class hierarchy (lazy, cached for process lifetime) ----------------------------------------
-
-    Dictionary<string, string>? _classParents;
-    string? _classParentsNote;
-    bool _classParentsToppedUp;
-    string? _classParentsTopUpMissing;
-    int _classParentsGen;                                        // bumped by every invalidate; a scan publishes only if it still matches
-    readonly object _classParentsLock = new();
-
-    /// <summary>Test seam: invoked in <see cref="ClassParentsForDecompile"/> after the gate is released and before the cache lock is taken; null in the product.</summary>
-    internal Action? BeforeClassParentsPublishForGuard;
-
-    /// <summary>Drop the cached hierarchy whenever <see cref="_modsDir"/> can have changed, since a stale tree's edges could suppress a cast the new order does not justify. Rebuilds lazily.</summary>
-    void InvalidateClassParents()
-    {
-        lock (_classParentsLock)
-        {
-            _classParents = null; _classParentsNote = null;
-            _classParentsToppedUp = false; _classParentsTopUpMissing = null;
-            _classParentsGen++;
-        }
-    }
-
-    /// <summary>The decompiler's child-to-parent class map: the cached vanilla baseline beside the exe, plus loose .psc headers across the MO2 mods tree. The top-up is RETRIED every call until it runs, so a baseline-only map is never cached as complete, and both degraded modes come back named with their cause. A published map is never mutated. Lock order is _gate then _classParentsLock.</summary>
-    public ClassParents ClassParentsForDecompile()
-    {
-        bool configured;
-        string? deriveError = null;
-        string modsDir;
-        int gen;
-        lock (_gate)
-        {
-            configured = _configured;
-            // Not fatal here, but the reason is carried out: it is why the top-up below cannot run.
-            if (configured)
-                try { EnsurePathsDerived(); }
-                catch (Exception ex) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); deriveError = ex.Message; }
-            modsDir = _modsDir;
-            lock (_classParentsLock) gen = _classParentsGen;     // taken with modsDir: every write of _modsDir invalidates under the gate
-        }
-        BeforeClassParentsPublishForGuard?.Invoke();             // test seam; null in the product
-        lock (_classParentsLock)
-        {
-            if (_classParents is null)
-            {
-                var (edges, note) = SkyWright.Core.PapyrusClassParents.LoadBaseline(
-                    Path.Combine(AppContext.BaseDirectory, "vanilla-class-parents.json"));
-                _classParents = edges;
-                _classParentsNote = note;
-            }
-            if (!_classParentsToppedUp)
-            {
-                string? missing =
-                    // An invalidate since the snapshot: configured, deriveError and modsDir may all be stale, so nothing is scanned or published.
-                    gen != _classParentsGen ? "the MO2 instance changed during this call; decompile again to read the new mods folder"
-                    : !configured ? "no MO2 instance is configured"
-                    : deriveError is not null ? $"the MO2 instance does not resolve ({deriveError})"
-                    : string.IsNullOrEmpty(modsDir) ? "the instance has no mods folder"
-                    : !Directory.Exists(modsDir) ? $"the mods folder '{modsDir}' does not exist"
-                    : null;
-                if (missing is null)
-                {
-                    // Publish-once: the walk fills a COPY, so a concurrent reader never sees a map being written.
-                    var topped = new Dictionary<string, string>(_classParents, StringComparer.OrdinalIgnoreCase);
-                    var scan = SkyWright.Core.PapyrusClassParents.AddFromPscHeaders(topped, new[] { modsDir });
-                    if (scan.RootsUnreadable > 0)
-                        // Nothing was read from the tree: the copy is dropped and the walk is retried next call.
-                        missing = $"the mods folder '{modsDir}' could not be listed";
-                    else
-                    {
-                        _classParents = topped;
-                        _classParentsToppedUp = true;
-                        if (scan.FilesFailed > 0)
-                            missing = $"{scan.FilesFailed} of {scan.FilesSeen} .psc file(s) under '{modsDir}' could not be read";
-                    }
-                }
-                _classParentsTopUpMissing = missing;
-            }
-            return new ClassParents(_classParents, _classParentsNote, _classParentsTopUpMissing);
-        }
-    }
-
-    /// <summary>Diagnostic snapshot for housecarl_load_order_status: the fresh profile composition plus the resolver's count, warnings and staleness flag. Forces the lazy build.</summary>
-    public LoadOrderStatusData StatusData()
-    {
-        // The view and the per-build fields beside it are snapshotted under ONE gate hold, so no status line mixes two builds.
-        LoadOrderResolver.IndexView view; IReadOnlyList<string> warnings; bool profileChanged; string profileDir; string profileName; string? instanceDir;
-        lock (_gate)
-        {
-            view = Resolver.Capture();                             // force build/refresh; one build for count + exclusions
-            warnings = _orderWarnings;
-            profileChanged = ProfileFilesChanged();
-            profileDir = _profileDir;
-            profileName = _profileName;                            // captured under the same gate — one snapshot, never re-derived at render
-            instanceDir = _instanceDir;                            // the configured MO2 instance folder; null ⇒ explicit-paths / unconfigured mode
-        }
-        var comp = Mo2LoadOrder.ReadComposition(profileDir);       // fresh composition (always current)
-        return new LoadOrderStatusData(
-            comp, warnings, view.PluginCount, _maxPlugins, profileChanged, profileDir, profileName, instanceDir, view.ExcludedPlugins,
-            view.Epoch, view.ContainedRecordCount);
-    }
-
-    /// <summary>Whole-order stats (forces the lazy build). A test seam: the probes warm the lazy index through it. No shipped caller.</summary>
-    public (int plugins, int records, int conflicts, int maxDepth, IReadOnlyList<string> loadFailures, string epoch) Stats()
-    {
-        var view = Resolver.Capture();          // one build for every counter in the line
-        return (view.PluginCount, view.RecordCount, view.ConflictCount, view.MaxDepth, view.LoadFailures, view.Epoch);
-    }
-
-    /// <summary>The LOCALIZED header flag of ONE plugin, for housecarl_load_order_status' filter= (#376): null when the name is not a plugin at all, else the three-way read, Unreadable included.</summary>
-    public LocalizedFlagRead? PluginLocalizedFlag(string pluginName)
-    {
-        LoadOrderResolver.IndexView view;
-        lock (_gate) { view = Resolver.Capture(); }
-        if (view.PluginPath(pluginName) is { } activePath) return WriteEngine.PluginIsLocalized(activePath);
-
-        string modsDir, dataDir, overwriteDir, profileDir;
-        try { lock (_gate) { EnsurePathsDerived(); modsDir = _modsDir; dataDir = _dataDir; overwriteDir = _overwriteDir; profileDir = _profileDir; } }
-        catch (Exception oomCheck) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(oomCheck); return null; }
-        Mo2Composition comp;
-        try { comp = Mo2LoadOrder.ReadComposition(profileDir); }
-        catch (Exception oomCheck) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(oomCheck); return null; }
-        // Only a name the profile lists as a plugin: a mod folder and a typo both have no header to read.
-        bool isPlugin = comp.OrderedPluginNames.Any(n => n.Equals(pluginName, StringComparison.OrdinalIgnoreCase))
-                        || comp.InactivePluginNames.Any(n => n.Equals(pluginName, StringComparison.OrdinalIgnoreCase))
-                        || comp.ImplicitPluginNames.Any(n => n.Equals(pluginName, StringComparison.OrdinalIgnoreCase));
-        if (!isPlugin) return null;
-        var loc = OutputLocations.LocatePluginFileOnDisk(comp, modsDir, dataDir, overwriteDir, pluginName, null, offerModParam: false);
-        if (loc.Path is { } path) return WriteEngine.PluginIsLocalized(path);
-        // Several folders provide the name: MO2 priority already decides which copy serves, so that copy answers.
-        if (loc.Ambiguous is { Count: > 0 } hits && hits.FirstOrDefault(h => h.Enabled) is { } served)
-            return WriteEngine.PluginIsLocalized(served.Path);
-        // Listed as a plugin, and no file behind the name serves it: the flag is not established.
-        return LocalizedFlagRead.Unreadable;
-    }
-
-    /// <summary>Read MO2's OWN local Nexus update cache — every managed mod's meta.ini Nexus fields — with NO network; only Nexus-linked mods become entries, and a missing mods folder is named.</summary>
-    public UpdateCacheData UpdateCache()
-    {
-        string modsDir, profileDir; string? instanceDir;
-        lock (_gate)
-        {
-            if (!_configured) throw NotConfigured();               // fresh install → the tool surfaces the prompt for the MO2 path
-            EnsurePathsDerived();                                  // instance mode: derive _modsDir/_profileDir from the ini (throws if unusable)
-            modsDir = _modsDir; profileDir = _profileDir; instanceDir = _instanceDir;
-        }
-
-        if (string.IsNullOrEmpty(modsDir) || !Directory.Exists(modsDir))
-            return new UpdateCacheData(modsDir, instanceDir, Array.Empty<ModUpdateEntry>(), new[] { $"the mods folder is missing: '{modsDir}'" }, 0);
-
-        // Enabled/disabled from the active profile, outside the gate; explicit-paths mode may have no profile.
-        var enabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var disabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!string.IsNullOrEmpty(profileDir) && Directory.Exists(profileDir))
-        {
-            var comp = Mo2LoadOrder.ReadComposition(profileDir);
-            foreach (var e in comp.EnabledMods) enabled.Add(e);
-            foreach (var d in comp.DisabledMods) disabled.Add(d);
-        }
-
-        IEnumerable<string> dirs;
-        try { dirs = Directory.EnumerateDirectories(modsDir); }
-        catch (Exception ex)
-        { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); return new UpdateCacheData(modsDir, instanceDir, Array.Empty<ModUpdateEntry>(), new[] { $"cannot list the mods folder '{modsDir}': {ex.Message}" }, 0); }
-
-        var entries = new List<ModUpdateEntry>();
-        int untracked = 0;
-        foreach (var dir in dirs)
-        {
-            var folder = Path.GetFileName(dir);
-            var metaPath = Path.Combine(dir, "meta.ini");
-            if (!File.Exists(metaPath)) { untracked++; continue; }     // separators / hand-installed mods carry no meta.ini
-            var meta = Mo2ModMeta.Read(metaPath);
-            if (meta is null || meta.ModId == 0) { untracked++; continue; }   // not a Nexus-linked mod → not update-checkable
-            bool? state = enabled.Contains(folder) ? true : disabled.Contains(folder) ? false : (bool?)null;
-            entries.Add(new ModUpdateEntry(
-                folder, state, meta.ModId, meta.Version, meta.NewestVersion, meta.IgnoredVersion, meta.LastNexusUpdate,
-                meta.InstalledFileIds));
-        }
-        entries.Sort((a, b) => string.Compare(a.Folder, b.Folder, StringComparison.OrdinalIgnoreCase));
-        return new UpdateCacheData(modsDir, instanceDir, entries, Array.Empty<string>(), untracked);
-    }
-
-    /// <summary>Inspect a named profile's composition without switching to it, off the cheap text-only <see cref="Mo2LoadOrder.ReadComposition"/>. Instance mode only; an unmatched name is reported with the available ones.</summary>
-    public NamedProfileResult NamedProfileComposition(string? requested)
-    {
-        string? instanceDir; string profilesRoot;
-        lock (_gate)
-        {
-            if (!_configured) throw NotConfigured();              // fresh install → the tool returns the prompt for the MO2 path
-            EnsurePathsDerived();                                 // instance mode: derive the active ProfileDir (cheap ini read; throws if the instance is unusable)
-            instanceDir = _instanceDir;
-            profilesRoot = instanceDir is null ? "" : (Path.GetDirectoryName(_profileDir.TrimEnd('\\', '/')) ?? "");
-        }
-
-        var name = string.IsNullOrWhiteSpace(requested) ? null : requested.Trim();
-        if (instanceDir is null)                                  // explicit-paths mode — no profiles root; the tool renders the instance-mode-only message
-            return new NamedProfileResult(InstanceMode: false, AvailableProfiles: Array.Empty<string>(), RequestedName: name, ResolvedProfileDir: null, Composition: null, Warnings: Array.Empty<string>());
-
-        var available = ListProfiles(profilesRoot);              // directory listing outside the gate — no lock held over I/O
-        if (name is null)                                        // no name → the discovery list only
-            return new NamedProfileResult(true, available, null, null, null, Array.Empty<string>());
-
-        var match = available.FirstOrDefault(p => string.Equals(p, name, StringComparison.OrdinalIgnoreCase));
-        if (match is null)                                       // named profile not found → report it with the available names, never an empty composition
-            return new NamedProfileResult(true, available, name, null, null, Array.Empty<string>());
-
-        var dir = Path.Combine(profilesRoot, match);
-        var warnings = new List<string>();                       // read notes (e.g. a missing modlist.txt), so a 0-mod profile is not mistaken for empty
-        var comp = Mo2LoadOrder.ReadComposition(dir, warnings);  // cheap text parse of THAT profile's loadorder/modlist/plugins — no index build, no switch
-        return new NamedProfileResult(true, available, match, dir, comp, warnings);
-    }
-
-    /// <summary>The usable profile names under <paramref name="profilesRoot"/>: one subfolder each, skipping folders with no loadorder.txt, sorted case-insensitively. Never throws.</summary>
-    static IReadOnlyList<string> ListProfiles(string profilesRoot)
-    {
-        if (profilesRoot.Length == 0) return Array.Empty<string>();
-        try
-        {
-            return Directory.EnumerateDirectories(profilesRoot)
-                .Where(d => File.Exists(Path.Combine(d, "loadorder.txt")))   // an opened MO2 profile has loadorder.txt — skip stray/never-opened folders
-                .Select(d => Path.GetFileName(d.TrimEnd('\\', '/')))
-                .Where(n => !string.IsNullOrEmpty(n))
-                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-        }
-        catch (Exception oomCheck) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(oomCheck); return Array.Empty<string>(); }                  // root vanished / access denied — empty, not a thrown status read
-    }
-
     /// <summary>True if any of the three MO2 profile files' stamps differs from the last build's baseline, compared by value. Caller holds <see cref="_gate"/>.</summary>
     bool ProfileFilesChanged()
     {
@@ -853,7 +584,6 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         _profileDir = p.ProfileDir; _modsDir = p.ModsDir; _dataDir = p.DataDir; _profileName = p.ProfileName; _overwriteDir = p.OverwriteDir;
         _outputInstanceRoots = p.InstanceRoots.ToArray();
         System.Threading.Interlocked.Increment(ref _gameRootsGen);   // the game roots moved → the runtime memo re-probes
-        InvalidateClassParents();                                // the mods tree may have moved — drop the cached hierarchy with it
         return true;
     }
 
@@ -905,13 +635,12 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     void EnsurePathsDerived()
     {
         if (_instanceDir is null) return;                        // explicit mode — roots configured directly
-        if (_profileDir.Length > 0) return;                      // already derived (a prior build / SetInstance); RederiveIfIniChanged owns later updates
+        if (_profileDir.Length > 0) return;                      // already derived by a prior build; RederiveIfIniChanged owns later updates
         var iniStamp = FileStamp.Of(Mo2Instance.IniPath(_instanceDir)); // stat BEFORE the read: an ini write during/after Resolve is caught next call
         var p = Mo2Instance.Resolve(_instanceDir);               // throws, naming the missing piece, if this is not a usable instance
         _profileDir = p.ProfileDir; _modsDir = p.ModsDir; _dataDir = p.DataDir; _profileName = p.ProfileName; _overwriteDir = p.OverwriteDir;
         _outputInstanceRoots = p.InstanceRoots.ToArray();
         _iniStamp = iniStamp;
-        InvalidateClassParents();                                // _modsDir just gained a value — a cache built before derivation is baseline-only
     }
 
     Mo2Roots ILoadOrderHost.CaptureRoots()
@@ -1027,43 +756,10 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         return Path.GetFileName(t).Equals("Data", StringComparison.OrdinalIgnoreCase) ? (Path.GetDirectoryName(t) ?? t) : t;
     }
 
-    /// <summary>Point houseCARL at an MO2 instance folder: validate it, re-point the live service, and persist the choice. Nothing changes or persists on failure.</summary>
-    public (Mo2InstancePaths paths, bool persisted, string? persistError, string? persistNote) SetInstance(string instanceDir)
-    {
-        // The ini baseline is statted BEFORE Resolve reads the instance, the same discipline as every other baseline here.
-        var iniStamp = FileStamp.Of(Mo2Instance.IniPath(instanceDir.Trim()));
-        var paths = Mo2Instance.Resolve(instanceDir);            // throws if not a usable MO2 instance — the tool renders the reason
-        lock (_writeGate)                                        // an instance switch waits for any in-flight write, so one can never tear across instances
-        lock (_gate)
-        {
-            _instanceDir = paths.InstanceDir;
-            _dataDir = paths.DataDir; _modsDir = paths.ModsDir; _profileDir = paths.ProfileDir; _profileName = paths.ProfileName;
-            _overwriteDir = paths.OverwriteDir;
-            _outputInstanceRoots = paths.InstanceRoots.ToArray();
-            _iniStamp = iniStamp;
-            _configured = true;
-            _resolver?.Dispose(); _resolver = null;              // force a rebuild against the new instance on the next query
-            _assetResolver?.Dispose(); _assetResolver = null;    // the asset resolver rebuilds against the new instance too
-            _resolvedPaths = Array.Empty<string>();
-            _profileStamps = new FileStamp[ProfileFileNames.Length];   // unset — the next build records fresh baselines against the new profile
-            _orderWarnings = Array.Empty<string>();
-            InvalidateClassParents();                            // every sibling cache drops on a switch — the hierarchy too
-            System.Threading.Interlocked.Increment(ref _gameRootsGen);   // a new instance may be a different game install — the runtime memo must re-probe rather than adjudicate against the old exe
-        }
-        var (persisted, persistError, persistNote) = PersistInstanceDir(paths.InstanceDir);
-        return (paths, persisted, persistError, persistNote);
-    }
-
-    /// <summary>Persist the chosen instance dir through the shared <see cref="UserConfigStore"/> (read-modify-write); a write failure is reported rather than swallowed.</summary>
-    (bool ok, string? error, string? note) PersistInstanceDir(string instanceDir)
-        => _store.Update(c => c.Mo2InstanceDir = instanceDir);
-
     /// <summary>The prompt shown while unconfigured; one string because <see cref="ConfigPromptOrNull"/> and the <see cref="Resolver"/> getter's backstop must say the same thing.</summary>
     const string NotConfiguredText =
-        "houseCARL has no Mod Organizer 2 instance configured yet. Ask the user which MO2 instance folder to use — the " +
-        "folder that contains ModOrganizer.ini (for a Wabbajack / portable list, that's the list's install folder). You " +
-        "may help locate it, but do NOT silently pick one when more than one MO2 install exists: list the candidates you " +
-        "found and let the user choose. State which folder you're using, then call " + ToolNames.SetMo2Instance + " with that path.";
+        "SkyWright has no Mod Organizer 2 instance configured; choose Load > MO2 Profile, select the intended " +
+        "instance folder containing ModOrganizer.ini, then retry.";
 
     /// <summary>Tools call this FIRST: the unconfigured prompt as a normal result string, else null — the MCP framework rewrites a thrown exception to a generic message.</summary>
     public string? ConfigPromptOrNull() { lock (_gate) { return _configured ? null : NotConfiguredText; } }

@@ -294,53 +294,5 @@ internal static class WriteSentences
             "the records WERE created and this block is only a render of them — compare rendered vs total rather than "
           + "reading the list as the whole answer. Do NOT re-issue the create to widen it: that allocates the records again";
 
-        // ---- write_seq -------------------------------------------------------------------------------
-        [MustState("NOTHING was written")]
-        internal const string SeqUnchanged =
-            "the destination already held EXACTLY these bytes, so NOTHING was written";
-
-        [MustState("nothing was lost")]
-        internal const string SeqReplacedSameBytes =
-            "the file already at that path held EXACTLY these bytes; it was rewritten only because its timestamp "
-          + "could not be refreshed in place, so nothing was lost.";
-
-        [MustState("keeps no backup")]
-        internal const string SeqReplacedUserFolder =
-            "a .seq was already at that path and has been OVERWRITTEN; houseCARL keeps no backup, and in a folder "
-          + "you named that file may have been the mod's own shipped .seq.";
-
-        [MustState("was overwritten", "houseCARL's own earlier output")]
-        internal const string SeqReplacedOwnFolder =
-            "the previous .seq in that houseCARL folder was overwritten (houseCARL's own earlier output — the "
-          + "ordinary regenerate case).";
-
-        [MustState("has been stamped forward", "contents untouched", ToolNames.Check + " findings=[\"dialogue\"] with the quest in seeds=", "no longer reads")]
-        internal const string SeqTimestampRefreshed =
-            "its mtime was older than the plugin and has been stamped forward (contents untouched); "
-          + ToolNames.Check + " findings=[\"dialogue\"] with the quest in seeds= compares those two mtimes in its SEQ staleness check, so this file "
-          + "no longer reads as stale — for the copy the load order actually serves, which is this one only if this "
-          + "folder wins the SEQ\\ conflict.";
-
-        [MustState("NOTHING was written", "lists only quests with the Start Game Enabled flag")]
-        internal const string SeqNoQuests =
-            "a .seq lists only quests with the Start Game Enabled flag, so none is needed and NOTHING was written";
-
-        [MustState("consulted no load-order build", "not a dropped field")]
-        internal const string SeqNoEpoch =
-            "a .seq is derived from the plugin FILE alone (its FormID encoding is load-order-independent), so this "
-          + "call consulted no load-order build — the absent stamp is a fact, not a dropped field.";
-
-        [MustState("does not verify", "use " + ToolNames.Check + " findings=[\"dialogue\"] with the quest in seeds=")]
-        internal const string SeqStandingLimit =
-            "this makes the quest(s) START at game start; it does not verify the quest or its dialogue is otherwise "
-          + "well-formed (use " + ToolNames.Check + " findings=[\"dialogue\"] with the quest in seeds= for the dialogue "
-          + "graph — that family validates the topics and quests you name and will not sweep the whole order).";
-
-        [MustState("nothing is missing from the FILE", "writes the .seq again")]
-        internal const string SeqListCutRemedy =
-            "the .seq itself carries ALL of them — nothing is missing from the FILE. Re-run only if you need this LIST "
-          + "widened: for a plugin OUTSIDE a houseCARL folder with no lane named, that writes the .seq again into "
-          + "ANOTHER fresh mod folder (name into=/out_path=, or let a plugin in its own houseCARL folder default "
-          + "there — at any named destination a byte-identical .seq is left untouched)";
     }
 }

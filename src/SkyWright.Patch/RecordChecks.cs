@@ -23,13 +23,6 @@ internal sealed class RecordChecks
 
     internal RecordChecks(ICheckHost host) => _host = host;
 
-    /// <summary>The on-demand whole-topic dialogue-graph validator: a DIAL validates its own graph, a QUST fans out to
-    /// every topic it owns, everything judged against the resolved winners. Never throws over a verify step — a
-    /// mid-run failure rides <see cref="DialogueValidationReport.CheckError"/>, a bad input is a named
-    /// <see cref="DialogueValidationReport.Error"/>.</summary>
-    public DialogueValidationReport ValidateDialogue(FormKey fk)
-        => DialogueValidate.Run(_host.Resolver, _host.Assets, fk, null, ForceLoadedPluginNames(_host.CaptureRoots().ProfileDir));
-
     /// <summary>The force-loaded plugin names in <paramref name="profileDir"/>, for a check that must not blame a modder
     /// for content they did not author. Null, never an empty set, when the MO2 profile cannot be read.</summary>
     static IReadOnlyCollection<string>? ForceLoadedPluginNames(string profileDir)
@@ -38,7 +31,7 @@ internal sealed class RecordChecks
         return err is null ? names : null;
     }
 
-    /// <summary>The merged <c>check</c> surface's dialogue family: <see cref="ValidateDialogue"/> over a seed list,
+    /// <summary>The merged <c>check</c> surface's dialogue family: <see cref="DialogueValidate"/> over a seed list,
     /// tallied for one section of a merged response. Deliberately thin — the family's own grammar (seed parse,
     /// cost refusal, seed budget, tally) lives in <see cref="DialogueSweep"/> rather than in this file.</summary>
     /// <param name="foldArm">an already-probed OFF-ORDER plugin, folded in at the END of the order, opened once for

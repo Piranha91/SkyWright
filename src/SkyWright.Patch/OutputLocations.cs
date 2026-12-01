@@ -13,7 +13,7 @@ internal interface IOutputHost : ILoadOrderHost
 /// <summary>The roots and the built resolver's plugin names, null when none is built, from one hold of the head's index lock, so a stem check never mixes two instances.</summary>
 internal readonly record struct OutputRoots(Mo2Roots Roots, IReadOnlyList<string>? BuiltPluginNames);
 
-// The output folders (rider, patch and the .seq writer), owned-folder resolution and plugin-locate-on-disk; contract in docs/architecture/output-and-artifacts.md.
+// The output folders (rider and patch), owned-folder resolution and plugin-locate-on-disk.
 internal sealed class OutputLocations
 {
     /// <summary>Every head member the output area takes, and nothing else.</summary>
@@ -24,7 +24,7 @@ internal sealed class OutputLocations
     /// <summary>Serializes a fresh houseCARL folder's check-then-create; taken last, after the write gate and the index lock, and never takes the index lock.</summary>
     internal readonly object FolderAllocationGate = new();
 
-    /// <summary>The resolved output location for a NON-.esp rider: the directory to WRITE into, the mod-folder ROOT cleanup operates on, whether THIS call created it fresh, and the folder's <paramref name="Stem"/> without the "houseCARL - " prefix; contract in docs/architecture/output-and-artifacts.md.</summary>
+    /// <summary>The resolved output location for a NON-.esp rider: the directory to WRITE into, the mod-folder ROOT cleanup operates on, whether THIS call created it fresh, and the folder's <paramref name="Stem"/> without the "houseCARL - " prefix.</summary>
     public readonly record struct RiderFolder(string OutputDir, string ModFolder, bool CreatedFresh, string Stem);
 
     /// <summary>How ONE rider lane names the mod folder it creates — the calling tool's own statement, the way <see cref="FreshPatchRemedy"/> is for the record lanes. <paramref name="RefuseTaken"/> is set only by a lane whose artifact's exact basename is load-bearing; <paramref name="Noun"/> is what the lane writes, for the patch=/into= refusal.</summary>
@@ -62,153 +62,6 @@ internal sealed class OutputLocations
         }
     }
 
-    /// <summary>The <c>Scripts\</c> output folder for a compiled .pex, under a houseCARL mod folder, which MO2 deploys into the game's Data\Scripts.</summary>
-    public RiderFolder ResolveCompiledScriptFolder(string? patchName, string? into)
-    {
-        var f = ResolvePatchModFolder(patchName, into, "houseCARL_Scripts", new RiderNaming("patch", Noun: ".pex"));
-        var scripts = Path.Combine(f.ModFolder, "Scripts");
-        Directory.CreateDirectory(scripts);
-        return f with { OutputDir = scripts };
-    }
-
-    /// <summary>The out_path= lane for a compiled .pex: the caller names a mod-folder ROOT and houseCARL appends <c>Scripts\</c>; <paramref name="deployWarning"/> is non-null when that path is one the game will not auto-load from. Contract in docs/architecture/output-and-artifacts.md.</summary>
-    public RiderFolder ResolveExplicitScriptFolder(string outputDir, out string? deployWarning)
-        => ResolveExplicitRiderFolder(outputDir, "Scripts", ScriptOutputContract, out deployWarning);
-
-    /// <summary>The same out_path= contract for the SEQ rider, with <c>SEQ\</c> appended; it exists because the in-place .esp lane leaves the .esp in the mod's own folder, which the default .seq output model does not serve.</summary>
-    public RiderFolder ResolveExplicitSeqFolder(string outputDir, out string? deployWarning)
-        => ResolveExplicitRiderFolder(outputDir, "SEQ", SeqOutputContract, out deployWarning);
-
-    /// <summary><see cref="ResolveExplicitSeqFolder(string, out string?)"/> over roots the caller captured.</summary>
-    RiderFolder ResolveExplicitSeqFolder(Mo2Roots roots, string outputDir, out string? deployWarning)
-        => ResolveExplicitRiderFolder(roots, outputDir, "SEQ", SeqOutputContract, out deployWarning);
-
-    /// <summary>The shared body of the out_path= lanes: refuse an unusable path, normalize the root, apply <paramref name="contract"/>, create the folder, and hand back a user-owned RiderFolder. One body, so the rules cannot drift per artifact.</summary>
-    RiderFolder ResolveExplicitRiderFolder(
-        string outputDir, string sub,
-        Func<string, string, string, string, (string dir, bool appended, string? deployWarning)> contract,
-        out string? deployWarning)
-        // cheap: roots for the deployability check, NO resolver build
-        => ResolveExplicitRiderFolder(_host.ConfiguredRoots().Roots, outputDir, sub, contract, out deployWarning);
-
-    /// <summary>The out_path= body over roots the caller captured; no lock held, so the create runs outside the index lock.</summary>
-    RiderFolder ResolveExplicitRiderFolder(
-        Mo2Roots roots, string outputDir, string sub,
-        Func<string, string, string, string, (string dir, bool appended, string? deployWarning)> contract,
-        out string? deployWarning)
-    {
-        var given = (outputDir ?? "").Trim().Trim('"');
-        if (PathArguments.NotAbsolute(given, "out_path", $"the mod-folder root to write into (houseCARL appends {sub}\\)",
-                                      "C:\\MO2\\mods\\MyMod") is { } notAbsolute)
-            throw new InvalidOperationException(notAbsolute);
-        string root;
-        try { root = Path.GetFullPath(given); }
-        catch (Exception ex) { throw new InvalidOperationException($"out_path '{outputDir}' is not a usable path ({ex.Message})."); }
-        if (File.Exists(root))
-            throw new InvalidOperationException($"out_path '{root}' is a file, not a folder. Give a mod-folder root — houseCARL appends {sub}\\.");
-
-        var (outDir, appended, warn) = contract(root, roots.ModsDir, roots.DataDir, roots.OverwriteDir);
-        // A plain message for a folder that cannot be created, rather than a generic internal failure.
-        try { Directory.CreateDirectory(outDir); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { throw new InvalidOperationException($"out_path: couldn't create the output folder '{outDir}' ({ex.Message}). Check the path and that it's writable."); }
-        deployWarning = warn;
-        // ModFolder stays accurate though cleanup is bypassed: the subfolder's parent, else the path given.
-        var modRoot = appended ? root : (Path.GetDirectoryName(outDir.TrimEnd('\\', '/')) ?? outDir);
-        return new RiderFolder(outDir, modRoot, CreatedFresh: false, FolderStem(modRoot));   // user-owned: residue cleanup never touches it
-    }
-
-    /// <summary>Pure, filesystem-free resolution of the out_path= contract for <c>Scripts\</c>, so it is testable without an MO2 instance; returns the final dir, whether the segment was appended, and the deployWarning.</summary>
-    internal static (string scriptsDir, bool appendedScripts, string? deployWarning) ScriptOutputContract(
-        string outputDir, string modsDir, string dataDir, string overwriteDir = "")
-    {
-        var (scriptsDir, appended, deployable) = SubfolderOutputContract(outputDir, "Scripts", modsDir, dataDir, overwriteDir);
-        string? warn = deployable ? null :
-            $"note: '{scriptsDir}' isn't a folder MO2 (or the game) auto-loads scripts from, so the compiled .pex won't " +
-            "deploy on its own — it compiled fine, but you must place it where the game loads scripts yourself: a mod's " +
-            "own Scripts\\ folder (<mods>\\<YourMod>\\Scripts), the MO2 overwrite folder, or the game's <Data>\\Scripts.";
-        return (scriptsDir, appended, warn);
-    }
-
-    /// <summary><see cref="ScriptOutputContract"/>'s twin for the <c>.seq</c>: the same pure path contract with <c>SEQ\</c> appended, and a warning worded for what a mis-placed .seq costs.</summary>
-    internal static (string seqDir, bool appendedSeq, string? deployWarning) SeqOutputContract(
-        string outputDir, string modsDir, string dataDir, string overwriteDir = "")
-    {
-        var (seqDir, appended, deployable) = SubfolderOutputContract(outputDir, "SEQ", modsDir, dataDir, overwriteDir);
-        string? warn = deployable ? null :
-            $"note: '{seqDir}' isn't a folder MO2 (or the game) reads SEQ files from, so the game will NOT see this .seq — " +
-            "the file is correct, but until it sits somewhere loaded the plugin's start-game-enabled quests stay silently " +
-            "dead. Put it in a mod's own SEQ\\ folder (<mods>\\<YourMod>\\SEQ — enabled in MO2), the MO2 overwrite folder, or the game's <Data>\\SEQ.";
-        return (seqDir, appended, warn);
-    }
-
-    /// <summary>The shared pure core of the out_path= contracts: append <paramref name="sub"/> to a mod-folder root, never doubling a segment already there, and decide deployability. The deploy shape rule is in docs/architecture/output-and-artifacts.md; the per-artifact sentence stays with each caller.</summary>
-    static (string dir, bool appendedSub, bool deployable) SubfolderOutputContract(
-        string outputDir, string sub, string modsDir, string dataDir, string overwriteDir = "")
-    {
-        // A drive root keeps its separator: trimming "C:\" gives the drive-RELATIVE "C:", which resolves elsewhere.
-        var root = IsRoot(outputDir) ? outputDir : outputDir.TrimEnd('\\', '/');
-        bool already = Path.GetFileName(root).Equals(sub, StringComparison.OrdinalIgnoreCase);
-        var dir = already ? root : Path.Combine(root, sub);
-        return (dir, !already,
-            IsModDeployFolder(dir, modsDir) || IsDataDeployFolder(dir, dataDir) || IsDataDeployFolder(dir, overwriteDir));
-    }
-
-    /// <summary>Is this path a filesystem root whose trailing separator is part of its meaning — <c>C:\</c>, where trimming yields the drive-relative <c>C:</c>?</summary>
-    static bool IsRoot(string path)
-    {
-        try { return string.Equals(Path.GetPathRoot(path), path, StringComparison.OrdinalIgnoreCase); }
-        catch { return false; }
-    }
-
-    /// <summary>A deploy folder MO2 actually serves: exactly <c>&lt;modsDir&gt;\&lt;modFolder&gt;\&lt;sub&gt;</c>. The rule is about shape, not the segment's name, so every lane shares it; an empty mods root is false.</summary>
-    static bool IsModDeployFolder(string outDir, string modsDir)
-    {
-        if (string.IsNullOrEmpty(modsDir)) return false;
-        var modFolder = Path.GetDirectoryName(outDir.TrimEnd('\\', '/'));       // expect <mods>\<modFolder>
-        return modFolder is not null && PathEquals(Path.GetDirectoryName(modFolder), modsDir);
-    }
-
-    /// <summary>A direct game install loads exactly <c>&lt;dataDir&gt;\&lt;sub&gt;</c>, never Data\Sub\…; an empty data dir is false.</summary>
-    static bool IsDataDeployFolder(string outDir, string dataDir)
-    {
-        if (string.IsNullOrEmpty(dataDir)) return false;
-        return PathEquals(Path.GetDirectoryName(outDir.TrimEnd('\\', '/')), dataDir);
-    }
-
-    /// <summary>Case-insensitive equality of two paths after normalization and a trailing-separator trim, with no filesystem access; a null left side is never equal.</summary>
-    static bool PathEquals(string? a, string b)
-    {
-        if (a is null) return false;
-        return Path.GetFullPath(a).TrimEnd('\\', '/').Equals(Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>The <c>Source\Scripts\</c> output folder for a decompiled .psc — the SE-canonical layout, under the same default patch stem as the compile lane so decompile, edit and compile accumulate in one folder.</summary>
-    public RiderFolder ResolveDecompiledSourceFolder(string? patchName, string? into)
-    {
-        var f = ResolvePatchModFolder(patchName, into, "houseCARL_Scripts", new RiderNaming("patch", Noun: ".psc"));
-        var src = Path.Combine(f.ModFolder, "Source", "Scripts");
-        Directory.CreateDirectory(src);
-        return f with { OutputDir = src };
-    }
-
-    /// <summary>The <c>out_path=</c> lane for a decompiled .psc: the caller names a folder and the .psc lands straight in it, nothing appended, since a .psc is source a compiler reads rather than a file the game loads, so there is no deployability question. Reads no instance state, takes no lock, and runs with no instance configured.</summary>
-    public static RiderFolder ResolveExplicitSourceFolder(string outPath)
-    {
-        var given = (outPath ?? "").Trim().Trim('"');
-        if (PathArguments.NotAbsolute(given, "out_path", "the folder the .psc should land in", "C:\\work\\sources") is { } notAbsolute)
-            throw new InvalidOperationException(notAbsolute);
-        string root;
-        try { root = Path.GetFullPath(given); }
-        catch (Exception ex) { throw new InvalidOperationException($"out_path '{outPath}' is not a usable path ({ex.Message})."); }
-        if (File.Exists(root))
-            throw new InvalidOperationException($"out_path '{root}' is a file, not a folder. Give the folder the .psc should land in.");
-        try { Directory.CreateDirectory(root); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { throw new InvalidOperationException($"out_path: couldn't create the output folder '{root}' ({ex.Message}). Check the path and that it's writable."); }
-        return new RiderFolder(root, root, CreatedFresh: false, FolderStem(root));   // caller-owned: cleanup never touches it
-    }
-
     /// <summary>Clean up after a rider that failed having cut a fresh folder: a folder holding nothing but our own meta.ini is deleted, one holding real output is kept and its path returned to name, and a reused into= folder is never touched. Best-effort, and never masks the rider's own outcome.</summary>
     internal static string? RemoveOrNameRiderResidue(RiderFolder folder)
     {
@@ -224,158 +77,6 @@ internal sealed class OutputLocations
         }
         catch (IOException) { return Directory.Exists(root) ? root : null; }
         catch (UnauthorizedAccessException) { return Directory.Exists(root) ? root : null; }
-    }
-
-    // ---- write the start-game-enabled-quest .seq file ----
-
-    /// <summary>The <c>SEQ\</c> output folder for a generated <c>.seq</c>, under a houseCARL mod folder, which MO2 deploys into the game's <c>Data\SEQ</c>, over a snapshot the caller captured.</summary>
-    RiderFolder ResolveSeqFolder(OutputRoots snapshot, string? patchName, string? into)
-    {
-        var f = ResolvePatchModFolder(snapshot, patchName, into, "houseCARL_SEQ", new RiderNaming("patch", Noun: ".seq"));
-        var seq = Path.Combine(f.ModFolder, "SEQ");
-        Directory.CreateDirectory(seq);
-        return f with { OutputDir = seq };
-    }
-
-    /// <summary>The patch stem of the houseCARL folder <paramref name="pluginPath"/> lives in, so the <c>.seq</c> defaults beside the <c>.esp</c>; only when that folder is the canonical one for this plugin, so a later <c>into=</c> resolves to exactly it, else null.</summary>
-    static string? OwnedPluginFolderStem(Mo2Roots roots, string pluginPath)
-    {
-        var dir = Path.GetDirectoryName(pluginPath);
-        if (dir is null || Path.GetDirectoryName(dir) is not { } parent || !PathEquals(parent, roots.ModsDir)) return null;
-        if (!IsHouseCarlOwned(dir)) return null;
-        var stem = PatchStem(Path.GetFileName(pluginPath));
-        return Path.GetFileName(dir).Equals(ModFolderName(stem), StringComparison.OrdinalIgnoreCase) ? stem : null;
-    }
-
-    /// <summary>Write a plugin's start-game-enabled-quest <c>.seq</c> — the file the engine reads to actually start those quests — into <c>&lt;ModFolder&gt;\SEQ\</c>, defaulting to the plugin's own houseCARL folder when it lives in one. Serialized on the write gate.
-    /// <para><paramref name="outputDir"/> is the out_path= contract, and wins over <paramref name="patchName"/> and <paramref name="into"/>. A plugin with no such quests writes nothing and cuts no folder, and a destination already holding exactly these bytes is reported as such rather than rewritten; both are stated explicitly, since an unstated skip reads as a silent failure.</para></summary>
-    public SeqOutcome WriteSeq(string plugin, string? patchName, string? into, string? outputDir)
-    {
-        if (string.IsNullOrWhiteSpace(plugin))
-            return SeqOutcome.Fail("no source given. Pass source= the plugin whose start-game-enabled quests need a .seq — its filename (e.g. 'MyQuestMod.esp') or an absolute path.");
-        plugin = plugin.Trim().Trim('"');
-
-        // Lock order is the write gate then the index lock; contract in docs/architecture/load-order-service.md.
-        lock (_host.WriteGate)                                           // one write at a time: locate, build, resolve, commit
-        {
-            // Source resolution through the shared locate contract; the arm that resolved decides which .seq you get.
-            OutputRoots snapshot;
-            Mo2Roots roots;
-            string pluginPath, resolvedFrom;
-            try
-            {
-                // One capture for the locate, the owned-folder check and the folder resolve; unconfigured fails with the prompt.
-                snapshot = _host.ConfiguredRoots();
-                roots = snapshot.Roots;
-                var comp = Mo2LoadOrder.ReadComposition(roots.ProfileDir);   // cheap text parse — no index build
-                var loc = LocatePluginFileOnDisk(comp, roots, plugin, null, offerModParam: false);
-                // The locate refusal names what it could not find; this adds what THIS tool accepts.
-                if (loc.Error is not null)
-                    return SeqOutcome.Fail($"{loc.Error} Pass source= the plugin's FILENAME (located across your MO2 mod folders, the overwrite folder and game Data) or an ABSOLUTE path to the .esp/.esm/.esl.");
-                if (loc.Ambiguous is { } hits)
-                    return SeqOutcome.Fail($"'{Path.GetFileName(plugin)}' is provided by {hits.Count} locations — name the one you mean by absolute path: "
-                                         + string.Join("; ", hits.Select(h => $"{h.Where} -> {h.Path}")));
-                pluginPath = loc.Path!;
-                resolvedFrom = loc.Where;
-            }
-            catch (Exception ex) { return SeqOutcome.Fail(ex.Message); }
-
-            if (!PluginExts.Contains(Path.GetExtension(pluginPath), StringComparer.OrdinalIgnoreCase))
-                return SeqOutcome.Fail($"'{Path.GetFileName(pluginPath)}' is not a plugin (.esp/.esm/.esl).");
-
-            // Build the .seq from the plugin: a read-only overlay, disposed inside, so no handle is held at rest.
-            SeqFile.SeqBuild built;
-            try { built = SeqFile.Build(pluginPath); }
-            catch (Exception ex)
-            { return SeqOutcome.Fail($"could not read '{Path.GetFileName(pluginPath)}' as a plugin: {ex.Message}"); }
-
-            // No SGE quests: write nothing, cut no folder, and still carry UserChoseOutput, a fact about the CALL.
-            if (built.Quests.Count == 0)
-                return new SeqOutcome(true, null, null, null, built.Quests, built.PluginFileName, false)
-                    { ResolvedFrom = resolvedFrom, PluginPath = pluginPath, UserChoseOutput = !string.IsNullOrWhiteSpace(outputDir) };
-
-            // Output folder: out_path= wins, else the plugin's own houseCARL folder, else a fresh one or into=/patch.
-            bool chosenOutput = !string.IsNullOrWhiteSpace(outputDir);
-            string? autoInto = (!chosenOutput && string.IsNullOrWhiteSpace(into) && string.IsNullOrWhiteSpace(patchName))
-                ? OwnedPluginFolderStem(roots, pluginPath) : null;
-            RiderFolder rf;
-            string? deployWarning = null;
-            try
-            {
-                rf = chosenOutput
-                    ? ResolveExplicitSeqFolder(roots, outputDir!, out deployWarning)
-                    : ResolveSeqFolder(snapshot, patchName, autoInto ?? into);
-            }
-            catch (InvalidOperationException ex) { return SeqOutcome.Fail(ex.Message); }
-
-            var seqName = Path.GetFileNameWithoutExtension(pluginPath) + ".seq";
-            var dest = Path.Combine(rf.OutputDir, seqName);
-
-            // Identical bytes are reported, not rewritten, but an identical file OLDER than the plugin is stamped
-            // forward for the mtime-based staleness test, and a failed touch falls THROUGH to the real write.
-            bool sameBytes = SameBytesOnDisk(dest, built.Bytes), identical = sameBytes, touched = false;
-            if (identical && !RefreshSeqTimestamp(dest, pluginPath, out touched)) identical = false;
-            if (identical)
-                return new SeqOutcome(true, null, dest, rf.ModFolder, built.Quests, built.PluginFileName, autoInto is not null)
-                    { ResolvedFrom = resolvedFrom, PluginPath = pluginPath, Unchanged = true, TimestampRefreshed = touched,
-                      UserChoseOutput = chosenOutput, DeployWarning = deployWarning };
-
-            // On out_path= the replaced file may be the mod's own .seq, and an identical replace lost nothing.
-            bool replaced = File.Exists(dest);
-            bool replacedSameBytes = replaced && sameBytes;
-
-            // Atomic write of <plugin>.seq under SEQ\.
-            try { AtomicFile.WriteAllBytes(dest, built.Bytes); }
-            catch (Exception ex)
-            {
-                var residue = RemoveOrNameRiderResidue(rf);             // nothing landed → a fresh folder is an orphan
-                return SeqOutcome.Fail($"could not write '{seqName}': {ex.Message}"
-                    + (residue is null ? "" : $" The freshly created folder was left at '{residue}'.")
-                    // out_path bypasses cleanup, so its SEQ\ folder is still there, and this call may not have cut it.
-                    + (chosenOutput ? $" (the '{rf.OutputDir}' folder is left in place — houseCARL never removes a folder you named.)" : ""));
-            }
-
-            // Integrity: the on-disk size matches the bytes built, so success is never claimed falsely.
-            long size; try { size = new FileInfo(dest).Length; } catch { size = -1; }
-            if (size != built.Bytes.Length)
-                return SeqOutcome.Fail($"wrote '{seqName}' but its on-disk size ({size}) does not match the {built.Bytes.Length} expected byte(s) — verify before relying on it.");
-
-            return new SeqOutcome(true, null, dest, rf.ModFolder, built.Quests, built.PluginFileName, autoInto is not null)
-                { ResolvedFrom = resolvedFrom, PluginPath = pluginPath, Replaced = replaced,
-                  ReplacedSameBytes = replacedSameBytes,
-                  UserChoseOutput = chosenOutput, DeployWarning = deployWarning };
-        }
-    }
-
-    /// <summary>Keep a skipped write honest against the mtime-based .seq staleness test by stamping a byte-identical but older file forward; <paramref name="touched"/> says whether a stamp was needed, and false means it was needed and failed, so the caller does the real write.</summary>
-    static bool RefreshSeqTimestamp(string seqPath, string pluginPath, out bool touched)
-    {
-        touched = false;
-        try
-        {
-            var seqTime = File.GetLastWriteTimeUtc(seqPath);
-            var pluginTime = File.GetLastWriteTimeUtc(pluginPath);
-            if (seqTime >= pluginTime) return true;                 // already newer — the staleness test is satisfied
-            // Now is not enough against a plugin stamped in the FUTURE, so stamp past the plugin and then verify.
-            var target = pluginTime > DateTime.UtcNow ? pluginTime.AddSeconds(1) : DateTime.UtcNow;
-            File.SetLastWriteTimeUtc(seqPath, target);
-            if (File.GetLastWriteTimeUtc(seqPath) < File.GetLastWriteTimeUtc(pluginPath)) return false;
-            touched = true;
-            return true;
-        }
-        catch { return false; }
-    }
-
-    /// <summary>Does <paramref name="path"/> already hold exactly <paramref name="bytes"/>? Any IO problem answers false, because a wrong true here leaves a stale .seq reported as current.</summary>
-    static bool SameBytesOnDisk(string path, byte[] bytes)
-    {
-        try
-        {
-            var fi = new FileInfo(path);
-            if (!fi.Exists || fi.Length != bytes.Length) return false;
-            return File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes);
-        }
-        catch { return false; }
     }
 
     /// <summary>The MO2 mod-folder name for a patch stem; the prefix is the human-visible ownership signal, while the meta.ini marker is the structural one.</summary>
@@ -433,7 +134,7 @@ internal sealed class OutputLocations
         return string.IsNullOrEmpty(name) ? "Patch" : name;
     }
 
-    /// <summary>The given stem if it is free, else the first free "<c>&lt;stem&gt;_NNN</c>"; free means no mod folder of that name exists AND no active plugin is named "<c>&lt;stem&gt;.esp</c>". Auto-suffix rule and its two refusing lanes in docs/architecture/output-and-artifacts.md.
+    /// <summary>The given stem if it is free, else the first free "<c>&lt;stem&gt;_NNN</c>"; free means no mod folder of that name exists AND no active plugin is named "<c>&lt;stem&gt;.esp</c>".
     /// <para><paramref name="writes"/> is the calling lane's own statement of the file it emits and the parameter that names it, so a shadow refusal never sends a caller to a parameter their tool lacks. Both refusals need <paramref name="stemFromCaller"/>: a shadow, and a taken stem under <paramref name="refuseTaken"/>, refuse only the name the CALLER passed, while a defaulted stem is suffixed either way.</para></summary>
     internal static string UniqueStem(Mo2Roots roots, IReadOnlySet<string> active, string stem, bool stemFromCaller, PatchStemShadow.Target? writes,
                       StemRefusal? refuseTaken = null)
@@ -508,7 +209,7 @@ internal sealed class OutputLocations
         return set;
     }
 
-    /// <summary>The four-step <c>into=</c> extend resolver, shared by the .esp write path and the rider and asset path so "extend my renamed patch" behaves identically everywhere; the arms and their ownership gate are in docs/architecture/output-and-artifacts.md. <paramref name="needEsp"/> tightens the canonical arm for the record lane. Works over the caller's captured <paramref name="roots"/>.
+    /// <summary>The four-step <c>into=</c> extend resolver, shared by the .esp write path and the rider and asset path so "extend my renamed patch" behaves identically everywhere. <paramref name="needEsp"/> tightens the canonical arm for the record lane. Works over the caller's captured <paramref name="roots"/>.
     /// <para><paramref name="freshPatch"/> is the calling operation's own statement of how it can create a patch, and <paramref name="noFreshRule"/> the same statement from a lane the enum cannot express, saying WHY there is no fresh route; each refusal is ONE sentence with the nearest owned patches named inside it (#359, #380).</para></summary>
     internal static string ResolveOwnedPatchFolder(Mo2Roots roots, string into, bool needEsp,
                                    FreshPatchRemedy freshPatch = FreshPatchRemedy.None, string? noFreshRule = null,
@@ -731,7 +432,7 @@ internal sealed class OutputLocations
         return null;
     }
 
-    /// <summary>A mod folder is houseCARL-owned iff its <c>meta.ini</c> carries the marker; fail-safe, so a missing or stripped one reads as NOT owned. Ownership contract in docs/architecture/output-and-artifacts.md.</summary>
+    /// <summary>A mod folder is houseCARL-owned iff its <c>meta.ini</c> carries the marker; fail-safe, so a missing or stripped one reads as NOT owned.</summary>
     static bool IsHouseCarlOwned(string folder) => HousecarlOwnerMeta.MarksOwned(folder);
 
     /// <summary>Write the new mod folder's <c>meta.ini</c>: the <c>[houseCARL]</c> ownership marker plus a minimal <c>[General]</c> for MO2's display.</summary>
