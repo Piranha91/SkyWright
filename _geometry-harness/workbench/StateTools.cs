@@ -822,6 +822,7 @@ internal sealed class StateTools
                     var sc = SceneOr(s, out var none); if (sc is null) return none!;
                     var u = sc.Session.Undo();
                     sc.AfterStage();
+                    if (u is null && sc.Session.WriteRunning is { } writing) return Refuse(EditSession.WhileWriting(writing));
                     if (u is null) return Refuse(sc.Session.Written.Count > 0 ? "there is no staged edit to undo; a written edit is undone with revert, which removes it from its patch." : "there is no staged edit to undo.");
                     said = u.Batch is { } ub ? $"undid the nudge of {NudgeRule.BatchLabel(ub)}: every object of it is back where it was" : u.Disable ? $"undid the disable of {u.Ref}: it is shown again" : $"undid {u.Ref}: back at {EditSession.Describe(u.Before)}";
                     break;

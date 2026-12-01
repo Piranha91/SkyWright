@@ -297,6 +297,25 @@ public sealed class StateToolsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Undo_while_a_write_runs_answers_that_the_staged_edits_are_held_and_changes_nothing()
+    {
+        await Ok("workbench_act", A(("verb", "select"), ("ref", RefKey)));
+        await Ok("workbench_act", A(("verb", "stage"), ("delta", new[] { 0f, 50f, 0f })));
+        var staged = _scene.Session.Pending.ToList();
+        // a write into a plugin is running: the window holds the staged edits until it ends
+        var hold = _ui.Invoke(() => _scene.Session.HoldStaging("Held.esp"));
+        try
+        {
+            Assert.Equal(EditSession.WhileWriting("Held.esp"), await Refused("workbench_act", A(("verb", "undo"))));
+            Assert.Equal(staged, _scene.Session.Pending);
+        }
+        finally { _ui.Invoke(hold.Dispose); }
+        // the hold ends with the write: the undo takes the edit back as usual
+        await Ok("workbench_act", A(("verb", "undo")));
+        Assert.Empty(_scene.Session.Pending);
+    }
+
+    [Fact]
     public async Task Commit_previews_by_default_writes_only_when_asked_and_says_why_it_was_refused()
     {
         await Ok("workbench_act", A(("verb", "select"), ("conflict", 1)));
