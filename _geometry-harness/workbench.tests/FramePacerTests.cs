@@ -180,10 +180,13 @@ public class FramePacerTests
         var c = new PaceChoice(Period);
         c.Observed(new(0, 1)); c.Observed(new(3 * Period, 2));
         c.Paused();
-        c.Observed(new(10_000, 3)); c.Observed(new(10_000 + Period, 4));
+        c.Observed(new(10_000, 3));
+        Assert.Equal(3 * Period, c.LastIntervalMs, 6); // first sample after a reset cannot bridge the pause
+        c.Observed(new(10_000 + Period, 4));
         Assert.False(c.OnClock);
         c.Failed();
         c.Observed(new(20_000, 5));
+        Assert.Equal(Period, c.LastIntervalMs, 6);     // the failure boundary cannot produce an interval either
         for (ulong frame = 6; frame < 36; frame++) c.Observed(new(20_000 + (frame - 5) * Period, frame));
         Assert.False(c.OnClock);
     }
