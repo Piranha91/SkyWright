@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Mutagen.Bethesda.Plugins;
+using SkyWright.Core;
 using Workbench;
 using ViewProbe;
 using Xunit;
@@ -261,6 +262,36 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         var tb = P(await Ok("workbench_act", A(("verb", "repair_take_back"))), "said").GetString()!;
         Assert.StartsWith("took back the repair: removed WbNavRcFail.esp and its mod folder 'houseCARL - WbNavRcFail'", tb);
         Assert.Equal(before, Listing(_w.Output));
+    }
+
+    /// <summary>Re-review must-fix 3: a choice for the repaired navmesh's cell that no longer fits (it names an element the
+    /// cell does not have) refuses the repair in one sentence whose way out is the repair bar's own "Parent records", and the
+    /// desk then lists that cell for it (the button is enabled on it); nothing is written.</summary>
+    [Fact]
+    public async Task A_stale_choice_refuses_the_repair_with_the_repair_bars_own_way_out_and_lists_the_record()
+    {
+        var desk = _surface.Desk;
+        var target = new WriteTarget(_w.Instance, "P", _w.DataDir, _w.Output);
+        var cell = FormKey.Factory(Cell00);
+        var before = Listing(_w.Output);
+        await Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        ParentChoices.Offer(target, cell, new[] { new ParentTake(cell, "NoSuchElement", "Skyrim.esm") });
+        try
+        {
+            var refused = await Assert.ThrowsAsync<RepairParentsOpen>(() => desk.WriteAsync(_surface.Rows[0], "WbNavStale"));
+            Assert.Contains("not written", refused.Message);
+            Assert.Contains("NoSuchElement", refused.Message);
+            Assert.Contains("\"Parent records\" beside Write repair", refused.Message);
+            Assert.DoesNotContain("Write patch", refused.Message);
+            Assert.DoesNotContain("\n", refused.Message);
+            var o = desk.OpenParents;
+            Assert.NotNull(o);
+            Assert.Equal((target, "WbNavStale.esp"), (o!.Value.Target, o.Value.Plugin));
+            Assert.Equal(new[] { cell }, o.Value.Open.Select(x => x.Record).Distinct());
+            Assert.Null(desk.Made);
+            Assert.Equal(before, Listing(_w.Output));
+        }
+        finally { ParentChoices.Offer(target, cell, Array.Empty<ParentTake>()); }
     }
 
     /// <summary>C2707 (r14): a write the houseCARL writer refuses before it writes (the preview's first edit names a record

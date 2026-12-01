@@ -14,6 +14,11 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     internal SkyWright.Core.Mo2FolderPaths Folders { get; } = SkyWright.Core.Mo2Instance.Folders(Instance);
     internal string ModsDir => Folders.ModsDir;
     internal string ProfileDir => Path.Combine(Folders.ProfilesDir, Profile);
+
+    /// <summary>The target's load order as the in-process houseCARL service reads it: the profile's lists over the game's
+    /// Data folder, the mods folder and MO2's overwrite folder, relocated or not. Every read of the target's plugins in
+    /// order goes through this one, so none misses a plugin MO2 put in overwrite.</summary>
+    internal SkyWright.Core.Mo2OrderResult LoadOrder() => SkyWright.Core.Mo2LoadOrder.Build(ProfileDir, ModsDir, DataDir, Folders.OverwriteDir);
     public override string ToString() => $"instance '{Instance}', profile '{Profile}'" + (Output is null ? "" : $", output '{Output}'");
 }
 
@@ -36,7 +41,7 @@ internal sealed class PatchWriter : IAsyncDisposable
     static void Preflight(WriteTarget target, string corpusPath)
     {
         if (target.Output is null)
-            throw new InvalidOperationException($"writes to {target} are refused: no Output Folder is chosen; choose one in the launcher or set WB_OUTPUT (the instance's mods folder itself is allowed).");
+            throw new InvalidOperationException($"writes to {target} are refused: no Output Folder is chosen; choose an Output Folder on the Start page (the instance's mods folder itself is allowed).");
         if (OutputFolderRule.Check(target.PatchRoot, target.Instance, target.Profile, target.Game) is { } why)
             throw new InvalidOperationException($"writes to {target} are refused: {why}");
         if (!File.Exists(corpusPath))
@@ -59,6 +64,11 @@ internal sealed class PatchWriter : IAsyncDisposable
     /// (<see cref="HousecarlAnswer"/>, the app's one reading of a refusal).</summary>
     internal async Task<string> CallAsync(string tool, Dictionary<string, object?> args, CancellationToken ct = default) =>
         HousecarlAnswer.Checked(tool, await _library.CallAsync(tool, args, ct));
+
+    /// <summary>One houseCARL tool call's answer as the tool gave it, a refusal included (for a json answer whose refusal
+    /// carries data, such as a dry run's parent_conflicts). The caller reads it; nothing is checked here.</summary>
+    internal Task<string> CallRawAsync(string tool, Dictionary<string, object?> args, CancellationToken ct = default) =>
+        _library.CallAsync(tool, args, ct);
 
     /// <summary>The reads <see cref="DisableRule"/> is asked with at a commit, through this writer's own houseCARL; kept, so
     /// the large-reference lists are read once per load order.</summary>
@@ -132,7 +142,7 @@ internal sealed class PatchWriter : IAsyncDisposable
     /// <summary>Write (or dry-run) the net edits into one new patch, after checking each edit's <c>Before</c> is the
     /// winner the server reads. Returns the tool's own text.</summary>
     internal async Task<string> CommitAsync(IReadOnlyList<PendingEdit> net, string patchName, bool dryRun, string? into = null,
-                                            float tolerance = 0.01f, CancellationToken ct = default, string? outPath = null)
+                                            float tolerance = 0.01f, CancellationToken ct = default, string? outPath = null, SentChoices? choices = null)
     {
         if (net.Count == 0) throw new InvalidOperationException("there are no staged edits to write; move, rotate or disable a reference first.");
         foreach (var e in net)
@@ -144,14 +154,9 @@ internal sealed class PatchWriter : IAsyncDisposable
             if (e.Disable && DisableRule.Refusal(await DisableRule.ReadAsync(Rules, e.Ref)) is { } no)
                 throw new InvalidOperationException(no);
         }
-        var args = new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun };
-        if (into is not null) args["into"] = into;
-        else
-        {
-            args["patch"] = patchName;
-            // a trial patch goes to its own folder (item 8); otherwise manual mode writes under the Output Folder
-            if ((outPath ?? Target.Output) is { } o) args["out_path"] = o;
-        }
+        // the record view's choices for the parents this write carries (a trial's and a proof's as much as the commit's)
+        choices ??= await ParentGate.ChoicesForAsync(this, ApplyArgs(net, patchName, dryRun: true, into, outPath, SentChoices.None(Target)), ct);
+        var args = ApplyArgs(net, patchName, dryRun, into, outPath, choices);
         Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) ({net.Count(e => e.Disable)} disable(s)) to {Target}, {(into is not null ? $"into '{into}'" : $"new patch '{patchName}'")}");
         var answer = await CallAsync("housecarl_apply", args, ct);
         if (!dryRun && net.Any(e => e.Disable))
@@ -160,18 +165,35 @@ internal sealed class PatchWriter : IAsyncDisposable
             var plugin = patchName.EndsWith(".esp", StringComparison.OrdinalIgnoreCase) ? patchName : patchName + ".esp";
             var folder = into ?? Recheck.PatchFolder(outPath ?? Target.PatchRoot, plugin);
             var file = into is not null ? Directory.EnumerateFiles(into, "*.esp").FirstOrDefault() ?? Path.Combine(into, plugin) : Path.Combine(folder, plugin);
-            var order = SkyWright.Core.Mo2LoadOrder.Build(Target.ProfileDir, Target.ModsDir, Target.DataDir).OrderedPaths;
+            var order = Target.LoadOrder().OrderedPaths;
             foreach (var e in net.Where(e => e.Disable)) DisableReadBack.Check(order, file, e.Ref);
             answer += $"\nread back by Mutagen from {file}: {net.Count(e => e.Disable)} disable(s), each the winner's flags with 0x800 added, in the winner's group, every other field equal.";
         }
         return answer;
     }
 
+    /// <summary>The <c>housecarl_apply</c> arguments of a commit of <paramref name="net"/>: its ops, into the new patch
+    /// <paramref name="patchName"/> (a trial's or proof's own folder, else the Output Folder) or <paramref name="into"/>, with
+    /// the modder's choices for the parent records the write carries (<see cref="ParentChoices"/>), whatever the patch is called.</summary>
+    internal Dictionary<string, object?> ApplyArgs(IReadOnlyList<PendingEdit> net, string patchName, bool dryRun, string? into, string? outPath, SentChoices choices)
+    {
+        var args = new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun };
+        if (choices.Takes.Count > 0) args["parent_takes"] = ParentChoices.Wire(choices.Takes);
+        if (into is not null) args["into"] = into;
+        else
+        {
+            args["patch"] = patchName;
+            // a trial patch goes to its own folder (item 8); otherwise manual mode writes under the Output Folder
+            if ((outPath ?? Target.Output) is { } o) args["out_path"] = o;
+        }
+        return args;
+    }
+
     /// <summary>The app's commit of the staged edits (<see cref="WorkbenchHost.CommitAsync"/>): a real write is refused
     /// when a mod folder in the patch root already holds the plugin name, and when a staged nudge is not proven or was
     /// rejected (Gate F, <see cref="NudgeRule.CommitRefusal"/>); then <see cref="CommitAsync"/> writes.</summary>
     internal async Task<string> CommitStagedAsync(IReadOnlyList<PendingEdit> net, string patchName, bool dryRun,
-                                                  Func<Mutagen.Bethesda.Plugins.FormKey, bool> proving, CancellationToken ct = default)
+                                                  Func<Mutagen.Bethesda.Plugins.FormKey, bool> proving, SentChoices? choices = null, CancellationToken ct = default)
     {
         var plugin = WorkbenchHost.PluginName(patchName);
         if (!dryRun && Directory.Exists(Target.PatchRoot)
@@ -179,19 +201,18 @@ internal sealed class PatchWriter : IAsyncDisposable
             throw new InvalidOperationException($"the mod folder '{Path.GetFileName(holder)}' already holds {plugin}; write to a new patch name.");
         // Gate F: a nudge the probes have not proven, or rejected, is not written
         if (!dryRun && NudgeRule.CommitRefusal(net, proving) is { } unproven) throw new InvalidOperationException(unproven);
-        return await CommitAsync(net, patchName, dryRun, ct: ct);
+        return await CommitAsync(net, patchName, dryRun, ct: ct, choices: choices);
     }
 
-    /// <summary>One sentence naming the parent records a placement override carries with it (stage-2 review L-b): the
-    /// write path carries each edited reference's CELL, and for an exterior its WRLD, built from each plugin's own changes
-    /// when the patch is written (two plugins changing one property differently refuse the write), so a patch loaded last
-    /// masks any later edit to those records.</summary>
-    internal static string ParentRecordsSentence(IEnumerable<(Mutagen.Bethesda.Plugins.FormKey Ref, Mutagen.Bethesda.Plugins.FormKey? Cell)> edits,
-                                                 Mutagen.Bethesda.Plugins.FormKey? worldspace)
+    /// <summary>One sentence naming the parent records a write carries with it (stage-2 review L-b), as the core's dry run
+    /// names them (<c>parent_records</c>, <see cref="ParentAnswer.Carried"/>): built from each plugin's own changes when the
+    /// patch is written, so a patch loaded last masks any later edit to those records. Null when the core names none.</summary>
+    internal static string? ParentRecordsSentence(IReadOnlyList<(Mutagen.Bethesda.Plugins.FormKey Record, string RecordType)> carried)
     {
-        var cells = edits.Select(e => e.Cell is { } c ? c.ToString() : $"(the cell of {e.Ref}, not recorded by the scene)").Distinct().ToList();
-        string parents = (cells.Count == 1 ? "cell " : "cells ") + string.Join(", ", cells)
-                         + (worldspace is { IsNull: false } w ? $" and worldspace {w}" : "");
+        if (carried.Count == 0) return null;
+        var kinds = carried.GroupBy(c => c.RecordType, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (g.Count() == 1 ? g.Key + " " : g.Key + "s ") + string.Join(", ", g.Select(c => c.Record.ToString()).Distinct())).ToList();
+        string parents = kinds.Count == 1 ? kinds[0] : string.Join(", ", kinds.Take(kinds.Count - 1)) + " and " + kinds[^1];
         return $"The patch also carries {parents}, built from each plugin's own changes to them, so loaded last it masks any later edit to those records.";
     }
 
