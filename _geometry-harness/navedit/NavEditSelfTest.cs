@@ -65,13 +65,59 @@ static class NavEditSelfTest
                         SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(failure);
                         return 0;
                     }), error);
-                    if (rc == 0 || Directory.Exists(root)) return "memory failure left output or reported success";
-                    if (error.ToString().Trim() != "navedit: there is not enough memory to finish; close other programs and try again.")
+                    if (rc != NavEditCli.OutOfMemoryExit || Directory.Exists(root)) return $"memory failure left output or exited {rc}, not {NavEditCli.OutOfMemoryExit}";
+                    if (error.ToString().Trim() != NavEditCli.OutOfMemorySentence)
                         return "memory failure did not return one plain remedy";
                 }
                 return null;
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        });
+
+        // A memory failure that reaches navedit still wrapped (an InvalidOperationException around it, as a library rethrows
+        // it) is the machine's, never a refusal: the memory sentence and its own exit code, not the wrapper's message and 2.
+        Case("wrapped-memory-failure-is-not-a-refusal", () =>
+        {
+            using var error = new StringWriter();
+            int rc = NavEditCli.Run(() => throw new InvalidOperationException("wrapper", new OutOfMemoryException("test only")), error);
+            return rc == NavEditCli.OutOfMemoryExit && error.ToString().Trim() == NavEditCli.OutOfMemorySentence
+                ? null : $"exit {rc}, said '{error.ToString().Trim()}'";
+        });
+
+        // The core says its one-sentence errors as InvalidOperationException: one reached through a verb (here Mo2LoadOrder's
+        // refusal of a profile file that is not valid UTF-8, met by navedit plan) is that sentence alone and exit 2, never a
+        // crash with a stack trace.
+        Case("core-sentence-through-a-verb-is-a-refusal", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "navedit-core-sentence-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var profile = Path.Combine(root, "instance", "profiles", "P");
+                Directory.CreateDirectory(profile); Directory.CreateDirectory(Path.Combine(root, "instance", "mods"));
+                Directory.CreateDirectory(Path.Combine(root, "game", "Data"));
+                File.WriteAllBytes(Path.Combine(profile, "plugins.txt"), new byte[] { 0x2A, 0x41, 0xFF, 0xFE, 0x2E, 0x65, 0x73, 0x70, 0x0A });
+                File.WriteAllBytes(Path.Combine(profile, "loadorder.txt"), new byte[] { 0x41, 0xFF, 0xFE, 0x2E, 0x65, 0x73, 0x70, 0x0A });
+                File.WriteAllText(Path.Combine(profile, "modlist.txt"), "");
+                var edits = Path.Combine(root, "edits.json"); File.WriteAllText(edits, "{\"edits\": []}");
+                var flags = new Dictionary<string, string> { ["--edits"] = edits, ["--out"] = Path.Combine(root, "plan.json"),
+                    ["--instance"] = Path.Combine(root, "instance"), ["--game"] = Path.Combine(root, "game"), ["--profile"] = "P" };
+                using var error = new StringWriter();
+                int rc = NavEditCli.Run(() => NavEditCli.Plan(flags), error);
+                var said = error.ToString().Trim();
+                return rc == 2 && said.StartsWith("The MO2 profile file '", StringComparison.Ordinal) && said.Contains("re-save it from MO2", StringComparison.Ordinal)
+                       && !said.Contains('\n') && !said.Contains("   at ", StringComparison.Ordinal)
+                    ? null : $"exit {rc}, said '{said}'";
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        });
+
+        // An MO2 instance whose folders cannot be resolved stays a refusal (exit 2) in its own sentence.
+        Case("unresolvable-instance-is-a-refusal", () =>
+        {
+            using var error = new StringWriter();
+            var flags = new Dictionary<string, string> { ["--edits"] = "edits.json", ["--out"] = "plan.json", ["--instance"] = "relative-instance", ["--game"] = "game", ["--profile"] = "p" };
+            int rc = NavEditCli.Run(() => NavEditCli.Plan(flags), error);
+            return rc == 2 && error.ToString().Contains("relative-instance", StringComparison.Ordinal) ? null : $"exit {rc}, said '{error.ToString().Trim()}'";
         });
 
         Case("owned-write-missing-master", () =>

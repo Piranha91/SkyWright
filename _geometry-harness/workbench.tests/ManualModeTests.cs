@@ -460,6 +460,33 @@ public sealed class LauncherProcessTests
         return File.Exists(here) ? here : Path.Combine(TestBuild.Layout.Root, "SkyWright.exe");
     }
 
+    /// <summary>Resolves when the started app says its state tools are served on <paramref name="port"/> (its own readiness
+    /// line, so the test talks to this app and only once it listens), or fails with the app's own sentence when it says they
+    /// could not be started (the port taken meanwhile, say) or exits first.</summary>
+    static Task Served(Process p, int port, Action<DataReceivedEventHandler> subscribe)
+    {
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        subscribe((_, e) =>
+        {
+            if (e.Data is null) return;
+            if (e.Data.Contains($"served at http://127.0.0.1:{port}/", StringComparison.Ordinal)) ready.TrySetResult();
+            else if (e.Data.Contains("MCP state tools not started", StringComparison.Ordinal)) ready.TrySetException(new Xunit.Sdk.XunitException(e.Data.Trim()));
+        });
+        p.EnableRaisingEvents = true;
+        p.Exited += (_, _) => ready.TrySetException(new Xunit.Sdk.XunitException($"the app exited (exit {p.ExitCode}) before it served its state tools on port {port}"));
+        if (p.HasExited) ready.TrySetException(new Xunit.Sdk.XunitException($"the app exited before it served its state tools on port {port}"));
+        return ready.Task;
+    }
+
+    /// <summary>A client for the app's state server. The SDK's default client first probes with server/discover for at most
+    /// 5 s and then falls back to initialize; a probe answered after that cut-off has already set the probe's protocol version
+    /// as the HTTP header, so the fallback's initialize is refused ("The MCP-Protocol-Version header value '2026-07-28' does
+    /// not match body params.protocolVersion value '2025-11-25'"). A freshly started app's first answer can take that long, so
+    /// the probe waits for the answer, bounded by the 60 s initialization timeout instead.</summary>
+    internal static Task<McpClient> Connect(int port) => McpClient.CreateAsync(
+        new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri($"http://127.0.0.1:{port}/"), TransportMode = HttpTransportMode.StreamableHttp }),
+        new McpClientOptions { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan });
+
     [Fact]
     public async Task B11_workbench_with_no_bundle_serves_the_launcher_before_any_scene()
     {
@@ -473,26 +500,19 @@ public sealed class LauncherProcessTests
         var output = new System.Text.StringBuilder();
         p.OutputDataReceived += (_, e) => { if (e.Data is not null) lock (output) output.AppendLine(e.Data); };
         p.ErrorDataReceived += (_, e) => { if (e.Data is not null) lock (output) output.AppendLine(e.Data); };
+        var served = Served(p, port, h => p.OutputDataReceived += h);
         p.BeginOutputReadLine(); p.BeginErrorReadLine();
         try
         {
-            string? text = null;
-            var clock = Stopwatch.StartNew();
-            while (text is null && clock.Elapsed < TimeSpan.FromSeconds(60) && !p.HasExited)
-            {
-                try
-                {
-                    await using var c = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
-                    { Endpoint = new Uri($"http://127.0.0.1:{port}/"), TransportMode = HttpTransportMode.StreamableHttp }));
-                    var r = await c.CallToolAsync("workbench_state", new Dictionary<string, object?> { ["project"] = new[] { "launcher" } });
-                    text = string.Join("\n", r.Content.OfType<TextContentBlock>().Select(b => b.Text));
-                    Assert.False(r.IsError == true, "workbench_state launcher refused: " + text);
-                }
-                catch (System.Net.Http.HttpRequestException) { await Task.Delay(500); }
-            }
-            string log; lock (output) log = output.ToString();
-            Assert.True(text is not null, $"no launcher answered on port {port} (exited: {p.HasExited}, exit {(p.HasExited ? p.ExitCode : 0)}): {log[^Math.Min(600, log.Length)..]}");
-            using var d = JsonDocument.Parse(text!);
+            string Log() { lock (output) { var log = output.ToString(); return log[^Math.Min(600, log.Length)..]; } }
+            if (await Task.WhenAny(served, Task.Delay(TimeSpan.FromSeconds(90))) != served)
+                Assert.Fail($"the app did not say it serves its state tools on port {port} within 90 s: {Log()}");
+            await served;
+            await using var c = await Connect(port);
+            var r = await c.CallToolAsync("workbench_state", new Dictionary<string, object?> { ["project"] = new[] { "launcher" } });
+            var text = string.Join("\n", r.Content.OfType<TextContentBlock>().Select(b => b.Text));
+            Assert.False(r.IsError == true, "workbench_state launcher refused: " + text);
+            using var d = JsonDocument.Parse(text);
             Assert.True(d.RootElement.TryGetProperty("launcher", out _), text);
         }
         finally { if (!p.HasExited) p.Kill(entireProcessTree: true); }
@@ -514,23 +534,18 @@ public sealed class LauncherProcessTests
         psi.Environment["WB_LOG_DIR"] = tmp;
         psi.Environment["WB_SETTINGS"] = Path.Combine(tmp, "workbench-settings.json");
         using var p = Process.Start(psi)!;
-        p.OutputDataReceived += (_, _) => { }; p.ErrorDataReceived += (_, _) => { };
+        p.ErrorDataReceived += (_, _) => { };
+        var ready = Served(p, port, h => p.OutputDataReceived += h);
         p.BeginOutputReadLine(); p.BeginErrorReadLine();
         try
         {
-            bool served = false;
             var clock = Stopwatch.StartNew();
-            while (!served && clock.Elapsed < TimeSpan.FromSeconds(60) && !p.HasExited)
-            {
-                try
-                {
-                    await using var c = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
-                    { Endpoint = new Uri($"http://127.0.0.1:{port}/"), TransportMode = HttpTransportMode.StreamableHttp }));
-                    var r = await c.CallToolAsync("workbench_state", new Dictionary<string, object?> { ["project"] = new[] { "launcher" } });
-                    served = r.IsError != true;
-                }
-                catch (System.Net.Http.HttpRequestException) { await Task.Delay(500); }
-            }
+            if (await Task.WhenAny(ready, Task.Delay(TimeSpan.FromSeconds(90))) != ready)
+                Assert.Fail($"the app did not say it serves its state tools on port {port} within 90 s");
+            await ready;
+            bool served;
+            await using (var c = await Connect(port))
+                served = (await c.CallToolAsync("workbench_state", new Dictionary<string, object?> { ["project"] = new[] { "launcher" } })).IsError != true;
             Assert.True(served, $"no launcher answered on port {port}");
             p.Refresh();
             while (p.MainWindowHandle == IntPtr.Zero && clock.Elapsed < TimeSpan.FromSeconds(90)) { await Task.Delay(200); p.Refresh(); }

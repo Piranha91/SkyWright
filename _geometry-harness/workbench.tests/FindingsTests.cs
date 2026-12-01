@@ -11,6 +11,8 @@ using ModelContextProtocol.Protocol;
 using Workbench;
 using Xunit;
 
+[assembly: Xunit.TestFramework("WorkbenchTests.ShellFirstFramework", "workbench.tests")]
+
 namespace WorkbenchTests;
 
 /// <summary>Tests that set the window's shared state (<see cref="Shell"/>'s statics) run one at a time.</summary>
@@ -26,6 +28,31 @@ public sealed class ShellCollection
         t.SetApartmentState(ApartmentState.STA); t.Start(); ready.Wait();
         return d!;
     });
+
+    /// <summary>The app's types that hold window controls in statics (Shell, the Start tab, the views): each builds them in
+    /// its type initializer, on whatever thread first touches the type.</summary>
+    internal static List<Type> WindowTypes() => typeof(PatchWriter).Assembly.GetTypes()
+        .Where(t => !t.ContainsGenericParameters && t.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            .Any(f => typeof(DispatcherObject).IsAssignableFrom(f.FieldType) && f.IsInitOnly))
+        .ToList();
+
+    /// <summary>Runs those type initializers on the shell-tests thread, so the controls are its whichever test (on any thread,
+    /// in any order) touches a window type later. Without this the first toucher won, and a test on this thread then failed
+    /// with "The calling thread cannot access this object" (H3g, since 24 November). <see cref="ShellFirstFramework"/> calls it
+    /// before any test is found or run.</summary>
+    internal static void OwnTheWindowControls()
+    {
+        var types = WindowTypes();
+        Ui.Value.Invoke(() => { foreach (var t in types) System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(t.TypeHandle); });
+    }
+}
+
+/// <summary>xunit's own framework, which first gives the window's static controls to the shell-tests thread
+/// (<see cref="ShellCollection.OwnTheWindowControls"/>): its constructor runs before discovery and before any test, on one
+/// thread. A module initializer was tried first and was not enough: a test thread could run while it was still running.</summary>
+public sealed class ShellFirstFramework : Xunit.Sdk.XunitTestFramework
+{
+    public ShellFirstFramework(Xunit.Abstractions.IMessageSink messageSink) : base(messageSink) => ShellCollection.OwnTheWindowControls();
 }
 
 /// <summary>H3's fixture: a hand-built bundle with a verify-bundle verdict of its own, so the
@@ -337,6 +364,23 @@ public sealed class FindingsTests
         }
         finally { foreach (var v in new[] { "WB_RUNCONTROL", "WB_SEVERITY", "WB_OUT" }) Environment.SetEnvironmentVariable(v, null); }
         return (args, failed);
+    }
+
+    /// <summary>H3g's intermittent: a window type's static controls belong to the thread that ran its type initializer, which
+    /// was whichever test thread touched any of its statics first, so a test on the shell-tests thread could find them owned by
+    /// another. Here another thread touches each such type first; every static control must still be the shell-tests thread's.</summary>
+    [Fact]
+    public void H3g0_the_window_controls_belong_to_the_shell_tests_thread_whichever_thread_touches_them_first()
+    {
+        var types = ShellCollection.WindowTypes();
+        Assert.Contains(types, t => t.FullName == "Workbench.Shell");
+        var first = new Thread(() => { foreach (var t in types) System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(t.TypeHandle); });
+        first.SetApartmentState(ApartmentState.STA); first.Start(); first.Join();
+        var foreign = types.SelectMany(t => t.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(f => typeof(DispatcherObject).IsAssignableFrom(f.FieldType))
+                .Select(f => (Name: $"{t.Name}.{f.Name}", Value: f.GetValue(null) as DispatcherObject)))
+            .Where(x => x.Value is { Dispatcher: { } d } && d != ShellCollection.Ui.Value).Select(x => x.Name).ToList();
+        Assert.True(foreign.Count == 0, "owned by another thread: " + string.Join(", ", foreign));
     }
 
     [Theory]
