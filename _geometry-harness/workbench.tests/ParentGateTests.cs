@@ -429,6 +429,26 @@ public sealed class ParentGateTests : IDisposable
         finally { Forget(); }
     }
 
+    /// <summary>Re-review S4, S8: the count's "not counted" for want of an Output Folder names no environment variable and says
+    /// where to choose one; the writer's own refusal says the same; a parent list that could not be read is one sentence with
+    /// something to try.</summary>
+    [Fact]
+    public async Task TheSentencesNameNoVariableAndSayWhatToTry()
+    {
+        Assert.Contains("choose an Output Folder on the Start page", WorkbenchHost.NoOutputFolder);
+        var refused = await Assert.ThrowsAnyAsync<Exception>(async () =>
+        {
+            await using var w = PatchWriter.OpenInProcess(Target with { Output = null }, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
+        });
+        Assert.Contains("choose an Output Folder on the Start page", refused.Message);
+        foreach (var s in new[] { WorkbenchHost.NoOutputFolder, refused.Message, WorkbenchHost.ParentsUnreadSentence("the file is locked.") })
+        {
+            Assert.DoesNotContain("WB_", s);
+            Assert.DoesNotContain(". ", s.TrimEnd('.'));   // one sentence
+        }
+        Assert.EndsWith("then click Parent records again.", WorkbenchHost.ParentsUnreadSentence("the file is locked."));
+    }
+
     [Fact]
     public void AnAnswerWithoutJsonListsNothingOpen()
     {

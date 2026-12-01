@@ -36,7 +36,7 @@ internal sealed class PatchWriter : IAsyncDisposable
     static void Preflight(WriteTarget target, string corpusPath)
     {
         if (target.Output is null)
-            throw new InvalidOperationException($"writes to {target} are refused: no Output Folder is chosen; choose one in the launcher or set WB_OUTPUT (the instance's mods folder itself is allowed).");
+            throw new InvalidOperationException($"writes to {target} are refused: no Output Folder is chosen; choose an Output Folder on the Start page (the instance's mods folder itself is allowed).");
         if (OutputFolderRule.Check(target.PatchRoot, target.Instance, target.Profile, target.Game) is { } why)
             throw new InvalidOperationException($"writes to {target} are refused: {why}");
         if (!File.Exists(corpusPath))

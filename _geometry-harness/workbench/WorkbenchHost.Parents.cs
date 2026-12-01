@@ -42,6 +42,9 @@ internal sealed partial class WorkbenchHost
 
     bool IsLatest(int ask) => ask == Volatile.Read(ref _countAsk);
 
+    /// <summary>Why the parent values are not counted while no Output Folder is chosen (the writer opens only with one).</summary>
+    internal const string NoOutputFolder = "no Output Folder is chosen, so there is no patch to count for: choose an Output Folder on the Start page";
+
     /// <summary>The count beside Write patch: the core's count of values open (<see cref="ParentAnswer.OpenCount"/>); hidden
     /// while there is none; a count that could not be read says so, with its reason on hover.</summary>
     void ShowParentCount(int open, string? unread = null)
@@ -64,7 +67,8 @@ internal sealed partial class WorkbenchHost
         if (!_window.Dispatcher.CheckAccess()) { _window.Dispatcher.BeginInvoke(ScheduleParentCount); return; }
         int ask = NextAsk();
         var net = _session.Net();
-        if (net.Count == 0 || TargetFromEnv() is null) { _lastParents = null; ShowParentCount(0); return; }
+        if (net.Count == 0 || TargetFromEnv() is not { } target) { _lastParents = null; ShowParentCount(0); return; }
+        if (target.Output is null) { _lastParents = null; ShowParentCount(0, NoOutputFolder); return; }
         var writer = WriterAsync();   // asked for here, on the window's thread, where the writer is kept
         _ = Task.Run(async () =>
         {
@@ -112,7 +116,7 @@ internal sealed partial class WorkbenchHost
                 catch (Exception ex)
                 {
                     MemoryFailure.ThrowIfOutOfMemory(ex);
-                    Shell.SetBanner($"The parent records the next patch carries could not be read: {(ex is AggregateException ae ? ae.GetBaseException() : ex).Message}");
+                    Shell.SetBanner(ParentsUnreadSentence((ex is AggregateException ae ? ae.GetBaseException() : ex).Message));
                 }
             }
             foreach (var (p, type) in carried?.Carried ?? Array.Empty<(FormKey, string)>())
@@ -165,6 +169,10 @@ internal sealed partial class WorkbenchHost
         };
         return b;
     }
+
+    /// <summary>The one sentence for parent records the next patch carries that could not be read, with something to try.</summary>
+    internal static string ParentsUnreadSentence(string why) =>
+        $"The parent records the next patch carries could not be read ({why.Trim().TrimEnd('.')}): check that the profile's plugins are there and not open in another program, then click Parent records again.";
 
     /// <summary>An edit's row: its reference's cell in the record view.</summary>
     Button? CellRecordButton(FormKey reference)

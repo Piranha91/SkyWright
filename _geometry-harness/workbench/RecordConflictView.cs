@@ -63,7 +63,7 @@ internal sealed class RecordConflictView
 
     static string Why(Exception ex) => (ex is AggregateException ae ? ae.GetBaseException() : ex).Message.Trim().TrimEnd('.');
 
-    static string Sentence(Exception ex) => $"That choice could not be planned ({Why(ex)}); nothing changed. Close the view and open the record again.";
+    static string Sentence(Exception ex) => $"That choice could not be planned, so nothing changed ({Why(ex)}): close the view and open the record again.";
 
     static string ReplanSentence(Exception ex) => $"The record could not be planned again for your load order now ({Why(ex)}): close the view and open the record again.";
 
