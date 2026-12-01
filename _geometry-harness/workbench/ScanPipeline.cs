@@ -154,7 +154,6 @@ internal static class ScanPipeline
             var probe = LiveProbe(child.StartedUtc);
             var st = probe is null ? null : probe.Stages.LastOrDefault(s => s.Id == probe.Stage) ?? probe.Stages.LastOrDefault();
             // a level only from a counter with a total, and not the plugin read every probe starts with (it shows full while
-            // the probe goes on working)
             // the probe goes on working), and not a one-of-one stage (overlapprobe's "1 of 1 artifacts" is a step, not a level)
             bool real = st is { Total: > 1 } && !string.Equals(st.Unit, "plugins", StringComparison.OrdinalIgnoreCase);
             return new PipeRun(stopped || ended ? "stopped" : "running", (now - child.StartedUtc).TotalSeconds,
