@@ -63,7 +63,8 @@ sealed class HcDataFolder(string dataDir) : IDataFolderProvider
 }
 
 /// <summary>houseCARL's VFS answering the library's BSA questions. Locate = "which archive wins
-/// this path in the ACTIVE order"; extract = houseCARL's own single-entry reader. The scoped
+/// this path in the ACTIVE order"; extract = the entry read through the session's archive tables
+/// (<see cref="ArchiveEntryTables"/>), the same bytes as houseCARL's single-entry reader. The scoped
 /// variant is never exercised here (we use AdditionalFolders, not AdditionalScopes) and says so
 /// rather than guessing.</summary>
 sealed class HcBsaProvider(AssetResolver assets) : IBsaArchiveProvider
@@ -98,7 +99,8 @@ sealed class HcBsaProvider(AssetResolver assets) : IBsaArchiveProvider
         try
         {
             long t0 = SceneBuildProfile.Start();
-            var bytes = AssetResolver.TryReadArchiveEntry(containingBsaPath, subpath);
+            // one table read per archive for the session's asset view, not one per file (ArchiveEntryTables.cs)
+            var bytes = ArchiveEntryTables.For(assets).TryRead(containingBsaPath, subpath);
             SceneBuildProfile.Stop(SceneBuildProfile.Part.ArchiveRead, t0, bytes?.LongLength ?? 0);
             if (bytes is null)
             {

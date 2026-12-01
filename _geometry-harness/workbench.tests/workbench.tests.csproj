@@ -30,5 +30,7 @@
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Rulebook\SkyWright.Rulebook.csproj" />
+    <!-- synthetic archives for the scene build's archive reads (ArchiveEntryTablesTests) -->
+    <ProjectReference Include="$(SkyWrightSrc)SkyWright.TestKit\SkyWright.TestKit.csproj" />
   </ItemGroup>
 </Project>

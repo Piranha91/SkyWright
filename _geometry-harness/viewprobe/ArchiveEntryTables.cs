@@ -1,0 +1,48 @@
+using System.Collections.Concurrent;
+using SkyWright.Engine;
+
+namespace ViewProbe;
+
+/// <summary>
+/// The archive reads a scene build makes when SkyRender asks SkyWright to extract one file (<see cref="HcBsaProvider"/>):
+/// each archive's table is read once for the life of this object, through <see cref="ArchiveReadScope"/> (the owner of
+/// "one table read per pass"), instead of once per extracted file as <see cref="SkyWright.Core.AssetResolver.TryReadArchiveEntry"/>
+/// does. A Markarth build extracts about 1,100 files from a dozen archives; each of those reads parsed the whole table of
+/// an archive holding tens of thousands of entries.
+///
+/// <para>The bytes are the static read's (the first matching entry in table order, null when absent; an archive that
+/// cannot be read throws), and an archive whose size or write time changed since its table was read refuses with
+/// <see cref="IOException"/>, as the scope does. One scope and one lock per archive: reads of different archives run in
+/// parallel, reads of one archive one at a time (nothing documents a Mutagen archive entry as safe to read from two
+/// threads at once). A table is a dictionary of entry names; no file handle is held between reads.</para>
+/// </summary>
+internal sealed class ArchiveEntryTables
+{
+    sealed class One { internal readonly ArchiveReadScope Scope = new(); }
+
+    readonly ConcurrentDictionary<string, One> _archives = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Archive tables read so far (one per archive used).</summary>
+    internal int TablesRead => _archives.Values.Sum(a => { lock (a) return a.Scope.TablesRead; });
+
+    /// <summary>As <see cref="SkyWright.Core.AssetResolver.TryReadArchiveEntry"/>, through this object's table of the archive.</summary>
+    internal byte[]? TryRead(string archivePath, string entryPath)
+    {
+        var key = Path.GetFullPath(archivePath);
+        var one = _archives.GetOrAdd(key, _ => new One());
+        try { lock (one) return one.Scope.TryRead(archivePath, entryPath); }
+        catch (IOException)
+        {
+            // the archive changed since its table was read (a mod reinstalled while the window is open), or the read
+            // failed: read its table again, once; a second failure is the read's own error
+            var fresh = new One();
+            _archives[key] = fresh;
+            lock (fresh) return fresh.Scope.TryRead(archivePath, entryPath);
+        }
+    }
+
+    /// <summary>The tables of the archives one session's asset view reads: shared by every resolver built over the same
+    /// <see cref="SkyWright.Core.AssetResolver"/>, and gone with it.</summary>
+    internal static ArchiveEntryTables For(SkyWright.Core.AssetResolver assets) => Shared.GetValue(assets, _ => new ArchiveEntryTables());
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SkyWright.Core.AssetResolver, ArchiveEntryTables> Shared = new();
+}
