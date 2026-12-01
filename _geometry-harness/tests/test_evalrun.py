@@ -2660,30 +2660,115 @@ def datetime_now_z() -> str:
 CREDITED = ("completed", "reused")
 
 
-def _suite_copy(root: Path) -> Path:
-    """A minimal checkout copy: this suite plus conflictdiff's project and every compile input its csproj links.
-    Returns the copy's `_geometry-harness`."""
+def _xml_tag(el) -> str:
+    return el.tag.rsplit("}", 1)[-1]
+
+
+def _build_props(checkout: Path) -> dict:
+    """The unconditional properties the checkout's Directory.Build.props sets, as written (unexpanded)."""
     import xml.etree.ElementTree as ET
+    props = {}
+    path = checkout / "Directory.Build.props"
+    if path.exists():
+        for group in ET.parse(path).getroot():
+            if _xml_tag(group) == "PropertyGroup" and group.get("Condition") is None:
+                for p in group:
+                    if p.get("Condition") is None:
+                        props[_xml_tag(p)] = (p.text or "").strip()
+    return props
+
+
+def _msbuild_path(text: str, project_dir: Path, checkout: Path, props: dict) -> list[Path]:
+    """The files an item's Include names, read the way MSBuild reads it: `$(Name)` from Directory.Build.props (or
+    MSBuildThisFileDirectory / MSBuildProjectDirectory), relative to the project's folder, `;`-separated, wildcards
+    globbed."""
+    import re
+
+    def expand(s: str, seen: tuple = ()) -> str:
+        def one(m):
+            name = m.group(1)
+            if name == "MSBuildThisFileDirectory":
+                return str(checkout) + os.sep
+            if name == "MSBuildProjectDirectory":
+                return str(project_dir)
+            if name in seen or name not in props:
+                raise AssertionError(f"the suite's checkout copy cannot read $({name}) in {s!r} - name it in "
+                                     f"Directory.Build.props or teach _suite_copy to read it")
+            return expand(props[name], seen + (name,))
+        return re.sub(r"\$\(([A-Za-z_][A-Za-z0-9_.-]*)\)", one, s)
+
+    out = []
+    for part in expand(text).split(";"):
+        part = part.strip().replace("\\", "/")
+        if not part:
+            continue
+        p = Path(part) if Path(part).is_absolute() else project_dir / part
+        if "*" in part or "?" in part:
+            anchor = Path(p.anchor)
+            out += sorted(x.resolve() for x in anchor.glob(str(p.relative_to(anchor)).replace("\\", "/")))
+        else:
+            out.append(p.resolve())
+    return out
+
+
+def _copy_project(csproj: Path, checkout: Path, root: Path, props: dict, done: set) -> None:
+    """Copy one project into the checkout copy `root` at the same relative place, with what it needs to build and no
+    more: its csproj, its own sources (the default compile glob, never bin/ or obj/), every Compile item and Import
+    it names, and each project it references, the same way (transitively)."""
+    import xml.etree.ElementTree as ET
+    csproj = csproj.resolve()
+    if csproj in done:
+        return
+    done.add(csproj)
+
+    def place(src: Path) -> None:
+        try:
+            rel = src.relative_to(checkout)
+        except ValueError:
+            raise AssertionError(f"{csproj.name} needs {src}, outside the checkout {checkout}; the suite's checkout "
+                                 f"copy holds only files inside the checkout") from None
+        if not src.is_file():
+            raise AssertionError(f"{csproj.name} names {src}, which does not exist; build the checkout itself to "
+                                 f"see why")
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, root / rel)
+
+    proj = csproj.parent
+    place(csproj)
+    tree = ET.parse(csproj).getroot()
+    default_compile = all((p.text or "").strip().lower() != "false" for p in tree.iter()
+                          if _xml_tag(p) == "EnableDefaultCompileItems")
+    if default_compile:
+        for f in sorted(proj.rglob("*.cs")):
+            if not {"bin", "obj"} & set(f.relative_to(proj).parts[:-1]):
+                place(f.resolve())
+    for el in tree.iter():
+        tag = _xml_tag(el)
+        if tag in ("Compile", "ProjectReference") and el.get("Include"):
+            for src in _msbuild_path(el.get("Include"), proj, checkout, props):
+                if tag == "Compile":
+                    place(src)
+                else:
+                    _copy_project(src, checkout, root, props, done)
+        elif tag == "Import" and el.get("Project") and el.get("Sdk") is None:
+            for src in _msbuild_path(el.get("Project"), proj, checkout, props):
+                place(src)
+
+
+def _suite_copy(root: Path) -> Path:
+    """A minimal checkout copy: this suite, buildlayout.py, the build's root settings (nuget.config,
+    Directory.Build.props) and conflictdiff's project with what its csproj needs to build, read from the csproj
+    itself (its Compile items and its ProjectReferences, transitively; see _copy_project), so a project that moves
+    needs no change here. Nothing else: no build folder, no other program. Returns the copy's `_geometry-harness`."""
+    checkout = HARNESS.parent.resolve()
     h = root / "_geometry-harness"
     (h / "tests").mkdir(parents=True)
     shutil.copy2(Path(__file__).resolve(), h / "tests" / "test_evalrun.py")
     shutil.copy2(HARNESS / "buildlayout.py", h / "buildlayout.py")
-    proj, dst = HARNESS / "conflictdiff", h / "conflictdiff"
-    dst.mkdir()
-    for f in [proj / "conflictdiff.csproj"] + sorted(proj.glob("*.cs")):
-        shutil.copy2(f, dst / f.name)
-    for item in ET.parse(proj / "conflictdiff.csproj").getroot().iter("Compile"):
-        rel = item.get("Include").replace("\\", "/")
-        if rel.startswith("$(HousecarlSrc)"):     # the pinned houseCARL's src/, as Directory.Build.props names it
-            tail = rel[len("$(HousecarlSrc)"):]
-            src, out = HARNESS.parent / "external" / "houseCARL" / "src" / tail, root / "external" / "houseCARL" / "src" / tail
-        else:
-            src, out = (proj / rel).resolve(), (dst / rel).resolve()
-        out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, out)
+    _copy_project(HARNESS / "conflictdiff" / "conflictdiff.csproj", checkout, root, _build_props(checkout), set())
     for name in ("nuget.config", "Directory.Build.props"):
-        if (HARNESS.parent / name).exists():
-            shutil.copy2(HARNESS.parent / name, root / name)
+        if (checkout / name).exists():
+            shutil.copy2(checkout / name, root / name)
     return h
 
 
