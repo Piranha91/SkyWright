@@ -66,4 +66,6 @@ match this regenerated export. Every required page must be available and marked
 read; zero claims is allowed only after those readings. Evidence is copied beside
 the run and hashed in a catalogue receipt, including full raw archives, claims,
 regenerated text/facts, verified report/rules and child logs. Refused imports keep
-their diagnostics as uncredited evidence and never complete the row.
+their diagnostics as uncredited evidence and never complete the row. Once prepared
+page identities are bound, a refused attempt also keeps its reported page availability
+and one-line reason; the evaluation displays these as not credited.

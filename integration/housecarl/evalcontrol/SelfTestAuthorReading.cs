@@ -91,6 +91,21 @@ public static partial class SelfTest
         {
             int expectedChildren = shape is "profile mismatch" or "changed prepared text" ? 1
                 : shape is "unread page" or "quote refused" or "changed claims" ? 2 : 0;
+            if (shape is "unavailable page" or "quote refused" or "missing neighbour")
+            {
+                var refusedRows = ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict());
+                var refused = D(refusedRows.Single());
+                var keptPages = Ev.Items(refused.Get("pages")).OfType<PyDict>().ToList();
+                string note = Ev.Str(refused.Get("statementsNote"));
+                if (!Ev.Eq(refused.Get("readingStatus"), "not-read") || refused.Get("rules") is not null
+                    || keptPages.Count != 2 || !note.Contains("not credited") || note.Contains('\n'))
+                    return "a refused import lost its uncredited attempt, page availability or one-line reason";
+                string cause = shape == "quote refused" ? "verify-author-reading did not complete" : "required";
+                if (!note.Contains(cause)) return "the refused attempt lost its cause";
+                if (shape is "unavailable page" or "missing neighbour"
+                    && !keptPages.Any(p => Ev.Eq(p.Get("pageId"), 9002L) && Ev.Eq(p.Get("availability"), "unavailable")))
+                    return "the refused attempt did not name the missing neighbour";
+            }
             return result.exit == 2 && children == expectedChildren && !File.Exists(t.At($"receipts/{cid}__{aid}.json")) ? null
                 : $"refusal accepted, failed too early, or wrote a receipt: {result.exit}, {children} children, {result.stderr}";
         }

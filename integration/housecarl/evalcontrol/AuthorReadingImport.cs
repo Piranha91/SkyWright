@@ -50,6 +50,16 @@ public static class AuthorReadingImport
             $"author reading {op} did not complete (see {Path.Combine(log, op + ".txt")}); correct the named evidence and import again");
     }
 
+    static string AttemptPath(string run, string cid, string aid) => Path.Combine(run, "imports", Ledger.Key(cid, aid, null) + "-attempt.json");
+
+    /// <summary>Diagnostic evidence only: never a receipt, ledger transition or verified reading.</summary>
+    public static PyDict? UncreditedAttempt(string run, PyDict plan, string cid, string aid)
+    {
+        var attempt = PyJson.LoadEvalFile(AttemptPath(run, cid, aid)) as PyDict;
+        return attempt is not null && Ev.Eq(attempt.Get("planId"), plan.Get("planId"))
+            && Ev.Eq(attempt.Get("checkId"), cid) && Ev.Eq(attempt.Get("armId"), aid) ? attempt : null;
+    }
+
     /// <summary>Compare the current factual export with the frozen arm, in order, before accepting any resolved claim.</summary>
     public static void CheckProfile(PyDict facts, PyDict arm)
     {
@@ -70,6 +80,7 @@ public static class AuthorReadingImport
     public static int Import(ImportResults.Opened o, string? runId, Action<int>? outputs, Action<string>? imported)
     {
         string? pending = null;
+        PyDict? attempt = null;
         try
         {
             var (run, plan, ledger, doc, check, arm) = (o.Run, o.Plan, o.Ledger, o.Doc, o.Check, o.Arm);
@@ -92,6 +103,15 @@ public static class AuthorReadingImport
             Need(PyValue.IsInt(target) && Ev.Eq(pages.Get("targetPageId"), target), "the reading's target page differs from the plan's Nexus id");
             var required = new HashSet<string>(ModuleRows.AdviceNeighbourIds(plan).Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture)), StringComparer.Ordinal) { Ev.Str(target) };
             var originals = Ev.Items(pages.Get("pages")).OfType<PyDict>().ToList();
+            attempt = new PyDict { ["schemaVersion"] = 1L, ["planId"] = plan.Get("planId"), ["checkId"] = cid,
+                ["armId"] = aid, ["credited"] = false, ["sourceSha256"] = Hashing.Sha256Bytes(o.ManifestBytes),
+                ["pages"] = required.OrderBy(id => id, StringComparer.Ordinal).Select(id => {
+                    var page = originals.FirstOrDefault(p => Ev.Str(p.Get("pageId")) == id);
+                    return (object?)new PyDict { ["pageId"] = long.Parse(id, System.Globalization.CultureInfo.InvariantCulture),
+                        ["availability"] = Ev.Eq(page?.Get("status"), "available") ? "available" : "unavailable",
+                        ["reading"] = "not-read", ["url"] = page?.Get("url"), ["readDate"] = page?.Get("readDate"),
+                        ["reason"] = page?.Get("reason") ?? (page is null ? "no prepared page supplied" : "page availability reported by the uncredited attempt") };
+                }).ToList() };
             Need(originals.Count == required.Count && originals.Select(p => Ev.Str(p.Get("pageId"))).ToHashSet(StringComparer.Ordinal).SetEquals(required),
                 "the reading must include the target and every required neighbour page; prepare those pages and read them first");
             Need(originals.All(p => Ev.Eq(p.Get("status"), "available")), "a required author page is unavailable; supply its full archive before importing a completed reading");
@@ -188,7 +208,19 @@ public static class AuthorReadingImport
         }
         catch (Exception ex) when (ex is Refusal or IOException or UnauthorizedAccessException or FormatException or ArgumentException or InvalidOperationException or PyError)
         {
-            Console.Error.WriteLine("REFUSED: " + ex.Message.Replace('\r', ' ').Replace('\n', ' ')
+            string why = ex.Message.Replace('\r', ' ').Replace('\n', ' ');
+            if (attempt is not null)
+            {
+                attempt["reason"] = why; attempt["at"] = EvalStore.UtcNow();
+                try
+                {
+                    Directory.CreateDirectory(Path.Combine(o.Run, "imports"));
+                    PyJson.WriteEvalFile(AttemptPath(o.Run, Ev.Str(attempt["checkId"]), Ev.Str(attempt["armId"])), attempt);
+                }
+                catch (Exception save) when (save is IOException or UnauthorizedAccessException)
+                { why += "; the uncredited attempt could not be saved: " + save.Message.Replace('\r', ' ').Replace('\n', ' '); }
+            }
+            Console.Error.WriteLine("REFUSED: " + why
                 + (pending is null ? "" : $"; uncredited evidence and child diagnostics remain at {pending}"));
             return Exit.Refused;
         }

@@ -133,12 +133,19 @@ public static class ModuleRows
             bool accepted = r is not null && !badKeys.ContainsKey(key)
                 && PyValue.Truthy(Ev.OrEmpty(r.Get("validation")).Get("accepted"))
                 && Ev.Eq(Ev.OrEmpty(r.Get("result")).Get("execution"), "completed");
+            var unread = Unread(badKeys.ContainsKey(key)
+                ? "The imported reading is stale or rejected; author advice is unassessed."
+                : "No accepted model reading was supplied; page availability is unknown here and author advice is unassessed.");
+            if (!accepted && !badKeys.ContainsKey(key) && AuthorReadingImport.UncreditedAttempt(run, plan, cid, aid) is { } attempt)
+            {
+                unread["pages"] = attempt.Get("pages");
+                unread["statementsNote"] = "Reading attempt not credited: " + Ev.Str(attempt.Get("reason"))
+                    + "; page availability is from that attempt and author advice remains unassessed.";
+            }
             var row = new PyDict {
                 ["checkId"] = cid, ["armId"] = aid, ["provenance"] = AuthorReadingImport.Kind,
                 ["staleness"] = "The saved page's read date describes its source age, not when this AI reading was made."
-            }.Update(accepted ? AdviceStatements(run, r!) : Unread(badKeys.ContainsKey(key)
-                ? "The imported reading is stale or rejected; author advice is unassessed."
-                : "No accepted model reading was supplied; page availability is unknown here and author advice is unassessed."));
+            }.Update(accepted ? AdviceStatements(run, r!) : unread);
             advice.Add(row);
         }
         return advice;

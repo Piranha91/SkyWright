@@ -8961,7 +8961,7 @@ def author_reading_text(reading):
         if page.get("availability") != "available":
             parts.append(f"Page {page.get('pageId')} unavailable: {page.get('reason') or 'no saved page supplied'}.")
         elif page.get("reading") != "read":
-            parts.append(f"Page {page.get('pageId')} is available but no model reading was supplied.")
+            parts.append(f"Page {page.get('pageId')} is available but no model reading has been accepted.")
         else:
             parts.append(f"Page {page.get('pageId')} read; source {page.get('url') or 'unknown'}, saved {page.get('readDate') or 'date unknown'}.")
     for claim in reading.get("claims") or []:
