@@ -140,7 +140,9 @@ internal static class SceneBuildProfile
             + $"env maps {P(Part.EnvMapLoad)}; "
             + $"archive provider (inside the resolves): locate {P(Part.ArchiveLocate)}, entry read {P(Part.ArchiveRead)} ({MiB(Bytes[(int)Part.ArchiveRead])}), "
             + $"write {P(Part.ArchiveWrite)}{bsa}; "
-            + $"window answered {P(Part.Window)}; threads that worked {Threads.Count}";
+            + $"window answered {P(Part.Window)}; threads that worked {Threads.Count}; "
+            // the managed heap as the last collection left it, and what the process has committed: what a build holds on to
+            + $"managed heap after the last collection {MiB(GC.GetGCMemoryInfo().HeapSizeBytes)}, promoted at it {MiB(GC.GetGCMemoryInfo().PromotedBytes)}, working set {MiB(Environment.WorkingSet)}";
         SkyWright.RunLog.RunLog.Current?.Note(line);
         return line;
     }
