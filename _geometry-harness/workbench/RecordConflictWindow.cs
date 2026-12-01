@@ -22,6 +22,10 @@ internal static class RecordConflictWindow
     /// <summary>What puts a planned state on screen (<see cref="Show"/>; a test puts it in a window it does not show).</summary>
     internal static Func<RecordConflictState, WriteTarget, Action?, Window> Present { get; set; } = Show;
 
+    /// <summary>The banner when the record view for <paramref name="record"/> could not open, with <paramref name="why"/>.</summary>
+    internal static string CannotOpen(string record, string why) =>
+        $"The record view for {record} could not open: {why.Trim().TrimEnd('.')}; put that right, then open the record again.";
+
     /// <summary>Open the view for <paramref name="record"/> planned in the patch at <paramref name="destinationPath"/> (a new
     /// patch when no file is there; the patch's own copy when it already holds the record). The plan is read off the window's
     /// thread; a refusal is said in the banner. <paramref name="closed"/> runs on the window's thread when it closes. A record
@@ -55,7 +59,7 @@ internal static class RecordConflictWindow
             // any read the core could not make (an unreadable patch file included) is said, never swallowed
             MemoryFailure.ThrowIfOutOfMemory(ex);
             var why = (ex is AggregateException ae ? ae.GetBaseException() : ex).Message;
-            Shell.SetBanner($"The record view for {FormIdToken.Of(record)} could not open: {why}");
+            Shell.SetBanner(CannotOpen(FormIdToken.Of(record), why));
             WorkbenchHost.Say($"record view refused for {FormIdToken.Of(record)} in {destinationPath}: {why}");
             Opened.Remove(key);
             return;

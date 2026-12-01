@@ -165,6 +165,19 @@ public sealed class ParentGateTests : IDisposable
         finally { Forget(); }
     }
 
+    /// <summary>View round 3's review, should-fixes: the count's tooltip when it could not count and the banner when a record
+    /// view could not open each say what to try; the repair's refusal without an Output Folder names the Start page, as the
+    /// write's does.</summary>
+    [Fact]
+    public void TheCountTheRecordViewAndTheRepairSayWhatToTry()
+    {
+        Assert.Contains("stage or remove an edit to count them again", WorkbenchHost.NotCountedTip("the file is locked."));
+        Assert.Contains("open the record again", RecordConflictWindow.CannotOpen("000D62:Skyrim.esm", "the file is locked."));
+        Assert.Contains("choose one on the Start page", NavRepairLane.NoOutputFolder);
+        foreach (var s in new[] { WorkbenchHost.NotCountedTip("the file is locked."), RecordConflictWindow.CannotOpen("000D62:Skyrim.esm", "the file is locked."), NavRepairLane.NoOutputFolder })
+            Assert.DoesNotContain(". ", s.TrimEnd('.'));   // one sentence
+    }
+
     /// <summary>Review S6 and its "not checked": the record view's index (the app's one <see cref="ProfileView"/>) and the
     /// write read the same plugins when MO2's folders are relocated under a base directory and a plugin sits in the overwrite
     /// folder: both see CityMod.esp, there, and its conflict with Lux.</summary>

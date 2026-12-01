@@ -105,12 +105,15 @@ internal static class NavRepairLane
     /// throws navedit's own sentence, and the Output Folder is left as it was (navedit removes what it staged and a folder it
     /// made). <paramref name="placed"/> is told the patch as soon as it is in the Output Folder, and again after a step
     /// changes the files in its folder, so a read-back or re-check that throws leaves a patch its caller has recorded.</summary>
+    /// <summary>The repair's refusal while no Output Folder is chosen.</summary>
+    internal const string NoOutputFolder = "no Output Folder is chosen, so the repair has nowhere to go; choose one on the Start page.";
+
     internal static Task<RepairWritten> WriteSetAsync(RepairPreview p, WriteTarget target, string patchName, string navedit, string probe, string work,
                                                       Action<string>? placed = null, CancellationToken ct = default, IReadOnlyList<SkyWright.Core.ParentTake>? takes = null)
         => Task.Run(() =>
         {
             if (!File.Exists(navedit)) throw new InvalidOperationException($"navedit is not built at {navedit}; build SkyWright first.");
-            if (target.Output is null) throw new InvalidOperationException("no Output Folder is chosen, so the repair has nowhere to go; choose one in the launcher.");
+            if (target.Output is null) throw new InvalidOperationException(NoOutputFolder);
             if (OutputFolderRule.Check(target.PatchRoot, target.Instance, target.Profile, target.Game) is { } bad)
                 throw new InvalidOperationException($"writes to {target} are refused: {bad}");
             var plugin = WorkbenchHost.PluginName(patchName);
@@ -291,7 +294,7 @@ internal static class NavRepairLane
         if (JsonNode.Parse(File.ReadAllText(p.Plan))!["plans"]!.AsArray().FirstOrDefault(x => (string?)x!["class"] == "use_version" && (string?)x["status"] != "refused") is { } uv)
             throw new InvalidOperationException($"the plan for {p.Navmesh} carries {(string)uv["winner"]!["plugin"]!}'s version of {(string)uv["source"]!}, which only navedit write --repair-plan writes and reads back; write the plan there.");
         if (p.Ops.Count == 0) throw new InvalidOperationException($"the plan for {p.Navmesh} has no edit to write ({p.Sentence}).");
-        if (writer.Target.Output is not { } outDir) throw new InvalidOperationException("no Output Folder is chosen, so the repair has nowhere to go; choose one in the launcher.");
+        if (writer.Target.Output is not { } outDir) throw new InvalidOperationException(NoOutputFolder);
         var plugin = WorkbenchHost.PluginName(patchName);
         var ops = JsonSerializer.Deserialize<List<Dictionary<string, object?>>>(p.Ops.ToJsonString())!;
         // the carried parents first: while the core leaves a value open the repair is refused with the way into the record

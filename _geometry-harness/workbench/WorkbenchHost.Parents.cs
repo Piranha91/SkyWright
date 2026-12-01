@@ -41,6 +41,10 @@ internal sealed partial class WorkbenchHost
     /// <summary>Why the parent values are not counted while no Output Folder is chosen (the writer opens only with one).</summary>
     internal const string NoOutputFolder = "no Output Folder is chosen, so there is no patch to count for: choose an Output Folder on the Start page";
 
+    /// <summary>The count's tooltip when the parent values could not be counted, with <paramref name="why"/>.</summary>
+    internal static string NotCountedTip(string why) =>
+        $"The parent values this patch carries could not be counted: {why.Trim().TrimEnd('.')}; stage or remove an edit to count them again.";
+
     /// <summary>The count beside Write patch: the core's count of values open (<see cref="ParentAnswer.OpenCount"/>); hidden
     /// while there is none; a count that could not be read says so, with its reason on hover.</summary>
     void ShowParentCount(int open, string? unread = null)
@@ -48,7 +52,7 @@ internal sealed partial class WorkbenchHost
         void Set()
         {
             _parentCount.Text = unread is not null ? "⚠ parent values not counted" : open == 1 ? "⚠ 1 parent value to choose" : $"⚠ {open} parent values to choose";
-            _parentCount.ToolTip = unread is not null ? $"The parent values this patch carries could not be counted: {unread}"
+            _parentCount.ToolTip = unread is not null ? NotCountedTip(unread)
                                  : "values of the parent records this patch carries that wait for your choice; the write does not go on until each is chosen";
             _parentCount.Visibility = open > 0 || unread is not null ? Visibility.Visible : Visibility.Collapsed;
         }
