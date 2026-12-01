@@ -87,6 +87,13 @@ logs, temporary files, and run stores go beneath it. Inherited `WB_*`,
 inputs. The default test timeout is 600 seconds (`--timeout-seconds` changes it).
 A timeout stops only the child process tree this runner started.
 
+The World index case uses `TestCorpus.Path` (`TestWorld.cs`): the compiled
+`SkyWright.Rulebook.CorpusGenerator` generates its corpus under the runner's
+private TEMP. It does not read the build's `Data/corpus.json`; inherited
+`WB_CORPUS` is removed. The runner records the test assembly, but does not pin
+every dependent assembly or retain/hash that generated corpus. Use the same
+reviewed build when comparing runs; the receipt is not a complete build manifest.
+
 Success requires the exact eight cases, no failures or skips, an exit code of
 zero, and unchanged pinned inputs, manifest and test assembly. Evidence is
 `inputs.json`, `invocation.json`, `test.log`, `real-data.trx`, `world-inputs.json`,
