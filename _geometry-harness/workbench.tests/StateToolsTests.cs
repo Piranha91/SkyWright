@@ -750,14 +750,15 @@ public sealed class StateToolsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task M7k_an_instance_whose_mods_live_elsewhere_by_base_directory_is_refused_naming_it()
+    public async Task M7k_an_instance_whose_mods_live_elsewhere_by_base_directory_opens_that_profile()
     {
         var inst = LauncherInstanceL5();
         var bd = inst + "-base";
         foreach (var d in new[] { "mods/OnMod", "profiles/P", "overwrite" }) Directory.CreateDirectory(Path.Combine(bd, d));
         File.Copy(Path.Combine(inst, "profiles", "P", "modlist.txt"), Path.Combine(bd, "profiles", "P", "modlist.txt"));
         File.AppendAllText(Path.Combine(inst, "ModOrganizer.ini"), "[Settings]" + Environment.NewLine + "base_directory=" + bd.Replace(Path.DirectorySeparatorChar, '/') + Environment.NewLine);
-        Assert.Contains("base_directory", await Refused("workbench_act", A(("verb", "open_profile"), ("mode", "free"), ("instance", inst), ("profile", "P"), ("game", inst))));
+        await Ok("workbench_act", A(("verb", "open_profile"), ("mode", "free"), ("instance", inst), ("profile", "P"), ("game", inst)));
+        await Ok("workbench_act", A(("verb", "select_mods"), ("mods", new[] { "OnMod" })));
     }
     // ---- review speed: guarded arguments on the wire, and the new state-tool values ----
 

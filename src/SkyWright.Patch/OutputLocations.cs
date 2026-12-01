@@ -388,11 +388,9 @@ internal sealed class OutputLocations
     {
         static string? Parent(string p) => string.IsNullOrWhiteSpace(p) ? null : Path.GetDirectoryName(OutputFolderPolicy.Full(p));
         var mods = OutputFolderPolicy.Full(roots.ModsDir);
-        var instanceRoot = Parent(mods) ?? mods;
-        // explicit-paths mode names no overwrite folder; MO2 keeps it beside mods/
-        var overwrite = string.IsNullOrWhiteSpace(roots.OverwriteDir) ? Path.Combine(instanceRoot, "overwrite") : roots.OverwriteDir;
-        var layout = new Mo2OutputLayout(new[] { instanceRoot }, mods, Parent(roots.ProfileDir) ?? Path.Combine(instanceRoot, "profiles"),
-                                         string.IsNullOrWhiteSpace(roots.ProfileDir) ? null : roots.ProfileDir, overwrite,
+        // Independently relocated folders have no inferable common instance or overwrite root.
+        var layout = new Mo2OutputLayout(roots.InstanceRoots ?? Array.Empty<string>(), mods, Parent(roots.ProfileDir) ?? "",
+                                         string.IsNullOrWhiteSpace(roots.ProfileDir) ? null : roots.ProfileDir, roots.OverwriteDir,
                                          Parent(roots.DataDir), string.IsNullOrWhiteSpace(roots.DataDir) ? null : roots.DataDir);
         if (OutputFolderPolicy.Refusal(outPath, layout) is { } why) throw new InvalidOperationException("out_path " + why);
         var o = OutputFolderPolicy.Full(outPath);

@@ -89,6 +89,7 @@ static class NavEditCli
     internal static int Run(Func<int> action, TextWriter? error = null)
     {
         try { return action(); }
+        catch (InvalidOperationException ex) { (error ?? Console.Error).WriteLine(ex.Message); return 2; }
         catch (Refusal r) { (error ?? Console.Error).WriteLine(r.Message); return 2; }
         catch (Exception ex) when (MemoryFailure.Find(ex) is not null)
         {
@@ -101,9 +102,10 @@ static class NavEditCli
 
     sealed record Target(string Instance, string Game, string Profile)
     {
+        public Mo2FolderPaths Folders { get; } = Mo2Instance.Folders(Instance);
         public IReadOnlyList<string> Order()
         {
-            var o = Mo2LoadOrder.Build(Path.Combine(Instance, "profiles", Profile), Path.Combine(Instance, "mods"), Path.Combine(Game, "Data"), Path.Combine(Instance, "overwrite"));
+            var o = Mo2LoadOrder.Build(Path.Combine(Folders.ProfilesDir, Profile), Folders.ModsDir, Path.Combine(Game, "Data"), Folders.OverwriteDir);
             if (o.OrderedPaths.Count == 0) throw new Refusal($"navedit: the profile '{Profile}' in {Instance} has no plugins in its load order; check the instance and profile.");
             return o.OrderedPaths;
         }
@@ -112,8 +114,8 @@ static class NavEditCli
         /// resolver a cut by reference reads the obstacle's mesh through. Refused when its load order is not this one.</summary>
         public AssetResolver Assets(IReadOnlyList<string> order)
         {
-            string mods = Path.Combine(Instance, "mods"), data = Path.Combine(Game, "Data"), ow = Path.Combine(Instance, "overwrite");
-            var cfg = HarnessOrderCli.Resolve(Profile, Path.Combine(Instance, "profiles", Profile), mods, data, ow, Game, null, null, null);
+            string mods = Folders.ModsDir, data = Path.Combine(Game, "Data"), ow = Folders.OverwriteDir;
+            var cfg = HarnessOrderCli.Resolve(Profile, Path.Combine(Folders.ProfilesDir, Profile), mods, data, ow, Game, null, null, null);
             if (cfg.Refused) throw new Refusal($"navedit: the profile's configuration could not be read ({cfg.RefusedReason}).");
             if (!cfg.OrderedPaths.SequenceEqual(order, StringComparer.OrdinalIgnoreCase))
                 throw new Refusal("navedit: the profile's configuration and its load order disagree, so its files cannot be trusted for an obstacle's mesh; check the profile.");
@@ -498,8 +500,8 @@ static class NavEditCli
         if (enables.Count == 0) order = t.Order();
         else
         {
-            string mods = Path.Combine(t.Instance, "mods"), data = Path.Combine(t.Game, "Data"), ow = Path.Combine(t.Instance, "overwrite");
-            var cfg = HarnessOrderCli.Resolve(t.Profile, Path.Combine(t.Instance, "profiles", t.Profile), mods, data, ow, t.Game, null, enables, null);
+            string mods = t.Folders.ModsDir, data = Path.Combine(t.Game, "Data"), ow = t.Folders.OverwriteDir;
+            var cfg = HarnessOrderCli.Resolve(t.Profile, Path.Combine(t.Folders.ProfilesDir, t.Profile), mods, data, ow, t.Game, null, enables, null);
             if (cfg.Refused) throw new Refusal($"navedit marker: the order with {string.Join(", ", enables)} could not be built ({cfg.RefusedReason}).");
             order = cfg.OrderedPaths;
             foreach (var a in cfg.Applied.Concat(cfg.Limits)) applied.Add(a);

@@ -84,7 +84,7 @@ public sealed class Driver
         {
             var arms = Py.L(res["arms"]).Select(Py.D).ToList();
             var key = PrepReuse.Key(ctx.Instance, ctx.Profile, ctx.Game, Py.Strs(res["selection"]), arms, PrepReuse.ToolsDigest(),
-                                    ScopeRules.DisabledPluginFiles(ctx, res));
+                                    ScopeRules.DisabledPluginFiles(ctx, res), ctx.Folders);
             if (a.ReusePreparationFrom != null)
             {
                 var (found, why) = PrepReuse.Find(a.ReusePreparationFrom, outDir, key, arms);

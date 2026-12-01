@@ -60,7 +60,8 @@ public static class PlanPopulation
     /// <summary>The population file for a delta: (text, sha256, plugins, mods, race carriers), or one sentence saying
     /// why the delta cannot be scoped. What unfits a delta is PopulationRules, the probes' own statement of it.</summary>
     public static (string? refusal, string text, string sha256, List<PyDict> plugins, List<PyDict> mods, List<string> raceCarriers)
-        PopulationFile(List<PyDict> plugins, List<string> modNames, List<string> targetNames, string? instance)
+        PopulationFile(List<PyDict> plugins, List<string> modNames, List<string> targetNames, string? instance,
+            SkyWright.Core.Mo2FolderPaths? paths = null)
     {
         var outPlugins = new List<PyDict>();
         var raceCarriers = new List<string>();
@@ -81,7 +82,8 @@ public static class PlanPopulation
         {
             if (string.IsNullOrEmpty(instance))
                 return ($"the population needs mod folder {name} by path, and no --instance was given", "", "", [], [], []);
-            string folder = PyPath.Join(instance, "mods", name);
+            paths ??= RunContext.ResolveFolders(instance);
+            string folder = PyPath.Join(paths.ModsDir, name);
             if (!Directory.Exists(folder))
                 return ($"the population needs mod folder {name}, and {folder} is not a folder", "", "", [], [], []);
             string? swap = FilesInRglobOrder(folder).FirstOrDefault(f => PopulationRules.IsSwapIni(PyPath.Name(f)));

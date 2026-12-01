@@ -1,37 +1,60 @@
 namespace SkyWright.Core;
 
-/// <summary>"Made from": the version of a record a plugin was made on top of. The one owner of the rule in SkyWright (ruling
-/// R5, decisions 154 and 155): the lost-edit check reads each version's own changes against it, and the parent-record
-/// rule (ParentDelta) takes each plugin's changes against it.</summary>
+/// <summary>"Made from": what a plugin's copy of a record was made on top of. Two named rules, one owner each, both here:
+/// <list type="bullet">
+/// <item><see cref="BuiltOn"/>: the plugins a copy was built on, its masters (transitively) that hold the record. The
+/// parent-record rule (<see cref="ParentDelta"/>, the coordinator's M1 ruling of 2026-11-30) measures a plugin's change to
+/// each element against what those plugins together give for it, not against one of them.</item>
+/// <item><see cref="Pole"/>: the newest of them, the one version the lost-edit check reads a plugin's whole copy against
+/// (ruling R5, decisions 154 and 155) through houseCARL's whole-record delta, which takes one version to compare with.</item>
+/// </list></summary>
 public static class MadeFrom
 {
-    /// <summary>What <paramref name="plugin"/> was made from on this record: the last of <paramref name="touchers"/> (load
-    /// order) below it that is in <paramref name="masters"/>, its transitive master closure; null when none is, and the
-    /// plugin then defines the record.</summary>
-    public static string? Pole(IReadOnlyList<string> touchers, string plugin, IReadOnlySet<string> masters)
+    /// <summary>The plugins <paramref name="plugin"/> was built on for this record: those of <paramref name="touchers"/>
+    /// (load order) below it that are in <paramref name="masters"/>, its transitive master closure, in load order; empty
+    /// when none is, and the plugin then defines the record. A plugin not among the touchers reads them all.</summary>
+    public static IReadOnlyList<string> BuiltOn(IReadOnlyList<string> touchers, string plugin, IReadOnlySet<string> masters)
     {
         int i = -1;
         for (int k = 0; k < touchers.Count; k++)
             if (string.Equals(touchers[k], plugin, StringComparison.OrdinalIgnoreCase)) { i = k; break; }
-        for (int j = (i < 0 ? touchers.Count : i) - 1; j >= 0; j--)
-            if (masters.Contains(touchers[j])) return touchers[j];
-        return null;
+        var on = new List<string>();
+        for (int j = 0; j < (i < 0 ? touchers.Count : i); j++)
+            if (masters.Contains(touchers[j])) on.Add(touchers[j]);
+        return on;
     }
 
-    /// <summary>Every plugin <paramref name="plugin"/> masters, directly or through its masters, read from the declared
-    /// headers of this build (case-insensitive). A master that is not in the load order is listed but not followed.</summary>
-    internal static IReadOnlySet<string> Closure(LoadOrderResolver.IndexView view, string plugin)
+    /// <summary>The lost-edit check's version to compare with: the newest of <see cref="BuiltOn"/>; null when the plugin
+    /// defines the record.</summary>
+    public static string? Pole(IReadOnlyList<string> touchers, string plugin, IReadOnlySet<string> masters) =>
+        BuiltOn(touchers, plugin, masters) is { Count: > 0 } on ? on[^1] : null;
+
+    /// <summary>The transitive master closure, the one owner of it (the review's S6): every plugin <paramref name="plugin"/>
+    /// masters, directly or through its masters, from each plugin's header (<paramref name="direct"/>: its masters, or null
+    /// when its header could not be read or it is not in the order; case-insensitive). Blind when any header on the way
+    /// could not be read: the closure may then miss masters. The lost-edit check (RecordClashRule.Masters) and the
+    /// parent-record rule both read it.</summary>
+    public static (IReadOnlySet<string> Closure, bool Blind) Masters(string plugin, Func<string, IReadOnlyList<string>?> direct)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var pending = new Stack<string>();
-        pending.Push(plugin);
-        while (pending.TryPop(out var next))
+        var first = direct(plugin);
+        bool blind = first is null;
+        var stack = new Stack<string>(first ?? Array.Empty<string>());
+        while (stack.Count > 0)
         {
-            if (view.OrderIndexOf(next) < 0) continue;
-            bool excluded = view.ExcludedPlugins.ContainsKey(next);
-            foreach (var master in view.DeclaredMasters(next, parseExcluded: excluded))
-                if (seen.Add(master)) pending.Push(master);
+            var m = stack.Pop();
+            if (!seen.Add(m)) continue;
+            var next = direct(m);
+            if (next is null) blind = true;
+            else foreach (var n in next) stack.Push(n);
         }
-        return seen;
+        return (seen, blind);
     }
+
+    /// <summary><see cref="Masters"/> read from the declared headers of this build. A master not in the load order is
+    /// listed but not followed (blind): it holds no copy of any record here, so the parent-record rule reads what a plugin
+    /// knew among the providers from its other masters.</summary>
+    internal static IReadOnlySet<string> Closure(LoadOrderResolver.IndexView view, string plugin) =>
+        Masters(plugin, p => view.OrderIndexOf(p) < 0 ? null
+                             : view.DeclaredMasters(p, parseExcluded: view.ExcludedPlugins.ContainsKey(p)).ToList()).Closure;
 }

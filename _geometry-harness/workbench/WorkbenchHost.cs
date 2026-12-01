@@ -2932,7 +2932,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         {
             var (mods, order) = ArmOrder();
             var t = w.Target;
-            var (ps, why) = ModTint.PluginsOf(modFolder, t.ProfileDir, mods, t.ModsDir, t.DataDir, Path.Combine(Mo2Instance.LayoutRoot(t.Instance), "overwrite"), order);
+            var (ps, why) = ModTint.PluginsOf(modFolder, t.ProfileDir, mods, t.ModsDir, t.DataDir, t.Folders.OverwriteDir, order);
             if (why is not null) return (Array.Empty<FormKey>(), why, "");
             plugins = ps;
         }

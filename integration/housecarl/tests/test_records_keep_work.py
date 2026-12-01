@@ -55,6 +55,7 @@ class Lab:
         self.data.mkdir(parents=True)
         (self.mods / "M1").mkdir(parents=True)
         (tmp / "inst" / "overwrite").mkdir()
+        self.overwrite = tmp / "inst" / "overwrite"
         (self.mods / "M1" / "a.nif").write_text("mesh", encoding="utf-8")
         (self.data / "b.dds").write_text("texture", encoding="utf-8")
         (tmp / "inst" / "overwrite" / "c.nif").write_text("over", encoding="utf-8")
@@ -93,7 +94,7 @@ class Lab:
         er = str(MODULE / "evalrecords.py")
         args = [sys.executable, er, "capture", "--run", str(self.run_dir), "--baseline-from", str(self.t / "prep.json"),
                 "--reader-cmd", f'"{sys.executable}" "{FAKE}"', "--data", str(self.data), "--mods", str(self.mods),
-                "--profile-dir", str(self.profile), "--out", str(self.t / f"out-{self.n}"),
+                "--overwrite", str(self.overwrite), "--profile-dir", str(self.profile), "--out", str(self.t / f"out-{self.n}"),
                 "--checkpoints", str(self.t / "ckpt")]
         if "--cells" in subprocess.run([sys.executable, er, "capture", "--help"], capture_output=True, text=True).stdout:
             args += ["--cells", str(self.t / "cells.json")]
@@ -102,6 +103,20 @@ class Lab:
         self.last = p
         T.check(p.returncode == 0, f"the capture finished (exit {p.returncode}: {p.stderr[-200:]} {p.stdout[-200:]})")
         return sum(1 for r in self.requests() if r.get("method") == "initialize") - before
+
+
+def case_r10_relocated_overwrite_reopens_a_finished_capture(tmp):
+    lab = Lab(tmp / "r10")
+    relocated_mods = lab.t / "separate-mods"
+    lab.mods.rename(relocated_mods)
+    lab.mods = relocated_mods
+    relocated_overwrite = lab.t / "separate-overwrite"
+    lab.overwrite.rename(relocated_overwrite)
+    lab.overwrite = relocated_overwrite
+    T.expect(lab.capture(), 1, "r10: first capture reads the relocated view")
+    T.expect(lab.capture(), 0, "r10: unchanged relocated view reuses its checkpoint")
+    (lab.overwrite / "new.nif").write_bytes(b"changed")
+    T.expect(lab.capture(), 1, "r10: changing the resolved overwrite starts a new reader")
 
 
 def case_r1_reads_only_what_an_evaluated_plugin_touches(tmp):

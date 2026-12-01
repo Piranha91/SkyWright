@@ -34,12 +34,14 @@
   "integerMasks": {"Cell": {"Grid.Flags": 255}},
   "integerEnumNamesAbout": "Values of a masked integer field that Mutagen prints by its enum name instead of the number (a Grid.Flags of 0 prints as Quad1), by record type and field path: the name is read as its value before the mask applies, so one value printed two ways is one value.",
   "integerEnumNames": {"Cell": {"Grid.Flags": {"Quad1": 0, "Quad2": 1, "Quad3": 2, "Quad4": 3}}},
+  "integerBitNamesAbout": "The format's names for the bits of a masked integer field, lowest bit first, by record type and field path (xEdit's XCLC land flags: Quad 1-4). Read by SkyWright's parent-record rule, which takes each bit the mask keeps as one element; a kept bit without a name is named by its value.",
+  "integerBitNames": {"Cell": {"Grid.Flags": ["Quad1", "Quad2", "Quad3", "Quad4"]}},
   "recordFlagsAbout": "The record header's flags, on any record type. Mutagen shows the same 32 bits twice: field (SkyrimMajorRecordFlags, base names) and sameBitsAs (MajorFlags, names that differ per record type); a record that authors both is judged once, on field. A value prints as comma-separated names from bits when every set bit has a name, else as the whole decimal number; a name not in bits is never guessed, so the row stays. Values that differ only in the storageOnly bits are no change in game: Compressed (0x40000) says how the record is stored. sameBitsAs values are read only as numbers, since their names are per type. bits are SkyrimMajorRecord.SkyrimMajorRecordFlag of Mutagen.Bethesda.Skyrim 0.54.4, read by reflection 2026-11-07.",
   "recordFlags": {
     "field": "SkyrimMajorRecordFlags",
     "sameBitsAs": ["MajorFlags"],
-    "storageOnly": ["Compressed"],
+    "storageOnly": ["Compressed", "PartialForm"],
     "bits": {"ESM": 1, "NotPlayable": 4, "Deleted": 32, "InitiallyDisabled": 2048, "Ignored": 4096, "VisibleWhenDistant": 32768,
-             "Dangerous_OffLimits_InteriorCell": 131072, "Compressed": 262144, "CantWait": 524288}
+             "Dangerous_OffLimits_InteriorCell": 131072, "PartialForm": 16384, "Compressed": 262144, "CantWait": 524288}
   }
 }

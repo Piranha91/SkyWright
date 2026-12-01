@@ -24,7 +24,8 @@ internal sealed class HousecarlLibrary : IDisposable
     /// <summary>A service over the target's explicit Data, mods and profile folders, its store and spilled results in
     /// <paramref name="dataDir"/>; one rulebook per process.</summary>
     internal static HousecarlLibrary Open(WriteTarget target, string dataDir, string corpusPath)
-        => new(HousecarlCalls.Open(target.DataDir, target.ModsDir, target.ProfileDir, dataDir, corpusPath));
+        => new(HousecarlCalls.Open(target.DataDir, target.ModsDir, target.ProfileDir, dataDir, corpusPath,
+                                  instanceRoots: target.Folders.InstanceRoots));
 
     /// <summary>One tool call, run off the calling thread so a window never waits on houseCARL.</summary>
     internal Task<string> CallAsync(string tool, IReadOnlyDictionary<string, object?> args, CancellationToken ct = default)

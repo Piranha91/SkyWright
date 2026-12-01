@@ -2296,6 +2296,54 @@ static class JsonWire
     /// render states, with what the text lane treats as prose typed here. A REFUSAL is a document too, and the
     /// first-touch in-place consent prompt is its own flag.</summary>
     /// <param name="lane">the lane the call named, passed in rather than derived off the outcome's defaulted flags.</param>
+    /// <summary>The parent-record choices a refused write left open, as data (ParentDelta): parent_conflicts, each element two
+    /// or more plugins changed differently with each plugin's change, and parent_undecided, the changes whose text could not
+    /// be read. Settled by passing parent_takes. Written only when non-empty.</summary>
+    static void WriteParentOpen(Utf8JsonWriter w, IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided)
+    {
+        void Change(ParentChange c)
+        {
+            w.WriteStartObject();
+            w.WriteString("plugin", c.Plugin);
+            WriteNullable(w, "measured_against", c.MadeFrom);
+            w.WriteString("was", c.Old.Present ? c.Old.Text : "none");
+            w.WriteString("value", c.New.Present ? c.New.Text : "none");
+            w.WriteBoolean("read_in_full", c.Complete);
+            w.WriteEndObject();
+        }
+        if (conflicts.Count > 0)
+        {
+            w.WriteStartArray("parent_conflicts");
+            foreach (var k in conflicts)
+            {
+                w.WriteStartObject();
+                w.WriteString("formid", FormIdToken.Of(k.Record));
+                w.WriteString("record_type", k.RecordType);
+                w.WriteString("property", k.Property);
+                w.WriteStartArray("changes");
+                foreach (var c in k.Changes) Change(c);
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+        if (undecided.Count > 0)
+        {
+            w.WriteStartArray("parent_undecided");
+            foreach (var u in undecided)
+            {
+                w.WriteStartObject();
+                w.WriteString("formid", FormIdToken.Of(u.Record));
+                w.WriteString("record_type", u.RecordType);
+                w.WriteString("property", u.Property);
+                w.WritePropertyName("change");
+                Change(u);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+    }
+
     public static string RenderPatchOutcome(WritePatchBuilder.PatchOutcome o, int maxChars, bool readback, string lane)
     {
         int cap = WriteSentences.Cap(maxChars);   // the WRITE budget rule, shared with the text twin
@@ -2312,6 +2360,7 @@ static class JsonWire
             {
                 // NeedsAcknowledge carries its prompt in Error — labelled as a prompt, never as an error string.
                 WriteNullable(w, o.NeedsAcknowledge ? "confirmation" : "error", o.Error);
+                WriteParentOpen(w, o.ParentConflicts, o.ParentUndecided);
                 w.WriteEndObject();
                 // Flush BEFORE reading the stream: this return is INSIDE the writer's using-block.
                 w.Flush();
@@ -2414,6 +2463,7 @@ static class JsonWire
             if (!o.Success)
             {
                 WriteNullable(w, o.NeedsAcknowledge ? "confirmation" : "error", o.Error);
+                WriteParentOpen(w, o.ParentConflicts, o.ParentUndecided);
                 w.WriteEndObject();
                 w.Flush();          // INSIDE the using — without it the buffered document is unwritten and the
                 return Finish(ms);  // caller gets an EMPTY string.
@@ -2694,6 +2744,7 @@ static class JsonWire
             if (!o.Success)
             {
                 WriteNullable(w, o.NeedsAcknowledge ? "confirmation" : "error", o.Error);
+                WriteParentOpen(w, o.ParentConflicts, o.ParentUndecided);
                 w.WriteEndObject();
                 w.Flush();          // INSIDE the using — an unflushed refusal renders EMPTY. See RenderPatchOutcome.
                 return Finish(ms);

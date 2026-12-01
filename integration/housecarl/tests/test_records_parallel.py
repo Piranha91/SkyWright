@@ -87,7 +87,7 @@ class Lab(K.Lab):
         self.out = getattr(self, "fixed_out", None) or self.t / f"out-{self.n}"
         args = [sys.executable, ER, "capture", "--run", str(self.run_dir), "--baseline-from", str(self.t / "prep.json"),
                 "--reader-cmd", f'"{sys.executable}" "{FAKE}"', "--data", str(self.data), "--mods", str(self.mods),
-                "--profile-dir", str(self.profile), "--out", str(self.out), "--checkpoints", str(self.t / "ckpt")]
+                "--overwrite", str(self.overwrite), "--profile-dir", str(self.profile), "--out", str(self.out), "--checkpoints", str(self.t / "ckpt")]
         if reader_data:
             args += ["--reader-data", str(self.t / "reader-data")]
         if deadline:
@@ -683,6 +683,24 @@ def case_29_a_master_missing_from_disk_is_counted_by_name_in_a_child_capture(tmp
         doc = K.contested(lab.summary(), arm)
         T.expect(K.removal_rows(doc), [], f"29 {arm}: none of Late.esp's removals is judged with its master unreadable")
         T.expect(doc["Coverage"][0]["Unjudgeable"], {K.REMOVED_BY_NAME: 3}, f"29 {arm}: each is counted under its own reason")
+
+
+def case_30_workers_keep_the_explicit_overwrite_in_their_keys(tmp):
+    lab = Lab(tmp / "a", arms=ARMS[:2])
+    relocated = lab.t / "separate-overwrite"
+    lab.overwrite.rename(relocated)
+    lab.overwrite = relocated
+    p = lab.capture(workers=2)
+    T.check(p.returncode == 0, f"30: first capture finished: {p.stderr[-200:]}")
+    T.expect(lab.record().get("workers"), 2, "30: real worker processes read the two arms")
+    T.expect(len(lab.starts()), 2, "30: both arms first read")
+    p = lab.capture(workers=2)
+    T.check(p.returncode == 0, "30: unchanged capture finished")
+    T.expect(len(lab.starts()), 2, "30: workers and parent agree on keys and reuse both arms")
+    (lab.overwrite / "new.nif").write_bytes(b"changed")
+    p = lab.capture(workers=2)
+    T.check(p.returncode == 0, "30: changed capture finished")
+    T.expect(len(lab.starts()), 4, "30: changed overwrite rereads both arms")
 
 
 CASES = {k: v for k, v in sorted(globals().items()) if k.startswith("case_")}

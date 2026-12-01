@@ -50,17 +50,18 @@ public static class PrepReuse
 
     /// <summary>The preparation key: five parts compared separately, so a refusal can name the part that differs.</summary>
     public static PyDict Key(string instance, string profile, string game, IEnumerable<string> selection, IEnumerable<PyDict> arms,
-                             PyDict tools, IEnumerable<string>? alsoScanned = null)
+                             PyDict tools, IEnumerable<string>? alsoScanned = null, SkyWright.Core.Mo2FolderPaths? paths = null)
     {
-        string pdir = PyPath.Join(instance, "profiles", profile);
+        paths ??= RunContext.ResolveFolders(instance);
+        string pdir = PyPath.Join(paths.ProfilesDir, profile);
         var profileFiles = new PyDict();
         if (Directory.Exists(pdir))
             foreach (string f in PyOrder.SortedPaths(Directory.GetFiles(pdir))) profileFiles[PyText.Lower(PyPath.Name(f))] = Hashing.Sha256File(f);
         var mods = PyOrder.SortedByLowerKey(PyOrder.SortedByCodePoint(arms.SelectMany(a => Py.Strs(a.Get("mods"))).Distinct()));
         var folders = new PyDict();
         foreach (string m in mods)
-            folders["mod:" + PyText.Lower(m)] = Listing(Absolute(m) ? PyPath.Str(m) : PyPath.Join(instance, "mods", m), hashPlugins: true);
-        folders["overwrite"] = Listing(PyPath.Join(instance, "overwrite"), hashPlugins: true);
+            folders["mod:" + PyText.Lower(m)] = Listing(Absolute(m) ? PyPath.Str(m) : PyPath.Join(paths.ModsDir, m), hashPlugins: true);
+        folders["overwrite"] = Listing(paths.OverwriteDir, hashPlugins: true);
         folders["data"] = Listing(PyPath.Join(game, "Data"));
         var scanned = new PyDict();
         foreach (string p in PyOrder.SortedByLowerKey(alsoScanned ?? []))

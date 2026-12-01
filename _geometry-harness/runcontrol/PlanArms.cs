@@ -16,12 +16,13 @@ public sealed class PlanLayers(string instance, string? profile, string? game)
 
     public LayerWalk Walk(string plain, IReadOnlyList<string> view, bool hashRows = true)
     {
-        string? profileDir = string.IsNullOrEmpty(profile) ? null : Path.Combine(instance, "profiles", profile);
+        var mo2Folders = SkyWright.Core.Mo2Instance.Folders(instance);
+        string? profileDir = string.IsNullOrEmpty(profile) ? null : Path.Combine(mo2Folders.ProfilesDir, profile);
         string key = string.Join("\0", view);
         if (!_views.TryGetValue(key, out var copies))
             _views[key] = copies = HarnessOrderCli.PluginLayerCopies(
-                profileDir, view, Path.Combine(instance, "mods"), string.IsNullOrEmpty(game) ? "" : Path.Combine(game, "Data"),
-                Path.Combine(instance, "overwrite"));
+                profileDir, view, mo2Folders.ModsDir, string.IsNullOrEmpty(game) ? "" : Path.Combine(game, "Data"),
+                mo2Folders.OverwriteDir);
         var mine = copies.TryGetValue(plain, out var found) ? found : [];
         var rows = mine.Select(c => new PyDict { ["layer"] = c.Layer, ["path"] = c.Path, ["sha256"] = hashRows ? _hashes.Sha256(c.Path) : null }).ToList();
         return new LayerWalk(rows, mine.Select(c => c.InView).ToList(), !string.IsNullOrEmpty(game));

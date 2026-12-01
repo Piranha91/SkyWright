@@ -215,13 +215,13 @@ public static class ScopeRules
     /// <summary>{plugin file name, lower case: mod folder} for the plugins of the profile's disabled mod folders nobody ticked.</summary>
     public static PyDict DisabledModOf(RunContext ctx, PyDict res)
     {
-        var disabled = Mo2LoadOrder.ReadComposition(PyPath.Join(ctx.Instance, "profiles", ctx.Profile)).DisabledMods;
+        var disabled = Mo2LoadOrder.ReadComposition(PyPath.Join(ctx.Folders.ProfilesDir, ctx.Profile)).DisabledMods;
         var sel = Py.Strs(res.Get("selection")).Select(PyText.Lower).ToHashSet(StringComparer.Ordinal);
         var found = new PyDict();
         foreach (string m in disabled)
         {
             if (sel.Contains(PyText.Lower(m))) continue;
-            string folder = PyPath.Join(ctx.Instance, "mods", m);
+            string folder = PyPath.Join(ctx.Folders.ModsDir, m);
             if (!Directory.Exists(folder)) continue;
             foreach (string name in PyOrder.SortedByLowerKey(Directory.GetFiles(folder).Where(PluginFiles.IsPlugin).Select(PyPath.Name)))
                 if (!found.ContainsKey(PyText.Lower(name))) found[PyText.Lower(name)] = m;
@@ -234,7 +234,7 @@ public static class ScopeRules
     {
         var files = new List<string>();
         foreach (var (low, mod) in DisabledModOf(ctx, res))
-            files.AddRange(Directory.GetFiles(PyPath.Join(ctx.Instance, "mods", Py.S(mod))).Where(f => PyText.Lower(PyPath.Name(f)) == low));
+            files.AddRange(Directory.GetFiles(PyPath.Join(ctx.Folders.ModsDir, Py.S(mod))).Where(f => PyText.Lower(PyPath.Name(f)) == low));
         return files;
     }
 

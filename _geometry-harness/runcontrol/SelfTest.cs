@@ -176,6 +176,7 @@ public static partial class SelfTest
         EntryCases(ka);
         PipelineCases();
         InPlaceCases();
+        Mo2FolderCases();
         LabCases();
         PrepReuseCases();
         OwnerDifferenceCases();
@@ -388,6 +389,42 @@ public static partial class SelfTest
         Case("toolidentity differences", () => Rows(L(tree["differences"]).Select(D), row =>
             Same("lines", string.Join(" | ", ToolIdentity.Differences(D(PyJson.Loads(S(row["old"]))), D(PyJson.Loads(S(row["new"]))))),
                  string.Join(" | ", Strings(row["out"])))));
+        Case("toolidentity bare commands require an executable extension", () =>
+        {
+            using var files = new Temp();
+            Directory.CreateDirectory(files.At("on-path"));
+            File.WriteAllText(files.At("tool.dll"), "not executable");
+            File.WriteAllText(files.At("tool.exe"), "executable locator");
+            string before = Environment.CurrentDirectory;
+            var oldPath = Environment.GetEnvironmentVariable("PATH");
+            var oldExt = Environment.GetEnvironmentVariable("PATHEXT");
+            var oldCurrent = Environment.GetEnvironmentVariable("NoDefaultCurrentDirectoryInExePath");
+            try
+            {
+                Environment.CurrentDirectory = files.Root;
+                Environment.SetEnvironmentVariable("PATH", files.At("on-path"));
+                Environment.SetEnvironmentVariable("PATHEXT", ".EXE;.CMD");
+                Environment.SetEnvironmentVariable("NoDefaultCurrentDirectoryInExePath", null);
+                string? Locator(string command) => ToolIdentity.ProbeCmd(command).Get("interpreter") as string;
+                if (Locator("TOOL.DLL") is not null) return "a bare DLL became an executable locator";
+                if (Locator("tool.exe") is null || Locator("tool") is null) return "an executable locator was lost";
+                File.WriteAllText(files.At("tool.dll.cmd"), "appended executable suffix");
+                if (Locator("TOOL.DLL") is not { } found || !found.EndsWith("tool.dll.cmd", StringComparison.OrdinalIgnoreCase))
+                    return "an appended executable suffix was lost";
+                Environment.SetEnvironmentVariable("NoDefaultCurrentDirectoryInExePath", "1");
+                if (Locator("tool.exe") is not null) return "the disabled current-directory lookup was used";
+                File.WriteAllText(files.At("on-path/tool.exe"), "PATH executable locator");
+                if (Locator("tool.exe") is null) return "PATH lookup was lost";
+                return null;
+            }
+            finally
+            {
+                Environment.CurrentDirectory = before;
+                Environment.SetEnvironmentVariable("PATH", oldPath);
+                Environment.SetEnvironmentVariable("PATHEXT", oldExt);
+                Environment.SetEnvironmentVariable("NoDefaultCurrentDirectoryInExePath", oldCurrent);
+            }
+        });
         Case("toolidentity short", () => Rows(L(tree["short"]).Select(D), row =>
             Same(S(row["src"]), ToolIdentity.Short(PyJson.Loads(S(row["src"]))), S(row["out"]))));
         Case("controller identity is this build folder's package", () =>

@@ -93,8 +93,9 @@ namespace NearProbe
             instance = HarnessTarget.Require(instance!, "MO2 instance directory", "instance", "--instance");
             game = HarnessTarget.Require(game!, "game directory", "game", "--game");
             profile = HarnessTarget.Require(profile!, "MO2 profile name", "profile", "--profile");
-            string profileDir = Path.Combine(instance, "profiles", profile), modsDir = Path.Combine(instance, "mods");
-            string overwrite = Path.Combine(instance, "overwrite"), dataDir = Path.Combine(game, "Data");
+            var mo2Folders = HarnessTarget.Folders(instance);
+            string profileDir = Path.Combine(mo2Folders.ProfilesDir, profile), modsDir = mo2Folders.ModsDir;
+            string overwrite = mo2Folders.OverwriteDir, dataDir = Path.Combine(game, "Data");
             var cfg = HarnessOrderCli.Resolve(profile, profileDir, modsDir, dataDir, overwrite, game, order, null, null);
             if (cfg.Refused) return Refuse(cfg.RefusedReason!);
             if (cfg.OrderedPaths.Count == 0)

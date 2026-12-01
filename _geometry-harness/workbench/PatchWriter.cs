@@ -11,8 +11,9 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     /// <summary>The folder new patches' houseCARL folders are made in.</summary>
     internal string PatchRoot => Output ?? ModsDir;
     internal string Game => Path.GetDirectoryName(Path.GetFullPath(DataDir.TrimEnd('\\', '/')))!;
-    internal string ModsDir => Path.Combine(SkyWright.Core.Mo2Instance.LayoutRoot(Instance), "mods");
-    internal string ProfileDir => Path.Combine(SkyWright.Core.Mo2Instance.LayoutRoot(Instance), "profiles", Profile);
+    internal SkyWright.Core.Mo2FolderPaths Folders { get; } = SkyWright.Core.Mo2Instance.Folders(Instance);
+    internal string ModsDir => Folders.ModsDir;
+    internal string ProfileDir => Path.Combine(Folders.ProfilesDir, Profile);
     public override string ToString() => $"instance '{Instance}', profile '{Profile}'" + (Output is null ? "" : $", output '{Output}'");
 }
 
@@ -355,11 +356,16 @@ internal sealed class PatchWriter : IAsyncDisposable
                 parents.AddRange(mod.Worldspaces.Select(w => $"worldspace {w.FormKey}"));
             }
         var first = text.Split('\n')[0].Trim();
+        // what the undo did with the carried parent records: a parent left with nothing of the patch and no value of its
+        // own went too, one that stays kept the masters of what it carries (the remove answer's note says which)
+        var parentNote = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("note: ", StringComparison.Ordinal))?[6..].TrimEnd('.');
         // the whole override goes, so nothing else of the reference stays (an object takes one fix, so no move of it was
-        // in the patch); the copied parent records stay
-        return $"removed {key}'s override from {Path.GetFileName(plugin) ?? patchFolder} ({first}); nothing else went with it"
+        // in the patch)
+        return $"removed {key}'s override from {Path.GetFileName(plugin) ?? patchFolder} ({first})"
+               + (parentNote is not null && parentNote.StartsWith("also removed", StringComparison.Ordinal) ? $"; {parentNote}"
+                  : "; nothing else went with it" + (parentNote is null ? "" : $"; {parentNote}"))
                + (left == 0 ? "; the patch now holds no placed reference, and the file is kept (delete it yourself if you no longer want it)" : left > 0 ? $"; {left} placed reference(s) remain in it" : "")
-               + (parents.Count > 0 ? $"; it keeps the copied {string.Join(", ", parents.Distinct())}, which mask later edits to them while it loads last." : ".");
+               + (parents.Count > 0 ? $"; it keeps the carried {string.Join(", ", parents.Distinct())}, which mask later edits to them while it loads last." : ".");
     }
 
     /// <summary>Closes the service, waiting for its calls; never on a window's thread (<see cref="HousecarlLibrary.Dispose"/>).</summary>

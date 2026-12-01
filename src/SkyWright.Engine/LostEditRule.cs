@@ -11,8 +11,8 @@ namespace SkyWright.Engine;
 //                    be read is not judged.
 //   made with what   the loser's own change is read against what it was made with: the highest-priority plugin among its
 //                    masters (transitively) that has the record (R5). A plugin that has none of them beneath it defines
-//                    the record and authored every field it holds. The rule's one owner is SkyWright.Core.MadeFrom,
-//                    which the parent-record rule (ParentDelta) calls too.
+//                    the record and authored every field it holds. The rule is SkyWright.Core.MadeFrom.Pole; the
+//                    parent-record rule measures per element against all of them (MadeFrom.BuiltOn), a second rule.
 //   lost             a field the loser changed (its value differs in game from what it was made with, or it removed a field
 //                    what it was made with has) whose winning value differs in game from the loser's. In game: the field
 //                    scope's exclusions, numbers at four decimals, record flags without the storage bit, masked integers,

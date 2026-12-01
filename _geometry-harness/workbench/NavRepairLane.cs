@@ -40,11 +40,10 @@ internal sealed record RepairWriteRecord(string Plugin, string Folder, bool Made
 /// Findings row's repair (<see cref="RepairDesk"/> holds the app's). Nothing here decides a repair: navownprobe owns the rows and runs NavRepair's plan (<c>--repair-plan</c>).
 /// A plan that carries a set (another mod's versions of the navmesh and the neighbours it needs) is written by navedit
 /// (<see cref="WriteSetAsync"/>: <c>navedit write --repair-plan</c>, which re-plans, stages, reads back and moves the patch);
-/// any other plan as before: the
-/// houseCARL server writes it (<c>housecarl_apply</c> under the Output Folder), navownprobe reads it back
-/// (<c>--repair-readback</c>), the server forwards each carried container the read-back finds is not its winner's from that
-/// winner (<c>housecarl_forward</c> into the patch) and navownprobe reads it back again, then re-checks it by the same rule
-/// on the order with the patch added (<c>--recheck-plan</c>).
+/// any other plan is written by the in-process patch writer (<c>housecarl_apply</c> under the Output Folder), including
+/// each fresh parent's winner below the destination. navownprobe reads it back (<c>--repair-readback</c>) and re-checks
+/// it by the same rule on the order with the patch added (<c>--recheck-plan</c>). A failed parent read-back is reported
+/// with the Take back remedy; the lane makes no corrective second write.
 /// One build of navownprobe makes the preview's run and the re-check's, so the comparison is that build with itself.</summary>
 internal static class NavRepairLane
 {

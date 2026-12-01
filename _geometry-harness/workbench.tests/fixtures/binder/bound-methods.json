@@ -196,6 +196,11 @@
           "name": "max_chars",
           "type": "Int32",
           "default": "0"
+        },
+        {
+          "name": "parent_takes",
+          "type": "JsonElement?",
+          "default": "null"
         }
       ],
       "result": {
@@ -312,6 +317,11 @@
           "name": "max_chars",
           "type": "Int32",
           "default": "0"
+        },
+        {
+          "name": "parent_takes",
+          "type": "JsonElement?",
+          "default": "null"
         }
       ],
       "result": {
@@ -529,6 +539,16 @@
         {
           "name": "store",
           "type": "UserConfigStore"
+        },
+        {
+          "name": "instanceRoots",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "overwriteDir",
+          "type": "String?",
+          "default": "null"
         }
       ],
       "result": {
@@ -561,6 +581,16 @@
         {
           "name": "corpusPath",
           "type": "String"
+        },
+        {
+          "name": "instanceRoots",
+          "type": "String[]?",
+          "default": "null"
+        },
+        {
+          "name": "overwriteDir",
+          "type": "String?",
+          "default": "null"
         }
       ],
       "result": {

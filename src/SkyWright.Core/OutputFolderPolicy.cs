@@ -5,16 +5,14 @@ namespace SkyWright.Core;
 public sealed record Mo2OutputLayout(IReadOnlyList<string> InstanceRoots, string Mods, string Profiles, string? ProfileDir,
                                      string Overwrite, string? Game, string? Data)
 {
-    /// <summary>The layout of an instance folder read through its ModOrganizer.ini (<see cref="Mo2Instance.LayoutRoot"/>
-    /// honours base_directory), for one profile and one game folder.</summary>
+    /// <summary>The independently configured folders read through the one MO2 folder owner.</summary>
     public static Mo2OutputLayout Of(string instance, string profile, string game)
     {
         var inst = OutputFolderPolicy.Full(instance);
-        var root = OutputFolderPolicy.Full(Mo2Instance.LayoutRoot(inst));
+        var folders = Mo2Instance.Folders(inst);
         var g = OutputFolderPolicy.Full(game);
-        var profiles = Path.Combine(root, "profiles");
-        return new Mo2OutputLayout(new[] { inst, root }, Path.Combine(root, "mods"), profiles, Path.Combine(profiles, profile),
-                                   Path.Combine(root, "overwrite"), g, Path.Combine(g, "Data"));
+        return new Mo2OutputLayout(folders.InstanceRoots, folders.ModsDir, folders.ProfilesDir, Path.Combine(folders.ProfilesDir, profile),
+                                   folders.OverwriteDir, g, Path.Combine(g, "Data"));
     }
 }
 

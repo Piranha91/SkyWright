@@ -201,8 +201,18 @@ public static class Mo2LoadOrder
         return names;
     }
 
-    /// <summary>modlist.txt's and loadorder.txt's lines, as UTF-8.</summary>
-    static string[] ReadProfileLines(string path) => ReadProfile(path, File.ReadAllLines);
+    /// <summary>modlist.txt and loadorder.txt use strict UTF-8, or the strict Unicode encoding named by a BOM.</summary>
+    static string[] ReadProfileLines(string path)
+    {
+        var bytes = ReadProfile(path, File.ReadAllBytes);
+        var encoding = UnicodeBoms.FirstOrDefault(e => bytes.AsSpan().StartsWith(e.Preamble)) ?? StrictUtf8;
+        int start = encoding == StrictUtf8 ? (bytes.AsSpan().StartsWith(Utf8Bom) ? Utf8Bom.Length : 0) : encoding.Preamble.Length;
+        try { return encoding.GetString(bytes, start, bytes.Length - start).Split('\n'); }
+        catch (DecoderFallbackException ex)
+        {
+            throw new InvalidOperationException($"The MO2 profile file '{Path.GetFileName(path)}' contains invalid {encoding.EncodingName} bytes; re-save it from MO2 before reading this load order.", ex);
+        }
+    }
 
     /// <summary>The system ANSI code page, which MO2 writes plugins.txt in (<c>QStringEncoder(System)</c>), decoding strictly so a byte the page does not assign throws; null where the system page is UTF-8 (65001), which the code-page provider leaves to the built-in UTF-8.</summary>
     static readonly Encoding? SystemAnsi = CodePagesEncodingProvider.Instance.GetEncoding(0) is { } page

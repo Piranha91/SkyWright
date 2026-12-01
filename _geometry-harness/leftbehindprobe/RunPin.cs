@@ -42,7 +42,10 @@ public static class RunPin
         foreach (var (f, bp) in orders)
             if (HarnessShared.HarnessOrderCli.ProfileMismatch(bp, f, profile) is { } mismatch)
                 return mismatch;
-        if (!Directory.Exists(Path.Combine(instance, "profiles", profile))) return $"profile folder {profile} does not exist in the instance";
+        SkyWright.Core.Mo2FolderPaths folders;
+        try { folders = SkyWright.Core.Mo2Instance.Folders(instance); }
+        catch (Exception ex) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); return ex.Message; }
+        if (!Directory.Exists(Path.Combine(folders.ProfilesDir, profile))) return $"profile folder {profile} does not exist in the instance";
         return null;
     }
 }
