@@ -147,7 +147,7 @@ internal static class Shell
         {
             if (FindingList.SelectedItem is not ListBoxItem { Tag: RankedFinding f } || _markingFinding) return;
             if (f.Row.Clickable) { WorkbenchHost.Say($"open finding {f.Rank}: {f.Row.Identity}"); CurrentRow = null; OpenRef(f.Row.RefKey!, f.Row.Cell); }
-            else SetBanner($"finding {f.Rank} ({f.Row.CheckId}) does not open the viewer: {f.Row.WhyNot}.");
+            else SetBanner($"finding {f.Rank} ({ProbeNames.Of(f.Row.CheckId)}) does not open the viewer: {f.Row.WhyNot}.");
         };
         DecidedRows.Checked += (_, _) => { ShowDecided = true; FillConflicts(); };
         DecidedRows.Unchecked += (_, _) => { ShowDecided = false; FillConflicts(); };

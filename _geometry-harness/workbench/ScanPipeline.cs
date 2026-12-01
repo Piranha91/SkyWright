@@ -1,0 +1,489 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using SkyWright.RunLog;
+
+namespace Workbench;
+
+/// <summary>One check as the Start page's channel draws it before any record exists: its id, its short name, whether it is
+/// one of the sweep's lanes, its probe, and why it is bypassed (does not apply here, or switched off), or null.</summary>
+internal sealed record PipePlanned(string Id, string Name, bool Sweep, string? Exe, string? Bypass);
+
+/// <summary>One run of a check on one load-order setup. State: waiting, running, done, failed, stopped, or na (the check
+/// has nothing to measure on that setup). Fraction is set only from a probe's own counter with a total (never made up);
+/// Count says that counter in words; Seconds is the run's time (so far, while running); Exe is the probe going now.</summary>
+internal sealed record PipeRun(string State, double Seconds = 0, double? Fraction = null, string? Count = null, string? Exe = null, string? Pass = null)
+{
+    internal static readonly PipeRun Waiting = new("waiting");
+    internal bool Settled => State is "done" or "na";
+}
+
+/// <summary>One check in the channel with its two runs (without the selected mods, with them). State: waiting, running,
+/// done, failed, stopped, blocked (runcontrol refused it by design here, <see cref="ScanPipeline.RefusedByDesign"/>; any
+/// other blocked(...) is failed) or bypass. Found is the number of clashes to review once the run's results are open;
+/// Result is the run's own word when no count is known ("found something", "nothing found", "could not run here", "did
+/// not finish"). Why is runcontrol's own sentence on a refused check, read from its receipt (the sentence's one owner);
+/// null otherwise.</summary>
+internal sealed record PipeCheck(string Id, string Name, bool Sweep, string State, PipeRun Without, PipeRun With, string? Bypass, string? Result = null, int? Found = null,
+    string? Why = null);
+
+/// <summary>The whole scan as the channel draws it. Phase: ready, preparing, checking, collecting, done, stopped or failed.
+/// PrepPart is the preparation step going now (0..3: reading the mods, setting up the load orders, checking they load,
+/// planning), 4 once it is over. Done counts checks finished of Planned (bypassed ones are not planned).</summary>
+internal sealed record PipeModel(string Phase, int PrepPart, string CollectState, IReadOnlyList<PipeCheck> Checks, int Done, int Planned,
+    string? Current, double Seconds)
+{
+    internal static readonly string[] PrepWords = { "reading what your mods change", "setting up the load orders to compare", "checking that each load order loads", "planning the checks" };
+    /// <summary>What the scan's plan says each setup is (its arm's provenance: "without-selection", "combined", or the arm's
+    /// own role in words); null before the plan exists.</summary>
+    internal string? WithoutSetup { get; init; }
+    internal string? WithSetup { get; init; }
+}
+
+/// <summary>Turns a scan's own records into the channel: the pipeline's run record (its steps), each check's run record per
+/// load-order setup (op <c>&lt;check&gt;__&lt;setup&gt;</c>, so two checks sharing a probe are told apart), the sweep's
+/// records per probe (<c>&lt;probe&gt;-baseline</c>, <c>-candidate…</c>, <c>diff-&lt;probe&gt;-…</c>), the live probe's
+/// counters, and the evaluation ledger, which is the run's verdict on each row once it is written.</summary>
+internal static class ScanPipeline
+{
+    static readonly string[] Prep = { "census", "prepare", "scope", "plan" };
+
+    /// <summary>The channel's order before a scan: the registry's (the order the tiles use), the sweep's checks drawn as
+    /// one block at the place of the first. The order a scan really runs them in is runcontrol's rule (EvaluateRun.Schedule);
+    /// it is not copied here: once a scan has written its files, <see cref="Read"/> draws the order they state.</summary>
+    internal static List<Launcher.RegistryCheck> RegistryOrder(IReadOnlyList<Launcher.RegistryCheck> reg)
+    {
+        var order = reg.ToList();
+        var sweep = order.Where(c => c.Kind == "ordersweep-probe").ToList();
+        if (sweep.Count == 0) return order;
+        int at = order.FindIndex(c => c.Kind == "ordersweep-probe");
+        order.RemoveAll(c => c.Kind == "ordersweep-probe");
+        order.InsertRange(at, sweep);
+        return order;
+    }
+
+    /// <summary>The checks in the order the scan's own files state: the evaluation ledger's rows, which runcontrol writes
+    /// as its schedule reaches each check (a check it does not run included, at its place); then checks whose records have
+    /// started but have no row yet, in the order their first record starts; then the rest in the order given (the
+    /// registry's). The sweep's checks stay one block, at the place of the first of them, its lanes in the order plan.json
+    /// names the sweep's probes (<c>ordersweepProbes</c>).</summary>
+    static List<PipePlanned> InFileOrder(IReadOnlyList<PipePlanned> plan, IReadOnlyList<Row> ledger, IReadOnlyList<string> sweepProbes, IReadOnlyList<RunRecord> all)
+    {
+        var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var r in ledger) if (!rank.ContainsKey(r.Check)) rank[r.Check] = rank.Count;
+        DateTimeOffset? First(PipePlanned p)
+        {
+            var mine = p.Sweep && p.Exe is { } exe
+                ? all.Where(r => r.Op.StartsWith(exe + "-", StringComparison.Ordinal) || r.Op.StartsWith("diff-" + exe + "-", StringComparison.Ordinal))
+                : all.Where(r => r.Op.StartsWith(p.Id + "__", StringComparison.Ordinal));
+            return mine.Select(r => (DateTimeOffset?)r.StartedUtc).Min();
+        }
+        int next = ledger.Count + 1;
+        foreach (var (p, t) in plan.Where(p => !rank.ContainsKey(p.Id)).Select(p => (p, First(p))).Where(x => x.Item2 is not null).OrderBy(x => x.Item2))
+            rank[p.Id] = next++;
+        foreach (var p in plan) if (!rank.ContainsKey(p.Id)) rank[p.Id] = next++;
+        int Lane(PipePlanned p) => p.Exe is { } e && sweepProbes.Select((x, i) => (x, i)).FirstOrDefault(x => string.Equals(x.x, e, StringComparison.OrdinalIgnoreCase)) is { x: not null } hit ? hit.i : int.MaxValue;
+        var lanes = plan.Where(p => p.Sweep).Select((p, i) => (p, i)).OrderBy(x => Lane(x.p)).ThenBy(x => x.i).Select(x => x.p).ToList();
+        int block = lanes.Count == 0 ? 0 : lanes.Min(p => rank[p.Id]);
+        var units = plan.Where(p => !p.Sweep).Select(p => (Rank: rank[p.Id], Checks: (IEnumerable<PipePlanned>)new[] { p })).ToList();
+        if (lanes.Count > 0) units.Add((block, lanes));
+        return units.OrderBy(u => u.Rank).SelectMany(u => u.Checks).ToList();
+    }
+
+    /// <summary>How full a check's tube is (0..1) and how much of it after the level shows the working stripes. The tube is
+    /// shared by the runs that exist: a setup the check has nothing to measure on ("na") takes no part of it, so a check
+    /// measured on one setup fills its whole tube from that run alone and its level agrees with its counter's words.</summary>
+    internal static (double Level, double Working) Fill(PipeCheck c)
+    {
+        if (c.State == "done") return (1, 0);
+        var runs = new[] { c.Without, c.With }.Where(r => r.State != "na").ToList();
+        if (runs.Count == 0) return (0, 0);
+        double share = 1.0 / runs.Count;
+        double level = runs.Sum(r => r.Settled ? share : r.Fraction is { } f ? share * f : 0);
+        bool working = runs.Any(r => r.State == "running" && r.Fraction is null);
+        return (level, working ? share : 0);
+    }
+
+    /// <summary>A check's name on its tube: its title (<see cref="ProbeNames.Title"/>), the same everywhere the app names it;
+    /// a check with no title, its id in words without the family.</summary>
+    internal static string ShortName(string id)
+    {
+        var n = ProbeNames.Of(id);
+        if (ProbeNames.Title(id) is not null) return n;
+        int c = n.IndexOf(": ", StringComparison.Ordinal);
+        return c < 0 ? n : n[(c + 2)..];
+    }
+
+    /// <summary>The channel before a scan, or for a scan with no record yet: every planned check waiting.</summary>
+    internal static PipeModel Ready(IReadOnlyList<PipePlanned> plan) =>
+        new("ready", 0, "waiting", plan.Select(p => new PipeCheck(p.Id, p.Name, p.Sweep, p.Bypass is null ? "waiting" : "bypass", PipeRun.Waiting, PipeRun.Waiting, p.Bypass)).ToList(),
+            0, plan.Count(p => p.Bypass is null), null, 0);
+
+    /// <summary>Read the scan whose run folder is <paramref name="runDir"/> (its <c>run</c> folder: <c>runlog</c> and
+    /// <c>evaluation</c>). <paramref name="ended"/>: the scan's program has exited; <paramref name="stopped"/>: the modder
+    /// stopped it. <paramref name="found"/>: clashes to review per check, from the scan's results when they are open.
+    /// <paramref name="stoppedChecks"/>: the checks the modder stopped on their own while the scan went on.</summary>
+    internal static PipeModel Read(string runDir, IReadOnlyList<PipePlanned> plan, DateTimeOffset now, bool ended, bool stopped,
+        IReadOnlyDictionary<string, int>? found = null, IReadOnlyCollection<string>? stoppedChecks = null)
+    {
+        Forget(runDir);
+        var store = Path.Combine(runDir, "runlog");
+        var active = ReadDir(Path.Combine(store, "active")).ToList();
+        var history = Cached(Path.Combine(store, "history.jsonl"), p => ProbeRuns.History(p).ToList());
+        // a record in history is final; an active snapshot of the same run is older
+        var finished = history.Select(r => r.RunId).ToHashSet(StringComparer.Ordinal);
+        var all = history.Concat(active.Where(r => !finished.Contains(r.RunId))).ToList();
+        var ledger = Cached(Path.Combine(runDir, "evaluation", "ledger.json"), Ledger);
+        var pf = Cached(Path.Combine(runDir, "evaluation", "plan.json"), ReadPlan);
+        var arms = pf.Arms;
+        bool Base(string arm) => pf.BaselineArms.Contains(arm);
+        // the sweep's passes per lane with the selected mods, from its own plan record: its candidates stage counts the
+        // probe-arms (a run, its reverse when there is one, and the comparison) of all its probes
+        var sweepPlan = all.Where(r => r.Op == "ordersweep-plan").OrderByDescending(r => r.StartedUtc).FirstOrDefault();
+        int? passes = sweepPlan?.Stages.LastOrDefault(s => s.Id == "candidates")?.Total is { } armsTotal && sweepPlan.Stages.LastOrDefault(s => s.Id == "baseline")?.Total is { } lanesTotal and > 0
+            ? (int)Math.Max(1, armsTotal / lanesTotal) : null;
+        var probes = plan.Select(p => p.Exe).OfType<string>().Append("conflictdiff").ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var pipe = all.Where(r => r.Op == "runcontrol-run").OrderByDescending(r => r.StartedUtc).FirstOrDefault();
+        string? stage = null;
+        if (pipe?.Notes.LastOrDefault(n => n.StartsWith("stage ", StringComparison.Ordinal)) is { } note) stage = note.Split(' ') is { Length: > 1 } parts ? parts[1] : null;
+        bool live = !ended;
+        double seconds = pipe is null ? 0 : pipe.EndedUtc is { } e ? (e - pipe.StartedUtc).TotalSeconds : (now - pipe.StartedUtc).TotalSeconds;
+        int prepIdx = stage is null ? 0 : Array.IndexOf(Prep, stage) is var i and >= 0 ? i : 4;
+        bool collecting = stage is "scenes" or "records" or "bundle";
+
+        RunRecord? LiveProbe(DateTimeOffset since) => all.Where(r => r.EndedUtc is null && r.ParentRunId is null && probes.Contains(r.Op) && r.StartedUtc >= since)
+                                                          .OrderBy(r => r.StartedUtc).FirstOrDefault();   // the run's own probe starts right after it
+        PipeRun Running(RunRecord child, string? pass)
+        {
+            var probe = LiveProbe(child.StartedUtc);
+            var st = probe is null ? null : probe.Stages.LastOrDefault(s => s.Id == probe.Stage) ?? probe.Stages.LastOrDefault();
+            // a level only from a counter with a total, and not the plugin read every probe starts with (it shows full while
+            // the probe goes on working), and not a one-of-one stage (overlapprobe's "1 of 1 artifacts" is a step, not a level)
+            bool real = st is { Total: > 1 } && !string.Equals(st.Unit, "plugins", StringComparison.OrdinalIgnoreCase);
+            return new PipeRun(stopped || ended ? "stopped" : "running", (now - child.StartedUtc).TotalSeconds,
+                real ? Math.Clamp((double)st!.Processed / st.Total!.Value, 0, 1) : null,
+                real ? $"{st!.Processed.ToString("N0", CultureInfo.InvariantCulture)} of {st.Total!.Value.ToString("N0", CultureInfo.InvariantCulture)} {st.Unit}" : null,
+                probe?.Op, pass);
+        }
+        // parts: the runs one setup takes (null: the records do not say yet, so a pause between runs is waiting, not done)
+        PipeRun FromRecords(IReadOnlyList<RunRecord> recs, int? parts)
+        {
+            if (recs.Count == 0) return PipeRun.Waiting;
+            var open = recs.FirstOrDefault(r => r.EndedUtc is null);
+            int closed = recs.Count(r => r.EndedUtc is not null);
+            string? pass = parts > 1 ? $"pass {Math.Min(parts.Value, closed + 1)} of {parts}" : null;
+            // an open record whose process is gone did not finish (a crash, or a scan that ended without closing it)
+            if (open is not null && !stopped && (ended || !ProbeRuns.Alive(open))) return new PipeRun("failed", recs.Where(r => r.EndedUtc is not null).Sum(r => r.WallSeconds));
+            if (open is not null) return Running(open, pass) with { Seconds = recs.Where(r => r.EndedUtc is not null).Sum(r => r.WallSeconds) + (now - open.StartedUtc).TotalSeconds };
+            double wall = recs.Sum(r => r.WallSeconds);
+            if (recs.Any(r => r.Outcome is not (RunOutcome.Ok or RunOutcome.Unknown))) return new PipeRun("failed", wall);
+            if (parts is null) return new PipeRun(ended ? "stopped" : "waiting", wall);
+            if (closed < parts) return new PipeRun(ended ? "stopped" : "running", wall, Pass: pass);
+            return new PipeRun("done", wall);
+        }
+        // the ledger's verdict on a setup, when it has one: it accepts what a probe's raw exit may not (scopeprobe exits 1 on
+        // a setup that does not load the selected plugins, which is that setup's answer)
+        PipeRun Judge(PipeRun fromRecords, IReadOnlyList<Row> rows)
+        {
+            if (rows.Count == 0) return fromRecords;
+            // a row the ledger marks running is settled by the records: the sweep marks all its rows running at once, while
+            // its probes take turns
+            if (rows.Any(r => r.Status == "running")) return fromRecords;
+            if (rows.All(r => r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "excluded")) return new PipeRun("na");
+            // runcontrol refused it by design on this setup: it has nothing to compare here, which is not a failure of the
+            // check; any other blocked(...) is a failure and falls through to "failed"
+            if (rows.All(r => RefusedByDesign(r.Status) || r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "excluded")) return new PipeRun("blocked", fromRecords.Seconds);
+            if (rows.All(r => r.Status is "completed" or "reused" or "not-applicable")) return fromRecords with { State = "done", Fraction = null, Count = null, Pass = null };
+            return fromRecords with { State = "failed" };
+        }
+
+        var checks = new List<PipeCheck>();
+        foreach (var p in InFileOrder(plan, ledger, pf.SweepProbes, all))
+        {
+            if (p.Bypass is not null) { checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, "bypass", PipeRun.Waiting, PipeRun.Waiting, p.Bypass)); continue; }
+            var rows = ledger.Where(r => r.Check == p.Id).ToList();
+            PipeRun without, with;
+            if (p.Sweep && p.Exe is { } exe)
+            {
+                // a retried sweep: only its last attempt's records (those from its latest plan record on)
+                var since = sweepPlan?.StartedUtc ?? DateTimeOffset.MinValue;
+                var b = all.Where(r => r.Op == exe + "-baseline" && r.StartedUtc >= since).OrderBy(r => r.StartedUtc).ToList();
+                var c = all.Where(r => r.StartedUtc >= since && (r.Op.StartsWith(exe + "-candidate", StringComparison.Ordinal) || r.Op.StartsWith("diff-" + exe + "-", StringComparison.Ordinal))).OrderBy(r => r.StartedUtc).ToList();
+                without = Judge(FromRecords(b, 1), rows.Where(r => Base(r.Arm)).ToList());
+                with = Judge(FromRecords(c, passes), rows.Where(r => !Base(r.Arm)).ToList());
+            }
+            else
+            {
+                bool BaseOp(RunRecord r) => r.Op.StartsWith(p.Id + "__", StringComparison.Ordinal) && Base(r.Op[(p.Id.Length + 2)..]);
+                var b = all.Where(BaseOp).OrderBy(r => r.StartedUtc).ToList();
+                var c = all.Where(r => r.Op.StartsWith(p.Id + "__", StringComparison.Ordinal) && !BaseOp(r)).OrderBy(r => r.StartedUtc).ToList();
+                without = Judge(FromRecords(b.TakeLast(1).ToList(), 1), rows.Where(r => Base(r.Arm)).ToList());
+                with = Judge(FromRecords(c.TakeLast(1).ToList(), 1), rows.Where(r => !Base(r.Arm)).ToList());
+            }
+            // a setup the plan gives nothing to measure (lighting is measured only with the selected mods)
+            if (arms.TryGetValue(p.Id, out var planned))
+            {
+                if (!planned.Any(Base) && without.State == "waiting") without = new PipeRun("na");
+                if (!planned.Any(a => !Base(a)) && with.State == "waiting") with = new PipeRun("na");
+            }
+            bool Over(PipeRun r) => r.Settled || r.State == "blocked";
+            string state = without.State == "failed" || with.State == "failed" ? "failed"
+                : without.State == "running" || with.State == "running" ? "running"
+                : (without.State == "blocked" || with.State == "blocked") && Over(without) && Over(with) ? "blocked"
+                : without.Settled && with.Settled ? "done"
+                : without.State == "stopped" || with.State == "stopped" ? "stopped"
+                // one setup done and the other not begun (the sweep runs every baseline first): waiting, half full
+                : "waiting";
+            // a check the modder stopped ("Stop this check") and that did not end on its own first: its killed run leaves a
+            // record whose process is gone, which is not a crash
+            if (stoppedChecks?.Contains(p.Id, StringComparer.OrdinalIgnoreCase) == true && state is not ("done" or "blocked"))
+            {
+                state = "stopped";
+                if (without.State is "failed" or "running") without = new PipeRun("stopped", without.Seconds);
+                if (with.State is "failed" or "running") with = new PipeRun("stopped", with.Seconds);
+            }
+            string? result = state is "done" or "failed" or "blocked" ? Result(rows) : null;
+            // why runcontrol refused it: the receipt's own sentence (runcontrol owns it; it is read, never copied here), only
+            // for a refusal by design; a failure's note is the log's, not the page's
+            string? why = state == "blocked" ? rows.Where(r => RefusedByDesign(r.Status) && r.ReceiptPath is not null)
+                .Select(r => Cached(Path.Combine(runDir, "evaluation", r.ReceiptPath!), ReceiptNote)).FirstOrDefault(n => n.Length > 0) : null;
+            checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, state, without, with, null, result, state == "done" && found is not null && found.TryGetValue(p.Id, out var n) ? n : null, why));
+        }
+        int doneCount = checks.Count(c => c.State is "done" or "failed" or "blocked" || c.State == "stopped" && stoppedChecks?.Contains(c.Id, StringComparer.OrdinalIgnoreCase) == true);
+        int planned2 = checks.Count(c => c.State != "bypass");
+        var current = checks.FirstOrDefault(c => c.State == "running")?.Name;
+        bool allDone = doneCount == planned2;
+        string phase = ended
+            ? (stopped ? "stopped" : allDone && pipe?.EndedUtc is not null && pipe.Outcome == RunOutcome.Ok ? "done" : allDone && pipe?.Outcome == RunOutcome.Ok ? "done" : "failed")
+            : pipe is null || prepIdx < 4 ? "preparing" : collecting ? "collecting" : "checking";
+        if (ended && stopped) checks = checks.Select(c => c.State == "running" ? c with { State = "stopped" } : c).ToList();
+        string collect = phase == "done" ? "done" : collecting ? (ended ? "stopped" : "running") : "waiting";
+        return new PipeModel(phase, phase is "done" || prepIdx >= 4 ? 4 : prepIdx, collect, checks, doneCount, planned2, current, Math.Max(0, seconds))
+            { WithoutSetup = pf.WithoutSetup, WithSetup = pf.WithSetup };
+    }
+
+    /// <summary>The run's word on a finished check, from its ledger rows with the selected mods: "found something" when a
+    /// row found something, else "nothing found".</summary>
+    static string? Result(IReadOnlyList<Row> rows)
+    {
+        if (rows.Count == 0) return null;
+        var other = rows.Where(r => r.Status is not ("completed" or "reused" or "not-applicable" or "skipped-user" or "not-opted-in" or "running")).ToList();
+        if (other.Count > 0 && other.All(r => RefusedByDesign(r.Status)) && !rows.Any(r => r.Status is "completed" or "reused")) return "could not run here";
+        if (other.Count > 0) return "did not finish";
+        return rows.Any(r => r.Arm != "baseline" && r.Detector == "finding") ? "found something" : "nothing found";
+    }
+
+    /// <summary>A ledger status runcontrol gives a check it refused to start (<c>blocked(…)</c>).</summary>
+    static bool Blocked(string status) => status.StartsWith("blocked(", StringComparison.Ordinal);
+
+    /// <summary>The block reasons that are a refusal by design: the check has nothing to compare on this load order, which
+    /// is that check's answer here, not a failure. runcontrol owns each reason and writes it (lighting-arrangements:
+    /// <c>_geometry-harness/runcontrol/LightingArrangements.cs</c>, <c>Fill</c>); its ledger and receipt carry no field that
+    /// tells a refusal from a failure, so this is the one list of them. Every other blocked(...) (a failed prerequisite, a
+    /// missing program, no target, uncontained, a missing payload, a changed input, an unreadable census) did not finish.</summary>
+    static readonly string[] Refusals = { "lighting-arrangements" };
+
+    /// <summary>A ledger status that is one of runcontrol's refusals by design (<see cref="Refusals"/>).</summary>
+    internal static bool RefusedByDesign(string status) => Blocked(status) && status.EndsWith(')') && Refusals.Contains(status["blocked(".Length..^1], StringComparer.Ordinal);
+
+    /// <summary>A receipt's own sentence on its result (<c>result.note</c>), or "" when it has none.</summary>
+    static string ReceiptNote(string path)
+    {
+        if (!File.Exists(path)) return "";
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var d = JsonDocument.Parse(fs);
+            return d.RootElement.TryGetProperty("result", out var r) && r.ValueKind == JsonValueKind.Object && r.TryGetProperty("note", out var n) && n.ValueKind == JsonValueKind.String
+                ? n.GetString()!.Trim() : "";
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return ""; }
+    }
+
+    sealed record Row(string Check, string Arm, string? Part, string Status, string? Detector, string? ReceiptPath = null);
+
+    static List<Row> Ledger(string path)
+    {
+        var rows = new List<Row>();
+        if (!File.Exists(path)) return rows;
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var d = JsonDocument.Parse(fs);
+            var e = d.RootElement.TryGetProperty("entries", out var x) ? x : d.RootElement;
+            if (e.ValueKind != JsonValueKind.Object) return rows;
+            static string? S(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            foreach (var p in e.EnumerateObject())
+                if (p.Value.ValueKind == JsonValueKind.Object && S(p.Value, "checkId") is { } c && S(p.Value, "armId") is { } a)
+                    rows.Add(new Row(c, a, S(p.Value, "part"), S(p.Value, "status") ?? "", S(p.Value, "detector"), S(p.Value, "receiptPath")));
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }   // being rewritten: read next tick
+        return rows;
+    }
+
+    /// <summary>What the channel reads from plan.json: the setups the plan measures each check on (arms whose plan status
+    /// is planned), the arms that are the setup without the selected mods (kind baseline), what each setup is in the plan's
+    /// own words, and the sweep's probes in its order. Before the plan exists: nothing, and the arm "baseline".</summary>
+    sealed record PlanRead(Dictionary<string, HashSet<string>> Arms, HashSet<string> BaselineArms, IReadOnlyList<string> SweepProbes, string? WithoutSetup, string? WithSetup);
+
+    static PlanRead ReadPlan(string path)
+    {
+        var map = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var baseArms = new HashSet<string>(StringComparer.Ordinal);
+        var sweep = new List<string>();
+        string? without = null, with = null;
+        PlanRead Done() => new(map, baseArms.Count > 0 ? baseArms : new HashSet<string>(StringComparer.Ordinal) { "baseline" }, sweep, without, with);
+        if (!File.Exists(path)) return Done();
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var d = JsonDocument.Parse(fs);
+            static string? S(JsonElement o, string k) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            if (d.RootElement.TryGetProperty("arms", out var armList) && armList.ValueKind == JsonValueKind.Array)
+                foreach (var a in armList.EnumerateArray())
+                {
+                    var prov = a.TryGetProperty("provenance", out var pv) ? pv : default;
+                    string? words = S(prov, "arm") ?? S(prov, "role");
+                    if (S(a, "kind") == "baseline") { if (S(a, "armId") is { } id) baseArms.Add(id); without ??= words; }
+                    else with ??= words;
+                }
+            if (d.RootElement.TryGetProperty("ordersweepProbes", out var sp) && sp.ValueKind == JsonValueKind.Array)
+                sweep.AddRange(sp.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!));
+            foreach (var c in d.RootElement.GetProperty("checks").EnumerateArray())
+            {
+                var set = new HashSet<string>(StringComparer.Ordinal);
+                if (c.TryGetProperty("arms", out var a) && a.ValueKind == JsonValueKind.Array)
+                    foreach (var r in a.EnumerateArray())
+                        if (r.TryGetProperty("armId", out var id) && r.TryGetProperty("status", out var s) && s.GetString() == "planned") set.Add(id.GetString()!);
+                map[c.GetProperty("checkId").GetString()!] = set;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException) { }
+        return Done();
+    }
+
+    // the scan's larger files (history, ledger, plan: about 0.5 MB on a 25-minute scan) are parsed again only when their
+    // size or time changes; a read during a write (the file changes under it) is not kept
+    static readonly Dictionary<string, (long Length, DateTime Written, object Value)> Parsed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Keep only the parses of files under <paramref name="runDir"/>: an earlier scan's history, ledger and plan
+    /// are not held for the window's life.</summary>
+    static void Forget(string runDir)
+    {
+        var keep = Path.GetFullPath(runDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        lock (Parsed)
+            foreach (var k in Parsed.Keys.Where(k => !Path.GetFullPath(k).StartsWith(keep, StringComparison.OrdinalIgnoreCase)).ToList()) Parsed.Remove(k);
+    }
+
+    /// <summary>The files whose parse is kept now, for tests.</summary>
+    internal static IReadOnlyCollection<string> CachedPaths() { lock (Parsed) return Parsed.Keys.ToList(); }
+
+    static T Cached<T>(string path, Func<string, T> read) where T : class
+    {
+        static (long, DateTime) Stamp(string p) { var f = new FileInfo(p); return f.Exists ? (f.Length, f.LastWriteTimeUtc) : (-1, default); }
+        var before = Stamp(path);
+        lock (Parsed)
+            if (Parsed.TryGetValue(path, out var hit) && hit.Length == before.Item1 && hit.Written == before.Item2 && hit.Value is T v) return v;
+        var value = read(path);
+        if (Stamp(path) == before) lock (Parsed) Parsed[path] = (before.Item1, before.Item2, value);
+        return value;
+    }
+
+    static IEnumerable<RunRecord> ReadDir(string dir)
+    {
+        if (!Directory.Exists(dir)) yield break;
+        foreach (var f in Directory.EnumerateFiles(dir, "*.json"))
+        {
+            RunRecord? r = null;
+            try
+            {
+                using var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                r = JsonSerializer.Deserialize<RunRecord>(fs, RunContract.Json);
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
+            if (r is not null) yield return r;
+        }
+    }
+
+    // ---- the scope line, said in two short lines
+
+    /// <summary>The numbers the page says from the pipeline's scope line: cells the selected mods change, enabled plugins
+    /// that touch them, disabled mods that also edit them; null when the line does not say them in the words read here
+    /// (the page then says nothing rather than a guess; Details shows the whole line).</summary>
+    internal sealed record ScopeCounts(int Cells, int Others, int Disabled, IReadOnlyList<string> DisabledNamed);
+
+    static readonly Regex CellsIn = new(@"(?:edits|and) (\d+) cells? in ", RegexOptions.CultureInvariant);
+    static readonly Regex Interiors = new(@"and (\d+) interiors? \(|edits (\d+) interiors? \(", RegexOptions.CultureInvariant);
+    static readonly Regex Others = new(@"(\d+) other enabled plugins? touch", RegexOptions.CultureInvariant);
+    static readonly Regex Named = new(@"([^.;]+?) \(disabled in MO2\) also edits these cells", RegexOptions.CultureInvariant);
+    static readonly Regex More = new(@"(\d+) more disabled mods? also edit", RegexOptions.CultureInvariant);
+
+    internal static ScopeCounts? Scope(string? line)
+    {
+        if (line is null) return null;
+        int cells = CellsIn.Matches(line).Sum(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))
+                  + Interiors.Matches(line).Sum(m => int.Parse(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value, CultureInfo.InvariantCulture));
+        if (cells == 0) return null;
+        int others = Others.Match(line) is { Success: true } o ? int.Parse(o.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+        var named = Named.Matches(line).Select(m => m.Groups[1].Value.Trim()).ToList();
+        int more = More.Match(line) is { Success: true } mm ? int.Parse(mm.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+        return new ScopeCounts(cells, others, named.Count + more, named);
+    }
+
+    static string Plural(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n.ToString("N0", CultureInfo.InvariantCulture)} {many}";
+
+    /// <summary>The two lines under the main button while a scan runs: what the selected mods change and who else touches
+    /// it; and, only when it is true, the disabled mods that also edit those cells. Null for a line there is nothing for.
+    /// <paramref name="mods"/>: how many mods the scan checks together (<paramref name="mod"/> names them: "JK's Skyrim
+    /// and 1 more mod").</summary>
+    internal static (string? First, string? Second) ScanLines(string mod, ScopeCounts? s, int mods = 1) => s is null ? (null, null)
+        : ($"{mod} {(mods > 1 ? "change" : "changes")} {Plural(s.Cells, "cell", "cells")}. " + (s.Others == 0 ? "No other enabled plugin touches the same cells." : $"{Plural(s.Others, "enabled plugin touches", "enabled plugins touch")} the same cells."),
+           s.Disabled > 0 ? $"{Plural(s.Disabled, "disabled mod also edits", "disabled mods also edit")} those cells." : null);
+
+    /// <summary>The line under the buttons when a scan has finished: how many checks found clashes, and how many.</summary>
+    internal static string DoneLine(string mod, int checksWithClashes, int clashes) => clashes == 0
+        ? $"No check found a clash between {mod} and your load order."
+        : $"{Plural(checksWithClashes, "check", "checks")} found {Plural(clashes, "clash", "clashes")} between {mod} and your load order.";
+
+    /// <summary>The top strip's bar: the scan's steps done of its steps, a step being each planned check and, last,
+    /// collecting the results (so the bar is not full while the results are still being collected).</summary>
+    internal static double Bar(PipeModel m) => m.Planned == 0 ? 0 : (double)(m.Done + (m.CollectState == "done" ? 1 : 0)) / (m.Planned + 1);
+
+    /// <summary>The top strip's line: where the scan is and its time since it started (not the time in the current step).</summary>
+    internal static string TopLine(PipeModel m) => m.Phase switch
+    {
+        "ready" => "Ready",
+        "preparing" => $"Getting ready · {PipeModel.PrepWords[Math.Min(3, m.PrepPart)]} · {Clock(m.Seconds)} so far",
+        "checking" => $"Check {Math.Min(m.Planned, m.Done + 1)} of {m.Planned}" + (m.Current is { } c ? $" · {c}" : "") + $" · {Clock(m.Seconds)} so far",
+        "collecting" => $"Collecting the results · {Clock(m.Seconds)} so far",
+        "done" => $"Finished in {Clock(m.Seconds)}",
+        "stopped" => $"Stopped after {Plural(m.Done, "check", "checks")} of {m.Planned} · {Clock(m.Seconds)}",
+        _ => $"The scan did not finish · {Clock(m.Seconds)}",
+    };
+
+    /// <summary>A run's status on its tube: which setup, its counter or its time so far and how long one run usually takes.</summary>
+    /// <paramref name="setup"/>: what the plan says this setup is (<see cref="PipeModel.WithSetup"/>): a launcher scan's
+    /// "without-selection" and "combined" are said "without/with the mod"; another setup by its own words.
+    internal static string RunWords(string mod, bool withMods, PipeRun r, double? usual, string? setup = null)
+    {
+        var which = setup switch
+        {
+            "without-selection" => $"without {mod}",
+            "combined" => $"with {mod}",
+            { Length: > 0 } own => own,
+            _ => withMods ? $"with {mod}" : $"without {mod}",
+        };
+        var parts = new List<string> { which };
+        if (r.Pass is { } pass) parts.Add(pass);
+        if (r.Count is { } count) parts.Add(count);
+        else
+        {
+            parts.Add(Clock(r.Seconds));
+            if (usual is { } u) parts.Add($"usually about {Clock(u)}");
+        }
+        return string.Join(" · ", parts);
+    }
+
+    internal static string Clock(double seconds) => TimeSpan.FromSeconds(Math.Max(0, Math.Round(seconds))).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);
+}

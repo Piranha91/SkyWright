@@ -55,25 +55,74 @@ public sealed class ProbeHelpTests
         }
     }
 
+    /// <summary>Review of round 3, must-fix 1: a tube's right-click opens this help on the Start page, so it is in the
+    /// modder's words: "check", never "probe" or the tool's own terms, and another check is named by its title
+    /// (<see cref="ProbeNames.Of"/>), never by its id's words or a name typed into the help.</summary>
     [Fact]
-    public void Every_probe_tile_carries_a_help_button()
+    public void Help_says_check_and_names_other_checks_by_their_titles()
     {
+        var banned = new[] { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP", "workbench" };
+        var tails = Launcher.Registry().Select(c => c.Id[(c.Id.IndexOf('.') + 1)..]).Where(t => t.Contains('-')).ToList();
+        var old = new[] { "floating-objects", "masters check", "check for changed fields", "registration and dialogue check", "switch probe", "Run all" };
+        var bad = new List<string>();
+        foreach (var (id, h) in ProbeHelp.All)
+        {
+            var text = h.What + "\n" + h.How;
+            foreach (var b in banned) if (Regex.IsMatch(text, $@"\b{b}", RegexOptions.IgnoreCase)) bad.Add($"{id} says '{b}'");
+            foreach (var t in tails.Where(t => !id.EndsWith("." + t, StringComparison.Ordinal)))
+                if (text.Contains(t, StringComparison.OrdinalIgnoreCase) || text.Contains(t.Replace('-', ' '), StringComparison.OrdinalIgnoreCase)) bad.Add($"{id} names another check '{t}'");
+            foreach (var o in old) if (text.Contains(o, StringComparison.OrdinalIgnoreCase)) bad.Add($"{id} says '{o}'");
+        }
+        foreach (var b in banned) if (Regex.IsMatch(ProbeHelp.Missing, $@"\b{b}", RegexOptions.IgnoreCase)) bad.Add($"Missing says '{b}'");
+        Assert.True(bad.Count == 0, string.Join("; ", bad));
+        Assert.Contains($"\"{ProbeNames.Of("geometry.placement-contact")}\" check", ProbeHelp.Of("geometry.fixture-empty-space")!.How);
+        Assert.Contains($"\"{ProbeNames.Of("state.conditional-geometry")}\" check", ProbeHelp.Of("state.switch-census")!.How);
+    }
+
+    /// <summary>Review of round 4, should-fix 6 and the help sentences whose meaning shifted: no "selection" or "setup"
+    /// (internal words); Missing points to nothing that can be empty; no "unless you tick it" (a held check has no tick); a
+    /// glowing window is not called a lamp; the floating-in-removed-rooms help keeps its old, narrower claim.</summary>
+    [Fact]
+    public void Help_keeps_to_the_modders_words_and_the_claims_it_made_before()
+    {
+        var bad = new List<string>();
+        foreach (var (id, h) in ProbeHelp.All)
+        {
+            var text = h.What + "\n" + h.How;
+            foreach (var w in new[] { "selection", "setup", "unless you tick it", "lamp here is" })
+                if (Regex.IsMatch(text, $@"\b{w}", RegexOptions.IgnoreCase)) bad.Add($"{id} says '{w}'");
+        }
+        if (ProbeHelp.Missing.Contains("tooltip", StringComparison.OrdinalIgnoreCase)) bad.Add("Missing points to the tooltip");
+        Assert.True(bad.Count == 0, string.Join("; ", bad));
+        Assert.Contains("Objects fixed in place that appear only after a quest", ProbeHelp.Of("geometry.fixture-empty-space")!.How);
+        Assert.Contains("so a scan does not run it.", ProbeHelp.Of("loadability.missing-assets")!.How);
+        Assert.Contains("any object with such a part", ProbeHelp.Of("environment.lighting")!.How);
+    }
+
+    [Fact]
+    public void Every_check_on_the_channel_offers_its_help_on_a_right_click()
+    {
+        // the Advanced tiles are gone (the owner's ruling, decisions row 185): a tube's right-click opens the same help
         Exception? failed = null; var without = new List<string>();
         ShellCollection.Ui.Value.Invoke(() =>
         {
             try
             {
-                foreach (var c in Probes())
+                var plan = new Launcher().Planned();
+                PipelineView.Show(ScanPipeline.Ready(plan), "the mod", _ => null);
+                foreach (var p in plan)
                 {
-                    var tile = LauncherView.MakeTile(c);
-                    var help = Descendants(tile).OfType<Button>().FirstOrDefault(b => b.Content as string == "?");
-                    if (help is null || help.Tag as string != c.Id || help.ToolTip is null) without.Add(c.Id);
+                    var menu = PipelineView.MenuOf(p.Id);
+                    var help = menu?.Items.OfType<MenuItem>().FirstOrDefault(i => i.Header as string == "What this check does and how it works");
+                    if (help is null) { without.Add(p.Id); continue; }
+                    PipelineView.Prepare(menu!);
+                    if (!help.IsEnabled) without.Add(p.Id);
                 }
             }
             catch (Exception ex) { failed = ex; }
         });
-        Assert.True(failed is null, "a tile did not build: " + failed);
-        Assert.True(without.Count == 0, "tiles without a help button: " + string.Join(", ", without));
+        Assert.True(failed is null, "the channel did not build: " + failed);
+        Assert.True(without.Count == 0, "checks without help on their tube: " + string.Join(", ", without));
     }
 
     [Fact]
@@ -96,7 +145,7 @@ public sealed class ProbeHelpTests
         });
         Assert.True(failed is null, "a check line did not build: " + failed);
         // CORRECTED (r12, defect 4): the check is named in words (ProbeNames), its state in plain words, and the line wraps
-        Assert.Contains("Geometry: Object Overlap: ran, 3 row(s)", probeText);
+        Assert.Contains("Overlapping objects: ran, 3 row(s)", probeText);
         Assert.Equal("geometry.object-overlap", probeTag);
         Assert.Equal("Records: No Such Check: could not run: it needs the game running", otherContent);
         Assert.Equal(0, otherButtons);
@@ -136,11 +185,11 @@ public sealed class ProbeHelpTests
             catch (Exception ex) { failed = ex; }
         });
         Assert.True(failed is null, "a line did not build: " + failed);
-        Assert.Equal("Geometry: BOS Overlay: does not apply here: the configuration lists no overlay (BOS ini) files.", seen[0].Text);
-        Assert.Equal("Environment: Occlusion: cannot be checked yet: no natural-defect occlusion detector exists to adapt.", seen[1].Text);
-        Assert.Equal("Environment: Generated Output Regeneration: a step done by hand: regenerating LOD is outside the controller's scope.", seen[2].Text);
-        Assert.Equal("Geometry: Object Overlap: could not run: it needs the game running", seen[3].Text);
-        Assert.Equal("Geometry: Object Overlap: its result was refused: receipt-invalid: the emit has no rows", seen[4].Text);
+        Assert.Equal("Base Object Swapper swaps: does not apply here: the configuration lists no overlay (BOS ini) files.", seen[0].Text);
+        Assert.Equal("Wrongly hidden objects (experimental): cannot be checked yet: no natural-defect occlusion detector exists to adapt.", seen[1].Text);
+        Assert.Equal("Generated files to rebuild: a step done by hand: regenerating LOD is outside the controller's scope.", seen[2].Text);
+        Assert.Equal("Overlapping objects: could not run: it needs the game running", seen[3].Text);
+        Assert.Equal("Overlapping objects: its result was refused: receipt-invalid: the emit has no rows", seen[4].Text);
         Assert.Equal(new[] { Brushes.DarkGray, Brushes.DarkGray, Brushes.DarkGray, Brushes.Salmon, Brushes.Salmon }, seen.Take(5).Select(x => x.Fore));
         Assert.All(seen, x => Assert.Equal(TextWrapping.Wrap, x.Wrap));
         Assert.StartsWith("183. xxx", seen[5].Text);

@@ -14,7 +14,7 @@ namespace Workbench;
 internal static class ProbeHelpPopup
 {
     static readonly Popup Pop = new() { StaysOpen = false, AllowsTransparency = true, Placement = PlacementMode.Bottom, PopupAnimation = PopupAnimation.Fade };
-    static Button? _from;
+    static UIElement? _from;
     static string? _closedId;
     static DateTime _closedAt;
     static bool _focusBack;
@@ -42,7 +42,7 @@ internal static class ProbeHelpPopup
         {
             Content = "?", Width = 20, Height = 20, Padding = new Thickness(0), FontSize = 11, FontWeight = FontWeights.Bold,
             Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, Tag = id,
-            ToolTip = "What this probe does and how it works",
+            ToolTip = "What this check does and how it works",
         };
         b.Template = RoundTemplate();
         AutomationProperties.SetName(b, "Help: " + ProbeNames.Of(id));
@@ -57,7 +57,7 @@ internal static class ProbeHelpPopup
     }
 
     /// <summary>Open the help for <paramref name="id"/> under <paramref name="target"/>, closing any other first.</summary>
-    internal static void Show(string id, Button target)
+    internal static void Show(string id, UIElement target)
     {
         Pop.IsOpen = false;
         _from = target;

@@ -9,6 +9,8 @@ internal sealed record LauncherMod(string Name, int Priority, bool Enabled, bool
 {
     internal bool Selected { get; set; }
     internal bool Unmanaged { get; init; }
+    /// <summary>When the mod was ticked, counting up per launcher: the page names the first-ticked mod first.</summary>
+    internal long TickOrder { get; set; }
 }
 
 /// <summary>The launcher's state: the mode, the chosen instance, profile and game, the profile's
@@ -104,9 +106,170 @@ internal sealed class Launcher : IAsyncDisposable
         var reg = Registry().Where(c => ProbeKinds.Contains(c.Kind)).ToList();
         var can = reg.Where(SelectByDefault).Select(c => c.Id).ToList();
         var cannot = reg.Where(c => !SelectByDefault(c)).Select(c => ProbeNames.Of(c.Id)).ToList();
-        if (can.Count == 0) throw new InvalidOperationException("no probe can run on this profile and selection.");
+        if (can.Count == 0) throw new InvalidOperationException("no check can run on this profile and selection.");
         return Run(can) + (cannot.Count > 0 ? $"; left out because they need a separate selection or cannot run here: {string.Join(", ", cannot)}." : "");
     }
+    /// <summary>The checks the modder switched off on the Start page's channel; the main button runs every other check that
+    /// can run here (<see cref="RunChecked"/>).</summary>
+    internal HashSet<string> SwitchedOff { get; } = new(StringComparer.OrdinalIgnoreCase);
+    const string Census = "state.switch-census", Conditional = "state.conditional-geometry";
+
+    /// <summary>Switch one check of the channel on or off. Conditional Geometry needs Switch Census's list of enable
+    /// markers, so switching Switch Census off switches it off too, and switching it on switches Switch Census on; both say so.</summary>
+    internal string SetSwitch(string? check, bool on)
+    {
+        if (RunTask is { IsCompleted: false }) throw new InvalidOperationException("A scan is running; switch checks on or off when it has finished.");
+        var c = Registry().FirstOrDefault(x => string.Equals(x.Id, check?.Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException($"'{check}' is not a check; read workbench_state project launcher for the checks.");
+        if (!ProbeKinds.Contains(c.Kind) || c.Held) throw new InvalidOperationException($"\"{ScanPipeline.ShortName(c.Id)}\" is not one of the checks a scan runs, so it has no switch.");
+        string name = ScanPipeline.ShortName(c.Id);
+        lock (_gate)
+        {
+            if (on)
+            {
+                SwitchedOff.Remove(c.Id);
+                if (c.Id == Conditional && SwitchedOff.Remove(Census))
+                    return $"\"{name}\" is on, and \"{ScanPipeline.ShortName(Census)}\" with it: it makes the list of enable markers \"{name}\" needs.";
+                return $"\"{name}\" is on.";
+            }
+            SwitchedOff.Add(c.Id);
+            if (c.Id == Census && SwitchedOff.Add(Conditional))
+                return $"\"{name}\" is off, and \"{ScanPipeline.ShortName(Conditional)}\" with it: it needs the list of enable markers \"{name}\" makes.";
+            return $"\"{name}\" is off.";
+        }
+    }
+
+    /// <summary>The main button: run every check that can run here and is not switched off.</summary>
+    internal string RunChecked()
+    {
+        var can = SwitchedOn();
+        if (can.Count == 0) throw new InvalidOperationException("Every check is switched off; switch one on to scan.");
+        return Run(can);
+    }
+
+    /// <summary>The checks the main button runs: every check that can run here and is not switched off.</summary>
+    internal List<string> SwitchedOn() => Registry().Where(c => ProbeKinds.Contains(c.Kind) && SelectByDefault(c) && !SwitchedOff.Contains(c.Id)).Select(c => c.Id).ToList();
+
+    /// <summary>The Start page's main button: Stop while a scan runs (what Advanced's Abort does), else run the switched-on checks.
+    /// A press within <see cref="StopGrace"/> of the start is taken as part of the start (a double click, or the state
+    /// tool's run ["main"] sent twice), unless the caller saw "Stop" drawn before the press (<paramref name="seenStop"/>).</summary>
+    internal string Main(bool seenStop = false, DateTimeOffset? now = null)
+    {
+        if (RunTask is not { IsCompleted: false }) return RunChecked();
+        if (!seenStop && RunStartedUtc is { } s && (now ?? DateTimeOffset.UtcNow) - s < StopGrace)
+            return JustStarted;
+        return AbortRun();
+    }
+
+    internal static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(1.5);
+    /// <summary>What a press on Stop that is taken as part of the start says (the page and the state tool alike).</summary>
+    internal const string JustStarted = "The scan has just started, so this did not stop it; press Stop again to stop it.";
+    (string Key, PipeModel Model)? _endedModel;
+
+    /// <summary>When the current (or last) scan started, and when the app saw it end (null while it runs).</summary>
+    internal DateTimeOffset? RunStartedUtc { get; private set; }
+    internal DateTimeOffset? RunEndedUtc { get; private set; }
+
+    /// <summary>The run's task: kept, and the moment it ends is noted.</summary>
+    void Track(Task t)
+    {
+        RunEndedUtc = null;
+        RunTask = t;
+        // a stopped or crashed scan never closes its own record: its clock stops when the app sees the program end
+        t.ContinueWith(_ => RunEndedUtc = DateTimeOffset.UtcNow, TaskContinuationOptions.ExecuteSynchronously);
+    }
+
+    /// <summary>The channel's checks in the order a scan runs them: the probes a scan can run (held checks are not shown),
+    /// each bypassed with its reason when it does not apply here or is switched off. While a scan runs or after it, a check
+    /// that scan did not run is bypassed.</summary>
+    internal IReadOnlyList<PipePlanned> Planned()
+    {
+        bool ran = RunFolder is not null && RunChecks.Count > 0;
+        var list = new List<PipePlanned>();
+        foreach (var c in ScanPipeline.RegistryOrder(Registry()))
+        {
+            if (!ProbeKinds.Contains(c.Kind) || c.Held) continue;
+            string? why = WhyNotHere(c) is null ? null : c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : "cannot run here";
+            // a check a scan did not run: switched off on the channel, or simply not chosen (a scan started from Advanced)
+            string? bypass = why ?? (ran ? (RunChecks.Contains(c.Id, StringComparer.OrdinalIgnoreCase) ? null : SwitchedOff.Contains(c.Id) ? "switched off" : "not in this scan")
+                                         : SwitchedOff.Contains(c.Id) ? "switched off" : null);
+            list.Add(new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe, bypass));
+        }
+        return list;
+    }
+
+    /// <summary>The channel now: the last scan's records read through <see cref="ScanPipeline"/>, or every check waiting.</summary>
+    internal PipeModel Pipeline(IReadOnlyDictionary<string, int>? found = null, DateTimeOffset? now = null)
+    {
+        var plan = Planned();
+        if (RunFolder is null || RunState is "idle" or "refused" && RunChecks.Count == 0) return ScanPipeline.Ready(plan);
+        bool ended = RunTask is not { IsCompleted: false };
+        // once the scan has ended its time is read at the moment the app saw it end, so a stopped clock stands still
+        var at = ended && RunEndedUtc is { } e && (now ?? DateTimeOffset.UtcNow) > e ? e : now ?? DateTimeOffset.UtcNow;
+        // an ended scan's files no longer change: its channel is read once and kept (until the plan or the results change)
+        string[] stoppedOnes; lock (_gate) stoppedOnes = AbortedChecks.ToArray();
+        string key = $"{RunFolder}|{RunEndedUtc:O}|{_groupAborted}|{RunState}|{string.Join(",", plan.Select(p => p.Id + ":" + p.Bypass))}|{(found is null ? "" : string.Join(",", found.Select(kv => kv.Key + "=" + kv.Value)))}|{string.Join(",", stoppedOnes)}";
+        if (ended && RunEndedUtc is not null && _endedModel is { } kept && kept.Key == key) return kept.Model;
+        // the checks the modder stopped one by one read "stopped", not as a crash (their killed runs leave open records)
+        var m = ScanPipeline.Read(Path.Combine(RunFolder, "run"), plan, at, ended, stopped: _groupAborted, found, stoppedOnes);
+        _endedModel = ended && RunEndedUtc is not null ? (key, m) : null;
+        return m;
+    }
+
+    /// <summary>The channel for the state tools: the top line and each check's state and runs.</summary>
+    object ChannelState()
+    {
+        try
+        {
+            var m = Pipeline();
+            return new
+            {
+                phase = m.Phase, top = ScanPipeline.TopLine(m), done = m.Done, planned = m.Planned,
+                checks = m.Checks.Select(c => new { checkId = c.Id, name = c.Name, state = c.State, bypass = c.Bypass, result = c.Result, found = c.Found,
+                    without = new { state = c.Without.State, fraction = c.Without.Fraction, count = c.Without.Count }, with = new { state = c.With.State, fraction = c.With.Fraction, count = c.With.Count } }).ToList(),
+            };
+        }
+        catch (InvalidOperationException ex) { return new { error = ex.Message }; }
+    }
+
+    /// <summary>How long one run of a probe usually takes, from earlier scans in this Work Folder; null with no history.</summary>
+    internal double? Usual(string? exe) => exe is not null && _first.TryGetValue(exe, out var e) && e.HasNumber ? e.Seconds : null;
+
+    /// <summary>The scan's selected mod, for the page's lines.</summary>
+    internal string? ScanMod => Phrase(ScanMods);
+
+    /// <summary>The checks a scan does not run here, each with its reason, for the page's Details: those the registry holds
+    /// back (their plain reason beside their title, <see cref="ProbeNames.HeldWhy"/>; the registry's own sentence is not
+    /// quoted) and those that are not a check a scan runs (worked out from others, done by hand, not built). A held check
+    /// with no plain reason written is left out rather than given one that may not be true.</summary>
+    internal List<(string Id, string Title, string Why)> NotInAScan() => Registry()
+        .Where(c => !ProbeKinds.Contains(c.Kind) || c.Held)
+        .Select(c => (c.Id, Title: ProbeNames.Of(c.Id), Why: !ProbeKinds.Contains(c.Kind) ? ProbeNames.NotAProbe(c.Kind) is var w && w.StartsWith("is ", StringComparison.Ordinal) ? w[3..] : ProbeNames.NotAProbe(c.Kind)
+                                                 : ProbeNames.HeldWhy(c.Id)))
+        .Where(n => n.Why is not null)
+        .Select(n => (n.Id, n.Title, n.Why!))
+        .ToList();
+
+    /// <summary>Mods named for the page: "JK's Skyrim", or "JK's Skyrim and 2 more mods"; null for none.</summary>
+    internal static string? Phrase(IReadOnlyList<string> mods) => mods.Count switch
+    {
+        0 => null,
+        1 => mods[0],
+        var n => $"{mods[0]} and {n - 1} more mod{(n == 2 ? "" : "s")}",
+    };
+
+    /// <summary>The mods the scan is about, the first ticked first: the last scan's once one has started (ticks changed
+    /// since do not change what it checked), else the mods ticked now.</summary>
+    internal IReadOnlyList<string> ScanMods => RunFolder is not null && RunMods.Count > 0 ? RunMods
+        : Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Name).ToList();
+
+    /// <summary>The mods the current (or last) scan was started with, the first ticked first.</summary>
+    internal List<string> RunMods { get; } = new();
+    long _ticks;
+
+    /// <summary>The scan's own log, which holds its whole output.</summary>
+    internal string? ScanLog => RunFolder is null ? null : Path.Combine(RunFolder, "pipeline.log");
+
     System.Diagnostics.Process? _pipeline;
     System.Threading.Timer? _enforce;
     bool _groupAborted;
@@ -240,7 +403,13 @@ internal sealed class Launcher : IAsyncDisposable
                 if (m.Separator) throw new InvalidOperationException($"'{n}' is a separator, not a mod folder; tick the mods under it.");
             }
             if (h == "set") foreach (var m in Mods) m.Selected = false;
-            foreach (var m in Mods.Where(x => want.Contains(x.Name, StringComparer.OrdinalIgnoreCase))) m.Selected = h != "remove";
+            // the order mods were ticked in: the first ticked is the mod the scan is about, the rest are added to it
+            foreach (var n in want)
+                foreach (var m in Mods.Where(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (h != "remove" && !m.Selected) m.TickOrder = ++_ticks;
+                    m.Selected = h != "remove";
+                }
         }
         int off = Mods.Count(x => x.Selected && !x.Enabled);
         return $"{Mods.Count(x => x.Selected)} mod(s) selected" + (off > 0 ? $"; {off} of them disabled in MO2, tested as if enabled" : "");
@@ -290,11 +459,11 @@ internal sealed class Launcher : IAsyncDisposable
         {
             if (string.Equals(w, "all", StringComparison.OrdinalIgnoreCase)) { picked.AddRange(reg.Where(SelectByDefault).Select(c => c.Id)); continue; }
             var hits = reg.Where(c => string.Equals(c.Id, w, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Exe, w, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (hits.Count == 0) throw new InvalidOperationException($"'{w}' is not a check of the registry; read workbench_state project launcher for the probes.");
+            if (hits.Count == 0) throw new InvalidOperationException($"'{w}' is not a check of the registry; read workbench_state project launcher for the checks.");
             foreach (var c in hits)
             {
                 if (!ProbeKinds.Contains(c.Kind))
-                    throw new InvalidOperationException($"{ProbeNames.Of(c.Id)} is not a probe (it {ProbeNames.NotAProbe(c.Kind)}), so it is not run from here.");
+                    throw new InvalidOperationException($"\"{ProbeNames.Of(c.Id)}\" is not a check a scan runs (it {ProbeNames.NotAProbe(c.Kind)}), so it is not run from here.");
                 if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"'{c.Id}' cannot run here: {why}.");
                 picked.Add(c.Id);
             }
@@ -305,11 +474,11 @@ internal sealed class Launcher : IAsyncDisposable
             Probes.Clear(); Probes.AddRange(picked.Distinct()); AddedFor.Clear();
             // conditional geometry reads the switch census's receipt ({switchMap}), and runs only at depth deep
             if (Probes.Contains("state.conditional-geometry") && !Probes.Contains("state.switch-census"))
-            { Probes.Add("state.switch-census"); AddedFor["state.switch-census"] = $"{ProbeNames.Of("state.conditional-geometry")} needs its list of enable markers"; }
+            { Probes.Add("state.switch-census"); AddedFor["state.switch-census"] = $"\"{ProbeNames.Of("state.conditional-geometry")}\" needs its list of enable markers"; }
             if (Probes.Contains("state.conditional-geometry"))
-                extra = $"; {ProbeNames.Of("state.conditional-geometry")} runs only in a thorough run, so the whole run is thorough" + (AddedFor.Count > 0 ? $", and {ProbeNames.Of("state.switch-census")} was added for it" : "");
+                extra = $"; \"{ProbeNames.Of("state.conditional-geometry")}\" runs only in a thorough run, so the whole run is thorough" + (AddedFor.Count > 0 ? $", and \"{ProbeNames.Of("state.switch-census")}\" was added for it" : "");
         }
-        return $"{Probes.Count} probe(s) selected" + extra;
+        return $"{Probes.Count} check(s) selected" + extra;
     }
 
     /// <summary>The Output Folder, with the rule's verdict; the Work Folder defaults from it unless one was chosen.</summary>
@@ -359,7 +528,7 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>Why a check cannot run on this profile and selection, or null (the per-check table's greyed lines).</summary>
     internal string? WhyNotHere(RegistryCheck c)
     {
-        if (!ProbeKinds.Contains(c.Kind)) return $"it is not a probe; it {ProbeNames.NotAProbe(c.Kind)}";
+        if (!ProbeKinds.Contains(c.Kind)) return $"it is not a check a scan runs; it {ProbeNames.NotAProbe(c.Kind)}";
         if (c.Held && !c.RequiresExplicitSelection) return c.HeldReason ?? HeldWhy;
         if (Instance is null) return null;
         if (c.Id == "geometry.bos-overlay")
@@ -379,6 +548,10 @@ internal sealed class Launcher : IAsyncDisposable
     internal bool CanContinue => RunTask is not { IsCompleted: false } && RunFolder is not null && RunBundle is not null
         && Shell.Bundle is { OcclusionPending: true } b && string.Equals(Path.GetFullPath(b.Dir), Path.GetFullPath(RunBundle), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Whether Continue can act in this window now: there is something to continue and no scene holds the window
+    /// (a scene refuses every new run, RunBlocker). The page offers Continue only then.</summary>
+    internal bool CanContinueHere => CanContinue && RunBlocker?.Invoke() is null;
+
     internal string Continue()
     {
         if (!CanContinue) throw new InvalidOperationException("There is no unfinished occlusion result from this launcher's run; open its latest results or start a new scan.");
@@ -388,12 +561,16 @@ internal sealed class Launcher : IAsyncDisposable
         var steps = Engine.Continuation(Path.Combine(run, "evaluation"), bundle, Path.Combine(run, "runlog"));
         lock (_gate)
         {
-            RunState = "running"; RunRefusal = null; RunLine = "Continuing the saved scan for one further allowance";
+            RunState = "running"; RunRefusal = null; RunLine = ContinuingLine;
             AbortedChecks.Clear(); _groupAborted = false;
         }
         StartCommands(dir, RunChecks.ToList(), steps, bundle, Path.Combine(dir, "continue-" + id + ".log"));
-        return "continuing the original scan after checking its saved inputs; earlier results are retained";
+        return ContinueSaid;
     }
+
+    /// <summary>What Continue says on the status line once it has started, and the run's line while it goes.</summary>
+    internal const string ContinueSaid = "continuing the original scan after checking its saved inputs; earlier results are retained";
+    internal const string ContinuingLine = "Continuing the saved scan for one further allowance";
 
     internal static object EvaluationSelection(IReadOnlyCollection<string> checks, string depth) => new
     {
@@ -410,8 +587,8 @@ internal sealed class Launcher : IAsyncDisposable
         foreach (var id in only)
         {
             var c = reg.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase))
-                    ?? throw new InvalidOperationException($"'{id}' is not a check of the registry; read workbench_state project launcher for the probes.");
-            if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"{ProbeNames.Of(c.Id)} cannot run here: {why}.");
+                    ?? throw new InvalidOperationException($"'{id}' is not a check of the registry; read workbench_state project launcher for the checks.");
+            if (WhyNotHere(c) is { } why) throw new InvalidOperationException($"\"{ProbeNames.Of(c.Id)}\" cannot run here: {why}.");
             list.Add(c.Id);
         }
         if (list.Contains("state.conditional-geometry") && !list.Contains("state.switch-census")) list.Add("state.switch-census");
@@ -428,23 +605,24 @@ internal sealed class Launcher : IAsyncDisposable
         _groupAborted = true;
         try { _pipeline?.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
         lock (_gate) { RunState = "aborted"; RunRefusal = "this run segment was aborted; any earlier results are retained."; }
-        return "aborted the whole run: every probe it started was stopped.";
+        return "Stopped the scan and every check it started.";
     }
 
     /// <summary>Stop one probe of the running run and nothing else: its live process now, and any later pass of it in this run.
     /// A probe shared by two checks stops for both, and says so.</summary>
     internal string AbortProbe(string? check)
     {
-        if (RunTask is not { IsCompleted: false } || RunStore is not { } store) throw new InvalidOperationException("no run is going, so there is no probe to abort.");
+        if (RunTask is not { IsCompleted: false } || RunStore is not { } store) throw new InvalidOperationException("no scan is running, so there is no check to stop.");
         var id = RunChecks.FirstOrDefault(c => string.Equals(c, check?.Trim(), StringComparison.OrdinalIgnoreCase))
-                 ?? throw new InvalidOperationException($"'{check}' is not a probe of the running run; abort takes one of {string.Join(", ", RunChecks)}.");
-        var exe = ExeOf(id) ?? throw new InvalidOperationException($"{ProbeNames.Of(id)} names no probe exe in the registry.");
+                 ?? throw new InvalidOperationException($"'{check}' is not a check of the running scan; abort takes one of {string.Join(", ", RunChecks)}.");
+        var exe = ExeOf(id) ?? throw new InvalidOperationException($"{ProbeNames.Of(id)} names no program in the registry.");
         var sharing = RunChecks.Where(c => c != id && string.Equals(ExeOf(c), exe, StringComparison.OrdinalIgnoreCase)).ToList();
         lock (_gate) { AbortedChecks.Add(id); foreach (var c in sharing) AbortedChecks.Add(c); }
         var stopped = ProbeRuns.Abort(store, exe);
-        return (stopped.Count > 0 ? $"aborted {ProbeNames.Of(id)}" : $"{ProbeNames.Of(id)} will be stopped as soon as it starts")
-               + (sharing.Count > 0 ? $"; {string.Join(", ", sharing.Select(ProbeNames.Of))} is part of the same probe and stops with it" : "")
-               + "; the rest of the run goes on.";
+        // one sentence on the page's status line: what stopped, and that the rest of the scan goes on
+        return (stopped.Count > 0 ? $"Stopped \"{ProbeNames.Of(id)}\"" : $"\"{ProbeNames.Of(id)}\" will stop as soon as it starts")
+               + (sharing.Count > 0 ? $", and {string.Join(", ", sharing.Select(c => $"\"{ProbeNames.Of(c)}\""))} with it (the same program does both)" : "")
+               + "; the rest of the scan goes on.";
     }
 
     /// <summary>What a probe's tile shows now.</summary>
@@ -473,9 +651,9 @@ internal sealed class Launcher : IAsyncDisposable
         if (RunTask is { IsCompleted: false }) throw new InvalidOperationException("a run is already going; wait for it to end or abort it.");
         var sel = Mods.Where(m => m.Selected).Select(m => m.Name).ToList();
         if (sel.Count == 0) throw new InvalidOperationException("no mod is ticked; tick the mods to check.");
-        if (only is null && Probes.Count == 0) throw new InvalidOperationException("no probe is switched on; switch on the probes to run.");
+        if (only is null && Probes.Count == 0) throw new InvalidOperationException("no check is switched on; switch on the checks to run.");
         var (checks, depth) = only is null ? (Probes.ToList(), Depth) : Expand(only);
-        if (checks.Count == 0) throw new InvalidOperationException("run needs at least one probe.");
+        if (checks.Count == 0) throw new InvalidOperationException("run needs at least one check.");
         if (Output is null) throw new InvalidOperationException("choose an Output Folder first.");
         if (WorkFolder is null) throw new InvalidOperationException("with the Output Folder at the instance's mods folder there is no default Work Folder; choose one outside the instance and the game folder.");
         if (WorkFolderRule.Check(WorkFolder, Instance, Profile!, Game!) is { } bad) throw new InvalidOperationException(bad);
@@ -502,6 +680,8 @@ internal sealed class Launcher : IAsyncDisposable
         {
             RunState = "running"; RunRefusal = null; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunTally = null; RunFolder = dir;
             RunChecks.Clear(); RunChecks.AddRange(checks); AbortedChecks.Clear(); _groupAborted = false;
+            RunMods.Clear(); RunMods.AddRange(Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Name));
+            RunStartedUtc = DateTimeOffset.UtcNow; RunEndedUtc = null;
             // the first guess per probe: the run-log estimator over earlier runs' histories (this Work Folder's runs and the default store)
             _first.Clear();
             // earlier workbench runs only: the default store also holds self-tests and probes of other sizes, which are not this work
@@ -511,7 +691,7 @@ internal sealed class Launcher : IAsyncDisposable
             _prepGuess = ProbeRuns.PreparationGuess(histories);
         }
         StartCommands(dir, checks, new[] { (psi, new[] { 0 }) }, Path.Combine(run, "bundle", "evidence"), Path.Combine(dir, "pipeline.log"));
-        return $"running {(checks.Count == 1 ? ProbeNames.Of(checks[0]) : $"{checks.Count} probes")} on {sel.Count} mod(s){(depth == "deep" ? ", thorough" : "")} in profile '{Profile}'; its files go under '{dir}'";
+        return $"running {(checks.Count == 1 ? ProbeNames.Of(checks[0]) : $"{checks.Count} checks")} on {sel.Count} mod(s){(depth == "deep" ? ", thorough" : "")} in profile '{Profile}'; its files go under '{dir}'";
     }
 
     void StartCommands(string dir, IReadOnlyList<string> checks,
@@ -524,7 +704,7 @@ internal sealed class Launcher : IAsyncDisposable
             string[] aborted; lock (_gate) aborted = AbortedChecks.ToArray();
             if (RunStore is { } st) foreach (var exe in aborted.Select(ExeOf).OfType<string>().Distinct()) ProbeRuns.Abort(st, exe);
         }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-        RunTask = Task.Run(() =>
+        Track(Task.Run(() =>
         {
             try
             {
@@ -562,7 +742,7 @@ internal sealed class Launcher : IAsyncDisposable
             }
             catch (Exception ex) { lock (_gate) { if (!_groupAborted) { RunState = "refused"; RunRefusal = $"the run stopped: {ex.Message}"; } } }
             finally { _enforce?.Dispose(); _pipeline = null; }
-        });
+        }));
     }
 
     /// <summary>One sentence on the ticked checks from a disposition (FOLD-REVIEW finding 2). A check with any finding found
@@ -645,6 +825,8 @@ internal sealed class Launcher : IAsyncDisposable
                 output = Output, outputVerdict = verdict, workFolder = WorkFolder,
                 depth = Depth,
                 run = new { state = RunState, refusal = RunRefusal, line = RunLine, folder = RunFolder, bundle = RunBundle, preparation = PrepNote, scope = ScopeNote, tally = RunTally, canContinue = CanContinue },
+                switchedOff = SwitchedOff.ToList(),
+                channel = ChannelState(),
             };
         }
     }

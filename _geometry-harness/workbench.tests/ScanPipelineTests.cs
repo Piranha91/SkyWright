@@ -1,0 +1,735 @@
+using System.Text.Json;
+using SkyWright.RunLog;
+using Workbench;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>The Start page's channel read from a scan's own records: the order, each check's two runs, a level only from a
+/// real counter, the two checks that share a probe told apart, a stopped scan, a failed check, and the page's short lines.
+/// The records have the shape of the recorded 25-minute scan of JK's Skyrim (no-console-windows lane, runs/full1).</summary>
+[Trait("tier", "unit")]
+public sealed class ScanPipelineTests : IDisposable
+{
+    readonly string _run = Path.Combine(Path.GetTempPath(), "hc-wb-pipe-" + Guid.NewGuid().ToString("N"), "run");
+    readonly DateTimeOffset _t0 = new(2026, 12, 1, 9, 34, 54, TimeSpan.Zero);
+    readonly List<RunRecord> _history = new();
+    readonly Dictionary<string, object> _ledger = new();
+    const string Mod = "JK's Skyrim";
+
+    public ScanPipelineTests() => Directory.CreateDirectory(Path.Combine(_run, "runlog", "active"));
+    public void Dispose() { try { Directory.Delete(Path.GetDirectoryName(_run)!, true); } catch { } }
+
+    // the order a recorded scan settled its rows in (full1's history): the truth the drawing order must match
+    static readonly string[] RecordedOrder =
+    {
+        "loadability.masters-and-order", "geometry.placement-contact", "geometry.navmesh-ownership", "geometry.object-overlap",
+        "environment.land-seams", "environment.water-boundaries", "geometry.fixture-empty-space", "geometry.bos-overlay", "geometry.route-cut",
+        "functional.quest-alias-split", "state.switch-census", "state.conditional-geometry", "records.contested-fields", "records.cell-attributes",
+        "geometry.declared-dependencies", "environment.lighting",
+    };
+
+    static IReadOnlyList<PipePlanned> Plan(params string[] off) =>
+        ScanPipeline.RegistryOrder(Launcher.Registry()).Where(c => Launcher.ProbeKinds.Contains(c.Kind) && !c.Held)
+            .Select(c => new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe,
+                c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : off.Contains(c.Id) ? "switched off" : null)).ToList();
+
+    RunRecord Rec(string op, double start, double? end, RunOutcome outcome = RunOutcome.Ok, string? parent = null, RunStage? stage = null)
+    {
+        var r = new RunRecord
+        {
+            // an open record's process is this test's own (alive); a finished one names none
+            RunId = $"{op}-{Guid.NewGuid():N}", Op = op, ParentRunId = parent, StartedUtc = _t0.AddSeconds(start), Pid = end is null ? Environment.ProcessId : 0,
+            EndedUtc = end is { } e ? _t0.AddSeconds(e) : null, WallSeconds = end is { } e2 ? e2 - start : 0, Outcome = end is null ? RunOutcome.Unknown : outcome,
+        };
+        if (stage is not null) { r.Stages.Add(stage); r.Stage = stage.Id; }
+        if (end is null) File.WriteAllText(Path.Combine(_run, "runlog", "active", r.RunId + ".json"), JsonSerializer.Serialize(r, RunContract.Json));
+        else _history.Add(r);
+        return r;
+    }
+
+    /// <summary>A check's run on one setup: its record (parented, as evalrun-check writes it) and its probe's own record.</summary>
+    void Check(string id, string arm, string exe, double start, double? end, RunOutcome outcome = RunOutcome.Ok, RunStage? stage = null)
+    {
+        Rec($"{id}__{arm}", start, end, outcome, parent: "evalrun-check-x");
+        Rec(exe, start + 0.5, end, outcome, stage: stage);
+    }
+
+    void Row(string id, string arm, string status, string? detector = null, string? part = null) =>
+        _ledger[$"{id}__{arm}" + (part is null ? "" : "__" + part)] = new { checkId = id, armId = arm, part, status, detector };
+
+    void Pipe(string stage, bool ended = false)
+    {
+        var r = Rec("runcontrol-run", 0, ended ? 1500 : null);
+        foreach (var s in new[] { "census", "prepare", "scope", "plan", "evaluate", "scenes", "bundle" })
+        {
+            r.Notes.Add($"stage {s} started {_t0:O}");
+            if (s == stage) break;
+        }
+        if (!ended) File.WriteAllText(Path.Combine(_run, "runlog", "active", r.RunId + ".json"), JsonSerializer.Serialize(r, RunContract.Json));
+    }
+
+    // plan.json as runcontrol writes it, the parts the channel reads: each check's arms and their plan status, the setups
+    // (baseline: the profile without the selected mods; candidate-01: as it is) and the sweep's probes in its own order
+    readonly Dictionary<string, (string Arm, string Status)[]> _planArms = new();
+    string[]? _sweepProbes;
+    bool _plan;
+
+    void PlanJson(string[]? sweepProbes = null, params (string Id, string BaselineStatus, string CandidateStatus)[] checks)
+    {
+        _plan = true; _sweepProbes = sweepProbes;
+        foreach (var (id, b, c) in checks) _planArms[id] = new[] { ("baseline", b), ("candidate-01", c) };
+    }
+
+    PipeModel Read(double now, bool ended = false, bool stopped = false, IReadOnlyDictionary<string, int>? found = null, params string[] off)
+    {
+        File.WriteAllLines(Path.Combine(_run, "runlog", "history.jsonl"), _history.Select(h => JsonSerializer.Serialize(h, RunContract.Json).ReplaceLineEndings("")));
+        Directory.CreateDirectory(Path.Combine(_run, "evaluation"));
+        File.WriteAllText(Path.Combine(_run, "evaluation", "ledger.json"), JsonSerializer.Serialize(new { schemaVersion = 1, entries = _ledger }));
+        if (_plan)
+            File.WriteAllText(Path.Combine(_run, "evaluation", "plan.json"), JsonSerializer.Serialize(new
+            {
+                schemaVersion = 2,
+                arms = new object[]
+                {
+                    new { armId = "baseline", kind = "baseline", provenance = new { arm = "without-selection", role = "the profile without the selected mods" } },
+                    new { armId = "candidate-01", kind = "candidate", provenance = new { arm = "combined", role = "the profile as it is" } },
+                },
+                checks = _planArms.Select(kv => new { checkId = kv.Key, arms = kv.Value.Select(a => new { armId = a.Arm, status = a.Status }).ToArray() }).ToArray(),
+                ordersweepProbes = _sweepProbes ?? new[] { "contactprobe", "navownprobe", "overlapprobe", "seamprobe", "waterprobe" },
+            }));
+        return ScanPipeline.Read(_run, Plan(off), _t0.AddSeconds(now), ended, stopped, found);
+    }
+
+    /// <summary>The sweep up to its fifth lane: four lanes finished (baseline, then each probe, its reverse and the comparison).</summary>
+    void ThroughFourLanes()
+    {
+        Check("loadability.masters-and-order", "baseline", "scopeprobe", 105, 113, RunOutcome.Refused);
+        Check("loadability.masters-and-order", "candidate-01", "scopeprobe", 114, 124);
+        Row("loadability.masters-and-order", "baseline", "completed", "no-finding");
+        Row("loadability.masters-and-order", "candidate-01", "completed", "no-finding");
+        // the sweep's own plan record, as the recorded scan wrote it: 5 probes, then 15 probe-arms (run, reverse, comparison)
+        var plan = Rec("ordersweep-plan", 124.5, null, parent: "evalrun-check-x", stage: new RunStage { Id = "baseline", Processed = 5, Total = 5, Unit = "probes" });
+        plan.Stages.Add(new RunStage { Id = "candidates", Processed = 9, Total = 15, Unit = "probe-arms" }); plan.Stage = "candidates";
+        File.WriteAllText(Path.Combine(_run, "runlog", "active", plan.RunId + ".json"), JsonSerializer.Serialize(plan, RunContract.Json));
+        double t = 125;
+        foreach (var exe in new[] { "contactprobe", "navownprobe", "overlapprobe", "seamprobe", "waterprobe" }) { Rec(exe + "-baseline", t, t + 10, parent: "ordersweep-x"); t += 11; }
+        foreach (var exe in new[] { "contactprobe", "navownprobe", "overlapprobe" })
+        {
+            Rec(exe + "-candidate-01", t, t + 10, parent: "ordersweep-x"); Rec(exe + "-candidate-01-reverse", t + 10, t + 20, parent: "ordersweep-x");
+            Rec("diff-" + exe + "-candidate-01", t + 20, t + 21, parent: "ordersweep-x"); t += 22;
+        }
+    }
+
+    // the recorded scan's ledger (full1), its checks in the order runcontrol wrote their rows, which is the order its
+    // schedule reached them (checks the scan did not run included, at their place)
+    static readonly string[] Full1Ledger =
+    {
+        "loadability.masters-and-order", "geometry.navmesh-ownership", "geometry.object-overlap", "geometry.placement-contact",
+        "environment.water-boundaries", "environment.land-seams", "geometry.fixture-empty-space", "geometry.terrain-support", "geometry.bos-overlay",
+        "geometry.route-cut", "functional.quest-alias-split", "functional.linked-dependencies", "functional.collective-route-connectivity",
+        "state.switch-census", "state.conditional-geometry", "environment.generated-output-regeneration", "loadability.dangling-references",
+        "loadability.missing-assets", "records.contested-fields", "records.cell-attributes", "records.registration-and-dialogue",
+        "geometry.stranded-object", "geometry.load-door", "geometry.declared-dependencies", "environment.occlusion", "environment.lighting",
+    };
+    static readonly string[] Full1Sweep = { "contactprobe", "navownprobe", "overlapprobe", "seamprobe", "waterprobe" };
+
+    // a copy of it permuted, as a scan under a different schedule would have written it
+    static readonly string[] PermutedLedger =
+    {
+        "loadability.masters-and-order", "environment.lighting", "records.contested-fields", "geometry.placement-contact", "environment.land-seams",
+        "geometry.object-overlap", "environment.water-boundaries", "geometry.navmesh-ownership", "geometry.route-cut", "geometry.fixture-empty-space",
+        "geometry.bos-overlay", "functional.quest-alias-split", "state.switch-census", "state.conditional-geometry", "records.cell-attributes",
+        "geometry.declared-dependencies",
+    };
+    static readonly string[] PermutedSweep = { "waterprobe", "seamprobe", "overlapprobe", "navownprobe", "contactprobe" };
+    static readonly string[] PermutedDrawn =
+    {
+        "loadability.masters-and-order", "environment.lighting", "records.contested-fields", "environment.water-boundaries", "environment.land-seams",
+        "geometry.object-overlap", "geometry.navmesh-ownership", "geometry.placement-contact", "geometry.route-cut", "geometry.fixture-empty-space",
+        "geometry.bos-overlay", "functional.quest-alias-split", "state.switch-census", "state.conditional-geometry", "records.cell-attributes",
+        "geometry.declared-dependencies",
+    };
+
+    [Fact]
+    public void BeforeAScanTheChannelDrawsTheRegistrysOrder()
+    {
+        var reg = Launcher.Registry().Where(c => Launcher.ProbeKinds.Contains(c.Kind) && !c.Held).ToList();
+        // the registry's order, the sweep's lanes drawn as one block at the place of its first
+        var expect = reg.Select(c => c.Id).ToList();
+        var sweep = reg.Where(c => c.Kind == "ordersweep-probe").Select(c => c.Id).ToList();
+        int at = expect.IndexOf(sweep[0]);
+        expect.RemoveAll(sweep.Contains); expect.InsertRange(at, sweep);
+        Assert.Equal(expect, Plan().Select(p => p.Id));
+        Assert.Equal(expect, ScanPipeline.Ready(Plan()).Checks.Select(c => c.Id));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void DuringAScanTheChannelDrawsTheOrderTheScansOwnFilesState(int which)
+    {
+        var (ledger, sweep, drawn) = which == 0 ? (Full1Ledger, Full1Sweep, RecordedOrder) : (PermutedLedger, PermutedSweep, PermutedDrawn);
+        Pipe("evaluate");
+        PlanJson(sweep);
+        foreach (var id in ledger) Row(id, "baseline", "completed", "no-finding");
+        var m = Read(1500);
+        Assert.Equal(drawn, m.Checks.Select(c => c.Id));
+    }
+
+    [Fact]
+    public void ChecksStartedButNotYetInTheLedgerFollowItInTheOrderTheirRecordsStartAndTheRestKeepTheRegistrysOrder()
+    {
+        Pipe("evaluate");
+        PlanJson();
+        Row("loadability.masters-and-order", "baseline", "completed", "no-finding");
+        Row("loadability.masters-and-order", "candidate-01", "completed", "no-finding");
+        foreach (var id in new[] { "geometry.navmesh-ownership", "geometry.object-overlap", "geometry.placement-contact", "environment.water-boundaries", "environment.land-seams" })
+            Row(id, "baseline", "completed", "no-finding");
+        Check("functional.quest-alias-split", "baseline", "driftprobe", 900, 910);
+        Check("geometry.fixture-empty-space", "baseline", "contactprobe", 950, null);
+        var m = Read(960);
+        Assert.Equal(new[]
+        {
+            "loadability.masters-and-order", "geometry.placement-contact", "geometry.navmesh-ownership", "geometry.object-overlap", "environment.land-seams",
+            "environment.water-boundaries", "functional.quest-alias-split", "geometry.fixture-empty-space",
+            "records.contested-fields", "records.cell-attributes", "geometry.declared-dependencies", "geometry.bos-overlay", "geometry.route-cut",
+            "state.switch-census", "state.conditional-geometry", "environment.lighting",
+        }, m.Checks.Select(c => c.Id));
+    }
+
+    [Fact]
+    public void TheSweepsPassCountComesFromItsOwnRecords()
+    {
+        Pipe("evaluate");
+        PlanJson();
+        // a sweep without the reverse pass: its plan record counts 5 probes, then 10 probe-arms (a run and a comparison each)
+        var plan = Rec("ordersweep-plan", 124, null, parent: "evalrun-check-x", stage: new RunStage { Id = "baseline", Processed = 5, Total = 5, Unit = "probes" });
+        plan.Stages.Add(new RunStage { Id = "candidates", Processed = 2, Total = 10, Unit = "probe-arms" }); plan.Stage = "candidates";
+        File.WriteAllText(Path.Combine(_run, "runlog", "active", plan.RunId + ".json"), JsonSerializer.Serialize(plan, RunContract.Json));
+        double t = 125;
+        foreach (var exe in Full1Sweep) { Rec(exe + "-baseline", t, t + 10, parent: "ordersweep-x"); t += 11; }
+        Rec("contactprobe-candidate-01", t, t + 10, parent: "ordersweep-x"); Rec("diff-contactprobe-candidate-01", t + 10, t + 11, parent: "ordersweep-x");
+        Rec("navownprobe-candidate-01", t + 12, null, parent: "ordersweep-x");
+        var m = Read(t + 20);
+        Assert.Equal("done", m.Checks.Single(c => c.Id == "geometry.placement-contact").With.State);
+        Assert.Equal("pass 1 of 2", m.Checks.Single(c => c.Id == "geometry.navmesh-ownership").With.Pass);
+    }
+
+    [Fact]
+    public void ACheckMeasuredOnOneSetupFillsItsWholeTubeFromThatRunAndItsLevelAgreesWithItsWords()
+    {
+        Pipe("evaluate");
+        // the recorded scan's plan: lighting is measured only with the selected mods; route cut's baseline does not apply
+        PlanJson(null, ("environment.lighting", "not-applicable", "planned"), ("geometry.route-cut", "not-applicable", "planned"));
+        Row("geometry.route-cut", "baseline", "not-applicable");
+        Check("geometry.route-cut", "candidate-01", "blockprobe", 1500, null, stage: new RunStage { Id = "scan", Processed = 14, Total = 14, Unit = "plugins" });
+        Row("geometry.route-cut", "candidate-01", "running");
+        var route = Read(1510).Checks.Single(c => c.Id == "geometry.route-cut");
+        Assert.Equal("na", route.Without.State);
+        Assert.Equal((0.0, 1.0), ScanPipeline.Fill(route));            // no level, and the working stripes fill the tube
+
+        _history.Clear();
+        foreach (var f in Directory.GetFiles(Path.Combine(_run, "runlog", "active"))) File.Delete(f);
+        _ledger.Clear();
+        Pipe("evaluate");
+        Row("geometry.route-cut", "baseline", "not-applicable"); Row("geometry.route-cut", "candidate-01", "completed", "finding");
+        Check("environment.lighting", "candidate-01", "lightprobe", 1600, null, stage: new RunStage { Id = "cells", Processed = 298, Total = 360, Unit = "scenes" });
+        Row("environment.lighting", "candidate-01", "running");
+        var light = Read(1620).Checks.Single(c => c.Id == "environment.lighting");
+        Assert.Equal("na", light.Without.State);
+        var (level, working) = ScanPipeline.Fill(light);
+        Assert.Equal(298.0 / 360, level, 6);
+        Assert.Equal(83, (int)Math.Round(level * 100));
+        Assert.Equal(0, working);
+        Assert.Equal("298 of 360 scenes", light.With.Count);
+    }
+
+    [Fact]
+    public void TheTopBarIsNotFullWhileTheResultsAreStillBeingCollected()
+    {
+        Pipe("bundle");
+        foreach (var id in RecordedOrder.Where(i => i != "geometry.bos-overlay"))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
+        var collecting = Read(1400);
+        Assert.Equal("collecting", collecting.Phase);
+        Assert.Equal(15, collecting.Done);
+        Assert.InRange(ScanPipeline.Bar(collecting), 0.9, 0.99);
+        Assert.Equal(1, ScanPipeline.Bar(collecting with { Phase = "done", CollectState = "done" }));
+    }
+
+    [Fact]
+    public void AScanStartedFromAdvancedDrawsTheChecksItLeftOutAsNotInThisScan()
+    {
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        var l = new Launcher();
+        typeof(Launcher).GetProperty(nameof(Launcher.RunFolder), Any)!.SetValue(l, Path.GetDirectoryName(_run));
+        l.RunChecks.AddRange(new[] { "loadability.masters-and-order", "geometry.route-cut" });
+        l.SetSwitch("environment.lighting", false);
+        var plan = l.Planned();
+        Assert.Null(plan.Single(p => p.Id == "geometry.route-cut").Bypass);
+        Assert.Equal("switched off", plan.Single(p => p.Id == "environment.lighting").Bypass);
+        Assert.Equal("not in this scan", plan.Single(p => p.Id == "state.switch-census").Bypass);
+    }
+
+    /// <summary>Re-review should-fix 3: the parsed files of an earlier scan are not kept for the window's life; the cache
+    /// holds only the run folder read last.</summary>
+    [Fact]
+    public void TheParseCacheKeepsOnlyTheRunFolderReadLast()
+    {
+        Check("loadability.masters-and-order", "baseline", "scopeprobe", 105, 113);
+        Read(200);
+        Assert.Contains(ScanPipeline.CachedPaths(), p => p.StartsWith(_run, StringComparison.OrdinalIgnoreCase));
+        var other = Path.Combine(Path.GetTempPath(), "hc-wb-pipe-" + Guid.NewGuid().ToString("N"), "run");
+        Directory.CreateDirectory(Path.Combine(other, "runlog", "active"));
+        try
+        {
+            File.WriteAllText(Path.Combine(other, "runlog", "history.jsonl"), "");
+            ScanPipeline.Read(other, Plan(), _t0.AddSeconds(10), ended: false, stopped: false);
+            Assert.DoesNotContain(ScanPipeline.CachedPaths(), p => p.StartsWith(_run, StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(ScanPipeline.CachedPaths(), p => p.StartsWith(other, StringComparison.OrdinalIgnoreCase));
+        }
+        finally { try { Directory.Delete(Path.GetDirectoryName(other)!, true); } catch { } }
+    }
+
+    [Fact]
+    public void ThePagesOwnSentencesAreOneSentenceInTheModdersWords()
+    {
+        var said = new[] { StartPage.FailedLine, StartPage.AgainNote, StartPage.ScanNote, StartPage.BlockedTip,
+            StartPage.IncludeLine(Mod, Array.Empty<string>()), StartPage.IncludeLine(Mod, new[] { "ZZ Midden ESP Fix" }) };
+        foreach (var s in said)
+        {
+            Assert.DoesNotContain("probe", s, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("workbench", s, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(1, s.Count(ch => ch == '.'));                  // one sentence
+        }
+        // Include some leads to the main button, which checks every ticked mod together (the owner's option A)
+        Assert.Contains("the main button checks every ticked mod together", StartPage.IncludeLine(Mod, Array.Empty<string>()));
+    }
+
+    /// <summary>The reader's cost per tick on a recorded scan's run folder (WB_MEASURE_RUN, its <c>run</c> folder): the
+    /// first read, which parses every file, and the reads after it, which parse only what changed (nothing here). Written
+    /// to WB_MEASURE_OUT; does nothing when WB_MEASURE_RUN is not set (a measurement, not a check).</summary>
+    [Fact]
+    public void TheReadersCostPerTickOnARecordedScan()
+    {
+        if (Environment.GetEnvironmentVariable("WB_MEASURE_RUN") is not { Length: > 0 } run || !Directory.Exists(run)) return;
+        var plan = Plan();
+        var at = DateTimeOffset.UtcNow;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var first = ScanPipeline.Read(run, plan, at, ended: false, stopped: false);
+        double cold = sw.Elapsed.TotalMilliseconds;
+        const int N = 60;
+        sw.Restart();
+        for (int i = 0; i < N; i++) ScanPipeline.Read(run, plan, at, ended: false, stopped: false);
+        double warm = sw.Elapsed.TotalMilliseconds / N;
+        var line = $"run {run}: first read {cold:F1} ms, then {warm:F2} ms per tick (mean of {N}); order {string.Join(", ", first.Checks.Select(c => c.Name))}";
+        if (Environment.GetEnvironmentVariable("WB_MEASURE_OUT") is { Length: > 0 } outFile) File.AppendAllText(outFile, line + Environment.NewLine);
+        Assert.Equal(16, first.Checks.Count);
+    }
+
+    [Fact]
+    public void AOneOfOneStageIsAStepNotALevel()
+    {
+        Pipe("evaluate");
+        Check("geometry.declared-dependencies", "candidate-01", "overlapprobe", 1500, null, stage: new RunStage { Id = "emit-artifact", Processed = 0, Total = 1, Unit = "artifacts" });
+        var deps = Read(1510).Checks.Single(c => c.Id == "geometry.declared-dependencies");
+        Assert.Equal("running", deps.With.State);
+        Assert.Null(deps.With.Fraction);
+        Assert.Null(deps.With.Count);
+    }
+
+    [Fact]
+    public void ARetriedSweepShowsOnlyItsLastAttemptAndARecordWhoseProcessIsGoneDidNotFinish()
+    {
+        Pipe("evaluate");
+        // the first attempt of the sweep stopped with contactprobe's baseline failed; the retry's baseline ran clean
+        Rec("ordersweep-plan", 120, 130, RunOutcome.Error, parent: "evalrun-check-x");
+        Rec("contactprobe-baseline", 121, 129, RunOutcome.Error, parent: "ordersweep-x");
+        Rec("ordersweep-plan", 140, null, parent: "evalrun-check-y", stage: new RunStage { Id = "baseline", Processed = 1, Total = 5, Unit = "probes" });
+        Rec("contactprobe-baseline", 141, 150, parent: "ordersweep-y");
+        // a check whose record is open but whose process has gone (its pid now names another start)
+        var gone = Rec("functional.quest-alias-split__baseline", 900, null, parent: "evalrun-check-z");
+        gone.ProcessStartUtc = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        File.WriteAllText(Path.Combine(_run, "runlog", "active", gone.RunId + ".json"), JsonSerializer.Serialize(gone, RunContract.Json));
+        var m = Read(950);
+        Assert.Equal("done", m.Checks.Single(c => c.Id == "geometry.placement-contact").Without.State);
+        var quest = m.Checks.Single(c => c.Id == "functional.quest-alias-split");
+        Assert.Equal("failed", quest.State);
+    }
+
+    [Fact]
+    public void AStoppedOrCrashedScansClockStandsStillFromTheMomentTheAppSawItEnd()
+    {
+        foreach (bool stop in new[] { true, false })
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "hc-wb-clock-" + Guid.NewGuid().ToString("N"));
+            var store = Path.Combine(dir, "run", "runlog");
+            Directory.CreateDirectory(Path.Combine(store, "active"));
+            try
+            {
+                // the pipeline's record as a killed runcontrol leaves it: open, never closed
+                var pipe = new RunRecord { RunId = "runcontrol-run-x", Op = "runcontrol-run", StartedUtc = DateTimeOffset.UtcNow.AddSeconds(-140), Pid = 0 };
+                pipe.Notes.Add("stage evaluate started");
+                File.WriteAllText(Path.Combine(store, "active", pipe.RunId + ".json"), JsonSerializer.Serialize(pipe, RunContract.Json));
+                var l = new Launcher();
+                const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+                typeof(Launcher).GetProperty(nameof(Launcher.RunFolder), Any)!.SetValue(l, dir);
+                typeof(Launcher).GetProperty(nameof(Launcher.RunState), Any)!.SetValue(l, "running");
+                l.RunChecks.Add("loadability.masters-and-order");
+                var run = new TaskCompletionSource();
+                typeof(Launcher).GetMethod("Track", Any)!.Invoke(l, new object[] { run.Task });
+                if (stop) l.AbortRun();
+                run.SetResult();                                                    // the program has exited
+                var seen = DateTimeOffset.UtcNow;
+                var soon = l.Pipeline(now: seen.AddMinutes(3));
+                var later = l.Pipeline(now: seen.AddHours(1));
+                Assert.Equal(stop ? "stopped" : "failed", soon.Phase);
+                Assert.InRange(soon.Seconds, 139, 150);
+                Assert.Equal(ScanPipeline.TopLine(soon), ScanPipeline.TopLine(later));
+            }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+    }
+
+    [Fact]
+    public void ADoubleClickOrASecondMainButtonCallRightAfterTheStartDoesNotStopTheScan()
+    {
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        var start = DateTimeOffset.UtcNow;
+        Launcher Going()
+        {
+            var l = new Launcher();
+            typeof(Launcher).GetProperty(nameof(Launcher.RunTask), Any)!.SetValue(l, new TaskCompletionSource().Task);
+            typeof(Launcher).GetProperty(nameof(Launcher.RunStartedUtc), Any)!.SetValue(l, start);
+            return l;
+        }
+        // the state tool's run ["main"] sent twice: the second, 0.3 s after the start, is taken as part of the start
+        var twice = Going();
+        Assert.Equal("The scan has just started, so this did not stop it; press Stop again to stop it.", twice.Main(now: start.AddMilliseconds(300)));
+        Assert.NotEqual("aborted", twice.RunState);
+        Assert.Equal("Stopped the scan and every check it started.", twice.Main(now: start.AddSeconds(2)));
+        // a click on the Stop the page has drawn stops it at once
+        var seen = Going();
+        seen.Main(seenStop: true, now: start.AddMilliseconds(300));
+        Assert.Equal("aborted", seen.RunState);
+        // the page's rule for clicks: a single click pressed after Stop was drawn
+        var drawn = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        Assert.False(StartPage.StopClickCounts(null, drawn, 1));                       // Stop not drawn yet
+        Assert.False(StartPage.StopClickCounts(drawn, drawn.AddMilliseconds(-50), 1));  // pressed before it was drawn (queued)
+        Assert.False(StartPage.StopClickCounts(drawn, drawn.AddMilliseconds(150), 2));  // the second click of a double click
+        Assert.True(StartPage.StopClickCounts(drawn, drawn.AddSeconds(3), 1));
+    }
+
+    [Fact]
+    public void AfterAFinishedScanNoButtonOffersANewScanTheWindowWouldRefuse()
+    {
+        const string Blocked = "a scene is open in this window; restart the workbench to run another selection.";
+        var clashes = StartPage.For(running: false, done: true, clashes: 4238, one: true, Blocked);
+        Assert.Equal("Review 4,238 clashes", clashes.Main);
+        Assert.True(clashes.MainEnabled);
+        Assert.False(clashes.CheckAgain);
+        Assert.Equal(StartPage.AgainNote, clashes.Note);
+        var clean = StartPage.For(running: false, done: true, clashes: 0, one: true, Blocked);
+        Assert.Equal("Check compatibility with my load order", clean.Main);
+        Assert.False(clean.MainEnabled);
+        Assert.Equal(StartPage.BlockedTip, clean.Tip);
+        Assert.False(clean.CheckAgain);
+        Assert.Equal(StartPage.AgainNote, clean.Note);
+        // nothing in the window refuses: Check again shows and nothing is said
+        var free = StartPage.For(running: false, done: true, clashes: 4238, one: true, null);
+        Assert.True(free.CheckAgain);
+        Assert.Null(free.Note);
+        Assert.True(StartPage.For(running: false, done: true, clashes: 0, one: true, null).MainEnabled);
+    }
+
+    [Fact]
+    public void InsideTheSweepALaneWithNoRealCounterIsWorkingWithoutALevel()
+    {
+        Pipe("evaluate");
+        ThroughFourLanes();
+        Rec("seamprobe-candidate-01", 300, null, parent: "ordersweep-x");
+        Rec("seamprobe", 300.5, null, stage: new RunStage { Id = "scan", Processed = 13, Total = 14, Unit = "plugins" });
+        // the sweep marks every row of its five checks running at once (seen in a real scan); the records say which runs
+        foreach (var id in new[] { "geometry.placement-contact", "geometry.navmesh-ownership", "geometry.object-overlap", "environment.land-seams", "environment.water-boundaries" })
+            foreach (var (arm, part) in new[] { ("baseline", "arm"), ("candidate-01", "arm"), ("candidate-01", "reverse"), ("candidate-01", "diff") }) Row(id, arm, "running", part: part);
+        var m = Read(302);
+        Assert.Equal("checking", m.Phase);
+        Assert.Equal(4, m.Done);
+        Assert.Equal(15, m.Planned);
+        var seams = m.Checks.Single(c => c.Id == "environment.land-seams");
+        Assert.Equal("running", seams.State);
+        Assert.Equal("done", seams.Without.State);
+        Assert.Equal("running", seams.With.State);
+        Assert.Null(seams.With.Fraction);                         // a plugin read is not the probe's work: no level
+        Assert.Equal("pass 1 of 3", seams.With.Pass);
+        Assert.Equal("done", m.Checks.Single(c => c.Id == "loadability.masters-and-order").State);   // the ledger accepts scopeprobe's exit 1
+        Assert.Equal("waiting", m.Checks.Single(c => c.Id == "environment.water-boundaries").With.State);
+        Assert.Equal("bypass", m.Checks.Single(c => c.Id == "geometry.bos-overlay").State);
+        Assert.Equal("Check 5 of 15 · Gaps in the landscape · 5:02 so far", ScanPipeline.TopLine(m));
+        Assert.Equal($"with {Mod} · pass 1 of 3 · 0:02 · usually about 0:22", ScanPipeline.RunWords(Mod, true, seams.With, 22));
+        Assert.Equal($"with {Mod} · pass 1 of 3 · 0:02", ScanPipeline.RunWords(Mod, true, seams.With, null));
+    }
+
+    [Fact]
+    public void ACounterWithATotalFillsTheRunAndSaysItsCount()
+    {
+        Pipe("evaluate");
+        Check("environment.lighting", "candidate-01", "lightprobe", 1600, null, stage: new RunStage { Id = "cells", Processed = 298, Total = 360, Unit = "scenes" });
+        Row("environment.lighting", "candidate-01", "running");
+        var light = Read(1620).Checks.Single(c => c.Id == "environment.lighting");
+        Assert.Equal("running", light.State);
+        Assert.Equal(298.0 / 360, light.With.Fraction!.Value, 6);
+        Assert.Equal("298 of 360 scenes", light.With.Count);
+        Assert.Equal($"with {Mod} · 298 of 360 scenes", ScanPipeline.RunWords(Mod, true, light.With, 60));
+    }
+
+    [Fact]
+    public void TwoChecksThatShareAProbeAreToldApartByTheirOwnRecords()
+    {
+        Pipe("evaluate");
+        Check("records.contested-fields", "baseline", "recordprobe", 1500, 1501);
+        Row("records.contested-fields", "baseline", "completed", "no-finding");
+        Check("records.contested-fields", "candidate-01", "recordprobe", 1502, null);
+        var m = Read(1510);
+        Assert.Equal("running", m.Checks.Single(c => c.Id == "records.contested-fields").State);
+        Assert.Equal("done", m.Checks.Single(c => c.Id == "records.contested-fields").Without.State);
+        var cell = m.Checks.Single(c => c.Id == "records.cell-attributes");
+        Assert.Equal("waiting", cell.State);
+        Assert.Equal("waiting", cell.Without.State);
+    }
+
+    [Fact]
+    public void AStoppedScanSaysWhereItStoppedAndARunningCheckShowsStopped()
+    {
+        Pipe("evaluate", ended: false);
+        ThroughFourLanes();
+        Rec("seamprobe-candidate-01", 300, null, parent: "ordersweep-x");
+        var m = Read(310, ended: true, stopped: true);
+        Assert.Equal("stopped", m.Phase);
+        Assert.Equal("stopped", m.Checks.Single(c => c.Id == "environment.land-seams").State);
+        Assert.Equal("Stopped after 4 checks of 15 · 5:10", ScanPipeline.TopLine(m));
+    }
+
+    [Fact]
+    public void AFailedCheckAndASetupWithNothingToMeasureAreSaid()
+    {
+        Pipe("evaluate");
+        Check("functional.quest-alias-split", "baseline", "driftprobe", 900, 910, RunOutcome.Error);
+        Row("functional.quest-alias-split", "baseline", "failed");
+        Row("geometry.route-cut", "baseline", "not-applicable");
+        Check("geometry.route-cut", "candidate-01", "blockprobe", 850, 899);
+        Row("geometry.route-cut", "candidate-01", "completed", "finding");
+        var m = Read(915);
+        var quest = m.Checks.Single(c => c.Id == "functional.quest-alias-split");
+        Assert.Equal("failed", quest.State);
+        Assert.Equal("did not finish", quest.Result);
+        var route = m.Checks.Single(c => c.Id == "geometry.route-cut");
+        Assert.Equal("na", route.Without.State);
+        Assert.Equal("done", route.State);
+        Assert.Equal("found something", route.Result);
+    }
+
+    /// <summary>Review of round 3, should-fix 1: a check runcontrol refused to start (ledger blocked(...), as lighting was in
+    /// the lane's real two-mod scan) is not "did not finish": it could not run here, it counts as finished, and it carries
+    /// the receipt's own sentence (runcontrol owns it) for its tooltip and Details.</summary>
+    [Fact]
+    public void ACheckRuncontrolRefusedToStartCouldNotRunHereAndSaysTheReceiptsSentence()
+    {
+        const string Why = "Without the selected mods the profile loads only what the selection itself needs, so nothing can clash with it; scan a profile with other mods.";
+        Pipe("bundle", ended: true);
+        foreach (var id in RecordedOrder.Where(i => i is not "geometry.bos-overlay" and not "environment.lighting"))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
+        PlanJson(null, ("environment.lighting", "not-planned", "planned"));
+        _ledger["environment.lighting__candidate-01"] = new { checkId = "environment.lighting", armId = "candidate-01", part = (string?)null, status = "blocked(lighting-arrangements)",
+            detector = (string?)null, receiptPath = "receipts/environment.lighting__candidate-01.json" };
+        Directory.CreateDirectory(Path.Combine(_run, "evaluation", "receipts"));
+        File.WriteAllText(Path.Combine(_run, "evaluation", "receipts", "environment.lighting__candidate-01.json"),
+            JsonSerializer.Serialize(new { checkId = "environment.lighting", result = new { execution = "blocked(lighting-arrangements)", note = Why } }));
+        var m = Read(1500, ended: true);
+        var light = m.Checks.Single(c => c.Id == "environment.lighting");
+        Assert.Equal("blocked", light.State);
+        Assert.Equal("could not run here", light.Result);
+        Assert.Equal(Why, light.Why);
+        Assert.Equal(m.Planned, m.Done);
+        Assert.Equal("done", m.Phase);
+        Assert.Equal("\"Orphaned or blocked lights\" could not run here: " + Why, StartPage.BlockedLine(light.Name, light.Why));
+    }
+
+    /// <summary>A ledger row runcontrol accounted without running the check (blocked(...)), with its receipt and the
+    /// receipt's own note, as Executor.Account writes them.</summary>
+    void BlockedRow(string id, string arm, string status, string note)
+    {
+        _ledger[$"{id}__{arm}"] = new { checkId = id, armId = arm, part = (string?)null, status, detector = (string?)null, receiptPath = $"receipts/{id}__{arm}.json" };
+        Directory.CreateDirectory(Path.Combine(_run, "evaluation", "receipts"));
+        File.WriteAllText(Path.Combine(_run, "evaluation", "receipts", $"{id}__{arm}.json"),
+            JsonSerializer.Serialize(new { checkId = id, result = new { execution = status, note } }));
+    }
+
+    /// <summary>Review of round 4, must-fix 1: runcontrol writes blocked(...) for failures too (a failed prerequisite, a
+    /// missing program). Only a refusal by design (today lighting's) reads "could not run here"; a failure stays "did not
+    /// finish" in the failure state, with none of runcontrol's note on the page, also when the other setup completed.</summary>
+    [Fact]
+    public void ABlockedCheckThatFailedStaysDidNotFinishAndOnlyARefusalCouldNotRunHere()
+    {
+        const string Pre = "the prerequisite loadability.masters-and-order is failed on this arm, which decides for this arm: the baseline's answer does not settle it";
+        const string Tool = "no Release binary for 'blockprobe' under bin - build it, or stand one in with --probe-cmd";
+        const string Light = "Without the selected mods the profile loads only what the selection itself needs, so nothing can clash with it.";
+        Pipe("bundle", ended: true);
+        foreach (var id in RecordedOrder.Where(i => i is not "geometry.bos-overlay" and not "environment.lighting" and not "geometry.route-cut" and not "records.cell-attributes"))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
+        // a failed prerequisite on the with-mods setup; the setup without them completed
+        Row("records.cell-attributes", "baseline", "completed", "no-finding");
+        BlockedRow("records.cell-attributes", "candidate-01", "blocked(prerequisite:loadability.masters-and-order)", Pre);
+        // a missing program on both setups
+        BlockedRow("geometry.route-cut", "baseline", "blocked(tool-missing)", Tool);
+        BlockedRow("geometry.route-cut", "candidate-01", "blocked(tool-missing)", Tool);
+        PlanJson(null, ("environment.lighting", "not-planned", "planned"));
+        BlockedRow("environment.lighting", "candidate-01", "blocked(lighting-arrangements)", Light);
+        var m = Read(1500, ended: true);
+        foreach (var id in new[] { "records.cell-attributes", "geometry.route-cut" })
+        {
+            var c = m.Checks.Single(x => x.Id == id);
+            Assert.True(c.State == "failed", $"{id}: {c.State}");
+            Assert.Equal("did not finish", c.Result);
+            Assert.Null(c.Why);
+        }
+        var light = m.Checks.Single(c => c.Id == "environment.lighting");
+        Assert.Equal("blocked", light.State);
+        Assert.Equal("could not run here", light.Result);
+        Assert.Equal(Light, light.Why);
+        Assert.True(ScanPipeline.RefusedByDesign("blocked(lighting-arrangements)"));
+        foreach (var s in new[] { "blocked(prerequisite:x.y)", "blocked(tool-missing)", "blocked(no-target)", "blocked(uncontained)", "blocked(payload-missing)", "blocked(candidate-changed)", "blocked(census-unreadable)", "completed" })
+            Assert.False(ScanPipeline.RefusedByDesign(s), s);
+    }
+
+    [Fact]
+    public void AFinishedScanCarriesEachChecksClashesToReview()
+    {
+        Pipe("bundle", ended: true);
+        foreach (var id in RecordedOrder.Where(i => i != "geometry.bos-overlay"))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", id == "geometry.route-cut" ? "finding" : "no-finding");
+        var m = Read(1500, ended: true, found: new Dictionary<string, int> { ["geometry.route-cut"] = 4 });
+        Assert.Equal("done", m.Phase);
+        Assert.Equal(15, m.Done);
+        Assert.Equal(4, m.Checks.Single(c => c.Id == "geometry.route-cut").Found);
+        Assert.Equal("nothing found", m.Checks.Single(c => c.Id == "environment.lighting").Result);
+        Assert.Equal("Finished in 25:00", ScanPipeline.TopLine(m));
+    }
+
+    [Fact]
+    public void ASwitchedOffCheckIsBypassedAndNotCounted()
+    {
+        Pipe("plan");
+        var m = Read(60, off: "functional.quest-alias-split");
+        Assert.Equal("preparing", m.Phase);
+        Assert.Equal(3, m.PrepPart);
+        Assert.Equal(14, m.Planned);
+        Assert.Equal("switched off", m.Checks.Single(c => c.Id == "functional.quest-alias-split").Bypass);
+        Assert.Equal("Getting ready · planning the checks · 1:00 so far", ScanPipeline.TopLine(m));
+    }
+
+    // the recorded scan's scope line, cut after the parts the page reads
+    const string ScopeLine = "JK's Skyrim edits 121 cells in Tamriel (DawnstarExteriorAttack, DawnstarExterior04, DawnstarExterior07 and 66 more) and 10 cells in WindhelmWorld (WindhelmMarketplaceExterior, WindhelmPitExterior, WindhelmOrigin and 2 more) and 9 cells in RiftenWorld (RiftenCitySoutheast, RiftenCitySouth, RiftenCityNortheast and 4 more) and 9 cells in MarkarthWorld (MarkarthOrigin, MarkarthKeep, MarkarthMines) and 12 cells in WhiterunWorld (WhiterunSkyforge, WhiterunWindDistrict03, WhiterunPlainsDistrict04 and 6 more) and 10 cells in SolitudeWorld (SolitudeRow02, SolitudeBluePalaceCourtyard, SolitudeCastleDourDistrict01 and 5 more) and 11 cells in DLC2SolstheimWorld (DLC2SkaalVillage03, DLC2SkaalVillage02, DLC2SkaalVillage01) and 12 interiors (XJKMorthalBlacksmithHouse, XJKRoriksteadRegnerHouse, XJKIvarsteadJauffresCorner and 9 more); 3 other enabled plugins touch those cells or the 2 cells around them: Ultimate Markarth Expanded.esp, Ultimate Markarth.esp, Unofficial Skyrim Special Edition Patch.esp. ZZ Midden ESP Fix (pool 2.10.2) (disabled in MO2) also edits these cells; tick it to test them together. Unofficial Skyrim Special Edition Patch (disabled in MO2) also edits these cells; tick it to test them together. Ultimate Markarth Expanded Patch Hub - JK's Skyrim (disabled in MO2) also edits these cells; tick it to test them together. 89 more disabled mods also edit them.";
+
+    [Fact]
+    public void TheScanSaysTwoShortLinesFromItsScopeLine()
+    {
+        var s = ScanPipeline.Scope(ScopeLine)!;
+        Assert.Equal(194, s.Cells);
+        Assert.Equal(3, s.Others);
+        Assert.Equal(92, s.Disabled);
+        Assert.Equal("Ultimate Markarth Expanded Patch Hub - JK's Skyrim", s.DisabledNamed[2]);
+        var (first, second) = ScanPipeline.ScanLines(Mod, s);
+        Assert.Equal("JK's Skyrim changes 194 cells. 3 enabled plugins touch the same cells.", first);
+        Assert.Equal("92 disabled mods also edit those cells.", second);
+        Assert.Null(ScanPipeline.ScanLines(Mod, s with { Disabled = 0 }).Second);
+        Assert.Null(ScanPipeline.Scope("a line in other words"));
+        Assert.Equal("4 checks found 27 clashes between JK's Skyrim and your load order.", ScanPipeline.DoneLine(Mod, 4, 27));
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order.", ScanPipeline.DoneLine(Mod, 0, 0));
+    }
+
+    /// <summary>Review of round 4, should-fix 1: a check the modder stopped ("Stop this check") leaves an open record whose
+    /// process is gone, which alone reads as a crash. Given the checks the modder stopped, it reads "stopped", counts as
+    /// over, and the finished line says it was stopped; a check that crashed still did not finish.</summary>
+    [Fact]
+    public void ACheckTheModderStoppedReadsStoppedNotDidNotFinish()
+    {
+        Pipe("evaluate");
+        foreach (var id in RecordedOrder.Where(i => i is not "geometry.bos-overlay" and not "geometry.route-cut" and not "records.cell-attributes"))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
+        // both killed: an open record each whose process is gone (a pid that is not the record's process)
+        foreach (var (id, exe) in new[] { ("geometry.route-cut", "blockprobe"), ("records.cell-attributes", "cellattrprobe") })
+        {
+            Row(id, "baseline", id == "geometry.route-cut" ? "not-applicable" : "completed", "no-finding");
+            foreach (var op in new[] { $"{id}__candidate-01", exe })
+            {
+                var r = new RunRecord { RunId = $"{op}-{Guid.NewGuid():N}", Op = op, ParentRunId = op == exe ? null : "evalrun-check-x", StartedUtc = _t0.AddSeconds(900),
+                    Pid = Environment.ProcessId, ProcessStartUtc = _t0.AddYears(-1), Outcome = RunOutcome.Unknown };
+                File.WriteAllText(Path.Combine(_run, "runlog", "active", r.RunId + ".json"), JsonSerializer.Serialize(r, RunContract.Json));
+            }
+        }
+        File.WriteAllLines(Path.Combine(_run, "runlog", "history.jsonl"), _history.Select(h => JsonSerializer.Serialize(h, RunContract.Json).ReplaceLineEndings("")));
+        Directory.CreateDirectory(Path.Combine(_run, "evaluation"));
+        File.WriteAllText(Path.Combine(_run, "evaluation", "ledger.json"), JsonSerializer.Serialize(new { schemaVersion = 1, entries = _ledger }));
+        var m = ScanPipeline.Read(_run, Plan(), _t0.AddSeconds(960), ended: false, stopped: false, stoppedChecks: new[] { "geometry.route-cut" });
+        var route = m.Checks.Single(c => c.Id == "geometry.route-cut");
+        Assert.Equal("stopped", route.State);
+        Assert.Equal("stopped", route.With.State);
+        Assert.Equal("failed", m.Checks.Single(c => c.Id == "records.cell-attributes").State);
+        Assert.Equal(m.Planned, m.Done);
+        var finished = m with { Phase = "done" };
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check did not finish and 1 was stopped.", StartPage.FinishedLine(Mod, finished, 0, 0));
+    }
+
+    /// <summary>Review of round 4, should-fix 2: the finished line never reads clean when checks did not run. When any check
+    /// could not run here or did not finish, the same sentence says how many; a scan in which every check was refused or
+    /// failed never says "No check found a clash".</summary>
+    [Fact]
+    public void TheFinishedLineSaysHowManyChecksCouldNotRunOrDidNotFinish()
+    {
+        PipeModel Scan(params string[] states)
+        {
+            var checks = states.Select((s, i) => new PipeCheck("c" + i, "Check " + i, false, s, new PipeRun(s == "done" ? "done" : s), new PipeRun(s == "done" ? "done" : s), null,
+                s == "done" ? "nothing found" : s == "blocked" ? "could not run here" : "did not finish")).ToList();
+            return new PipeModel("done", 4, "done", checks, checks.Count, checks.Count, null, 900);
+        }
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order.", StartPage.FinishedLine(Mod, Scan("done", "done"), 0, 0));
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check could not run here and 2 did not finish.",
+            StartPage.FinishedLine(Mod, Scan("done", "blocked", "failed", "failed"), 0, 0));
+        Assert.Equal("2 checks found 9 clashes between JK's Skyrim and your load order; 1 check did not finish.",
+            StartPage.FinishedLine(Mod, Scan("done", "done", "failed"), 2, 9));
+        Assert.Equal("No check found anything between JK's Skyrim and your load order; 1 check could not run here.",
+            StartPage.FinishedLine(Mod, Scan("done", "blocked"), 0, null));
+        // every check refused or failed: nothing ran to the end, and the line does not say none found a clash
+        var none = StartPage.FinishedLine(Mod, Scan("blocked", "failed", "failed"), 0, 0);
+        Assert.Equal("None of the 3 checks finished on JK's Skyrim: 1 could not run here and 2 did not finish.", none);
+        Assert.Equal("None of the 2 checks finished on JK's Skyrim: 2 could not run here.", StartPage.FinishedLine(Mod, Scan("blocked", "blocked"), 0, null));
+    }
+
+    [Fact]
+    public void SwitchingOffSwitchCensusSaysConditionalGeometryGoesWithItAndTheMainButtonLeavesThemOut()
+    {
+        var l = new Launcher();
+        Assert.Contains("state.switch-census", l.SwitchedOn());
+        var said = l.SetSwitch("state.switch-census", false);
+        Assert.Equal("\"Objects that switch on and off\" is off, and \"Clashes after objects switch on\" with it: it needs the list of enable markers \"Objects that switch on and off\" makes.", said);
+        Assert.DoesNotContain("state.switch-census", l.SwitchedOn());
+        Assert.DoesNotContain("state.conditional-geometry", l.SwitchedOn());
+        Assert.Equal("switched off", l.Planned().Single(p => p.Id == "state.conditional-geometry").Bypass);
+        Assert.Equal("\"Clashes after objects switch on\" is on, and \"Objects that switch on and off\" with it: it makes the list of enable markers \"Clashes after objects switch on\" needs.", l.SetSwitch("state.conditional-geometry", true));
+        Assert.Contains("state.switch-census", l.SwitchedOn());
+        Assert.Throws<InvalidOperationException>(() => l.SetSwitch("loadability.dangling-references", false));   // held: not in a scan
+    }
+
+    [Fact]
+    public void WhileAScanRunsTheMainButtonStopsItAsAdvancedsAbortDoes()
+    {
+        var l = new Launcher();
+        var never = new TaskCompletionSource();
+        typeof(Launcher).GetProperty(nameof(Launcher.RunTask), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(l, never.Task);
+        Assert.Equal("Stopped the scan and every check it started.", l.Main());
+        Assert.Equal("aborted", l.RunState);
+        Assert.Throws<InvalidOperationException>(() => l.SetSwitch("geometry.route-cut", false));   // a running scan's switches stay
+    }
+}

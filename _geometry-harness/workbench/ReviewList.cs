@@ -107,7 +107,7 @@ internal static class ReviewList
             int show = expanded.Contains(sv.Scene.Number) ? fr.Count : Math.Min(fr.Count, foldAt);
             for (int i = 0; i < show; i++)
                 if (findings.TryGetValue(fr[i], out var f))
-                    items.Add(new ListItem("finding", $"   finding {f.Rank}. [{f.Row.CheckId}] {f.Row.Summary}   (not decided here)", f));
+                    items.Add(new ListItem("finding", $"   finding {f.Rank}. [{ProbeNames.Of(f.Row.CheckId)}] {f.Row.Summary}   (not decided here)", f));
             if (show < fr.Count)
                 items.Add(new ListItem("fold", $"   {fr.Count - show} more other issues in this place (click to show them)", new FoldTag(sv.Scene.Number)));
         }

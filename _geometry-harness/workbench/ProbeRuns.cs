@@ -5,9 +5,48 @@ using SkyWright.RunLog;
 
 namespace Workbench;
 
-/// <summary>A check id in words: "loadability.masters-and-order" reads "Loadability: Masters and Order".</summary>
+/// <summary>A check in words: its title (what it looks for, for a lay modder) and its one-line description. The one
+/// owner of both; every place the app names a check reads <see cref="Of"/>. A check with no title of its own reads as its
+/// id in words ("Loadability: Masters and Order").</summary>
 internal static class ProbeNames
 {
+    /// <summary>Each check's title, short and plain (the owner's list, decisions rows 185 and 186): no word a lay modder
+    /// would have to look up. Ids do not change.</summary>
+    internal static string? Title(string id) => id switch
+    {
+        "loadability.masters-and-order" => "Missing masters and load order",
+        "geometry.placement-contact" => "Floating or sunken objects",
+        "geometry.navmesh-ownership" => "Lost navmesh edits",
+        "geometry.object-overlap" => "Overlapping objects",
+        "environment.land-seams" => "Gaps in the landscape",
+        "environment.water-boundaries" => "Mismatched water levels",
+        "geometry.fixture-empty-space" => "Objects left floating in removed rooms",
+        "geometry.bos-overlay" => "Base Object Swapper swaps",
+        "geometry.route-cut" => "Blocked NPC paths",
+        "functional.quest-alias-split" => "Quest markers and objects moved apart",
+        "state.switch-census" => "Objects that switch on and off",
+        "state.conditional-geometry" => "Clashes after objects switch on",
+        "records.contested-fields" => "Reverted record changes",
+        "records.cell-attributes" => "Reverted cell settings",
+        "geometry.declared-dependencies" => "Linked objects moved apart",
+        "environment.lighting" => "Orphaned or blocked lights",
+        "loadability.dangling-references" => "References to missing records",
+        "loadability.missing-assets" => "Files hidden by another mod",
+        "records.registration-and-dialogue" => "Undone list, quest and dialogue changes",
+        "geometry.stranded-object" => "Unreachable objects",
+        "geometry.load-door" => "Broken load doors",
+        "environment.occlusion" => "Wrongly hidden objects (experimental)",
+        "geometry.terrain-support" => "Objects on reshaped ground",
+        "functional.linked-dependencies" => "Links outside the mod's cells",
+        // the checks no scan runs (worked out from others, done by hand, or not built), titled the same way
+        "functional.collective-route-connectivity" => "Places NPCs can no longer reach",
+        "environment.generated-output-regeneration" => "Generated files to rebuild",
+        "patch.order-evaluation" => "Which load order passes",
+        "patch.candidate-qualification" => "Which fixes were tried",
+        "runtime.crash-performance-appearance" => "Crashes, stutter and looks in game",
+        _ => null,
+    };
+
     static readonly HashSet<string> Small = new(StringComparer.Ordinal) { "and", "or", "of", "the", "to", "in", "on", "for", "a", "an", "by", "at" };
     static readonly Dictionary<string, string> Upper = new(StringComparer.OrdinalIgnoreCase) { ["bos"] = "BOS", ["npc"] = "NPC", ["lod"] = "LOD", ["mcp"] = "MCP", ["skse"] = "SKSE", ["fomod"] = "FOMOD" };
 
@@ -19,6 +58,19 @@ internal static class ProbeNames
         "derived" => "is worked out from the other checks' results",
         "manual" => "is a step done by hand",
         _ => "is not built yet",
+    };
+
+    /// <summary>Why no scan runs a check the registry holds back, in one plain phrase for Details ("Title (why)"); null for a
+    /// check with no reason written here, which Details then leaves out. A check that is not a probe at all says
+    /// <see cref="NotAProbe"/> instead.</summary>
+    internal static string? HeldWhy(string id) => id switch
+    {
+        "loadability.dangling-references" or "loadability.missing-assets" or "records.registration-and-dialogue"
+            => "held back until it has found a real clash between two mods",
+        "geometry.stranded-object" => "held back until one of its results has been confirmed in the game",
+        "geometry.load-door" => "held back until how characters arrive through a door has been confirmed in the game",
+        "environment.occlusion" => "experimental: held back until it has been tested in the game and on load orders it was not built with; you can try it on its own",
+        _ => null,
     };
 
     /// <summary>What a probe looks for, in game terms, for the Start tab's tiles; empty when none is written.</summary>
@@ -33,9 +85,9 @@ internal static class ProbeNames
         "geometry.navmesh-ownership" => "Navmesh edits a later plugin throws away, and broken links in the navmesh that wins.",
         "geometry.object-overlap" => "Objects one mod placed or moved into another mod's objects.",
         "geometry.placement-contact" => "Objects left floating, or sunk, after a later plugin moved what they sat on.",
-        "environment.lighting" => "Lights left glowing where their fixture is gone, shut behind another mod's wall, or lighting nothing.",
+        "environment.lighting" => "Lights left glowing where the lamp or torch they belong to is gone, shut behind another mod's wall, or lighting nothing.",
         "environment.occlusion" => "An experimental search for objects that occlusion planes may hide while they should be visible; game behavior is not confirmed.",
-        "geometry.fixture-empty-space" => "Fixtures left hanging in empty air after another mod removed the room around them.",
+        "geometry.fixture-empty-space" => "Objects left hanging in empty air after another mod removed the room around them.",
         "geometry.stranded-object" => "Objects left out of reach after another mod moved the walkable ground away from them.",
         "geometry.load-door" => "Load doors whose partner no longer leads back as it did before; arrival safety and characters walking on remain unconfirmed.",
         "geometry.declared-dependencies" => "Objects tied to another object (enable parent, linked reference, activate parent) that a later plugin moved apart.",
@@ -53,6 +105,7 @@ internal static class ProbeNames
 
     internal static string Of(string id)
     {
+        if (Title(id) is { } title) return title;
         var dot = id.IndexOf('.');
         if (dot < 0) return Words(id);
         return $"{Family(id)}: {Words(id[(dot + 1)..])}";
@@ -88,8 +141,8 @@ internal sealed record PipelineAt(string? Stage, int Step, int Steps, DateTimeOf
         "prepare" => "setting up the load orders to compare",
         "scope" => "checking that each load order loads",
         "plan" => "planning the checks",
-        "evaluate" => "running the probes",
-        "records" or "scenes" => "gathering what the probes found",
+        "evaluate" => "running the checks",
+        "records" or "scenes" => "gathering what the checks found",
         "bundle" => "collecting the results",
         null => "starting",
         _ => stage,
@@ -152,7 +205,7 @@ internal static class ProbeRuns
     }
 
     /// <summary>Whether a run's own process is still running (its pid, checked against its recorded start time).</summary>
-    static bool Alive(RunRecord r)
+    internal static bool Alive(RunRecord r)
     {
         if (r.Pid <= 0) return false;
         try
@@ -237,7 +290,7 @@ internal static class ProbeRuns
                 string eta = rem.HasNumber ? $"about {Clock(rem.Seconds!.Value)} left ({Basis(rem.Basis)})" : "no time estimate yet";
                 return new("running", frac, $"{st.Title ?? st.Id} {st.Processed}/{st.Total} {st.Unit}; {Clock(elapsed)} elapsed{passes}", eta);
             }
-            return new("running", null, $"{stage?.Title ?? stage?.Id ?? "running"}: this probe does not report how far it is; {Clock(elapsed)} elapsed{passes}", null);
+            return new("running", null, $"{stage?.Title ?? stage?.Id ?? "running"}: this check does not report how far it is; {Clock(elapsed)} elapsed{passes}", null);
         }
         // between runs: a probe runs once per mod setup compared, so finished runs are not the end until the whole run ends
         if (done.Count > 0 && !runEnded)
