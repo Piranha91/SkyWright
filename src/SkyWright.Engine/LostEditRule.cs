@@ -63,6 +63,9 @@ public static class LostEditRule
 
     public static bool IsNavmesh(string rtype) => rtype == "NavigationMesh";
 
+    /// <summary>The field a delta line begins with, for a line of no shape <see cref="RecordDelta.Parse"/> knows.</summary>
+    static readonly System.Text.RegularExpressions.Regex FieldNamed = new(@"^([A-Za-z0-9_.\[\]]+)(?:=|:| only in )", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     /// <summary>The fields the plugins a version was built on (<c>MadeFrom.BuiltOn</c>, the parent rule's measure: the final
     /// review's SF4) hold differently, read off the record's tree (each provider's lines against the winner; no line is the
     /// winner's value). The version's own change to such a field depends on which of them it took, so it is not judged. With
@@ -79,8 +82,26 @@ public static class LostEditRule
             if (!providers.TryGetValue(p.ToLowerInvariant(), out var pr) || !pr.Complete) return null;
             var d = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var line in pr.Lines)
-                if (RecordDelta.Parse(line, plugins) is { } x && x.Kind != DeltaKind.Order)
-                    d[x.Field] = x.Kind == DeltaKind.OwnAbsent ? "\u0000absent" : x.Own ?? "";
+            {
+                // Codex's review of core 3 (MF2): agreement is never inferred from what a line does not say. A list line
+                // says only that the list differs from the winner's and its count, not its contents, so two of them are
+                // never taken to agree; a line this reader cannot parse is unknown for the field it names (and for every
+                // field when it names none), never "the winner's value".
+                var x = RecordDelta.Parse(line, plugins);
+                if (x is null)
+                {
+                    if (FieldNamed.Match(line) is not { Success: true } fm) return null;
+                    d[fm.Groups[1].Value] = "\u0000unread:" + p;
+                    continue;
+                }
+                if (x.Kind == DeltaKind.Order) continue;
+                d[x.Field] = x.Kind switch
+                {
+                    DeltaKind.OwnAbsent => "\u0000absent",
+                    DeltaKind.List => "\u0000list:" + p,
+                    _ => x.Own ?? "",
+                };
+            }
             held.Add(d);
         }
         foreach (var f in held.SelectMany(d => d.Keys).Distinct(StringComparer.Ordinal))

@@ -139,6 +139,41 @@ public sealed class LostEditRuleTests
         Assert.True(RecordClashRule.LostEdit(loser with { Selected = false }, E("Other.esp", "folder:Other Mod", true), false).Row);
     }
 
+    static readonly string[] Lists = { "Skyrim.esm", "A.esp", "B.esp", "X.esp", "Z.esp" };
+
+    static Dictionary<string, (IReadOnlyList<string> Lines, bool Complete)> Providers(params (string Plugin, string[] Lines)[] ps) =>
+        ps.ToDictionary(p => p.Plugin.ToLowerInvariant(), p => ((IReadOnlyList<string>)p.Lines, true));
+
+    /// <summary>Codex's review of core 3, MF2: the cell's regions in Skyrim, A and B are [R0], [R1] and [R2], and Z wins with
+    /// [R3]; each built-on copy's line against Z reads "1 vs Z.esp 1 item(s), contents differ". The counts agree; the lists
+    /// do not, so the field is one the built-on copies hold differently (not judged), never one they agree on.</summary>
+    [Fact]
+    public void Built_on_lists_of_the_same_count_are_never_taken_to_agree()
+    {
+        string[] line = { "Regions: 1 vs Z.esp 1 item(s), contents differ" };
+        var d = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp", "B.esp" },
+            Providers(("Skyrim.esm", line), ("A.esp", line), ("B.esp", line), ("Z.esp", Array.Empty<string>())), Lists);
+        Assert.NotNull(d);
+        Assert.Contains("Regions", d!);
+        // a scalar the built-on copies hold alike is still agreement
+        string[] scalar = { "WaterHeight=5 (Z.esp 1)" };
+        var same = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, Providers(("Skyrim.esm", scalar), ("A.esp", scalar)), Lists);
+        Assert.DoesNotContain("WaterHeight", same!);
+    }
+
+    /// <summary>MF2's second part: a provider line this reader cannot parse is unknown for the field it names, not "the
+    /// winner's value"; a line that names no field leaves every field unknown (the version is not judged).</summary>
+    [Fact]
+    public void An_unreadable_built_on_line_is_unknown_never_the_winners_value()
+    {
+        var d = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" },
+            Providers(("Skyrim.esm", Array.Empty<string>()), ("A.esp", new[] { "WaterHeight=5 (NotLoaded.esp 1" })), Lists);
+        Assert.NotNull(d);
+        Assert.Contains("WaterHeight", d!);
+        Assert.Null(LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" },
+            Providers(("Skyrim.esm", Array.Empty<string>()), ("A.esp", new[] { "~ a line of no known shape" })), Lists));
+    }
+
     /// <summary>The water-height rule's values in the lost-edit check (the coordinator's ruling of 2026-11-30, measured in
     /// game): outdoors a water height of 3.4e38, of 4294953216 or none is one value, so a plugin that only swaps one marker for
     /// another lost nothing; indoors they stay distinct, and where the cell's kind cannot be read the field is not judged.
