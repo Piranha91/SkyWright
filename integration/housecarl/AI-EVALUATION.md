@@ -13,7 +13,7 @@ by this module's `evalcontrol` (`import`, `bundle --media`) on the AI-side overl
 
 **What else is this module's.** `evalcontrol evaluate` runs the module's probes as children: the launch kind
 `patchfind` covers `patchfind`, `fomodprobe` and `poolprobe` (each writes a schema-1 hit list); their results are
-of the result kind `discovery`, read as a catalogue. `author-reading` stays open until a quoted AI reading is imported. The same evaluate blocks an
+of the result kind `discovery`, read as a catalogue. `author-reading` is optional and remains unassessed until a quoted AI reading is imported. The same evaluate blocks an
 accepted import whose prerequisite fails later and keeps the cause of one no longer credited. `evalcontrol finalize`
 adds the `importedEvidence` block and its STATUS.md section, the media line and the families of the record imports
 and the media row; a manual decision on an `mcp-only` row never completes it; `evalcontrol bundle` hard-links the
@@ -301,10 +301,16 @@ small changes cannot add up.
 
 ## Author readings
 
-`patch.author-advice` is an `author-reading` import on the baseline arm. Prepare the full saved target and neighbour
+`patch.author-advice` is an optional `author-reading` import on the baseline arm, supported by the
+[author-reading skill](claude-plugin/skills/author-reading/SKILL.md). It is not required for evaluation completion.
+This policy applies to new plans. Existing frozen plans keep their recorded required flags; create a new plan to
+adopt optional author reading rather than editing old plans or evidence.
+When useful, prepare the full saved target and neighbour
 pages with `pagetext`, read their whole descriptions and requirements, and record model claims under the
 [reading contract](pagetext/AUTHOR-READING.md). The same contract gives the import document and command.
 Code verifies quotations and named profile facts; it never interprets author prose. An unresolved mention or condition
 stays in the report. The report labels this evidence **AI reading of the author's page**, includes quotations, sources,
 conditions and resolutions, and distinguishes an unavailable page from an available page with no reading.
+Every known target and neighbour page not saved or not read is named unassessed, even without an import.
+Partial imports credit only read pages; missing pages and refused readings never block evaluation completion.
 A manual completion cannot replace this import. Neither page preparation nor this import fetches from a provider.

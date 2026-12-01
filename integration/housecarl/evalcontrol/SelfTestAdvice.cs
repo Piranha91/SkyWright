@@ -8,6 +8,20 @@ public static partial class SelfTest
 {
     static void AdviceCases()
     {
+        Case("advice: unavailable neighbour metadata remains unassessed", () =>
+        {
+            using var t = new Temp();
+            t.Write("inst/ModOrganizer.ini", Encoding.UTF8.GetBytes("[General]\n"));
+            using var locked = new FileStream(t.At("inst/ModOrganizer.ini"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            var plan = new PyDict { ["options"] = new PyDict { ["instance"] = t.At("inst") },
+                ["targets"] = new List<object?> { new PyDict { ["nexusId"] = 9001L } },
+                ["checks"] = new List<object?> { new PyDict { ["checkId"] = "reading", ["adapter"] = new PyDict { ["kind"] = AuthorReadingImport.Kind },
+                    ["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline" } } } } };
+            var row = D(ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict()).Single());
+            return Ev.Str(row.Get("statementsNote")).Contains("Neighbour page identities could not be recovered")
+                && Ev.Eq(Ev.Items(row.Get("pages")).OfType<PyDict>().Single().Get("pageId"), 9001L)
+                ? null : "unreadable metadata hid the known target or its unassessed limitation";
+        });
         Case("advice: relocated mod metadata supplies neighbour Nexus ids", () =>
         {
             using var t = new Temp();
@@ -57,12 +71,16 @@ public static partial class SelfTest
                 ["readingStatus"] = "read", ["claims"] = claims, ["pages"] = pages, ["rules"] = new List<object?>(), ["clashes"] = new List<object?>() })));
             var rec = ModuleRows.AdviceStatements(t.Root, new PyDict { ["outputs"] = new List<object?> { new PyDict { ["path"] = "report.json" } } });
             var gone = ModuleRows.AdviceStatements(t.Root, new PyDict());
-            var plan = new PyDict { ["checks"] = new List<object?> { new PyDict { ["checkId"] = "reading",
+            var plan = new PyDict { ["targets"] = new List<object?> { new PyDict { ["nexusId"] = 9001L } },
+                ["checks"] = new List<object?> { new PyDict { ["checkId"] = "reading",
                 ["adapter"] = new PyDict { ["kind"] = AuthorReadingImport.Kind }, ["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline" } } } } };
             var missing = ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict());
             return SameJson("claims", rec.Get("claims"), claims) ?? SameJson("pages", rec.Get("pages"), pages)
                 ?? (gone.Get("rules") is null && Ev.Eq(gone.Get("readingStatus"), "not-read")
                     && missing.Count == 1 && Ev.Eq(D(missing[0]).Get("readingStatus"), "not-read")
+                    && Ev.Items(D(missing[0]).Get("pages")).OfType<PyDict>().Single() is var absent
+                    && Ev.Eq(absent.Get("pageId"), 9001L) && Ev.Eq(absent.Get("availability"), "unknown")
+                    && Ev.Eq(absent.Get("reading"), "not-read")
                     ? null : "an absent reading was dropped or turned into zero advice");
         });
     }

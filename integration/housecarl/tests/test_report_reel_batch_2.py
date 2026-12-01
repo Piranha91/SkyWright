@@ -459,6 +459,19 @@ def c1816_page_without_reading_is_unassessed():
             and "0 rows catalogued" not in finding.get("plain", "")), finding.get("plain")
 
 
+def c1817_partial_reading_names_every_unassessed_page():
+    row = advice_doc()
+    row.update(readingStatus="incomplete")
+    row["pages"] += [{"pageId": 9002, "availability": "unavailable", "reading": "not-read", "reason": "No saved archive"},
+                     {"pageId": 9003, "availability": "available", "reading": "not-read"},
+                     {"pageId": 9004, "availability": "unknown", "reading": "not-read"}]
+    finding, index = advice_bundle([row])
+    required = ["Page 9001 read", "Page 9002 unavailable and unassessed", "Page 9003 is available but no model reading",
+                "Page 9004 unassessed", "saved page availability is unknown", "Author advice unassessed"]
+    return (finding.get("kind") == "catalogue" and all(s in index for s in required)
+            and "cannot-be-resolved" in index and "AI reading of the author's page" in index), index
+
+
 # ------------------------------------------------------------------------ 5. media from further siblings
 
 def c1811_reel_reads_media_of_the_sibling_holding_the_setup():
@@ -534,6 +547,7 @@ CASES = [
     ("C1813-registry-v3-bundle", c1813_registry_v3_bundle_unchanged),
     ("C1815-no-page", c1815_no_page_is_unassessed),
     ("C1816-no-reading", c1816_page_without_reading_is_unassessed),
+    ("C1817-partial-reading", c1817_partial_reading_names_every_unassessed_page),
     ("C1811-sibling-media", c1811_reel_reads_media_of_the_sibling_holding_the_setup),
 ]
 
