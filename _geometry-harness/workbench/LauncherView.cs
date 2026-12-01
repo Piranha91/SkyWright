@@ -43,7 +43,8 @@ internal static class LauncherView
                 DiskLine.Visibility = DiskLine.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             }));
     }
-    // beside the main button, only while the last scan left the search for wrongly hidden objects unfinished
+    // beside the main button, only while the last scan left the search for wrongly hidden objects unfinished and no scene
+    // holds the window (Launcher.CanContinueHere)
     internal static readonly Button ContinueRun = new()
     {
         Content = new TextBlock { Text = "Continue the search for wrongly hidden objects", TextWrapping = TextWrapping.Wrap },
@@ -539,7 +540,8 @@ internal static class LauncherView
                 : $"checks {Launcher.Phrase(ticked.OrderBy(t => t.TickOrder).Select(t => t.Name).ToList())}{(off == 0 ? "" : ticked.Count == 1 ? " (disabled in MO2, checked as if enabled)" : $" together ({off} disabled in MO2, checked as if enabled)")} against every mod enabled in this profile, with every check switched on below";
             FullCheckReason.Text = one || running ? "" : (string)FullCheck.ToolTip;
             FullCheckReason.Visibility = one || running ? Visibility.Collapsed : Visibility.Visible;
-            ContinueRun.Visibility = L.CanContinue ? Visibility.Visible : Visibility.Collapsed;
+            // only when it can act: open results usually hold a scene, which refuses every new run (review round 3)
+            ContinueRun.Visibility = L.CanContinueHere ? Visibility.Visible : Visibility.Collapsed;
             RunLine.Text = L.RunState switch
             {
                 "running" => (L.PipelineLine() ?? "running: " + (L.RunLine ?? "started")) + (L.PrepNote is { } pn ? Environment.NewLine + pn : "") + (L.ScopeNote is { } sn ? Environment.NewLine + sn : ""),

@@ -542,6 +542,10 @@ internal sealed class Launcher : IAsyncDisposable
     internal bool CanContinue => RunTask is not { IsCompleted: false } && RunFolder is not null && RunBundle is not null
         && Shell.Bundle is { OcclusionPending: true } b && string.Equals(Path.GetFullPath(b.Dir), Path.GetFullPath(RunBundle), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Whether Continue can act in this window now: there is something to continue and no scene holds the window
+    /// (a scene refuses every new run, RunBlocker). The page offers Continue only then.</summary>
+    internal bool CanContinueHere => CanContinue && RunBlocker?.Invoke() is null;
+
     internal string Continue()
     {
         if (!CanContinue) throw new InvalidOperationException("There is no unfinished occlusion result from this launcher's run; open its latest results or start a new scan.");

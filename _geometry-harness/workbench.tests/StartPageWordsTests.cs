@@ -340,6 +340,56 @@ public sealed class StartPageWordsTests
         Assert.True(bad.Count == 0, $"{bad.Count} thing(s) the page shows use a word a modder would not: " + string.Join(" || ", bad));
     }
 
+    /// <summary>Review of round 3, should-fix 2: Continue needs this scan's results open, and open results usually hold a
+    /// scene, which refuses a new run (RunBlocker). It can act when the results opened without a scene (no row names a
+    /// placed object to open): the button shows then, and only then; with a scene open it is not offered at all.</summary>
+    [Fact]
+    public void ContinueShowsOnlyWhenItCanAct()
+    {
+        var inst = Instance("continue");
+        Exception? failed = null; var seen = new List<(string State, bool CanHere, Visibility Shown, string? Refusal)>();
+        var oldBundle = ShellCollection.Ui.Value.Invoke(() => Shell.Bundle);
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var l = Shell.Launcher;
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, AnyMember)!.SetValue(l, v);
+            try
+            {
+                l.SettingsPath = Path.Combine(inst, "settings.json");
+                l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+                l.SelectMods(new[] { "OnMod" }, "set");
+                LauncherView.Build();
+                var bundle = Path.Combine(inst + "-work", "run", "bundle", "evidence");
+                Set(nameof(Launcher.RunFolder), inst + "-work"); Set(nameof(Launcher.RunBundle), bundle);
+                Shell.Bundle = new BundleConflicts { Dir = bundle, PlanId = "stand-in", Arm = "baseline", Targets = [], VerifyPath = "", VerifySummary = "",
+                    Rows = [], Notes = [], EmitsRead = [], OcclusionPending = true };
+                foreach (var (state, blocker) in new (string, Func<string?>?)[] { ("a scene is open", () => "a scene is open"), ("results open without a scene", null) })
+                {
+                    l.RunBlocker = blocker;
+                    LauncherView.Fill();
+                    string? refusal = null;
+                    if (blocker is not null) try { l.Continue(); } catch (InvalidOperationException ex) { refusal = ex.Message; }
+                    seen.Add((state, l.CanContinueHere, LauncherView.ContinueRun.Visibility, refusal));
+                }
+            }
+            catch (Exception ex) { failed = ex; }
+            finally
+            {
+                l.RunBlocker = null; Shell.Bundle = oldBundle;
+                Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunBundle), null);
+                try { LauncherView.Fill(); } catch (InvalidOperationException) { }
+            }
+        });
+        Assert.True(failed is null, "the Start tab did not build: " + failed);
+        // with a scene open, Continue would refuse: it is not offered
+        Assert.Equal("a scene is open", seen[0].Refusal);
+        Assert.False(seen[0].CanHere);
+        Assert.Equal(Visibility.Collapsed, seen[0].Shown);
+        // results open without a scene: Continue can act, and the button is there
+        Assert.True(seen[1].CanHere);
+        Assert.Equal(Visibility.Visible, seen[1].Shown);
+    }
+
     [Fact]
     public void TheSentencesTheLauncherPutsOnThePageSayCheckNotProbe()
     {
