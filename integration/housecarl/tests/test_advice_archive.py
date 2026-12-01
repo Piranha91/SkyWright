@@ -84,6 +84,23 @@ class PageArchiveTests(unittest.TestCase):
         result, _ = self.run_probe(page=self.write_page(doc))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
+    def test_archive_read_date_cannot_be_days_or_years_from_the_observed_instant(self):
+        for date in ("2026-12-03", "2020-11-30"):
+            with self.subTest(date=date):
+                doc = raw_page(9002)
+                doc["readDate"] = date
+                result, out = self.run_probe(page=self.write_page(doc))
+                self.assert_unavailable(result, out, "readDate")
+
+    def test_catalog_read_date_cannot_be_days_or_years_from_its_raw_archive(self):
+        page, snapshot = self.catalog(9002)
+        for date in ("2026-12-02", "2020-11-30"):
+            with self.subTest(date=date):
+                snapshot["readDate"] = date
+                (page / "snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
+                result, out = self.run_probe()
+                self.assert_unavailable(result, out, "stale")
+
     def test_catalog_matches_exact_instants_across_timezones(self):
         page, snapshot = self.catalog(9002)
         snapshot.update(readDate="2026-12-01", fetchedAt="2026-11-30T16:00:01.125-08:00")

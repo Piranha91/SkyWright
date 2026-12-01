@@ -41,8 +41,10 @@ internal sealed record RawPageArchive(JsonElement Data, string ReadDate, string 
                 // Their dates may differ at midnight, and this machine need not share the source's zone.
                 date ??= at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             }
-            if (date is null || !DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            if (date is null || !DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sourceDate))
                 throw Bad(id, "the archive has no valid source readDate/readAt");
+            if (observedAt is { } instant && !AdjacentDates(sourceDate, DateOnly.FromDateTime(instant.UtcDateTime)))
+                throw Bad(id, "the archive's readDate is more than one calendar day from readAt");
             string hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
             return new RawPageArchive(data.Clone(), date, $"full archive {Path.GetFullPath(file)}, sha256 {hash}, source read date {date}", observedAt,
                 Path.GetFullPath(file), hash);
@@ -70,7 +72,8 @@ internal sealed record RawPageArchive(JsonElement Data, string ReadDate, string 
             var mod = raw.Data.GetProperty("mod");
             if (raw.ReadAt is not { } observed || !DateTimeOffset.TryParse(Text(snap, "fetchedAt"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var fetched)
                 || observed != fetched
-                || !DateOnly.TryParseExact(Text(snap, "readDate"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+                || !DateOnly.TryParseExact(Text(snap, "readDate"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var snapshotDate)
+                || !AdjacentDates(snapshotDate, DateOnly.ParseExact(raw.ReadDate, "yyyy-MM-dd", CultureInfo.InvariantCulture))
                 || Text(snap, "updatedAt") != Text(mod, "updatedAt")
                 || Text(snap, "name") != Text(mod, "name") || Text(snap, "descriptionRaw") != Text(mod, "description"))
                 throw Bad(id, "the catalogue origin is stale against its current snapshot");
@@ -84,6 +87,7 @@ internal sealed record RawPageArchive(JsonElement Data, string ReadDate, string 
 
     static int? Id(JsonElement e) => e.ValueKind == JsonValueKind.Number && e.TryGetInt32(out int n) ? n
         : e.ValueKind == JsonValueKind.String && int.TryParse(e.GetString(), out n) ? n : null;
+    static bool AdjacentDates(DateOnly a, DateOnly b) => Math.Abs(a.DayNumber - b.DayNumber) <= 1;
     static string? Text(JsonElement e, string name) => e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
     static bool Errors(JsonElement e) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty("errors", out var errors)
         && errors.ValueKind != JsonValueKind.Null && (errors.ValueKind != JsonValueKind.Array || errors.GetArrayLength() != 0);
