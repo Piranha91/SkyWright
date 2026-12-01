@@ -11,6 +11,8 @@ using ModelContextProtocol.Protocol;
 using Workbench;
 using Xunit;
 
+[assembly: Xunit.TestFramework("WorkbenchTests.ShellFirstFramework", "workbench.tests")]
+
 namespace WorkbenchTests;
 
 /// <summary>Tests that set the window's shared state (<see cref="Shell"/>'s statics) run one at a time.</summary>
@@ -18,15 +20,13 @@ namespace WorkbenchTests;
 public sealed class ShellCollection
 {
     /// <summary>The one STA thread every test that touches the window's shared state runs on: its controls belong to the
-    /// thread that first made them. It runs no code of this test assembly until the module initializer below has returned
-    /// (its thread starts in WPF's own Dispatcher.Run), since any such code would wait for that initializer.</summary>
+    /// thread that first made them.</summary>
     internal static readonly Lazy<Dispatcher> Ui = new(() =>
     {
-        var t = new Thread(Dispatcher.Run) { IsBackground = true, Name = "shell tests" };
-        t.SetApartmentState(ApartmentState.STA); t.Start();
-        Dispatcher? d;
-        for (var spin = new SpinWait(); (d = Dispatcher.FromThread(t)) is null; ) spin.SpinOnce();   // Run makes it first thing
-        return d;
+        Dispatcher? d = null; using var ready = new ManualResetEventSlim();
+        var t = new Thread(() => { d = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); }) { IsBackground = true, Name = "shell tests" };
+        t.SetApartmentState(ApartmentState.STA); t.Start(); ready.Wait();
+        return d!;
     });
 
     /// <summary>The app's types that hold window controls in statics (Shell, the Start tab, the views): each builds them in
@@ -36,18 +36,23 @@ public sealed class ShellCollection
             .Any(f => typeof(DispatcherObject).IsAssignableFrom(f.FieldType) && f.IsInitOnly))
         .ToList();
 
-    /// <summary>Before any test runs, those type initializers run on the shell-tests thread, so the controls are its whichever
-    /// test (on any thread, in any order) touches a window type first. Without this the first toucher won, and a test on this
-    /// thread then failed with "The calling thread cannot access this object" (H3g, since 24 November). The shell-tests thread
-    /// is handed the framework's RunClassConstructor itself, never a lambda of this assembly: that would wait for this very
-    /// initializer to return, and the two threads would wait on each other.</summary>
-    [System.Runtime.CompilerServices.ModuleInitializer]
+    /// <summary>Runs those type initializers on the shell-tests thread, so the controls are its whichever test (on any thread,
+    /// in any order) touches a window type later. Without this the first toucher won, and a test on this thread then failed
+    /// with "The calling thread cannot access this object" (H3g, since 24 November). <see cref="ShellFirstFramework"/> calls it
+    /// before any test is found or run.</summary>
     internal static void OwnTheWindowControls()
     {
-        var ui = Ui.Value;
-        foreach (var t in WindowTypes())
-            ui.Invoke(new Action<RuntimeTypeHandle>(System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor), t.TypeHandle);
+        var types = WindowTypes();
+        Ui.Value.Invoke(() => { foreach (var t in types) System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(t.TypeHandle); });
     }
+}
+
+/// <summary>xunit's own framework, which first gives the window's static controls to the shell-tests thread
+/// (<see cref="ShellCollection.OwnTheWindowControls"/>): its constructor runs before discovery and before any test, on one
+/// thread. A module initializer was tried first and was not enough: a test thread could run while it was still running.</summary>
+public sealed class ShellFirstFramework : Xunit.Sdk.XunitTestFramework
+{
+    public ShellFirstFramework(Xunit.Abstractions.IMessageSink messageSink) : base(messageSink) => ShellCollection.OwnTheWindowControls();
 }
 
 /// <summary>H3's fixture: a hand-built bundle with a verify-bundle verdict of its own, so the
