@@ -110,7 +110,7 @@ class HcBsaProvider(AssetResolver assets) : IBsaArchiveProvider
                 // LOCATED IN AN ARCHIVE AND STILL NOT READABLE. The library turns this into the
                 // same "not found" that an asset nobody shipped produces, so it is recorded here,
                 // where the difference is still visible.
-                UnreadableAssets.ExtractionFailed(subpath, containingBsaPath, error);
+                UnreadableAssets.ArchiveReadFailed(subpath, containingBsaPath, error);
                 return false;
             }
             long t1 = SceneBuildProfile.Start();
@@ -123,7 +123,7 @@ class HcBsaProvider(AssetResolver assets) : IBsaArchiveProvider
         catch (Exception ex)
         {
             error = ex.Message;
-            UnreadableAssets.ExtractionFailed(subpath, containingBsaPath, error);
+            UnreadableAssets.ArchiveReadFailed(subpath, containingBsaPath, error);
             return false;
         }
     }
@@ -147,7 +147,7 @@ sealed class HcBsaByteProvider(AssetResolver assets) : HcBsaProvider(assets), IB
             if (bytes is null)
             {
                 error = $"'{subpath}' not present in '{Path.GetFileName(containingBsaPath)}'";
-                UnreadableAssets.ExtractionFailed(subpath, containingBsaPath, error);
+                UnreadableAssets.ArchiveReadFailed(subpath, containingBsaPath, error);
                 return false;
             }
             error = null;
@@ -157,7 +157,7 @@ sealed class HcBsaByteProvider(AssetResolver assets) : HcBsaProvider(assets), IB
         {
             bytes = null;
             error = ex.Message;
-            UnreadableAssets.ExtractionFailed(subpath, containingBsaPath, error);
+            UnreadableAssets.ArchiveReadFailed(subpath, containingBsaPath, error);
             return false;
         }
     }

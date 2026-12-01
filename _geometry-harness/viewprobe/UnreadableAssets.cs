@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using SkyRender;
 using SkyRender.Character;
 using SkyWright.Engine;
@@ -24,7 +24,7 @@ namespace ViewProbe;
 ///     them. Failing a run over these would fail every healthy render, which is why the rule below
 ///     turns on whether the READ succeeded and never on whether the result was empty.
 ///   * <b>present and unreadable</b> — the file was found and the read failed: the parser refused it,
-///     the decoder threw, the extraction failed, or it vanished between being resolved and being
+///     the decoder threw, reading it out of its archive failed, or it vanished between being resolved and being
 ///     opened. THIS is the one that must never be rendered around in silence.
 ///
 /// The third class fails the run (exit 3) unless the caller deliberately opts out. The opt-out is
@@ -107,12 +107,14 @@ static class UnreadableAssets
         return e;
     }
 
-    /// <summary>An extraction that failed: the asset IS in an archive — it was located there — and
-    /// could not be written out. Recorded where it happens because the library turns it into the same
-    /// "not found" everything else collapses into.</summary>
-    public static void ExtractionFailed(string subpath, string archive, string? error)
+    /// <summary>An archived file that could not be read out: the asset IS in an archive — it was located there — and
+    /// its bytes could not be had, whether the scene reads archived files into memory (the fast way) or extracts them
+    /// to disk (the lean way, a depth measurement); the same sentence either way, the error saying what failed.
+    /// Recorded where it happens because the library turns it into the same "not found" everything else collapses
+    /// into.</summary>
+    public static void ArchiveReadFailed(string subpath, string archive, string? error)
         => Record("archive", subpath, archive,
-                  "found in an archive and the extraction failed: " + (error ?? "(no detail)"));
+                  "found in an archive and could not be read out of it: " + (error ?? "(no detail)"));
 
     /// <summary>What THIS SHOT found, as opposed to what the process has accumulated. A worklist
     /// runs many shots through one process: a census line, or a report block, that carried an
@@ -145,6 +147,20 @@ static class UnreadableAssets
 
     // ------------------------------------------------------------------ classification
 
+    /// <summary>Why a texture the decoder refused is unreadable: where it was found, the same on the fast way (an archived
+    /// texture read into memory) and the lean way (extracted to disk), not how this build read it out.</summary>
+    internal static string TextureReason(bool exists, bool archived)
+        => !exists ? "the resolver names a file that is not there"
+           : archived ? "found in an archive and the decoder would not read it"
+           : "found on disk and the decoder would not read it";
+
+    /// <summary>True when the resolver found <paramref name="rel"/> in an archive (read into memory or extracted).</summary>
+    static bool ArchivedSource(GameAssetResolver resolver, string rel)
+    {
+        try { return resolver.ResolveAssetSource(rel).Kind == AssetOriginKind.Bsa; }
+        catch (Exception) { return false; }
+    }
+
     /// <summary>Classify the paths a render swallowed. Every decision is made by REDOING the read
     /// that failed, so "found" is the resolver's own answer and "unreadable" is a read that failed
     /// again — not an inference from a count.</summary>
@@ -172,12 +188,11 @@ static class UnreadableAssets
                 continue;
             }
             if (path is null) continue;                       // absent: not ours
+            // the same sentence on the fast way (an archived texture read into memory) and the lean way (extracted to
+            // disk): where the texture was found, not how this build read it out
             bool texInMemory = resolver.IsInMemoryPath(path);
             Add(Record("texture", tex, path,
-                       texInMemory ? "found in an archive, read into memory, and the decoder would not read it"
-                       : resolver.AssetFileExists(path)
-                           ? "found on disk and the decoder would not read it"
-                           : "the resolver names a file that is not there", texInMemory));
+                       TextureReason(resolver.AssetFileExists(path), texInMemory || ArchivedSource(resolver, tex)), texInMemory));
         }
 
         foreach (var rel in meshesWithNoGeometry ?? Array.Empty<string>())

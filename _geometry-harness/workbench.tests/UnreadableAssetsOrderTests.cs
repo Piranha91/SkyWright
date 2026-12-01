@@ -11,8 +11,8 @@ public sealed class UnreadableAssetsOrderTests
     public void Extraction_failures_come_out_by_asset_not_by_the_order_the_workers_finished()
     {
         string tag = Guid.NewGuid().ToString("N");
-        UnreadableAssets.ExtractionFailed($@"textures\{tag}\zz.dds", @"C:\x\b.bsa", "late worker");
-        UnreadableAssets.ExtractionFailed($@"textures\{tag}\aa.dds", @"C:\x\a.bsa", "early worker");
+        UnreadableAssets.ArchiveReadFailed($@"textures\{tag}\zz.dds", @"C:\x\b.bsa", "late worker");
+        UnreadableAssets.ArchiveReadFailed($@"textures\{tag}\aa.dds", @"C:\x\a.bsa", "early worker");
         var mine = UnreadableAssets.Entries.Where(e => e.Asset.Contains(tag, StringComparison.Ordinal)).Select(e => e.Asset).ToList();
         Assert.Equal(new[] { $@"textures\{tag}\aa.dds", $@"textures\{tag}\zz.dds" }, mine);
     }
