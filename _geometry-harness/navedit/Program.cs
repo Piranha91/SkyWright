@@ -32,7 +32,7 @@ using Mutagen.Bethesda.Skyrim;
 //       housecarl_apply's parent_takes: [{"formid": "XXXXXX:Plugin.esp", "property": "Lighting.AmbientColor", "plugin":
 //       "Lux.esp"}, ...]. When two plugins changed one element of a carried cell or worldspace differently (or its text
 //       could not be read), the write refuses, writes nothing, prints the open choices as one line of data on stdout,
-//       "parent choices open: {json}" (the tool's parent_conflicts and parent_undecided), and says to choose with this
+//       "parent choices open: {json}" (the tool's parent_conflicts, parent_undecided and parent_records), and says to choose with this
 //       option or in SkyWright's record conflict view. The read-back holds the parents to the plan with these takes.
 //   navedit marker --markers MARKERS.json --out RESULT.json [--instance DIR --game DIR --profile NAME] [--enable X.esp|PATH ...]
 //       The station marker check (_shared/NavMarker.cs): for each lab marker, the triangle it stands on, its nearest open
@@ -128,7 +128,7 @@ static class NavEditCli
     {
         Console.Error.WriteLine($"navedit write: the write engine refused the patch: {applied.Error}");
         if (applied.ParentConflicts.Count == 0 && applied.ParentUndecided.Count == 0) return 1;
-        Console.WriteLine(ParentOpenPrefix + JsonNode.Parse(ParentTakeWire.RenderOpen(applied.ParentConflicts, applied.ParentUndecided))!.ToJsonString());
+        Console.WriteLine(ParentOpenPrefix + JsonNode.Parse(ParentTakeWire.RenderOpen(applied.ParentConflicts, applied.ParentUndecided, applied.ParentPlans))!.ToJsonString());
         Console.Error.WriteLine("navedit write: choose each with --parent-takes TAKES.json, a JSON list of {\"formid\", \"property\", \"plugin\"} rows (the open choices are the line printed with \"" + ParentOpenPrefix.TrimEnd() + "\"), and write again, or write the repair from SkyWright's repair desk, where the record conflict view lets you choose.");
         return 1;
     }

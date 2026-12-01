@@ -424,4 +424,36 @@ public sealed partial class DeltaParentTests
         var conflict = Assert.Single(o.ParentConflicts);
         Assert.Equal(ownValue ? new[] { "CityMod.esp", "LuxFix.esp" } : new[] { "Lux.esp", "CityMod.esp" }, conflict.Changes.Select(c => c.Plugin));
     }
+
+    // ---- the view lane's asks (Transfer.MD 20:07:20, ruled 20:07:48) ----
+
+    static string[] ParentRecords(System.Text.Json.JsonElement root) => root.GetProperty("parent_records").EnumerateArray()
+        .Select(x => x.GetProperty("formid").GetString() + " " + x.GetProperty("record_type").GetString()).ToArray();
+
+    /// <summary>With parent_takes given (an empty list asks without choosing), the tools' json lists every parent the
+    /// write carries, refused for a conflict, as a dry run and written; without parent_takes the answer has no such list.</summary>
+    [Fact]
+    public void TheToolsListTheParentsAWriteCarriesWhenAskedWithParentTakes()
+    {
+        MakeCityModLighting();
+        string want = FormIdToken.Of(_cell) + " cell";
+        using (var refused = System.Text.Json.JsonDocument.Parse(BinderApplyWith(Array.Empty<object>())))
+        {
+            Assert.False(refused.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal(new[] { want }, ParentRecords(refused.RootElement));
+        }
+        using (var plain = System.Text.Json.JsonDocument.Parse(BinderApplyWith(null)))
+            Assert.False(plain.RootElement.TryGetProperty("parent_records", out _));
+        var take = new[] { Take(_cell.ToString(), "Lighting.AmbientColor", "Lux.esp") };
+        using (var written = System.Text.Json.JsonDocument.Parse(BinderApplyWith(take)))
+        {
+            Assert.True(written.RootElement.GetProperty("ok").GetBoolean(), written.RootElement.ToString());
+            Assert.Equal(new[] { want }, ParentRecords(written.RootElement));
+        }
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "records-forward"), TestCorpus.Path);
+        var fwd = ForwardTools.Forward(svc, source: "WaterMod.esp", formids: new[] { _cell.ToString() }, patch: "DeltaRecords", format: "json",
+                                       dry_run: true, parent_takes: System.Text.Json.JsonDocument.Parse("[]").RootElement);
+        using var dry = System.Text.Json.JsonDocument.Parse(fwd);
+        Assert.Equal(new[] { want }, ParentRecords(dry.RootElement));
+    }
 }

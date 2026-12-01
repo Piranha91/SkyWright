@@ -93,7 +93,7 @@ public static class ForwardTools
         var outcome = svc.ForwardRecords(targets, source.Trim(), patchName, into, readback, in_place, hasInPlace, acknowledge, dry_run, takes);
         // The lane the CALL named; contract in docs/architecture/write-path.md.
         return json
-            ? JsonWire.RenderForwardOutcome(outcome, max_chars, readback, hasInPlace ? "in_place" : hasInto ? "into" : "patch")
+            ? JsonWire.RenderForwardOutcome(outcome, max_chars, readback, hasInPlace ? "in_place" : hasInto ? "into" : "patch", parentRecords: takes is not null)
             : WriteTools.RenderForward(outcome, max_chars);
     });
 }

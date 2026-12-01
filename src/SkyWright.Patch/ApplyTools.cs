@@ -153,7 +153,7 @@ public static class ApplyTools
         var outcome = svc.ApplyEdits(wire, patchName, into, readback, in_place, hasInPlace, acknowledge, dry_run, fromRecords, origins, out_path, takes);
         // The lane the CALL named; contract in docs/architecture/write-path.md.
         return json
-            ? JsonWire.RenderPatchOutcome(outcome, max_chars, readback, hasInPlace ? "in_place" : hasInto ? "into" : "patch")
+            ? JsonWire.RenderPatchOutcome(outcome, max_chars, readback, hasInPlace ? "in_place" : hasInto ? "into" : "patch", parentRecords: takes is not null)
             : WriteTools.Render(outcome, max_chars, readback);
     });
 
@@ -241,7 +241,7 @@ public static class ApplyTools
 /// record take this plugin's value (<see cref="ParentTake"/>).</summary>
 public sealed record ParentTakeWire
 {
-    public const string Description = "Choices for the parent records the write carries (a cell, worldspace or dialogue topic the edited records sit in), built element by element from each plugin's own changes: [{formid, property, plugin}, …]. property is an element as the record conflict view and parent_conflicts name it ('Lighting.AmbientColor', 'WaterHeight', 'Flags.HasWater'), or a path heading several ('Lighting'); plugin is the plugin whose value the patch takes, any plugin below it holding the record, the defining one (its original value) included. Needed when two plugins changed one element differently: the write then refuses, writes nothing and lists them as parent_conflicts (json) or in its error. A take on an element without a conflict is written as the patch's own choice.";
+    public const string Description = "Choices for the parent records the write carries (a cell, worldspace or dialogue topic the edited records sit in), built element by element from each plugin's own changes: [{formid, property, plugin}, …]. property is an element as the record conflict view and parent_conflicts name it ('Lighting.AmbientColor', 'WaterHeight', 'Flags.HasWater'), or a path heading several ('Lighting'); plugin is the plugin whose value the patch takes, any plugin below it holding the record, the defining one (its original value) included. Needed when two plugins changed one element differently: the write then refuses, writes nothing and lists them as parent_conflicts (json) or in its error. A take on an element without a conflict is written as the patch's own choice. With parent_takes given (an empty list [] asks without choosing), the json answer lists every parent the write carries as parent_records [{formid, record_type}], refused or not, dry run included; a take naming another record is refused.";
 
     [JsonPropertyName("formid"), Description("The parent record, as 'XXXXXX:Plugin.esp'.")]
     public string? Formid { get; init; }
@@ -254,13 +254,15 @@ public sealed record ParentTakeWire
 
     /// <summary>The choices a refused write left open, as the json the tools reply with (<c>parent_conflicts</c>,
     /// <c>parent_undecided</c>), one object: for a lane without a json reply of its own (navedit write) to print as data.</summary>
-    public static string RenderOpen(IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided)
-        => JsonWire.RenderParentOpen(conflicts, undecided);
+    public static string RenderOpen(IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided, IReadOnlyList<ParentPlan> plans)
+        => JsonWire.RenderParentOpen(conflicts, undecided, plans);
 
     /// <summary>Read <c>parent_takes=</c> (inline or "@file", as ops= is); null when it is not given.</summary>
     public static (IReadOnlyList<ParentTake>? Takes, string? Error) Read(JsonElement? el)
     {
         if (el is not { } e || e.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return (null, null);
+        // [] chooses nothing and asks for parent_records (the list reader refuses an empty list elsewhere)
+        if (e.ValueKind == JsonValueKind.Array && e.GetArrayLength() == 0) return (Array.Empty<ParentTake>(), null);
         var (rows, err) = ListParams.Read<ParentTakeWire>(e, "parent_takes", "{formid, property, plugin}");
         if (err is not null) return (null, err);
         var takes = new List<ParentTake>(rows!.Length);
