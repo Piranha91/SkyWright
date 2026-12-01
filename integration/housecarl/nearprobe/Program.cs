@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Reflection;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using HarnessShared;
@@ -253,49 +252,35 @@ namespace NearProbe
             w.WriteEndArray();
         }
 
-        /// <summary>Record type names to getter types through houseCARL's own resolver, or one sentence.
-        /// <paramref name="resolver"/> names the resolver's type (houseCARL's internal TypeLookup).</summary>
+        /// <summary>Record type names through SkyWright's supported resolver, or one sentence.</summary>
         public static (IReadOnlyList<Type>? Types, string? Refusal) ResolveTypes(IReadOnlyList<string> names,
-                                                                                  string resolver = TypeLookupName)
+                                                                              string? corpusPath = null)
         {
-            string Pin(string what) =>
-                $"houseCARL's record type resolver ({resolver}) {what} in the houseCARL this build carries, so --types cannot be read; build the module again, or check that the pin (external/houseCARL) still has it.";
-            Type? type;
-            try { type = Type.GetType(resolver, throwOnError: false); }
-            catch (Exception ex) when (ex is IOException or BadImageFormatException) { return (null, Pin($"would not load ({ex.GetType().Name})")); }
-            var resolveSet = type?.GetMethod("ResolveSet", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
-                                             new[] { typeof(IReadOnlyList<string>) }, null);
-            if (type is null || resolveSet is null) return (null, Pin("is not"));
-
-            // the rulebook the resolver reads: the one beside the module's houseCARL server, or WB_CORPUS
-            var corpus = Environment.GetEnvironmentVariable("WB_CORPUS") is { Length: > 0 } env ? env.Trim() : ModuleCorpus();
+            string? corpus;
+            try { corpus = corpusPath ?? (Environment.GetEnvironmentVariable("WB_CORPUS") is { Length: > 0 } env ? env.Trim() : ModuleCorpus()); }
+            catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or KeyNotFoundException)
+            { return (null, $"the module's app data path cannot be read ({ex.GetType().Name}); run scripts\\build.ps1 to rebuild its layout marker."); }
             if (corpus is null || !File.Exists(corpus))
-                return (null, $"houseCARL's rulebook {corpus ?? "(corpus.json beside the module's houseCARL server)"} is missing, so --types cannot be read; run scripts\\build.ps1, or set WB_CORPUS to a corpus.json.");
-            HousecarlRulebook.Use(corpus);
+                return (null, $"SkyWright's rulebook {corpus ?? "(Data/corpus.json in the app build)"} is missing, so --types cannot be read; run scripts\\build.ps1, or set WB_CORPUS to a corpus.json.");
             try
             {
-                var lookup = Activator.CreateInstance(type, nonPublic: true);
-                var got = (IReadOnlyList<Type>?)resolveSet.Invoke(lookup, new object?[] { names });
-                return got is { Count: > 0 } ? (got, null) : (null, Pin("answered nothing"));
+                HousecarlRulebook.Use(corpus);
+                return (RecordTypes.ResolveSet(names), null);
             }
-            catch (TargetInvocationException ex) when (ex.InnerException is ArgumentException bad) { return (null, bad.Message); }
-            catch (Exception ex) when (ex is TargetInvocationException or MissingMethodException or IOException or TypeLoadException)
-            { return (null, Pin($"would not run ({(ex.InnerException ?? ex).GetType().Name})")); }
+            catch (ArgumentException ex) { return (null, ex.Message); }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or TypeLoadException or JsonException)
+            { return (null, $"SkyWright's record types could not be read ({ex.GetType().Name}); rebuild the rulebook with scripts\\build.ps1 and retry."); }
         }
 
-        /// <summary>houseCARL's record type resolver: internal to SkyWright.Patch (taken from houseCARL's server, where it
-        /// was internal too), so it is reached by name; the owner of "REFR" → IPlacedObjectGetter, called rather than copied.</summary>
-        public const string TypeLookupName = "SkyWright.Patch.TypeLookup, SkyWright.Patch";
-
-        /// <summary>corpus.json beside the module's houseCARL server, where the module's layout marker says its tools are.</summary>
+        /// <summary>The paired app's Data/corpus.json, located by the module's build marker.</summary>
         static string? ModuleCorpus()
         {
             var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", ".."));
             var marker = Path.Combine(root, "housecarl-integration-layout.json");
             if (!File.Exists(marker)) return null;
             using var doc = JsonDocument.Parse(File.ReadAllText(marker));
-            var tool = doc.RootElement.GetProperty("tool").GetString()!.Replace("{name}", "housecarl-mcp");
-            return Path.Combine(Path.GetDirectoryName(Path.Combine(root, tool.Replace('/', Path.DirectorySeparatorChar)))!, "corpus.json");
+            var data = doc.RootElement.GetProperty("appData").GetString()!;
+            return Path.GetFullPath(Path.Combine(root, data.Replace('/', Path.DirectorySeparatorChar), "corpus.json"));
         }
     }
 }

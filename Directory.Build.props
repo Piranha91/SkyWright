@@ -172,7 +172,7 @@
   </PropertyGroup>
   <Target Name="SkyWrightIntegrationLayout" AfterTargets="Build" Condition="'$(_SwInIntegration)' == 'True'">
     <PropertyGroup>
-      <_SwIntJson>{ "kind": "housecarl-integration-build", "configuration": "$(SkyWrightConfiguration)", "program": "$(SkyWrightProbes)/{name}/{name}.exe", "tool": "$(SkyWrightTools)/{name}/{name}.exe", "tools": ["winrt-tts", "housecarl-mcp", "evalcontrol"] }</_SwIntJson>
+      <_SwIntJson>{ "kind": "housecarl-integration-build", "configuration": "$(SkyWrightConfiguration)", "program": "$(SkyWrightProbes)/{name}/{name}.exe", "tool": "$(SkyWrightTools)/{name}/{name}.exe", "tools": ["winrt-tts", "housecarl-mcp", "evalcontrol"], "appData": "$([MSBuild]::MakeRelative('$(SkyWrightIntegrationLayoutRoot)', '$(SkyWrightLayoutRoot)$(SkyWrightData)').Replace('\', '/'))" }</_SwIntJson>
     </PropertyGroup>
     <WriteLinesToFile File="$(SkyWrightIntegrationLayoutRoot)$(SkyWrightIntegrationMarker)" Lines="$(_SwIntJson)" Overwrite="true" WriteOnlyWhenDifferent="true" ContinueOnError="WarnAndContinue" />
   </Target>
