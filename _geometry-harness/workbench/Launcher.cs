@@ -23,6 +23,10 @@ internal sealed class Launcher : IAsyncDisposable
     internal string? Instance { get; private set; }
     internal string? Profile { get; private set; }
     internal string? Game { get; private set; }
+    // The check table describes the mod list opened with these roots; a later MO2 settings write must not mix
+    // new roots with the old mod list, or make a repaint read a file MO2 currently holds. Reopen replaces both.
+    Mo2FolderPaths? _folders;
+    string[] _profiles = Array.Empty<string>();
     internal List<LauncherMod> Mods { get; } = new();
     internal string? Output { get; private set; }
     internal string? WorkFolder { get; private set; }
@@ -114,6 +118,8 @@ internal sealed class Launcher : IAsyncDisposable
     {
         Loading.Set("profile", "Opening the profile" + (string.IsNullOrWhiteSpace(profile) ? "" : $" '{profile.Trim()}'"));
         try { return await OpenProfileCoreAsync(mode, instance, profile, game); }
+        catch (Exception ex) when (SettingsReadFailed(ex))
+        { throw new InvalidOperationException("The profile's files could not be read; wait for MO2 to finish updating them and try again.", ex); }
         finally { Loading.Clear("profile"); }
     }
 
@@ -144,11 +150,13 @@ internal sealed class Launcher : IAsyncDisposable
         else if (Mo2Instance.TryResolve(inst, out var paths) && paths is not null) g = OutputFolderPolicy.Full(paths.GamePath);
         else g = GamePathFromIni(inst) ?? throw new InvalidOperationException($"'{inst}' names no game folder in its ModOrganizer.ini (gamePath); give game, the game's folder.");
         var lines = File.ReadAllLines(modlist).Where(l => l.Length > 1 && (l[0] == '+' || l[0] == '-' || l[0] == '*')).ToList();
+        var profiles = ProfilesIn(folders.ProfilesDir);
         // a new profile: every houseCARL writer of the old one is closed (on the pool), and the next use opens the new one
         await HousecarlWriters.RetireAll();
         lock (_gate)
         {
             Mode = m; Instance = inst; Profile = prof; Game = g;
+            _folders = folders; _profiles = profiles;
             Mods.Clear();
             // modlist.txt lists the strongest folder first; that is the order kept (priority counts up from the weakest)
             for (int i = 0; i < lines.Count; i++)
@@ -356,9 +364,9 @@ internal sealed class Launcher : IAsyncDisposable
         if (!ProbeKinds.Contains(c.Kind)) return $"it is not a probe; it {ProbeNames.NotAProbe(c.Kind)}";
         if (c.Held && !c.RequiresExplicitSelection) return c.HeldReason ?? HeldWhy;
         if (Instance is null) return null;
-        var mods = Mo2Instance.Folders(Instance).ModsDir;
         if (c.Id == "geometry.bos-overlay")
         {
+            var mods = _folders!.ModsDir;
             var roots = Mods.Where(m => (m.Enabled || m.Selected) && !m.Separator).Select(m => Path.Combine(mods, m.Name)).Append(Path.Combine(Game!, "Data"));
             if (!roots.Any(r => Directory.Exists(r) && Directory.EnumerateFiles(r, "*_SWAP.ini").Any()))
                 return "no enabled mod and not the game's Data folder has a _SWAP.ini file, so Base Object Swapper changes nothing in this profile";
@@ -622,11 +630,11 @@ internal sealed class Launcher : IAsyncDisposable
     {
         lock (_gate)
         {
-            string? verdict = Instance is null || Output is null ? null : OutputFolderRule.Check(Output, Instance, Profile!, Game!) ?? "allowed";
+            string? verdict = OutputVerdict();
             return new
             {
                 mode = Mode, instance = Instance, game = Game, profile = Profile,
-                profiles = Instance is null ? Array.Empty<string>() : ProfilesOf(Instance),
+                profiles = _profiles,
                 mods = Mods.Select(m => new { name = m.Name, priority = m.Priority, enabled = m.Enabled, separator = m.Separator, unmanaged = m.Unmanaged, selected = m.Selected }).ToList(),
                 probes = Registry().Where(c => ProbeKinds.Contains(c.Kind)).Select(c => new
                 {
@@ -645,7 +653,27 @@ internal sealed class Launcher : IAsyncDisposable
 
     internal static string[] ProfilesOf(string inst)
     {
-        var dir = Mo2Instance.Folders(inst).ProfilesDir;
-        return Directory.Exists(dir) ? Directory.GetDirectories(dir).Select(Path.GetFileName).OfType<string>().OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray() : Array.Empty<string>();
+        try { return ProfilesIn(Mo2Instance.Folders(inst).ProfilesDir); }
+        catch (Exception ex) when (SettingsReadFailed(ex))
+        { throw new InvalidOperationException("The profiles could not be read; wait for MO2 to finish updating its settings and try again.", ex); }
+    }
+
+    static string[] ProfilesIn(string dir) => Directory.Exists(dir)
+        ? Directory.GetDirectories(dir).Select(Path.GetFileName).OfType<string>().OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray()
+        : Array.Empty<string>();
+
+    static bool SettingsReadFailed(Exception ex) => ex is IOException or UnauthorizedAccessException
+        || ex is InvalidOperationException { InnerException: IOException or UnauthorizedAccessException };
+
+    string? OutputVerdict()
+    {
+        if (Instance is null || Output is null) return null;
+        // Destination checks stay fresh: never turn a failed recheck into a cached "allowed" answer.
+        try { return OutputFolderRule.Check(Output, Instance, Profile!, Game!) ?? "allowed"; }
+        catch (InvalidOperationException ex)
+        {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
+            return "The Output Folder could not be checked against MO2's current settings; check MO2 Settings > Paths and try again.";
+        }
     }
 }

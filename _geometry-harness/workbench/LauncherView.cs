@@ -248,7 +248,12 @@ internal static class LauncherView
     static void FillProfiles()
     {
         try { Profile.ItemsSource = Directory.Exists(Instance.Text) ? Launcher.ProfilesOf(Instance.Text) : Array.Empty<string>(); }
-        catch (IOException) { Profile.ItemsSource = Array.Empty<string>(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex);
+            Profile.ItemsSource = Array.Empty<string>();
+            Say(ex is InvalidOperationException ? ex.Message : "The profiles could not be read; wait for MO2 to finish updating its settings and try again.");
+        }
     }
 
     static string? _seen;
