@@ -635,7 +635,7 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     void EnsurePathsDerived()
     {
         if (_instanceDir is null) return;                        // explicit mode — roots configured directly
-        if (_profileDir.Length > 0) return;                      // already derived (a prior build / SetInstance); RederiveIfIniChanged owns later updates
+        if (_profileDir.Length > 0) return;                      // already derived by a prior build; RederiveIfIniChanged owns later updates
         var iniStamp = FileStamp.Of(Mo2Instance.IniPath(_instanceDir)); // stat BEFORE the read: an ini write during/after Resolve is caught next call
         var p = Mo2Instance.Resolve(_instanceDir);               // throws, naming the missing piece, if this is not a usable instance
         _profileDir = p.ProfileDir; _modsDir = p.ModsDir; _dataDir = p.DataDir; _profileName = p.ProfileName; _overwriteDir = p.OverwriteDir;
@@ -758,10 +758,8 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
 
     /// <summary>The prompt shown while unconfigured; one string because <see cref="ConfigPromptOrNull"/> and the <see cref="Resolver"/> getter's backstop must say the same thing.</summary>
     const string NotConfiguredText =
-        "houseCARL has no Mod Organizer 2 instance configured yet. Ask the user which MO2 instance folder to use — the " +
-        "folder that contains ModOrganizer.ini (for a Wabbajack / portable list, that's the list's install folder). You " +
-        "may help locate it, but do NOT silently pick one when more than one MO2 install exists: list the candidates you " +
-        "found and let the user choose. State which folder you're using, then call " + ToolNames.SetMo2Instance + " with that path.";
+        "SkyWright has no Mod Organizer 2 instance configured; choose Load > MO2 Profile, select the intended " +
+        "instance folder containing ModOrganizer.ini, then retry.";
 
     /// <summary>Tools call this FIRST: the unconfigured prompt as a normal result string, else null — the MCP framework rewrites a thrown exception to a generic message.</summary>
     public string? ConfigPromptOrNull() { lock (_gate) { return _configured ? null : NotConfiguredText; } }

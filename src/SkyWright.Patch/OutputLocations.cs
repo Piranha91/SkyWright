@@ -13,7 +13,7 @@ internal interface IOutputHost : ILoadOrderHost
 /// <summary>The roots and the built resolver's plugin names, null when none is built, from one hold of the head's index lock, so a stem check never mixes two instances.</summary>
 internal readonly record struct OutputRoots(Mo2Roots Roots, IReadOnlyList<string>? BuiltPluginNames);
 
-// The output folders (rider and patch), owned-folder resolution and plugin-locate-on-disk; contract in docs/architecture/output-and-artifacts.md.
+// The output folders (rider and patch), owned-folder resolution and plugin-locate-on-disk.
 internal sealed class OutputLocations
 {
     /// <summary>Every head member the output area takes, and nothing else.</summary>
@@ -24,7 +24,7 @@ internal sealed class OutputLocations
     /// <summary>Serializes a fresh houseCARL folder's check-then-create; taken last, after the write gate and the index lock, and never takes the index lock.</summary>
     internal readonly object FolderAllocationGate = new();
 
-    /// <summary>The resolved output location for a NON-.esp rider: the directory to WRITE into, the mod-folder ROOT cleanup operates on, whether THIS call created it fresh, and the folder's <paramref name="Stem"/> without the "houseCARL - " prefix; contract in docs/architecture/output-and-artifacts.md.</summary>
+    /// <summary>The resolved output location for a NON-.esp rider: the directory to WRITE into, the mod-folder ROOT cleanup operates on, whether THIS call created it fresh, and the folder's <paramref name="Stem"/> without the "houseCARL - " prefix.</summary>
     public readonly record struct RiderFolder(string OutputDir, string ModFolder, bool CreatedFresh, string Stem);
 
     /// <summary>How ONE rider lane names the mod folder it creates — the calling tool's own statement, the way <see cref="FreshPatchRemedy"/> is for the record lanes. <paramref name="RefuseTaken"/> is set only by a lane whose artifact's exact basename is load-bearing; <paramref name="Noun"/> is what the lane writes, for the patch=/into= refusal.</summary>
@@ -134,7 +134,7 @@ internal sealed class OutputLocations
         return string.IsNullOrEmpty(name) ? "Patch" : name;
     }
 
-    /// <summary>The given stem if it is free, else the first free "<c>&lt;stem&gt;_NNN</c>"; free means no mod folder of that name exists AND no active plugin is named "<c>&lt;stem&gt;.esp</c>". Auto-suffix rule and its two refusing lanes in docs/architecture/output-and-artifacts.md.
+    /// <summary>The given stem if it is free, else the first free "<c>&lt;stem&gt;_NNN</c>"; free means no mod folder of that name exists AND no active plugin is named "<c>&lt;stem&gt;.esp</c>".
     /// <para><paramref name="writes"/> is the calling lane's own statement of the file it emits and the parameter that names it, so a shadow refusal never sends a caller to a parameter their tool lacks. Both refusals need <paramref name="stemFromCaller"/>: a shadow, and a taken stem under <paramref name="refuseTaken"/>, refuse only the name the CALLER passed, while a defaulted stem is suffixed either way.</para></summary>
     internal static string UniqueStem(Mo2Roots roots, IReadOnlySet<string> active, string stem, bool stemFromCaller, PatchStemShadow.Target? writes,
                       StemRefusal? refuseTaken = null)
@@ -209,7 +209,7 @@ internal sealed class OutputLocations
         return set;
     }
 
-    /// <summary>The four-step <c>into=</c> extend resolver, shared by the .esp write path and the rider and asset path so "extend my renamed patch" behaves identically everywhere; the arms and their ownership gate are in docs/architecture/output-and-artifacts.md. <paramref name="needEsp"/> tightens the canonical arm for the record lane. Works over the caller's captured <paramref name="roots"/>.
+    /// <summary>The four-step <c>into=</c> extend resolver, shared by the .esp write path and the rider and asset path so "extend my renamed patch" behaves identically everywhere. <paramref name="needEsp"/> tightens the canonical arm for the record lane. Works over the caller's captured <paramref name="roots"/>.
     /// <para><paramref name="freshPatch"/> is the calling operation's own statement of how it can create a patch, and <paramref name="noFreshRule"/> the same statement from a lane the enum cannot express, saying WHY there is no fresh route; each refusal is ONE sentence with the nearest owned patches named inside it (#359, #380).</para></summary>
     internal static string ResolveOwnedPatchFolder(Mo2Roots roots, string into, bool needEsp,
                                    FreshPatchRemedy freshPatch = FreshPatchRemedy.None, string? noFreshRule = null,
@@ -432,7 +432,7 @@ internal sealed class OutputLocations
         return null;
     }
 
-    /// <summary>A mod folder is houseCARL-owned iff its <c>meta.ini</c> carries the marker; fail-safe, so a missing or stripped one reads as NOT owned. Ownership contract in docs/architecture/output-and-artifacts.md.</summary>
+    /// <summary>A mod folder is houseCARL-owned iff its <c>meta.ini</c> carries the marker; fail-safe, so a missing or stripped one reads as NOT owned.</summary>
     static bool IsHouseCarlOwned(string folder) => HousecarlOwnerMeta.MarksOwned(folder);
 
     /// <summary>Write the new mod folder's <c>meta.ini</c>: the <c>[houseCARL]</c> ownership marker plus a minimal <c>[General]</c> for MO2's display.</summary>

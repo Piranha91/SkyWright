@@ -2,9 +2,9 @@ using System.Text;
 
 namespace SkyWright.Patch;
 
-/// <summary>The shared batch-render skeleton behind housecarl_asset_status, housecarl_nif_inspect and
+/// <summary>The shared batch-render skeleton behind housecarl_asset_status and
 /// housecarl_place: a header count line, the batch-level alarms once and first, a per-item loop that lays WHOLE
-/// items inside a budget, and an explicit omitted-count cut. Contract in docs/architecture/render-budget.md.</summary>
+/// items inside a budget, and an explicit omitted-count cut.</summary>
 static class BatchRender
 {
     /// <summary>Renders one batch. <paramref name="reserve"/> is room the caller will write AFTER this body, held

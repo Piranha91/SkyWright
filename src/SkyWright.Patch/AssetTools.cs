@@ -94,7 +94,7 @@ public static class AssetTools
                           "asset_paths (e.g. 'textures/armor/iron/cuirass_1.dds'), a Data-relative directory or glob " +
                           "in under (e.g. 'meshes/actors/character/facegendata/facegeom/Skyrim.esm'), or NPC " +
                           "FormID(s) in formids (e.g. '01A51A:Dawnguard.esm') for their FaceGen pairs.");
-        // The window's own refusal, from the window: this tool and housecarl_skse answer the same input class.
+        // The row window owns validation of the offset and limit.
         if (new RowWindow(offset, limit).Error is { } bad) return Wire.Refuse(json, bad);
         int cap = max_chars > 0 ? max_chars : 80_000;
 
