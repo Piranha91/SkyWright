@@ -8,6 +8,14 @@ namespace Workbench;
 internal sealed record PluginEditWrite(string Plugin, string PluginPath, string? BackupPath, string HashBefore, string HashAfter,
                                        DateTime At, IReadOnlyList<FormKey> Refs);
 
+/// <summary>A write into an existing plugin that failed after the plugin's bytes changed and that SkyWright could not put
+/// back: <see cref="Standing"/> is that write as undo needs it, so the app shows its objects as written and Revert stays
+/// offered for it.</summary>
+internal sealed class PluginLeftChangedException(string message, PluginEditWrite standing) : InvalidOperationException(message)
+{
+    internal PluginEditWrite Standing { get; } = standing;
+}
+
 /// <summary>Writing into an existing plugin instead of a new patch (the owner's rulings, decisions rows 161 and 180;
 /// C:/hc-runs/2026-12-01-allow-editing/DESIGN.md): the Allow editing gate, the plugins that stay refused with it on, the
 /// backup made and compared byte for byte before the first byte changes, and undo from that backup. The one owner of
@@ -33,6 +41,8 @@ internal static class ExistingPlugin
     internal static string NotWinner(string obj, string plugin, string? winner) => winner is null
         ? $"{obj} has no winning plugin SkyWright can read, so nothing was written into {plugin}; reopen the scene, or write a new patch."
         : $"{obj} is placed in game by {winner}, not {plugin}, so nothing was written into {plugin}; choose {winner} in Write to for it, or write a new patch.";
+    internal static string PutBack(string plugin, string failed, string backup) =>
+        $"The write into {plugin} failed ({failed}), so SkyWright put {plugin} back as it was from its backup {backup}; nothing was written, so try again or write a new patch.";
     internal const string OffTip = "Writing into an existing plugin is off; turn on Allow editing under Advanced on the Start page to choose one.";
     internal static string NoBackup(string plugin) =>
         $"No backup of {plugin} was made, because Auto backups is off.";
@@ -146,9 +156,12 @@ internal static class ExistingPlugin
     /// <summary>The write into the plugin <paramref name="spelled"/> names: the refusals of <see cref="Resolve"/>; for a
     /// dry run, <paramref name="write"/> alone (it changes nothing); else the backup (when Auto backups is on) made and
     /// compared BEFORE <paramref name="write"/> runs, then the write. A refused write leaves the plugin as it was and takes
-    /// back its own backup. Returns what to say and, for a real write, what undo needs.</summary>
+    /// back its own backup. <paramref name="check"/> reads the written plugin back (its sentence, or a throw). Once the
+    /// plugin's bytes differ from before, any failure (the write's own, the read-back's) puts the plugin back from its
+    /// backup at once and says so; when that cannot be done, <see cref="PluginLeftChangedException"/> carries the write so
+    /// Revert stays offered. Returns what to say and, for a real write, what undo needs.</summary>
     internal static async Task<(string Said, PluginEditWrite? Done)> WriteAsync(WriteTarget t, string spelled, EditingSettings s, bool dryRun,
-        IReadOnlyList<FormKey> refs, Func<string, Task<string>> write, DateTime? now = null)
+        IReadOnlyList<FormKey> refs, Func<string, Task<string>> write, DateTime? now = null, Func<string, string>? check = null)
     {
         var (path, why) = Resolve(t, spelled, s);
         if (why is not null) throw new InvalidOperationException(why);
@@ -166,16 +179,87 @@ internal static class ExistingPlugin
             backup = b;
         }
         string answer;
-        try { answer = await write(name); }
-        catch
+        try
+        {
+            answer = await write(name);
+            if (check is not null) answer += "\n" + check(path!);
+        }
+        catch (Exception ex)
         {
             // nothing changed: the backup of an untouched plugin is taken back, so the folder holds only real ones
-            if (backup is not null && Sha(path!) == before) try { File.Delete(backup); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            throw;
+            if (Untouched(path!, before))
+            {
+                if (backup is not null) try { File.Delete(backup); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                throw;
+            }
+            throw AfterChange(name, path!, backup, before, at, refs, Reason(ex));
         }
         var after = Sha(path!);
         var said = (backup is not null ? $"Backed up {name} to {backup}, then wrote {refs.Count} object(s) into it." : NoBackup(name)) + "\n" + answer;
         return (said, new PluginEditWrite(name, path!, backup, before, after, at, refs));
+    }
+
+    /// <summary>What failed, as the words inside a sentence.</summary>
+    static string Reason(Exception ex) => (ex is AggregateException ae ? ae.GetBaseException() : ex).Message.Trim().TrimEnd('.');
+
+    /// <summary>The plugin still holds the bytes it had before the write (false when it cannot even be read).</summary>
+    static bool Untouched(string path, string before)
+    {
+        try { return Sha(path) == before; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    static string ShaOrNone(string path)
+    {
+        try { return Sha(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    /// <summary>A write failed after the plugin changed: the plugin put back from its backup and checked, and the one
+    /// sentence saying so; when there is no backup or the putting back fails, the sentence saying the plugin stays changed,
+    /// carrying the write so Revert stays offered for it.</summary>
+    static Exception AfterChange(string name, string path, string? backup, string before, DateTime at, IReadOnlyList<FormKey> refs, string failed)
+    {
+        if (backup is null)
+            return new PluginLeftChangedException(LeftChangedNoBackup(name, failed), new PluginEditWrite(name, path, null, before, ShaOrNone(path), at, refs));
+        try
+        {
+            PutBackFrom(backup, path, before);
+            return new InvalidOperationException(PutBack(name, failed, backup));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new PluginLeftChangedException(LeftChanged(name, failed, Reason(e), backup, path),
+                                                  new PluginEditWrite(name, path, backup, before, ShaOrNone(path), at, refs));
+        }
+    }
+
+    internal static string LeftChanged(string plugin, string failed, string why, string backup, string path) =>
+        $"The write into {plugin} failed ({failed}) and putting it back from its backup failed too ({why}), so {plugin} stays changed; " +
+        $"press Revert on one of its objects to try again, or copy {backup} over {path} yourself.";
+    internal static string LeftChangedNoBackup(string plugin, string failed) =>
+        $"The write into {plugin} failed ({failed}) after it had changed the plugin, and no backup was made because Auto backups is off, " +
+        $"so {plugin} stays changed; restore it from your mod manager (reinstall the mod).";
+
+    /// <summary>Put <paramref name="backup"/>'s bytes back over <paramref name="path"/> (copied beside it, then swapped in)
+    /// and check both hold <paramref name="want"/>; an <see cref="IOException"/> saying what did not hold.</summary>
+    static void PutBackFrom(string backup, string path, string want)
+    {
+        if (Sha(backup) != want) throw new IOException("the backup no longer holds the plugin as it was");
+        var tmp = Path.Combine(Path.GetDirectoryName(path)!, ".skywright-undo-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            File.Copy(backup, tmp);
+            File.Move(tmp, path, overwrite: true);
+            // a copy keeps the backup's time; the restored plugin is a change now, for every reader that watches times
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(tmp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            throw new IOException(Reason(ex), ex);
+        }
+        if (Sha(path) != want) throw new IOException("the plugin does not match its backup after it was put back");
     }
 
     /// <summary>Undo <paramref name="w"/>: the plugin returned to its backup's bytes (written beside it, then swapped in,
@@ -193,21 +277,11 @@ internal static class ExistingPlugin
             throw new InvalidOperationException($"The backup of {w.Plugin} at {w.BackupPath} is gone, so SkyWright cannot return it to what it was; {Restore()}");
         if (Sha(w.BackupPath) != w.HashBefore)
             throw new InvalidOperationException($"The backup of {w.Plugin} at {w.BackupPath} no longer holds the plugin as it was, so SkyWright cannot return it to what it was; {Restore()}");
-        var tmp = Path.Combine(Path.GetDirectoryName(w.PluginPath)!, ".skywright-undo-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            File.Copy(w.BackupPath, tmp);
-            File.Move(tmp, w.PluginPath, overwrite: true);
-            // a copy keeps the backup's time; the restored plugin is a change now, for every reader that watches times
-            File.SetLastWriteTimeUtc(w.PluginPath, DateTime.UtcNow);
-        }
+        try { PutBackFrom(w.BackupPath, w.PluginPath, w.HashBefore); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            try { File.Delete(tmp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            throw new InvalidOperationException($"{w.Plugin} could not be returned to its backup ({ex.Message.TrimEnd('.')}); close any program using it and try again.");
+            throw new InvalidOperationException($"{w.Plugin} could not be returned to its backup ({Reason(ex)}); close any program using it and try again, or copy {w.BackupPath} over {w.PluginPath} yourself.");
         }
-        if (Sha(w.PluginPath) != w.HashBefore)
-            throw new InvalidOperationException($"{w.Plugin} does not match its backup after the undo; copy {w.BackupPath} over it yourself.");
         return $"Returned {w.Plugin} to its backup from {w.At:yyyy-MM-dd HH:mm:ss}; the whole write ({w.Refs.Count} object(s)) is undone.";
     }
 }

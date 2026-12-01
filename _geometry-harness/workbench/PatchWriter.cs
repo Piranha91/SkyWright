@@ -230,8 +230,8 @@ internal sealed class PatchWriter : IAsyncDisposable
         Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) into the existing plugin '{plugin}' of {Target}");
         var (said, done) = await ExistingPlugin.WriteAsync(Target, plugin, settings, dryRun, net.Select(e => e.Ref).Distinct().ToList(), async name =>
             HousecarlAnswer.Checked("housecarl_apply", await _library.CallEditingAsync(
-                new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun, ["in_place"] = name, ["acknowledge"] = true }, ct)), now);
-        if (done is not null) said += "\n" + ReadBackInto(done.PluginPath, net);
+                new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun, ["in_place"] = name, ["acknowledge"] = true }, ct)), now,
+            check: path => ReadBackInto(path, net));
         return (said, done);
     }
 
@@ -243,12 +243,13 @@ internal sealed class PatchWriter : IAsyncDisposable
         var refs = mod.EnumerateMajorRecords<Mutagen.Bethesda.Skyrim.IPlacedObjectGetter>().ToDictionary(r => r.FormKey);
         foreach (var e in net)
         {
+            // the words of what failed: the write that calls this puts the plugin back and says so (ExistingPlugin.WriteAsync)
             if (!refs.TryGetValue(e.Ref, out var r) || r.Placement is not { } p)
-                throw new InvalidOperationException($"{Path.GetFileName(file)} does not hold {e.Ref} after the write; undo the write and try again.");
+                throw new InvalidOperationException($"the read-back by Mutagen found no {e.Ref} in {Path.GetFileName(file)}");
             if (e.Disable ? (r.MajorRecordFlagsRaw & 0x800) == 0
                           : !Near(new SkyWright.Engine.Vec3(p.Position.X, p.Position.Y, p.Position.Z), e.After.Position, 0.01f)
                             || !NearAngles(new SkyWright.Engine.Vec3(p.Rotation.X, p.Rotation.Y, p.Rotation.Z), e.After.Rotation, 1e-4f))
-                throw new InvalidOperationException($"{Path.GetFileName(file)} does not hold {e.Ref} as staged after the write; undo the write and try again.");
+                throw new InvalidOperationException($"the read-back by Mutagen found {e.Ref} in {Path.GetFileName(file)} not as staged");
         }
         return $"read back by Mutagen from {file}: {net.Count} edit(s), each as staged.";
     }

@@ -360,6 +360,77 @@ public sealed class ExistingPluginWriteTests : IDisposable
         Assert.Empty(Directory.GetFiles(BackupDir));          // the backup of a plugin left untouched is taken back
     }
 
+    /// <summary>A writer that changes the plugin, as the core's swap would, then optionally holds it open and throws.</summary>
+    Func<string, Task<string>> ChangesThen(Exception? fail, Action? hold = null) => _ =>
+    {
+        File.WriteAllBytes(_w.EditPath, [.. File.ReadAllBytes(_w.EditPath), 7]);
+        hold?.Invoke();
+        if (fail is not null) throw fail;
+        return Task.FromResult("wrote");
+    };
+
+    [Fact]
+    public async Task A_read_back_that_fails_puts_the_plugin_back_from_its_backup_and_says_so()
+    {
+        var original = File.ReadAllBytes(_w.EditPath);
+        var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], ChangesThen(null),
+            check: _ => throw new InvalidOperationException("the read-back found 000810:SwAeWorld.esm not as staged")));
+        Assert.Equal(original, File.ReadAllBytes(_w.EditPath));
+        var backup = Assert.Single(Directory.GetFiles(BackupDir));
+        Assert.IsNotType<PluginLeftChangedException>(ex);
+        Assert.Equal(ExistingPlugin.PutBack(EditWorld.Edit, "the read-back found 000810:SwAeWorld.esm not as staged", backup), ex?.Message);
+        Assert.DoesNotContain('\n', ex!.Message);
+    }
+
+    [Fact]
+    public async Task A_writer_that_fails_after_its_swap_puts_the_plugin_back_from_its_backup_and_says_so()
+    {
+        var original = File.ReadAllBytes(_w.EditPath);
+        var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+            ChangesThen(new IOException("the touched-record check failed"))));
+        Assert.Equal(original, File.ReadAllBytes(_w.EditPath));
+        var backup = Assert.Single(Directory.GetFiles(BackupDir));
+        Assert.Equal(ExistingPlugin.PutBack(EditWorld.Edit, "the touched-record check failed", backup), ex?.Message);
+    }
+
+    [Fact]
+    public async Task A_restore_that_fails_says_so_names_the_backup_and_keeps_revert_for_that_write()
+    {
+        var original = File.ReadAllBytes(_w.EditPath);
+        FileStream? held = null;
+        try
+        {
+            // the plugin is held open (no delete sharing) after the swap, so putting the backup back cannot replace it
+            var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+                ChangesThen(new IOException("the touched-record check failed"), () => held = new FileStream(_w.EditPath, FileMode.Open, FileAccess.Read, FileShare.Read))));
+            var left = Assert.IsType<PluginLeftChangedException>(ex);
+            var backup = Assert.Single(Directory.GetFiles(BackupDir));
+            Assert.Contains(backup, left.Message);
+            Assert.Contains("stays changed", left.Message);
+            Assert.Contains("Revert", left.Message);
+            Assert.DoesNotContain('\n', left.Message);
+            Assert.Equal(backup, left.Standing.BackupPath);
+            Assert.NotEqual(original, File.ReadAllBytes(_w.EditPath));
+            held!.Dispose(); held = null;
+            // Revert of that write puts the plugin back
+            Assert.StartsWith($"Returned {EditWorld.Edit} to its backup from ", ExistingPlugin.Undo(left.Standing));
+            Assert.Equal(original, File.ReadAllBytes(_w.EditPath));
+        }
+        finally { held?.Dispose(); }
+    }
+
+    [Fact]
+    public async Task A_failure_after_the_plugin_changed_with_auto_backups_off_says_it_stays_changed_and_keeps_the_write()
+    {
+        var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, OnNoBackups, false, [EditWorld.Ref],
+            ChangesThen(new IOException("the touched-record check failed"))));
+        var left = Assert.IsType<PluginLeftChangedException>(ex);
+        Assert.Null(left.Standing.BackupPath);
+        Assert.Contains("Auto backups is off", left.Message);
+        Assert.Contains("stays changed", left.Message);
+        Assert.Equal(ExistingPlugin.Sha(_w.EditPath), left.Standing.HashAfter);
+    }
+
     [Fact]
     public async Task A_backup_has_a_name_the_game_does_not_load_and_a_second_edit_makes_a_second_backup()
     {
