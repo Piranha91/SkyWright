@@ -398,21 +398,23 @@ internal sealed class RecordConflictView
     FrameworkElement PatchCellOf(RecordRow r)
     {
         var p = r.Patch;
+        // the column is narrow when the record has several plugins: every line is a dock panel, so its words wrap inside the
+        // cell (a horizontal stack panel gave them unlimited width and the window's edge cut them)
         var sp = new StackPanel { Margin = new Thickness(8, 5, 8, 5) };
-        var line = new StackPanel { Orientation = Orientation.Horizontal };
+        var line = new DockPanel();
         if (p.From == PatchFrom.Open)
         {
-            line.Children.Add(new TextBlock { Text = "⚠ Choose a value", Foreground = B(Amber), FontWeight = FontWeights.SemiBold });
+            line.Children.Add(new TextBlock { Text = "⚠ Choose a value", Foreground = B(Amber), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             sp.Children.Add(line);
-            sp.Children.Add(new TextBlock { Text = "click one plugin's value in this row", Foreground = B(Theme.Dim), FontSize = 11 });
+            sp.Children.Add(new TextBlock { Text = "click one plugin's value in this row", Foreground = B(Theme.Dim), FontSize = 11, TextWrapping = TextWrapping.Wrap });
         }
         else
         {
-            if (p.Value is { } v && Swatch(v.Text) is { } sw) line.Children.Add(sw);
+            if (p.Value is { } v && Swatch(v.Text) is { } sw) { DockPanel.SetDock(sw, Dock.Left); line.Children.Add(sw); }
             line.Children.Add(new TextBlock { Text = p.Value?.Text ?? "(not read)", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
                                               Foreground = B(p.From == PatchFrom.Unchanged ? "#9A9A9A" : "#FFFFFF") });
             sp.Children.Add(line);
-            var from = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 0) };
+            var from = new DockPanel { Margin = new Thickness(0, 1, 0, 0) };
             string words = r.CannotWrite is not null ? $"⊘ cannot be written from {p.Plugin}"
                 : p.From switch
                 {
@@ -429,15 +431,16 @@ internal sealed class RecordConflictView
                 };
             string fore = r.CannotWrite is not null ? "#FF9A94" : p.From == PatchFrom.Chosen ? Theme.Accent : p.From == PatchFrom.Own ? Violet
                             : p.From == PatchFrom.HeldBack ? Teal : Theme.Dim;
-            from.Children.Add(new TextBlock { Text = words, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Foreground = B(fore),
-                                              FontWeight = p.From is PatchFrom.Chosen or PatchFrom.Own or PatchFrom.HeldBack ? FontWeights.SemiBold : FontWeights.Normal });
             if (_state.TakeOf(r.Property) is not null && _state.ReadOnlyWhy is null)
             {
                 var undo = new Button { Content = "Undo", FontSize = 11, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(8, 0, 0, 0),
-                                        ToolTip = "go back to SkyWright's proposal for this value" };
+                                        ToolTip = "go back to SkyWright's proposal for this value", VerticalAlignment = VerticalAlignment.Top };
                 undo.Click += (_, _) => _ = Undo(r.Property);
+                DockPanel.SetDock(undo, Dock.Right);   // beside the words, which wrap in the width left
                 from.Children.Add(undo);
             }
+            from.Children.Add(new TextBlock { Text = words, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Foreground = B(fore), TextWrapping = TextWrapping.Wrap,
+                                              FontWeight = p.From is PatchFrom.Chosen or PatchFrom.Own or PatchFrom.HeldBack ? FontWeights.SemiBold : FontWeights.Normal });
             sp.Children.Add(from);
         }
         return new Border
