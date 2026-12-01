@@ -265,10 +265,22 @@ readonly record struct WaterPlane(float Z,                                      
 
 static class TexturedScene
 {
-    /// <summary>The bound on archived files' bytes a resolver keeps in memory (GameAssetResolver.InMemoryAssetBudgetBytes;
-    /// SkyRender's default): recently read files, least recently used dropped first, a dropped one read from its archive
-    /// again on its next use. The bytes in it are what an extraction wrote to disk before (Markarth: 829 MiB per build).</summary>
-    internal const long ArchiveStoreBudgetBytes = 128L * 1024 * 1024;
+    /// <summary>The bound on archived files' bytes a resolver keeps in memory (GameAssetResolver.InMemoryAssetBudgetBytes):
+    /// recently read files, least recently used dropped first, a dropped one read from its archive again on its next use.
+    /// It holds only what scenes read, so a session of small cells keeps little; the bound is reached only by sessions
+    /// that read more than it. Used on the fast way only: the lean way extracts to disk (SceneMemoryRoute; the fast way's
+    /// need, SceneMemoryRoute.FastExtraBytes, is measured with this bound).
+    ///
+    /// <para>Measured 2026-12-01 (scene-build-profile round 3, runs r1-s-* and r2-s-*: two interleaved seven-scene sessions
+    /// per bound, logs/budget-table.txt). Markarth makes 826 MiB of archived files available; the session's seven scenes
+    /// 1,364 MiB. At SkyRender's default 128 MiB its first open read 1,566-1,602 MiB from the archives (740-777 MiB again
+    /// after eviction) and its reopen 801 MiB again; at 512 MiB 503-555 and 702 MiB again; at 1024 MiB its first open
+    /// read nothing again but its reopen still read 540 MiB again (Riverwood and the wilderness pushed it out); at 1536 MiB
+    /// nothing was read again in the whole session nor in the World tab's 80 cells, and the Markarth reopen's stage fell to
+    /// 0.97-1.11 s (1.37-1.65 s extracting, ae43ff0a; 1.58-1.65 s at 128 MiB). The smallest of the bounds measured that
+    /// ends the re-reads on the largest lab scene, first open and reopen, is 1536 MiB. A constant rather than a size from
+    /// the scene: the session's resolver (and its store) outlives every scene, and its bound is set when it is made.</para></summary>
+    internal const long ArchiveStoreBudgetBytes = 1536L * 1024 * 1024;
 
     /// <summary>Test-only dependencies around the real mesh miss block. Production leaves this
     /// null and follows the existing resolver/builder/file path. The hook does not own or retain
