@@ -142,6 +142,91 @@ public sealed class StartPageWordsTests
         Assert.Contains(words!, w => w.Contains("References to missing records (") && w.StartsWith("Checks that do not run in a scan here:"));
     }
 
+    /// <summary>The tube's tooltip and its right-click menu, drawn offscreen in the window's theme to PNGs under
+    /// WB_RENDER_DIR when it is set (a picture for the record: a popup is not in a window capture). The menu is the
+    /// tube's own, prepared as it is when it opens; the tooltip shows the tube's own tooltip text. Asserts nothing else.</summary>
+    [Fact]
+    public void TheTubesTooltipAndRightClickMenuAreDrawnForTheRecord()
+    {
+        if (Environment.GetEnvironmentVariable("WB_RENDER_DIR") is not { Length: > 0 } dir) return;
+        var inst = Instance("popups");
+        Exception? failed = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            try
+            {
+                var l = Shell.Launcher;
+                l.SettingsPath = Path.Combine(inst, "settings.json");
+                l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+                l.SelectMods(new[] { "OnMod" }, "set");
+                LauncherView.Build(); LauncherView.Fill();
+                var menu = PipelineView.MenuOf("geometry.route-cut")!;
+                PipelineView.Prepare(menu);
+                var bos = PipelineView.MenuOf("geometry.bos-overlay")!;
+                PipelineView.Prepare(bos);
+                void Draw(FrameworkElement e, string name)
+                {
+                    var host = new Border { Background = Theme.Brush(Theme.Back), Padding = new Thickness(12), Child = e };
+                    host.Resources.MergedDictionaries.Add(Theme.Copy());
+                    TextElement.SetForeground(host, Theme.Brush(Theme.Text));
+                    host.Measure(new Size(520, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize)); host.UpdateLayout();
+                    var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(host.ActualWidth), (int)Math.Ceiling(host.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                    bmp.Render(host);
+                    var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                    Directory.CreateDirectory(dir);
+                    using (var fs = File.Create(Path.Combine(dir, name))) enc.Save(fs);
+                    host.Child = null;
+                }
+                Draw(new Border { Background = Theme.Brush("#2D2D30"), BorderBrush = Theme.Brush("#55555C"), BorderThickness = new Thickness(1), Padding = new Thickness(6, 3, 6, 3), MaxWidth = 480, Child = new TextBlock { Text = PipelineView.TipOf("geometry.route-cut"), TextWrapping = TextWrapping.Wrap } }, "tube-tooltip-route-cut.png");   // a ToolTip cannot be drawn outside its popup: its text in the theme's tooltip colours
+                // a context menu cannot be put in a host: it is opened for real beside a window off the screen and drawn as it opened
+                void Open(ContextMenu m, string name)
+                {
+                    var w = new Window { Width = 300, Height = 120, Left = -3000, Top = -3000, ShowActivated = false, ShowInTaskbar = false, WindowStyle = WindowStyle.None };
+                    w.Resources.MergedDictionaries.Add(Theme.Copy());
+                    w.Show();
+                    try
+                    {
+                        m.PlacementTarget = w; m.Placement = System.Windows.Controls.Primitives.PlacementMode.Relative; m.IsOpen = true; m.UpdateLayout();
+                        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(m.ActualWidth), (int)Math.Ceiling(m.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                        bmp.Render(m);
+                        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                        using var fs = File.Create(Path.Combine(dir, name)); enc.Save(fs);
+                    }
+                    finally { m.IsOpen = false; m.PlacementTarget = null; w.Close(); }
+                }
+                Open(menu, "tube-menu-route-cut.png");
+                Open(bos, "tube-menu-bos-overlay.png");
+                var why = new TextBlock { Text = "Run only this check, greyed: " + ((MenuItem)bos.Items[0]).ToolTip, TextWrapping = TextWrapping.Wrap, MaxWidth = 480 };
+                Draw(why, "tube-menu-bos-overlay-why.png");
+                // Advanced, expanded, as the page draws it (settings only): the page laid out at 640 wide, the section drawn alone
+                var page = (FrameworkElement)LauncherView.Build();
+                var frame = new Border { Width = 640, Background = Theme.Brush(Theme.Back), Child = page };
+                frame.Resources.MergedDictionaries.Add(Theme.Copy());
+                TextElement.SetForeground(frame, Theme.Brush(Theme.Text));
+                try
+                {
+                    var exp = Logical(page).OfType<Expander>().Single(e => Equals(e.Header, "Advanced"));
+                    exp.IsExpanded = true;
+                    frame.Measure(new Size(640, 4000)); frame.Arrange(new Rect(0, 0, 640, 4000)); frame.UpdateLayout();
+                    var dv = new System.Windows.Media.DrawingVisual();
+                    using (var dc = dv.RenderOpen())
+                    {
+                        dc.DrawRectangle(Theme.Brush(Theme.Panel), null, new Rect(0, 0, exp.ActualWidth, exp.ActualHeight));
+                        dc.DrawRectangle(new System.Windows.Media.VisualBrush(exp), null, new Rect(0, 0, exp.ActualWidth, exp.ActualHeight));
+                    }
+                    var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(exp.ActualWidth), (int)Math.Ceiling(exp.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                    bmp.Render(dv);
+                    var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                    using var fs = File.Create(Path.Combine(dir, "advanced-640-settings-only.png")); enc.Save(fs);
+                    exp.IsExpanded = false;
+                }
+                finally { frame.Child = null; }
+            }
+            catch (Exception ex) { failed = ex; }
+        });
+        Assert.True(failed is null, "the popups did not draw: " + failed);
+    }
+
     [Fact]
     public void TheSentencesTheLauncherPutsOnThePageSayCheckNotProbe()
     {
