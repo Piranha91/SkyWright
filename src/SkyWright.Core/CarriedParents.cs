@@ -208,19 +208,23 @@ internal static class CarriedParents
         var bodies = patch.EnumerateMajorRecords().GroupBy(r => r.FormKey).ToDictionary(g => g.Key, g => g.First());
         var going = toRemove.Select(r => r.Target).ToHashSet();
         var removed = new List<(string What, string Winner)>();
-        var kept = new List<string>();
+        var kept = new Dictionary<FormKey, string>();   // a parent kept for the other records it holds, until it is judged
         var stays = new List<string>();
         IReadOnlySet<string>? heldMasters = null;
         var pending = new Queue<FormKey>(going);
         var judged = new HashSet<FormKey>();
         while (pending.TryDequeue(out var child))
         {
-            if (parents.ParentOf(child) is not { } parent || going.Contains(parent) || !judged.Add(parent)) continue;
+            if (parents.ParentOf(child) is not { } parent || going.Contains(parent) || judged.Contains(parent)) continue;
             if (parent.ModKey == patch.ModKey || !bodies.TryGetValue(parent, out var body)
                 || body is not (ICellGetter or IWorldspaceGetter or IDialogTopicGetter)) continue;
             string kindWord = body is ICellGetter ? "cell" : body is IWorldspaceGetter ? "worldspace" : "dialogue topic";
             string what = $"{kindWord} {FormIdToken.Of(parent)}";
-            if (edges.Any(e => e.Parent == parent && !going.Contains(e.Child))) { kept.Add($"{what}, which holds other records of the patch"); continue; }
+            // Bottom up (Codex's review of core 3, finding 2): a parent that still holds another record of the patch is not
+            // judged yet; it is reconsidered when that record goes in this same call (a removed cell re-queues its parent).
+            if (edges.Any(e => e.Parent == parent && !going.Contains(e.Child))) { kept[parent] = $"{what}, which holds other records of the patch"; continue; }
+            judged.Add(parent);
+            kept.Remove(parent);
             // The owner's rule (decisions row 162): the parent goes only if the patch's copy is identical, on every element the
             // parent rule compares (ParentDelta, its one owner), to the copy the game uses without it, the winner below; any
             // difference keeps it, and so does any doubt.
@@ -279,7 +283,7 @@ internal static class CarriedParents
                 ? $"also removed the carried parent {removed[0].What}, since the patch held nothing else of it and it was identical to the copy the game uses without it"
                 : $"also removed the carried parents {string.Join(", ", removed.Select(r => r.What))}, since the patch held nothing else of them and each was identical to the copy the game uses without it");
         said.AddRange(stays);
-        if (kept.Count > 0) said.Add($"kept the carried parent {string.Join("; ", kept)}, with the masters of what it carries");
+        if (kept.Count > 0) said.Add($"kept the carried parent {string.Join("; ", kept.Values)}, with the masters of what it carries");
         return said.Count == 0 ? null : string.Join("; ", said) + ".";
     }
 

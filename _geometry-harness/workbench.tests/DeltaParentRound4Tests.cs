@@ -195,4 +195,76 @@ public sealed partial class DeltaParentTests
         Assert.True(doc.RootElement.GetProperty("ok").GetBoolean(), answer);
         Assert.Equal(new[] { FormIdToken.Of(_cell) + " cell" }, ParentRecords(doc.RootElement));
     }
+
+    FormKey WorldKey => new(Master, 0x900);
+    FormKey ChildB => new(Master, 0x960);
+
+    /// <summary>Every plugin's cell made exterior cell A of one worldspace, beside cell B (the master's B holds a reference of
+    /// its own), or with <paramref name="top"/> the worldspace's persistent top cell alone. <paramref name="noSky"/>: the
+    /// plugin that sets the worldspace's NoSky flag.</summary>
+    void MakeWorld(bool top, string? noSky = null)
+    {
+        foreach (var path in Directory.GetFiles(Mods, "*.es?", SearchOption.AllDirectories))
+        {
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            var a = mod.EnumerateMajorRecords<Cell>().Single();
+            mod.Cells.Records.Clear(); a.Flags &= ~Cell.Flag.IsInteriorCell;
+            var world = new Worldspace(WorldKey, SkyrimRelease.SkyrimSE) { EditorID = "DeltaWorld" };
+            if (mod.ModKey.Name == noSky) world.Flags |= Worldspace.Flag.NoSky;
+            if (top)
+            {
+                a.MajorRecordFlagsRaw |= 0x400;
+                foreach (var child in a.Temporary) { child.MajorRecordFlagsRaw |= 0x400; a.Persistent.Add(child); }
+                a.Temporary.Clear();
+                world.TopCell = a;
+            }
+            else
+            {
+                var b = new Cell(CellB, SkyrimRelease.SkyrimSE) { EditorID = "DeltaCellB", Grid = new CellGrid { Point = new P2Int(1, 0) } };
+                if (mod.ModKey == Master)
+                {
+                    var obj = mod.Statics.Records.First();
+                    var rb = new PlacedObject(ChildB, SkyrimRelease.SkyrimSE) { EditorID = "DeltaChildB", Placement = new Placement { Position = new P3Float(1, 2, 3) } };
+                    rb.Base.SetTo(obj); b.Temporary.Add(rb);
+                }
+                var sub = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+                sub.Items.Add(a); sub.Items.Add(b);
+                var block = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
+                block.Items.Add(sub); world.SubCells.Add(block);
+            }
+            mod.Worldspaces.Add(world);
+            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : new[] { Master };
+            mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
+                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+        }
+    }
+
+    /// <summary>Finding 2: one call names cell A and the last reference of its sibling cell B. Undo judges parents bottom up:
+    /// once B goes, the worldspace, identical to its winner and now holding nothing of the patch, goes too, whichever order the
+    /// call names them in.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UndoReconsidersAWorldspaceWhenItsLastCellGoesInTheSameCall(bool cellFirst)
+    {
+        MakeWorld(top: false);
+        var order = new[] { "DeltaMaster.esm", "WaterMod.esp" };
+        using (var r0 = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
+        {
+            var o = WritePatchBuilder.Apply(r0, Book.Value, new[]
+            {
+                new WritePatchBuilder.PatchEdit { Target = _child, Path = new[] { "Placement", "Position" }, Verb = "Set", Value = "40,50,60" },
+                new WritePatchBuilder.PatchEdit { Target = ChildB, Path = new[] { "Placement", "Position" }, Verb = "Set", Value = "4,5,6" },
+            }, PatchPath, extend: false);
+            Assert.True(o.Success, o.Error);
+        }
+        var targets = cellFirst ? new[] { _cell, ChildB } : new[] { ChildB, _cell };
+        WritePatchBuilder.RemovalOutcome removed;
+        using (var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
+            removed = WritePatchBuilder.RemoveRecords(r, targets, PatchPath);
+        Assert.True(removed.Success, removed.Error);
+        Assert.Contains(removed.Removed, x => x.Target == CellB);
+        Assert.Contains(removed.Removed, x => x.Target == WorldKey);
+        Assert.DoesNotContain("holds other records of the patch", removed.Note ?? "");
+    }
 }
