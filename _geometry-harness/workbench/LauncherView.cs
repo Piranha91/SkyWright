@@ -135,6 +135,8 @@ internal static class LauncherView
         // a tube's right-click runs its check alone (what each Advanced tile's Run did)
         PipelineView.RunAlone = id => Try(() => L.Run(new[] { id }));
         PipelineView.WhyNotAlone = WhyNotAlone;
+        // while a check runs, its tube's right-click stops it alone (what each Advanced tile's Abort did)
+        PipelineView.StopAlone = id => Try(() => L.AbortProbe(id));
         Grid Row(string label, params UIElement[] els)
         {
             var r = new Grid { Margin = new Thickness(4, 2, 4, 2) };

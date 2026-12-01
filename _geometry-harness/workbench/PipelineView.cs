@@ -53,6 +53,10 @@ internal static class PipelineView
     internal static Func<string, string?>? WhyNotAlone;
     /// <summary>Runs <c>id</c> on its own; set by the page.</summary>
     internal static Action<string>? RunAlone;
+    /// <summary>Stops <c>id</c> while the scan goes on (what the Advanced tile's Abort did); set by the page.</summary>
+    internal static Action<string>? StopAlone;
+    // the checks running now, from the model drawn last: only their tubes offer Stop this check
+    static readonly HashSet<string> RunningNow = new(StringComparer.Ordinal);
     static readonly Dictionary<string, ContextMenu> Menus = new(StringComparer.Ordinal);
 
     /// <summary>A check's right-click menu, for the state tools and tests; null for a step that is not a check.</summary>
@@ -66,7 +70,9 @@ internal static class PipelineView
         ToolTipService.SetShowOnDisabled(run, true);
         var help = new MenuItem { Header = "What this check does and how it works" };
         help.Click += (_, _) => ProbeHelpPopup.Show(id, on);
-        var menu = new ContextMenu { Tag = id, Items = { run, help } };
+        var stop = new MenuItem { Header = "Stop this check", Visibility = Visibility.Collapsed, ToolTip = "stop this check now; the rest of the scan goes on" };
+        stop.Click += (_, _) => StopAlone?.Invoke(id);
+        var menu = new ContextMenu { Tag = id, Items = { run, help, stop } };
         menu.Opened += (_, _) => Prepare(menu);
         Menus[id] = menu;
         return menu;
@@ -80,6 +86,7 @@ internal static class PipelineView
         run.IsEnabled = why is null;
         run.ToolTip = why ?? $"scan your load order with \"{ScanPipeline.ShortName(id)}\" alone";
         help.IsEnabled = ProbeHelp.Of(id) is not null;
+        if (m.Items.Count > 2 && m.Items[2] is MenuItem stop) stop.Visibility = StopAlone is not null && RunningNow.Contains(id) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>A tube's tooltip: what its check looks for (<see cref="ProbeNames.Says"/>); none for the steps around them.</summary>
@@ -98,6 +105,8 @@ internal static class PipelineView
         var shape = (ready ? "R|" : "S|") + string.Join(",", m.Checks.Select(c => c.Id + ":" + (c.Bypass ?? "")));
         if (shape != _shape) { _shape = shape; Build(m, ready); }
         _running = m.Checks.FirstOrDefault(c => c.State == "running")?.Id;
+        RunningNow.Clear();
+        foreach (var c in m.Checks.Where(c => c.State == "running")) RunningNow.Add(c.Id);
         int row = 0;
         // Getting ready: four parts, the one going now working
         var prep = Tubes["prep"];

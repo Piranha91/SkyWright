@@ -420,6 +420,63 @@ public sealed class StartPageWordsTests
         Assert.Equal(StartPage.BlockedTip, tip);
     }
 
+    /// <summary>Review of round 3, should-fix 5: stopping one check had no home once the tiles left. While a check runs, its
+    /// tube's right-click offers "Stop this check" (what the tile's Abort called, Launcher.AbortProbe), and the status line
+    /// says in one sentence what happened to the rest of the scan. A check that is not running offers no Stop.</summary>
+    [Fact]
+    public void WhileACheckRunsItsTubeOffersStopThisCheck()
+    {
+        var inst = Instance("stop-one");
+        Exception? failed = null; bool? runningOffers = null, doneOffers = null; List<string>? words = null; bool aborted = false;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var l = Shell.Launcher;
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, AnyMember)!.SetValue(l, v);
+            try
+            {
+                l.SettingsPath = Path.Combine(inst, "settings.json");
+                l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+                l.SelectMods(new[] { "OnMod" }, "set");
+                var ui = (FrameworkElement)LauncherView.Build(); LauncherView.Fill();
+                // a scan going now: the route check running, the overlap check done
+                Set(nameof(Launcher.RunFolder), inst + "-work");
+                l.RunChecks.Clear(); l.RunChecks.AddRange(new[] { "geometry.object-overlap", "geometry.route-cut" });
+                Set(nameof(Launcher.RunTask), new TaskCompletionSource().Task);
+                var ready = ScanPipeline.Ready(l.Planned());
+                var done = new PipeRun("done", 30);
+                var m = ready with { Phase = "checking", PrepPart = 4, Checks = ready.Checks.Select(c => c.Id switch
+                {
+                    "geometry.route-cut" => c with { State = "running", Without = new PipeRun("na"), With = new PipeRun("running", 12, Exe: "blockprobe") },
+                    "geometry.object-overlap" => c with { State = "done", Without = done, With = done },
+                    _ => c,
+                }).ToList() };
+                PipelineView.Show(m, "OnMod", _ => null);
+                MenuItem? Stop(string id)
+                {
+                    var menu = PipelineView.MenuOf(id)!;
+                    PipelineView.Prepare(menu);
+                    return menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.Header as string == "Stop this check" && i.Visibility == Visibility.Visible);
+                }
+                runningOffers = Stop("geometry.route-cut") is not null;
+                doneOffers = Stop("geometry.object-overlap") is not null;
+                Stop("geometry.route-cut")?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                aborted = l.AbortedChecks.Contains("geometry.route-cut");
+                words = Words(ui);
+            }
+            catch (Exception ex) { failed = ex; }
+            finally
+            {
+                Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunFolder), null); l.RunChecks.Clear(); l.AbortedChecks.Clear();
+                try { LauncherView.Fill(); } catch (InvalidOperationException) { }
+            }
+        });
+        Assert.True(failed is null, "the Start tab did not build: " + failed);
+        Assert.True(runningOffers, "a running check's tube offers no Stop this check");
+        Assert.False(doneOffers, "a finished check's tube offers Stop this check");
+        Assert.True(aborted, "Stop this check did not stop the check");
+        Assert.Contains("\"Blocked NPC paths\" will stop as soon as it starts; the rest of the scan goes on.", words!);
+    }
+
     [Fact]
     public void TheSentencesTheLauncherPutsOnThePageSayCheckNotProbe()
     {

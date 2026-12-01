@@ -609,9 +609,10 @@ internal sealed class Launcher : IAsyncDisposable
         var sharing = RunChecks.Where(c => c != id && string.Equals(ExeOf(c), exe, StringComparison.OrdinalIgnoreCase)).ToList();
         lock (_gate) { AbortedChecks.Add(id); foreach (var c in sharing) AbortedChecks.Add(c); }
         var stopped = ProbeRuns.Abort(store, exe);
-        return (stopped.Count > 0 ? $"aborted {ProbeNames.Of(id)}" : $"{ProbeNames.Of(id)} will be stopped as soon as it starts")
-               + (sharing.Count > 0 ? $"; {string.Join(", ", sharing.Select(ProbeNames.Of))} is done by the same program and stops with it" : "")
-               + "; the rest of the run goes on.";
+        // one sentence on the page's status line: what stopped, and that the rest of the scan goes on
+        return (stopped.Count > 0 ? $"Stopped \"{ProbeNames.Of(id)}\"" : $"\"{ProbeNames.Of(id)}\" will stop as soon as it starts")
+               + (sharing.Count > 0 ? $", and {string.Join(", ", sharing.Select(c => $"\"{ProbeNames.Of(c)}\""))} with it (the same program does both)" : "")
+               + "; the rest of the scan goes on.";
     }
 
     /// <summary>What a probe's tile shows now.</summary>
