@@ -22,7 +22,7 @@ public sealed class WaterReaderTests : IDisposable
     public WaterReaderTests() => Directory.CreateDirectory(_root);
     public void Dispose() => Directory.Delete(_root, true);
 
-    void Add(string name, bool flagged, float? height, bool empty = false, bool parent = false, bool? cellFlagged = null, bool land = false)
+    void Add(string name, bool flagged, float? height, bool empty = false, bool parent = false, bool? cellFlagged = null, bool land = false, int cellX = 0)
     {
         var key = ModKey.FromFileName(name);
         var mod = new SkyrimMod(key, Rel);
@@ -36,7 +36,7 @@ public sealed class WaterReaderTests : IDisposable
             }
             if (parent) world.Parent = new WorldspaceParent { Worldspace = new FormLink<IWorldspaceGetter>(new FormKey(Base, 0x900)) };
             var cell = new Cell(C, Rel) { EditorID = name, MajorRecordFlagsRaw = (cellFlagged ?? flagged) ? 0x4000 : 0,
-                Flags = Cell.Flag.HasWater, Grid = new CellGrid { Point = new P2Int(0, 0) }, WaterHeight = height };
+                Flags = Cell.Flag.HasWater, Grid = new CellGrid { Point = new P2Int(cellX, 0) }, WaterHeight = height };
             if (land) cell.Landscape = new Landscape(new FormKey(Base, 0x803), Rel);
             var block = new WorldspaceBlock { GroupType = GroupTypeEnum.ExteriorCellBlock };
             var sub = new WorldspaceSubBlock { GroupType = GroupTypeEnum.ExteriorCellSubBlock };
@@ -66,6 +66,73 @@ public sealed class WaterReaderTests : IDisposable
             }
         }
         return (world, cell, worlds, cells);
+    }
+
+    RouteStationMode.Walk Route()
+    {
+        var walk = new RouteStationMode.Walk(W, Array.Empty<FormKey>(), FormKey.Null);
+        walk.Bound.Add((0, 0));
+        foreach (var path in _paths) walk.Plugin(path); // the production route pass, including its floor/child pass
+        return walk;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Route_ignores_partial_world_water(bool flaggedDefiner)
+    {
+        Add(Base.FileName, flaggedDefiner, -14000);
+        Add("Partial.esp", true, -13800);
+        Assert.Equal(-14000, Route().WorldChain[W.ToString()].Default);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Route_ignores_partial_cell_water(bool flaggedDefiner)
+    {
+        Add(Base.FileName, flaggedDefiner, -14000);
+        Add("Partial.esp", true, -13800);
+        Assert.Equal(-14000, Route().Cells[(0, 0)].Water.Height);
+    }
+
+    [Fact]
+    public void Route_uses_zero_for_a_full_override_without_DNAM()
+    {
+        Add(Base.FileName, false, -14000);
+        Add("Full.esp", false, null);
+        Assert.Equal(0, Route().WorldChain[W.ToString()].Default);
+    }
+
+    [Fact]
+    public void Route_reads_full_children_under_partial_worlds()
+    {
+        Add(Base.FileName, false, -14000);
+        Add("Partial.esp", true, -13800, cellFlagged: false);
+        var route = Route();
+        Assert.Equal(-13800, route.Cells[(0, 0)].Water.Height);
+        Assert.Equal(-14000, route.WorldChain[W.ToString()].Default);
+    }
+
+    [Fact]
+    public void Route_all_partial_fallback_is_a_compatibility_extension()
+    {
+        Add(Base.FileName, false, null, empty: true);
+        Add("First.esp", true, -14000);
+        Add("Last.esp", true, -13800);
+        var route = Route();
+        Assert.Equal(-13800, route.Cells[(0, 0)].Water.Height);
+        Assert.Equal(-13800, route.WorldChain[W.ToString()].Default);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Route_selects_cell_bodies_before_filtering_to_its_bound(bool partialMovesIn)
+    {
+        Add(Base.FileName, false, -14000, cellX: partialMovesIn ? 10 : 0);
+        Add("Later.esp", false, -13800, cellFlagged: partialMovesIn, cellX: partialMovesIn ? 0 : 10);
+        Assert.Empty(Route().Cells);
     }
 
     [Theory]
@@ -139,10 +206,13 @@ public sealed class WaterReaderTests : IDisposable
         Assert.NotNull(got.World.Parent);
     }
 
-    [Fact]
-    public async Task Map_uses_zero_for_no_DNAM_without_a_parent()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Map_zero_without_DNAM_covers_measured_override_and_defining_extension(bool definingExtension)
     {
-        Add(Base.FileName, false, null);
+        Add(Base.FileName, false, definingExtension ? null : -14000);
+        if (!definingExtension) Add("Full.esp", false, null);
         using var index = await WorldIndex.BuildAsync(_paths.ToArray(), null, CancellationToken.None, TestCorpus.Path);
         var map = await index.TerrainOfAsync(W.ToString(), CancellationToken.None);
         Assert.Equal(0f, map.WaterHeight);

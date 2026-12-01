@@ -196,8 +196,10 @@ sealed class StationSceneFacts
         var basesNeeded = new HashSet<FormKey>();
         var chosen = tables.Select(t => t.Select((c, row) => (Cell: c, Row: row))
             .Where(x => selectedCells.Contains(x.Cell.Cell)).ToArray()).ToArray();
-        var cellWinners = tables.SelectMany((t, p) => t.Select((c, r) => (c.Cell, Plugin: p, Row: r)))
-            .GroupBy(c => c.Cell).ToDictionary(g => g.Key, g => g.Last());
+        // Every copy of a relevant cell participates in body selection, including a later copy
+        // filed outside the square. A full move removes the old water; a partial move does not.
+        var waterCells = chosen.SelectMany(x => x).Where(x => !x.Cell.Interior && x.Cell.Worldspace == world
+            && x.Cell.Grid is { } g && floorSquares.Contains(g)).Select(x => x.Cell.Cell).ToHashSet();
         source.Costs.Mark("floorSelection", ref mark);
         for (int p = 0; p < paths.Count; p++)
         {
@@ -247,30 +249,40 @@ sealed class StationSceneFacts
             else _refusals.Add($"station base {key} is missing from the metadata inventory");
         source.Costs.Mark("floorMetadata", ref mark);
         if (interior is not null) return; // interiors have no exterior LAND/grid/water survey
+        var waterWinners = new Dictionary<FormKey, (bool Partial, string Plugin, (int X, int Y)? Grid, bool Deleted, GridCellFacts Facts)>();
         for (int p = 0; p < paths.Count; p++)
         {
             cancel.ThrowIfCancellationRequested();
-            var waterRows = chosen[p].Where(x => !x.Cell.Interior && x.Cell.Worldspace == world
-                && x.Cell.Grid is { } g && floorSquares.Contains(g)
-                && cellWinners[x.Cell.Cell].Plugin == p && cellWinners[x.Cell.Cell].Row == x.Row).Select(x => x.Row).ToArray();
+            var waterRows = chosen[p].Where(x => waterCells.Contains(x.Cell.Cell)).Select(x => x.Row).ToArray();
             if (waterRows.Length == 0) continue;
             using var mod = SkyrimMod.CreateFromBinaryOverlay(paths[p], SkyrimRelease.SkyrimSE);
             foreach (var (row, cell) in read.CellRecords(mod, p, waterRows))
             {
-                var grid = tables[p][row].Grid!.Value;
-                if (cell.IsDeleted)
-                {
-                    _cells.Remove(grid);
-                    _refusals.Add($"station cell {cell.FormKey} is deleted in {read.PluginNames[p]}");
-                    continue;
-                }
-                if (_cells.TryGetValue(grid, out var previous) && previous.Cell != cell.FormKey.ToString())
-                    _refusals.Add($"different winning cells occupy station grid {grid}");
-                _cells[grid] = new(cell.FormKey.ToString(), world.ToString(), new DetectorModel.WaterTuple(
+                cancel.ThrowIfCancellationRequested();
+                bool partial = SkyWright.Core.PartialForms.InEffect(cell, mod.ModKey);
+                if (waterWinners.TryGetValue(cell.FormKey, out var previous)
+                    && !SkyWright.Core.PartialForms.LaterCopyWins(previous.Partial, partial)) continue;
+                var where = tables[p][row];
+                (int X, int Y)? grid = !where.Interior && where.Worldspace == world && cell.Grid?.Point is { } point
+                    ? (point.X, point.Y) : null;
+                var facts = new GridCellFacts(cell.FormKey.ToString(), where.Worldspace.ToString(), new DetectorModel.WaterTuple(
                     cell.Flags.HasFlag(Mutagen.Bethesda.Skyrim.Cell.Flag.HasWater), false,
                     cell.Water.FormKeyNullable is { IsNull: false } water ? water.ToString() : null,
                     cell.WaterHeight ?? float.MaxValue, null, null, null, null));
+                waterWinners[cell.FormKey] = (partial, read.PluginNames[p], grid, cell.IsDeleted, facts);
             }
+        }
+        foreach (var winner in waterWinners.Values)
+        {
+            if (winner.Grid is not { } grid || !floorSquares.Contains(grid)) continue;
+            if (winner.Deleted)
+            {
+                _refusals.Add($"station cell {winner.Facts.Cell} is deleted in {winner.Plugin}");
+                continue;
+            }
+            if (_cells.TryGetValue(grid, out var previous) && previous.Cell != winner.Facts.Cell)
+                _refusals.Add($"different winning cells occupy station grid {grid}");
+            _cells[grid] = winner.Facts;
         }
         source.Costs.Mark("floorWater", ref mark);
         // Publication of any result still requires the caller's end-of-search plugin/asset checks. Do

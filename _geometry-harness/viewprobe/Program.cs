@@ -1579,7 +1579,7 @@ static System.Numerics.Vector3 Rgb(System.Drawing.Color c) =>
 // Winterhold's sea cells came back with ~4.29e9 (2^32 − 14000 — a −14000 that has been through an
 // unsigned reinterpretation somewhere upstream). Testing only for the documented sentinel let that
 // second one through as a real height. Anything outside the world is not a water level.
-static bool RealHeight(float h) => !float.IsNaN(h) && MathF.Abs(h) < 100_000f;
+static bool RealHeight(float h) => ViewProbe.WaterRecordWalk.RealHeight(h);
 // A record's texture path is authored, not canonical: WATR ships "Data\Textures\Water\..." with
 // a Data\ prefix the resolver does not want, while TXST ships bare "water\...". Strip the one and
 // add the other, so either form resolves.

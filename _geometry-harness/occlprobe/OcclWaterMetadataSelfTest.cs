@@ -6,6 +6,7 @@ static class OcclWaterMetadataSelfTest
 {
     internal static void Run(Action<string, bool, string> check)
     {
+        OcclCellWaterSelfTest.Run(check);
         var dir = Path.Combine(Path.GetTempPath(), "occl-water-metadata-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
