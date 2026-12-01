@@ -346,20 +346,40 @@ public static class ParentDelta
 
     static ParentValue Value(object? v) => new(v is bool || Present(v), Show(v));
 
-    /// <summary>How <paramref name="parent"/> is built for <paramref name="destination"/>, with <paramref name="takes"/>
-    /// applied; null with a one-sentence <paramref name="refusal"/> when it cannot be planned. Nothing is written.</summary>
-    public static ParentPlan? Plan(LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session, FormKey parent,
-                                   string destination, IReadOnlyList<ParentTake>? takes, out string? refusal)
-        => PlanCore(view, session, parent, destination, takes, out _, out refusal);
-
-    /// <summary>The plan for a parent the destination already holds: <paramref name="held"/> is the destination's copy and
-    /// <paramref name="heldMasters"/> its transitive masters. The destination is the top provider: what it changed against
-    /// what it was made from is kept, everything else takes the merged value from below, and a change of its own that
-    /// differs from a lower change it does not master is a conflict. Nothing is written.</summary>
-    public static ParentPlan? Plan(LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session, FormKey parent,
-                                   string destination, IMajorRecordGetter held, IReadOnlySet<string> heldMasters,
+    /// <summary>The record conflict view's one entry (the review's S3): how <paramref name="parent"/> would be built in the
+    /// plugin at <paramref name="destinationPath"/> (a new patch when no file is there), with <paramref name="takes"/>
+    /// applied. It decides itself whether that plugin already holds the parent (then its own copy is the top provider), runs
+    /// the same excluded-plugin refusals as the write, and returns the plan, or null with the one sentence the write would
+    /// refuse with. Nothing is written.</summary>
+    public static ParentPlan? Plan(LoadOrderResolver resolver, FormKey parent, string destinationPath,
                                    IReadOnlyList<ParentTake>? takes, out string? refusal)
-        => PlanCore(view, session, parent, destination, takes, out _, out refusal, held, heldMasters);
+    {
+        if (!File.Exists(destinationPath)) return PlanIn(resolver, parent, Path.GetFileName(destinationPath), null, takes, out refusal);
+        var mod = LoadOrderResolver.OpenOverlay(destinationPath, resolver.Capture().DataDir);
+        try { return PlanIn(resolver, parent, mod.ModKey.FileName.String, mod, takes, out refusal); }
+        finally { (mod as IDisposable)?.Dispose(); }
+    }
+
+    /// <summary><see cref="Plan(LoadOrderResolver, FormKey, string, IReadOnlyList{ParentTake}?, out string?)"/> for a
+    /// destination plugin the caller has loaded.</summary>
+    public static ParentPlan? Plan(LoadOrderResolver resolver, FormKey parent, ISkyrimModGetter destination,
+                                   IReadOnlyList<ParentTake>? takes, out string? refusal)
+        => PlanIn(resolver, parent, destination.ModKey.FileName.String, destination, takes, out refusal);
+
+    static ParentPlan? PlanIn(LoadOrderResolver resolver, FormKey parent, string destination, ISkyrimModGetter? mod,
+                              IReadOnlyList<ParentTake>? takes, out string? refusal)
+    {
+        var view = resolver.Capture();
+        using var session = resolver.OpenSession();
+        if ((refusal = WriteRefusal(view, parent, destination)) is not null) return null;
+        var held = mod?.EnumerateMajorRecords().FirstOrDefault(r => r.FormKey == parent);
+        return PlanCore(view, session, parent, destination, takes, out _, out refusal, held, held is null ? null : HeldMasters(view, mod!));
+    }
+
+    /// <summary>The refusals a carried parent meets before it is planned, the write's and the view's alike: a plugin the index
+    /// excluded holds it, or touches it below the destination.</summary>
+    internal static string? WriteRefusal(LoadOrderResolver.IndexView view, FormKey parent, string destination)
+        => view.ExcludedWriteRefusal(parent) ?? view.ExcludedTouchRefusalBefore(parent, destination);
 
     /// <summary>The destination's transitive masters, read from its own header and the order's declared headers.</summary>
     internal static IReadOnlySet<string> HeldMasters(LoadOrderResolver.IndexView view, ISkyrimModGetter destination)
@@ -548,7 +568,9 @@ public static class ParentDelta
             sources.Add(new ParentSource(e.Id, source, taken) { Computed = e.Kind == Kind.Header || e.Kind == Kind.Bit && !VerbBit(e) });
             Master(source);
         }
-        // the view's rows: every element, every provider's value, the outcome and why, and any cannot-write sentence
+        // the view's rows: every element, every provider's value, the outcome and why, and any cannot-write sentence,
+        // judged against the copy the write builds in: the base, or for a forward the source's own copy (S3)
+        string into = forwardFrom is not null && got.ContainsKey(forwardFrom) ? forwardFrom : basePlugin;
         var rows = new List<ParentRow>(units.Count);
         foreach (var e in units)
         {
@@ -569,8 +591,8 @@ public static class ParentDelta
             rows.Add(new ParentRow(e.Id, e.Head, GroupSignature(e), e.Kind == Kind.Bit ? e.BitName! : e.Kind == Kind.Header ? e.Id[(RecordFlags.Length + 1)..] : e.Path[^1],
                 values, by, result, why,
                 // settled: the plan's own copy; open: the takes the view offers (each changer's value)
-                result is not null ? CannotWrite(e, kind.Words, parent, result, got, basePlugin)
-                    : by.Select(b => CannotWrite(e, kind.Words, parent, b, got, basePlugin)).FirstOrDefault(s => s is not null)));
+                result is not null ? CannotWrite(e, kind.Words, parent, result, got, into)
+                    : by.Select(b => CannotWrite(e, kind.Words, parent, b, got, into)).FirstOrDefault(s => s is not null)));
         }
         var madeFromOf = providers.ToDictionary(p => p, p => builtOn[p], StringComparer.OrdinalIgnoreCase);
         return new ParentPlan(parent, kind.Words, destination, basePlugin, providers, changes, conflicts, undecided, sources, masters)
@@ -593,9 +615,10 @@ public static class ParentDelta
     /// <summary>The sentence the write would refuse with for taking this element from <paramref name="plugin"/>, decided
     /// before the write; null where that copies nothing (the copy it goes into already holds the value) or can be written
     /// (the view lane's finding of 17:22:31, M3).</summary>
-    static string? CannotWrite(Element e, string words, FormKey record, string plugin, IReadOnlyDictionary<string, IMajorRecordGetter> got, string basePlugin)
+    static string? CannotWrite(Element e, string words, FormKey record, string plugin, IReadOnlyDictionary<string, IMajorRecordGetter> got, string into)
     {
-        if (string.Equals(plugin, basePlugin, StringComparison.OrdinalIgnoreCase) || !got.TryGetValue(plugin, out var from)) return null;
+        if (string.Equals(plugin, into, StringComparison.OrdinalIgnoreCase) || !got.TryGetValue(plugin, out var from)) return null;
+        var basePlugin = into;
         if (Same(Read(from, e), Read(got[basePlugin], e))) return null;   // nothing is copied
         string what = $"{words} {FormIdToken.Of(record)} {e.Id} from '{plugin}'";
         if (e.LayoutBound && from is ISkyrimMajorRecordGetter f && got[basePlugin] is ISkyrimMajorRecordGetter b && f.FormVersion != b.FormVersion)

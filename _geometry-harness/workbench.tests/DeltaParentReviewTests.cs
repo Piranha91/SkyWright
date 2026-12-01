@@ -86,9 +86,7 @@ public sealed partial class DeltaParentTests
     {
         EditEveryCell(c => c.Grid = null);
         using var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList());
-        var view = r.Capture();
-        using var session = r.OpenSession();
-        var plan = ParentDelta.Plan(view, session, _cell, "DeltaPatch.esp", null, out var refusal);
+        var plan = ParentDelta.Plan(r, _cell, PatchPath, null, out var refusal);
         Assert.Null(refusal);
         Assert.Contains(plan!.Rows, x => x.Element.StartsWith("Grid.", StringComparison.Ordinal));
         Assert.All(plan.Rows, x => Assert.Null(x.CannotWrite));
@@ -115,6 +113,38 @@ public sealed partial class DeltaParentTests
         Assert.DoesNotContain("decision", o.Warning);
         Assert.DoesNotContain("Lighting", o.Warning);   // the patch agrees with Lux there: not its own value
         Assert.Equal("own", Assert.Single(o.ParentPlans).Rows.Single(r => r.Element == "WaterHeight").Why);
+    }
+
+    // ---- S3: one public entry for the view, which decides held or fresh itself ----
+
+    /// <summary>The view names only the destination file: with no patch there the plan is a fresh parent built on the
+    /// winner below; once the patch holds the cell, the same call plans the held copy (its own value is the top provider),
+    /// as the write does. A conflict shows in both.</summary>
+    [Fact]
+    public void TheViewsEntryDecidesHeldOrFreshFromTheDestination()
+    {
+        using (var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList()))
+        {
+            var fresh = ParentDelta.Plan(r, _cell, PatchPath, null, out var none)!;
+            Assert.Null(none);
+            Assert.Equal("WaterMod.esp", fresh.BasePlugin);
+            Assert.DoesNotContain("DeltaPatch.esp", fresh.Providers);
+        }
+        Assert.True(CoreApply(null).Success);
+        EditPatchCell(c => c.WaterHeight = 5, "DeltaMaster.esm", "Lux.esp", "WaterMod.esp");   // the patch's own value
+        using (var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList()))
+        {
+            var held = ParentDelta.Plan(r, _cell, PatchPath, null, out var refusal)!;
+            Assert.Null(refusal);
+            Assert.Equal("DeltaPatch.esp", held.BasePlugin);
+            Assert.Equal("DeltaPatch.esp", held.Providers[^1]);
+            Assert.Equal(new[] { "DeltaMaster.esm", "Lux.esp", "WaterMod.esp" }, held.MadeFromOf["DeltaPatch.esp"]);
+            Assert.Equal(("DeltaPatch.esp", "own"), (held.Rows.Single(x => x.Element == "WaterHeight").Result, held.Rows.Single(x => x.Element == "WaterHeight").Why));
+            // and with the destination loaded by the caller, the same plan
+            using var mod = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+            var same = ParentDelta.Plan(r, _cell, mod, null, out _)!;
+            Assert.Equal(held.Rows.Select(x => (x.Element, x.Result, x.Why)), same.Rows.Select(x => (x.Element, x.Result, x.Why)));
+        }
     }
 
     // ---- S2: every write lane accepts takes and returns the open conflicts as data ----

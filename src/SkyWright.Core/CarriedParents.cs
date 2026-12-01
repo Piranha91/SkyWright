@@ -66,12 +66,11 @@ internal static class CarriedParents
             IReadOnlySet<string>? heldMasters = null;
             foreach (var key in ordered)
             {
-                if (view.ExcludedWriteRefusal(key) is { } excluded) return excluded;
+                if (ParentDelta.WriteRefusal(view, key, destinationName) is { } excluded) return excluded;   // the view's entry runs the same
                 var existing = destination.EnumerateMajorRecords().Single(r => r.FormKey == key);
                 Forwarded? asked = forwarded is not null && forwarded.TryGetValue(key, out var fw) ? fw : null;
                 // The destination's own copy from before this call: a parent it already held, or the copy a forward replaced.
                 IMajorRecordGetter? held = asked is not null ? asked.Held : existingParents.Contains(key) ? existing : null;
-                if (view.ExcludedTouchRefusalBefore(key, destinationName) is { } blocked) return blocked;
                 if (view.ResolveWinnerBefore(key, destinationName) is null)
                 {
                     if (key.ModKey == destination.ModKey) continue; // newly created destination-local parent

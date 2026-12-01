@@ -576,9 +576,7 @@ public sealed partial class DeltaParentTests : IDisposable
     public void ThePlanGivesTheViewEveryRowAndWhy()
     {
         using var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList());
-        var view = r.Capture();
-        using var session = r.OpenSession();
-        var plan = ParentDelta.Plan(view, session, _cell, "DeltaPatch.esp", null, out var refusal);
+        var plan = ParentDelta.Plan(r, _cell, PatchPath, null, out var refusal);
         Assert.Null(refusal);
         Assert.NotNull(plan);
         Assert.True(plan!.Settled);
@@ -595,7 +593,7 @@ public sealed partial class DeltaParentTests : IDisposable
         Assert.Equal(("DeltaMaster.esm", "unchanged"), (hasWater.Result, hasWater.Why));
         Assert.Equal("HasWater", hasWater.Label);
         Assert.Equal("not set", hasWater.Values["CityMod.esp"].Text);
-        var taken = ParentDelta.Plan(view, session, _cell, "DeltaPatch.esp", new[] { new ParentTake(_cell, "WaterHeight", "DeltaMaster.esm") }, out _)!;
+        var taken = ParentDelta.Plan(r, _cell, PatchPath, new[] { new ParentTake(_cell, "WaterHeight", "DeltaMaster.esm") }, out _)!;
         Assert.Equal(("DeltaMaster.esm", "taken"), (taken.Rows.Single(x => x.Element == "WaterHeight").Result, taken.Rows.Single(x => x.Element == "WaterHeight").Why));
     }
 
