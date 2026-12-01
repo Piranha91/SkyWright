@@ -289,6 +289,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How do I verify an evidence bundle from its own files with the C# controller?](#tool-runcontrol.verify-bundle) — `runcontrol.verify-bundle`
 - [How do I write an explicit defaults file?](#tool-evalsettings.defaults) — `evalsettings.defaults`
 - [How do I write the population file for one patch plugin and its mod folder?](#tool-runcontrol.population) — `runcontrol.population`
+- [How do Python callers obtain an MO2 instance's configured mods, profiles and overwrite folders without copying its INI rules?](#tool-mo2folders) — `mo2folders`
 - [How do the real detectors compare across candidate load orders?](#tool-ordersweep) — `ordersweep`
 - [How do these worklist shots map to DevBench camera arguments?](#tool-shotplan.devbench) — `shotplan.devbench`
 - [How do two plugin navmesh versions differ visually?](#tool-viewprobe.compare) — `viewprobe.compare`
@@ -2778,6 +2779,7 @@ Modifiers (do not select a separate mode):
 - `--data` — the game's Data folder
 - `--mods` — the lab instance's mods folder
 - `--out` — the capture folder
+- `--overwrite` — the instance's resolved overwrite folder, included in capture reuse keys; omit for an intentionally isolated view
 - `--profile-dir` — the base profile, whose INIs every view copies
 - `--reader-cmd` — the houseCARL server command line
 - `--reader-data` — a private HOUSECARL_DATA_DIR for the reader
@@ -4697,6 +4699,21 @@ Inputs: Patch edits and retained detector results.
 Outputs: Grouped missed edits and explicit unresolved causes.
 
 Source: [_geometry-harness/missdiag.py](../_geometry-harness/missdiag.py) — `Miss diagnosis over a patch scorecard's unjudged edits`
+
+
+<a id="tool-mo2folders"></a>
+
+### mo2folders
+
+**How do Python callers obtain an MO2 instance's configured mods, profiles and overwrite folders without copying its INI rules?**
+
+Read the folder configuration through SkyWright.Core's owner before resolving an instance or constructing capture inputs.
+
+Inputs: The instance path, optional profile and game, and a built orderprobe or explicitly supplied poolprobe.
+
+Outputs: Resolved folder paths and optional configuration metadata, or a refusal naming what to check.
+
+Source: [_geometry-harness/mo2folders.py](../_geometry-harness/mo2folders.py) — `Read MO2 folder settings through SkyWright.Core's read-only CLI bridge.`
 
 
 <a id="tool-modcensus"></a>
