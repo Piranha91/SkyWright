@@ -58,6 +58,24 @@ public static class HousecarlCalls
     /// <summary>One call: the tool's public method with the arguments bound to its parameters by name, as the server's
     /// MCP binding does (JSON to each parameter's type), and the tool's own text back.</summary>
     public static string Invoke(LoadOrderService svc, string tool, IReadOnlyDictionary<string, object?> args, CancellationToken ct = default)
+        => Call(svc, tool, args, editing: false, ct);
+
+    /// <summary>The one route into a plugin's own file: <c>housecarl_apply</c> with <c>in_place</c> naming the plugin
+    /// and <c>acknowledge</c>, called only by the app's write into an existing plugin after its Allow editing switch,
+    /// its refusals and its backup (the workbench's ExistingPlugin). Every other call naming in_place is refused.</summary>
+    public static string InvokeEditing(LoadOrderService svc, IReadOnlyDictionary<string, object?> args, CancellationToken ct = default)
+    {
+        if (!args.TryGetValue("in_place", out var p) || p is not string plugin || string.IsNullOrWhiteSpace(plugin))
+            throw new InvalidOperationException("houseCARL's housecarl_apply was asked to write into an existing plugin without naming it; this is a fault in SkyWright.");
+        return Call(svc, ToolNames.Apply, args, editing: true, ct);
+    }
+
+    /// <summary>The sentence every call naming in_place or acknowledge outside <see cref="InvokeEditing"/> is refused with.</summary>
+    public static string InPlaceRefusal(string tool, object? plugin) =>
+        $"houseCARL's {tool} was asked to write into {(plugin is string { Length: > 0 } p ? p : "a plugin")} itself, which SkyWright does only from " +
+        "Write to in an edit scene with Allow editing on (under Advanced on the Start page); write a new patch instead.";
+
+    static string Call(LoadOrderService svc, string tool, IReadOnlyDictionary<string, object?> args, bool editing, CancellationToken ct)
     {
         if (!Tools.TryGetValue(tool, out var method))
             throw new InvalidOperationException($"houseCARL's {tool} is not one this program calls in process; this is a fault in SkyWright.");
@@ -65,9 +83,9 @@ public static class HousecarlCalls
         var unknown = args.Keys.Where(k => ps.All(p => p.Name != k)).ToList();
         if (unknown.Count > 0)
             throw new InvalidOperationException($"houseCARL's {tool} was called with {string.Join(", ", unknown)}, which it does not take; this is a fault in SkyWright.");
-        // the app never edits a plugin's own file: a patch is always a new one (houseCARL's server refuses a bare in_place too)
-        if (args.ContainsKey("in_place") || args.ContainsKey("acknowledge"))
-            throw new InvalidOperationException($"houseCARL's {tool} was asked to edit a plugin in place, which SkyWright never does; this is a fault in SkyWright.");
+        // a plugin's own file is written only through InvokeEditing (the app's Allow editing route); every other call is a new patch
+        if (!editing && (args.ContainsKey("in_place") || args.ContainsKey("acknowledge")))
+            throw new InvalidOperationException(InPlaceRefusal(tool, args.TryGetValue("in_place", out var named) ? named : null));
         // a parameter with no default must be given: never passed on as null
         var missing = ps.Where(p => p.ParameterType != typeof(LoadOrderService) && p.ParameterType != typeof(CancellationToken) && !p.HasDefaultValue
                                     && (!args.TryGetValue(p.Name!, out var v) || v is null || v is JsonElement { ValueKind: JsonValueKind.Null })).Select(p => p.Name).ToList();

@@ -93,7 +93,8 @@ public sealed class HousecarlLibraryTests : IClassFixture<TiltedRefWorld>
             Assert.All(t.GetParameters().Where(p => p.ParameterType != typeof(SkyWright.Patch.LoadOrderService) && p.ParameterType != typeof(CancellationToken)),
                        p => Assert.True(p.HasDefaultValue, $"{t.Name}'s {p.Name} has no default, so a call that leaves it out must be refused"));
         var inPlace = Assert.Throws<InvalidOperationException>(() => lib.Invoke(ToolNames.Apply, new Dictionary<string, object?> { ["ops"] = Array.Empty<object>(), ["in_place"] = "HcWbWorld.esm" }));
-        Assert.Equal("houseCARL's housecarl_apply was asked to edit a plugin in place, which SkyWright never does; this is a fault in SkyWright.", inPlace.Message);
+        Assert.Equal("houseCARL's housecarl_apply was asked to write into HcWbWorld.esm itself, which SkyWright does only from Write to in an edit scene " +
+                     "with Allow editing on (under Advanced on the Start page); write a new patch instead.", inPlace.Message);
         var bare = Assert.Throws<InvalidOperationException>(() => lib.Invoke(ToolNames.Records, new Dictionary<string, object?> { ["formids"] = TiltedRefWorld.Ref.ToString() }));
         Assert.StartsWith("houseCARL's housecarl_records could not be given its formids (", bare.Message);
         Assert.DoesNotContain('\n', bare.Message);
