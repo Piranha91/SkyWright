@@ -237,10 +237,20 @@ internal sealed class PatchWriter : IAsyncDisposable
                 throw new InvalidOperationException(ExistingPlugin.NotWinner(nameOf(e.Ref), name, winner is { Length: > 0 } ? winner : null));
         Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) into the existing plugin '{plugin}' of {Target}");
         var masters = MastersOf(path!);
+        string? writersPath = null;   // the file the writer named before the backup; the write refuses under its gate if that moved
         var (said, done) = await ExistingPlugin.WriteAsync(Target, plugin, settings, dryRun, net.Select(e => e.Ref).Distinct().ToList(), async name =>
             {
-                var raw = await _library.CallEditingAsync(
-                    new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun, ["in_place"] = name, ["acknowledge"] = true }, ct);
+                string raw;
+                try
+                {
+                    raw = await _library.CallEditingAsync(
+                        new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun, ["in_place"] = name, ["acknowledge"] = true }, ct, writersPath);
+                }
+                catch (SkyWright.Patch.InPlaceTargetMovedException moved)
+                {
+                    Log("the core refused the write into " + name + ": " + moved.Message);
+                    throw new InvalidOperationException(ExistingPlugin.TwoFiles(name, path!, moved.Found));
+                }
                 // the core's refusal is the log's; the modder hears SkyWright's sentence (ExistingPlugin.WriterRefused)
                 if (HousecarlAnswer.Refusal(raw) is { } refused)
                 {
@@ -254,6 +264,7 @@ internal sealed class PatchWriter : IAsyncDisposable
             writerTarget: async name =>
             {
                 var t = await _library.InPlaceTargetAsync(name, ct);
+                writersPath = t.Path;
                 if (t.Words is not null) Log("the core would refuse the write into " + name + ": " + t.Words);
                 return t;
             },

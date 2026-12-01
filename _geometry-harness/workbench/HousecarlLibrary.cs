@@ -50,7 +50,9 @@ internal sealed class HousecarlLibrary : IDisposable
     /// only <see cref="ExistingPlugin.WriteAsync"/>'s write reaches it, after the switch, the refusals and the backup. The
     /// one place every route into a plugin's own file passes, so the Allow editing switch is read here, from the settings
     /// themselves: no caller can hand it a switch of its own.</summary>
-    internal Task<string> CallEditingAsync(IReadOnlyDictionary<string, object?> args, CancellationToken ct = default)
+    /// <para><paramref name="expectedPath"/>: the file the writer named before the backup; the write refuses under its own
+    /// gate when its index names another one now (<see cref="SkyWright.Patch.InPlaceTargetMovedException"/>).</para>
+    internal Task<string> CallEditingAsync(IReadOnlyDictionary<string, object?> args, CancellationToken ct = default, string? expectedPath = null)
     {
         if (!EditingSettings.Current.AllowEditing)
             return Task.FromException<string>(new InvalidOperationException(ExistingPlugin.Off(args.TryGetValue("in_place", out var p) && p is string { Length: > 0 } named ? named : "a plugin")));
@@ -61,7 +63,7 @@ internal sealed class HousecarlLibrary : IDisposable
             {
                 if (_disposed != 0)
                     throw new InvalidOperationException("The write into an existing plugin was asked for after its profile was closed; open the profile again.");
-                return HousecarlCalls.InvokeEditing(_svc, args, ct);
+                return HousecarlCalls.InvokeEditing(_svc, args, ct, expectedPath);
             }
             finally { _use.ExitReadLock(); }
         }, ct);

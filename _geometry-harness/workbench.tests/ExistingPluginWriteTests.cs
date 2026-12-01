@@ -741,6 +741,29 @@ public sealed class ExistingPluginWriteTests : IDisposable
     }
 
     [Fact]
+    public async Task A_profile_change_after_the_writer_was_asked_cannot_send_the_write_into_another_file()
+    {
+        await using var w = Writer();
+        var copy = Path.Combine(_w.Overwrite, EditWorld.Edit);
+        var ours = Sha(_w.EditPath);
+        string? theirs = null;
+        // asked before the backup, the writer names EditMod's EditMe.esp; then, in the seconds after the backup, a copy of it
+        // lands in the overwrite folder and MO2 rewrites the profile, so the writer's own index would now name the copy
+        var ex = await Record.ExceptionAsync(async () =>
+        {
+            using (EditingSettings.UseForTest(On))
+                await w.CommitIntoAsync(Move(78f), EditWorld.Edit, dryRun: false, beforeWrite: _ =>
+                {
+                    File.Copy(_w.EditPath, copy);
+                    theirs = Sha(copy);
+                    File.SetLastWriteTimeUtc(Path.Combine(_w.Profile, "plugins.txt"), DateTime.UtcNow.AddMinutes(1));
+                });
+        });
+        Assert.Equal(ExistingPlugin.TwoFiles(EditWorld.Edit, _w.EditPath, copy), ex?.Message);
+        Assert.Equal((ours, theirs), (Sha(_w.EditPath), Sha(copy)));
+    }
+
+    [Fact]
     public async Task The_writers_refusals_before_any_change_are_said_in_SkyWrights_words()
     {
         // what the writer says it would refuse, before the backup: each in SkyWright's sentence, nothing changed

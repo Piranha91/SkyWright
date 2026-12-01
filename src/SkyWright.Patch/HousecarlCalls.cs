@@ -63,11 +63,23 @@ public static class HousecarlCalls
     /// <summary>The one route into a plugin's own file: <c>housecarl_apply</c> with <c>in_place</c> naming the plugin
     /// and <c>acknowledge</c>, called only by the app's write into an existing plugin after its Allow editing switch,
     /// its refusals and its backup (the workbench's ExistingPlugin). Every other call naming in_place is refused.</summary>
-    public static string InvokeEditing(LoadOrderService svc, IReadOnlyDictionary<string, object?> args, CancellationToken ct = default)
+    /// <para><paramref name="expectedPath"/>: the file the caller backed up (as <see cref="InPlaceTargetOf"/> named it); when
+    /// the writer's index, read under the write gate the write itself holds, names another file, nothing is written and
+    /// <see cref="InPlaceTargetMovedException"/> says which.</para>
+    public static string InvokeEditing(LoadOrderService svc, IReadOnlyDictionary<string, object?> args, CancellationToken ct = default, string? expectedPath = null)
     {
         if (!args.TryGetValue("in_place", out var p) || p is not string plugin || string.IsNullOrWhiteSpace(plugin))
             throw new InvalidOperationException("SkyWright was asked to write into an existing plugin without naming it; this is a fault in SkyWright, so write a new patch instead.");
-        return Call(svc, ToolNames.Apply, args, editing: true, ct);
+        var want = expectedPath is null ? null : new InPlaceExpectation(expectedPath);
+        var was = RecordWrites.ExpectedInPlace.Value;
+        RecordWrites.ExpectedInPlace.Value = want;
+        try
+        {
+            var text = Call(svc, ToolNames.Apply, args, editing: true, ct);
+            if (want?.FoundInstead is { } other) throw new InPlaceTargetMovedException(want.Path, other);
+            return text;
+        }
+        finally { RecordWrites.ExpectedInPlace.Value = was; }
     }
 
     /// <summary>The file <see cref="InvokeEditing"/> naming <paramref name="plugin"/> would write now, resolved by the
