@@ -60,9 +60,22 @@ public sealed class PluginCompressionTests : IDisposable
         var refusal = Assert.IsType<InvalidOperationException>(thrown.InnerException);
         Assert.Contains("compressed record ZZZZ 00000801", refusal.Message);
         Assert.Contains("nothing was published", refusal.Message);
+        // what to try: the record is the writer's fault, which the modder cannot fix, so the sentence says so
+        Assert.EndsWith("because SkyWright cannot write this record yet (please report this message).", refusal.Message);
         Assert.DoesNotContain('\n', refusal.Message);
         Assert.Equal("untouched destination", File.ReadAllText(destination));
         Assert.False(File.Exists(staged));
+    }
+
+    [Fact]
+    public void A_staged_patch_that_cannot_be_read_back_asks_to_write_again()
+    {
+        var staged = Plugin("staged.esp", "valid");
+        using var held = new FileStream(staged, FileMode.Open, FileAccess.Read, FileShare.None);
+        var refusal = Assert.Throws<InvalidOperationException>(() => PluginCompression.Verify(staged));
+        Assert.StartsWith("The written patch 'staged.esp' could not be read back to be checked (", refusal.Message);
+        Assert.EndsWith("); nothing was published; write it again.", refusal.Message);
+        Assert.DoesNotContain('\n', refusal.Message);
     }
 
     [Fact]

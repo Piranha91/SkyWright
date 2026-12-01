@@ -66,9 +66,16 @@ public static class PluginCompression
             }
             return new(records, compressed, unpacked);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or OverflowException)
+        // The staged file could not be opened or read (not a short or malformed one): a retry can work.
+        catch (IOException ex) when (ex is not EndOfStreamException)
         {
-            throw new InvalidOperationException($"The written patch '{Path.GetFileName(path)}' has unreadable {context}; nothing was published.", ex);
+            throw new InvalidOperationException($"The written patch '{Path.GetFileName(path)}' could not be read back to be checked ({ex.Message.TrimEnd('.')}); nothing was published; write it again.", ex);
+        }
+        // SkyWright's own writer made this file wrongly: nothing the modder changes fixes it, so the sentence says so.
+        catch (Exception ex) when (ex is EndOfStreamException or InvalidDataException or ArgumentException or OverflowException)
+        {
+            var what = context.StartsWith("compressed record", StringComparison.Ordinal) ? "this record" : "this patch";
+            throw new InvalidOperationException($"The written patch '{Path.GetFileName(path)}' has unreadable {context}; nothing was published, because SkyWright cannot write {what} yet (please report this message).", ex);
         }
     }
 
