@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import skywright_paths as SW
-from evalrecords import Session
+from evalrecords import Session, Refusal
 
 FIXTURES = HERE / "fixtures" / "owned_reader"
 sys.path.insert(0, str(FIXTURES))
@@ -104,6 +104,26 @@ class OwnedReaderTests(unittest.TestCase):
         self.session._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.session.call("tools/call", {"name": "not_a_tool", "arguments": {}})
         self.assertEqual(count + 1, len(self.session.resp))
+
+    def test_startup_refusal_keeps_the_missing_folder_and_remedy(self):
+        failed = Session.__new__(Session)
+        with self.assertRaises(Refusal) as refused:
+            failed.__init__(SW.reader_command(), {**self.env, "HouseCarl__DataDir": None}, "missing-folder", deadline_s=5)
+        self.assertIn("HouseCarl__DataDir", str(refused.exception))
+        self.assertIn("check the reader folders", str(refused.exception))
+        self.assertNotIn("\n", str(refused.exception))
+        self.assertIsNotNone(failed.p.poll())
+        self.assertTrue(failed.p.stdin.closed)
+        self.assertTrue(failed.p.stdout.closed)
+
+    def test_noisy_startup_failure_keeps_only_a_bounded_last_diagnostic(self):
+        failed = Session.__new__(Session)
+        command = [sys.executable, "-c", "import os; os.write(2, b'x'*200000); os.write(2, '\\nREFUSED: fixture caf\u00e9 \u6771\u4eac failed; retry the fixture.\\n'.encode('utf-8'))"]
+        with self.assertRaises(Refusal) as refused:
+            failed.__init__(command, {}, "noisy-startup", deadline_s=5)
+        self.assertIn("fixture caf\u00e9 \u6771\u4eac failed; retry the fixture", str(refused.exception))
+        self.assertLess(len(str(refused.exception)), 9000)
+        self.assertNotIn("\n", str(refused.exception))
 
     def test_request_ids_are_echoed_and_bad_requests_do_not_end_the_conversation(self):
         for identity in ("read-string-id", 37, None):

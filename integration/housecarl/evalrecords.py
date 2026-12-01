@@ -47,6 +47,7 @@ import shlex
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -426,8 +427,14 @@ class Session:
 
     def __init__(self, cmd: str | list[str], env: dict, token: str, deadline_s: float | None = None, stream_to: Path | None = None):
         argv = reader_argv(cmd)
-        self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                  text=True, encoding="utf-8", env={k: v for k, v in {**os.environ, **env}.items() if v is not None})
+        # A private file cannot fill a pipe and stall the reader; only its bounded tail enters a refusal.
+        self._stderr = tempfile.TemporaryFile()
+        try:
+            self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._stderr,
+                                      text=True, encoding="utf-8", env={k: v for k, v in {**os.environ, **env}.items() if v is not None})
+        except BaseException:
+            self._stderr.close()
+            raise
         self.req, self.resp, self.n = [], [], 0
         if stream_to is not None:
             stream_to.mkdir(parents=True, exist_ok=True)
@@ -446,17 +453,28 @@ class Session:
             self.timer = threading.Timer(deadline_s, stop)
             self.timer.daemon = True
             self.timer.start()
-        m = self.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                     "clientInfo": {"name": token, "version": "evalrecords 1"}})
-        if "error" in m:
-            raise Refusal(f"the record reader refused to start: {m['error']}")
-        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        try:
+            m = self.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                         "clientInfo": {"name": token, "version": "evalrecords 1"}})
+            if "error" in m:
+                raise Refusal(f"the record reader refused to start: {m['error']}")
+            self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        except BaseException:
+            if self.p.poll() is None:
+                self.p.kill()
+            self.close()
+            raise
 
     def _gone(self, method) -> Refusal:
         if self.timed_out:
             return Refusal(f"the arm's record read reached its {self.deadline_s / 60:.0f}-minute deadline at "
                            f"request {self.n} ({method}); run the capture again: finished arms are kept.")
-        return Refusal(f"the record reader exited before answering request {self.n} ({method}).")
+        self._stderr.seek(0, os.SEEK_END)
+        self._stderr.seek(max(0, self._stderr.tell() - 8192))
+        lines = self._stderr.read(8192).decode("utf-8", errors="replace").strip().splitlines()
+        cause = lines[-1].removeprefix("REFUSED: ") if lines else ""
+        return Refusal(f"the record reader exited before answering request {self.n} ({method})"
+                       + (f": {cause}" if cause else "."))
 
     def _send(self, m):
         self.req.append(m)
@@ -508,6 +526,7 @@ class Session:
             self.p.kill()
         finally:
             self.p.stdout.close()
+            self._stderr.close()
 
     def write(self, folder: Path):
         if isinstance(self.req, TranscriptFile):
