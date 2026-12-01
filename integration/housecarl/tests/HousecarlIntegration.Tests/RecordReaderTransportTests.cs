@@ -2,7 +2,7 @@ using System.Text.Json;
 using RunControl;
 using Xunit;
 
-namespace SkyWright.Engine.Tests;
+namespace HousecarlIntegration.Tests;
 
 public sealed class RecordReaderTransportTests
 {

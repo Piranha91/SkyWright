@@ -146,6 +146,7 @@ class OwnedReaderTests(unittest.TestCase):
         self.assertIn("formid", text)
         self.assertIn("check the tool name and argument names and types", text)
         self.assertNotIn("fault in SkyWright", text)
+        self.assertTrue(text.startswith("error: housecarl_records was called"), text)
 
     def test_file_reply_can_be_read_back_and_eof_releases_the_plugin(self):
         self.session.tool("housecarl_records", {"formids": ["000800:ReaderFixture.esp"],
