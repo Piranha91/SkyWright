@@ -32,6 +32,8 @@ internal sealed class RecordConflictView
     readonly RecordConflictState _state;
     readonly DockPanel _root = new() { LastChildFill = true };
     string? _said;
+    // the core is asked off the window's thread: while it is, the view says so and takes no click
+    string? _working;
 
     internal RecordConflictView(RecordConflictState state)
     {
@@ -40,6 +42,29 @@ internal sealed class RecordConflictView
         _state.Changed += OnChanged;
         Refresh();
     }
+
+    /// <summary>One click's plan, off the window's thread, with the view saying it is working; whatever the core says, or a
+    /// plan that throws, is shown as its sentence and never ends the app (the staged edits are the modder's work).</summary>
+    async Task RunAsync(Func<string?> plan)
+    {
+        if (_working is not null) return;
+        _said = null;
+        _working = "Working: asking how the patch would be built with that choice…";
+        Refresh();
+        try { _said = await Task.Run(plan); }
+        catch (Exception ex) { MemoryFailure.ThrowIfOutOfMemory(ex); _said = Sentence(ex); }
+        finally { _working = null; }
+        Refresh();
+    }
+
+    static string Sentence(Exception ex)
+    {
+        var why = (ex is AggregateException ae ? ae.GetBaseException() : ex).Message.TrimEnd('.');
+        return $"That choice could not be planned ({why}); nothing changed. Close the view and open the record again.";
+    }
+
+    /// <summary>The words shown while the core is asked; null when it is not.</summary>
+    internal string? Working => _working;
 
     void OnChanged() { if (_root.Dispatcher.CheckAccess()) Refresh(); else _root.Dispatcher.BeginInvoke(Refresh); }
 
@@ -68,6 +93,8 @@ internal sealed class RecordConflictView
         if (_state.ReadOnlyWhy is { } ro)
             top.Children.Add(new TextBlock { Text = ro, Foreground = B(Amber), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
         top.Children.Add(Toolbar());
+        if (_working is { } working)
+            top.Children.Add(new TextBlock { Text = working, Foreground = B(Theme.Accent), FontStyle = FontStyles.Italic, Margin = new Thickness(0, 6, 0, 0) });
         if (_said is { } said)
             top.Children.Add(new TextBlock { Text = said, Foreground = B(Red), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
         top.Children.Add(Legend());
@@ -250,7 +277,9 @@ internal sealed class RecordConflictView
         // a value the core says cannot be written is not offered. The core is asked ahead only on rows where it spoke (a
         // cannot-write sentence, or an open row); elsewhere a click asks it, and a refusal is shown, nothing taken.
         bool readOnly = _state.ReadOnlyWhy is not null;
-        string? cannot = readOnly || feeds || c.Value is null || !(r.CannotWrite is not null || r.Conflict || r.Undecided) ? null : _state.WouldFail(r.Property, c.Plugin);
+        // what the core said a take of this value meets, once a click has asked it (lazily: asking every value of an open
+        // row ahead took 65 plans, 43.5 s, on the lab's Tamriel); drawing never plans
+        string? cannot = readOnly || feeds || c.Value is null ? null : _state.KnownWouldFail(r.Property, c.Plugin).Sentence;
         bool loser = c.NotTaken && LoserRed;
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
         if (c.OwnChange)
@@ -291,8 +320,8 @@ internal sealed class RecordConflictView
         cell.MouseLeave += (_, _) => { if (!cell.IsKeyboardFocused) cell.BorderBrush = rest; };
         cell.GotKeyboardFocus += (_, _) => cell.BorderBrush = B(Theme.Accent);
         cell.LostKeyboardFocus += (_, _) => cell.BorderBrush = rest;
-        cell.MouseLeftButtonUp += (_, e) => { if (ClickToTake || e.ClickCount >= 2) Take(r.Property, c.Plugin); };
-        cell.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; Take(r.Property, c.Plugin); } };
+        cell.MouseLeftButtonUp += (_, e) => { if (ClickToTake || e.ClickCount >= 2) _ = Take(r.Property, c.Plugin); };
+        cell.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; _ = Take(r.Property, c.Plugin); } };
         return cell;
     }
 
@@ -331,7 +360,7 @@ internal sealed class RecordConflictView
             {
                 var undo = new Button { Content = "Undo", FontSize = 11, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(8, 0, 0, 0),
                                         ToolTip = "go back to SkyWright's proposal for this value" };
-                undo.Click += (_, _) => Undo(r.Property);
+                undo.Click += (_, _) => _ = Undo(r.Property);
                 from.Children.Add(undo);
             }
             sp.Children.Add(from);
@@ -373,15 +402,7 @@ internal sealed class RecordConflictView
     }
 
     /// <summary>Take a plugin's value (a click on its cell); a refusal is shown under the toolbar.</summary>
-    internal void Take(string property, string plugin)
-    {
-        _said = null;
-        if (_state.Take(property, plugin) is { } no) { _said = no; Refresh(); }
-    }
+    internal Task Take(string property, string plugin) => RunAsync(() => _state.Take(property, plugin));
 
-    internal void Undo(string property)
-    {
-        _said = null;
-        if (_state.Undo(property) is { } no) { _said = no; Refresh(); }
-    }
+    internal Task Undo(string property) => RunAsync(() => _state.Undo(property));
 }

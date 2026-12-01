@@ -172,6 +172,48 @@ public sealed class RecordConflictViewTests : IDisposable
         }
     }
 
+    /// <summary>A source that notes the thread of every plan and throws on a plan with a take of <see cref="Throws"/> (a
+    /// plugin file rewritten under the open view).</summary>
+    sealed class RecordingSource(IParentRecordSource inner) : IParentRecordSource
+    {
+        internal readonly System.Collections.Concurrent.ConcurrentBag<int> Threads = new();
+        internal string Throws = "WaterHeight";
+        public string Title => inner.Title;
+        public string Destination => inner.Destination;
+        public ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal)
+        {
+            Threads.Add(Environment.CurrentManagedThreadId);
+            if (takes.Any(t => t.Property == Throws)) throw new IOException("the plugin file is being written");
+            return inner.Plan(takes, out refusal);
+        }
+    }
+
+    /// <summary>Review S4: a click's plan runs off the window's thread with a visible working state, and a plan that throws is
+    /// said in one sentence instead of ending the app.</summary>
+    [Fact]
+    public async Task AClicksPlanRunsOffTheWindowsThreadAndAThrowIsSaid()
+    {
+        var src = new RecordingSource(new CannotWriteSource(_cell));
+        var state = new RecordConflictState(src);   // opened off the window's thread, as the window opens it
+        int ui = 0; string? working = null, said = null;
+        await await ShellCollection.Ui.Value.InvokeAsync(async () =>
+        {
+            ui = Environment.CurrentManagedThreadId;
+            var view = new RecordConflictView(state);
+            var click = view.Take("WaterHeight", "Skyrim.esm");
+            working = view.Working;
+            await click;
+            said = view.Said;
+            view.Detach();
+        });
+        Assert.DoesNotContain(ui, src.Threads);
+        Assert.NotNull(working);
+        Assert.NotNull(said);
+        Assert.Contains("could not be planned", said);
+        Assert.Contains("being written", said);
+        Assert.Empty(state.Takes);
+    }
+
     /// <summary>Review S2: the view's badge counts distinct rows, as the bar beside Write patch counts the core's.</summary>
     [Fact]
     public void AnOpenRowThatAlsoCannotBeWrittenIsOneValueToChoose()
@@ -402,6 +444,7 @@ public sealed class RecordConflictViewTests : IDisposable
 
     static void Draw(RecordConflictState state, string? folder, string file)
     {
+        state.CheckWhatCanBeTaken();   // as the view asks it off the window's thread before it draws the marks
         Exception? failed = null; int lit = 0;
         ShellCollection.Ui.Value.Invoke(() =>
         {

@@ -51,6 +51,8 @@ internal sealed class RecordConflictState
     readonly IParentRecordSource _source;
     readonly List<ParentTake> _takes = new();
     readonly Dictionary<(string, string), string?> _wouldFail = new();
+    // one plan at a time: a click's plan runs off the window's thread, and the view never starts a second meanwhile
+    readonly object _lock = new();
 
     /// <summary>The state for the record with the modder's earlier <paramref name="takes"/>. A take the core no longer accepts
     /// (its plugin left the load order, or the element it names changed with a mod's update) is dropped, never a dead end:
@@ -137,12 +139,24 @@ internal sealed class RecordConflictState
     internal string? Take(string property, string plugin)
     {
         if (ReadOnlyWhy is { } ro) return ro;
-        if (WouldFail(property, plugin) is { } no) return no;
-        return Apply(_takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList());
+        lock (_lock)
+        {
+            if (KnownWouldFail(property, plugin) is (true, { } known)) return known;
+            // one plan: the core is asked with the take; a value it says cannot be written is refused with its sentence and
+            // remembered, and nothing changes
+            var next = _takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList();
+            if (_source.Plan(next, out var refusal) is not { } plan) return refusal ?? "That choice could not be made in this load order; nothing changed.";
+            if (plan.Rows.FirstOrDefault(r => r.Element == property)?.CannotWrite is { } cannot) return _wouldFail[Key(property, plugin)] = cannot;
+            return Use(next, plan);
+        }
     }
 
     /// <summary>Undo the take of <paramref name="property"/>: the row goes back to SkyWright's proposal.</summary>
-    internal string? Undo(string property) => ReadOnlyWhy ?? (_takes.Any(t => t.Property == property) ? Apply(_takes.Where(t => t.Property != property).ToList()) : null);
+    internal string? Undo(string property)
+    {
+        if (ReadOnlyWhy is { } ro) return ro;
+        lock (_lock) return _takes.Any(t => t.Property == property) ? Apply(_takes.Where(t => t.Property != property).ToList()) : null;
+    }
 
     internal ParentTake? TakeOf(string property) => _takes.LastOrDefault(t => t.Property == property);
 
@@ -150,18 +164,52 @@ internal sealed class RecordConflictState
     /// with that take added (once per take set, row and plugin); null when it can be written.</summary>
     internal string? WouldFail(string property, string plugin)
     {
-        var key = (string.Join("|", _takes.Select(t => t.Property + "=" + t.Plugin)) + "#" + property, plugin);
-        if (_wouldFail.TryGetValue(key, out var known)) return known;
-        var trial = _takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList();
-        string? said = _source.Plan(trial, out var refusal) is { } p
-            ? p.Rows.FirstOrDefault(r => r.Element == property)?.CannotWrite
-            : refusal;
-        return _wouldFail[key] = said;
+        lock (_lock)
+        {
+            var key = Key(property, plugin);
+            if (_wouldFail.TryGetValue(key, out var known)) return known;
+            var trial = _takes.Where(t => t.Property != property).Append(new ParentTake(Plan.Record, property, plugin)).ToList();
+            string? said = _source.Plan(trial, out var refusal) is { } p
+                ? p.Rows.FirstOrDefault(r => r.Element == property)?.CannotWrite
+                : refusal;
+            return _wouldFail[key] = said;
+        }
+    }
+
+    (string, string) Key(string property, string plugin) => (string.Join("|", _takes.Select(t => t.Property + "=" + t.Plugin)) + "#" + property, plugin);
+
+    /// <summary>What <see cref="WouldFail"/> already knows for the current choices, without asking the core: (true, sentence or
+    /// null) once asked, (false, null) before. The view draws with this, so drawing never plans.</summary>
+    internal (bool Known, string? Sentence) KnownWouldFail(string property, string plugin)
+    {
+        lock (_lock) return _wouldFail.TryGetValue(Key(property, plugin), out var s) ? (true, s) : (false, null);
+    }
+
+    /// <summary>The values a click could be refused for, asked of the core once per plan: on each row that is open or cannot
+    /// be written, each plugin's value the patch does not already take (one plan each; other rows are asked on a click).
+    /// Runs off the window's thread; returns how many plans it made and how long they took.</summary>
+    internal (int Plans, TimeSpan Took) CheckWhatCanBeTaken()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        int plans = 0;
+        lock (_lock)
+        {
+            if (ReadOnlyWhy is not null) return (0, clock.Elapsed);
+            foreach (var r in Rows.Where(r => r.CannotWrite is not null || r.Conflict || r.Undecided))
+                foreach (var c in r.Cells.Where(c => c.Value is not null && !string.Equals(c.Plugin, r.Patch.Plugin, StringComparison.OrdinalIgnoreCase)))
+                    if (!_wouldFail.ContainsKey(Key(r.Property, c.Plugin))) { WouldFail(r.Property, c.Plugin); plans++; }
+        }
+        return (plans, clock.Elapsed);
     }
 
     string? Apply(List<ParentTake> next)
     {
-        if (_source.Plan(next, out var refusal) is not { } plan) return refusal ?? "the core refused that choice; nothing changed.";
+        if (_source.Plan(next, out var refusal) is not { } plan) return refusal ?? "That choice could not be made in this load order; nothing changed.";
+        return Use(next, plan);
+    }
+
+    string? Use(List<ParentTake> next, ParentPlan plan)
+    {
         _takes.Clear(); _takes.AddRange(next);
         Plan = plan;
         Rows = Build();
