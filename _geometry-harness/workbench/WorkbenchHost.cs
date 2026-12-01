@@ -371,6 +371,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _window.Width = Math.Max(w, Shell.MinWidth); _window.Height = Math.Max(h, Shell.MinHeight);
         }
         Shell.Current = this;
+        // the record view's choices belong to one scene's load order: a new scene starts with none
+        ParentChoices.Clear();
+        ParentChoices.CarriedOf = CarriedParents;
         SceneDirector.SceneShown();
         if (!ReadOnly)
         {
@@ -432,6 +435,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (Shell.Closed && Environment.GetEnvironmentVariable("WB_DUMP") is { Length: > 0 } dump) Shell.Dump(this, dump);
         System.Windows.Media.CompositionTarget.Rendering -= tick;
         Shell.Current = null;
+        ParentChoices.CarriedOf = null;
+        ParentChoices.Clear();
         SceneDirector.SceneClosed();
         Shell.Unmount();
         _view.Dispose();
@@ -2995,7 +3000,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>A manual session's target (the launcher's instance, profile, game and Output Folder); null in the bundle path.</summary>
-    internal static WriteTarget? ManualTarget { get; set; }
+    internal static WriteTarget? ManualTarget
+    {
+        get => _manualTarget;
+        // another profile: the record view's choices were made for the old load order
+        set { if (value != _manualTarget) ParentChoices.Clear(); _manualTarget = value; }
+    }
+    static WriteTarget? _manualTarget;
 
     internal static WriteTarget? TargetFromEnv()
     {
@@ -3041,14 +3052,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                                                             _opt.Interior ? null : _opt.Worldspace);
             // the carried parents' values the modder has not chosen yet stop the write here, with the way into the record view
             await GateParentsAsync(w, net, patchName);
+            // the record view's choices for the parents this write carries, read once: the write sends exactly these
+            var sent = ParentChoices.ForWrite(w.Target, net.Select(e => e.Ref));
             // the commit's refusals (a taken plugin name, Gate F) and the write, in the one place the tests drive too
-            var text = parents + "\n" + await w.CommitStagedAsync(net, patchName, dryRun, _session.Proving);
+            var text = parents + "\n" + await w.CommitStagedAsync(net, patchName, dryRun, _session.Proving, sent);
             Say((dryRun ? "dry run" : "write") + " answer:\n" + text);
             // A written edit stays drawn where the patch puts it, labelled (stage-4 review M-1), and the camera follows it.
             if (!dryRun && text.Contains("wrote ", StringComparison.Ordinal))
             {
                 _session.MarkWritten(PluginName(patchName));
-                ParentTakesSeam.Clear(PluginName(patchName));   // the choices are in the written patch now
+                ParentChoices.Written(sent);   // the choices it sent are in the written patch now; any made since stay
                 if ((net.FirstOrDefault(e => e.Ref == _session.Selected) ?? net.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
                 // proposal 03 R4: the written patch read back against what was staged, after the session owns the write (so Undo
                 // can take back a patch that fails it); a patch that is not the staged change is not re-checked

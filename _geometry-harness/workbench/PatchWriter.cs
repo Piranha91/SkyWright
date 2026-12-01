@@ -137,7 +137,7 @@ internal sealed class PatchWriter : IAsyncDisposable
     /// <summary>Write (or dry-run) the net edits into one new patch, after checking each edit's <c>Before</c> is the
     /// winner the server reads. Returns the tool's own text.</summary>
     internal async Task<string> CommitAsync(IReadOnlyList<PendingEdit> net, string patchName, bool dryRun, string? into = null,
-                                            float tolerance = 0.01f, CancellationToken ct = default, string? outPath = null)
+                                            float tolerance = 0.01f, CancellationToken ct = default, string? outPath = null, SentChoices? choices = null)
     {
         if (net.Count == 0) throw new InvalidOperationException("there are no staged edits to write; move, rotate or disable a reference first.");
         foreach (var e in net)
@@ -149,19 +149,7 @@ internal sealed class PatchWriter : IAsyncDisposable
             if (e.Disable && DisableRule.Refusal(await DisableRule.ReadAsync(Rules, e.Ref)) is { } no)
                 throw new InvalidOperationException(no);
         }
-        var args = new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun };
-        // the modder's choices for the parent records this write carries, from the record conflict view
-        string destination = into is not null ? Path.GetFileName(Directory.EnumerateFiles(into, "*.esp").FirstOrDefault() ?? WorkbenchHost.PluginName(patchName))
-                                              : WorkbenchHost.PluginName(patchName);
-        var takes = ParentTakesSeam.For(destination);
-        if (takes.Count > 0) args["parent_takes"] = ParentTakesSeam.Wire(takes);
-        if (into is not null) args["into"] = into;
-        else
-        {
-            args["patch"] = patchName;
-            // a trial patch goes to its own folder (item 8); otherwise manual mode writes under the Output Folder
-            if ((outPath ?? Target.Output) is { } o) args["out_path"] = o;
-        }
+        var args = ApplyArgs(net, patchName, dryRun, into, outPath, choices ?? ParentChoices.ForWrite(Target, net.Select(e => e.Ref)));
         Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) ({net.Count(e => e.Disable)} disable(s)) to {Target}, {(into is not null ? $"into '{into}'" : $"new patch '{patchName}'")}");
         var answer = await CallAsync("housecarl_apply", args, ct);
         if (!dryRun && net.Any(e => e.Disable))
@@ -177,11 +165,28 @@ internal sealed class PatchWriter : IAsyncDisposable
         return answer;
     }
 
+    /// <summary>The <c>housecarl_apply</c> arguments of a commit of <paramref name="net"/>: its ops, into the new patch
+    /// <paramref name="patchName"/> (a trial's or proof's own folder, else the Output Folder) or <paramref name="into"/>, with
+    /// the modder's choices for the parent records the write carries (<see cref="ParentChoices"/>), whatever the patch is called.</summary>
+    internal Dictionary<string, object?> ApplyArgs(IReadOnlyList<PendingEdit> net, string patchName, bool dryRun, string? into, string? outPath, SentChoices choices)
+    {
+        var args = new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun };
+        if (choices.Takes.Count > 0) args["parent_takes"] = ParentChoices.Wire(choices.Takes);
+        if (into is not null) args["into"] = into;
+        else
+        {
+            args["patch"] = patchName;
+            // a trial patch goes to its own folder (item 8); otherwise manual mode writes under the Output Folder
+            if ((outPath ?? Target.Output) is { } o) args["out_path"] = o;
+        }
+        return args;
+    }
+
     /// <summary>The app's commit of the staged edits (<see cref="WorkbenchHost.CommitAsync"/>): a real write is refused
     /// when a mod folder in the patch root already holds the plugin name, and when a staged nudge is not proven or was
     /// rejected (Gate F, <see cref="NudgeRule.CommitRefusal"/>); then <see cref="CommitAsync"/> writes.</summary>
     internal async Task<string> CommitStagedAsync(IReadOnlyList<PendingEdit> net, string patchName, bool dryRun,
-                                                  Func<Mutagen.Bethesda.Plugins.FormKey, bool> proving, CancellationToken ct = default)
+                                                  Func<Mutagen.Bethesda.Plugins.FormKey, bool> proving, SentChoices? choices = null, CancellationToken ct = default)
     {
         var plugin = WorkbenchHost.PluginName(patchName);
         if (!dryRun && Directory.Exists(Target.PatchRoot)
@@ -189,7 +194,7 @@ internal sealed class PatchWriter : IAsyncDisposable
             throw new InvalidOperationException($"the mod folder '{Path.GetFileName(holder)}' already holds {plugin}; write to a new patch name.");
         // Gate F: a nudge the probes have not proven, or rejected, is not written
         if (!dryRun && NudgeRule.CommitRefusal(net, proving) is { } unproven) throw new InvalidOperationException(unproven);
-        return await CommitAsync(net, patchName, dryRun, ct: ct);
+        return await CommitAsync(net, patchName, dryRun, ct: ct, choices: choices);
     }
 
     /// <summary>One sentence naming the parent records a placement override carries with it (stage-2 review L-b): the

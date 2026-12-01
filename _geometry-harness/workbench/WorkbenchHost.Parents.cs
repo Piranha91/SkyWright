@@ -22,10 +22,14 @@ internal sealed partial class WorkbenchHost
 
     /// <summary>The parent records a commit of <paramref name="net"/> carries: each edited reference's cell, and for an
     /// exterior the worldspace (as <see cref="PatchWriter.ParentRecordsSentence"/> names them).</summary>
-    List<FormKey> CarriedParents(IEnumerable<PendingEdit> net)
+    List<FormKey> CarriedParents(IEnumerable<PendingEdit> net) => CarriedParents(net.Select(e => e.Ref));
+
+    /// <summary>INTERIM (until the core reports the parents a write carries, board 20:07:48): the parents a write of these
+    /// edited references carries, as the scene can tell.</summary>
+    List<FormKey> CarriedParents(IEnumerable<FormKey> refs)
     {
         var cells = _opt.RefCells ?? new Dictionary<FormKey, FormKey>();
-        var list = net.Select(e => cells.TryGetValue(e.Ref, out var c) ? c : FormKey.Null).Where(c => !c.IsNull).Distinct().ToList();
+        var list = refs.Select(r => cells.TryGetValue(r, out var c) ? c : FormKey.Null).Where(c => !c.IsNull).Distinct().ToList();
         if (list.Count > 0 && !_opt.Interior && !_opt.Worldspace.IsNull) list.Add(_opt.Worldspace);
         return list;
     }

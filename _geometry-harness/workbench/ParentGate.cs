@@ -30,7 +30,7 @@ internal sealed record ParentCheck(FormKey Record, string DestinationPath, Paren
 
 /// <summary>The write step's check of the parent records a commit carries: each is planned by the core
 /// (<see cref="ParentDelta.Plan(LoadOrderResolver, FormKey, string, IReadOnlyList{ParentTake}?, out string?)"/>) with the
-/// modder's takes for that patch (<see cref="ParentTakesSeam"/>). While any value is open the write does not go on, and the
+/// modder's takes for that load order (<see cref="ParentChoices"/>). While any value is open the write does not go on, and the
 /// refusal is one sentence that names what is open and the way into the record view.</summary>
 internal static class ParentGate
 {
@@ -40,10 +40,9 @@ internal static class ParentGate
     internal static IReadOnlyList<ParentCheck> Check(WriteTarget target, IEnumerable<FormKey> parents, string destinationPath)
     {
         var resolver = ParentResolvers.For(target);
-        var takes = ParentTakesSeam.For(Path.GetFileName(destinationPath));
         return parents.Distinct().Select(p =>
         {
-            var plan = ParentDelta.Plan(resolver, p, destinationPath, takes.Where(t => t.Record == p).ToList(), out var refusal);
+            var plan = ParentDelta.Plan(resolver, p, destinationPath, ParentChoices.Of(target, p), out var refusal);
             return new ParentCheck(p, destinationPath, plan, refusal);
         }).ToList();
     }

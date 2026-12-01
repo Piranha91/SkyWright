@@ -15,7 +15,7 @@ namespace WorkbenchTests;
 /// <summary>The write step's gate and hand-over of the record view's choices, on an MO2 instance holding the worked example
 /// (Skyrim.esm; Lux.esp the lighting; CityMod.esp loading after it; WaterMod.esp the water height): while a carried parent
 /// has a value open the gate refuses in one sentence naming it and the way into the view; a choice made in the view
-/// (<see cref="ParentTakesSeam"/>) settles it, and the app's commit writes it into the patch.</summary>
+/// (<see cref="ParentChoices"/>) settles it, and the app's commit writes it into the patch.</summary>
 [Trait("tier", "integration")]
 public sealed class ParentGateTests : IDisposable
 {
@@ -100,10 +100,13 @@ public sealed class ParentGateTests : IDisposable
         Assert.DoesNotContain("\n", said);
     }
 
+    void Choose(string property, string plugin) => ParentChoices.Offer(Target, _cell, new[] { new ParentTake(_cell, property, plugin) });
+    void Forget() => ParentChoices.Offer(Target, _cell, Array.Empty<ParentTake>());   // never Clear(): other tests run beside this one
+
     [Fact]
     public async Task TheViewsChoiceSettlesTheGateAndTheCommitWritesIt()
     {
-        ParentTakesSeam.Offer(Plugin, _cell, new[] { new ParentTake(_cell, "Lighting.AmbientColor", "CityMod.esp") });
+        Choose("Lighting.AmbientColor", "CityMod.esp");
         try
         {
             var checks = ParentGate.Check(Target, new[] { _cell }, NewPatch);
@@ -117,7 +120,60 @@ public sealed class ParentGateTests : IDisposable
             Assert.Equal(96, cell.WaterHeight);   // WaterMod's change still carried
             Assert.Contains("Lux.esp", written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String));   // the overruled change's plugin
         }
-        finally { ParentTakesSeam.Clear(Plugin); }
+        finally { Forget(); }
+    }
+
+    PendingEdit Move => new(_child, Before, Before with { Position = new Vec3(40, 50, 60) });
+
+    /// <summary>Review must-fix 2: a choice belongs to the load order and the record, so a nudge trial's and a batch proof's
+    /// patch (their own names, their own folders) carry it as the commit does, and a write of another load order carries none.</summary>
+    [Fact]
+    public async Task EveryWriteOfTheEditsCarriesTheChoiceWhateverThePatchIsCalled()
+    {
+        Choose("Lighting.AmbientColor", "CityMod.esp");
+        try
+        {
+            await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
+            foreach (var (patch, outPath) in new[] { ("Workbench", (string?)null), ("WbTrial7", Path.Combine(_root, "trials", "t7")), ("WbBatch2", Path.Combine(_root, "trials", "b2")) })
+            {
+                var args = writer.ApplyArgs(new[] { Move }, patch, dryRun: false, into: null, outPath, ParentChoices.ForWrite(Target, new[] { _child }));
+                Assert.True(args.ContainsKey("parent_takes"), $"the write of {patch} carries no parent_takes");
+                var row = Assert.Single((List<Dictionary<string, object?>>)args["parent_takes"]!);
+                Assert.Equal((_cell.ToString(), "Lighting.AmbientColor", "CityMod.esp"), ((string)row["formid"]!, (string)row["property"]!, (string)row["plugin"]!));
+            }
+            // a trial write (its own name and folder, no choices passed by its caller) writes the chosen value
+            var trials = Path.Combine(_root, "trials", "t8"); Directory.CreateDirectory(trials);
+            await writer.CommitAsync(new[] { Move }, "WbTrial8", dryRun: false, outPath: trials);
+            using var written = SkyrimMod.CreateFromBinaryOverlay(Directory.GetFiles(trials, "WbTrial8.esp", SearchOption.AllDirectories).Single(), SkyrimRelease.SkyrimSE);
+            Assert.Equal(CityAmbient.ToArgb(), written.EnumerateMajorRecords<ICellGetter>().Single().Lighting!.AmbientColor.ToArgb());
+            // another load order's write carries none
+            var other = Target with { Profile = "Other" };
+            Assert.Empty(ParentChoices.ForWrite(other, new[] { _child }).Takes);
+        }
+        finally { Forget(); }
+    }
+
+    /// <summary>Review S7: a write clears only the choices it sent, and a choice made after they were read stays.</summary>
+    [Fact]
+    public void AWriteClearsOnlyTheChoicesItSent()
+    {
+        var otherCell = new FormKey(Master, 0xABC);
+        Choose("Lighting.AmbientColor", "CityMod.esp");
+        try
+        {
+            var sent = ParentChoices.ForWrite(Target, null);
+            ParentChoices.Offer(Target, otherCell, new[] { new ParentTake(otherCell, "WaterHeight", "Skyrim.esm") });   // made while the write ran
+            ParentChoices.Written(sent);
+            Assert.Empty(ParentChoices.Of(Target, _cell));
+            Assert.Single(ParentChoices.Of(Target, otherCell));
+            // a record whose choice changed after the write read it keeps the newer one
+            Choose("Lighting.AmbientColor", "Lux.esp");
+            var stale = ParentChoices.ForWrite(Target, null);
+            Choose("Lighting.AmbientColor", "CityMod.esp");
+            ParentChoices.Written(stale);
+            Assert.Equal("CityMod.esp", Assert.Single(ParentChoices.Of(Target, _cell)).Plugin);
+        }
+        finally { Forget(); ParentChoices.Offer(Target, otherCell, Array.Empty<ParentTake>()); }
     }
 
     [Fact]
@@ -131,15 +187,18 @@ public sealed class ParentGateTests : IDisposable
     }
 
     [Fact]
-    public void TheSeamHoldsChoicesPerPatchAndClearsThem()
+    public void ChoicesAreHeldPerLoadOrderAndRecord()
     {
-        ParentTakesSeam.Offer(Plugin, _cell, new[] { new ParentTake(_cell, "WaterHeight", "Skyrim.esm") });
-        Assert.Single(ParentTakesSeam.For(Plugin));
-        Assert.Empty(ParentTakesSeam.For("Other" + Plugin));
-        var wire = Assert.Single(ParentTakesSeam.Wire(ParentTakesSeam.For(Plugin)));
-        Assert.Equal((_cell.ToString(), "WaterHeight", "Skyrim.esm"), ((string)wire["formid"]!, (string)wire["property"]!, (string)wire["plugin"]!));
-        ParentTakesSeam.Clear(Plugin);
-        Assert.Empty(ParentTakesSeam.For(Plugin));
+        Choose("WaterHeight", "Skyrim.esm");
+        try
+        {
+            Assert.Single(ParentChoices.Of(Target, _cell));
+            Assert.Empty(ParentChoices.Of(Target with { Instance = Instance + "2" }, _cell));
+            var wire = Assert.Single(ParentChoices.Wire(ParentChoices.ForWrite(Target, null).Takes));
+            Assert.Equal((_cell.ToString(), "WaterHeight", "Skyrim.esm"), ((string)wire["formid"]!, (string)wire["property"]!, (string)wire["plugin"]!));
+        }
+        finally { Forget(); }
+        Assert.Empty(ParentChoices.Of(Target, _cell));
     }
 
     // ---- the repair desk's write (review MF2): the same choices, asked of the core in a dry run before it writes ----
@@ -148,35 +207,39 @@ public sealed class ParentGateTests : IDisposable
         new() { new() { ["formid"] = _child.ToString(), ["field_path"] = "Placement.Position", ["value"] = "40,50,60" } };
 
     [Fact]
-    public void TheRepairsCallCarriesTheChoicesForItsPatchOnly()
+    public async Task TheRepairsCallCarriesTheChoicesForTheRecordsItCarries()
     {
-        var bare = RepairParentGate.Args(MoveOps(), Plugin, Output);
+        var bare = RepairParentGate.Args(MoveOps(), Plugin, Output, SentChoices.None(Target));
         Assert.False(bare.ContainsKey("parent_takes"));
         Assert.Equal(_patch, bare["patch"]);
-        ParentTakesSeam.Offer(Plugin, _cell, new[] { new ParentTake(_cell, "Lighting.AmbientColor", "Lux.esp") });
+        Choose("Lighting.AmbientColor", "Lux.esp");
+        var notCarried = new FormKey(Master, 0xABC);
+        ParentChoices.Offer(Target, notCarried, new[] { new ParentTake(notCarried, "WaterHeight", "Skyrim.esm") });
         try
         {
-            var args = RepairParentGate.Args(MoveOps(), Plugin, Output);
+            await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
+            var sent = await RepairParentGate.ChoicesForAsync(writer, MoveOps(), Plugin, Output);
+            var args = RepairParentGate.Args(MoveOps(), Plugin, Output, sent);
+            // the repair's own cell's choice is sent; a choice for a record the repair does not carry is not (the write refuses one)
             var row = Assert.Single((List<Dictionary<string, object?>>)args["parent_takes"]!);
-            Assert.Equal(("Lighting.AmbientColor", "Lux.esp"), ((string)row["property"]!, (string)row["plugin"]!));
-            Assert.False(RepairParentGate.Args(MoveOps(), "Other.esp", Output).ContainsKey("parent_takes"));
+            Assert.Equal((_cell.ToString(), "Lighting.AmbientColor", "Lux.esp"), ((string)row["formid"]!, (string)row["property"]!, (string)row["plugin"]!));
         }
-        finally { ParentTakesSeam.Clear(Plugin); }
+        finally { Forget(); ParentChoices.Offer(Target, notCarried, Array.Empty<ParentTake>()); }
     }
 
     [Fact]
     public async Task TheRepairIsRefusedWhileAParentValueIsOpenAndGoesOnOnceChosen()
     {
         await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
-        var open = await RepairParentGate.CheckAsync(writer, RepairParentGate.Args(MoveOps(), Plugin, Output));
+        var open = await RepairParentGate.CheckAsync(writer, RepairParentGate.Args(MoveOps(), Plugin, Output, SentChoices.None(Target)));
         var o = Assert.Single(open);
         Assert.Equal((_cell, "Lighting.AmbientColor"), (o.Record, o.Property));
         var said = new RepairParentsOpen(open, Plugin).Message;
         Assert.Contains("Ambient Color", said); Assert.Contains("Parent records", said); Assert.Contains("not written", said);
         Assert.Empty(Directory.GetFiles(Output, Plugin, SearchOption.AllDirectories));   // the dry run wrote nothing
-        ParentTakesSeam.Offer(Plugin, _cell, new[] { new ParentTake(_cell, "Lighting.AmbientColor", "Lux.esp") });
-        try { Assert.Empty(await RepairParentGate.CheckAsync(writer, RepairParentGate.Args(MoveOps(), Plugin, Output))); }
-        finally { ParentTakesSeam.Clear(Plugin); }
+        Choose("Lighting.AmbientColor", "Lux.esp");
+        try { Assert.Empty(await RepairParentGate.CheckAsync(writer, RepairParentGate.Args(MoveOps(), Plugin, Output, await RepairParentGate.ChoicesForAsync(writer, MoveOps(), Plugin, Output)))); }
+        finally { Forget(); }
     }
 
     [Fact]

@@ -86,7 +86,7 @@ internal sealed class RecordConflictState
     /// <summary>Rows whose value, as planned, the write would refuse (the core's cannot-write sentence).</summary>
     internal int CannotWriteRows => Rows.Count(r => r.CannotWrite is not null);
 
-    /// <summary>The modder's takes, for the write step (<see cref="ParentTakesSeam"/>).</summary>
+    /// <summary>The modder's takes, for the write step (<see cref="ParentChoices"/>).</summary>
     internal IReadOnlyList<ParentTake> Takes => _takes.ToList();
 
     internal event Action? Changed;
@@ -185,26 +185,4 @@ internal sealed class RecordConflictState
             return string.Join(" and ", parts) + ": the patch is not written until you choose a value for " + (n + w == 1 ? "it." : "each.");
         }
     }
-}
-
-/// <summary>The hand-over of the modder's takes to the write step: the view puts them here per patch and record, and the
-/// write (<see cref="PatchWriter.CommitAsync"/>) passes them as <c>parent_takes</c> and the gate plans with them
-/// (<see cref="ParentGate"/>). A written patch's takes are cleared: they are in the patch now.</summary>
-internal static class ParentTakesSeam
-{
-    internal static void Clear(string destination)
-    { lock (Held) foreach (var k in Held.Keys.Where(k => string.Equals(k.Destination, destination, StringComparison.OrdinalIgnoreCase)).ToList()) Held.Remove(k); }
-
-    /// <summary>The takes as the tools' <c>parent_takes</c> rows.</summary>
-    internal static List<Dictionary<string, object?>> Wire(IEnumerable<ParentTake> takes) =>
-        takes.Select(t => new Dictionary<string, object?> { ["formid"] = t.Record.ToString(), ["property"] = t.Property, ["plugin"] = t.Plugin }).ToList();
-
-    static readonly Dictionary<(string Destination, Mutagen.Bethesda.Plugins.FormKey Record), IReadOnlyList<ParentTake>> Held = new();
-
-    internal static void Offer(string destination, Mutagen.Bethesda.Plugins.FormKey record, IReadOnlyList<ParentTake> takes)
-    { lock (Held) Held[(destination, record)] = takes.ToList(); }
-
-    /// <summary>Every take made for <paramref name="destination"/>, across its records.</summary>
-    internal static IReadOnlyList<ParentTake> For(string destination)
-    { lock (Held) return Held.Where(kv => string.Equals(kv.Key.Destination, destination, StringComparison.OrdinalIgnoreCase)).SelectMany(kv => kv.Value).ToList(); }
 }
