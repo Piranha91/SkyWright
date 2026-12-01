@@ -272,6 +272,26 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("not in this scan", plan.Single(p => p.Id == "state.switch-census").Bypass);
     }
 
+    /// <summary>Re-review should-fix 3: the parsed files of an earlier scan are not kept for the window's life; the cache
+    /// holds only the run folder read last.</summary>
+    [Fact]
+    public void TheParseCacheKeepsOnlyTheRunFolderReadLast()
+    {
+        Check("loadability.masters-and-order", "baseline", "scopeprobe", 105, 113);
+        Read(200);
+        Assert.Contains(ScanPipeline.CachedPaths(), p => p.StartsWith(_run, StringComparison.OrdinalIgnoreCase));
+        var other = Path.Combine(Path.GetTempPath(), "hc-wb-pipe-" + Guid.NewGuid().ToString("N"), "run");
+        Directory.CreateDirectory(Path.Combine(other, "runlog", "active"));
+        try
+        {
+            File.WriteAllText(Path.Combine(other, "runlog", "history.jsonl"), "");
+            ScanPipeline.Read(other, Plan(), _t0.AddSeconds(10), ended: false, stopped: false);
+            Assert.DoesNotContain(ScanPipeline.CachedPaths(), p => p.StartsWith(_run, StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(ScanPipeline.CachedPaths(), p => p.StartsWith(other, StringComparison.OrdinalIgnoreCase));
+        }
+        finally { try { Directory.Delete(Path.GetDirectoryName(other)!, true); } catch { } }
+    }
+
     [Fact]
     public void ThePagesOwnSentencesAreOneSentenceInTheModdersWords()
     {

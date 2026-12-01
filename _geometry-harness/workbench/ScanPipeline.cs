@@ -121,6 +121,7 @@ internal static class ScanPipeline
     internal static PipeModel Read(string runDir, IReadOnlyList<PipePlanned> plan, DateTimeOffset now, bool ended, bool stopped,
         IReadOnlyDictionary<string, int>? found = null)
     {
+        Forget(runDir);
         var store = Path.Combine(runDir, "runlog");
         var active = ReadDir(Path.Combine(store, "active")).ToList();
         var history = Cached(Path.Combine(store, "history.jsonl"), p => ProbeRuns.History(p).ToList());
@@ -315,6 +316,18 @@ internal static class ScanPipeline
     // the scan's larger files (history, ledger, plan: about 0.5 MB on a 25-minute scan) are parsed again only when their
     // size or time changes; a read during a write (the file changes under it) is not kept
     static readonly Dictionary<string, (long Length, DateTime Written, object Value)> Parsed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Keep only the parses of files under <paramref name="runDir"/>: an earlier scan's history, ledger and plan
+    /// are not held for the window's life.</summary>
+    static void Forget(string runDir)
+    {
+        var keep = Path.GetFullPath(runDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        lock (Parsed)
+            foreach (var k in Parsed.Keys.Where(k => !Path.GetFullPath(k).StartsWith(keep, StringComparison.OrdinalIgnoreCase)).ToList()) Parsed.Remove(k);
+    }
+
+    /// <summary>The files whose parse is kept now, for tests.</summary>
+    internal static IReadOnlyCollection<string> CachedPaths() { lock (Parsed) return Parsed.Keys.ToList(); }
 
     static T Cached<T>(string path, Func<string, T> read) where T : class
     {
