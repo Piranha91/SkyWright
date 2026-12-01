@@ -19,9 +19,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.0" />
-    <!-- SkillCommandLinesTests read houseCARL's MCP tool methods out of the built housecarl-mcp.dll without loading it
-         (it is built against other versions of the framework's libraries than this test runs on) -->
-    <PackageReference Include="System.Reflection.MetadataLoadContext" Version="9.0.0" />
+    <!-- Named-server tools/list is a run-time data contract, not reflection over the pin. -->
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.2.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -57,12 +56,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\fixtures\skill_tools\skill-tools.json" LogicalName="skill-tools.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="..\..\lookprobe\InactivePatchLook.cs" Link="InactivePatchLook.cs" />
     <Compile Include="..\..\lookprobe\DummyTargetLook.cs" Link="DummyTargetLook.cs" />
     <Compile Include="..\..\lookprobe\ScriptDependencyLook.cs" Link="ScriptDependencyLook.cs" />
-    <!-- adviceprobe's author-stated-order extractor and the shared rules file reader it writes for (AdviceProofTests) -->
-    <Compile Include="..\..\adviceprobe\OrderAdvice.cs" Link="OrderAdvice.cs" />
-    <Compile Include="$(SkyWrightHarness)_shared\OrderRules.cs" Link="OrderRules.cs" />
     <!-- fomodprobe's FOMOD decision model, for proofprobe's moved FOMOD section (FomodProofTests) -->
     <Compile Include="..\..\fomodprobe\FomodModel.cs" Link="FomodModel.cs" />
   </ItemGroup>

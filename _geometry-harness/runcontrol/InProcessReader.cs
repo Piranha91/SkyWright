@@ -5,26 +5,26 @@ using SkyWright.Patch;
 
 namespace RunControl;
 
-/// <summary>The names read with houseCARL's own record reader compiled in (<see cref="HousecarlCalls"/>), no program
+/// <summary>The names read with SkyWright's owned record reader (<see cref="HousecarlCalls"/>), no program
 /// started. It answers the same JSON-RPC lines a reader process would, so the bundle keeps its request and response
-/// transcript; the lines say it was read in process, and by which houseCARL build. It is the names read's reader
+/// transcript; the lines say it was read in process and identify the assemblies loaded. It is the names read's reader
 /// whenever no reader program is named (--reader-cmd, HOUSECARL_RECORD_READER_CMD, the machine file's readerCmd).</summary>
 public static class InProcessReader
 {
     /// <summary>What stands for the reader's command line: no program has this name, so it can never be started.</summary>
-    public const string Command = "<in-process houseCARL>";
+    public const string Command = "<in-process SkyWright>";
 
     /// <summary>The names step's statement of where the reader came from.</summary>
     public const string Source = "in-process";
 
     /// <summary>The name the reader gives itself in the transcript's initialize answer.</summary>
-    public const string ServerName = "houseCARL, in process (no program started)";
+    public const string ServerName = "SkyWright, in process (no program started)";
 
-    /// <summary>What read the names: houseCARL's assemblies as this program loaded them, by content.</summary>
+    /// <summary>What read the names: the owned assemblies as this program loaded them, by content.</summary>
     public static string Identity => HousecarlCalls.Identity;
 }
 
-/// <summary>One conversation answered in process: initialize names houseCARL's build, tools/call runs the tool's own
+/// <summary>One conversation answered in process: initialize identifies the reader build, tools/call runs the tool's own
 /// method on a service over the reader environment's folders (HouseCarl__DataDir, HouseCarl__ModsDir,
 /// HouseCarl__ProfileDir, HOUSECARL_DATA_DIR; optional HouseCarl__Mo2InstanceDir and HouseCarl__OverwriteDir),
 /// and each answer is the line a reader process would write.</summary>
@@ -32,13 +32,19 @@ public sealed class InProcessWire : IReaderWire
 {
     readonly LoadOrderService _svc;
     readonly Queue<string> _out = new();
+    readonly string _serverName;
+    readonly string _serverVersion;
+    readonly bool _externalCaller;
 
-    public InProcessWire(PyDict env)
+    public InProcessWire(PyDict env, string serverName = InProcessReader.ServerName, string? serverVersion = null, bool externalCaller = false)
     {
+        _serverName = serverName;
+        _serverVersion = serverVersion ?? InProcessReader.Identity;
+        _externalCaller = externalCaller;
         string Need(string k) => env.Get(k) is { } v && PyValue.Truthy(v) ? Ev.Str(v)
             : throw new IOException($"the in-process reader needs {k} in its environment, which names the folder it reads");
         string corpus = Checkout.Corpus;
-        if (!File.Exists(corpus)) throw new IOException($"the in-process reader needs houseCARL's rulebook at {corpus}; build SkyWright (scripts\\build.ps1)");
+        if (!File.Exists(corpus)) throw new IOException($"the in-process reader needs SkyWright's rulebook at {corpus}; build SkyWright (scripts\\build.ps1)");
         string? Optional(string k) => env.Get(k) is { } v ? Ev.Str(v) : null;
         var instance = Optional("HouseCarl__Mo2InstanceDir");
         _svc = HousecarlCalls.Open(Need("HouseCarl__DataDir"), Need("HouseCarl__ModsDir"), Need("HouseCarl__ProfileDir"), Need("HOUSECARL_DATA_DIR"), corpus,
@@ -59,8 +65,8 @@ public sealed class InProcessWire : IReaderWire
                     w.WriteString("protocolVersion", m.GetProperty("params").TryGetProperty("protocolVersion", out var pv) ? pv.GetString() : "2025-06-18");
                     w.WriteStartObject("capabilities"); w.WriteEndObject();
                     w.WriteStartObject("serverInfo");
-                    w.WriteString("name", InProcessReader.ServerName);
-                    w.WriteString("version", InProcessReader.Identity);
+                    w.WriteString("name", _serverName);
+                    w.WriteString("version", _serverVersion);
                     w.WriteEndObject();
                 });
                 break;
@@ -71,8 +77,20 @@ public sealed class InProcessWire : IReaderWire
                 if (p.TryGetProperty("arguments", out var a) && a.ValueKind == JsonValueKind.Object)
                     foreach (var kv in a.EnumerateObject()) args[kv.Name] = kv.Value.Clone();
                 string answer; bool error = false;
-                try { answer = HousecarlCalls.Invoke(_svc, tool, args); }
-                catch (InvalidOperationException ex) { answer = "error: " + ex.Message; error = true; }
+                try { answer = ReadToolCalls.Invoke(_svc, tool, args); }
+                catch (InvalidOperationException ex)
+                {
+                    const string blame = "this is a fault in SkyWright.";
+                    string message = ex.Message;
+                    if (_externalCaller)
+                    {
+                        const string oldOwner = "houseCARL's ";
+                        if (message.StartsWith(oldOwner, StringComparison.Ordinal)) message = message[oldOwner.Length..];
+                        if (message.EndsWith(blame, StringComparison.Ordinal))
+                            message = message[..^blame.Length] + "check the tool name and argument names and types, then retry.";
+                    }
+                    answer = "error: " + message; error = true;
+                }
                 Answer(id, w =>
                 {
                     w.WriteStartArray("content");

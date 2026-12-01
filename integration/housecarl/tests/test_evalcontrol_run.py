@@ -232,20 +232,15 @@ ADVICE = "patch.author-advice"
 
 
 def advice_oracles(tmp):
-    """The oracles the app suite held for its trim's patch.author-advice (fixtures/evalrun/expected, before 9D-1), under
-    the same labels, on the overlay over each case's app run: plan (cases 01, 02, 04: applicability yes - the fixture
-    scope records a Nexus id -, status planned) and ledger (case 01's baseline: completed, a catalogue). Case 02's
-    "patch.author-advice is listed under missing (D7)" does not carry over: it was missing because the app's --select
-    skipped it, and the overlay takes no --select (raised for the reviewer, not homed here, as plan_oracles says for the
-    media row)."""
+    """A page alone cannot complete advice: the overlay leaves the row open for a verified reading import."""
     for case in ("case-01-geometry-and-quest", "case-02-select-three-probes", "case-04-blocked-and-budget"):
         run = tmp / f"advice-{case}"
         ER.full_run(run, case, plan_extra=RECORD_EXTRAS.get(case))
         ai = overlay(run)
-        ER.assert_plan(load(ai / "plan.json") or {}, {"plan": {"checks": {ADVICE: {"applicability": "yes", "status": "planned"}}}}, case)
+        ER.assert_plan(load(ai / "plan.json") or {}, {"plan": {"checks": {ADVICE: {"applicability": "yes", "status": "author-reading"}}}}, case)
         if case == "case-01-geometry-and-quest":
             ER.assert_ledger(load(ai / "ledger.json") or {},
-                             {"ledger": {f"{ADVICE}__baseline": {"execution": "completed", "detector": "catalogue", "rejection": None}}}, case)
+                             {"ledger": {f"{ADVICE}__baseline": {"execution": "author-reading", "detector": None, "rejection": None}}}, case)
 
 
 def case_803(tmp):
@@ -263,7 +258,7 @@ def case_803(tmp):
     r = evalcontrol(["bundle", "--run", ai, "--out", aib], cwd=run)
     expect(r.returncode, 0, f"{case}: premise - the overlay bundles")
     rows = [(a.get("checkId"), a.get("armId")) for a in ((load(ai / "disposition.json") or {}).get("discovery") or {}).get("advice") or []]
-    expect(rows, [("patch.author-advice", "baseline")], f"{case}: premise - the overlay's disposition carries the advice of its adviceprobe receipt")
+    expect(rows, [("patch.author-advice", "baseline")], f"{case}: premise - the overlay's disposition carries its explicitly unread author-advice row")
     spec = importlib.util.spec_from_file_location("evalreport_case_803", SW.MODULE / "evalreport.py")
     er = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(er)
@@ -438,7 +433,7 @@ def overlay_verify(tmp):
     app_run = tmp / f"{case}-run"
     app_programs = ((load(app_run / "plan.json") or {}).get("toolIdentity") or {}).get("programs") or {}
     ov_programs = ((load(run / "plan.json") or {}).get("toolIdentity") or {}).get("programs") or {}
-    module = {"probe:patchfind", "probe:fomodprobe", "probe:poolprobe", "probe:adviceprobe"}
+    module = {"probe:patchfind", "probe:fomodprobe", "probe:poolprobe"}
     expect(sorted(module & set(app_programs)), [], f"{case}: runcontrol's own plan holds no identity for a module probe")
     check(bool(module & set(ov_programs)), f"{case}: the overlay plan freezes its module probes ({sorted(module & set(ov_programs))})")
     # evalcontrol plan --probe-cmd stands in only this module's own probes, refused in one sentence otherwise

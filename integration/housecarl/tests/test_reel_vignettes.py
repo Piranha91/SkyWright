@@ -1737,7 +1737,7 @@ def names_reel(tmp: Path, mode=None, stub_mode=None, mod_name=(), **fx):
     marker = tmp / "stub-started.txt"
     a = ap_.Namespace(mod_name=list(mod_name), patch_search=str(sp), capture_results=[], captures_final=False,
                       nexus_names=mode or "offline",
-                      nexus_reader_cmd=(f'"{sys.executable}" "{stub}" "{marker}" {stub_mode}' if stub_mode else None))
+                      nexus_reader_cmd=f'"{sys.executable}" "{stub}" "{marker}" {stub_mode or "ok"}')
     old = os.environ.get("HOUSECARL_NEXUS_CATALOG_DIR")
     os.environ["HOUSECARL_NEXUS_CATALOG_DIR"] = str(store)
     try:

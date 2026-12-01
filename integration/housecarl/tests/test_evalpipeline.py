@@ -249,6 +249,10 @@ def case_57_the_report_stage_plans_with_the_capture_closed():
         assert "--captures-final" in closed, f"the report stage's plan says the capture is closed, got {closed}"
         assert "--captures-final" not in EP.report_plan_argv(ctx, {"keys": []}, out / "p"), \
             "a plan inside the capture rounds still asks for captures"
+        assert closed[closed.index("--nexus-names") + 1] == "offline", "an entry with no fetch request must stay offline"
+        ctx.entry["nexusNames"] = "fetch"
+        requested = EP.report_plan_argv(ctx, {"keys": []}, out / "p")
+        assert requested[requested.index("--nexus-names") + 1] == "fetch", "an explicit fetch request must remain available"
     assert "final=True" in inspect.getsource(EP.stage_report), "the report stage plans with the capture closed"
 
 

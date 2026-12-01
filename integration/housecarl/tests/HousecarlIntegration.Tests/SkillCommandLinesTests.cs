@@ -10,9 +10,10 @@ namespace SkyWright.Engine.Tests;
 /// <summary>Every command line in the world-edit-compatibility skill resolves: each program, verb, flag, MCP tool,
 /// parameter and path it names exists, checked against the programs' own option parsing.
 /// <list type="bullet">
-/// <item>houseCARL's MCP tools: the [McpServerTool] methods of the module's built housecarl-mcp.dll, their parameters,
-/// and the properties of a parameter whose type is a class (plugins= is RecordsScope). A JsonElement parameter's members
-/// cannot be read off its type; they are listed as unchecked, by name.</item>
+/// <item>houseCARL's MCP tools: tools/list from a server explicitly named by WB_HOUSECARL_LAUNCH, its parameters,
+/// and explicit object members in its inputSchema (including plugins=). Opaque schemas and MCP lines with no named
+/// server or without SKYWRIGHT_TEST_NAMED_SERVER=1 are listed as unchecked, by name;
+/// an opted-in named server that fails is a failed check.</item>
 /// <item>Python tools: argparse's own --help, per subcommand.</item>
 /// <item>evalcontrol: the per-verb table its parser consults (Args.Takes), from the module's built evalcontrol.dll.</item>
 /// <item>runcontrol, switchprobe, nearprobe (plain args[i] parsers, no per-verb table): their row in docs/run-coverage.json,
@@ -51,7 +52,7 @@ public sealed class SkillCommandLinesTests
     /// the list is the program's whole flag set).</summary>
     sealed record Options(string Program, string How, IReadOnlySet<string> Verbs, Func<string?, IReadOnlySet<string>> Flags);
 
-    sealed record Tool(string Name, IReadOnlyDictionary<string, Type> Parameters);
+    sealed record Tool(string Name, IReadOnlyDictionary<string, JsonElement> Parameters);
 
     sealed class Known
     {
@@ -59,31 +60,21 @@ public sealed class SkillCommandLinesTests
         public readonly Dictionary<string, JsonElement> Rows = new(StringComparer.Ordinal);
         readonly Dictionary<string, Options?> _options = new(StringComparer.Ordinal);
         readonly string _checkout;
-        public int TypesNotLoaded { get; }
+        public string? McpUnchecked { get; }
+        public string McpSource { get; }
 
-        public Known()
+        public static async Task<Known> Named() => new(await NamedServerTools.ReadAsync(Environment.GetEnvironmentVariable("WB_HOUSECARL_LAUNCH"),
+            allowLaunch: Environment.GetEnvironmentVariable("SKYWRIGHT_TEST_NAMED_SERVER") == "1"));
+
+        public Known(NamedServerTools listing)
         {
             _checkout = Checkout();
-            // Read as metadata, not loaded: the server is built against other versions of the framework's libraries than
-            // this test runs on. A type whose metadata would not resolve is counted (and printed), so a tool class among
-            // them shows as a tool not found, never as a pass.
-            var server = ModuleTool("housecarl-mcp");
-            var paths = Directory.GetFiles(server, "*.dll").Concat(Directory.GetFiles(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "*.dll"))
-                .GroupBy(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase).Select(g => g.First());
-            var mlc = new MetadataLoadContext(new PathAssemblyResolver(paths));
-            var mcp = mlc.LoadFromAssemblyPath(Path.Combine(server, "housecarl-mcp.dll"));
-            Type[] types;
-            try { types = mcp.GetTypes(); }
-            catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t is not null).ToArray()!; TypesNotLoaded = ex.Types.Count(t => t is null); }
-            static Type Plain(Type t) => t.IsGenericType && t.GetGenericTypeDefinition().FullName == "System.Nullable`1" ? t.GetGenericArguments()[0] : t;
-            foreach (var t in types)
-                foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-                {
-                    var attr = m.GetCustomAttributesData().FirstOrDefault(a => a.AttributeType.Name == "McpServerToolAttribute");
-                    if (attr?.NamedArguments.FirstOrDefault(n => n.MemberName == "Name").TypedValue.Value is not string name) continue;
-                    Tools[name] = new Tool(name, m.GetParameters().Where(p => p.Name is not null)
-                        .ToDictionary(p => p.Name!, p => Plain(p.ParameterType), StringComparer.Ordinal));
-                }
+            McpUnchecked = listing.UncheckedReason;
+            McpSource = listing.SourceLabel;
+            foreach (var (name, schema) in listing.Schemas)
+                Tools[name] = new Tool(name, schema.TryGetProperty("properties", out var props)
+                    ? props.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.Ordinal)
+                    : new Dictionary<string, JsonElement>());
             using var cov = JsonDocument.Parse(File.ReadAllText(Path.Combine(_checkout, "docs", "run-coverage.json")));
             foreach (var row in cov.RootElement.GetProperty("entryPoints").EnumerateArray())
                 Rows[row.GetProperty("id").GetString()!] = row.Clone();
@@ -175,12 +166,10 @@ public sealed class SkillCommandLinesTests
             psi.ArgumentList.Add(script);
             foreach (var v in verb) psi.ArgumentList.Add(v);
             psi.ArgumentList.Add("--help");
-            using var p = Process.Start(psi)!;
-            var o = p.StandardOutput.ReadToEndAsync();
-            var e = p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(60_000)) { p.Kill(true); throw new TimeoutException($"python {script} --help did not finish"); }
-            if (p.ExitCode != 0) throw new InvalidOperationException($"python {Path.GetFileName(script)} {string.Join(' ', verb)} --help exited {p.ExitCode}: {e.Result}");
-            return o.Result;
+            string program = $"python {Path.GetFileName(script)} {string.Join(' ', verb)} --help";
+            var (exit, stdout, stderr) = ModuleTestProcess.Run(psi, program, runMilliseconds: 60_000);
+            if (exit != 0) throw new InvalidOperationException($"{program} exited {exit}: {stderr}");
+            return stdout;
         }
     }
 
@@ -311,17 +300,34 @@ public sealed class SkillCommandLinesTests
         string checkout = Checkout();
         string appData = Path.Combine(checkout, "bin", Configuration(), "net10.0-windows10.0.19041.0", "Data");
 
+        Tool? NamedTool(Line line, string name)
+        {
+            if (k.McpUnchecked is { } why) { r.Unchecked.Add($"line {line.At}: {name} ({why})"); return null; }
+            if (!k.Tools.TryGetValue(name, out var tool)) { r.Problems.Add($"line {line.At}: {k.McpSource} contains no tool {name}"); return null; }
+            r.Checked.Add($"line {line.At}: {name} ({k.McpSource})");
+            return tool;
+        }
+
         void Parameter(Line l, Tool tool, string key, string value)
         {
-            if (!tool.Parameters.TryGetValue(key, out var type)) { r.Problems.Add($"line {l.At}: {tool.Name} has no parameter {key}= ({l.Text})"); return; }
-            r.Checked.Add($"line {l.At}: {tool.Name} {key}= (houseCARL's tool method)");
+            if (!tool.Parameters.TryGetValue(key, out var schema)) { r.Problems.Add($"line {l.At}: {tool.Name} has no parameter {key}= ({l.Text})"); return; }
+            r.Checked.Add($"line {l.At}: {tool.Name} {key}= ({k.McpSource} inputSchema)");
             if (!value.TrimStart().StartsWith('{')) return;
             var members = ObjectKeys(value.Trim());
-            if (type.Name == "JsonElement") { foreach (var m in members) r.Unchecked.Add($"{tool.Name} {key}={{\"{m}\"}} (a JsonElement parameter)"); return; }
-            if (!type.IsClass || type.FullName == "System.String" || type.IsArray) { r.Problems.Add($"line {l.At}: {tool.Name} {key}= takes {type.Name}, not an object ({l.Text})"); return; }
-            var props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
-            foreach (var m in members)
-                if (!props.Contains(m)) r.Problems.Add($"line {l.At}: {tool.Name} {key}= has no member \"{m}\" ({type.Name}; {l.Text})");
+            if (schema.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object)
+            {
+                var props = properties.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+                foreach (var member in members)
+                    if (!props.Contains(member)) r.Problems.Add($"line {l.At}: {tool.Name} {key}= has no member \"{member}\" (inputSchema; {l.Text})");
+                return;
+            }
+            if (schema.TryGetProperty("type", out var type))
+            {
+                bool objectAllowed = type.ValueKind == JsonValueKind.String ? type.GetString() == "object"
+                    : type.ValueKind == JsonValueKind.Array && type.EnumerateArray().Any(t => t.GetString() == "object");
+                if (!objectAllowed) { r.Problems.Add($"line {l.At}: {tool.Name} {key}= does not take an object ({l.Text})"); return; }
+            }
+            foreach (var member in members) r.Unchecked.Add($"{tool.Name} {key}={{\"{member}\"}} (the advertised schema has no explicit object members)");
         }
 
         void Program(Line l, string id, List<string> words)
@@ -357,12 +363,12 @@ public sealed class SkillCommandLinesTests
         (string Kind, string Name, List<string> After)? Head(string text)
         {
             var call = Regex.Match(text, @"^([a-z_]+)\((.*)\)\s*$", RegexOptions.Singleline);
-            if (call.Success && k.Tools.ContainsKey(call.Groups[1].Value)) return ("call", call.Groups[1].Value, new() { call.Groups[2].Value });
+            if (call.Success && call.Groups[1].Value.StartsWith("housecarl_", StringComparison.Ordinal)) return ("call", call.Groups[1].Value, new() { call.Groups[2].Value });
             var words = Words(text);
             if (words.Count == 0) return null;
             int s = words[0] == "python" ? 1 : 0;
             if (s >= words.Count) return null;
-            if (k.Tools.ContainsKey(words[s])) return ("tool", words[s], words.Skip(s + 1).ToList());
+            if (words[s].StartsWith("housecarl_", StringComparison.Ordinal)) return ("tool", words[s], words.Skip(s + 1).ToList());
             if (k.RowOf(words[s]) is { } id) return ("program", id, words.Skip(s + 1).ToList());
             return null;
         }
@@ -381,13 +387,15 @@ public sealed class SkillCommandLinesTests
             var head = Head(text);
             if (head is { Kind: "call" } c)
             {
-                foreach (var (key, value) in Arguments(c.After[0])) Parameter(l, k.Tools[c.Name], key, value);
+                if (NamedTool(l, c.Name) is { } tool)
+                    foreach (var (key, value) in Arguments(c.After[0])) Parameter(l, tool, key, value);
                 continue;
             }
             if (head is { Kind: "tool" } t)
             {
-                foreach (var w in t.After.Where(w => w.Contains('=')))
-                    Parameter(l, k.Tools[t.Name], w.Split('=')[0], w[(w.IndexOf('=') + 1)..]);
+                if (NamedTool(l, t.Name) is { } tool)
+                    foreach (var w in t.After.Where(w => w.Contains('=')))
+                        Parameter(l, tool, w.Split('=')[0], w[(w.IndexOf('=') + 1)..]);
                 continue;
             }
             if (head is { Kind: "program" } p) { Program(l, p.Name, p.After); CheckPaths(l, Words(text)); continue; }
@@ -408,7 +416,8 @@ public sealed class SkillCommandLinesTests
                 var tools = Named(kind => kind is "call" or "tool");
                 var key = text[..text.IndexOf('=')];
                 if (tools.Count == 0) { r.Problems.Add($"line {l.At}: the parameter `{text}` names no houseCARL tool in its paragraph or the block above it, so which tool takes it cannot be checked"); continue; }
-                var owner = tools.FirstOrDefault(tn => k.Tools[tn].Parameters.ContainsKey(key));
+                if (k.McpUnchecked is { } why) { r.Unchecked.Add($"line {l.At}: {text} of {string.Join(", ", tools)} ({why})"); continue; }
+                var owner = tools.FirstOrDefault(tn => k.Tools.TryGetValue(tn, out var tool) && tool.Parameters.ContainsKey(key));
                 if (owner is null) r.Problems.Add($"line {l.At}: none of {string.Join(", ", tools)} takes {key}= ({text})");
                 else Parameter(l, k.Tools[owner], key, text[(text.IndexOf('=') + 1)..]);
                 continue;
@@ -445,7 +454,7 @@ public sealed class SkillCommandLinesTests
                 string[] bases = w.StartsWith("SW/", StringComparison.Ordinal) ? new[] { Path.Combine(checkout, w[3..]) }
                     : w.StartsWith("references/", StringComparison.Ordinal) ? new[] { Path.Combine(skillDir, w) }
                     : w.StartsWith("Data/", StringComparison.Ordinal) ? new[] { Path.Combine(appData, w[5..]) }
-                    : new[] { Path.Combine(checkout, w), Path.Combine(checkout, "external", "houseCARL", w) };
+                    : new[] { Path.Combine(checkout, w) };
                 if (bases.Any(b => File.Exists(b) || Directory.Exists(b))) r.Checked.Add($"line {l.At}: path {w}");
                 else r.Problems.Add($"line {l.At}: the path {w} does not exist (looked at {string.Join(", ", bases)})");
             }
@@ -472,10 +481,10 @@ public sealed class SkillCommandLinesTests
     }
 
     [Fact]
-    public void Every_command_line_in_world_edit_compatibility_resolves()
+    public async Task Every_command_line_in_world_edit_compatibility_resolves()
     {
-        var k = new Known();
-        _out.WriteLine($"houseCARL's MCP tools read: {k.Tools.Count} ({string.Join(", ", k.Tools.Keys.Order(StringComparer.Ordinal))}); types of housecarl-mcp.dll not loaded: {k.TypesNotLoaded}");
+        var k = await Known.Named();
+        _out.WriteLine($"named server MCP tools read: {k.Tools.Count}; {k.McpUnchecked ?? "tools/list received"}");
         var r = Resolve(SkillText(), SkillDir(), k);
         Print(r);
         Assert.True(r.Problems.Count == 0, $"{r.Problems.Count} command line part(s) do not resolve:\n" + string.Join("\n", r.Problems));
@@ -484,9 +493,9 @@ public sealed class SkillCommandLinesTests
 
     // The four reference files beside the skill hold no command line the check would have to read.
     [Fact]
-    public void The_skills_references_hold_no_unresolved_command()
+    public async Task The_skills_references_hold_no_unresolved_command()
     {
-        var k = new Known();
+        var k = await Known.Named();
         foreach (var f in Directory.GetFiles(Path.Combine(SkillDir(), "references"), "*.md"))
         {
             var r = Resolve(File.ReadAllText(f), Path.GetDirectoryName(f)!, k);
@@ -517,6 +526,45 @@ public sealed class SkillCommandLinesTests
         Assert.True(File.Exists(exe), $"following the skill's instruction gives {exe}, which does not exist");
     }
 
+    static string RecordedToolJson()
+    {
+        using var stream = typeof(SkillCommandLinesTests).Assembly.GetManifestResourceStream("skill-tools.json")!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    static Known RecordedKnown()
+    {
+        using var doc = JsonDocument.Parse(RecordedToolJson());
+        return new Known(NamedServerTools.FromJson(doc.RootElement));
+    }
+
+    [Fact]
+    public async Task Without_a_named_server_MCP_lines_are_unchecked_not_passed()
+    {
+        var k = new Known(await NamedServerTools.ReadAsync(null));
+        var r = Resolve("```\nhousecarl_records(plugins={\"names\":[\"A.esp\"]}, to_file=\"x\")\n```", SkillDir(), k);
+        Print(r);
+        Assert.Empty(r.Problems);
+        Assert.Empty(r.Checked);
+        Assert.Contains(r.Unchecked, x => x.Contains("housecarl_records") && x.Contains("no server named"));
+    }
+
+    [Fact]
+    public void The_recorded_schema_checks_nested_members_and_unknown_tool_names()
+    {
+        const string good = "```\nhousecarl_records(plugins={\"names\":[\"A.esp\"]})\n```";
+        var k = RecordedKnown();
+        var recorded = Resolve(good, SkillDir(), k);
+        Assert.Empty(recorded.Problems);
+        Assert.All(recorded.Checked, line => Assert.Contains("recorded tools/list snapshot", line));
+        Assert.Contains(Resolve(good.Replace("names", "nmaes"), SkillDir(), k).Problems, p => p.Contains("nmaes"));
+        Assert.Contains(Resolve(good.Replace("housecarl_records", "housecarl_recrods"), SkillDir(), k).Problems, p => p.Contains("housecarl_recrods"));
+        var full = Resolve(SkillText(), SkillDir(), k);
+        Print(full);
+        Assert.Empty(full.Problems);
+    }
+
     // The resolver's own sabotage arm: one flag and one MCP parameter misspelt in a copy of the skill; both are named.
     [Fact]
     public void A_copy_with_a_misspelt_flag_and_parameter_fails_naming_both()
@@ -526,7 +574,7 @@ public sealed class SkillCommandLinesTests
         Assert.True(Regex.Matches(text, Regex.Escape(flag)).Count == 1, $"the skill should name `{flag}` exactly once (in step 3's nearprobe line)");
         Assert.True(Regex.Matches(text, Regex.Escape(param)).Count == 1, $"the skill should name `{param}` exactly once (in step 3's seeds line)");
         var bad = text.Replace(flag, "--withn 0").Replace(param, "tofile=\"<abs>/seeds.jsonl\"");
-        var r = Resolve(bad, SkillDir(), new Known());
+        var r = Resolve(bad, SkillDir(), RecordedKnown());
         Print(r);
         Assert.Contains(r.Problems, p => p.Contains("--withn"));
         Assert.Contains(r.Problems, p => p.Contains("tofile="));

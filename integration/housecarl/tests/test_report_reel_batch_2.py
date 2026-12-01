@@ -37,7 +37,6 @@ REGISTRY = ROOT / "data/check-registry.json"
 BASE, A, B, OTHER, PATCH = P.BASE, P.MOD_A, P.MOD_B, P.OTHER, P.PATCH
 CONTACT, RECORDS = P.CONTACT, P.RECORDS
 ADVICE = "patch.author-advice"
-P.PROBE.setdefault(ADVICE, "adviceprobe")
 
 
 def pred_of(plan):
@@ -383,12 +382,16 @@ def c1812_recorder_never_records_unread_as_none():
 
 # ---------------------------------------------------------------------------------- 4. the author-advice count
 
-def advice_doc(rules=0, clashes=1):
-    return {"rules": [{"before": "X.esp", "after": "Y.esp"}] * rules,
-            "clashes": [{"namedModId": 9002, "namedModName": "Beta - A Shrine Overhaul", "pageModId": 9001,
-                         "page": "https://www.nexusmods.com/skyrimspecialedition/mods/9001", "readDate": "2026-11-08",
-                         "line": "Not compatible with Beta - A Shrine Overhaul", "symptom": "the trapdoor is blocked"}]
-            * clashes, "statements": []}
+def advice_doc():
+    return {"checkId": ADVICE, "armId": "baseline", "label": "AI reading of the author's page", "readingStatus": "read",
+            "model": "synthetic-test-model", "rules": 0, "clashCount": 0,
+            "pages": [{"pageId": 9001, "availability": "available", "reading": "read", "url": "https://example.invalid/9001", "readDate": "2026-11-08"}],
+            "claims": [{"interpretation": "The model reads a clash with Beta - A Shrine Overhaul", "symptom": "the trapdoor is blocked",
+                        "conditionResult": {"text": "if the north entrance is installed", "state": "unknown", "reason": "installer selection unknown"},
+                        "resolution": {"status": "cannot-be-resolved", "reason": "no exact filename confirmed", "mentions": []},
+                        "quotes": [{"passageId": "p000001", "start": 0, "end": 42, "quote": "Synthetic Beta entrance conflict wording."}],
+                        "source": "https://example.invalid/9001"}],
+            "statementsNote": "Quotations were checked; the model owns the interpretation."}
 
 
 def c1813_registry_v3_bundle_unchanged():
@@ -403,7 +406,7 @@ def c1813_registry_v3_bundle_unchanged():
     return ok, f"the v3 bundle's line {f_.get('plain')!r}"
 
 
-def advice_bundle(advice):
+def advice_bundle(advice, completed=True):
     """A bundle whose disposition holds an author-advice catalogue row with no rule found and `advice` as its
     discovery.advice: (the catalogue finding, the evidence index)."""
     arms = [P.arm("baseline", [BASE, OTHER, A, B], kind="baseline"), P.arm("without-a", [BASE, OTHER, B])]
@@ -411,13 +414,14 @@ def advice_bundle(advice):
     with tempfile.TemporaryDirectory() as td:
         bdir = P.make_bundle(Path(td) / "bundle", arms, res, [A])
         disp = json.loads((bdir / "disposition.json").read_text(encoding="utf-8"))
-        disp["evaluation"].setdefault("completedCatalogues", []).append(
-            {"checkId": ADVICE, "armId": "baseline", "count": 0, "unit": "rows", "kind": "discovery"})
+        if completed:
+            disp["evaluation"].setdefault("completedCatalogues", []).append(
+                {"checkId": ADVICE, "armId": "baseline", "count": 0, "unit": "rows", "kind": "discovery"})
         disp["discovery"] = {"advice": advice}
         (bdir / "disposition.json").write_text(json.dumps(disp), encoding="utf-8")
         reg = json.loads((bdir / "registry" / "check-registry.json").read_text(encoding="utf-8"))
         reg["checks"].append({"id": ADVICE, "family": "patch", "title": "The patch author's stated requirements",
-                              "adapter": {"exe": "adviceprobe"}})
+                              "adapter": {"kind": "author-reading"}})
         (bdir / "registry" / "check-registry.json").write_text(json.dumps(reg), encoding="utf-8")
         pr = json.loads(P.PRIORITIES.read_text(encoding="utf-8"))
         settings = {"mode": "concise", "layout": "normal", "maxPages": 8,
@@ -430,36 +434,29 @@ def advice_bundle(advice):
 
 
 def c1810_index_says_the_stated_clash():
-    """Item 4: the evidence index's line for the author-advice catalogue says the clash the page states (the
-    disposition's discovery.advice already records it), never a bare "0 rows"."""
-    arms = [P.arm("baseline", [BASE, OTHER, A, B], kind="baseline"), P.arm("without-a", [BASE, OTHER, B])]
-    res = {(CONTACT, "baseline"): [], (CONTACT, "without-a"): []}
-    with tempfile.TemporaryDirectory() as td:
-        bdir = P.make_bundle(Path(td) / "bundle", arms, res, [A])
-        disp = json.loads((bdir / "disposition.json").read_text(encoding="utf-8"))
-        disp["evaluation"].setdefault("completedCatalogues", []).append(
-            {"checkId": ADVICE, "armId": "baseline", "count": 0, "unit": "rows", "kind": "discovery"})
-        disp["discovery"] = {"advice": [{"checkId": ADVICE, "armId": "baseline", "rules": 0, "clashCount": 1,
-                                         "clashes": advice_doc()["clashes"]}]}
-        (bdir / "disposition.json").write_text(json.dumps(disp), encoding="utf-8")
-        reg = json.loads((bdir / "registry" / "check-registry.json").read_text(encoding="utf-8"))
-        reg["checks"].append({"id": ADVICE, "family": "patch", "title": "The patch author's stated requirements",
-                              "adapter": {"exe": "adviceprobe"}})
-        (bdir / "registry" / "check-registry.json").write_text(json.dumps(reg), encoding="utf-8")
-        pr = json.loads(P.PRIORITIES.read_text(encoding="utf-8"))
-        conc, page = pr.get("concise") or {}, pr.get("page") or {}
-        settings = {"mode": "concise", "layout": "normal", "maxPages": 8,
-                    "page": {"size": "A4", "marginMm": 16, "baseFontPt": 10.5}, "declaredPatches": [],
-                    "rowsPerGroup": 3, "figuresPerFinding": 1, "reel": {}}
-        plan = R.compile_plan(bdir, {"bundle": {"complete": True}}, settings, pr, str(bdir))
-        view = R.effective_view(plan, 3, 1, pr, "normal")
-        out = R.render_all(plan, view, Path(td) / "out", "")
-    f_ = next((f for f in plan.get("findings") or [] if f.get("checkId") == ADVICE), {})
-    index = out["evidence-index.md"]
-    line = next((ln for ln in index.splitlines() if "catalogued" in ln and "baseline" in ln
-                 and (f_.get("plain") or "\0")[:20] in ln), f_.get("plain") or "")
-    ok = bool(f_) and "Beta - A Shrine Overhaul" in str(f_.get("plain")) and "0 rows" not in str(f_.get("plain"))
-    return ok, f"the catalogue line {f_.get('plain')!r}"
+    """Quoted model advice retains unresolved names, conditions and symptoms without claiming an order fixes it."""
+    finding, index = advice_bundle([advice_doc()])
+    required = ["AI reading of the author's page", "Beta - A Shrine Overhaul", "the trapdoor is blocked",
+                "if the north entrance is installed", "unknown", "cannot-be-resolved", "Synthetic Beta entrance conflict wording.",
+                "https://example.invalid/9001"]
+    missing = [x for x in required if x not in finding.get("plain", "") or x not in index]
+    return not missing and "0 rows" not in finding.get("plain", ""), f"missing reading detail: {missing}"
+
+
+def c1815_no_page_is_unassessed():
+    row = advice_doc()
+    row.update(readingStatus="not-read", claims=[], pages=[{"pageId": 9001, "availability": "unavailable", "reason": "No saved page supplied"}])
+    finding, index = advice_bundle([row], completed=False)
+    return (finding.get("kind") == "unassessed" and "unavailable" in index and "No saved page supplied" in index
+            and "author says nothing" not in index), finding.get("plain")
+
+
+def c1816_page_without_reading_is_unassessed():
+    row = advice_doc()
+    row.update(readingStatus="not-read", claims=[], pages=[{"pageId": 9001, "availability": "available", "reading": "not-read"}])
+    finding, index = advice_bundle([row], completed=False)
+    return (finding.get("kind") == "unassessed" and "available but no model reading" in index
+            and "0 rows catalogued" not in finding.get("plain", "")), finding.get("plain")
 
 
 # ------------------------------------------------------------------------ 5. media from further siblings
@@ -535,6 +532,8 @@ CASES = [
     ("C1812-recorder-unread-by-construction", c1812_recorder_never_records_unread_as_none),
     ("C1810-index-says-clash", c1810_index_says_the_stated_clash),
     ("C1813-registry-v3-bundle", c1813_registry_v3_bundle_unchanged),
+    ("C1815-no-page", c1815_no_page_is_unassessed),
+    ("C1816-no-reading", c1816_page_without_reading_is_unassessed),
     ("C1811-sibling-media", c1811_reel_reads_media_of_the_sibling_holding_the_setup),
 ]
 

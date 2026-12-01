@@ -1,0 +1,54 @@
+{
+  "pin": "0ddd0592",
+  "sourceMain": "6211c84879fb787b72e4f088347436ff5d5fbd0a",
+  "command": "\"<CHECKOUT>\\integration\\housecarl\\bin\\Release\\Tools\\housecarl-mcp\\housecarl-mcp.exe\" \"--HouseCarl:CorpusPath=<CHECKOUT>\\generated\\corpus.json\"",
+  "environment": {
+    "HouseCarl__DataDir": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\Data",
+    "HouseCarl__ModsDir": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\mods",
+    "HouseCarl__ProfileDir": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\profiles\\Default",
+    "HouseCarl__OverwriteDir": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\overwrite",
+    "HOUSECARL_DATA_DIR": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\store",
+    "HOUSECARL_RUNLOG_DIR": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\runlog-pin",
+    "SKYWRIGHT_RUNLOG_DIR": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\runlog-owned"
+  },
+  "initialize": {
+    "result": {
+      "protocolVersion": "2025-06-18",
+      "capabilities": {
+        "logging": {},
+        "tools": {
+          "listChanged": true
+        }
+      },
+      "serverInfo": {
+        "name": "houseCARL",
+        "version": "0.0.0-dev"
+      },
+      "instructions": "houseCARL exposes a full Skyrim Special Edition load order at the data layer, over a live Mod Organizer 2 instance — comprehensive, no-guessing access to every record, script, asset, and runtime layer, beneath xEdit/CK/Synthesis. Reach for these tools whenever a task touches an MO2 modlist, plugins, load order, conflicts, records, scripts, assets, or Skyrim modding. READ/QUERY: any record at its TRUE load-order winner + the conflict tree; batch reads and cross-plugin queries over the whole order; inspect INACTIVE plugins (unchecked, or inside a disabled mod); see through runtime layers xEdit cannot — SKSE-plugin DLLs/configs, and a record after the SkyPatcher INI layer replays; resolve FormID lists, diff a record across plugins, trace a magic effect to all that carry it, run catalogue/audit jobs at scale. WRITE (to a NEW plugin by default; in-place is opt-in, consent-gated): author patches — fields, leveled lists, containers, conditions; create plugins/scripts with fresh FormIDs; remove records; forward a record as a winning override or revert to vanilla; author and validate dialogue/quests. FIX: sweep for dangling refs, missing masters, and broken links; audit the SKSE layer (DLLs that will not load, configs pointing at missing records); resolve VFS file conflicts (which mesh/texture/script wins) and place a winning override; read and edit NIF mesh internals — e.g. the dark-face fix. RESHAPE/DRIVE TOOLS: compact a plugin to ESL carrying its facegen/voice files; merge plugins; copy an NPC appearance to a standalone; decompile .pex to .psc; compile Papyrus; list/extract/repack BSAs. NEXUS (keyless, no browser): search mods, read files/requirements/changelogs, exact-file update checks (start with housecarl_update_status — offline, reads the MO2 cache), identify a file by MD5. Prefer over a browser or web search; each tool's own description carries the specifics. RUNTIME DISTRIBUTION LAYERS — which framework owns a job is decided by what RECEIVES the change: a spell, perk, item, keyword, outfit or faction onto NPCs is SPID, best BY GROUP (faction, race, level, trait); a keyword onto ITEM RECORDS is KID; a record's OWN FIELDS, and an INDIVIDUAL NPC, are SkyPatcher, whose replayed layer housecarl_skypatcher_layer reads. NOTHING houseCARL WRITES WINS UNTIL IT IS ENABLED. A patch plugin, a placed asset and a written .seq do nothing until the user enables that mod in MO2 — a NEW mod folder loads LAST, so enabling is the step, not sorting, while a write into an EXISTING mod keeps that mod's priority and may still need sorting above the current winner — and every read-back describes the WRITTEN FILE, not the load order. NEVER COPY GENERATED OUTPUT: a tool re-derives it on its next run, so it is never copied into an authored patch and never the base for authored work — 'Requiem for the Indifferent.esp'; 'PGPatcher.esp' / 'PG_1.esp'; 'DynDOLOD.esm' / 'DynDOLOD.esp' / 'Occlusion.esp'; a mod folder holding 'NPC_Token.json' or 'ParallaxGen_Diff.json'; a Synthesis, TexGen or xLODGen output folder. A mod that only NAMES a generator ('… Resources', '… Fixes', a downloaded patch) is an INPUT it consumes, not output: patch it normally."
+    },
+    "id": 1,
+    "jsonrpc": "2.0"
+  },
+  "inputs": {
+    "mods\\ReaderMod\\meta.ini": "413c0f7613ef7275f4cba63c9da80c7933cb2c7f8ac9600430ed50af94f54c17",
+    "mods\\ReaderMod\\ReaderFixture.esp": "43b0f02b25a22a240ee5b3f1fe3019199040523a9bb1e0092cf697a84bc26708",
+    "mods\\ReaderMod\\meshes\\reader\\fixture.nif": "a6eee3337430669d0c713abd9b5ad88c27da2a665980f4e49575629a269cf463",
+    "profiles\\Default\\loadorder.txt": "2961371710f725e875c38f49db24b8d94ea89162f08b776c371b4730c67f444d",
+    "profiles\\Default\\modlist.txt": "53a404ec753175693c4bf7786a1b48a0ed60ae3887be2be25b30a848f348214d",
+    "profiles\\Default\\plugins.txt": "51928f4de59da3134d8a0a6b58be6c8ee957322327472d0125f44ff415a07636",
+    "profiles\\Default\\Skyrim.ini": "697d8394f13a4648e68ebaa253e289da7c9d61d8fb8e7aeac621b11080b99aa4",
+    "overwrite\\meshes\\reader\\fixture.nif": "be55ec09d7d1421c5f1eb0de8bc9d95b9257c103778e83693938d8d972757e49"
+  },
+  "binaries": {
+    "housecarl-core.dll": "817274db5a672348fe4b6b43ef47560c33989892c5be1a959b97a10980a5b4e9",
+    "housecarl-mcp.dll": "b2cf5474bb24d6f6f0f0303b7c61ef501cff22a97669a2a39c551708f7d1383c",
+    "housecarl-nexus.dll": "7ba25d8d289f5367fe86382c3224b3aa7c525155f0102313e2158f7b8878a518"
+  },
+  "corpusSha256": "f613409223184eaf6ef8c2200b9d3aca89ad0ad3813ef89c3e20d08d309034f4",
+  "normalization": "fixture path, epoch, render timing, generated spill filename and created timestamp only; raw bodies and whole wire transcript retained beside canonical bodies",
+  "commandRedaction": "Only the checkout location is replaced; original metadata and capture script retained in the private stage-4/fixture-provenance-originals evidence folder.",
+  "artifacts": {
+    "spill.jsonl": "ba425cd5bde04d68c87222a33c272eaed58ef3d4ac7f5fddcdae4c7775007ce7",
+    "to-file.jsonl": "f86dcdc7ee690f2cdd4df7b4914f31f0a9ec62b62523153ef644dbd2158a3c03"
+  }
+}

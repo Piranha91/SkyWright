@@ -92,25 +92,30 @@ def page_name(store: Path, nexus_id) -> tuple[str | None, dict | None]:
 def fetch_pages(ids: list[int], reader_cmd: str | None, store: Path, transcript_dir: Path | None) -> list[dict]:
     """One `housecarl_nexus_catalog add=<id>` per id on one houseCARL server; each recorded with its time and result."""
     import bundleenrich
+    import skywright_paths as SW
+    import evalrecords as ER
     rows = []
     if not ids:
         return rows
-    if not reader_cmd:
+    try:
+        launch = SW.housecarl_launch(reader_cmd)
+    except ValueError as ex:
         return [{"modId": i, "time": _now(), "ok": False,
-                 "result": "no houseCARL server was named to fetch with (--nexus-reader-cmd)"} for i in ids]
+                 "result": f"houseCARL provider unavailable: {str(ex)}"} for i in ids]
     reader = None
     with tempfile.TemporaryDirectory(prefix="hc-modnames-") as tmp:
-        env = {**bundleenrich.private_instance(Path(tmp)), "HOUSECARL_NEXUS_CATALOG_DIR": str(store)}
+        env = {**launch["env"], **bundleenrich.private_instance(Path(tmp)), "HOUSECARL_NEXUS_CATALOG_DIR": str(store)}
         try:
-            reader = bundleenrich.Reader(reader_cmd, env)
-        except (OSError, ValueError, bundleenrich.Refused) as ex:
+            reader = ER.Session(launch.get("argv", launch["cmd"]), env, "mod-names")
+        except (OSError, ValueError, ER.Refusal) as ex:
             return [{"modId": i, "time": _now(), "ok": False,
-                     "result": f"the houseCARL server ({reader_cmd}) could not start: {str(ex).rstrip('.') or type(ex).__name__}"}
+                     "result": f"the houseCARL server ({launch['from']}) could not start: {str(ex).rstrip('.') or type(ex).__name__}"}
                     for i in ids]
         try:
             for i in ids:
                 args = {"add": str(i), "refresh": "if-stale", "max_requests": 1, "format": "json"}
-                row = {"modId": i, "time": _now(), "tool": "housecarl_nexus_catalog", "args": args}
+                row = {"modId": i, "time": _now(), "tool": "housecarl_nexus_catalog", "args": args,
+                       "provider": launch["from"]}
                 try:
                     m = reader.call("tools/call", {"name": "housecarl_nexus_catalog", "arguments": args})
                     res = m.get("result") or {}
@@ -118,7 +123,7 @@ def fetch_pages(ids: list[int], reader_cmd: str | None, store: Path, transcript_
                     err = m.get("error")
                     row["isError"] = bool(res.get("isError")) or err is not None
                     row["result"] = " ".join((str((err or {}).get("message")) if err else text).split())[:400]
-                except (OSError, ValueError, bundleenrich.Refused) as ex:
+                except (OSError, ValueError, ER.Refusal) as ex:
                     row["isError"] = True
                     row["result"] = f"the request failed: {str(ex).rstrip('.') or type(ex).__name__}"
                 row["completed"] = _now()

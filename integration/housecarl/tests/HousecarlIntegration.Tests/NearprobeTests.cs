@@ -67,11 +67,7 @@ static class Nearprobe
         var psi = new ProcessStartInfo(Exe()) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var v in new[] { "HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH" }) psi.Environment.Remove(v);
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
-        var o = p.StandardOutput.ReadToEndAsync();
-        var e = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(120_000)) { p.Kill(true); throw new TimeoutException("nearprobe did not finish in 120 s"); }
-        return (p.ExitCode, o.Result, e.Result);
+        return ModuleTestProcess.Run(psi, "nearprobe");
     }
 
     /// <summary>The program on the laid-out instance with the question's own arguments.</summary>
@@ -495,12 +491,14 @@ public sealed class NearprobeSelectionTests : IClassFixture<NearprobeSelectionWo
         Assert.StartsWith("refused: instance-", Nearprobe.Refusal(r));
     }
 
-    // ---- record types (houseCARL's resolver, reached by reflection) -----------------------------------------------
+    // ---- record types (SkyWright's supported resolver) -----------------------------------------------
 
     [Theory]
     [InlineData("REFR", "Mutagen.Bethesda.Skyrim.IPlacedObjectGetter")]
     [InlineData("ACHR", "Mutagen.Bethesda.Skyrim.IPlacedNpcGetter")]
-    public void Mt1_a_type_resolves_to_houseCARLs_getter_type(string type, string getter)
+    [InlineData("PlacedObject", "Mutagen.Bethesda.Skyrim.IPlacedObjectGetter")]
+    [InlineData("refr", "Mutagen.Bethesda.Skyrim.IPlacedObjectGetter")]
+    public void Mt1_a_type_resolves_to_the_owned_getter_type(string type, string getter)
     {
         var a = Answer("--of", SeedFid, "--within", "0", "--types", type);
         Assert.Equal(new[] { getter }, a.GetProperty("query").GetProperty("typesResolved").EnumerateArray().Select(t => t.GetString()!).ToArray());
@@ -508,20 +506,28 @@ public sealed class NearprobeSelectionTests : IClassFixture<NearprobeSelectionWo
     }
 
     [Fact]
-    public void Mt2_an_unknown_type_is_refused_in_houseCARLs_sentence() =>
+    public void Mt2_an_unknown_type_is_refused_in_the_query_owners_sentence() =>
         Assert.Contains("unknown record type 'QQQQ'", Nearprobe.Refusal(Ask("--of", SeedFid, "--within", "0", "--types", "QQQQ")));
 
-    // In process (not through the command line): when houseCARL's resolver is not where the pin had it, one sentence
-    // names the pin and what to try, never an exception's trace.
     [Fact]
-    public void Mt3_in_process_a_resolver_the_pin_no_longer_has_is_one_sentence()
+    public void Mt3_a_missing_rulebook_is_one_sentence_naming_the_build()
     {
-        var (types, why) = NearProbeMain.ResolveTypes(new[] { "REFR" }, "SkyWright.Patch.NoSuchTypeLookup, SkyWright.Patch");
+        var missing = Path.Combine(Path.GetTempPath(), "missing-rulebook-" + Guid.NewGuid().ToString("N"), "corpus.json");
+        var (types, why) = NearProbeMain.ResolveTypes(new[] { "REFR" }, missing);
         Assert.Null(types);
         Assert.NotNull(why);
-        Assert.Contains("houseCARL", why);
-        Assert.Contains("pin", why);
+        Assert.Contains("SkyWright", why);
+        Assert.Contains("scripts\\build.ps1", why);
+        Assert.Contains(missing, why);
         Nearprobe.OneSentence(why!);
+    }
+
+    [Fact]
+    public void Mt4_alias_and_signature_form_one_union()
+    {
+        var a = Answer("--of", SeedFid, "--within", "0", "--types", "REFR", "--types", "PlacedObject");
+        Assert.Equal(new[] { "Mutagen.Bethesda.Skyrim.IPlacedObjectGetter" },
+            a.GetProperty("query").GetProperty("typesResolved").EnumerateArray().Select(t => t.GetString()!).ToArray());
     }
 
     // ---- the load order --------------------------------------------------------------------------------------------

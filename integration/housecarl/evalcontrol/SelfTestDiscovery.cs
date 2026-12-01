@@ -12,7 +12,7 @@ public static partial class SelfTest
     static void DiscoveryCases(PyDict ka)
     {
         PairCases(D(ka["pairs"]), ka["pairsTree"]);
-        AdviceGenericCases(new PyDict { ["generic"] = ka["generic"] });
+        ModuleGenericCases(new PyDict { ["generic"] = ka["generic"] });
         QualificationCase(D(ka["qualification"]));
         // finalize.json's receipts.roles row 5, moved with the kind (work/9d2/move_roles_row_9d2.py): a module launch
         // kind whose exe names a helper binds it as the emitter, through the kinds this module adds; runcontrol's own

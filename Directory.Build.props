@@ -1,6 +1,6 @@
 <Project>
-  <!-- houseCARL, pinned as the submodule external/houseCARL: the integration module's server program, and houseCARL's
-       generator for the run-coverage and tool-index guards, are built from there. SkyWright's own core and patch layer,
+  <!-- houseCARL, pinned as the submodule external/houseCARL: the app's server-contract tests and the generator for
+       the run-coverage and tool-index guards still build from there until stage 5. SkyWright's own core and patch layer,
        src/SkyWright.Core and src/SkyWright.Patch, were taken from it (decoupling stages 2b + 2c), and so was its rulebook
        generator, src/SkyWright.Rulebook (stage 2d), which scripts\build.ps1 runs into generated\ (SkyWrightRulebook). -->
   <PropertyGroup>
@@ -8,7 +8,7 @@
     <HousecarlSrc>$(HousecarlRoot)src\</HousecarlSrc>
     <!-- SkyWright's own libraries: SkyWright.Engine (the geometry and reach code its probes share) and its tests. -->
     <SkyWrightSrc>$(MSBuildThisFileDirectory)src\</SkyWrightSrc>
-    <!-- The rulebook (corpus.json) SkyWright.Rulebook makes; copied into the app's Data\ and the module's server folder. -->
+    <!-- The rulebook (corpus.json) SkyWright.Rulebook makes; the app and module read the app's Data\ copy. -->
     <SkyWrightRulebook>$(MSBuildThisFileDirectory)generated\corpus.json</SkyWrightRulebook>
     <!-- The SkyRender package version every program builds on. A build can override it (for example
          -p:SkyRenderVersion=4.2.0-preview.1 to test a prerelease from a local feed). 4.1.0 is the floor: the cut-out
@@ -25,7 +25,7 @@
     <!-- Not CET-compatible: under Mod Organizer 2 its usvfs hooks crash a CET (shadow stack) process at start. See https://mutagen-modding.github.io/Mutagen/best-practices/Mo2-Compatibility -->
     <CETCompat>false</CETCompat>
   </PropertyGroup>
-  <!-- The pinned houseCARL projects still built here (its server, for the module and the tests that start it; its
+  <!-- The pinned houseCARL projects still built here (its server, for the app's tests that start it; its
        generator, for the guards) restore from SkyWright's nuget.config, not the pin's, so no restore reads
        external/houseCARL/packages: Nifly comes from SkyWright's packages/local, the same package byte for byte. -->
   <PropertyGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)\').ToUpperInvariant().StartsWith($([System.String]::Copy('$(HousecarlRoot)').ToUpperInvariant())))">
@@ -129,20 +129,25 @@
 
   <!-- After the app builds: the app data and the rulebook the app's patch layer reads (corpus.json) into Data\,
        and the marker that names the layout. The build holds no houseCARL program: the app and runcontrol run their own
-       patch layer (SkyWright.Patch) in process, and houseCARL's server program is the integration module's
-       (SkyWrightIntegrationServer below). A Tools\housecarl-mcp\ left by an older build is removed. -->
+       patch layer (SkyWright.Patch) in process. A Tools\housecarl-mcp\ left by an older build is removed. -->
   <Target Name="SkyWrightLayout" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'workbench'">
     <PropertyGroup>
       <_SwCorpus>$(SkyWrightRulebook)</_SwCorpus>
-      <_SwJson>{ "kind": "skywright-build", "configuration": "$(SkyWrightConfiguration)", "framework": "$(SkyWrightFramework)", "app": "SkyWright.exe", "program": "$(SkyWrightProbes)/{name}/{name}.exe", "tool": "$(SkyWrightTools)/{name}/{name}.exe", "tools": ["runcontrol"], "corpus": "$(SkyWrightData)/corpus.json", "registry": "$(SkyWrightData)/check-registry.json", "severity": "$(SkyWrightData)/workbench-severity.json", "scenePolicy": "$(SkyWrightData)/scene-policy.json" }</_SwJson>
+      <_SwJson>{ "kind": "skywright-build", "configuration": "$(SkyWrightConfiguration)", "framework": "$(SkyWrightFramework)", "app": "SkyWright.exe", "program": "$(SkyWrightProbes)/{name}/{name}.exe", "tool": "$(SkyWrightTools)/{name}/{name}.exe", "tools": ["runcontrol"], "corpus": "$(SkyWrightData)/corpus.json", "reference": "$(SkyWrightData)/reference", "registry": "$(SkyWrightData)/check-registry.json", "severity": "$(SkyWrightData)/workbench-severity.json", "scenePolicy": "$(SkyWrightData)/scene-policy.json" }</_SwJson>
     </PropertyGroup>
     <ItemGroup>
       <_SwDataFiles Include="$(MSBuildThisFileDirectory)data\*" />
+      <_SwReferenceFiles Include="$(MSBuildThisFileDirectory)generated\reference\*.jsonl" />
+      <_SwStaleReferenceFiles Include="$(SkyWrightLayoutRoot)$(SkyWrightData)\reference\*.jsonl"
+                              Exclude="@(_SwReferenceFiles->'$(SkyWrightLayoutRoot)$(SkyWrightData)\reference\%(Filename)%(Extension)')" />
     </ItemGroup>
     <Error Condition="'$([System.IO.Path]::GetFullPath($(OutDir)))' != '$([System.IO.Path]::GetFullPath($(SkyWrightLayoutRoot)))'" Text="the app was built to $(OutDir), but SkyWright's layout is $(SkyWrightLayoutRoot); build without -o or OutputPath (scripts\build.ps1), so the app, its programs and its marker stay together." />
     <RemoveDir Condition="Exists('$(SkyWrightLayoutRoot)$(SkyWrightTools)\housecarl-mcp')" Directories="$(SkyWrightLayoutRoot)$(SkyWrightTools)\housecarl-mcp" />
     <Warning Condition="!Exists('$(_SwCorpus)')" Text="the rulebook $(_SwCorpus) is missing, so SkyWright cannot write patches; run scripts\build.ps1, which makes it." />
     <Copy SourceFiles="@(_SwDataFiles)" DestinationFolder="$(SkyWrightLayoutRoot)$(SkyWrightData)\" SkipUnchangedFiles="true" />
+    <!-- Only generated JSONL references belong to this copy; leave other files alone. -->
+    <Delete Files="@(_SwStaleReferenceFiles)" />
+    <Copy SourceFiles="@(_SwReferenceFiles)" DestinationFolder="$(SkyWrightLayoutRoot)$(SkyWrightData)\reference\" SkipUnchangedFiles="true" />
     <Delete Condition="!Exists('$(_SwCorpus)')" Files="$(SkyWrightLayoutRoot)$(SkyWrightData)\corpus.json" />
     <Copy Condition="Exists('$(_SwCorpus)')" SourceFiles="$(_SwCorpus)" DestinationFolder="$(SkyWrightLayoutRoot)$(SkyWrightData)\" SkipUnchangedFiles="true" />
     <WriteLinesToFile File="$(SkyWrightLayoutRoot)$(SkyWrightLayoutMarker)" Lines="$(_SwJson)" Overwrite="true" WriteOnlyWhenDifferent="true" />
@@ -151,8 +156,8 @@
   <!-- The houseCARL integration module, integration\housecarl\ (its own solution, housecarl-integration.sln, which
        scripts\build.ps1 builds after the app's): AI-facing tools that use SkyWright and that nothing in the app, the
        probes or the scan reads. Its programs build outside the app's build folder, one folder per configuration,
-       integration\housecarl\bin\<Configuration>\: Probes\<name>\ (lookprobe), Tools\winrt-tts\, Tools\evalcontrol\, Tools\housecarl-mcp\
-       (houseCARL's server, built from the pin, with its rulebook), Tests\<name>\, and the
+       integration\housecarl\bin\<Configuration>\: Probes\<name>\ (lookprobe), Tools\winrt-tts\, Tools\evalcontrol\,
+       Tests\<name>\, and the
        marker housecarl-integration-layout.json. The guards learn that folder from here (assembly metadata), so no one
        else spells it. -->
   <PropertyGroup>
@@ -172,25 +177,14 @@
   </PropertyGroup>
   <Target Name="SkyWrightIntegrationLayout" AfterTargets="Build" Condition="'$(_SwInIntegration)' == 'True'">
     <PropertyGroup>
-      <_SwIntJson>{ "kind": "housecarl-integration-build", "configuration": "$(SkyWrightConfiguration)", "program": "$(SkyWrightProbes)/{name}/{name}.exe", "tool": "$(SkyWrightTools)/{name}/{name}.exe", "tools": ["winrt-tts", "housecarl-mcp", "evalcontrol"] }</_SwIntJson>
+      <_SwIntJson>{ "kind": "housecarl-integration-build", "configuration": "$(SkyWrightConfiguration)", "program": "$(SkyWrightProbes)/{name}/{name}.exe", "tool": "$(SkyWrightTools)/{name}/{name}.exe", "tools": ["winrt-tts", "evalcontrol"], "appData": "$([MSBuild]::MakeRelative('$(SkyWrightIntegrationLayoutRoot)', '$(SkyWrightLayoutRoot)$(SkyWrightData)').Replace('\', '/'))" }</_SwIntJson>
     </PropertyGroup>
     <WriteLinesToFile File="$(SkyWrightIntegrationLayoutRoot)$(SkyWrightIntegrationMarker)" Lines="$(_SwIntJson)" Overwrite="true" WriteOnlyWhenDifferent="true" ContinueOnError="WarnAndContinue" />
   </Target>
-  <!-- houseCARL's server program belongs to the module (its AI-facing tools start it; the app runs houseCARL's code in
-       process and holds no server): when the module's solution builds the pin's server project, its output and the
-       rulebook it reads (corpus.json, beside it) go into the module's Tools\housecarl-mcp\. -->
-  <Target Name="SkyWrightIntegrationServer" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'housecarl-mcp' and '$(SolutionName)' == 'housecarl-integration'">
-    <PropertyGroup>
-      <_SwIntCorpus>$(SkyWrightRulebook)</_SwIntCorpus>
-      <_SwIntServer>$(SkyWrightIntegrationLayoutRoot)$(SkyWrightTools)\housecarl-mcp\</_SwIntServer>
-    </PropertyGroup>
-    <ItemGroup>
-      <_SwIntServerFiles Include="$(OutDir)**\*" />
-    </ItemGroup>
-    <Copy SourceFiles="@(_SwIntServerFiles)" DestinationFiles="@(_SwIntServerFiles->'$(_SwIntServer)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
-    <Warning Condition="!Exists('$(_SwIntCorpus)')" Text="the rulebook $(_SwIntCorpus) is missing, so the module's houseCARL server cannot write patches; run scripts\build.ps1, which makes it." />
-    <Delete Condition="!Exists('$(_SwIntCorpus)')" Files="$(_SwIntServer)corpus.json" />
-    <Copy Condition="Exists('$(_SwIntCorpus)')" SourceFiles="$(_SwIntCorpus)" DestinationFolder="$(_SwIntServer)" SkipUnchangedFiles="true" />
+  <!-- Retire only the old bundled server folder on incremental builds. Leave any pin DLL elsewhere visible to
+       the layout check. Only evalcontrol runs this cleanup, so parallel project builds do not race on the folder. -->
+  <Target Name="SkyWrightIntegrationRetiredServer" AfterTargets="Build" Condition="'$(MSBuildProjectName)' == 'evalcontrol'">
+    <RemoveDir Directories="$(SkyWrightIntegrationLayoutRoot)$(SkyWrightTools)\housecarl-mcp" />
   </Target>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'SkyWright.Guards'">
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">

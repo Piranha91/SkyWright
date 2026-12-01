@@ -10,11 +10,13 @@ the port. Each row runs the step with its children stood in for at `evalpipeline
 summary, workers file and log; each import exits as the row says) and compares the children started, what was
 printed, records.json, the folders made, and what the step returned or the sentence it refused with. Cases 58 and 59
 are the facts of the capture's launch: finished arms kept, a per-arm deadline, a backstop that scales with the arms,
-and the machine slot held for that backstop.
+and the machine slot held for that backstop. Stage 4 replaced the obsolete no-reader refusal with
+case_default_reader: the unchanged successful capture row, using the owned default command.
 """
 from __future__ import annotations
 
 import contextlib
+import copy
 import importlib.util
 import io
 import json
@@ -22,6 +24,7 @@ import os
 import sys
 import tempfile
 import traceback
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -345,9 +348,21 @@ def case_in_place_not_measured():
     return same("measured", calls, [])
 
 
+def case_default_reader():
+    row = copy.deepcopy(next(r for r in ROWS if r["name"].startswith("captured and imported:")))
+    row["machine"] = {}
+    # Only command selection changed; imports, outputs and all other launch arguments stay the same.
+    argv = row["started"][0]["argv"]
+    with patch.dict(os.environ):
+        os.environ.pop("HOUSECARL_RECORD_READER_CMD", None)
+        argv[argv.index("--reader-cmd") + 1] = SW.reader_command()
+        return run_row(row)
+
+
 def main() -> int:
     for row in ROWS:
         check(f"records stage: {row['name']}", lambda row=row: run_row(row))
+    check("records stage: the owned default reads and imports the same open arms", case_default_reader)
     check("case 58 the records stage keeps finished arms and scales its deadline", case_58)
     check("case 59 the records stage takes the machine slot for its backstop", case_59)
     check("records stage: the capture's Python is the machine file's, else this driver's own", case_capture_python)

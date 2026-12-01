@@ -3,9 +3,7 @@ using RunControl;
 
 namespace EvalControl;
 
-// The advice row's hand-worked cases, moved by name from runcontrol's SelfTestOwnCases.cs with patch.author-advice
-// (work/move_advice_ka_9d1.py): adviceprobe's neighbour list and the advice statements the overlay's disposition
-// carries; and its command-line known answers (known-answers/advice.json, moved from runcontrol's evaluate.json).
+// Factual neighbouring-page identity and reading provenance; no expectation of model interpretation.
 public static partial class SelfTest
 {
     static void AdviceCases()
@@ -49,52 +47,30 @@ public static partial class SelfTest
             return got.SequenceEqual(new long[] { 9001 }) ? null
                 : $"the --with list is [{string.Join(", ", got)}]; it must be [9001]: the evaluated mod's own folder and id are not its neighbours, and the game's Data is no mod folder";
         });
-        Case("advice: the disposition carries the report's rule count and each stated clash", () =>
+        Case("advice: verified claims and absent readings remain explicit", () =>
         {
             using var t = new Temp();
-            t.Write("outputs/report-9002.json", PyJson.Utf8(PyJson.Dumps(new PyDict
-            {
-                ["modId"] = 9002L,
-                ["rules"] = new List<object?>
-                {
-                    new PyDict { ["before"] = "Beta.esp", ["after"] = "AlphaHalls.esp", ["hardness"] = "advice" },
-                    new PyDict { ["before"] = "Beta.esp", ["after"] = "Skyrim.esm", ["hardness"] = "advice" },
-                },
-                ["clashes"] = new List<object?>
-                {
-                    new PyDict
-                    {
-                        ["namedModId"] = 9002L, ["namedModName"] = "Beta - A Shrine Overhaul", ["pageModId"] = 9001L, ["page"] = "https://example.invalid/9001",
-                        ["readDate"] = "2026-11-08", ["line"] = "-Beta - A Shrine Overhaul: Trapdoor entrance is blocked", ["symptom"] = "Trapdoor entrance is blocked",
-                        ["extra"] = "not carried",
-                    },
-                },
-                ["pagesRead"] = new List<object?> { "mod 9002: archive" }, ["warnings"] = new List<object?>(),
-            })));
-            var rec = ModuleRows.AdviceStatements(t.Root, new PyDict { ["outputs"] = new List<object?> { new PyDict { ["path"] = "outputs/report-9002.json" } } });
-            var want = new PyDict
-            {
-                ["rules"] = 2L, ["clashCount"] = 1L,
-                ["clashes"] = new List<object?>
-                {
-                    new PyDict
-                    {
-                        ["namedModId"] = 9002L, ["namedModName"] = "Beta - A Shrine Overhaul", ["pageModId"] = 9001L, ["page"] = "https://example.invalid/9001",
-                        ["readDate"] = "2026-11-08", ["line"] = "-Beta - A Shrine Overhaul: Trapdoor entrance is blocked", ["symptom"] = "Trapdoor entrance is blocked",
-                    },
-                },
-            };
-            var gone = ModuleRows.AdviceStatements(t.Root, new PyDict { ["outputs"] = new List<object?> { new PyDict { ["path"] = "outputs/missing.json" } } });
-            return SameJson("statements", rec, want)
-                   ?? (gone.Get("rules") == null && PyValue.Len(Ev.OrList(gone.Get("clashes"))) == 0 && gone.ContainsKey("statementsNote") ? null
-                       : $"an unreadable report must give unknown rules and no clash, with a note; got {PyJson.Dumps(gone)}");
+            var claims = new List<object?> { new PyDict { ["interpretation"] = "The model reads a conditional clash",
+                ["conditionResult"] = new PyDict { ["state"] = "unknown" }, ["resolution"] = new PyDict { ["status"] = "cannot-be-resolved" } } };
+            var pages = new List<object?> { new PyDict { ["pageId"] = 9001L, ["availability"] = "available", ["reading"] = "read" } };
+            t.Write("report.json", PyJson.Utf8(PyJson.Dumps(new PyDict { ["label"] = AuthorReadingImport.Label,
+                ["readingStatus"] = "read", ["claims"] = claims, ["pages"] = pages, ["rules"] = new List<object?>(), ["clashes"] = new List<object?>() })));
+            var rec = ModuleRows.AdviceStatements(t.Root, new PyDict { ["outputs"] = new List<object?> { new PyDict { ["path"] = "report.json" } } });
+            var gone = ModuleRows.AdviceStatements(t.Root, new PyDict());
+            var plan = new PyDict { ["checks"] = new List<object?> { new PyDict { ["checkId"] = "reading",
+                ["adapter"] = new PyDict { ["kind"] = AuthorReadingImport.Kind }, ["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline" } } } } };
+            var missing = ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict());
+            return SameJson("claims", rec.Get("claims"), claims) ?? SameJson("pages", rec.Get("pages"), pages)
+                ?? (gone.Get("rules") is null && Ev.Eq(gone.Get("readingStatus"), "not-read")
+                    && missing.Count == 1 && Ev.Eq(D(missing[0]).Get("readingStatus"), "not-read")
+                    ? null : "an absent reading was dropped or turned into zero advice");
         });
     }
 
-    // ---- the advice row's command line: runcontrol's generic row with this module's rules (the harness of runcontrol's
+    // ---- the patch discovery command line: runcontrol's generic row with this module's rules (the harness of runcontrol's
     // GenericCases, for the two answers these cases record: a launch, or how the row is accounted)
 
-    static void AdviceGenericCases(PyDict ka)
+    static void ModuleGenericCases(PyDict ka)
     {
         foreach (var c in L(ka["generic"]).Select(D))
             Case($"generic row: {S(c["name"])}", () =>

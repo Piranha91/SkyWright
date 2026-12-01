@@ -38,51 +38,6 @@
   ],
   "entryPoints": [
     {
-      "id": "adviceprobe",
-      "kind": "csharp-exe",
-      "path": "integration/housecarl/adviceprobe/adviceprobe.csproj",
-      "adapter": "csharp",
-      "stageSource": "counted",
-      "note": "Reads a Nexus mod page (from the shared catalogue, or replayed from an archived response) and writes an OrderRules advice fragment. Its stages are the reads and the write: page, resolve, dates (one page per named mod), write. Duration depends on whether the run FETCHED: a --page replay and a run served from the catalogue's snapshots both make no network call, while a cold or forced one makes one request per page. The run's own features say which - requestsAttempted, pagesServedFromSnapshot, pagesFetched, waitedMs - so two runs of the same stages are comparable only when those agree.",
-      "answers": [
-        "What ordering rules does the mod author's catalogue text actually support?",
-        "Does a neighbour mod's page state a clash with the evaluated mod?"
-      ],
-      "useWhen": "Turn catalogue descriptions into source-backed ordering constraints before trying alternative mod arrangements.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/adviceprobe/Program.cs",
-          "anchor": "// ADVICEPROBE — turn a mod page's own words into ordering rules for orderprobe"
-        }
-      ],
-      "inputs": [
-        "Catalogued or archived author page and target mod identity."
-      ],
-      "outputs": [
-        "OrderRules advice with source evidence and unresolved constraints.",
-        "Clashes the author states (S4), on the page or on a --with neighbour's page, each with its source page."
-      ],
-      "flagCoverage": {
-        "parser": "csharp-args",
-        "path": "integration/housecarl/adviceprobe/Program.cs"
-      },
-      "modifiers": {
-        "--catalog": "Set catalog for this invocation; consult the linked parser for accepted values.",
-        "--game": "Set game for this invocation; consult the linked parser for accepted values.",
-        "--instance": "Set instance for this invocation; consult the linked parser for accepted values.",
-        "--max-requests": "Set max requests for this invocation; consult the linked parser for accepted values.",
-        "--mod": "Set mod for this invocation; consult the linked parser for accepted values.",
-        "--no-import": "Set no import for this invocation; consult the linked parser for accepted values.",
-        "--offline": "Set offline for this invocation; consult the linked parser for accepted values.",
-        "--out": "Set out for this invocation; consult the linked parser for accepted values.",
-        "--page": "Set page for this invocation; consult the linked parser for accepted values.",
-        "--plugin-map": "Set plugin map for this invocation; consult the linked parser for accepted values.",
-        "--profile": "Set profile for this invocation; consult the linked parser for accepted values.",
-        "--refresh": "Set refresh for this invocation; consult the linked parser for accepted values.",
-        "--with": "Name a neighbour mod (repeatable): its page name becomes known, and its page is read for clashes and rules naming the --mod mod."
-      }
-    },
-    {
       "id": "blockprobe",
       "kind": "csharp-exe",
       "path": "_geometry-harness/blockprobe/blockprobe.csproj",
@@ -1640,7 +1595,7 @@
         "--profile": "The MO2 profile name.",
         "--game": "The game folder.",
         "--order": "The candidate order file the pass read, if it read one.",
-        "--reader": "The houseCARL MCP server (or HOUSECARL_READER).",
+        "--reader": "record reader command; defaults to SkyWright's read-only reader",
         "--deadline-min": "The read's time limit."
       }
     },
@@ -4363,7 +4318,7 @@
         "--patch-search": "the recorded Nexus patch search the review reel's patch sentences rest on; without it the reel plan is refused and the report still compiles",
         "--mod-name": "the name the review reel speaks for a plugin's mod (PLUGIN=NAME), over its Nexus page's name and its MO2 mod folder",
         "--nexus-names": "the review reel's mod names from the Nexus catalogue: offline reads stored pages only, fetch also asks once for each page the catalogue lacks and records each fetch in evidence/mod-names.json",
-        "--nexus-reader-cmd": "the houseCARL server --nexus-names fetch asks through (default HOUSECARL_RECORD_READER_CMD, else the module's built server)",
+        "--nexus-reader-cmd": "the houseCARL provider --nexus-names fetch asks through (default: the app's installed client launch)",
         "--capture-results": "capture_acquire.py capture results: a refused vignette becomes a still, its reason on the closing",
         "--also-bundle": "name a further evaluation of the same mods (repeatable); the report names it with the setups it measured, and its results are not joined into the counts",
         "--captures-final": "the capture stage is closed: the review reel pictures only clashes with captured frames and says in one sentence when a kind has none",
@@ -5937,6 +5892,7 @@
         "--block": "export: the block folder batch wrote",
         "--condition": "launch (a batch child): the condition id",
         "--crash-dir": "where the crash logger writes crash-*.log (default: the user's Documents game SKSE folder)",
+        "--dbharness": "the calling DevBench skill's Python harness file, required for live launches",
         "--dry": "batch: print the schedule and the idle verdict; launch nothing",
         "--evalrun-plan": "the evaluation plan.json a bound flip plan is launched for",
         "--folder": "launch (a batch child): the launch folder",
@@ -6912,7 +6868,7 @@
       "modifiers": {
         "--run": "the evaluation's run folder (plan.json)",
         "--baseline-from": "the run folder's prepare/preparation.json (its dependency baseline)",
-        "--reader-cmd": "the houseCARL server command line",
+        "--reader-cmd": "record reader command; defaults to SkyWright's read-only reader",
         "--data": "the game's Data folder",
         "--mods": "the lab instance's mods folder",
         "--overwrite": "the instance's resolved overwrite folder, included in capture reuse keys; omit for an intentionally isolated view",
@@ -7019,7 +6975,7 @@
         "--instance": "the source MO2 instance",
         "--profile": "the source profile",
         "--game": "the source game folder",
-        "--reader-cmd": "the houseCARL server command line",
+        "--reader-cmd": "record reader command; defaults to SkyWright's read-only reader",
         "--out": "the census folder",
         "--batch": "candidates per scopeprobe launch",
         "--key-max-masters": "read edit kinds of key patches with at most this many masters (larger ones are listed only)",
@@ -7198,11 +7154,11 @@
       "path": "integration/housecarl/skywright_paths.py",
       "adapter": "none",
       "stageSource": "unknown",
-      "exempt": "Imported library with no executable entry point, no child process and no workload: it names SkyWright's checkout, tool folders and data as seen from the houseCARL integration module and puts the tools and run log on sys.path. The module's scripts that import it own the runlog lifecycle.",
+      "exempt": "Imported path and command-selection library with no executable entry point or workload; its installed-provider query calls runcontrol only to read the existing client descriptor, without starting a provider or opening a run log.",
       "answers": [
         "Where is SkyWright's checkout, seen from the houseCARL integration module?"
       ],
-      "useWhen": "Find SkyWright's Python tools, run log, data or the houseCARL pin from a script or suite inside integration/housecarl/.",
+      "useWhen": "Find the module and app builds, choose the owned record reader, or resolve an explicitly requested installed houseCARL provider.",
       "evidence": [
         {
           "path": "integration/housecarl/skywright_paths.py",
@@ -7247,7 +7203,7 @@
       "path": "_geometry-harness/runcontrol/runcontrol.csproj",
       "adapter": "csharp",
       "stageSource": "counted",
-      "note": "The evaluation run controller, the one owner of census to bundle: the pipeline driver (run, arms, status) with the stages census, prepare, scope, plan, evaluate, scenes and bundle, and the commands plan, run, resume, status, finalize, bundle, verify-bundle, population and ordersweep, and tool-replay (the decoupling recorder's instrument, ToolReplay.cs: fixed houseCARL tool calls and configuration identities replayed into --out, every path a tool writes confined there), over the foundations (the JSON bytes, hashes, orderings and text forms its files are read in, the program identity rule, the stage ledger). run and status are the pipeline's with --entry or --out and evalrun's with --run. run and resume measure every check: a probe launched on its own (scopeprobe, probe-emit, probe-json, probe-target, adviceprobe, patchprobe), the swept checks through one ordersweep child whose job records are split into arm, reverse and diff receipts, and the derived checks (order evaluation, candidate qualification) from other receipts; every row that is not measured is accounted. The bundle stage starts finalize, bundle and verify-bundle one after the other. --through report-plan or later is refused: those stages are evalpipeline.py's, which continues a run folder this program took through bundle. For a lab entry the records stage starts the record capture, which stays the Python tool evalrecords.py (python from the machine file's key python, else python.exe on PATH; without one the stage refuses in one sentence), then this program's own import-results for each import document the capture wrote; an in-place entry's records stage starts nothing. import-results binds a record reader's evidence to one arm the plan left open: its origin (fresh, by the capture token in every MCP initialize request, or a declared reuse), its identity against the arm's frozen request and the prerequisite gate are checked before anything is copied; a live game driver's export is refused in one sentence: it is not available until evallive.py is ported. A plan is bound to the controller build that froze it (tool-changed, naming the controller). A run file of a shape the rules cannot read is refused in one sentence, exit 2. The profile, each plugin's copy in every layer, each header, what unfits a delta for a population and the configuration fingerprint are the probes' own (Mo2LoadOrder, HarnessOrderCli, PluginHeader, PopulationRules, ConfigurationIdentity). The pipeline's run records under the run-log op evalpipeline, which the workbench reads; plan under evalrun-plan, run and resume under evalrun-checks with one evalrun-check child per probe and one for the sweep, import-results under evalrun-import-results, finalize under evalrun-finalize, bundle under evalrun-bundle. Its known answers are recorded in known-answers/*.json (first from the Python controller, now retired) and in its own cases; a behaviour change gets a new known answer from what the game does. import-results and switchflip-outcome are refused in one sentence each: an import binds evidence to an AI-side evaluation's row, and the switch-flip reading rule is the live switch check's, both the houseCARL integration module's. The lighting check (environment.lighting) gets its dependencies and selection arrangements from runcontrol (LightingArrangements.cs), written beside its row and carried in the bundle as its outputs.",
+      "note": "The evaluation run controller, the one owner of census to bundle: the pipeline driver (run, arms, status) with the stages census, prepare, scope, plan, evaluate, scenes and bundle, and the commands plan, run, resume, status, finalize, bundle, verify-bundle, population and ordersweep, and tool-replay (the decoupling recorder's instrument, ToolReplay.cs: fixed houseCARL tool calls and configuration identities replayed into --out, every path a tool writes confined there), over the foundations (the JSON bytes, hashes, orderings and text forms its files are read in, the program identity rule, the stage ledger). run and status are the pipeline's with --entry or --out and evalrun's with --run. run and resume measure every check: a probe launched on its own (scopeprobe, probe-emit, probe-json, probe-target, patchprobe), the swept checks through one ordersweep child whose job records are split into arm, reverse and diff receipts, and the derived checks (order evaluation, candidate qualification) from other receipts; every row that is not measured is accounted. The bundle stage starts finalize, bundle and verify-bundle one after the other. --through report-plan or later is refused: those stages are evalpipeline.py's, which continues a run folder this program took through bundle. For a lab entry the records stage starts the record capture, which stays the Python tool evalrecords.py (python from the machine file's key python, else python.exe on PATH; without one the stage refuses in one sentence), then this program's own import-results for each import document the capture wrote; an in-place entry's records stage starts nothing. import-results binds a record reader's evidence to one arm the plan left open: its origin (fresh, by the capture token in every MCP initialize request, or a declared reuse), its identity against the arm's frozen request and the prerequisite gate are checked before anything is copied; a live game driver's export is refused in one sentence: it is not available until evallive.py is ported. A plan is bound to the controller build that froze it (tool-changed, naming the controller). A run file of a shape the rules cannot read is refused in one sentence, exit 2. The profile, each plugin's copy in every layer, each header, what unfits a delta for a population and the configuration fingerprint are the probes' own (Mo2LoadOrder, HarnessOrderCli, PluginHeader, PopulationRules, ConfigurationIdentity). The pipeline's run records under the run-log op evalpipeline, which the workbench reads; plan under evalrun-plan, run and resume under evalrun-checks with one evalrun-check child per probe and one for the sweep, import-results under evalrun-import-results, finalize under evalrun-finalize, bundle under evalrun-bundle. Its known answers are recorded in known-answers/*.json (first from the Python controller, now retired) and in its own cases; a behaviour change gets a new known answer from what the game does. import-results and switchflip-outcome are refused in one sentence each: an import binds evidence to an AI-side evaluation's row, and the switch-flip reading rule is the live switch check's, both the houseCARL integration module's. The lighting check (environment.lighting) gets its dependencies and selection arrangements from runcontrol (LightingArrangements.cs), written beside its row and carried in the bundle as its outputs.",
       "answers": [
         "Does the run controller still write the JSON bytes, hashes, orderings and stage ledger its known answers record?",
         "What is the package identity digest of a probe's or the controller's build folder, without starting Python?",
@@ -7309,7 +7265,10 @@
         "--mesh-reach": "plan: the combined arm's mesh reach (scope/mesh-reach.json); the placedMeshes trigger reads it, and the plan refuses a reach about other folders than its population credits.",
         "--probe-cmd": "plan: NAME=<argv prefix>, a program standing in for a probe (fixtures); frozen into the plan (repeatable)",
         "--diff-tolerance": "plan: the tolerance conflictdiff gets; frozen into the plan",
-        "--no-reverse": "plan: no reverse comparison of the swept probes"
+        "--no-reverse": "plan: no reverse comparison of the swept probes",
+        "--client-config": "Client configuration file for housecarl-launch; default: ~/.claude.json.",
+        "--working-dir": "Project directory for housecarl-launch's project-before-user resolution.",
+        "--include-env": "housecarl-launch: include environment values for a programmatic launch; inspection hides them by default."
       },
       "capabilities": [
         {
@@ -7537,6 +7496,56 @@
               "anchor": "`runcontrol ordersweep`: ordersweep.py in C#."
             }
           ]
+        },
+        {
+          "id": "runcontrol.record-reader",
+          "answers": [
+            "How can a caller read records, checks and assets over stdio without a houseCARL server?"
+          ],
+          "useWhen": "Start the owned read-only JSON-RPC reader for an external caller; the app names read remains in process.",
+          "inputs": [
+            "JSON-RPC lines on stdin and explicit HouseCarl__DataDir, HouseCarl__ModsDir, HouseCarl__ProfileDir, HOUSECARL_DATA_DIR; optional instance and overwrite folders."
+          ],
+          "outputs": [
+            "JSON-RPC replies on stdout; only housecarl_records, housecarl_check and housecarl_asset_status are allowed, with file-backed reads preserved; EOF disposes the service."
+          ],
+          "selector": {
+            "kind": "cli",
+            "tokens": [
+              "record-reader"
+            ]
+          },
+          "evidence": [
+            {
+              "path": "_geometry-harness/runcontrol/RecordReader.cs",
+              "anchor": "runcontrol record-reader: the owned read-only JSON-RPC conversation"
+            }
+          ]
+        },
+        {
+          "id": "runcontrol.housecarl-launch",
+          "answers": [
+            "Which installed houseCARL command, arguments and environment does the client name?"
+          ],
+          "useWhen": "Resolve an explicitly requested houseCARL provider using the same rule as the app; this command starts no server.",
+          "inputs": [
+            "WB_HOUSECARL_LAUNCH, else the project and user entries in ~/.claude.json; optional --client-config and --working-dir for a named client context. --include-env explicitly includes environment values for a programmatic launch."
+          ],
+          "outputs": [
+            "A JSON launch descriptor with environment values redacted unless --include-env is supplied; envIncluded identifies that choice. No server starts. Or a refusal with its remedy."
+          ],
+          "selector": {
+            "kind": "cli",
+            "tokens": [
+              "housecarl-launch"
+            ]
+          },
+          "evidence": [
+            {
+              "path": "_geometry-harness/runcontrol/Program.cs",
+              "anchor": "Read the client launch without starting a provider or opening a run log"
+            }
+          ]
         }
       ]
     },
@@ -7575,7 +7584,7 @@
         "--no-catalog-add": "Do not read the pair's own pages' archive listings first.",
         "--out": "The folder the search is written to.",
         "--pair": "PLUGIN=MODID=TERMS, once per mod of the pair.",
-        "--reader-cmd": "The houseCARL server command."
+        "--reader-cmd": "Explicit houseCARL provider command; defaults to the app's installed client launch."
       }
     },
     {
@@ -7798,6 +7807,78 @@
         "--baseline-head": "the head baseline A was recorded at, for a recording that does not name it (allow entries apply only to their baseline head)",
         "--self-test": "the comparer's own checks, synthetic and on RECORDING when given"
       }
+    },
+    {
+      "id": "pagetext",
+      "kind": "csharp-exe",
+      "path": "integration/housecarl/pagetext/pagetext.csproj",
+      "adapter": "csharp",
+      "stageSource": "counted",
+      "note": "Offline saved-page preparation only, with full cleaned text, lossless numbered passages, source provenance and optional profile facts; never author interpretation.",
+      "answers": [
+        "What are the complete words and source identity of these saved author pages?"
+      ],
+      "useWhen": "Prepare whole target and neighbour pages for a model to read, without a provider or network.",
+      "evidence": [
+        {
+          "path": "integration/housecarl/pagetext/Program.cs",
+          "anchor": "// PAGETEXT — full saved page text"
+        }
+      ],
+      "inputs": [
+        "Explicit full saved JSON archives or a named read-only catalogue; optional explicit profile folders."
+      ],
+      "outputs": [
+        "pages.json, full description-ID.txt and optional profile-facts.json; unavailable pages remain explicit and readingStatus stays not-read."
+      ],
+      "flagCoverage": {
+        "parser": "csharp-args",
+        "path": "integration/housecarl/pagetext/Program.cs"
+      },
+      "modifiers": {
+        "--mod": "Target page id or Nexus URL.",
+        "--page": "Full saved JSON archive; ID=FILE for a named neighbour.",
+        "--with": "Neighbour page id, repeatable.",
+        "--catalog": "Explicit read-only catalogue; exact origin only.",
+        "--out": "New or empty evidence folder outside input trees.",
+        "--instance": "Explicit MO2 instance for factual resolution; requires profile and game.",
+        "--profile": "Profile name within the instance.",
+        "--game": "Game folder for profile facts; no game starts."
+      }
+    },
+    {
+      "id": "authorreading",
+      "kind": "script",
+      "lang": "python",
+      "path": "integration/housecarl/authorreading.py",
+      "adapter": "python",
+      "stageSource": "counted",
+      "answers": [
+        "Do the model claims quote the exact saved page, and do their proposed references and conditions match the named profile facts?"
+      ],
+      "useWhen": "Verify a recorded whole-page model reading, or record explicitly that a page has not been read.",
+      "evidence": [
+        {
+          "path": "integration/housecarl/authorreading.py",
+          "anchor": "Verify model-authored page claims against exact passages and named profile facts."
+        }
+      ],
+      "inputs": [
+        "pagetext pages.json, optional model claims and hash-bound profile facts."
+      ],
+      "outputs": [
+        "An AI-labelled reading report and advisory rules from verified resolved applicable claims."
+      ],
+      "flagCoverage": {
+        "path": "integration/housecarl/authorreading.py",
+        "parser": "argparse"
+      },
+      "modifiers": {
+        "--facts": "Current profile facts exported by pagetext.",
+        "--claims": "The model reading with exact quotes and proposed identities; absent means not read.",
+        "--pages": "The complete pagetext page document.",
+        "--out": "A new or empty folder for the verified report and rules."
+      }
     }
   ],
   "supportingEntries": [
@@ -7954,27 +8035,6 @@
       ],
       "outputs": [
         "Assertion results or generated fixture data for: How can I make controlled fake detectors emit the real conflict-file format?"
-      ]
-    },
-    {
-      "id": "integration/housecarl/tests/fixtures/fakeprobes/adviceprobe.py",
-      "path": "integration/housecarl/tests/fixtures/fakeprobes/adviceprobe.py",
-      "kind": "script",
-      "answers": [
-        "How can I substitute adviceprobe in the AI-side overlay's fixture tests?"
-      ],
-      "useWhen": "Route the controller's ordering-advice invocation to controlled data during offline evaluation tests.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/fixtures/fakeprobes/adviceprobe.py",
-          "anchor": "Fixture stand-in for adviceprobe, the module's probe (moved with patch.author-advice from SkyWright's evalrun fixtures,"
-        }
-      ],
-      "inputs": [
-        "Controlled fixtures for adviceprobe."
-      ],
-      "outputs": [
-        "Assertion results or generated fixture data for: How can I substitute adviceprobe in the AI-side overlay's fixture tests?"
       ]
     },
     {
@@ -8683,27 +8743,6 @@
       ],
       "outputs": [
         "Assertion results for: Do patchfind, poolprobe and fomodprobe list every discovered patch with the sha256 of its bytes?"
-      ]
-    },
-    {
-      "id": "integration/housecarl/tests/test_adviceprobe.py",
-      "path": "integration/housecarl/tests/test_adviceprobe.py",
-      "kind": "script",
-      "answers": [
-        "Does adviceprobe find a clash stated on a neighbour's page, and does the evaluation pass the neighbours and record the clash rows?"
-      ],
-      "useWhen": "Qualify a change to adviceprobe's --with pages, to S4 in integration/housecarl/adviceprobe/OrderAdvice.cs (the overlay's advice wiring is evalcontrol's own `advice:` cases).",
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/test_adviceprobe.py",
-          "anchor": "Known answers for adviceprobe's neighbour pages (`--with`) and the evaluation's wiring of them."
-        }
-      ],
-      "inputs": [
-        "adviceprobe built from the module's folder; a scratch MO2 instance of two mods and two hand-written archived pages."
-      ],
-      "outputs": [
-        "Assertion results for: Does adviceprobe find a clash stated on a neighbour's page, and does the evaluation pass the neighbours and record the clash rows?"
       ]
     },
     {
@@ -10759,9 +10798,9 @@
       "path": "integration/housecarl/tests/test_report_reel_batch_2.py",
       "kind": "script",
       "answers": [
-        "Do the report lane and orderleads read the shared record-flag table, do the report and reel name a mod the same way, does the patch search keep its unread listings, hub paths and build, does the author-advice count include stated clashes, and does the reel read media from every joined sibling?"
+        "Do the report and reel retain shared record flags and names, patch-search provenance, AI reading claims and absent readings, and joined sibling media?"
       ],
-      "useWhen": "Qualify changes to the record-flag rule in the report lane, the reel's mod and patch names, the patch-search recorder and sentences, the author-advice count, or the reel's sibling media (C1800-C1814).",
+      "useWhen": "Qualify shared record flags, naming, patch-search provenance, quoted AI readings, missing-page/reading states and sibling media (C1800-C1816).",
       "evidence": [
         {
           "path": "integration/housecarl/tests/test_report_reel_batch_2.py",
@@ -10772,7 +10811,7 @@
         "Synthetic bundles from test_evalreport_prediction's builder, test_recordrows', test_reader_rules' and test_evalreport_siblings' fixtures, a stub houseCARL server."
       ],
       "outputs": [
-        "One PASS or FAIL line per case (C1800-C1814)."
+        "One PASS or FAIL line per selected case (C1800-C1816)."
       ]
     },
     {
@@ -11025,27 +11064,6 @@
       ],
       "outputs": [
         "One GREEN, RED or CRASH line per check (C2240-C2244)."
-      ]
-    },
-    {
-      "id": "integration/housecarl/tests/test_navmesh_repair_write.py",
-      "path": "integration/housecarl/tests/test_navmesh_repair_write.py",
-      "kind": "script",
-      "answers": [
-        "Does houseCARL's server program, from the module's build, write navownprobe's navmesh repair plan into one patch that reads back as the winner plus the plan (its carried cell forwarded from its winner, its NAVI changed only where planned), and does the re-check credit relinked, cut and refused links truly?"
-      ],
-      "useWhen": "Qualify a change to the module's server layout (skywright_paths.server), navownprobe's --repair-readback or --recheck-plan, or the relink plan's ops as the server writes them (C2494-C2499, C2504-C2505, C2650).",
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/test_navmesh_repair_write.py",
-          "anchor": "Known answers for the navmesh repair's write, read-back and re-check through houseCARL's server program"
-        }
-      ],
-      "inputs": [
-        "The Release navownprobe, test_navmesh_repair_rules.py's NavRepairFixture lab, houseCARL's server in the module's build and the pin's rulebook generator."
-      ],
-      "outputs": [
-        "One ok or FAIL line per case (C2494-C2499, C2504-C2505, C2650)."
       ]
     },
     {
@@ -11433,7 +11451,7 @@
       "answers": [
         "Which commands stand in the module's own probes when its suites plan the AI-side overlay?"
       ],
-      "useWhen": "A module suite plans the overlay over the shipped list: pass module_fakes.probe_cmds() so no suite launches the module build's real adviceprobe.",
+      "useWhen": "A module suite plans the overlay over the shipped list: pass module_fakes.probe_cmds() so no suite launches the module build's real patch-discovery probes.",
       "evidence": [
         {
           "path": "integration/housecarl/tests/module_fakes.py",
@@ -11445,6 +11463,237 @@
       ],
       "outputs": [
         "Assertion results or generated fixture data for: Which commands stand in the module's own probes when its suites plan the AI-side overlay?"
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_owned_reader.py",
+      "path": "integration/housecarl/tests/test_owned_reader.py",
+      "kind": "script",
+      "answers": [
+        "Does the owned stdio reader preserve pinned read replies and refuse writes before dispatch?"
+      ],
+      "useWhen": "Qualify the read-only transport from the real Python Session, including large and file-backed replies, framing, ids, notifications, EOF and explicit overwrite.",
+      "inputs": [
+        "Synthetic plugin, assets and protected input snapshots; pinned tool bodies in fixtures/owned_reader."
+      ],
+      "outputs": [
+        "Assertion results; a mismatch or changed protected input fails the suite."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_owned_reader.py",
+          "anchor": "Known answers for SkyWright's read-only stdio reader"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py",
+      "path": "integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py",
+      "kind": "script",
+      "answers": [
+        "Which synthetic inputs and volatile fields define the pinned reader reply comparison?"
+      ],
+      "useWhen": "Build isolated record-reader fixtures and compare the retained pin replies; no service or network call occurs in this helper.",
+      "inputs": [
+        "An empty scratch folder and a tool reply body."
+      ],
+      "outputs": [
+        "A synthetic plugin, profile and asset copies; a body with only the named volatile values replaced."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py",
+          "anchor": "Synthetic, redistributable inputs for the real record-reader Session"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_reader_defaults.py",
+      "path": "integration/housecarl/tests/test_reader_defaults.py",
+      "kind": "script",
+      "answers": [
+        "Do the module entry points default to the owned reader and preserve explicit command precedence?"
+      ],
+      "useWhen": "Qualify command selection and whole-order reader arguments.",
+      "inputs": [
+        "Controlled environment and parser arguments; a built runcontrol."
+      ],
+      "outputs": [
+        "Assertions for defaults, overrides and executable argument handling."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_reader_defaults.py",
+          "anchor": "Reader command selection through the module entry points"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_housecarl_launch.py",
+      "path": "integration/housecarl/tests/test_housecarl_launch.py",
+      "kind": "script",
+      "answers": [
+        "Do explicit houseCARL operations reuse the app launch resolver and keep arguments and environment intact?"
+      ],
+      "useWhen": "Qualify installed provider selection without starting any installed server.",
+      "inputs": [
+        "Private JSON client descriptors and a local stdio stub; the built runcontrol."
+      ],
+      "outputs": [
+        "Assertions for precedence, refusals, exact argument and environment transfer, and unavailable providers."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_housecarl_launch.py",
+          "anchor": "Installed provider resolution through the app's owner"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_advice_archive.py",
+      "path": "integration/housecarl/tests/test_advice_archive.py",
+      "kind": "script",
+      "answers": [
+        "Does pagetext refuse wrong, stale or incomplete saved-page identities without source-store writes?"
+      ],
+      "useWhen": "Qualify the offline raw-archive input contract and its original source dates.",
+      "inputs": [
+        "Authored synthetic full provider archives and controlled scratch catalogue snapshots; the built pagetext."
+      ],
+      "outputs": [
+        "Identity and date refusals, explicit unavailable-page states, and source-store byte checks."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_advice_archive.py",
+          "anchor": "Full synthetic page archives: provider identity"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_record_reference.py",
+      "path": "integration/housecarl/tests/test_record_reference.py",
+      "kind": "script",
+      "answers": [
+        "Does the module read the generated reference from its paired build, identify the bytes actually read and refuse a missing reference?"
+      ],
+      "useWhen": "Qualify the record schema build-layout contract.",
+      "inputs": [
+        "Built owned reference files and private missing/custom reference fixtures."
+      ],
+      "outputs": [
+        "Byte-identity and missing-reference refusal assertions."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_record_reference.py",
+          "anchor": "Owned reference data from the paired app build"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_switchflip_provider.py",
+      "path": "integration/housecarl/tests/test_switchflip_provider.py",
+      "kind": "script",
+      "answers": [
+        "Does the live switch-flip check require an explicit harness and identify exactly the script it loads?"
+      ],
+      "useWhen": "Qualify explicit script selection and refusal before output, locks or profile access.",
+      "inputs": [
+        "Private script stubs; no game or profile is opened."
+      ],
+      "outputs": [
+        "Provider validation, exact import, hash and launch argument assertions."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_switchflip_provider.py",
+          "anchor": "Explicit switch-flip script providers"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_settings_provenance.py",
+      "path": "integration/housecarl/tests/test_settings_provenance.py",
+      "kind": "script",
+      "answers": [
+        "Do evaluation settings identify the built SkyWright controller without claiming an unused server?"
+      ],
+      "useWhen": "Qualify settings provenance and legacy metadata compatibility.",
+      "inputs": [
+        "Private controller and build provenance fixtures."
+      ],
+      "outputs": [
+        "Built commit, provenance hash, missing-build and legacy settings assertions."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_settings_provenance.py",
+          "anchor": "Settings identify the owned build's provenance"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs",
+      "path": "integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs",
+      "kind": "test",
+      "answers": [
+        "Does the stdio reader contain unexpected request failures and explain fatal exits?"
+      ],
+      "useWhen": "Qualify only the stdio transport exception boundary; the app dispatch is unchanged.",
+      "inputs": [
+        "Controlled IReaderWire exceptions and JSON-RPC requests."
+      ],
+      "outputs": [
+        "Assertions for error replies, continuation, notifications and closure."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs",
+          "anchor": "public sealed class RecordReaderTransportTests"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_pagetext.py",
+      "path": "integration/housecarl/tests/test_pagetext.py",
+      "kind": "script",
+      "answers": [
+        "Are whole saved pages preserved with exact Unicode passage coverage and factual profile provenance?"
+      ],
+      "useWhen": "Qualify saved-page validation, full text and profile-fact export without a model, network or server.",
+      "inputs": [
+        "Synthetic long Unicode pages and a synthetic MO2 profile."
+      ],
+      "outputs": [
+        "Assertions for exact text bytes, stable spans, page identity, absent evidence and active plugin resolution."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_pagetext.py",
+          "anchor": "Whole saved pages and factual profile inputs"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_authorreading.py",
+      "path": "integration/housecarl/tests/test_authorreading.py",
+      "kind": "script",
+      "answers": [
+        "Does the verifier reject invented quotes and stale evidence while preserving unknown conditions and unread pages?"
+      ],
+      "useWhen": "Qualify quote integrity, model attribution, factual resolution and missing-reading accounting.",
+      "inputs": [
+        "Synthetic page text, model claims and profile facts."
+      ],
+      "outputs": [
+        "Assertions for exact quote spans, stale source refusal, advisory rules and explicit unavailable states."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_authorreading.py",
+          "anchor": "Quote integrity, explicit missing readings and profile checks for model-authored claims."
+        }
       ]
     }
   ],

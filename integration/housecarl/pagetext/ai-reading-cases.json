@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "purpose": "On-demand evaluation of a model reading full saved pages; not a deterministic parser test.",
+  "savedPages": "Supply full archives explicitly from a run folder or named catalogue; page text is not stored here.",
+  "cases": [
+    {"nexusId": 26138, "name": "Skyrim Landscape and Water Fixes", "expected": "Retain the author's immediate placement of Landscape and Water Fixes.esp after Unofficial Skyrim Special Edition Patch.esp, resolve the exact active filenames, and retain the immediacy qualifier."},
+    {"nexusId": 87954, "name": "SR Exterior Cities", "expected": "Explain the worked relative placement of the city plugin, its patches and DynDOLOD, and retain the separately stated LOOT group."},
+    {"nexusId": 143840, "name": "JK's Raven Rock Patch Collection", "expected": "Keep the separate conditions and scopes for preceding base mods, an ash patch and corresponding Quaint Raven Rock patches; leave an unknown installer choice conditional."},
+    {"nexusId": 2219, "name": "The Midden - Expanded", "expected": "Retain the two named clashes and their distinct symptoms: inaccessible Dark Passage with Obscure's College and missing notes with Cities of the North - Winterhold; do not turn them into an ordering fix."}
+  ]
+}

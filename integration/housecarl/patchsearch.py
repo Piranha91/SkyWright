@@ -17,8 +17,9 @@ What the pair record carries:
   * unreadSources: every source the search did not read: each answer's `coverage.contentsUnread` rows, a page
     description the tool cut short, and a "not known" row for any answer whose coverage could not be read. The key is
     always written, so a reader never takes a missing list for "everything was read";
-  * build: the server's commit (where its folder is a git checkout) and the sha256 of housecarl-mcp.dll and
-    housecarl-nexus.dll beside it; housecarl-mcp.exe is the .NET apphost stub, the same for every build.
+  * providerLaunch: the selected command, arguments and descriptor source (without environment values);
+  * build: an existing executable's folder commit and adjacent houseCARL DLL hashes where available;
+    a PATH command such as dotnet has unknown build identity, never this checkout's commit.
 The output DIR gets query-N.json (request and response envelope), response-N.json (the tool's text) and
 patch-search.json; --merge copies an existing search's pairs and known answer in unchanged.
 """
@@ -27,7 +28,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import shlex
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -103,6 +103,15 @@ def build_identity(exe: Path) -> dict:
     """The server build: its commit where its folder is a git checkout (else None, said), and the sha256 of the dlls
     that are the build (the exe is the .NET apphost stub)."""
     exe = Path(exe)
+    if not exe.is_file():
+        return {"exe": str(exe), "commit": None,
+                "commitNote": "the provider command is not an existing file, so its build identity is unknown",
+                "sha256": {n: None for n in ("housecarl-mcp.dll", "housecarl-nexus.dll")}}
+    exe = exe.resolve()
+    if not all((exe.parent / name).is_file() for name in ("housecarl-mcp.dll", "housecarl-nexus.dll")):
+        return {"exe": str(exe), "commit": None,
+                "commitNote": "the provider executable has no adjacent houseCARL DLL pair, so its build identity is unknown",
+                "sha256": {n: None for n in ("housecarl-mcp.dll", "housecarl-nexus.dll")}}
     try:
         got = subprocess.run(["git", "-C", str(exe.parent), "rev-parse", "HEAD"], capture_output=True, text=True,
                              timeout=30)
@@ -127,14 +136,9 @@ def known_answer(spec: str | None, text: str | None, query: dict | None) -> dict
             "query": query, "hits": hits}
 
 
-def exe_of(cmd: str) -> Path:
-    first = shlex.split(cmd, posix=False)[0]
-    return Path(first.strip('"'))
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Record a Nexus patch search for one plugin pair.")
-    ap.add_argument("--reader-cmd", required=True, help="the houseCARL server command")
+    ap.add_argument("--reader-cmd", help="houseCARL provider command; default: the app's installed client launch")
     ap.add_argument("--out", required=True, help="the folder the search is written to")
     ap.add_argument("--pair", action="append", required=True, help="PLUGIN=MODID=TERMS, once per mod of the pair")
     ap.add_argument("--known", help="PLUGIN_A,PLUGIN_B=PATCH.esp=PAGEID: the search's own known answer")
@@ -146,10 +150,19 @@ def main(argv=None) -> int:
     if len(mods) != 2 or any(len(m) != 3 for m in mods):
         print("--pair takes PLUGIN=MODID=TERMS and is given twice, once per mod of the pair.", file=sys.stderr)
         return 2
+    try:
+        launch = SW.housecarl_launch(a.reader_cmd)
+    except ValueError as ex:
+        print(f"REFUSED: houseCARL provider unavailable: {ex}", file=sys.stderr)
+        return 2
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     with Run("patchsearch", stage_source="counted") as run:
-        s = evalrecords.Session(a.reader_cmd, {}, "patch-search")
+        try:
+            s = evalrecords.Session(launch.get("argv", launch["cmd"]), launch["env"], "patch-search")
+        except (OSError, ValueError, evalrecords.Refusal) as ex:
+            print(f"REFUSED: houseCARL provider unavailable ({ex}); check the named provider command and retry.", file=sys.stderr)
+            return 2
         queries, n = [], [0]
 
         def call(tool, args):
@@ -198,7 +211,10 @@ def main(argv=None) -> int:
         doc["pairs"].append(pair)
         if a.known:
             doc["knownAnswer"] = known_answer(a.known, known_text, known_q)
-        doc["build"] = build_identity(exe_of(a.reader_cmd))
+        argv = launch.get("argv") or evalrecords.reader_argv(launch["cmd"])
+        doc["build"] = build_identity(Path(argv[0]))
+        doc["provider"] = launch["from"]
+        doc["providerLaunch"] = {"command": argv[0], "args": argv[1:], "from": launch["from"]}
         doc["createdUtc"] = now()
         (out / "patch-search.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
         run.feature("queries", len(queries), "calls").feature("hits", len(pair["hits"]), "files")

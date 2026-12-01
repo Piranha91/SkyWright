@@ -361,10 +361,12 @@ geometry of a flipped enable marker. It cannot show what the engine does while i
 A quest script that enables a garrison loads actors, objects and scripts in one go, and two mods that
 each work alone can, together, make that moment fail: a script stall, a freeze or a crash, with no
 record that looks wrong. The check `runtime.state-switch-flip` runs it: `evalcontrol plan --opt-in
-runtime.state-switch-flip` (the AI-side overlay over a finished app scan) (or a saved `liveSwitchCheck: always` under Deep), then `SW/integration/housecarl/switchflip.py batch` on a scratch game instance,
+runtime.state-switch-flip` (the AI-side overlay over a finished app scan) (or a saved `liveSwitchCheck: always` under Deep), then `SW/integration/housecarl/switchflip.py batch --dbharness FILE` on a scratch game instance,
 then `switchflip.py export`, and `evalcontrol import` imports that export, re-reading every launch
 it records; until then the check stays waiting for its live receipt. It is opt-in because it launches the game;
 an evaluation that did not opt in lists it as not opted in, and that list is part of the verdict.
+The calling DevBench skill supplies FILE, its Python harness script; without it, only this live check refuses,
+with a request to pass the script. Plan validation, dry scheduling and exporting earlier receipts still work.
 An opted-in arm whose census has no switch that a script drives and that touches a target (by plugin or
 by a target's cells) is answered not applicable by the controller; there is nothing to launch for it.
 
@@ -516,4 +518,18 @@ Report in this order, so the user can stop reading as soon as they have their an
 - Dialogue carried by a world-edit mod is worth a separate look: most contested `DIAL` records are
   contested only on the merged `TIFC` count. The real dialogue conflict surface is the merged line
   order (`housecarl_records` with `project={"form": "info_order"}`) and the rules in houseCARL's own
-  dialogue document (`docs/dialogue.md` in houseCARL's repository).
+  dialogue document in houseCARL's own repository.
+
+### Reading author requirements and advice
+
+For `patch.author-advice`, use the module's `pagetext` and `SW/integration/housecarl/pagetext/AUTHOR-READING.md` contract. Prepare full saved
+provider archives for the target and every required neighbour, with the baseline profile facts. Read each whole
+cleaned description and its requirements before proposing claims; keep whose page each passage belongs to.
+Record the exact quotes, passage ids, Unicode spans and text hashes, the names as written, proposed identities and
+confidence, interpretation, conditions and any stronger qualifier. Use an explicit unresolved reason instead of a
+guessed filename or Nexus id. Keep a named clash's symptom; do not turn it into an ordering remedy.
+Run the single `authorreading.py` verifier, inspect its resolutions, then supply its raw pages and claims to
+`evalcontrol import` using the documented author-reading descriptor. Import regenerates preparation and verification;
+the supplied report alone cannot complete the check. Keep raw archives and the claims with the evaluation evidence.
+The report must say **AI reading of the author's page**, and retain unknown conditions and unresolved claims. A page
+that is missing and a page that is available but not read are different unassessed states; neither means no advice.

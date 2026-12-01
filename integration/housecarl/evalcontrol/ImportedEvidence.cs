@@ -27,6 +27,8 @@ public static class ImportedEvidence
                 ["checkId"] = e["checkId"], ["armId"] = e["armId"], ["receiptId"] = r.Get("receiptId"), ["origin"] = origin,
                 ["capturedUtc"] = imp.Get("capturedUtc"),
             };
+            if (Ev.OrEmpty(r.Get("adapter")).Get("kind") is AuthorReadingImport.Kind)
+                row["reading"] = AuthorReadingImport.Label;
             if (origin == "reused")
             {
                 row["reusedFrom"] = imp.Get("reusedFrom");
@@ -75,7 +77,8 @@ public static class ImportedEvidence
         foreach (var x in PyValue.Iter(disp["importedEvidence"]).Select(PyValue.Dict))
         {
             string said;
-            if (Ev.Eq(x["origin"], "fresh")) said = "fresh: captured for this plan's arm (capture token and time checked)";
+            if (x.Get("reading") is string reading) said = reading + ": imported for this plan's arm after regenerating page text and profile facts; quotes verified, interpretation not mechanically judged";
+            else if (Ev.Eq(x["origin"], "fresh")) said = "fresh: captured for this plan's arm (capture token and time checked)";
             else if (Ev.Eq(x["origin"], "reused"))
             {
                 var src = Ev.OrEmpty(x.Get("reusedFrom"));

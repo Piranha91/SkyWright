@@ -775,11 +775,7 @@ def measure_overlay(ctx) -> None:
 
 
 def reader_cmd(ctx) -> str:
-    cmd = ctx.machine.get("readerCmd") or os.environ.get("HOUSECARL_RECORD_READER_CMD")
-    if not cmd:
-        raise Refusal("no record reader is named: set readerCmd in the machine file (a houseCARL server whose folder "
-                      "carries its generated corpus.json).")
-    return cmd
+    return SW.reader_command(ctx.machine.get("readerCmd"))
 
 
 def names_env(ctx) -> dict:
@@ -833,12 +829,10 @@ def report_plan_argv(ctx, res, out: Path, captures=(), ai: Path | None = None, f
         argv += ["--declare-patch", k]
     for p, n in (ctx.entry.get("modNames") or {}).items():
         argv += ["--mod-name", f"{p}={n}"]
-    # the reel's mod names from the Nexus catalogue: a page it lacks is fetched once unless the entry says offline
-    nexus_names = ctx.entry.get("nexusNames") or "fetch"
+    # Stored names are read offline unless this entry explicitly requests a provider fetch.
+    nexus_names = ctx.entry.get("nexusNames") or "offline"
     argv += ["--nexus-names", nexus_names]
-    server_ = (getattr(ctx, "machine", None) or {}).get("readerCmd") or os.environ.get("HOUSECARL_RECORD_READER_CMD")
-    if nexus_names == "fetch" and server_:
-        argv += ["--nexus-reader-cmd", server_]
+    # An explicit fetch resolves the same installed houseCARL launch as the app; readerCmd is for records only.
     if ctx.entry.get("patchSearch"):
         argv += ["--patch-search", ctx.entry["patchSearch"]]
     # the precedent stage's census of each patch's own edits, where that stage wrote it

@@ -1,0 +1,53 @@
+{
+  "profile": "Default",
+  "read_incomplete": false,
+  "bsa_failures": [],
+  "bsa_failures_omitted": 0,
+  "warnings": [
+    "could not read the [Archive] sResourceArchiveList from a Skyrim.ini (looked in the profile folder and the game dir) — the base-game BSAs (Skyrim - Textures*.bsa, etc.) are NOT in the asset scan, so an asset present ONLY in a vanilla archive may read as absent. If your MO2 uses profile-specific INIs, make sure the active profile has a Skyrim.ini."
+  ],
+  "warnings_omitted": 0,
+  "selector_notes": [],
+  "selector_notes_omitted": 0,
+  "results": [
+    {
+      "path": "meshes/reader/fixture.nif",
+      "error": null,
+      "exists": true,
+      "winner": {
+        "name": "ReaderMod",
+        "kind": "loose"
+      },
+      "providers": [
+        {
+          "name": "ReaderMod",
+          "kind": "loose"
+        }
+      ],
+      "ambiguous": false,
+      "winner_sha256": "a6eee3337430669d0c713abd9b5ad88c27da2a665980f4e49575629a269cf463"
+    },
+    {
+      "path": "meshes/reader/absent.nif",
+      "error": null,
+      "exists": false,
+      "winner": null,
+      "providers": [],
+      "ambiguous": false,
+      "prefix_suggestions": [],
+      "absent_may_be_incomplete_read_failure": false,
+      "absent_may_be_incomplete_undiscovered_archives": true
+    }
+  ],
+  "accounting": {
+    "total": 2,
+    "rendered": 2,
+    "skipped": 0,
+    "capped": 0,
+    "truncated": 0,
+    "offset": 0,
+    "remaining": 0,
+    "notes": 0
+  },
+  "truncated": false
+}

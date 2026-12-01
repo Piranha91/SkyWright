@@ -37,11 +37,8 @@ public sealed class StageLedgerSeamTests : IDisposable
         };
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         foreach (string a in new[] { "-X", "utf8", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); " + code, Module() }.Concat(args)) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("python did not start: put Python 3 on PATH.");
-        var err = p.StandardError.ReadToEndAsync();
-        string stdout = p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
-        Assert.True(p.ExitCode == 0, $"python exited {p.ExitCode}: {err.Result}");
+        var (exit, stdout, stderr) = ModuleTestProcess.Run(psi, "python stage-ledger check");
+        Assert.True(exit == 0, $"python exited {exit}: {stderr}");
         return stdout.TrimEnd().Split('\n').Last().TrimEnd('\r');
     }
 

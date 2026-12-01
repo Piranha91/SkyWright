@@ -15,3 +15,5 @@ _geometry-harness/tier2/*.json -text
 src/SkyWright.Engine.Tests/fixtures/runlog-oracle/** -text
 # the vendored package and its licence, kept byte for byte as they came
 packages/local/** -text
+# The module's pinned reader replies and wire transcript retain their recorded bytes.
+integration/housecarl/tests/fixtures/owned_reader/** -text

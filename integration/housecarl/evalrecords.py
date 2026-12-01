@@ -1,13 +1,13 @@
 """evalrecords - the record capture for an evaluation's mcp-only checks, one reader session per arm.
 
-    python integration/housecarl/evalrecords.py capture --run RUN --views DIR --reader-cmd CMD --out DIR
+    python integration/housecarl/evalrecords.py capture --run RUN --views DIR [--reader-cmd CMD] --out DIR
            --profile-dir PROFILE --data DIR --mods DIR [--arm ARM ...] [--reader-data DIR]
 
-What this is for. Five checks of the module's list (evalcontrol/ai-checks.json) are `mcp-only`: their capability
-is the houseCARL record and check tools, which no controller can call. This module calls them for each planned arm of
-the AI-side overlay through the built houseCARL server, in its explicit-paths mode (the arm's own plugins.txt,
-loadorder.txt and modlist.txt, and the base profile's INIs, so the base archives are read), and writes one schema-1
-import document per (check, arm) for `evalcontrol import`.
+What this is for. Five checks of the module's list (evalcontrol/ai-checks.json) are `mcp-only`. This module calls the
+record and check tools for each planned arm of the AI-side overlay through SkyWright's `runcontrol record-reader`
+by default, or an explicitly selected reader. It supplies the arm's own plugins.txt, loadorder.txt and modlist.txt,
+and the base profile's INIs so the base archives are read, then writes one schema-1 import document per (check, arm)
+for `evalcontrol import`.
 Every session's `initialize` names `evalrun:<planId>:<armId>`, so each import is `fresh` for its arm.
 
 The selection, per arm: A, every record the arm's evaluated plugins (its plugins minus the dependency baseline) touch.
@@ -47,6 +47,7 @@ import shlex
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -413,14 +414,27 @@ class TranscriptFile:
         os.replace(self.partial, self.path)
 
 
+def reader_argv(cmd: str | list[str]) -> list[str]:
+    """Parse a named reader command the same way for launch, validation and its checkpoint identity."""
+    if isinstance(cmd, list):
+        return list(cmd)  # a client's structured descriptor needs no lossy quoting round trip
+    return [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t for t in shlex.split(cmd, posix=os.name != "nt")]
+
+
 class Session:
-    """One houseCARL server over stdio for one arm, every message kept for the import's transcripts: in memory, or as
+    """One record reader over stdio for one arm, every message kept for the import's transcripts: in memory, or as
     they arrive when `stream_to` names the session's folder."""
 
-    def __init__(self, cmd: str, env: dict, token: str, deadline_s: float | None = None, stream_to: Path | None = None):
-        argv = [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t for t in shlex.split(cmd, posix=os.name != "nt")]
-        self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                  text=True, encoding="utf-8", env={**os.environ, **env})
+    def __init__(self, cmd: str | list[str], env: dict, token: str, deadline_s: float | None = None, stream_to: Path | None = None):
+        argv = reader_argv(cmd)
+        # A private file cannot fill a pipe and stall the reader; only its bounded tail enters a refusal.
+        self._stderr = tempfile.TemporaryFile()
+        try:
+            self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._stderr,
+                                      text=True, encoding="utf-8", env={k: v for k, v in {**os.environ, **env}.items() if v is not None})
+        except BaseException:
+            self._stderr.close()
+            raise
         self.req, self.resp, self.n = [], [], 0
         if stream_to is not None:
             stream_to.mkdir(parents=True, exist_ok=True)
@@ -439,17 +453,30 @@ class Session:
             self.timer = threading.Timer(deadline_s, stop)
             self.timer.daemon = True
             self.timer.start()
-        m = self.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                     "clientInfo": {"name": token, "version": "evalrecords 1"}})
-        if "error" in m:
-            raise Refusal(f"the record reader refused to start: {m['error']}")
-        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        try:
+            m = self.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                         "clientInfo": {"name": token, "version": "evalrecords 1"}})
+            if "error" in m:
+                raise Refusal(f"the record reader refused to start: {m['error']}")
+            self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        except BaseException:
+            if self.p.poll() is None:
+                self.p.kill()
+            self.close()
+            raise
 
     def _gone(self, method) -> Refusal:
         if self.timed_out:
             return Refusal(f"the arm's record read reached its {self.deadline_s / 60:.0f}-minute deadline at "
                            f"request {self.n} ({method}); run the capture again: finished arms are kept.")
-        return Refusal(f"the record reader exited before answering request {self.n} ({method}).")
+        self._stderr.seek(0, os.SEEK_END)
+        self._stderr.seek(max(0, self._stderr.tell() - 8192))
+        lines = self._stderr.read(8192).decode("utf-8", errors="replace").strip().splitlines()
+        cause = next((line.strip() for line in reversed(lines)
+                      if line.strip().startswith(("REFUSED:", "Unhandled exception"))),
+                     lines[-1].strip() if lines else "").removeprefix("REFUSED: ")
+        return Refusal(f"the record reader exited before answering request {self.n} ({method})"
+                       + (f": {cause}" if cause else "."))
 
     def _send(self, m):
         self.req.append(m)
@@ -499,6 +526,9 @@ class Session:
             self.p.wait(timeout=60)
         except (OSError, subprocess.TimeoutExpired):
             self.p.kill()
+        finally:
+            self.p.stdout.close()
+            self._stderr.close()
 
     def write(self, folder: Path):
         if isinstance(self.req, TranscriptFile):
@@ -850,8 +880,7 @@ def reader_identity(reader_cmd: str) -> dict:
     """The record reader as the checkpoint key names it: its command line and, where the command's program is a file,
     that file's sha256 and its folder's package digest (a rebuild can change the dll and corpus beside an unchanged exe)."""
     import toolidentity
-    argv = [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t
-            for t in shlex.split(reader_cmd, posix=os.name != "nt")]
+    argv = reader_argv(reader_cmd)
     exe = Path(argv[0]) if argv else None
     if exe is None or not exe.is_file():
         return {"cmd": reader_cmd, "sha256": None}
@@ -1063,7 +1092,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("capture", help="capture every planned arm's mcp-only checks and write import documents")
     p.add_argument("--run", required=True, help="the evalrun run folder (plan.json)")
     p.add_argument("--baseline-from", required=True, help="evalpipeline's preparation.json (its dependency baseline)")
-    p.add_argument("--reader-cmd", required=True, help="the houseCARL server command line")
+    p.add_argument("--reader-cmd", help="record reader command; default: SkyWright's read-only reader")
     p.add_argument("--data", required=True, help="the game's Data folder")
     p.add_argument("--mods", required=True, help="the lab instance's mods folder")
     p.add_argument("--overwrite", help="the instance's resolved overwrite folder; omitted for an isolated view")
@@ -1079,6 +1108,7 @@ def main(argv=None) -> int:
     p.add_argument("--summary-to", help="for one arm of a capture running several: write its result here and leave the capture's own files to the parent")
     p.set_defaults(fn=cmd_capture)
     a = ap.parse_args(argv)
+    a.reader_cmd = SW.reader_command(a.reader_cmd)
     try:
         return a.fn(a)
     except Refusal as ex:

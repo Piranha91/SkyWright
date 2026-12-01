@@ -203,9 +203,10 @@ by rule (`SW/integration/housecarl/reel_plan.py`, called by `evalreport plan`); 
    could not judge, areas not measured) is in the report's gap sections and listed in the plan's `movedToReport`.
 
 Text appears only on the generated stills; evidence frames carry none (viewprobe `--report-mode`). Mod names come
-from `evalreport plan --mod-name PLUGIN=NAME`, else the mod's Nexus page name in houseCARL's Nexus catalogue (its Nexus
-id from the scope, else the MO2 mod folder's meta.ini; `--nexus-names fetch`, the pipeline's default, asks for a page
-the catalogue lacks once), else the MO2 mod folder's name with the reason no Nexus name was found. Each lookup is kept
+from `evalreport plan --mod-name PLUGIN=NAME`, else the mod's Nexus page name in houseCARL's Nexus catalogue, else the
+MO2 mod folder's name with the reason no Nexus name was found. The Nexus id comes from the scope, else the folder's
+meta.ini. The pipeline defaults to offline; an entry with `nexusNames: "fetch"` explicitly requests
+`--nexus-names fetch`, which asks for a page the catalogue lacks once. Each lookup is kept
 in the plan's `evidence/mod-names.json`, and the evidence index says each name's source in plain words. With no folder,
 the reel plan refuses naming the plugin, and a raw plugin file name is never spoken.
 
@@ -347,3 +348,17 @@ about a planned camera admits its frames.
   `SW/integration/housecarl/tests/test_capture_acquire.py`.
 - Tests: `SW/integration/housecarl/tests/test_evalreport.py` and `SW/integration/housecarl/tests/test_evalreel.py`. Exercise reader-facing
   behaviour and evidence fidelity, missing-media/audio refusals and a decoded narrated scene.
+
+### Reading author requirements and advice
+
+For `patch.author-advice`, use the module's `pagetext` and `SW/integration/housecarl/pagetext/AUTHOR-READING.md` contract. Prepare full saved
+provider archives for the target and every required neighbour, with the baseline profile facts. Read each whole
+cleaned description and its requirements before proposing claims; keep whose page each passage belongs to.
+Record the exact quotes, passage ids, Unicode spans and text hashes, the names as written, proposed identities and
+confidence, interpretation, conditions and any stronger qualifier. Use an explicit unresolved reason instead of a
+guessed filename or Nexus id. Keep a named clash's symptom; do not turn it into an ordering remedy.
+Run the single `authorreading.py` verifier, inspect its resolutions, then supply its raw pages and claims to
+`evalcontrol import` using the documented author-reading descriptor. Import regenerates preparation and verification;
+the supplied report alone cannot complete the check. Keep raw archives and the claims with the evaluation evidence.
+The report must say **AI reading of the author's page**, and retain unknown conditions and unresolved claims. A page
+that is missing and a page that is available but not read are different unassessed states; neither means no advice.

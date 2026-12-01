@@ -1,0 +1,722 @@
+{
+  "serverInfo": {
+    "name": "houseCARL",
+    "version": "0.0.0-dev"
+  },
+  "tools": [
+    {
+      "name": "housecarl_load_order_status",
+      "title": "Load-order status (enabled/disabled mods & plugins)",
+      "description": "Report what houseCARL sees in the active MO2 profile: enabled and disabled mods, active and inactive plugins, the implicit force-loaded masters and CC, how many plugins resolved to real files, and any load-order warnings; filter= swaps the name lists and warnings for a verdict on one mod or plugin (enabled? localized?). The enabled/disabled picture is read fresh each call, so a toggle in MO2 shows at once; the resolved count is rebuilt automatically when the profile changed, with no restart (a 'refresh still pending' note means MO2 was mid-write). Without filter=, also reports the resolved Papyrus script-log and SKSE crash-log folders, where to read logs for triage (auto-detected, or set with housecarl_set_tool_path). Every call reports the running server's build version (the release version, then '+' and the full commit sha). Changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "description": "Optional. A mod folder name (e.g. 'Requiem Lite 2') or plugin filename (e.g. 'Requiem.esp'): reports whether houseCARL sees that mod as enabled or disabled, or that plugin as active, inactive or implicit, and a plugin's localized header flag, which in-place writes are refused over. Always reads the active profile. Omit for the whole-profile summary.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "profile": {
+            "description": "Optional. A profile name to inspect without switching to it (e.g. 'Default', 'Modded'): reports its enabled and disabled mods and active and inactive plugins, to compare load orders across profiles. Omit for the active profile, whose report lists the available profile names. MO2-instance mode only. Given with filter=, both render.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "max_chars": {
+            "description": "Optional. Max characters before name lists are cut with an explicit notice. 0 = the server default (~80k).",
+            "type": "integer",
+            "default": 0
+          }
+        }
+      },
+      "annotations": {
+        "title": "Load-order status (enabled/disabled mods & plugins)",
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "housecarl_nexus_mod",
+      "title": "Look up a Nexus mod",
+      "description": "Look up one Nexus mod by its numeric mod id or a pasted mod URL, without a browser. Returns the mod's name, version, author, status, endorsement and download counts, category, last-updated date, summary, whether direct download is disabled (manager-only), its Nexus requirements (each required mod's name, id and notes; off-site ones flagged), and its newest MAIN file's version, which is the accurate latest version because a mod's own version header can lag. Optional sections: description= (the full page write-up), files= (every uploaded file), changelog= (per-version changes, narrowed by since= to what is newer than your version). Looks the mod up on Skyrim Special Edition unless game= or the URL names another game. Read-only and needs an internet connection; downloads and installs nothing. To find a mod by name first, use housecarl_nexus_search.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mod": {
+            "description": "The mod to look up: a numeric Nexus mod id (e.g. 12604) or a full mod URL for any game (e.g. https://www.nexusmods.com/skyrimspecialedition/mods/12604, https://www.nexusmods.com/baldursgate3/mods/3479) \u2014 a URL's domain segment picks the game.",
+            "type": "string"
+          },
+          "description": {
+            "description": "Optional, default false. Include the mod's full page write-up (what it does, how it works, usage, recommended INI settings, compatibility notes) as plain text, capped with a marker if truncated. It can run several KB, so ask for it when you need the detail, e.g. comparing two mods.",
+            "type": "boolean",
+            "default": false
+          },
+          "files": {
+            "description": "Optional, default false. List every uploaded file (MAIN, UPDATE, OPTIONAL, MISCELLANEOUS, old and archived) with its name, version and upload date, grouped by category; a long list is cut with a marker. Use it to pin the version of one variant (which main is the AE build, an optional add-on) on a modular or FOMOD page, where the newest-MAIN line is not enough.",
+            "type": "boolean",
+            "default": false
+          },
+          "changelog": {
+            "description": "Optional, default false. Include the per-version changelog, newest first. A version whose author wrote no changelog is reported UNKNOWN, never as 'no changes'.",
+            "type": "boolean",
+            "default": false
+          },
+          "since": {
+            "description": "Optional. Your installed version (e.g. '5.2SE', '6.9'). With changelog=true, shows only releases uploaded after the file with this version, compared by upload date; a version not found among the files is said, and the full changelog is shown. Ignored unless changelog=true.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "game": {
+            "description": "Optional. Which game the mod id belongs to: a Nexus domain name as it appears in a mod page URL ('skyrimspecialedition' (default), 'baldursgate3', 'cyberpunk2077', 'starfield', or any other Nexus game's domain) or its numeric game id. Not needed with a URL, whose own domain picks the game.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "mod"
+        ]
+      },
+      "annotations": {
+        "title": "Look up a Nexus mod",
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "housecarl_nexus_catalog",
+      "title": "Hold and read Nexus mod pages locally",
+      "description": "houseCARL's LOCAL store of Nexus mod pages \u2014 hold a mod page's COMPLETE file list on disk, read it paged, and refresh it when you choose. Built for patch HUBS: a page with hundreds of uploaded patch files, where housecarl_nexus_mod files=true has to cut the list to keep its answer bounded and re-reads the page for every question. Four things this does. (1) No arguments: STATUS \u2014 where the store is, how many pages and files it holds, and per page its id, name, freshness state (fresh / stale / miss / unavailable / unsupported-schema), age, file count and last attempt \u2014 this one never fetches. (2) page=<id or URL>: one page \u2014 it ASKS NEXUS for it, then shows its provenance (when it was fetched, when the content was last verified, its age), any author-stated replacement notice, its page-level requirements, then EVERY file (id, category, status, name, version, upload date) paged with offset= and limit=, so nothing is cut, and per file whether its ARCHIVE LISTING (the paths inside the upload) is held. Fetching a page also reads the listings its files still need, current files first, under max_requests=; a listing older than a day is read again, and a listing that could not be read is said with its reason and what to try. The listing comes from Nexus's modFileContents field, observed on the keyless endpoint 2026-11-08 but not documented. (3) add=<ids or URLs>: put pages IN the store, asking Nexus for each. (4) import=<file paths>: load archived responses from disk with no network at all. FRESHNESS: page= and add= ask Nexus EVERY TIME by default, and the stored copy is served only when Nexus does not answer \u2014 the first line of the answer says which happened and names the failure when it was one. Pass refresh='if-stale' to accept a stored copy less than a day old, or refresh='offline' to never ask; max_requests= caps the attempts and a call never exceeds it. The store is only what houseCARL was told to hold \u2014 it is never a view of all of Nexus. To search the held files by name, use housecarl_nexus_file_search.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "description": "Optional. Show ONE page in full: a numeric Nexus mod id (e.g. 57714) or a mod URL. Asks Nexus for the page (see refresh=), stores what comes back, and pages the complete file list with offset= and limit=. When Nexus does not answer, the stored copy is served instead and the answer's first line says so and names the failure.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "add": {
+            "description": "Optional. Nexus mod ids or URLs to put in the store, separated by commas or newlines (e.g. '57714, 35910'). Each is fetched according to refresh= \u2014 by default that means asking Nexus now, even for a page already stored.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "import": {
+            "description": "Optional. Paths to archived Nexus responses to load from disk, separated by commas or newlines. An archive is a JSON file holding the GraphQL response data plus the readAt / readDate / modId it was read under. Importing makes NO network request and keeps the archive's OWN read date, so a page loaded from a file is never labelled as verified today.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "refresh": {
+            "description": "Optional. What to do about the network. THE DEFAULT IS 'force': ask Nexus now, and serve the stored copy only if Nexus does not answer. 'if-stale' asks only when the stored page is missing or more than a day old \u2014 use it to spare requests when a copy from today is good enough. 'offline' never asks and serves whatever is stored, with its age. 'stale' refreshes every stale page in the store and 'all' every stored page. Used alone (no add=), 'force' and 'if-stale' need mods= to say which pages \u2014 a refresh never fans out over the whole store unless you ask for 'stale' or 'all'.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "mods": {
+            "description": "Optional. Narrow a refresh to these Nexus mod ids, separated by commas or newlines. Ignored without refresh=.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "max_requests": {
+            "description": "Optional. The most HTTP attempts this call may make (default 10). The call never exceeds it, and says so when the budget is what stopped it. Set 1 to allow a single request, or 0 to prove a code path makes none.",
+            "type": "integer",
+            "default": 10
+          },
+          "offset": {
+            "description": "Optional. With page=: how many file rows to skip (default 0) \u2014 the paging cursor over the page's complete file list.",
+            "type": "integer",
+            "default": 0
+          },
+          "limit": {
+            "description": "Optional. With page=: how many file rows to show (default 50, max 200).",
+            "type": "integer",
+            "default": 50
+          },
+          "categories": {
+            "description": "Optional. With page=: show only files in these source categories, separated by commas \u2014 the category strings verbatim as Nexus writes them (MAIN, UPDATE, OPTIONAL, MISCELLANEOUS, OLD_VERSION, ARCHIVED, REMOVED).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "status": {
+            "description": "Optional. With page=: show only files with these statuses, separated by commas \u2014 'live' (a current file), 'retired' (the author moved it to OLD_VERSION or ARCHIVED), or 'removed' (the source marks it REMOVED, or it vanished from a later complete read).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "snapshot": {
+            "description": "Optional. With page=: the snapshot token printed by an earlier page of the same page's file list. It is checked before the rows are served, so a follow-on page is refused by name rather than served over a list that changed underneath it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "format": {
+            "description": "Optional. 'text' (the default) or 'json' (the same data as a machine-readable document).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "annotations": {
+        "title": "Hold and read Nexus mod pages locally",
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "housecarl_nexus_file_search",
+      "title": "Search catalogued Nexus files by name",
+      "description": "Find an individual FILE on the Nexus pages houseCARL has catalogued \u2014 by the words in its name, its description, or one entry of its ARCHIVE LISTING (the paths inside the uploaded archive, so a patch shipped as an installer option inside a hub file is found too). The question this answers: 'this patch hub has 200 uploaded files; is one of them, or something packed inside one, named after the mod I am trying to fit together?'. A file whose archive listing has not been read is named in the coverage section with the reason, so no answer over it reads as 'nothing matched'. The listing comes from Nexus's modFileContents field, observed on the keyless endpoint 2026-11-08 but not documented. Give one or more terms, each with any aliases the community uses for the same thing (a term matches when ANY of its aliases appears; several terms must ALL match). Per hit you get the page and file ids, the file's category, status, version and upload date, WHICH alias matched WHICH field, the other names the filename mentions, the page's own requirements, the same-name lineage (older uploads under the exact same name), the page's newest MAIN file labelled as unrelated unless the name says otherwise, any author-stated replacement notice, and the page's freshness. A HIT IS A LEAD, NOT A VERDICT: it says a file's name, description or archive contents mention what you asked about, not that the file suits your load order and not that it repairs anything \u2014 the source exposes no per-file requirement field at all, so the other names in a filename are mentions to verify, never resolved requirements. This NEVER fetches: it reads only the pages already in the store, and its coverage section names every page it searched with that page's age, plus any requested page it could NOT search and the exact housecarl_nexus_catalog call that would fetch it. It is never a search of Nexus as a whole. Seed and refresh the store with housecarl_nexus_catalog; find a mod by name with housecarl_nexus_search.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "terms": {
+            "description": "What to look for \u2014 one entry per term, separated by commas or newlines. Inside an entry, write the name first and any aliases after it separated by a vertical bar, e.g. 'Second Great War|SGW|2nd Great War'. A term matches a file when ANY of its aliases appears in the file's name or description, or in one entry of the file's archive listing, as whole words; when you give several terms, a file must match EVERY one of them. Matching ignores case, apostrophes and punctuation, so 'JKs' finds \"JK's\" \u2014 but it does not stem or fuzzy-match, so supply the spellings yourself as aliases.",
+            "type": "string"
+          },
+          "mods": {
+            "description": "Optional. Search only these catalogued pages \u2014 Nexus mod ids or URLs separated by commas. Default: every page in the store. A named page that is not stored is reported in the coverage section as not searched, never silently skipped.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "categories": {
+            "description": "Optional. Keep only files in these source categories, separated by commas \u2014 the category strings verbatim as Nexus writes them (MAIN, UPDATE, OPTIONAL, MISCELLANEOUS, OLD_VERSION, ARCHIVED, REMOVED).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "status": {
+            "description": "Optional. Keep only files with these statuses, separated by commas \u2014 'live', 'retired' (the author moved it to OLD_VERSION or ARCHIVED) or 'removed'. Default: every status, because an archived patch is often exactly the file a question is about.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "include_page_name": {
+            "description": "Optional. Also match a term against the PAGE's name, not just the file's (default false). Leave it off for a normal search: on a hub whose own name carries the term, every file on that hub becomes a hit (all 200 of them on a big patch hub), which buries the files actually named after what you asked for. Turn it on only when the question really is 'what does this page hold'.",
+            "type": "boolean",
+            "default": false
+          },
+          "offset": {
+            "description": "Optional. How many hits to skip (default 0).",
+            "type": "integer",
+            "default": 0
+          },
+          "limit": {
+            "description": "Optional. How many hits to return (default 25, max 200).",
+            "type": "integer",
+            "default": 25
+          },
+          "snapshot": {
+            "description": "Optional. The snapshot token printed with an earlier page of results. It is checked before the next page is served, so a follow-on page is refused by name rather than served over a list that changed underneath it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "format": {
+            "description": "Optional. 'text' (the default) or 'json' (the same data as a machine-readable document).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "terms"
+        ]
+      },
+      "annotations": {
+        "title": "Search catalogued Nexus files by name",
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "housecarl_check",
+      "title": "Sweep the load order for derived findings",
+      "description": "Sweeps the load order for derived findings: several finding families in one call, selected by findings=. Read-only; resolves against the load-order winners, like every other read. Families: 'errors' (load-order integrity), 'scripts' (VMAD script-property binding), 'dialogue' (dialogue graph validation over seeded topics and quests) and 'facegen' (the dark-face join: which mod wins each NPC's head .nif, which wins its face .dds, which plugin wins the record). findings= takes whole families or the classes inside them, and says what each family reports, what it does not, and what the default runs (omitted: the errors family alone). Scope: errors, scripts and facegen share plugins= (off-order files included) / types= / formids= / editorid_contains= / exclude=, plus property_contains= on scripts. The dialogue family takes seeds= instead, source= folds one off-order plugin into it, and no plugin scope narrows it. Counts are always for the scope actually swept, and the response says so. Transport: counts_only= / format= / limit= / max_chars= / to_file=. A listing cut by limit= or max_chars= says so per family: how much it carries, why the rest is absent, and which knob moves it. Not here: the effective merged INFO order \u2014 the sequence the game walks, which line moved and which plugin moved it, the answer to 'why does the wrong line play' \u2014 is an ordered sequence rather than a finding and lives on housecarl_records project='info_order'. To create dialogue lines use housecarl_create; to inspect one record use housecarl_records.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plugins": {
+            "description": "Optional. Plugin filenames to sweep (e.g. 'MyMod.esp'); omit to sweep the whole active order, which is heavier. A name not in the active order is found on disk in any mod folder (enabled, disabled, or not yet listed in MO2) and swept off-order by errors, scripts and facegen: its own records, with links resolved against the active order plus the file's own definitions, so a fresh patch can be checked before it is enabled. The scripts family's .pex files and facegen's baked head .nif/.dds still resolve only through mod folders MO2 has enabled, so a script shipped only inside the not-yet-enabled mod reads unverifiable, not clean, and that mod's own facegen files are not seen, so its NPCs read as absent bakes. Facegen resolves an NPC's race against the active order only, so NPCs of a race the file itself adds are counted as race-unresolved, not classified. Takes [\"@<absolute path>\"] in place of the list, a file with one entry per line, each line read as written; a filename that itself starts with '@' is written '@@' inline.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "types": {
+            "description": "Optional. Record types to sweep \u2014 signatures ('WEAP') or catalog names ('Weapon'); several types sweep their union. The cheapest scope: records of other types are skipped before any link walk or .pex read.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "formids": {
+            "description": "Optional. Sweep only these records ('0BCC84:Skyrim.esm', \u2026) \u2014 the re-check after a fix.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "editorid_contains": {
+            "description": "Optional. Sweep only records whose EditorID contains this substring (case-insensitive). A record with no EditorID never matches.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "property_contains": {
+            "description": "Optional. Scripts family only: report only findings whose property name contains this substring (case-insensitive). A record left with no matching finding drops out of the listing.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "exclude": {
+            "description": "Optional. Plugins to leave out of the errors, scripts and facegen sweeps. Errors and scripts skip them entirely: no record walk, no .pex read, no limit= budget. Facegen still walks the NPCs in scope and drops one only when every plugin touching it is excluded. It does not narrow the dialogue family. Each value is a plugin filename with its extension ('CoolMod.esp') or a group: base_masters (the five the game ships with) or implicit (every plugin the order force-loads without a plugins.txt line: Creation Club plugins, _ResourcePack.esl, and the base masters). A group member not in this order is dropped. It does not change the vanilla baseline the errors family splits out (see limit=), which is always the base-master set. Takes [\"@<absolute path>\"] in place of the list, a file with one entry per line, each line read as written; a filename that itself starts with '@' is written '@@' inline.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "findings": {
+            "description": "Optional. Which finding families and classes to run. Families: 'errors', 'scripts', 'dialogue', 'facegen'. Classes: 'dangling', 'missing_masters', 'injected' (errors); 'unbound_object' (high), 'unbound_scalar' (medium), 'unbound' (both), 'bound_null' (advisory) (scripts); 'tint_absent', 'mesh_absent', 'bake_absent', 'split_bake', 'stale_bake', 'family_split', 'foreign_index', 'inert', 'never_baked' (facegen). The dialogue family has no class tokens and requires seeds=. A family token runs every class in it; a class token runs its family narrowed to that class; several tokens run each. Default (omitted): the errors family alone, and the response names the families that did not run and the findings= spelling that adds them. An unscoped scripts sweep takes minutes on a large order, so scope it. Leaving out 'dangling' skips the per-record link walk, so findings=['missing_masters'] is a cheap whole-order missing-master check. An excluded class renders as 'not checked', never as 0. Unscannable records, scan errors and unverifiable script attachments are always reported and cannot be filtered out. Errors family \u2014 the data-layer counterpart of the Creation Kit's 'Check For Errors' and xEdit's error check. For each plugin in scope it walks every record's links and reports: dangling references (a non-null link whose target no plugin in the active order defines); missing masters (a declared master absent from the active order); parse failures (records that could not be read, and plugins excluded as unparseable). It does not check navmesh or terrain integrity, flag a required field left null (a null link is a legal optional), list unused masters, or link-check an owned item's ownership variable (a rank or global). Scripts family \u2014 for each record carrying a script, it reads the attached script's .pex and every script it extends (loose or BSA) and reports: unbound properties, declared but never bound in the record's VMAD (an object property is then None at runtime and the code using it silently does nothing; a scalar keeps a 0/false/\"\" default that may be wrong); and bound-but-null object properties (advisory, sometimes filled at runtime). It checks Auto properties only, not full properties with code; an unbound property may be filled at runtime, so a finding is a flag to verify; a script whose .pex is not on disk reads unverifiable, never clean. Dialogue family \u2014 each seeded topic's graph as the game sees it: the topic is wired to a quest, the branch resolves, no INFO.LinkTo target or previous link (PNAM) is dangling (an empty PNAM is normal and never flagged), each voiced line's .fuz is on disk, each result script is bound and compiled, non-ASCII player-facing text (topic name, prompt, response) is flagged as likely mojibake, each line's conditions are checked for some malformed shapes (a dangling form reference, a dead quest-alias index, an unset Run On reference, GetIsID on a placed reference), and a Start Game Enabled quest's .seq is checked for coverage and staleness. It cannot evaluate whether a well-formed condition passes and does not check lip-sync or audio content, so 'checks passed' does not mean 'this will play'. It reports and never edits: a stale .seq, a blank subtype marker or a missing CNAM/ENAM is yours to fix. Order rules a clean graph must still respect (quest priority for a generic greeting, the PNAM a re-listed INFO keeps its place by): https://github.com/Avick3110/houseCARL/blob/main/docs/dialogue.md. Facegen family \u2014 the dark or grey face diagnosis, one row per NPC: formid, editorid, defining master, record winner, mesh winner (provider, loose or BSA), tint winner, class and a fix sentence. A dark face is a mismatch between two precedences, the MO2 file winner of the two baked files and the plugin winner of the record, which xEdit does not show as a conflict. Classes: 'tint_absent' (the mesh wins, the .dds has no provider), 'mesh_absent' (the reverse), 'bake_absent' (needs a bake and has neither file), 'split_bake' (both win, from different products), 'stale_bake' (a same-source pair whose winning record differs from the facegen owner's plugin on the seven face fields; HairColor alone is not a flag), 'family_split' (both win, from one product's two mods or a repack of its own archive; benign, counted in the header and listed only under its own token), 'foreign_index' (a file with the same local id but a different load-order index byte), 'inert' (the file's key resolves to a placed reference, no record, a plugin not in the order, or a malformed filename; named and dropped, not a face bug), 'never_baked' (neither file, for the Player or a CharGen preset, which the Creation Kit never bakes; counted in the header and listed only under its own token). It covers every NPC_ in scope that needs a bake plus every facegen file on disk whose key resolves to nothing. An NPC whose template carries the Traits flag has no bake of its own: excluded and counted, never flagged. The file classes (inert, foreign_index) are reported only on an unscoped sweep; under plugins=, exclude= or a record scope they are out of scope, not orphaned. It reports which files and records win, never the render: it cannot read a .dds's pixels or bake geometry, so a clean row is not a promise the face looks right. Not this family: a purple or white face (a missing texture), player-only grey (RaceMenu), a brown weight face (save-baked weight), or an appearance distributed at runtime by SPID. Causes and repairs: https://github.com/Avick3110/houseCARL/blob/main/docs/facegen.md.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "counts_only": {
+            "description": "Optional. true = only the header totals and each family's histograms, no per-plugin or per-record listing. Errors: dangling refs by target plugin (the absent dependency behind many findings) and by source plugin (vanilla baseline against what your mods introduced). Scripts: unbound by property name. Dialogue: the totals and the unreachable seeds, no per-topic blocks. Facegen: by class, and by owning mod (the mod that wins the bake, not the plugin that wins the record). Totals stay exact; limit= caps histogram rows instead. The cheap before/after comparison around a fix.",
+            "type": "boolean",
+            "default": false
+          },
+          "format": {
+            "description": "Optional. 'text' (default) or 'json' \u2014 the same data sectioned per family, with the totals/capped/truncated accounting in the document.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "limit": {
+            "description": "Optional. Max findings listed per family (default 1000); the true totals are always reported. Over the cap the response says so, and the errors family names the plugins that lost the most entries, with a count each, and how many lost any. Each family has one listing, filled plugin by plugin and type by type, so under several types= any of them can be short; the response names the knob that cut it (limit= or max_chars=), and a type absent from a short listing is unlisted, not clean. Errors family: the base-game masters' permanent vanilla dangling refs are split out of the total, and limit= is spent on every other plugin first. Master-table findings and unverifiable notes are outside the cap; on the scripts family a note repeating one already reported for the same script class is collapsed to a count (a note naming no script class is never collapsed). A script-heavy plugin's listing can overflow the reply even under limit=, which caps findings, not the record roster: use counts_only=true or a record scope. Under counts_only=true it caps histogram rows. For the dialogue family it caps how many seeds one call expands, and the response names how many it did not reach.",
+            "type": "integer",
+            "default": 1000
+          },
+          "seeds": {
+            "description": "Optional. Dialogue family only, and required by it: the topics and quests to validate, as FormIDs ('0F1AC1:Skyrim.esm'). A DIAL validates one topic; a QUST validates every topic that quest owns, plus the quest's own subrecords and its .seq once; a DLVW or DLBR gets a record-level check (a bare DLVW crashes the Creation Kit's Dialogue Views editor). plugins=/types=/formids=/editorid_contains=/exclude= do not scope it.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "source": {
+            "description": "Optional. Dialogue family only: one plugin not in the active load order, folded in where MO2 would load it \u2014 the end of the order for a regular plugin, after the last master for a .esm/.esl or an ESM-flagged one, and at its own slot when the order already carries the filename (a shadowed copy is added at that slot rather than replacing the file, so a record only the active copy holds still reads from it, and the answer says so). A filename (\"MyPatch.esp\"), or {\"file\": \"MyPatch.esp\", \"mod\": \"<mod folder>\"} when two mod folders ship the same name. Seeds are validated against the active order's winners plus that file, and the file's records win; seeds= may name its new records ('000800:MyPatch.esp'). The answer is a projection of the check once the file is enabled, except its .fuz/.pex/.seq files, which resolve only through mod folders MO2 has enabled.",
+            "default": null
+          },
+          "to_file": {
+            "description": "Optional. Write the complete findings of every family that ran to this absolute .jsonl path (line 1 = manifest) and render only the manifest inline, as housecarl_records does; the file re-enters via formids=[\"@<path>\"]. One file with 'family' and 'class' columns; a column a family does not use is null. The rows are the sweep's findings, so the inline character budget cuts nothing; what limit= cut is cut here too, and the manifest shows total above row_count. Refused with counts_only=true, but only after the sweep has run, so do not pair them.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "max_chars": {
+            "description": "Optional. Max characters before the response stops with a notice. 0 = the server default (80,000). The budget is divided among the families that ran and their parts, not spent in series. Raise it for a quest that owns many topics.",
+            "type": "integer",
+            "default": 0
+          }
+        }
+      },
+      "annotations": {
+        "title": "Sweep the load order for derived findings",
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "housecarl_records",
+      "title": "Read records",
+      "description": "Read Bethesda records from the load order. One read surface: which records (SELECT) x whose version (SOURCE) x what shape of answer (PROJECT) compose in one call.\n\nA FormID is 'XXXXXX:Plugin.esp': 6 hex digits, a colon, the defining master's filename. The runtime form the game, the console, Papyrus, SKSE and crash logs print is accepted too: eight hex digits and no plugin name, 'FExxxYYY' for a light plugin or 'XX######' for a full one, with or without a leading 0x, resolved against the current load order; the response names the plugin it resolved to and prints each record's runtime FormID beside its own. It is taken wherever a parameter holds only FormIDs (formids=, references=, walk seeds, a where= 'formid in [...]' list); a where= operand compared against a field takes the plugin-qualified form only. Every list-valued parameter is set-valued (one item is a set of one), and formids=/references= accept one \"@<absolute path>\" element to read the list from a file, including a spilled result artifact from an earlier call, epoch-checked.\n\nEach axis's grammar is on its own parameters:\nSELECT: formids= | types= | plugins= | conflicts_only= | where= | references= | walk=.\nSOURCE: source= is the subject, versus= the reference; where_source= and fields_source= split matching from display.\nPROJECT: project=, one form plus its own sub-parameters.\nTRANSPORT: format= | limit= | offset= | max_chars= | counts_only= | to_file=.\n\nformids= intersects the scan terms, or alone is the scan universe, so a where= over it needs no types=/plugins=. walk= is a SELECT term too: any reading form can consume what it reaches.\n\nThis tool never writes; author through housecarl_apply / housecarl_create / housecarl_remove / housecarl_forward.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "formids": {
+            "description": "SELECT: records by FormID ('XXXXXX:Plugin.esp' or the runtime form), or [\"@<absolute path>\"] to read the list from a file or spilled artifact. Results return in input order; a bad or absent FormID is a per-item error, never a failed batch.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "types": {
+            "description": "SELECT: record types, as signatures ('WEAP') or catalog names ('Weapon'); the scan takes their union. types alone enumerates every record of those types in whatever source= names.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "plugins": {
+            "description": "SELECT: the plugin scope, which records are considered (records these plugins touch). source= decides whose version is read.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "names": {
+                "description": "Plugin filenames to scope the scan to (records those plugins touch), e.g. [\"Requiem.esp\"]. Accepts [\"@<absolute path>\"], a file with one plugin filename per line, each line read as written; inline, a filename that itself starts with '@' is written '@@'.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "defined_in": {
+                "description": "When true, keep only records defined in the named plugins, dropping records they only override.",
+                "type": "boolean"
+              }
+            },
+            "default": null
+          },
+          "conflicts_only": {
+            "description": "SELECT: keep only records touched by more than one plugin (the contested set).",
+            "type": "boolean",
+            "default": false
+          },
+          "where": {
+            "description": "SELECT: body predicates, ANDed. Comparisons: 'BasicStats.Damage >= 50', 'editorid contains Iron', 'editorid startswith REQ_'. Negation: a leading 'not' complements a string operator ('Name not contains Dagger', 'editorid not startswith REQ_'); the other operators have their own complement ('!=' for '=', 'missing' for 'exists', 'has_none' for 'has', 'not in' for 'in'). On a field path a negated term matches only records the path reads a value on, so 'Name contains X', 'Name not contains X' and 'Name missing' partition the scope; 'editorid' is the exception: it always gives a verdict, so a record with no EditorID lands on the negated side, where '!=' and 'not in' also put it, so the editorid trio overlaps by those records. Flag tests: 'BodyTemplate.FirstPersonFlags has Body' (every operand bit set), 'has_any' (at least one), 'has_none' (none). Use has, not '=': '= 4194304' matches only flags that are exactly that bit. Quantified steps over a list: 'Conditions[*any].Data.Function = IsGuard', 'Effects[*none].BaseEffect->editorid startswith REQ_' (absence, proved), 'Effects[*count] > 2'; [*any]/[*all]/[*none] fold to a boolean, [*count] to the number of elements, and [*all] is true on an empty list. A quantified step costs per element, and with '->' one winner fetch per element, which is heavy over a dense cell's references. Containment: '*parent' is the record that contains this one, which references= cannot see: '*parent.EditorID = GreetingsTopic' is an INFO's owning DIAL, '*parent.*parent.EditorID = Tamriel' a placed reference's worldspace; it leads a path and chains. Presence: 'VirtualMachineAdapter exists' (and 'missing'). Membership: 'formid not in @<file>' (how a spilled artifact re-enters) or 'Race in [XXXXXX:A.esm, YYYYYY:B.esm]'; list entries split on commas and newlines with brackets and quotes stripped, so test a value containing a comma or bracket with '='. One '->' link step: 'Perks->editorid startswith REQ_NULL_'. Provenance: 'winner = X.esp' (records X wins) resolves winners over the scanned scope, the cost of any winner scan. A link compares to a FormID: 'WorkbenchKeyword = 088108:Skyrim.esm'. Step into a list element with brackets ('Effects[0].Data.Magnitude'), not a dotted hop. A predicate on one arm of a union field is an arm test: an NPC's Configuration.Level is a fixed level or a PC-level multiplier, and 'Configuration.Level.LevelMult >= 0' returns exactly the NPCs on a multiplier. Needs types=, plugins= or formids= to bound it. A wrong path is reported, never a silent '0 matches'.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "where_source": {
+            "description": "Which body where= matches on: 'scoped' (default, the body the scan streams) or 'winner' (the live load-order winner whatever the scan scope; the post-patch audit). Matching only; fields_source= sets display.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "references": {
+            "description": "SELECT: records that reference these FormIDs (one step back; OR over the list, each match names the target(s) it hit). Needs no bounding scope: unbounded, it reads the reverse-reference index, built on first use by one whole-order link walk, and the response reports that cost and the index's freshness; with types= or plugins= it is cheaper. A '!' before an entry negates it: references=[\"!XXXXXX:A.esm\"] keeps records that do not reference that target, plain and negated entries combine by AND, and references=[\"!@C:/work/targets.jsonl\"] negates every target the file names. A negated entry alone with no types=/plugins= is the orphan sweep: every record nothing in the order references, minus any that link the named target; bound the call for the narrower question. Accepts [\"@<path>\"] like formids=.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "source": {
+            "description": "SOURCE: whose version is read; the subject of the call. Omit or \"winner\" for the load-order winner (the default). A plugin filename (e.g. \"OldPatch.esp\") reads that plugin's version whether it is active or on disk unticked, and the response states which; use {\"file\": \"X.esp\", \"mod\": \"<mod folder>\"} when two mods ship the same filename. {\"overlay\": \"skypatcher\", \"state\": \"pre\"|\"post\"} reads before or after the SkyPatcher INI layer replays (not on a scan: name the records with formids= alone); add \"ini\": \"<absolute path to a draft .ini>\" (with \"subfolder\": the SkyPatcher type folder it would go in, or omit it when the draft's parent directory already is that folder) to read the post state with a draft not yet placed. Content from outside the load order (an off-order file, the SkyPatcher layer) is outside the epoch fingerprint, and the response says so. On project.form='info_order' the one value taken is an off-order plugin (any file not in the active order, including a plugin unticked inside an enabled mod), folded into the merge where MO2 would load it: the end of the order for a regular plugin, after the last master for an ESM-flagged one or a .esm/.esl, or the plugin's own slot when the order already carries that filename (a shadowed copy named by {\"file\", \"mod\"}). The response names the placement, the neighbour it landed beside and the flag behind it.",
+            "default": null
+          },
+          "versus": {
+            "description": "SOURCE (delta and tree): the reference pole compared against. Same values as source=, plus \"previous_provider\" (delta only): the plugin just below the subject (whatever source= names) in the record's stack, measured from the subject, not the winner; with it, plugins above the subject are reported as plain fact, and a subject that defines the record, or does not touch it, is refused, never an empty diff. Required on delta; defaults to \"winner\" on tree; refused on other forms.",
+            "default": null
+          },
+          "fields_source": {
+            "description": "Which version's field values display on a plugins=-scoped scan. Default: the scoped plugin's own values, its era rather than what the game uses after later overrides; \"winner\" shows the live winner's, so pass it for a deliverable claiming live stats. Display only; where_source= sets matching. Neither shows NPC template inheritance: an NPC whose Configuration.TemplateFlags include Stats takes its level, and the rest of that category, from its Template record, so the level on its own row is not the game's; walk={\"follow\": \"Template\"} with project.form='chain' reports per category which rows inherit and from which record.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "project": {
+            "description": "PROJECT: the shape of the answer, one form plus that form's own sub-parameters. Omit for summary rows. aggregate counts every match whatever limit= says, so its total and distinct-group count are exact and safe to size a job with; limit= caps the table's rows (default 500) and the response says how many it held back.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "form": {
+                "description": "The form: 'identity' (FormID to type, editorid, name and winner; needs formids= alone) | 'summary' (identity plus winner and override-depth facts; the default) | 'fields' (named field values; takes fields= and depth=) | 'rows' (a list field folded to one line per element; takes fields= naming the list, or one element as 'Conditions[0]', and depth=, default 4. Each line is the element's own summary plus every sub-field the read found; absent optionals are omitted, and a declared but null link is kept. One call audits a whole condition stack (fields=[\"Conditions\"]). A named field that is not a list is refused) | 'everything' (the full record body; takes depth=) | 'aggregate' (a counted table; takes group_by=) | 'delta' (subject vs reference, differences only: source= is the subject, versus= the reference; takes fields= to narrow. Each line shows the subject's value with the reference's beside it, labelled by plugin; versus=\"previous_provider\" shows what a plugin changed against what sat beneath it) | 'tree' (the conflict view: every provider of each record in priority order, winner last, each showing only the fields that differ from versus=, default the winner; takes fields=. On a type that owns child records (a cell's placed references, a topic's INFO lines, a worldspace's cells) it also states, per such field, which providers declare children there, or how many do for a singular field such as Cell.Landscape, and says so when none do) | 'info_order' (DIAL topics only: the merged INFO sequence across every touching plugin, with moved lines marked; the 'why does the wrong line play' diagnostic. The game plays the first passing line from the top, and a plugin that re-lists a line without carrying its PNAM appends it to the bottom, so a reorder changes which line answers while no field differs, which a diff cannot show. Select a quest's topics with types=[\"DIAL\"] where=[\"Quest = <quest formid>\"]. source= can fold in one off-order plugin; see source=) | 'chain' (a walk's own paths, endpoints and cycles rather than the records it reached; needs walk=, and carries the NPC template inheritance report and the reverse MGEF carrier rows. A cycle is a record the walk reached again from itself, found over the nodes it entered and reported once per closing link, so the count is a lower bound on distinct loops; the search stops at 200 loops per seed and says so. No cycles over a walk that finished means none; over one cut at walk.depth or walk.max_nodes it means none in what was read). delta and tree compare by content: a list reorder is flagged, and a truncated deep read is reported, never called identical.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fields": {
+                "description": "Dotted field paths: read on the fields form, folded on the rows form, narrowed to on delta and tree. E.g. [\"BasicStats.Damage\", \"Keywords\", \"Effects\"]. Index a list or dict element with brackets ('Effects[0].Data.Magnitude'). A path may lead with '*parent', the record that contains this one, as in where=; it chains. On the rows form these name the list(s) to fold, one line per element. On the fields form a step may be quantified: 'Effects[*count]' is one number per record, 'Effects[*]' one row per element in the rows form's row shape, and 'Effects[*].Data.Magnitude' that leaf per element; under format='dense' the extra rows repeat the record's identity columns.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "depth": {
+                "description": "fields/rows/everything forms: expansion depth for list, dict and substruct contents (default 1; 4 on the rows form, where a shallower read renders each element as a bare type). fields=[\"Effects\"], depth=4 reaches every effect's Magnitude, Area and Duration.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "group_by": {
+                "description": "aggregate form only: the count key \u2014 'winner' (by winning plugin), 'type' (by record type; needs types= or plugins=), or 'defined_in' (by defining plugin).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resolve_names": {
+                "description": "fields/rows/everything forms: annotate every FormLink value with its target's identity (-> editorid \"Name\"). Display only; the token still round-trips to a write.",
+                "type": "boolean"
+              }
+            },
+            "default": null
+          },
+          "walk": {
+            "description": "SELECT: follow record links from this call's SELECT (the seeds) and select what the walk reaches. project.form='chain' renders the paths, endpoints and cycles (for NPC template chains, the per-category inheritance report); any other form reads the reached set. The walk expands on the winner's links; source= picks whose version the form reads.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "seed_paths": {
+                "description": "Link fields that start the walk from each seed, e.g. [\"HeadParts\", \"WornArmor\"]; '*parent' climbs to the record that contains the seed (a REFR to its CELL). Forward only. Omit for every link on the seed.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "follow": {
+                "description": "The link path followed at every later hop. \"*\" (default) follows every link; a named path follows one chain, e.g. \"Template\" or \"*parent\". A reverse walk takes \"*\" (every link) or \"Effects[].BaseEffect\" (the MGEF carrier walk, one hop, with each carrier's magnitude, area and duration; types= narrows the carriers); under project.form='chain' only the carrier walk renders, so name it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "direction": {
+                "description": "'forward' (default): what the seeds point at. 'reverse': what points at them, at any depth, with no bounding scope; the every-link reverse walk reads the reverse-reference index, built once on first use at the cost of one whole-order link walk, reported in the response. Which NPCs carry an item: formids=[the item], walk={\"direction\": \"reverse\", \"through\": [\"LeveledItem\", \"Outfit\"], \"exclusions\": [{\"match\": \"Npc\", \"severity\": \"stop\"}], \"max_nodes\": 50000}.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "depth": {
+                "description": "Maximum hops from a seed (default 16). Nodes at the cap are recorded, not entered, and the response says the cap cut the walk.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "max_nodes": {
+                "description": "The node budget (default 2000). Per seed on a forward walk and the carrier walk, at most 250000; one uncapped budget shared by every seed and hop on the every-link reverse walk. A breach keeps what was reached and says so.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "exclusions": {
+                "description": "Record types to stop at (kept, not expanded) or refuse (the call fails), each {match, severity}. Both directions; not on the carrier walk.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "match": {
+                      "description": "The record type, by name or signature (e.g. 'Npc' or 'NPC_').",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "'stop' (keep a reached node as a boundary, do not expand it) or 'refuse' (fail the whole call).",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "match",
+                    "severity"
+                  ]
+                }
+              },
+              "through": {
+                "description": "Record types the walk expands through, e.g. [\"LeveledItem\", \"Outfit\"]. Seeds and stop boundaries stay in the reached set; any type not listed is left out and counted. Unset walks every type. Not on the carrier walk. A walk follows record links, not NPC template inheritance: with Npc as a stop boundary, an NPC that takes its inventory from a template is not reached.",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "default": null
+          },
+          "format": {
+            "description": "TRANSPORT: 'text' (default) | 'json' (machine-readable, same accounting in-band) | 'dense' (scan lane: positional columns 1:1 with the requested fields, for bulk enumeration and joins). On 'json' a record's fields are an ordered list of {path, value}, or {path, note} saying why no value was read, in the answer's own order, and a path repeats under a quantified step ('Effects[*].Data.Magnitude'). Every response carries the epoch stamp, the index build it was answered from: epoch=<hex> on 'text' and 'dense', an 'epoch' member on 'json'.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "limit": {
+            "description": "TRANSPORT: max rows to render (default 500). The true total is always reported; page a scan with offset=. A delta or tree row reads every provider of its record, so on a scan limit= and offset= bound that reading too; a census or to_file= on those forms covers the whole selection, so narrow the scan terms instead. chain, info_order and any walk consume every scan match, and limit= windows only the rendered rows, so on a big order the scan terms (types=/plugins=/where=) are the cost bound. A comparison that would pass ten minutes refuses, before reading when even the cheapest rate would, else mid-run naming the rate it measured. A render too big to finish refuses up front, naming shapes that fit; a scan's accounting reports render_ms. Per row, form='everything' costs far more than named fields. On a formids= read every id is read before limit= and offset= apply, so pass fewer ids rather than paging, and form='identity' costs more per row than form='summary', which answers the same identity question; the accounting counts bodies read, which a source= pole holding no version of an id, or a malformed id, leaves short of the list.",
+            "type": "integer",
+            "default": 500
+          },
+          "offset": {
+            "description": "TRANSPORT: skip the first N matches (offset=0/500/1000\u2026). Windows tile only within one epoch: if two pages' epochs differ the load order changed, so re-run from offset=0 rather than stitching. Each window re-scans the selection from the start, so a deep window costs more; narrowing the scan terms beats paging far.",
+            "type": "integer",
+            "default": 0
+          },
+          "max_chars": {
+            "description": "TRANSPORT: character ceiling on every text render this tool makes, census included (0 = the server default, about 80k). The block that would cross it is not written; an answer that fits comes back complete. A max_chars too small for the header, notices and spilled: block says so and names the number that clears it. The result is never truncated: an over-ceiling result spills in full to a server-side JSONL artifact (line 1 = manifest with the query echo, row schema and epoch), and the response names the file.",
+            "type": "integer",
+            "default": 0
+          },
+          "counts_only": {
+            "description": "TRANSPORT: return the accounting block and counts only, no rows: a census of the whole selection.",
+            "type": "boolean",
+            "default": false
+          },
+          "to_file": {
+            "description": "TRANSPORT: write the complete result to this absolute .jsonl path (line 1 = manifest) and render only the manifest inline. Re-enter it via formids=[\"@<path>\"] or where=[\"formid in @<path>\"], epoch-checked. It reads every selected row's body, so it is held to the same bound as a render (see limit=). Read back the manifest, not the chat summary: it carries the query echo, identity, row_schema, sort, row_count, total, type_counts where the rows carried types, epoch, created, and notes when the result owes a clause. The file holds the complete result only when row_count equals total, and windows joined across differing epochs are not one result.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "annotations": {
+        "title": "Read records",
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

@@ -6,7 +6,7 @@ on sys.path after the module's own folder, so `import buildlayout`, `import tool
 work from every script and suite here. SkyWright's built programs are then found as everywhere else, through
 buildlayout.
 
-The module's own built programs (lookprobe, winrt-tts, houseCARL's server) are in its build, bin/<Configuration>/, named
+The module's own built programs (lookprobe, winrt-tts, evalcontrol) are in its build, bin/<Configuration>/, named
 by the marker housecarl-integration-layout.json that Directory.Build.props writes; tool() and program() read it, so no
 script here spells a path into that build. The configuration is the one buildlayout picks (SKYWRIGHT_CONFIG, else
 Release).
@@ -24,7 +24,6 @@ CHECKOUT = MODULE.parent.parent
 HARNESS = CHECKOUT / "_geometry-harness"
 SCRIPTS = CHECKOUT / "scripts"
 DATA = CHECKOUT / "data"
-HOUSECARL = CHECKOUT / "external" / "houseCARL"
 
 for _p in (MODULE, SCRIPTS, HARNESS):
     if str(_p) not in sys.path:
@@ -61,7 +60,7 @@ def _place(name: str, config: str | None) -> Path:
 
 
 def tool(name: str, config: str | None = None) -> Path:
-    """A tool of the module's build (winrt-tts, housecarl-mcp); without a build, a path whose folder says so."""
+    """A tool of the module's build (winrt-tts, evalcontrol); without a build, a path whose folder says so."""
     return _place(name, config)
 
 
@@ -70,9 +69,70 @@ def program(name: str, config: str | None = None) -> Path:
     return _place(name, config)
 
 
-def server(config: str | None = None) -> Path:
-    """houseCARL's server program in the module's build (Tools/housecarl-mcp/, its rulebook corpus.json beside it)."""
-    return tool("housecarl-mcp", config)
+def reference_dir(config: str | None = None) -> Path:
+    """The paired SkyWright build's generated record schema, located by its marker."""
+    import buildlayout
+    try:
+        return buildlayout.piece("reference", config)
+    except KeyError:
+        return buildlayout.root(config) / "no-reference-in-this-build-run-scripts-build.ps1"
+
+
+def reader_command(explicit: str | None = None, *, legacy_env: str | None = None) -> str:
+    """An explicit record reader, the existing environment override, or SkyWright's owned read-only reader."""
+    if explicit:
+        return explicit
+    for name in (legacy_env, "HOUSECARL_RECORD_READER_CMD"):
+        if name and (command := os.environ.get(name)):
+            print(f"WARNING: {name} selects a different record reader; unset it to use SkyWright's read-only reader.", file=sys.stderr)
+            return command
+    import buildlayout
+    argv = [str(buildlayout.program("runcontrol")), "record-reader"]
+    return command_line(argv)
+
+
+def command_line(argv: list[str]) -> str:
+    """A command string for the module's existing Session interface."""
+    import shlex
+    import subprocess
+    return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+
+
+def housecarl_launch(explicit: str | None = None, *, client_config=None, working_dir=None) -> dict:
+    """An explicit provider command, else the app's installed houseCARL launch; never the record-reader override.
+
+    Resolves the descriptor only. The operation asking for houseCARL decides whether to start it.
+    """
+    if explicit:
+        return {"cmd": explicit, "env": {}, "from": "explicit command"}
+    import buildlayout
+    import subprocess
+    # Capture this descriptor for launching, never echo its environment values into the tool's report.
+    argv = [str(buildlayout.program("runcontrol")), "housecarl-launch", "--include-env"]
+    if client_config is not None:
+        argv += ["--client-config", str(client_config)]
+    if working_dir is not None:
+        argv += ["--working-dir", str(working_dir)]
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=20)
+        if result.returncode:
+            cause = " ".join(result.stderr.splitlines()).strip().removeprefix("REFUSED: ")
+            raise ValueError(cause or "the installed houseCARL launch could not be read; set WB_HOUSECARL_LAUNCH and retry.")
+        try:
+            launch = json.loads(result.stdout)
+            executable, arguments, env, source = (launch[k] for k in ("command", "args", "env", "from"))
+            if (not isinstance(executable, str) or not executable.strip()
+                    or not isinstance(arguments, list) or not all(isinstance(a, str) for a in arguments)
+                    or not isinstance(env, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str)) for k, v in env.items())
+                    or not isinstance(source, str)):
+                raise ValueError("invalid launch descriptor shape")
+            command = [executable, *arguments]
+        except (ValueError, KeyError, TypeError) as ex:
+            raise ValueError("the installed houseCARL launch descriptor is malformed; check the client launch JSON or WB_HOUSECARL_LAUNCH and retry.") from ex
+        return {"cmd": command_line(command), "argv": command, "env": env, "from": source}
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        cause = " ".join(str(ex).splitlines())
+        raise ValueError(f"the installed houseCARL launch is unavailable ({cause}); build SkyWright (scripts/build.ps1) and set WB_HOUSECARL_LAUNCH, then retry.") from ex
 
 
 RUN_LOG = "SKYWRIGHT_RUNLOG_DIR"

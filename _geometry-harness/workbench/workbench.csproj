@@ -26,6 +26,7 @@
     <Compile Include="..\_shared\PopulationRules.cs" Link="PopulationRules.cs" />
     <Compile Include="..\_shared\RouteCutInputs.cs" Link="RouteCutInputs.cs" />
     <Compile Include="..\_shared\CheckoutLayout.cs" Link="CheckoutLayout.cs" />
+    <Compile Include="..\_shared\HousecarlLaunch.cs" Link="HousecarlLaunch.cs" />
     <ProjectReference Include="..\viewprobe\viewprobe.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Core\SkyWright.Core.csproj" />
     <ProjectReference Include="$(SkyWrightSrc)SkyWright.Engine\SkyWright.Engine.csproj" />

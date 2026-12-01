@@ -3,15 +3,12 @@ using RunControl;
 
 namespace EvalControl;
 
-/// <summary>The rules this module's probe rows add to runcontrol's generic row (GenericRows.Run): which adapter kinds
-/// launch a probe of this module's build, where that build is, and the placeholders, command-line rules and output
-/// rule of patch.author-advice (moved here from runcontrol's GenericRows and Discovery with the row; the sentences are
-/// the ones the known answers recorded).</summary>
+/// <summary>Module probe launch rules, factual page neighbours and verified AI readings carried into the disposition.</summary>
 public static class ModuleRows
 {
     /// <summary>The adapter kinds of the list whose check launches its probe as a child, added to runcontrol's own
     /// wherever runcontrol binds and checks a program's identity.</summary>
-    public static readonly IReadOnlySet<string> LaunchKinds = new HashSet<string>(StringComparer.Ordinal) { "adviceprobe", "patchfind" };
+    public static readonly IReadOnlySet<string> LaunchKinds = new HashSet<string>(StringComparer.Ordinal) { "patchfind" };
 
     /// <summary>The module's build folder (integration\housecarl\bin\&lt;Configuration&gt;\), where its probes are, from the
     /// metadata its build wrote (Directory.Build.props owns the layout).</summary>
@@ -22,7 +19,7 @@ public static class ModuleRows
     }
 
     public static readonly IReadOnlyDictionary<string, GenericRows.Placeholder> Placeholders =
-        new Dictionary<string, GenericRows.Placeholder>(StringComparer.Ordinal) { ["{nexusId}"] = NexusIdPlaceholder, ["{pair}"] = PairPlaceholder };
+        new Dictionary<string, GenericRows.Placeholder>(StringComparer.Ordinal) { ["{pair}"] = PairPlaceholder };
 
     public const string PairSourceNone = "no geometry check ran on the review arm, so there is no clash to take a plugin pair from; select "
                                          + "overlap, contact or navmesh ownership with patch discovery.";
@@ -52,9 +49,9 @@ public static class ModuleRows
         return null;
     }
 
-    public static readonly IReadOnlyList<GenericRows.Placeholder> ArgvRules = [AdviceArgv];
+    public static readonly IReadOnlyList<GenericRows.Placeholder> ArgvRules = [];
 
-    public static readonly IReadOnlyList<GenericRows.OutputsRule> OutputRules = [NexusReport];
+    public static readonly IReadOnlyList<GenericRows.OutputsRule> OutputRules = [];
 
     /// <summary>One planned row of a module probe, by runcontrol's generic row with this module's rules.</summary>
     public static void Run(Executor ex, PyDict check, PyDict arm) => GenericRows.Run(ex, check, arm, Placeholders, ArgvRules, OutputRules);
@@ -71,7 +68,7 @@ public static class ModuleRows
         return null;
     }
 
-    /// <summary>adviceprobe's --with list: the Nexus id of every instance mod folder the plan's configuration loads a
+    /// <summary>The required neighbouring pages: the Nexus id of every instance mod folder the plan's configuration loads a
     /// plugin from, other than a target's own folder and the target's own id, in number order.</summary>
     public static List<long> AdviceNeighbourIds(PyDict plan)
     {
@@ -102,74 +99,55 @@ public static class ModuleRows
         return ids.ToList();
     }
 
-    static (string status, string why)? NexusIdPlaceholder(Executor ex, PyDict plan, PyDict check, PyDict arm, List<string> args)
-    {
-        object? nid = PlanNexusId(plan);
-        if (!PyValue.Truthy(nid))
-            return ("blocked(no-nexus-id)",
-                "the scope records no Nexus id for any target (the mod folder's meta.ini carries none), so there is no page to read offline");
-        args.Add(Ev.Str(nid));
-        return null;
-    }
-
-    /// <summary>adviceprobe's command line: offline only, and the evaluated mod's neighbours by Nexus id.</summary>
-    static (string status, string why)? AdviceArgv(Executor ex, PyDict plan, PyDict check, PyDict arm, List<string> argv)
-    {
-        if (!Ev.Eq(Ev.OrEmpty(check.Get("adapter")).Get("kind"), "adviceprobe")) return null;
-        int at = argv.IndexOf("--refresh");
-        if (at >= 0)
-        {
-            string word = at + 1 < argv.Count ? argv[at + 1] : "";
-            if (word != "offline")
-                return ("blocked(network-refused)",
-                    $"the registry adapter asks for --refresh {PyText.Repr(word)}; evalrun never fetches. "
-                    + "Use --refresh offline, or run adviceprobe yourself and supply its output.");
-        }
-        else if (!argv.Contains("--offline")) argv.Add("--offline");
-        if (!argv.Contains("--with"))
-            // the evaluated mod's neighbours: a clash stated on their page is author advice for the pair
-            foreach (long id in AdviceNeighbourIds(plan)) argv.AddRange(["--with", id.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
-        return null;
-    }
-
-    /// <summary>A json row run with --out names its report by the target's Nexus id (adviceprobe's report-ID.json).</summary>
-    static List<string>? NexusReport(PyDict plan, PyDict check, List<string> argv, string outDir)
-    {
-        if (!argv.Contains("--out") || !Ev.Eq(Ev.OrEmpty(check.Get("adapter")).Get("output"), "json")) return null;
-        object? nid = PlanNexusId(plan);
-        return PyValue.Truthy(nid) ? [PyPath.Join(outDir, $"report-{Ev.Str(nid)}.json")] : null;
-    }
-
-    /// <summary>The rules and the stated clashes one adviceprobe receipt's report carries, for the disposition.</summary>
+    /// <summary>Preserve the verified report, including unresolved claims, quotations and page availability.</summary>
     public static PyDict AdviceStatements(string run, PyDict receipt)
     {
-        var outs = PyValue.Truthy(receipt.Get("outputs")) ? (List<object?>)receipt["outputs"]! : [];
-        object? doc = outs.Count > 0 && PyValue.Truthy(Ev.G(outs[0], "path")) ? PyJson.LoadEvalFile(PyPath.Join(run, Ev.Str(Ev.G(outs[0], "path")))) : null;
-        if (doc is not PyDict d)
-            return new PyDict
-            {
-                ["rules"] = null, ["clashCount"] = null, ["clashes"] = new List<object?>(),
-                ["statementsNote"] = "the receipt's report could not be read, so its rules and clashes are unknown here",
-            };
-        string[] keys = ["namedModId", "namedModName", "pageModId", "page", "readDate", "line", "symptom"];
-        var clashes = new List<object?>();
-        foreach (var c in Ev.Items(d.Get("clashes")))
-            if (c is PyDict cd) clashes.Add(new PyDict(keys.Select(k => new KeyValuePair<string, object?>(k, cd.Get(k)))));
-        return new PyDict { ["rules"] = (long)PyValue.Len(Ev.OrList(d.Get("rules"))), ["clashCount"] = (long)clashes.Count, ["clashes"] = clashes };
+        var output = Ev.Items(receipt.Get("outputs")).OfType<PyDict>().FirstOrDefault();
+        object? doc = output?.Get("path") is string path ? PyJson.LoadEvalFile(PyPath.Join(run, path)) : null;
+        if (doc is not PyDict d || !Ev.Eq(d.Get("label"), AuthorReadingImport.Label))
+            return Unread("The verified reading report is unavailable; author advice is unassessed.");
+        return new PyDict {
+            ["label"] = AuthorReadingImport.Label, ["readingStatus"] = d.Get("readingStatus"),
+            ["model"] = d.Get("model"), ["pages"] = d.Get("pages"), ["claims"] = d.Get("claims"),
+            ["rules"] = (long)Ev.Items(d.Get("rules")).Count(), ["clashCount"] = (long)Ev.Items(d.Get("clashes")).Count(),
+            ["clashes"] = d.Get("clashes"), ["statementsNote"] = d.Get("note")
+        };
     }
 
-    /// <summary>The advice rows of every adviceprobe receipt of the overlay, as runcontrol's disposition wrote
-    /// them before the row moved: each receipt's check, arm, configuration source, staleness and statements.</summary>
-    public static List<object?> Advice(string run, PyDict receipts)
+    static PyDict Unread(string why) => new() {
+        ["label"] = AuthorReadingImport.Label, ["readingStatus"] = "not-read", ["rules"] = null, ["clashCount"] = null,
+        ["claims"] = new List<object?>(), ["clashes"] = new List<object?>(), ["pages"] = new List<object?>(), ["statementsNote"] = why
+    };
+
+    /// <summary>Every planned reading is visible, including one with no accepted import. A missing reading never means zero advice.</summary>
+    public static List<object?> Advice(string run, PyDict plan, PyDict receipts, PyDict badKeys)
     {
         var advice = new List<object?>();
-        foreach (var r in receipts.Select(kv => PyValue.Dict(kv.Value)).Where(r => Ev.Eq(Ev.OrEmpty(r.Get("adapter")).Get("kind"), "adviceprobe")))
-            advice.Add(new PyDict
+        foreach (var check in Ev.Items(plan.Get("checks")).OfType<PyDict>()
+            .Where(c => Ev.Eq(Ev.OrEmpty(c.Get("adapter")).Get("kind"), AuthorReadingImport.Kind)))
+        foreach (var arm in Ev.Items(check.Get("arms")).OfType<PyDict>())
+        {
+            string cid = Ev.Str(check.Get("checkId")), aid = Ev.Str(arm.Get("armId"));
+            string key = Ledger.Key(cid, aid, null);
+            var r = receipts.Get(key) as PyDict;
+            bool accepted = r is not null && !badKeys.ContainsKey(key)
+                && PyValue.Truthy(Ev.OrEmpty(r.Get("validation")).Get("accepted"))
+                && Ev.Eq(Ev.OrEmpty(r.Get("result")).Get("execution"), "completed");
+            var unread = Unread(badKeys.ContainsKey(key)
+                ? "The imported reading is stale or rejected; author advice is unassessed."
+                : "No accepted model reading was supplied; page availability is unknown here and author advice is unassessed.");
+            if (!accepted && !badKeys.ContainsKey(key) && AuthorReadingImport.UncreditedAttempt(run, plan, cid, aid) is { } attempt)
             {
-                ["checkId"] = r["checkId"], ["armId"] = r["armId"],
-                ["provenance"] = Ev.G(Ev.G(Ev.OrEmpty(r.Get("consumed")), "configuration", new PyDict()), "source"),
-                ["staleness"] = "read offline from the stored catalogue snapshot; the cached source's age is not the date this report was assembled",
-            }.Update(AdviceStatements(run, r)));
+                unread["pages"] = attempt.Get("pages");
+                unread["statementsNote"] = "Reading attempt not credited: " + Ev.Str(attempt.Get("reason"))
+                    + "; page availability is from that attempt and author advice remains unassessed.";
+            }
+            var row = new PyDict {
+                ["checkId"] = cid, ["armId"] = aid, ["provenance"] = AuthorReadingImport.Kind,
+                ["staleness"] = "The saved page's read date describes its source age, not when this AI reading was made."
+            }.Update(accepted ? AdviceStatements(run, r!) : unread);
+            advice.Add(row);
+        }
         return advice;
     }
 }

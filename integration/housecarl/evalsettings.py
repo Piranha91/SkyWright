@@ -482,18 +482,32 @@ def stamp(doc: dict, by: str) -> dict:
     doc = dict(doc)
     doc["schemaVersion"] = SCHEMA_VERSION
     doc["saved"] = {"utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "by": by,
-                    "houseCARL": houseCARL_version(), "options": [o["key"] for o in OPTIONS]}
+                    "SkyWright": skywright_build(), "options": [o["key"] for o in OPTIONS]}
     return doc
 
 
-def houseCARL_version() -> str:
-    """The pinned houseCARL's version, as git describes the pin (no houseCARL file is read)."""
+def skywright_build() -> dict:
+    """The evaluation controller's built provenance, never the checkout's current commit or a server not used."""
+    exe = SW.tool("evalcontrol")
+    # Directory.Build.props owns the provenance/build.json location beside each built program.
+    path = exe.parent / "provenance" / "build.json"
     try:
-        out = subprocess.run(["git", "-C", str(SW.HOUSECARL), "describe", "--tags", "--always"], capture_output=True,
-                             text=True, timeout=30)
-        return out.stdout.strip() or "unknown"
-    except (OSError, subprocess.SubprocessError):
-        return "unknown"
+        if not exe.is_file():
+            raise ValueError("the evaluation controller is not built")
+        raw = path.read_bytes()
+        provenance = json.loads(raw)
+        commit, dirty = provenance.get("commit"), provenance.get("dirty")
+        if not (commit == "unknown" or isinstance(commit, str) and len(commit) == 40
+                and all(c in "0123456789abcdef" for c in commit)):
+            raise ValueError("the build provenance has no valid commit")
+        if not (type(dirty) is bool or dirty == "unknown"):
+            raise ValueError("the build provenance has no valid dirty state")
+        return {"program": "evalcontrol", "commit": commit, "dirty": dirty,
+                "provenance": {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "state": "present"}}
+    except (OSError, ValueError, AttributeError) as ex:
+        return {"program": "evalcontrol", "commit": "unknown", "dirty": "unknown",
+                "provenance": {"path": str(path), "state": "unavailable",
+                               "why": " ".join(str(ex).split()) + "; build SkyWright with scripts/build.ps1"}}
 
 
 def merge_chosen(base: dict | None, chosen: dict) -> dict:

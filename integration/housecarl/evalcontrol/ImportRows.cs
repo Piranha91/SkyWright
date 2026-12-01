@@ -29,7 +29,7 @@ public static class ImportRows
     }
 
     /// <summary>Whether a row's plan status is one an import settles.</summary>
-    public static bool IsImport(object? st) => st is "mcp-only" or "live-import";
+    public static bool IsImport(object? st) => st is "mcp-only" or "live-import" or "author-reading";
 
     /// <summary>The first prerequisite not settled on this arm, with the status and the sentence a row held by it is
     /// accounted with; null when the gate holds. A launched row is held by the same gate.</summary>

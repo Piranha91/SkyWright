@@ -1,0 +1,31 @@
+{
+  "form": "fields",
+  "source": "winner",
+  "count": 1,
+  "epoch": "<epoch>",
+  "records": [
+    {
+      "formid": "000800:ReaderFixture.esp",
+      "runtime_formid": "00000800",
+      "type": "Static",
+      "editorid": "ReaderFixture0000",
+      "winner": "ReaderFixture.esp",
+      "override_depth": 1,
+      "source": "ReaderFixture.esp",
+      "fields": [
+        {
+          "path": "EditorID",
+          "value": "ReaderFixture0000"
+        },
+        {
+          "path": "Model.File",
+          "value": "meshes\\reader\\fixture.nif"
+        }
+      ]
+    }
+  ],
+  "rendered": 1,
+  "rows_read": 1,
+  "render_ms": 0,
+  "truncated": false
+}

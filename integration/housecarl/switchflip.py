@@ -2,7 +2,7 @@
 
     python switchflip.py validate --plan FLIPPLAN
     python switchflip.py batch    --plan FLIPPLAN --out DIR --instance MO2_DIR --shortcut LNK --lock GAME_LOCK
-                                  [--refuse-if LOCK ...] [--evalrun-plan RUN/plan.json] [--min-free-gb 16]
+                                  --dbharness FILE [--refuse-if LOCK ...] [--evalrun-plan RUN/plan.json] [--min-free-gb 16]
                                   [--port 8920] [--crash-dir DIR] [--launch-minutes 25] [--dry]
     python switchflip.py export   --block DIR --arm ARM --out import.json
 
@@ -42,6 +42,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import functools
+import importlib.machinery
+import importlib.util
 import json
 import math
 import os
@@ -59,7 +61,6 @@ sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
 import mo2folders  # noqa: E402  the Core owner of configured MO2 folders
 REPO = SW.CHECKOUT
-DBHARNESS_DIR = REPO / "external" / "houseCARL" / ".claude" / "skills" / "devbench-in-game-testing" / "scripts"
 
 import switchflip_outcome as O  # noqa: E402  (asks the rule's owner, evalcontrol switchflip-outcome)
 import machineidle  # noqa: E402
@@ -82,6 +83,50 @@ def sha256_file(p) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _dbharness_source(raw):
+    """Validate the explicitly supplied script without importing it or touching a profile."""
+    if not raw:
+        raise ValueError("the live switch-flip check needs --dbharness FILE from the calling DevBench skill")
+    try:
+        path = Path(raw).resolve(strict=True)
+        if not path.is_file() or path.suffix.lower() != ".py":
+            raise ValueError("the provider must be a Python script file")
+        source = path.read_bytes()
+        return path, source, compile(source, str(path), "exec")
+    except (OSError, ValueError, SyntaxError) as ex:
+        why = " ".join(str(ex).split())
+        raise ValueError(f"the live switch-flip provider is unavailable ({why}); pass its readable Python script with --dbharness FILE") from ex
+
+
+def validate_dbharness(raw) -> Path:
+    return _dbharness_source(raw)[0]
+
+
+def load_dbharness(raw):
+    """Load the named file, hashing the executed bytes rather than a cached module or pyc."""
+    path, source, code = _dbharness_source(raw)
+    digest = hashlib.sha256(source).hexdigest()
+    name = "_skywright_dbharness_" + digest
+    spec = importlib.util.spec_from_file_location(name, path,
+                                                loader=importlib.machinery.SourceFileLoader(name, str(path)))
+    module = importlib.util.module_from_spec(spec)
+    previous, search = sys.modules.get(name), sys.path[:]
+    try:
+        sys.modules[name] = module
+        sys.path.insert(0, str(path.parent))
+        exec(code, module.__dict__)
+    except Exception as ex:
+        why = " ".join(str(ex).split())
+        raise ValueError(f"the live switch-flip provider could not load ({why}); check the script passed with --dbharness FILE") from ex
+    finally:
+        sys.path[:] = search
+        if previous is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = previous
+    return module, digest
 
 
 # ------------------------------------------------------------------------------------------ the flip plan --
@@ -306,6 +351,11 @@ def cmd_batch(a) -> int:
         if wrong:
             print("REFUSED: " + "; ".join(wrong))
             return EXIT_REFUSED_INPUT
+    try:
+        dbharness = validate_dbharness(getattr(a, "dbharness", None))
+    except ValueError as ex:
+        print(f"REFUSED: {ex}")
+        return EXIT_REFUSED_INPUT
     out.mkdir(parents=True, exist_ok=True)
     shutil.copy2(a.plan, out / "flipplan.json")
     lock = Path(a.lock)
@@ -350,7 +400,7 @@ def cmd_batch(a) -> int:
                     argv = [sys.executable, str(Path(__file__).resolve()), "launch", "--plan", str(out / "flipplan.json"),
                             "--condition", cid, "--replicate", str(rep), "--folder", str(folder),
                             "--instance", a.instance, "--shortcut", a.shortcut, "--game-exe", a.game_exe,
-                            "--port", str(a.port),
+                            "--port", str(a.port), "--dbharness", str(dbharness),
                             "--crash-dir", a.crash_dir, "--plan-sha", plan_sha, "--idle-json", json.dumps(v)]
                     if a.evalrun_plan:
                         argv += ["--evalrun-plan", a.evalrun_plan]
@@ -505,7 +555,12 @@ def rule_build() -> str:
 
 
 def cmd_launch(a) -> int:
-    """One launch, as a Runner child of `batch` (which holds the lock). Always writes receipt.json."""
+    """One launch, as a Runner child of `batch`; after input checks, always writes receipt.json."""
+    try:
+        dbharness = validate_dbharness(getattr(a, "dbharness", None))
+    except ValueError as ex:
+        print(f"REFUSED: {ex}")
+        return EXIT_REFUSED_INPUT
     doc = json.loads(Path(a.plan).read_text(encoding="utf-8"))
     if sha256_file(a.plan) != a.plan_sha:
         print("REFUSED: the flip plan changed since the block started")
@@ -513,11 +568,14 @@ def cmd_launch(a) -> int:
     cond = next(c for c in doc["conditions"] if c["id"] == a.condition)
     arm = next(x for x in doc["arms"] if x["id"] == cond["arm"])
     eval_plan = json.loads(Path(a.evalrun_plan).read_text(encoding="utf-8")) if a.evalrun_plan else None
+    try:
+        db, dbharness_sha = load_dbharness(dbharness)
+    except ValueError as ex:
+        print(f"REFUSED: {ex}")
+        return EXIT_REFUSED_INPUT
     folder = Path(a.folder)
     folder.mkdir(parents=True, exist_ok=False)
     os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(folder / "runlog"))
-    sys.path.insert(0, str(DBHARNESS_DIR))
-    import dbharness as db
 
     instance, profile = a.instance, arm["profile"]
     lists = ("plugins.txt", "loadorder.txt", "modlist.txt")
@@ -534,7 +592,7 @@ def cmd_launch(a) -> int:
                "calls": cond["calls"], "expect": cond.get("expect"), "idle": json.loads(a.idle_json),
                "tool": {f: sha256_file((SW.HARNESS if f == "machineidle.py" else HERE) / f)
                         for f in ("switchflip.py", "switchflip_outcome.py", "machineidle.py")}
-               | {"dbharness.py": sha256_file(DBHARNESS_DIR / "dbharness.py"), "runcontrol": rule_build()}}
+               | {"dbharness.py": dbharness_sha, "runcontrol": rule_build()}}
 
     def log(**row):
         row["t"] = round(time.time(), 3)
@@ -873,6 +931,7 @@ def main(argv=None) -> int:
         p.add_argument("--port", type=int, default=8920, help="the DevBench port")
         p.add_argument("--crash-dir", default=crash_default, help="where the crash logger writes crash-*.log")
         p.add_argument("--evalrun-plan", help="the evaluation plan.json a bound flip plan is launched for")
+        p.add_argument("--dbharness", help="the DevBench skill's Python harness file; required for live launches")
         if name == "batch":
             p.add_argument("--out", required=True, help="the block folder (one subfolder per launch)")
             p.add_argument("--lock", required=True, help="the lock file held for the whole block (created only "

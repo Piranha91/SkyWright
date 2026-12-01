@@ -3,9 +3,8 @@ using System.Text;
 namespace RunControl;
 
 // Known answers worked by hand for rules whose Python cases went with the Python controller (step 3 of its retirement):
-// an arm bound to a same-name variant of a plugin (tests/test_same_name_variant.py case 455). (adviceprobe's neighbour
-// list and the advice statements, tests/test_adviceprobe.py's two evalrun checks, moved with the advice row to the
-// houseCARL integration module: evalcontrol's SelfTestAdvice.cs, by name.)
+// an arm bound to a same-name variant of a plugin (tests/test_same_name_variant.py case 455). Author page neighbours
+// and imported readings are checked by the AI integration module's evalcontrol SelfTestAdvice/SelfTestAuthorReading.
 public static partial class SelfTestFinalize
 {
     const string ShaA = "1111111111111111111111111111111111111111111111111111111111111111";
