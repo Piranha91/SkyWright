@@ -5,6 +5,7 @@ most one more saying how to check it.
 
 ## Unreleased
 
+- **With Allow editing on (Advanced, on the Start page; off by default), Write to can write your fixes into the mod's own plugin instead of a new patch, and with Auto backups on (the default) SkyWright first saves a checked copy in `overwrite\SkyWright Backups`.** The game's own files, plugins outside the load order or the instance's mod folders, and read-only or open files stay refused; Revert returns the plugin to its backup.
 - **The Start tab keeps the opened profile's folders while MO2 updates its settings, so refreshing the checks cannot crash on a locked settings file.** Reopening refreshes the folders together; a failed profile read or Output Folder recheck says what to try.
 
 - **The run store stays bounded: past 16 MiB its history is compacted to at most 8 MiB (per kind of run the newest 20 finished runs and 5 others, the longest-idle kinds dropped first), a history line is at most 16 KiB, finished runs' event files are kept 14 days and at most 2,000 files or 64 MiB, and crashed runs are recorded as interrupted once a day.** Run `dotnet test bin\Release\net10.0-windows10.0.19041.0\Tests\SkyWright.Engine.Tests\SkyWright.Engine.Tests.dll --filter RunStoreBoundTests`.
