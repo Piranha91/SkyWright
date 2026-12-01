@@ -533,6 +533,17 @@ public static class WritePatchBuilder
               ParentPlans = parentResult.Plans };
     }
 
+    /// <summary>A cell, worldspace or dialogue topic forwarded from a file outside the load order is copied whole: the user
+    /// named that file, and what a plugin outside the order changed cannot be told (the coordinator's ruling on the
+    /// predecessor's item 2). One sentence says so; null when no such record was forwarded.</summary>
+    static string? OffOrderParentNote(IEnumerable<(ForwardSpec spec, IMajorRecordGetter body, string? priorWinner, bool wasWinner, bool offOrderBody)> resolved)
+    {
+        var whole = resolved.Where(r => r.offOrderBody && r.body is ICellGetter or IWorldspaceGetter or IDialogTopicGetter).ToList();
+        if (whole.Count == 0) return null;
+        return $"forwarded {string.Join(", ", whole.Select(r => FormIdToken.Of(r.spec.Target)))} whole from '{whole[0].spec.FromPlugin}', a file outside the load order: "
+             + "every element is that file's, not built from each plugin's own changes, because what a plugin outside the order changed cannot be told.";
+    }
+
     /// <summary>Two honesty notes on one outcome, in one string; two nulls stay null.</summary>
     static string? JoinNotes(string? a, string? b) =>
         a is null ? b : b is null ? a : a + " " + b;
@@ -1507,7 +1518,7 @@ public static class WritePatchBuilder
         usedOffOrder = resolved.Any(r => r.offOrderBody);   // the arm ACTUALLY taken, not the one the caller planned
 
         // The same fork question the patch lane asks, on the POSITIONED arm: the target is an active plugin.
-        var forkWarning = ForkWarning.For(view, resolved.Select(r => r.spec.Target), fileName);
+        var forkWarning = JoinNotes(ForkWarning.For(view, resolved.Select(r => r.spec.Target), fileName), OffOrderParentNote(resolved));
 
         // --- Phase 2: open the TARGET mutably (EAGER, the single plugin only — never the order). ---
         if (!File.Exists(targetPath))
@@ -2004,7 +2015,7 @@ public static class WritePatchBuilder
             return ForwardOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided };
 
         // Same fork question Apply asks, off the same captured view: a forwarded body lands as an override like any other.
-        var forkWarning = ForkWarning.For(view, resolved.Select(r => r.spec.Target), fileName);
+        var forkWarning = JoinNotes(ForkWarning.For(view, resolved.Select(r => r.spec.Target), fileName), OffOrderParentNote(resolved));
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin block) — report what WOULD be forwarded, write nothing. ---
         if (dryRun)

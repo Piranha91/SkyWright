@@ -289,6 +289,24 @@ public sealed partial class DeltaParentTests
         Assert.Equal(ModWater, cell.WaterHeight);
     }
 
+    // ---- a forward from a file outside the load order (ruled: allowed, the whole record, said in one sentence) ----
+
+    /// <summary>The user names a plugin that is on disk but not in the load order: its cell is taken whole (vanilla
+    /// lighting, its own water height), not built from the order's changes, and the answer says so in one sentence.</summary>
+    [Fact]
+    public void AForwardFromAFileOutsideTheOrderTakesTheWholeRecordAndSaysSo()
+    {
+        Save(Variant("Disabled", c => c.WaterHeight = 999), Master);   // in the mods folder, not in the profile's order
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "offorder-data"), TestCorpus.Path);
+        var answer = ForwardTools.Forward(svc, source: "Disabled.esp", formids: new[] { _cell.ToString() }, patch: "DeltaOff");
+        Assert.DoesNotContain("error:", answer);
+        Assert.Contains("whole from 'Disabled.esp', a file outside the load order", answer);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(Directory.GetFiles(Mods, "DeltaOff.esp", SearchOption.AllDirectories).Single(), SkyrimRelease.SkyrimSE);
+        var cell = written.EnumerateMajorRecords<ICellGetter>().Single();
+        Assert.Equal(999, cell.WaterHeight);
+        Assert.Equal(VanillaAmbient.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
+    }
+
     // ---- S2: every write lane accepts takes and returns the open conflicts as data ----
 
     /// <summary>In place, forward and create each meet the Lux/CityMod lighting conflict on the cell: each refuses with
