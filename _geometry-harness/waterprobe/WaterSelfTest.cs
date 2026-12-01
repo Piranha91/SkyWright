@@ -61,13 +61,75 @@ static class WaterSelfTest
         HeightlessWinner(t);
         GridlessCell(t);
         PartialWorldspace(t);
+        PartialCell(t);
     });
 
-    /// <summary>A worldspace override flagged partial form (record flag 0x4000) states only the fields it carries: the
-    /// rest are the earlier version's. SR Exterior Cities' Tamriel override is EDID only with that flag; in game the sea
-    /// stays (2026-11-21, `C:/hc-runs/2026-11-21-sw-overnight/ingame/PLAN.md`: the body swims at the same depth with and
-    /// without it, the engine's water level -14,000), while waterprobe read "no water" and reported 20,748 seams. A
-    /// whole-record override (no flag) still states what it carries, absent fields included.</summary>
+    /// <summary>A CELL override flagged partial form (0x4000) by a plugin that does not define the cell does not win, and
+    /// its water is not read: the winner is the latest unflagged copy. Measured on SkyrimSE 1.7.104 (2026-11-30,
+    /// `C:/hc-runs/2026-11-30-partial-form-ingame/RESULT.md`) for an ordinary exterior, non-persistent cell whose
+    /// flagged override sets its water height to -13,600 over a cell that defers to the worldspace's -14,000: the water
+    /// stayed; the same bytes unflagged moved it. The fixture is that shape. Interior and persistent cells, and the
+    /// cell's other fields, follow by extension (not measured).</summary>
+    static void PartialCell(ProbeSelfTest t)
+    {
+        var dir = Path.Combine(t.Root, "pd2-partial-cell"); Directory.CreateDirectory(dir);
+        var rel = SkyrimRelease.SkyrimSE;
+        var sky = new ModKey("Skyrim", ModType.Master);
+        FormKey W = new(sky, 0x800), Top = new(sky, 0x801), C = new(sky, 0x900), Wtr = new(sky, 0x802);
+        SkyrimMod Mod(ModKey k, float cellHeight, int cellFlags)
+        {
+            var m = new SkyrimMod(k, rel);
+            if (k == sky) m.Waters.Add(new Water(Wtr, rel) { EditorID = "DefaultWater" });
+            // every copy carries the whole worldspace, as the measured plugins did (USSEP's winning copy)
+            var ws = new Worldspace(W, rel) { EditorID = "CellWorld" };
+            ws.Water = new FormLinkNullable<IWaterGetter>(Wtr);
+            ws.LandDefaults = new WorldspaceLandDefaults { DefaultLandHeight = -27000f, DefaultWaterHeight = -14000f };
+            ws.TopCell = new Cell(Top, rel) { Flags = default };
+            var cell = new Cell(C, rel) { EditorID = "Q00", Flags = Cell.Flag.HasWater, Grid = new CellGrid { Point = new P2Int(0, 0) }, WaterHeight = cellHeight };
+            cell.MajorRecordFlagsRaw = cellFlags;
+            var blk = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
+            var sub = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+            sub.Items.Add(cell); blk.Items.Add(sub); ws.SubCells.Add(blk); m.Worldspaces.Add(ws);
+            return m;
+        }
+        var skyPath = Path.Combine(dir, "Skyrim.esm");
+        Mod(sky, float.MaxValue, 0).BeginWrite.ToPath(skyPath).WithLoadOrder(Array.Empty<ISkyrimModGetter>()).Write();
+        string Over(string name, float height, int flags)
+        {
+            var path = Path.Combine(dir, name + ".esp");
+            using var skyOv = SkyrimMod.CreateFromBinaryOverlay(skyPath, rel);
+            Mod(new ModKey(name, ModType.Plugin), height, flags).BeginWrite.ToPath(path).WithLoadOrder(new[] { skyOv }).Write();
+            return path;
+        }
+        var flagged = Over("FlaggedCell", -13600f, 0x4000);
+        var full = Over("FullCell", -13600f, 0);
+        var earlier = Over("EarlierCell", -13500f, 0);
+        string Read(params string[] overs)
+        {
+            var (idx, _, byKey) = Judge(new[] { skyPath }.Concat(overs).ToList());
+            var c = idx.Cells[C];
+            var row = byKey.TryGetValue(C, out var r) ? r : null;
+            var stated = string.Join(" ", c.Water.Select(s => idx.PluginName(s.Plugin)));
+            return $"winner {idx.PluginName(c.Winner)}, water stated by {stated}; z {row?.J.RWin.Z?.ToString() ?? "?"}";
+        }
+        var gotOnly = Read(flagged);
+        t.Check("PD2-C1 a flagged cell override that is the only override (water height -13600) does not win: Skyrim.esm wins and the cell defers to -14000 (measured 2026-11-30)",
+                gotOnly == "winner Skyrim.esm, water stated by Skyrim.esm; z -14000", gotOnly);
+        var gotOver = Read(earlier, flagged);
+        t.Check("PD2-C2 a flagged cell override above an unflagged one: the unflagged copy wins with its -13500, the flagged -13600 is not read",
+                gotOver == "winner EarlierCell.esp, water stated by Skyrim.esm EarlierCell.esp; z -13500", gotOver);
+        var gotFull = Read(full);
+        t.Check("PD2-C3 control: the same override without the flag wins and moves the water to -13600 (measured 2026-11-30)",
+                gotFull == "winner FullCell.esp, water stated by Skyrim.esm FullCell.esp; z -13600", gotFull);
+    }
+
+    /// <summary>A worldspace override flagged partial form (record flag 0x4000) by a plugin that does not define the
+    /// record states none of its data: the effective worldspace is the latest unflagged copy's. Measured on SkyrimSE
+    /// 1.7.104 (2026-11-30, `C:/hc-runs/2026-11-30-partial-form-ingame/RESULT.md`): a flagged Tamriel override that sets
+    /// the default water and LOD water heights to -13,800 leaves the sea at -14,000, and the same bytes without the flag
+    /// move it to -13,800 (PD2-P3b, PD2-P3c). The EDID-only flagged override of 2026-11-21 (SR Exterior Cities' Tamriel,
+    /// `C:/hc-runs/2026-11-21-sw-overnight/ingame/PLAN.md`) still leaves the sea (PD2-P3). An unflagged EDID-only override
+    /// gave a default water height of 0 and a sea the body swims in (PD2-P4).</summary>
     static void PartialWorldspace(ProbeSelfTest t)
     {
         var dir = Path.Combine(t.Root, "pd2-partial"); Directory.CreateDirectory(dir);
@@ -92,12 +154,21 @@ static class WaterSelfTest
             sub.Items.Add(cell); blk.Items.Add(sub); ws.SubCells.Add(blk); m.Worldspaces.Add(ws);
             m.BeginWrite.ToPath(skyPath).WithLoadOrder(Array.Empty<ISkyrimModGetter>()).Write();
         }
-        string Over(string name, int flags)
+        string Over(string name, int flags, float? carried = null, bool parent = false)
         {
             var path = Path.Combine(dir, name + ".esp");
             var m = new SkyrimMod(new ModKey(name, ModType.Plugin), rel);
             var ws = World(W);
             ws.MajorRecordFlagsRaw = flags;
+            if (parent) ws.Parent = new WorldspaceParent { Worldspace = new FormLink<IWorldspaceGetter>(new FormKey(sky, 0x7FF)) };
+            if (carried is { } h)
+            {
+                // the measured plugins' shape: the whole water state carried, the default and LOD water heights changed
+                ws.Water = new FormLinkNullable<IWaterGetter>(Wtr);
+                ws.LodWater = new FormLinkNullable<IWaterGetter>(Wtr);
+                ws.LodWaterHeight = h;
+                ws.LandDefaults = new WorldspaceLandDefaults { DefaultLandHeight = -27000f, DefaultWaterHeight = h };
+            }
             m.Worldspaces.Add(ws);
             using var skyOv = SkyrimMod.CreateFromBinaryOverlay(skyPath, rel);
             m.BeginWrite.ToPath(path).WithLoadOrder(new[] { skyOv }).Write();
@@ -105,6 +176,9 @@ static class WaterSelfTest
         }
         var partial = Over("Partial", 0x4000);
         var full = Over("Full", 0);
+        var partialCarried = Over("PartialCarried", 0x4000, -13800f);
+        var fullCarried = Over("FullCarried", 0, -13800f);
+        var fullChild = Over("FullChild", 0, parent: true);
         string Read(string over)
         {
             var (idx, _, byKey) = Judge(new List<string> { skyPath, over });
@@ -113,11 +187,20 @@ static class WaterSelfTest
             return $"water {w?.Water ?? "none"}, default {w?.DefaultWaterHeight?.ToString() ?? "unset"}, lod {w?.LodWaterHeight?.ToString() ?? "unset"}; cell P00 z {r.Z?.ToString() ?? "?"}";
         }
         var gotPartial = Read(partial);
-        t.Check("PD2-P3 a partial-form worldspace override (EDID only, flag 0x4000) keeps the earlier water: DefaultWater at -14000, and a deferring cell's surface at -14000",
+        t.Check("PD2-P3 a partial-form worldspace override (EDID only, flag 0x4000; measured 2026-11-21) keeps the earlier water: DefaultWater at -14000, and a deferring cell's surface at -14000",
                 gotPartial == $"water {Wtr}, default -14000, lod -14000; cell P00 z -14000", gotPartial);
+        var gotPartialCarried = Read(partialCarried);
+        t.Check("PD2-P3b a partial-form worldspace override carrying default and LOD water heights -13800 states none of them (measured 2026-11-30): the water stays at -14000",
+                gotPartialCarried == $"water {Wtr}, default -14000, lod -14000; cell P00 z -14000", gotPartialCarried);
+        var gotFullCarried = Read(fullCarried);
+        t.Check("PD2-P3c control: the same override without the flag moves the water to -13800 (measured 2026-11-30)",
+                gotFullCarried == $"water {Wtr}, default -13800, lod -13800; cell P00 z -13800", gotFullCarried);
         var gotFull = Read(full);
-        t.Check("PD2-P4 a whole-record worldspace override (no flag) states what it carries: no water, no default height",
-                gotFull == "water none, default unset, lod unset; cell P00 z ?", gotFull);
+        t.Check("PD2-P4 a whole-record worldspace override (no flag) with no water fields gives the engine's default water height 0, and a deferring cell's sea at 0 (measured 2026-11-30); its water type is not named (not measured)",
+                gotFull == "water none, default 0, lod unset; cell P00 z 0", gotFull);
+        var gotChild = Read(fullChild);
+        t.Check("PD2-P4b the same override of a worldspace with a parent keeps no default height of its own (a parent's water is not modelled; not measured)",
+                gotChild == "water none, default unset, lod unset; cell P00 z ?", gotChild);
     }
 
     /// <summary>The held-out UME x SR Exterior Cities baseline: waterprobe died (exit 0xE0434352, OverflowException in Rank)
