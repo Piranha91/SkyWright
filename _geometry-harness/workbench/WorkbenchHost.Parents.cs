@@ -117,10 +117,23 @@ internal sealed partial class WorkbenchHost
                     string file;
                     try { file = Path.Combine(Recheck.PatchFolder(target.PatchRoot, plugin), plugin); }
                     catch (InvalidOperationException) { continue; }
-                    using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(file, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
-                    foreach (var r in mod.EnumerateMajorRecords<Mutagen.Bethesda.Skyrim.ICellGetter>().Select(c => c.FormKey)
-                                 .Concat(mod.Worldspaces.Select(x => x.FormKey)).Concat(mod.DialogTopics.Select(x => x.FormKey)))
-                        items.Add(($"{FormIdToken.Of(r)}, as {plugin} holds it", r, file));
+                    // read off the window's thread; a patch removed or locked since it was written is said, never a crash
+                    try
+                    {
+                        var held = await Task.Run(() =>
+                        {
+                            using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(file, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
+                            return mod.EnumerateMajorRecords<Mutagen.Bethesda.Skyrim.ICellGetter>().Select(c => c.FormKey)
+                                      .Concat(mod.Worldspaces.Select(x => x.FormKey)).Concat(mod.DialogTopics.Select(x => x.FormKey)).ToList();
+                        });
+                        foreach (var r in held) items.Add(($"{FormIdToken.Of(r)}, as {plugin} holds it", r, file));
+                    }
+                    catch (Exception ex)
+                    {
+                        MemoryFailure.ThrowIfOutOfMemory(ex);
+                        Shell.SetBanner($"The written patch {plugin} could not be read ({(ex is AggregateException ae ? ae.GetBaseException() : ex).Message.TrimEnd('.')}); "
+                                        + "it may have been removed or be open in another program: check the Output Folder, then click Parent records again.");
+                    }
                 }
             if (items.Count == 0) { Shell.SetBanner("No parent record yet: stage an edit, or write a patch, and its cells and worldspace are listed here."); return; }
             if (items.Count == 1) { await OpenParentRecordAsync(items[0].Record, items[0].Path); return; }

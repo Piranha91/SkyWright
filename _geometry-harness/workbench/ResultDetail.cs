@@ -124,10 +124,15 @@ internal static class ResultDetail
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         actions.Children.Add(copyButton);
         // the cell this row's object sits in, in the record conflict view (when a scene that can open it is up)
-        if (OpenParentCell is { } open && r.Place.Cell is { Length: > 0 } cell && r.RecordType != "CELL")
+        if (OpenParentCell is not null && r.Place.Cell is { Length: > 0 } cell && r.RecordType != "CELL")
         {
             var parent = new Button { Content = "Parent cell record", Margin = new Thickness(8, 12, 0, 0), ToolTip = $"what each plugin holds for cell {RecordWords.Form(cell)} and what the patch writes into it" };
-            parent.Click += (_, _) => open(cell);
+            // the scene open at the click opens it, never one closed since the row was drawn
+            parent.Click += (_, _) =>
+            {
+                if (OpenParentCell is { } open) open(cell);
+                else Shell.SetBanner("The cell record opens in a scene: open this row in the 3D view first, then click Parent cell record.");
+            };
             actions.Children.Add(parent);
         }
         sp.Children.Add(actions);

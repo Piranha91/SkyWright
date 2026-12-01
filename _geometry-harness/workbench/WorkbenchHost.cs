@@ -322,7 +322,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         if (!ReadOnly) { buttons.Children.Add(undo); buttons.Children.Add(dry); buttons.Children.Add(ParentRecordsButton()); buttons.Children.Add(_parentCount); buttons.Children.Add(write); }
         // a results row's parent cell opens in the record conflict view
-        ResultDetail.OpenParentCell = cell => { if (FormKey.TryFactory(cell, out var k)) _ = OpenParentRecordAsync(k); };
+        ResultDetail.OpenParentCell = cell =>
+        {
+            if (FormKey.TryFactory(cell, out var k)) _ = OpenParentRecordAsync(k);
+            else Shell.SetBanner($"This row names its cell as '{cell}', which is not a record SkyWright can open; open the cell from an edit's Cell record instead.");
+        };
         DockPanel.SetDock(buttons, Dock.Right);
         var tools = ToolsRow();
         DockPanel.SetDock(tools, Dock.Bottom);
@@ -439,6 +443,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         Shell.Current = null;
         ParentChoices.Changed -= ScheduleParentCount;
         ParentChoices.Clear();
+        ResultDetail.OpenParentCell = null;   // a results row's Parent cell record opens nothing once its scene is gone
         RecordConflictWindow.CloseAll();
         SceneDirector.SceneClosed();
         Shell.Unmount();

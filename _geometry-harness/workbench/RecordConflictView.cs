@@ -166,7 +166,7 @@ internal sealed class RecordConflictView
         Item(Ring(), "a change the patch does not take");
         var wins = Tag("WINS", "#2E3B30", Green); wins.ToolTip = WinsTip;
         Item(wins, "wins the whole record in game today");
-        Item(new TextBlock { Text = "✎", Foreground = B(Theme.Accent), FontWeight = FontWeights.Bold }, "your choice");
+        Item(new TextBlock { Text = "►", Foreground = B(Theme.Accent), FontWeight = FontWeights.Bold }, "your choice");
         Item(new TextBlock { Text = "◆", Foreground = B(Violet) }, "your earlier decision in the patch");
         return sp;
     }
@@ -352,7 +352,7 @@ internal sealed class RecordConflictView
                 {
                     PatchFrom.Change when r.Agreed => $"{p.Plugin}'s change (others agree)",
                     PatchFrom.Change => $"{p.Plugin}'s change",
-                    PatchFrom.Chosen => $"✎ your choice: {p.Plugin}",
+                    PatchFrom.Chosen => $"► your choice: {p.Plugin}",
                     PatchFrom.Own => "◆ your earlier decision",
                     _ => "no plugin changed it",
                 };
