@@ -485,15 +485,21 @@ internal sealed class RecordConflictView
     }
 
     /// <summary>Take a plugin's value (a click on its cell); a refusal is shown under the toolbar.</summary>
-    internal Task Take(string property, string plugin) => RunAsync(() => _state.Take(property, plugin));
+    /// <summary>A click's plan, after planning the record again when the load order changed meanwhile: a click that lands
+    /// while <see cref="ReplanAsync"/> is still checking the load order would otherwise leave the re-plan out (the check's
+    /// own re-plan finds the view working and stops). When the re-plan drops an earlier choice, that is said and the click
+    /// takes nothing, so the modder chooses again on the rows as they are now.</summary>
+    Func<string?> Fresh(Func<string?> plan) => () => _state.Replan() ?? plan();
 
-    internal Task Undo(string property) => RunAsync(() => _state.Undo(property));
+    internal Task Take(string property, string plugin) => RunAsync(Fresh(() => _state.Take(property, plugin)));
 
-    internal Task UndoAll() => RunAsync(_state.UndoAll);
+    internal Task Undo(string property) => RunAsync(Fresh(() => _state.Undo(property)));
+
+    internal Task UndoAll() => RunAsync(Fresh(_state.UndoAll));
 
     /// <summary>The batch setting (the owner's words): every property of the record from <paramref name="plugin"/>, as far as
     /// the core accepts; its one sentence says what was taken and what was not.</summary>
-    internal Task TakeAll(string plugin) => RunAsync(() => _state.TakeAll(plugin));
+    internal Task TakeAll(string plugin) => RunAsync(Fresh(() => _state.TakeAll(plugin)));
 
     /// <summary>"Make PLUGIN the winner for": "this property" (the same take a click makes, offered where the value can be
     /// taken) and "all properties".</summary>

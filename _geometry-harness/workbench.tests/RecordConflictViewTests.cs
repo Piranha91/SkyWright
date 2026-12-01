@@ -219,8 +219,21 @@ public sealed class RecordConflictViewTests : IDisposable
     sealed class HeldSource(IParentRecordSource inner) : IParentRecordSource
     {
         internal volatile bool Hold;
-        internal readonly ManualResetEventSlim Planning = new(), Go = new();
-        public object? Stamp { get; set; } = "first load order";
+        internal readonly ManualResetEventSlim Planning = new(), Go = new(), StampReading = new(), StampGo = new();
+        /// <summary>Once set, the next read of the stamp waits until <see cref="StampGo"/> is set (a slow load-order check,
+        /// as ProfileView.Read rebuilding the index); the reads after it do not.</summary>
+        internal volatile bool StampHold;
+        object? _stamp = "first load order";
+        public object? Stamp
+        {
+            get
+            {
+                var now = _stamp;
+                if (StampHold) { StampHold = false; StampReading.Set(); StampGo.Wait(TimeSpan.FromMinutes(2)); }
+                return now;
+            }
+            set => _stamp = value;
+        }
         public string Title => inner.Title;
         public string Destination => inner.Destination;
         public ParentPlan? Plan(IReadOnlyList<ParentTake> takes, out string? refusal)
@@ -264,6 +277,36 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.False(readWaited, "reading the takes and what a value would meet waited for the re-plan");
         Assert.Equal(new[] { new ParentTake(_cell, "WaterHeight", "Skyrim.esm") }, state.Takes);
         Assert.False(state.LoadOrderChanged);
+    }
+
+    /// <summary>View round 3's review, must-fix 1: a click that lands while the re-plan is still checking the load order
+    /// (a stamp read that takes seconds on a large order) does not lose the re-plan: the click plans the record again for
+    /// the load order now before its own choice.</summary>
+    [Fact]
+    public async Task AClickDuringTheLoadOrderCheckStillPlansAgain()
+    {
+        var src = new HeldSource(new CannotWriteSource(_cell));
+        var state = new RecordConflictState(src, new[] { new ParentTake(_cell, "WaterHeight", "Skyrim.esm") });
+        try
+        {
+            await await ShellCollection.Ui.Value.InvokeAsync(async () =>
+            {
+                var view = new RecordConflictView(state);
+                src.Stamp = "the load order changed in MO2"; src.StampHold = true;
+                var replan = view.ReplanAsync();
+                await Task.Run(() => src.StampReading.Wait(TimeSpan.FromMinutes(2)));   // the check is reading the load order
+                src.Hold = true;
+                var click = view.Take("Lighting.FogNear", "WaterMod.esp");             // the modder clicks meanwhile
+                await Task.Run(() => src.Planning.Wait(TimeSpan.FromMinutes(2)));      // the click's plan is in the core
+                src.StampGo.Set();
+                await replan;                                                          // the check ends while the click works
+                src.Go.Set();
+                await click;
+                view.Detach();
+            });
+        }
+        finally { src.StampGo.Set(); src.Go.Set(); }
+        Assert.False(state.LoadOrderChanged, "the record was not planned again for the load order now");
     }
 
     /// <summary>Review S10: whether a plugin's own change is not taken is the core's fact (ParentRow.NotTaken), never read from
