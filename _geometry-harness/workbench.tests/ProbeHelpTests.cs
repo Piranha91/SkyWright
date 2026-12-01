@@ -55,6 +55,30 @@ public sealed class ProbeHelpTests
         }
     }
 
+    /// <summary>Review of round 3, must-fix 1: a tube's right-click opens this help on the Start page, so it is in the
+    /// modder's words: "check", never "probe" or the tool's own terms, and another check is named by its title
+    /// (<see cref="ProbeNames.Of"/>), never by its id's words or a name typed into the help.</summary>
+    [Fact]
+    public void Help_says_check_and_names_other_checks_by_their_titles()
+    {
+        var banned = new[] { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP", "workbench" };
+        var tails = Launcher.Registry().Select(c => c.Id[(c.Id.IndexOf('.') + 1)..]).Where(t => t.Contains('-')).ToList();
+        var old = new[] { "floating-objects", "masters check", "check for changed fields", "registration and dialogue check", "switch probe", "Run all" };
+        var bad = new List<string>();
+        foreach (var (id, h) in ProbeHelp.All)
+        {
+            var text = h.What + "\n" + h.How;
+            foreach (var b in banned) if (Regex.IsMatch(text, $@"\b{b}", RegexOptions.IgnoreCase)) bad.Add($"{id} says '{b}'");
+            foreach (var t in tails.Where(t => !id.EndsWith("." + t, StringComparison.Ordinal)))
+                if (text.Contains(t, StringComparison.OrdinalIgnoreCase) || text.Contains(t.Replace('-', ' '), StringComparison.OrdinalIgnoreCase)) bad.Add($"{id} names another check '{t}'");
+            foreach (var o in old) if (text.Contains(o, StringComparison.OrdinalIgnoreCase)) bad.Add($"{id} says '{o}'");
+        }
+        foreach (var b in banned) if (Regex.IsMatch(ProbeHelp.Missing, $@"\b{b}", RegexOptions.IgnoreCase)) bad.Add($"Missing says '{b}'");
+        Assert.True(bad.Count == 0, string.Join("; ", bad));
+        Assert.Contains($"\"{ProbeNames.Of("geometry.placement-contact")}\" check", ProbeHelp.Of("geometry.fixture-empty-space")!.How);
+        Assert.Contains($"\"{ProbeNames.Of("state.conditional-geometry")}\" check", ProbeHelp.Of("state.switch-census")!.How);
+    }
+
     [Fact]
     public void Every_check_on_the_channel_offers_its_help_on_a_right_click()
     {

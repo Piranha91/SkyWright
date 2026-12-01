@@ -31,6 +31,7 @@ public sealed class StartPageWordsTests
             if (node is FrameworkContentElement fce) { Add(fce.ToolTip); }
             if (node is ContentControl { Content: string c }) said.Add(c);
             if (node is HeaderedContentControl { Header: string h }) said.Add(h);
+            if (node is HeaderedItemsControl { Header: string mh }) said.Add(mh);     // a menu item
             foreach (var child in LogicalTreeHelper.GetChildren(node))
                 if (child is DependencyObject d) Walk(d); else if (child is string s) said.Add(s);
         }
@@ -225,6 +226,118 @@ public sealed class StartPageWordsTests
             catch (Exception ex) { failed = ex; }
         });
         Assert.True(failed is null, "the popups did not draw: " + failed);
+    }
+
+    /// <summary>The words no modder should meet anywhere on the Start page: "probe" and the tool's own terms (the list the
+    /// titles test bans), matched at the start of a word.</summary>
+    internal static readonly string[] Banned = { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP" };
+
+    const System.Reflection.BindingFlags AnyMember = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+
+    /// <summary>Review of round 3, must-fix 1 and its answer 1: everything the Start page can show, not only the page at rest
+    /// with one mod ticked: each tube's help popup and right-click menu (at rest, while a scan runs, and in a window that keeps
+    /// results open), the main button's tooltips for each kind of tick, the tubes' words while scanning and once finished, the
+    /// top strip in each phase, the lines under the button, and the status line after each action the page offers. A
+    /// sentence built from run-time values is built here with representative values.</summary>
+    [Fact]
+    public void EverythingTheStartPageCanShowIsInTheModdersWords()
+    {
+        var inst = Instance("all-words");
+        Exception? failed = null; var said = new List<(string Where, string Text)>();
+        void Add(string where, IEnumerable<string?> texts) { foreach (var t in texts) if (t is { Length: > 0 }) said.Add((where, t)); }
+        const string Mod = "JK's Skyrim and 1 more mod";
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var l = Shell.Launcher;
+            var runTask = typeof(Launcher).GetProperty(nameof(Launcher.RunTask), AnyMember)!;
+            try
+            {
+                l.SettingsPath = Path.Combine(inst, "settings.json");
+                l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+                l.SetOutput(inst + "-out");
+                var ui = (FrameworkElement)LauncherView.Build();
+                void Page(string where) { LauncherView.Fill(); Add(where, Words(ui)); }
+                void Menus(string where)
+                {
+                    foreach (var p in l.Planned())
+                        if (PipelineView.MenuOf(p.Id) is { } m) { PipelineView.Prepare(m); Add(where + ", menu of " + p.Id, Words(m)); }
+                }
+                // the main button's tooltip for each kind of tick, and what ticking says
+                Add("status", new[] { l.SelectMods(Array.Empty<string>(), "set") }); Page("nothing ticked");
+                Add("status", new[] { l.SelectMods(new[] { "OffMod" }, "set") }); Page("a disabled mod ticked");
+                Add("status", new[] { l.SelectMods(new[] { "OnMod" }, "add") }); Page("two mods ticked");
+                Add("status", new[] { l.SelectMods(new[] { "OnMod" }, "set") }); Page("one mod ticked"); Menus("at rest");
+                // each check's help, as its tube's right-click opens it, and the help of a check with none written
+                foreach (var p in l.Planned()) Add("help of " + p.Id, Words(ProbeHelpPopup.Content(p.Id)));
+                Add("help of a check with none", Words(ProbeHelpPopup.Content("geometry.no-such-check")));
+                // a window that keeps a scan's results open (the page says its own sentence, whatever the launcher's is)
+                l.RunBlocker = () => "a scene is open";
+                Page("results open"); Menus("results open");
+                l.RunBlocker = null;
+                // while a scan runs
+                runTask.SetValue(l, new TaskCompletionSource().Task);
+                Page("scanning"); Menus("scanning");
+                runTask.SetValue(l, null);
+                // the status line after each action the page offers
+                Add("status", new[] { l.SetSwitch("state.switch-census", false), l.SetSwitch("state.conditional-geometry", true), l.SetSwitch("geometry.route-cut", false), l.SetSwitch("geometry.route-cut", true) });
+                foreach (var act in new Func<string>[] { () => l.Continue(), () => l.AbortRun(), () => l.AbortProbe("geometry.object-overlap"),
+                                                         () => new Launcher().Run(new[] { "geometry.object-overlap" }), () => new Launcher().RunChecked() })
+                    try { Add("status", new[] { act() }); } catch (InvalidOperationException ex) { Add("status", new[] { ex.Message }); }
+                // the tubes' words while a scan runs and once it has finished, read from the channel itself
+                var plan = l.Planned();
+                var ready = ScanPipeline.Ready(plan);
+                var done = new PipeRun("done", 30);
+                int i = 0;
+                var checks = ready.Checks.Select(c => c.Bypass is not null ? c : ++i switch
+                {
+                    1 => c with { State = "done", Without = done, With = done },
+                    2 => c with { State = "running", Without = done, With = new PipeRun("running", 75, 0.4, "40 of 100 cells", "contactprobe", "pass 1 of 3") },
+                    3 => c with { State = "running", Without = new PipeRun("running", 12, Exe: "lightprobe") },
+                    4 => c with { State = "failed", Without = done, With = new PipeRun("failed", 3) },
+                    5 => c with { State = "stopped", Without = new PipeRun("stopped", 3) },
+                    _ => c,
+                }).ToList();
+                var scanning = new PipeModel("checking", 4, "waiting", checks, 3, plan.Count(p => p.Bypass is null), checks.First(c => c.State == "running").Name, 294)
+                    { WithoutSetup = "without-selection", WithSetup = "combined" };
+                PipelineView.Show(scanning, Mod, _ => 120);
+                Add("channel, scanning", Words(PipelineView.Element));
+                var found = ready.Checks.Where(c => c.Bypass is null).Select((c, k) => c with { State = "done", Without = done, With = done, Result = k % 2 == 0 ? "found something" : "nothing found", Found = k % 3 == 0 ? 12 : k % 3 == 1 ? 0 : null }).ToList();
+                var finished = new PipeModel("done", 4, "done", found.Concat(ready.Checks.Where(c => c.Bypass is not null)).ToList(), found.Count, found.Count, null, 812);
+                PipelineView.Show(finished, Mod, _ => null);
+                Add("channel, finished", Words(PipelineView.Element));
+                // the top strip in each phase
+                foreach (var m in new[] { ready, scanning, finished }
+                    .Concat(Enumerable.Range(0, 4).Select(k => ready with { Phase = "preparing", PrepPart = k, Seconds = 40 }))
+                    .Concat(new[] { scanning with { Phase = "collecting" }, scanning with { Phase = "stopped" }, scanning with { Phase = "failed" } }))
+                    Add("top strip, " + m.Phase, new[] { ScanPipeline.TopLine(m) });
+                // the lines under the button and the tubes' run words, from representative values
+                foreach (var (s, n) in new[] { (new ScanPipeline.ScopeCounts(194, 3, 2, new[] { "OffMod" }), 2), (new ScanPipeline.ScopeCounts(1, 0, 0, Array.Empty<string>()), 1) })
+                {
+                    var (first, second) = ScanPipeline.ScanLines(Mod, s, n);
+                    Add("scan lines", new[] { first, second });
+                }
+                Add("done line", new[] { ScanPipeline.DoneLine(Mod, 0, 0), ScanPipeline.DoneLine(Mod, 1, 1), ScanPipeline.DoneLine(Mod, 3, 3728) });
+                foreach (var setup in new string?[] { null, "without-selection", "combined", "the profile as it is" })
+                    foreach (var run in new[] { new PipeRun("running", 75, 0.4, "40 of 100 cells", Pass: "pass 2 of 3"), new PipeRun("running", 3725) })
+                        Add("run words", new[] { ScanPipeline.RunWords(Mod, true, run, 600, setup), ScanPipeline.RunWords(Mod, false, run, null, setup) });
+                Add("page sentences", new[] { Launcher.JustStarted, StartPage.AgainNote, StartPage.ScanNote, StartPage.FailedLine, StartPage.BlockedTip,
+                    StartPage.ReadyLine(1), StartPage.ReadyLine(3), StartPage.IncludeLine(Mod, Array.Empty<string>()), StartPage.IncludeLine(Mod, new[] { "OffMod", "OffB" }) });
+                foreach (var b in new[] { StartPage.For(true, false, 0, true, null), StartPage.For(false, true, 3728, true, null), StartPage.For(false, true, 0, true, "x"), StartPage.For(false, false, 0, false, "x") })
+                    Add("buttons", new[] { b.Main, b.Tip, b.Note });
+            }
+            catch (Exception ex) { failed = ex; }
+            finally
+            {
+                runTask.SetValue(l, null); l.RunBlocker = null;
+                try { l.SelectMods(new[] { "OnMod" }, "set"); LauncherView.Fill(); } catch (InvalidOperationException) { }
+            }
+        });
+        Assert.True(failed is null, "the Start page did not build: " + failed);
+        Assert.Contains(said, s => s.Where.StartsWith("help of geometry.object-overlap", StringComparison.Ordinal) && s.Text == "How it works");
+        Assert.Contains(said, s => s.Where.StartsWith("scanning, menu of", StringComparison.Ordinal));
+        var bad = said.Where(s => Banned.Any(b => System.Text.RegularExpressions.Regex.IsMatch(s.Text, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+                      .Select(s => $"[{s.Where}] {s.Text}").Distinct().ToList();
+        Assert.True(bad.Count == 0, $"{bad.Count} thing(s) the page shows use a word a modder would not: " + string.Join(" || ", bad));
     }
 
     [Fact]
