@@ -22,10 +22,10 @@ public class PluginSkillFrontmatterTests
             .Select(f => new object[] { Path.GetRelativePath(Skills(), f).Replace('\\', '/') }).OrderBy(r => (string)r[0], StringComparer.Ordinal);
 
     [Fact]
-    public void The_plugin_ships_its_three_skills()
+    public void The_plugin_ships_its_expected_skills()
     {
         var names = SkillFiles().Select(r => (string)r[0]).ToList();
-        Assert.Equal(["driving-skywright/SKILL.md", "evaluation-reporting/SKILL.md", "world-edit-compatibility/SKILL.md"], names);
+        Assert.Equal(["author-reading/SKILL.md", "driving-skywright/SKILL.md", "evaluation-reporting/SKILL.md", "world-edit-compatibility/SKILL.md"], names);
     }
 
     [Theory]
