@@ -330,23 +330,81 @@ public sealed partial class DeltaParentTests : IDisposable
         AssertWorkedExample(BinderApply());
     }
 
-    /// <summary>Undo (remove the child) keeps the built cell as it is and drops masters nothing references any more; the
-    /// answer of the app's revert says the copied parent stays.</summary>
+    WritePatchBuilder.RemovalOutcome RemoveChild()
+    {
+        using var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList());
+        return WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
+    }
+
+    /// <summary>The review's S5, as ruled (Transfer.MD 17:26:35): undo of the cell's last child, when the patch holds no
+    /// value of its own in the built cell, removes the cell as well, and the answer says so in one sentence.</summary>
     [Fact]
-    public void RemovingTheChildKeepsTheBuiltCellAndDropsTheUnreferencedMasters()
+    public void UndoOfTheLastChildRemovesABuiltCellWithNoValueOfItsOwn()
     {
         Assert.True(CoreApply(null).Success);
-        var before = CellRecordBytes(PatchPath);
-        using (var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList()))
-        {
-            var removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
-            Assert.True(removed.Success, removed.Error);
-        }
-        Assert.Equal(before, CellRecordBytes(PatchPath));
+        var removed = RemoveChild();
+        Assert.True(removed.Success, removed.Error);
+        Assert.Contains(removed.Removed, x => x.Target == _cell);
+        Assert.Contains("also removed the carried parent cell", removed.Note);
         using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
         Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
-        var masters = written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
-        Assert.Equal(new[] { "DeltaMaster.esm" }, masters);   // lean header: Lux and WaterMod are no longer masters
+        Assert.Empty(written.EnumerateMajorRecords<ICellGetter>());
+        Assert.Equal(0, removed.RemainingRecords);
+    }
+
+    /// <summary>A built cell that holds a value of the patch's own stays, as it is, and keeps the masters of what it
+    /// carries (Lux's lighting, WaterMod's water height): the next write does not mistake them for the patch's own.</summary>
+    [Fact]
+    public void UndoKeepsABuiltCellWithItsOwnValueAndTheMastersOfWhatItCarries()
+    {
+        Assert.True(CoreApply(null).Success);
+        EditPatchCell(c => c.Lighting!.FogNear = 77, "DeltaMaster.esm", "Lux.esp", "WaterMod.esp");   // the patch's own value
+        var before = CellRecordBytes(PatchPath);
+        var removed = RemoveChild();
+        Assert.True(removed.Success, removed.Error);
+        Assert.DoesNotContain(removed.Removed, x => x.Target == _cell);
+        Assert.Contains("kept the carried parent cell", removed.Note);
+        Assert.Contains("the patch's own value for Lighting.FogNear", removed.Note);
+        Assert.Equal(before, CellRecordBytes(PatchPath));
+        var masters = WrittenCellMasters();
+        Assert.Contains("Lux.esp", masters); Assert.Contains("WaterMod.esp", masters);
+        // the next write measures the kept cell against its masters: Lux's and WaterMod's values are theirs, not its own
+        var again = CoreWrite(null, false, extend: true);
+        Assert.True(again.Success, again.Error);
+        var rows = Assert.Single(again.ParentPlans).Rows;
+        Assert.Equal("change", rows.Single(x => x.Element == "Lighting.AmbientColor").Why);
+        Assert.Equal("own", rows.Single(x => x.Element == "Lighting.FogNear").Why);
+    }
+
+    /// <summary>The app's revert sentence (PatchWriter.RevertWrittenAsync) says what the undo did with the carried cell.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheAppsRevertSaysWhatHappenedToTheCarriedCell(bool ownValue)
+    {
+        await using var writer = PatchWriter.OpenInProcess(new WriteTarget(Instance, "Default", Data, Output),
+            Path.Combine(_root, "writer-" + Guid.NewGuid().ToString("N")), TestCorpus.Path, _ => { });
+        var answer = await writer.CommitAsync(new[] { new PendingEdit(_child, Before, Before with { Position = new Vec3(40, 50, 60) }) }, "DeltaPatch", false);
+        Assert.True(File.Exists(PatchPath), answer);
+        if (ownValue) EditPatchCell(c => c.Lighting!.FogNear = 77, "DeltaMaster.esm", "Lux.esp", "WaterMod.esp");
+        var said = await writer.RevertWrittenAsync(_child, Path.GetDirectoryName(PatchPath)!);
+        if (ownValue)
+        {
+            Assert.Contains("kept the carried parent cell", said);
+            Assert.Contains("it keeps the carried cell", said);
+        }
+        else
+        {
+            Assert.Contains("also removed the carried parent cell", said);
+            Assert.DoesNotContain("nothing else went with it", said);
+            Assert.DoesNotContain("it keeps the", said);
+        }
+    }
+
+    List<string> WrittenCellMasters()
+    {
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        return written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
     }
 
     ICellGetter WrittenCell(out List<string> masters)

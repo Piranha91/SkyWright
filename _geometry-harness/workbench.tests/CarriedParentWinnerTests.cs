@@ -502,7 +502,7 @@ public sealed class CarriedParentWinnerTests : IDisposable
     }
 
     [Fact]
-    public void RemovingTheChildKeepsItsParentButDropsTheUnreferencedCarriedMaster()
+    public void RemovingTheLastChildRemovesTheCarriedParentThatHoldsNothingOfItsOwn()
     {
         Order(true);
         using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "remove-data"), TestCorpus.Path);
@@ -510,16 +510,17 @@ public sealed class CarriedParentWinnerTests : IDisposable
             ops: JsonSerializer.SerializeToElement(new[] { new { formid = _child.ToString(), field_path = "Placement.Position", value = "40,50,60" } }));
         Assert.DoesNotContain("error:", seed);
         var path = Path.Combine(Output, "houseCARL - CarriedRemove", "CarriedRemove.esp");
-        var before = CellBody(path);
         using (var initial = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE))
             Assert.Contains(initial.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedB.esp");
         var result = RemoveTools.Remove(svc, formids: new[] { _child.ToString() }, into: Path.GetDirectoryName(path));
         Assert.DoesNotContain("error:", result);
-        Assert.Equal(before, CellBody(path));
+        // the coordinator's S5 ruling (Transfer.MD 2026-11-30 17:26:35): the carried cell held no other record of the patch
+        // and no value of its own, so it goes with its last child, and the answer says so (it used to stay, masterless)
+        Assert.Contains("also removed the carried parent cell", result);
         using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
         Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
+        Assert.Empty(written.EnumerateMajorRecords<ICellGetter>());
         Assert.DoesNotContain(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedB.esp");
-        Assert.Contains(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "CarriedMaster.esm");
     }
 
     [Fact]

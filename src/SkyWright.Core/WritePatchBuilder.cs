@@ -1140,6 +1140,15 @@ public static class WritePatchBuilder
             return RemovalOutcome.Fail(
                 $"refused — {problems.Count} of {targets.Count} target(s) not carried by the patch; NOTHING removed:\n  - "
                 + string.Join("\n  - ", problems));
+        // A carried parent left with nothing of the patch and no value of its own goes too; one that stays keeps its masters.
+        string? parentNote;
+        IReadOnlyList<ModKey> keptMasters;
+        try { parentNote = CarriedParents.Undo(patchMod, view, session, toRemove, out keptMasters); }
+        catch (Exception ex)
+        {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
+            return RemovalOutcome.Fail($"could not judge the carried parents of the removed records ({WriteEngine.Describe(ex)}); check that the source plugins are readable and retry, nothing was removed.");
+        }
         // The whole patch is re-serialized, so it runs the round-trip check; the removed records are not counted.
         if (RoundTripRefusal(patchMod, outPath, SubrecordInventory.Remedy.Remove, false, session,
                 DroppedWith(patchMod, toRemove.Select(rr => rr.Target))) is { } lost)
@@ -1164,7 +1173,8 @@ public static class WritePatchBuilder
 
         // Serialize ONCE with the full known-master set, behind the two-part self-lock; an orphaned master drops from the lean header.
         session.ReleaseOverlay(patchMod.ModKey.FileName.String);
-        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view)); }
+        try { WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view),
+                                       carriedMasters: keptMasters.Count == 0 ? null : keptMasters); }
         catch (Exception ex) { return RemovalOutcome.Fail(SerializeFailure("writing the patch after removal failed (serialize or commit; the existing file is untouched): ", ex, session)); }
 
         // Re-open: report the master header and how many records remain (0 ⇒ an inert plugin). Dispose the overlay.
@@ -1181,7 +1191,7 @@ public static class WritePatchBuilder
         catch (Exception ex) { return RemovalOutcome.Fail($"records removed + written but the patch could not be re-opened to confirm: {ex.Message}"); }
         finally { (back as IDisposable)?.Dispose(); }
 
-        return new RemovalOutcome(true, null, outPath, toRemove, masters, remaining, bytes);
+        return new RemovalOutcome(true, null, outPath, toRemove, masters, remaining, bytes) { Note = parentNote };
     }
 
     /// <summary>Drop the targets the typed <c>Remove</c> could not reach by DETACHING them from the parent slot that holds them.</summary>

@@ -42,12 +42,14 @@ every record resolved from its source; to forward for real, repeat the call with
 epoch=<epoch>
 == remove
 reply:
-removed 1 record from WbBinder.esp (205 bytes; 1 record remains)
+removed 2 records from WbBinder.esp (42 bytes; 0 records remain)
 mod folder: houseCARL - WbBinder
   - PlacedObject 000810:HcWbWorld.esm  HcWbRef
-masters: HcWbWorld.esm
-re-sort in MO2 if dropping this override changes a conflict winner.
+  - Cell 000802:HcWbWorld.esm  HcWbCell
+masters: (none)
+note: also removed the carried parent cell 000802:HcWbWorld.esm, since the patch held nothing else of it and no value of its own.
+this patch now carries no records — it's inert; disable or delete the mod folder in MO2 if you don't need it.
 epoch=<epoch>
 == files
-WbBinder.esp 205 4432c1aa2b87e22afc7aa0391132bc6f9632fe3a36106badb4036a410e33b83e
+WbBinder.esp 42 efb8e4788f7dd2e137cf31174248090000b5a19b7df70b65d69ff7d8684799bd
 meta.ini 234 8a14d84021f63d0da9c0cd7c75768fcb036d8c59784a62ac62d7f8d31b2bbe2b

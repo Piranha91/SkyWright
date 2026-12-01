@@ -145,6 +145,56 @@ internal static class CarriedParents
         }
     }
 
+    /// <summary>Undo of a patch's records (the review's S5, as ruled 17:26:35): a carried parent of a removed record that
+    /// is left holding no other record of the patch and no value of its own goes with it (added to
+    /// <paramref name="toRemove"/>, and its own parent is judged the same way); one that stays keeps, in
+    /// <paramref name="keep"/>, every master of the patch that holds the record, so the values it carries keep loading after
+    /// their plugins. One sentence says which it did; null when no carried parent is concerned.</summary>
+    internal static string? Undo(SkyrimMod patch, LoadOrderResolver.IndexView view, LoadOrderResolver.OverlaySession session,
+        List<WritePatchBuilder.RemovedRecord> toRemove, out IReadOnlyList<ModKey> keep)
+    {
+        string name = patch.ModKey.FileName.String;
+        var edges = new List<(FormKey Child, FormKey Parent)>();
+        foreach (var ctx in patch.EnumerateMajorRecordContexts()) ContainmentIndex.Stage(ctx, edges);
+        var parents = new ContainmentIndex(); parents.Merge(edges);
+        var bodies = patch.EnumerateMajorRecords().GroupBy(r => r.FormKey).ToDictionary(g => g.Key, g => g.First());
+        var going = toRemove.Select(r => r.Target).ToHashSet();
+        var removed = new List<string>();
+        var kept = new List<string>();
+        IReadOnlySet<string>? heldMasters = null;
+        var pending = new Queue<FormKey>(going);
+        var judged = new HashSet<FormKey>();
+        while (pending.TryDequeue(out var child))
+        {
+            if (parents.ParentOf(child) is not { } parent || going.Contains(parent) || !judged.Add(parent)) continue;
+            if (parent.ModKey == patch.ModKey || !bodies.TryGetValue(parent, out var body)
+                || body is not (ICellGetter or IWorldspaceGetter or IDialogTopicGetter)) continue;
+            string what = $"{(body is ICellGetter ? "cell" : body is IWorldspaceGetter ? "worldspace" : "dialogue topic")} {FormIdToken.Of(parent)}";
+            if (edges.Any(e => e.Parent == parent && !going.Contains(e.Child))) { kept.Add($"{what}, which holds other records of the patch"); continue; }
+            heldMasters ??= ParentDelta.HeldMasters(view, patch);
+            var plan = ParentDelta.PlanCore(view, session, parent, name, null, out _, out var refusal, body, heldMasters);
+            if (plan is null) { kept.Add($"{what}, whose own values could not be told ({refusal?.TrimEnd('.')})"); continue; }
+            var own = plan.Changes.Where(c => string.Equals(c.Plugin, name, StringComparison.OrdinalIgnoreCase)).Select(c => c.Property).Distinct().ToList();
+            if (own.Count > 0) { kept.Add($"{what}, which holds the patch's own value for {string.Join(", ", own)}"); continue; }
+            going.Add(parent);
+            toRemove.Add(new WritePatchBuilder.RemovedRecord(parent, RecordNaming.StripOverlay(body.GetType().Name), body.EditorID));
+            removed.Add(what);
+            pending.Enqueue(parent);   // its own parent (a worldspace) may now hold nothing of the patch either
+        }
+        // a carried parent that stays keeps the masters that hold it (not only those its links name)
+        var header = patch.ModHeader.MasterReferences.Select(m => m.Master).ToList();
+        var keepSet = new HashSet<ModKey>();
+        foreach (var r in bodies.Values.Where(r => r is ICellGetter or IWorldspaceGetter or IDialogTopicGetter
+                                                   && r.FormKey.ModKey != patch.ModKey && !going.Contains(r.FormKey)))
+            foreach (var p in view.TouchingPlugins(r.FormKey) ?? Array.Empty<string>())
+                foreach (var h in header.Where(h => string.Equals(h.FileName.String, p, StringComparison.OrdinalIgnoreCase))) keepSet.Add(h);
+        keep = keepSet.ToList();
+        var said = new List<string>();
+        if (removed.Count > 0) said.Add($"also removed the carried parent {string.Join(", ", removed)}, since the patch held nothing else of it and no value of its own");
+        if (kept.Count > 0) said.Add($"kept the carried parent {string.Join("; ", kept)}, with the masters of what it carries");
+        return said.Count == 0 ? null : string.Join("; ", said) + ".";
+    }
+
     /// <summary>A parent-type record forwarded on request: the plugin it was forwarded from, and the destination's own copy
     /// from before the forward replaced it (null when the destination did not hold it).</summary>
     internal sealed record Forwarded(string Source, IMajorRecordGetter? Held);
