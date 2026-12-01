@@ -26,7 +26,8 @@ public static class InProcessReader
 
 /// <summary>One conversation answered in process: initialize names houseCARL's build, tools/call runs the tool's own
 /// method on a service over the reader environment's folders (HouseCarl__DataDir, HouseCarl__ModsDir,
-/// HouseCarl__ProfileDir, HOUSECARL_DATA_DIR), and each answer is the line a reader process would write.</summary>
+/// HouseCarl__ProfileDir, HOUSECARL_DATA_DIR; optional HouseCarl__Mo2InstanceDir and HouseCarl__OverwriteDir),
+/// and each answer is the line a reader process would write.</summary>
 public sealed class InProcessWire : IReaderWire
 {
     readonly LoadOrderService _svc;
@@ -38,7 +39,10 @@ public sealed class InProcessWire : IReaderWire
             : throw new IOException($"the in-process reader needs {k} in its environment, which names the folder it reads");
         string corpus = Checkout.Corpus;
         if (!File.Exists(corpus)) throw new IOException($"the in-process reader needs houseCARL's rulebook at {corpus}; build SkyWright (scripts\\build.ps1)");
-        _svc = HousecarlCalls.Open(Need("HouseCarl__DataDir"), Need("HouseCarl__ModsDir"), Need("HouseCarl__ProfileDir"), Need("HOUSECARL_DATA_DIR"), corpus);
+        string? Optional(string k) => env.Get(k) is { } v ? Ev.Str(v) : null;
+        var instance = Optional("HouseCarl__Mo2InstanceDir");
+        _svc = HousecarlCalls.Open(Need("HouseCarl__DataDir"), Need("HouseCarl__ModsDir"), Need("HouseCarl__ProfileDir"), Need("HOUSECARL_DATA_DIR"), corpus,
+            instanceRoots: instance is null ? null : new[] { instance }, overwriteDir: Optional("HouseCarl__OverwriteDir"));
     }
 
     public void Send(string text)

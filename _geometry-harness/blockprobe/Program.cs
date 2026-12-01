@@ -83,9 +83,10 @@ if (args.Length >= 2 && args[0] == "--write-route-cut-fixture") { var w = RouteC
 string Instance = HarnessTarget.Require(HarnessTarget.Instance, "MO2 instance directory", "instance");
 string GamePath = HarnessTarget.Require(HarnessTarget.Game, "game directory", "game");
 string profileName = HarnessTarget.Require(HarnessTarget.Profile, "MO2 profile name", "profile");
-string profileDir = Path.Combine(Instance, "profiles", profileName);
-string modsDir = Path.Combine(Instance, "mods");
-string overwriteDir = Path.Combine(Instance, "overwrite");
+var mo2Folders = HarnessTarget.Folders(Instance);
+string profileDir = Path.Combine(mo2Folders.ProfilesDir, profileName);
+string modsDir = mo2Folders.ModsDir;
+string overwriteDir = mo2Folders.OverwriteDir;
 string dataDir = Path.Combine(GamePath, "Data");
 
 if (args.Length == 0) { Console.Error.WriteLine("usage: blockprobe <TargetPlugin.esp> [<Target2.esp> ...] [--exclude Other.esp ...] [--list N]"); return 1; }

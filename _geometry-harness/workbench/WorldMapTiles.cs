@@ -134,7 +134,8 @@ internal static class MapTileCache
     internal static string FolderFor(LoadOrderSpec order)
     {
         var paths = LoadOrderIndexes.PathsOf(order);
-        var modlist = Path.Combine(order.Instance, "profiles", order.Profile, "modlist.txt");
+        var mo2Folders = SkyWright.Core.Mo2Instance.Folders(order.Instance);
+        var modlist = Path.Combine(mo2Folders.ProfilesDir, order.Profile, "modlist.txt");
         string extra = (File.Exists(modlist) ? File.ReadAllText(modlist) : "") + "\n" + (order.OrderFile is { } f && File.Exists(f) ? File.ReadAllText(f) : "");
         var id = Identity(paths);
         var renderer = RendererIdentity(ViewProbe.TexturePolicy.Current);

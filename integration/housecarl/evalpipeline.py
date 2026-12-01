@@ -53,6 +53,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
+import mo2folders  # noqa: E402  the Core owner of configured MO2 folders
 ROOT = HERE.parent.parent  # the checkout this driver sits in (integration/housecarl/ is two folders down)
 from runlog import Run, Runner  # noqa: E402
 import buildlayout  # noqa: E402  where the build put runcontrol and viewprobe
@@ -599,11 +600,13 @@ def capture_records(ctx, res: dict, sdir: Path, run: Path | None = None) -> tupl
         raise Refusal(str(ex))
     n = len(list(sdir.glob("capture-*")))
     cap = sdir / f"capture-{n + 1:02d}"
+    folders = mo2folders.folders(ctx.instance, program=SW.program("poolprobe"))
     argv = [capture_python(ctx), fwd(HERE / "evalrecords.py"), "capture", "--run", fwd(run),
             *[x for a in open_arms for x in ("--arm", a)],
             "--baseline-from", fwd(ctx.out / "prepare" / "preparation.json"), "--reader-cmd", reader_cmd(ctx),
-            "--data", fwd(ctx.game / "Data"), "--mods", fwd(ctx.instance / "mods"),
-            "--profile-dir", fwd(ctx.instance / "profiles" / ctx.profile),
+            "--data", fwd(ctx.game / "Data"), "--mods", fwd(folders["mods"]),
+            "--overwrite", fwd(folders["overwrite"]),
+            "--profile-dir", fwd(folders["profiles"] / ctx.profile),
             "--reader-data", fwd(ctx.out / "reader-data"), "--out", fwd(cap)]
     # an arm's read is stopped at RECORDS_ARM_MINUTES (a hung reader); the stage's backstop scales with the open arms.
     # Finished arms are kept in the checkpoints folder, so a stop or a rerun reads only the arms not yet finished.

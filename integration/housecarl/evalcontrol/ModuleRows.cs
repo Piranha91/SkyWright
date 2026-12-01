@@ -78,7 +78,8 @@ public static class ModuleRows
         object? inst = Ev.OrEmpty(plan.Get("options")).Get("instance");
         if (!PyValue.Truthy(inst)) return [];
         string instance = Ev.Str(inst);
-        string mods = PyPath.NormCase(Path.GetFullPath(Path.Combine(instance, "mods")));
+        var mo2Folders = SkyWright.Core.Mo2Instance.Folders(instance);
+        string mods = PyPath.NormCase(Path.GetFullPath(mo2Folders.ModsDir));
         var own = Ev.Items(plan.Get("targets")).OfType<PyDict>()
             .Select(t => PyText.Lower(PyValue.Truthy(t.Get("provider")) ? Ev.Str(t["provider"]) : "")).ToHashSet(StringComparer.Ordinal);
         object? nid = PlanNexusId(plan);
@@ -95,7 +96,7 @@ public static class ModuleRows
             if (!full.StartsWith(mods + "\\", StringComparison.Ordinal) || full[(mods.Length + 1)..].Split('\\').Length != 2) continue;
             string folder = PyPath.Name(Path.GetDirectoryName(abs)!);
             if (own.Contains(PyText.Lower(folder))) continue;
-            int? mid = ModNexus.ModNexusId(PyPath.Join(instance, "mods", folder));
+            int? mid = ModNexus.ModNexusId(PyPath.Join(mo2Folders.ModsDir, folder));
             if (mid is { } id && id != target) ids.Add(id);
         }
         return ids.ToList();

@@ -63,7 +63,7 @@ public static class Candidates
         };
         if (Py.Truthy(ctx.Template))
         {
-            string tdir = PyPath.Join(ctx.Instance, "profiles", ctx.Template!);
+            string tdir = PyPath.Join(ctx.Folders.ProfilesDir, ctx.Template!);
             foreach (string f in PyOrder.SortedPaths(Directory.GetFiles(tdir, "*.ini")))
                 if (PyText.Lower(PyPath.Name(f)) != "settings.ini") files[PyPath.Name(f)] = File.ReadAllBytes(f);
         }
@@ -73,7 +73,7 @@ public static class Candidates
     /// <summary>Creates the base profile, or accepts an existing one with exactly these files; never overwrites another.</summary>
     public static string WriteProfile(RunContext ctx, PyDict files)
     {
-        string d = PyPath.Join(ctx.Instance, "profiles", ctx.Profile);
+        string d = PyPath.Join(ctx.Folders.ProfilesDir, ctx.Profile);
         if (Directory.Exists(d) || File.Exists(d))
         {
             var have = Directory.Exists(d) ? Directory.GetFiles(d).ToDictionary(PyPath.Name, File.ReadAllBytes, StringComparer.Ordinal) : [];

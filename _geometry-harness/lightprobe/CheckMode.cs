@@ -37,8 +37,9 @@ static class CheckMode
         instance = HarnessTarget.Require(instance, "MO2 instance directory", "instance", "--instance");
         gamePath = HarnessTarget.Require(gamePath, "game directory", "game", "--game");
         profileName = HarnessTarget.Require(profileName, "MO2 profile name", "profile", "--profile");
-        string profileDir = Path.Combine(instance, "profiles", profileName), modsDir = Path.Combine(instance, "mods"),
-               overwriteDir = Path.Combine(instance, "overwrite"), dataDir = Path.Combine(gamePath, "Data");
+        var mo2Folders = HarnessTarget.Folders(instance);
+        string profileDir = Path.Combine(mo2Folders.ProfilesDir, profileName), modsDir = mo2Folders.ModsDir,
+               overwriteDir = mo2Folders.OverwriteDir, dataDir = Path.Combine(gamePath, "Data");
         var sw = Stopwatch.StartNew();
         void Cap(string where)
         {

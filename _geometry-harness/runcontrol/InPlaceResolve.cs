@@ -14,7 +14,7 @@ public static class InPlaceResolve
     public static PyDict Resolve(RunContext ctx)
     {
         string prof = ctx.Profile;
-        string pdir = PyPath.Join(ctx.Instance, "profiles", prof);
+        string pdir = PyPath.Join(ctx.Folders.ProfilesDir, prof);
         if (!File.Exists(PyPath.Join(pdir, "modlist.txt")))
             throw new Refusal($"the profile {prof} has no readable modlist.txt at {PyOrder.Fwd(pdir)}; name a profile of this instance.");
         var comp = Mo2LoadOrder.ReadComposition(pdir);
@@ -38,8 +38,8 @@ public static class InPlaceResolve
         var withoutMods = comp.EnabledMods.Where(m => !selLow.Contains(PyText.Lower(m))).ToList();
         var candidateMods = comp.ModsByPriority.Where(m => enabledLow.Contains(PyText.Lower(m)) || selLow.Contains(PyText.Lower(m))).ToList();
 
-        string modsDir = PyPath.Join(ctx.Instance, "mods"), dataDir = PyPath.Join(ctx.Game, "Data");
-        string overwriteDir = PyPath.Join(ctx.Instance, "overwrite");
+        string modsDir = ctx.Folders.ModsDir, dataDir = PyPath.Join(ctx.Game, "Data");
+        string overwriteDir = ctx.Folders.OverwriteDir;
 
         // The plugins a view loads, each from the copy the probes would read; a plugin nothing in the view provides is left out.
         (List<string> plugins, PyDict providers, PyDict headers) View(List<string> mods, IEnumerable<string> names)

@@ -15,7 +15,7 @@ namespace RunControl;
 /// binder's identity and the assemblies and rulebook it loaded. Writes are confined to DIR: a writing call must name
 /// out_path or into under DIR, so the load order it reads is only read.
 ///
-/// Script: {"schema": 1, "service": {"data", "mods", "profile"}, "calls": [{"name", "tool", "args", "via": "wire"|"binder"}],
+/// Script: {"schema": 1, "service": {"data", "mods", "profile", "instance"?, "overwrite"?}, "calls": [{"name", "tool", "args", "via": "wire"|"binder"}],
 /// "identities": [{"name", "instance", "profile", "game", "enable"?, "disable"?}]}. The text "{out}" in any argument is DIR.</summary>
 public static class ToolReplay
 {
@@ -55,13 +55,12 @@ public static class ToolReplay
             if (CallRefusal(name, tool, via, argsNode, outDir) is { } why) throw new Refusal(why);
             planned.Add((name, tool, via, argsNode, null));
         }
-        Directory.CreateDirectory(Path.Combine(outDir, "calls"));
-
         var corpus = Checkout.Corpus;
         if (!File.Exists(corpus)) throw new Refusal($"tool-replay needs the rulebook at {corpus}; build SkyWright (scripts\\build.ps1).");
         var svc = doc["service"] ?? throw new Refusal("tool-replay: the script names no service folders (data, mods, profile).");
         string Need(string k) => (string?)svc[k] is { Length: > 0 } v ? v : throw new Refusal($"tool-replay: the script's service names no {k} folder.");
         string data = Need("data"), mods = Need("mods"), profile = Need("profile");
+        string? serviceInstance = (string?)svc["instance"], overwrite = (string?)svc["overwrite"];
         string store = Path.Combine(outDir, "service-data");
 
         var report = new JsonObject
@@ -77,8 +76,12 @@ public static class ToolReplay
 
         // the reads' wire, as the names read opens it, and the binder's service, as the app's writer opens it
         var env = new PyDict { ["HouseCarl__DataDir"] = data, ["HouseCarl__ModsDir"] = mods, ["HouseCarl__ProfileDir"] = profile, ["HOUSECARL_DATA_DIR"] = Path.Combine(store, "wire") };
+        if (serviceInstance is not null) env["HouseCarl__Mo2InstanceDir"] = serviceInstance;
+        if (overwrite is not null) env["HouseCarl__OverwriteDir"] = overwrite;
         IReaderWire wire = new InProcessWire(env);
-        var service = HousecarlCalls.Open(data, mods, profile, Path.Combine(store, "binder"), corpus);
+        var service = HousecarlCalls.Open(data, mods, profile, Path.Combine(store, "binder"), corpus,
+            instanceRoots: serviceInstance is null ? null : new[] { serviceInstance }, overwriteDir: overwrite);
+        Directory.CreateDirectory(Path.Combine(outDir, "calls"));
         var calls = new JsonArray();
         try
         {
@@ -122,9 +125,9 @@ public static class ToolReplay
             string prof = (string?)i["profile"] ?? throw new Refusal($"tool-replay: identity {name} names no profile.");
             string gameDir = (string?)i["game"] ?? throw new Refusal($"tool-replay: identity {name} names no game folder.");
             List<string>? List(string k) => i[k]?.AsArray().Select(x => (string)x!).ToList();
-            var root = SkyWright.Core.Mo2Instance.LayoutRoot(instance);
-            var cfg = HarnessOrderCli.Resolve(prof, Path.Combine(root, "profiles", prof), Path.Combine(root, "mods"), Path.Combine(gameDir, "Data"),
-                                              Path.Combine(root, "overwrite"), gameDir, null, List("enable"), List("disable"));
+            var folders = SkyWright.Core.Mo2Instance.Folders(instance);
+            var cfg = HarnessOrderCli.Resolve(prof, Path.Combine(folders.ProfilesDir, prof), folders.ModsDir, Path.Combine(gameDir, "Data"),
+                                              folders.OverwriteDir, gameDir, null, List("enable"), List("disable"));
             var row = new JsonObject { ["name"] = name, ["source"] = cfg.Source, ["refused"] = cfg.Refused };
             if (cfg.Refused) row["reason"] = cfg.RefusedReason;
             else

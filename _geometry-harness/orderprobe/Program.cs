@@ -64,6 +64,8 @@ using SkyWright.RunLog;
 //   * it does not move a record's place to a later plugin's filing: a disagreement is counted (PlaceDisputed) and
 //     the first 20 are listed in the notes, and the first sighting keeps the record.
 
+if (HarnessTarget.ConfigurationJson(args, out var configurationExit)) return configurationExit;
+
 using var __run = RunLog.BeginProcess("orderprobe", args);
 
 string Instance = HarnessTarget.Instance;
@@ -101,9 +103,10 @@ Instance = HarnessTarget.Require(Instance, "MO2 instance directory", "instance",
 GamePath = HarnessTarget.Require(GamePath, "game directory", "game", "--game");
 profileName = HarnessTarget.Require(profileName, "MO2 profile name", "profile", "--profile");
 
-string profileDir = Path.Combine(Instance, "profiles", profileName);
-string modsDir = Path.Combine(Instance, "mods");
-string overwriteDir = Path.Combine(Instance, "overwrite");
+var mo2Folders = HarnessTarget.Folders(Instance);
+string profileDir = Path.Combine(mo2Folders.ProfilesDir, profileName);
+string modsDir = mo2Folders.ModsDir;
+string overwriteDir = mo2Folders.OverwriteDir;
 string dataDir = Path.Combine(GamePath, "Data");
 
 var sw = Stopwatch.StartNew();

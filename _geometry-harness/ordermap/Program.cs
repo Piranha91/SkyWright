@@ -53,8 +53,9 @@ public static class OrderMap
         var wall = Stopwatch.StartNew();
         var run = RunLog.Current;
         run?.Stage("resolve", "resolving the order", 1, "orders");
-        string profileDir = Path.Combine(instance, "profiles", profile), modsDir = Path.Combine(instance, "mods");
-        string overwrite = Path.Combine(instance, "overwrite"), dataDir = Path.Combine(game, "Data");
+        var mo2Folders = HarnessTarget.Folders(instance);
+        string profileDir = Path.Combine(mo2Folders.ProfilesDir, profile), modsDir = mo2Folders.ModsDir;
+        string overwrite = mo2Folders.OverwriteDir, dataDir = Path.Combine(game, "Data");
         var cfg = HarnessOrderCli.Resolve(profile, profileDir, modsDir, dataDir, overwrite, game, order, null, null);
         if (cfg.Refused) { Console.Error.WriteLine($"REFUSED: {cfg.RefusedReason}"); return 2; }
         double tResolve = wall.Elapsed.TotalSeconds;

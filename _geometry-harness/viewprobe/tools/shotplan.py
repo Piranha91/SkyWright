@@ -1189,7 +1189,12 @@ def resolve_inis(instance, profile, game=None, my_games=None):
     file it used and says WHY.
     """
     prof_dir = None
-    pdir = os.path.join(instance, "profiles")
+    from pathlib import Path
+    harness = str(Path(__file__).resolve().parents[2])
+    if harness not in sys.path:
+        sys.path.insert(0, harness)
+    import mo2folders
+    pdir = str(mo2folders.folders(instance)["profiles"])
     if os.path.isdir(pdir):
         for d in os.listdir(pdir):
             if d.lower() == profile.lower():

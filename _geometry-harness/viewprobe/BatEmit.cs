@@ -320,7 +320,7 @@ static class BatEmit
     /// strongest first. Returns one plain sentence when <paramref name="profile"/> does not, else null.</summary>
     internal static string? ProfilePriorityRefusal(string instance, string profile, IReadOnlyList<string> mods)
     {
-        string ml = Path.Combine(instance, "profiles", profile, "modlist.txt");
+        string ml = Path.Combine(SkyWright.Core.Mo2Instance.Folders(instance).ProfilesDir, profile, "modlist.txt");
         if (!File.Exists(ml))
             return $"--bats-profiles names '{profile}', which has no modlist.txt at {ml}, so the asset priority the game would show is unknown";
         var rows = new Dictionary<string, (int Index, bool Enabled)>(StringComparer.OrdinalIgnoreCase);
@@ -347,7 +347,7 @@ static class BatEmit
     /// </summary>
     static void WireProfiles(string instance, string modName, IReadOnlyList<string> enableIn)
     {
-        var profilesDir = Path.Combine(instance, "profiles");
+        var profilesDir = SkyWright.Core.Mo2Instance.Folders(instance).ProfilesDir;
         if (!Directory.Exists(profilesDir))
         {
             Console.Error.WriteLine($"   no profiles directory at {profilesDir} — skipped profile wiring.");

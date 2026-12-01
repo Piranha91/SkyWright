@@ -93,8 +93,9 @@ static class Probe
         log ??= Console.Out;
         var wall = Stopwatch.StartNew();
         var io0 = Cost.ReadBytes();
-        string profileDir = Path.Combine(instance, "profiles", profile), modsDir = Path.Combine(instance, "mods");
-        string overwriteDir = Path.Combine(instance, "overwrite"), dataDir = Path.Combine(game, "Data");
+        var mo2Folders = HarnessTarget.Folders(instance);
+        string profileDir = Path.Combine(mo2Folders.ProfilesDir, profile), modsDir = mo2Folders.ModsDir;
+        string overwriteDir = mo2Folders.OverwriteDir, dataDir = Path.Combine(game, "Data");
         Directory.CreateDirectory(outDir);
 
         var cfg = HarnessOrderCli.Resolve(profile, profileDir, modsDir, dataDir, overwriteDir, game, orderFile, null, null);

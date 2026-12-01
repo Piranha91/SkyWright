@@ -23,7 +23,7 @@ public static class MeshReachStage
                 ["schema"] = 1L, ["complete"] = true, ["why"] = new List<object?>(), ["folders"] = new List<object?>(),
                 ["references"] = 0L, ["credited"] = 0L, ["note"] = "the arms differ by no mod folder",
             }));
-        var made = PlanPopulation.PopulationFile([], folders, [], ctx.Instance);
+        var made = PlanPopulation.PopulationFile([], folders, [], ctx.Instance, ctx.Folders);
         if (made.refusal != null)
             return (file, Write(new PyDict
             {

@@ -653,10 +653,13 @@ internal sealed class ProfileReader : IInputReader
     public string Accepts => "an MO2 instance or profile folder";
 
     /// <summary>The instance and profile a path names; the profile is null for an instance folder (its selected one is used).</summary>
-    internal static (string Instance, string? Profile)? Parse(string path)
+    internal static (string Instance, string? Profile)? Parse(string path, string? knownInstance = null)
     {
         var dir = File.Exists(path) ? Path.GetDirectoryName(Path.GetFullPath(path))! : Path.GetFullPath(path);
         dir = dir.TrimEnd('\\', '/');
+        if (knownInstance is { } known && File.Exists(Path.Combine(dir, "modlist.txt"))
+            && string.Equals(Path.GetDirectoryName(dir), OutputFolderPolicy.Full(Mo2Instance.Folders(known).ProfilesDir), StringComparison.OrdinalIgnoreCase))
+            return (known, Path.GetFileName(dir));
         if (File.Exists(Path.Combine(dir, "modlist.txt")) && Path.GetDirectoryName(dir) is { } profiles
             && string.Equals(Path.GetFileName(profiles), "profiles", StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(profiles) is { } inst)
             return (inst, Path.GetFileName(dir));
@@ -665,18 +668,16 @@ internal sealed class ProfileReader : IInputReader
     }
 
     public InputMatch? Recognise(string path) =>
-        Parse(path) is { } p ? new InputMatch(this, path, p.Profile is null ? "an MO2 instance" : $"the MO2 profile '{p.Profile}'") : null;
+        Parse(path, Shell.Launcher.Instance) is { } p ? new InputMatch(this, path, p.Profile is null ? "an MO2 instance" : $"the MO2 profile '{p.Profile}'") : null;
 
     public string Open(InputMatch match)
     {
-        var (inst, profile) = Parse(match.Path)!.Value;
-        var root = Mo2Instance.LayoutRoot(inst);
-        if (!string.Equals(Path.GetFullPath(root).TrimEnd('\\', '/'), Path.GetFullPath(inst).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"'{inst}' keeps its mods and profiles in '{root}' (ModOrganizer.ini base_directory), which the viewer does not read yet; open the game's Data folder instead.");
+        var (inst, profile) = Parse(match.Path, Shell.Launcher.Instance)!.Value;
+        var folders = Mo2Instance.Folders(inst);
         profile ??= Mo2Instance.ReadSelectedProfile(inst)
                     ?? throw new InvalidOperationException($"'{inst}' selects no profile in its ModOrganizer.ini; open one of its profile folders instead.");
-        if (!File.Exists(Path.Combine(inst, "profiles", profile, "modlist.txt")))
-            throw new InvalidOperationException($"the profile '{profile}' has no modlist.txt under '{Path.Combine(inst, "profiles")}'; open one of the instance's profile folders.");
+        if (!File.Exists(Path.Combine(folders.ProfilesDir, profile, "modlist.txt")))
+            throw new InvalidOperationException($"the profile '{profile}' has no modlist.txt under '{folders.ProfilesDir}'; open one of the instance's profile folders.");
         if (!Mo2Instance.TryResolve(inst, out var paths) || paths is null || DataFolderOrder.GameOf(paths.GamePath) is not { } game)
             throw new InvalidOperationException($"'{inst}' names no Skyrim game folder in its ModOrganizer.ini (gamePath), so the base game's plugins cannot be found; open the profile from the Start tab with the game folder given.");
         return WorldView.Open(new LoadOrderSpec(inst, profile, game, null, $"profile '{profile}' of '{inst}'") { Navmesh = false }, Array.Empty<string>());

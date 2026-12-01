@@ -91,8 +91,9 @@ if (!baseSet.IsSubsetOf(citySet)) { Console.Error.WriteLine("REFUSED: the base o
 Console.WriteLine($"mod under test (city minus base): plugins [{string.Join(", ", cityCand.Plugins.Where(p => !baseSet.Contains(p)))}], "
                 + $"mod folders [{string.Join(", ", (cityCand.Mods ?? Array.Empty<string>()).Except(baseCand.Mods ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase))}]");
 
-string profileDir = Path.Combine(instance!, "profiles", profile!), modsDir = Path.Combine(instance!, "mods");
-string overwriteDir = Path.Combine(instance!, "overwrite"), dataDir = Path.Combine(game!, "Data");
+var mo2Folders = HarnessTarget.Folders(instance!);
+string profileDir = Path.Combine(mo2Folders.ProfilesDir, profile!), modsDir = mo2Folders.ModsDir;
+string overwriteDir = mo2Folders.OverwriteDir, dataDir = Path.Combine(game!, "Data");
 
 // ---- the two arms -------------------------------------------------------------------------------------------------
 var parsed = new Dictionary<string, ArmGeometry?>(StringComparer.OrdinalIgnoreCase);

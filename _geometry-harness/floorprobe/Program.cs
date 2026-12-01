@@ -19,8 +19,9 @@ using var __run = RunLog.BeginProcess("floorprobe", args);
 
 string Instance = HarnessTarget.Require(HarnessTarget.Instance, "MO2 instance directory", "instance");
 string GamePath = HarnessTarget.Require(HarnessTarget.Game, "game directory", "game");
-string profileDir = Path.Combine(Instance, "profiles", HarnessTarget.Require(HarnessTarget.Profile, "MO2 profile name", "profile"));
-string modsDir = Path.Combine(Instance, "mods");
+var mo2Folders = HarnessTarget.Folders(Instance);
+string profileDir = Path.Combine(mo2Folders.ProfilesDir, HarnessTarget.Require(HarnessTarget.Profile, "MO2 profile name", "profile"));
+string modsDir = mo2Folders.ModsDir;
 string dataDir = Path.Combine(GamePath, "Data");
 
 var loadorder = File.ReadAllLines(Path.Combine(profileDir, "loadorder.txt"))
