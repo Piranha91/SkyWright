@@ -456,4 +456,18 @@ public sealed partial class DeltaParentTests
         using var dry = System.Text.Json.JsonDocument.Parse(fwd);
         Assert.Equal(new[] { want }, ParentRecords(dry.RootElement));
     }
+
+    /// <summary>A row says which plugins' own changes the result does not take: settled by a take of Lux's lighting, CityMod's
+    /// change is not taken; a row with one change taken has none; an open row has none.</summary>
+    [Fact]
+    public void ARowNamesThePluginsWhoseChangeTheResultDoesNotTake()
+    {
+        MakeCityModLighting();
+        using var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList());
+        var open = ParentDelta.Plan(r, _cell, PatchPath, null, out _)!;
+        Assert.Empty(open.Rows.Single(x => x.Element == "Lighting.AmbientColor").NotTaken);
+        var taken = ParentDelta.Plan(r, _cell, PatchPath, new[] { new ParentTake(_cell, "Lighting.AmbientColor", "Lux.esp") }, out _)!;
+        Assert.Equal(new[] { "CityMod.esp" }, taken.Rows.Single(x => x.Element == "Lighting.AmbientColor").NotTaken);
+        Assert.Empty(taken.Rows.Single(x => x.Element == "WaterHeight").NotTaken);
+    }
 }

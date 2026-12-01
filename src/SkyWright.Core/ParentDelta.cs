@@ -50,7 +50,12 @@ public sealed record ParentSource(string Property, string Plugin, bool Taken)
 /// <see cref="Why"/> one of "unchanged", "change", "agreed", "taken", "own" (the patch's own value, kept where it differs from below: SkyWright cannot tell it from a value carried before a mod was updated), "conflict", "undecided", and
 /// <see cref="CannotWrite"/> the sentence the write would refuse with for this element, before any write.</summary>
 public sealed record ParentRow(string Element, string Group, string? GroupSignature, string Label,
-    IReadOnlyDictionary<string, ParentValue> Values, IReadOnlyList<string> ChangedBy, string? Result, string Why, string? CannotWrite);
+    IReadOnlyDictionary<string, ParentValue> Values, IReadOnlyList<string> ChangedBy, string? Result, string Why, string? CannotWrite)
+{
+    /// <summary>The plugins in <see cref="ChangedBy"/> whose value the patch does not end with (an overruled change, or one a
+    /// take passed over); plugins that agree with the result are taken. Empty while the row is open (no result yet).</summary>
+    public IReadOnlyList<string> NotTaken { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>How one parent record is built for a destination: its providers (below the destination, partial copies left
 /// out), every change each made, the conflicts and undecided changes left open, the elements taken from a plugin other
@@ -688,7 +693,8 @@ public static class ParentDelta
                 values, by, result, why,
                 // settled: the plan's own copy; open: the takes the view offers (each changer's value)
                 result is not null ? CannotWrite(e, kind.Words, parent, result, got, into)
-                    : by.Select(b => CannotWrite(e, kind.Words, parent, b, got, into)).FirstOrDefault(s => s is not null)));
+                    : by.Select(b => CannotWrite(e, kind.Words, parent, b, got, into)).FirstOrDefault(s => s is not null))
+                { NotTaken = result is null ? Array.Empty<string>() : by.Where(b => !Same(Read(got[b], e), Read(got[result], e))).ToList() });
         }
         var madeFromOf = providers.ToDictionary(p => p, p => builtOn[p], StringComparer.OrdinalIgnoreCase);
         return new ParentPlan(parent, kind.Words, destination, basePlugin, providers, changes, conflicts, undecided, sources, masters)
