@@ -148,7 +148,7 @@ public sealed class ExplicitOverwriteTests : IDisposable
         var output = Path.Combine(_world.Root, "replay-out");
         File.WriteAllText(script, System.Text.Json.JsonSerializer.Serialize(new { schema = 1, service, calls }));
         var psi = new System.Diagnostics.ProcessStartInfo(R3Bundle.Runcontrol) {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in new[] { "tool-replay", "--script", script, "--out", output }) psi.ArgumentList.Add(arg);
         using var process = System.Diagnostics.Process.Start(psi)!;
         var stdout = process.StandardOutput.ReadToEndAsync(); var stderr = process.StandardError.ReadToEndAsync();

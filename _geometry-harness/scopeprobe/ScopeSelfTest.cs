@@ -224,7 +224,7 @@ static class ScopeChild
         if (stale) File.WriteAllText(json, "{\"stale\": \"from an earlier run\"}");
         var psi = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
         {
-            WorkingDirectory = root, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8,
         };
         // `lists` stands in for the one target: the list flags under test, in their place on the command line

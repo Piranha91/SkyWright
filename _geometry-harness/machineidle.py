@@ -97,8 +97,9 @@ class SnapshotUnavailable(RuntimeError):
 
 
 def snapshot() -> dict:
+    from runlog import no_window
     r = subprocess.run(["powershell", "-NoProfile", "-Command", PS_SNAPSHOT], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=120)
+                       encoding="utf-8", errors="replace", timeout=120, creationflags=no_window())
     err = (r.stderr or "").strip().splitlines()
     why = f" ({err[0].strip()[:200]})" if err else ""
     if r.returncode != 0 or not r.stdout.strip():

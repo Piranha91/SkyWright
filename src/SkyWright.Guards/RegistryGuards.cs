@@ -59,6 +59,7 @@ internal static class RegistryGuards
                 : $"houseCARL's generator is not built at {exe}; run powershell -File scripts\\build.ps1.");
             return 1;
         }
+        // keeps the caller's console, no CreateNoWindow: the generator's output is not read, it is printed to the terminal
         var start = new ProcessStartInfo(exe) { WorkingDirectory = repo, UseShellExecute = false };
         foreach (var a in argsFor(repo)) start.ArgumentList.Add(a);
         using var child = Process.Start(start) ?? throw new InvalidOperationException("could not start " + exe);
@@ -69,7 +70,7 @@ internal static class RegistryGuards
     static string? GitHead(string dir)
     {
         if (!Directory.Exists(dir)) return null;
-        var start = new ProcessStartInfo("git") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var start = new ProcessStartInfo("git") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in new[] { "-C", dir, "rev-parse", "HEAD" }) start.ArgumentList.Add(a);
         using var git = Process.Start(start);
         if (git is null) return null;

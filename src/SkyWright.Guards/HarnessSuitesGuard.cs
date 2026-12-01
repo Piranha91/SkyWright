@@ -354,7 +354,7 @@ internal static class HarnessSuitesGuard
             }
         }
         if (r.Exe != "python" && !File.Exists(r.Exe)) return new Outcome(-1, 0, new List<string> { $"not built: {r.Exe}" });
-        var psi = new ProcessStartInfo(r.Exe) { WorkingDirectory = repo, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var psi = new ProcessStartInfo(r.Exe) { WorkingDirectory = repo, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in r.Args) psi.ArgumentList.Add(a);
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = SuiteRunLog;

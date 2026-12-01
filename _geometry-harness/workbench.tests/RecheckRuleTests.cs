@@ -93,7 +93,7 @@ public class RecheckRuleTests
         var exe = Environment.GetEnvironmentVariable("WB_CONFLICTDIFF");
         if (string.IsNullOrEmpty(exe)) exe = TestBuild.Program("conflictdiff");
         Assert.True(File.Exists(exe), $"conflictdiff is not built at {exe}; build the solution first.");
-        var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         psi.ArgumentList.Add(Path.Combine(dir, "base.json")); psi.ArgumentList.Add(Path.Combine(dir, "changed.json"));
         using var p = Process.Start(psi)!;
         var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();

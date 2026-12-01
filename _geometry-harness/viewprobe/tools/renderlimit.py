@@ -22,10 +22,18 @@ Used by `renderagree.py`; imported rather than copied by any driver that batches
 from __future__ import annotations
 
 import ctypes
+import os
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass, field
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "scripts")))
+try:
+    from runlog import no_window               # no console window per child, as renderagree and rendertwin
+except ImportError:                            # pragma: no cover - a checkout without scripts/
+    no_window = None
 
 GRAPHICS = "graphics"
 SYSTEM = "system"
@@ -94,7 +102,8 @@ def read_graphics_free(run=subprocess.run, which=shutil.which) -> Reading:
                        "%s is not on PATH; no other graphics-memory reader is wired here" % NVIDIA_SMI)
     try:
         p = run([exe, "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace")
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                creationflags=no_window() if no_window else 0)
     except OSError as e:
         return Reading(GRAPHICS, None, None, NVIDIA_SMI, False, "%s failed to start: %s" % (NVIDIA_SMI, e))
     text = (getattr(p, "stdout", "") or "").strip()

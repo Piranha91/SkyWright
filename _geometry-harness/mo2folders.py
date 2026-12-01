@@ -8,8 +8,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 import buildlayout
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import runlog  # noqa: E402  (no_window: the reader opens no console window of its own)
 
 
 def configuration(instance, profile=None, game=None, *, program=None) -> dict:
@@ -22,7 +26,8 @@ def configuration(instance, profile=None, game=None, *, program=None) -> dict:
     if game is not None:
         argv += ["--game", str(game)]
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="strict", timeout=30)
+        result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="strict", timeout=30,
+                                creationflags=runlog.no_window())
     except (OSError, subprocess.TimeoutExpired, UnicodeError) as ex:
         raise ValueError(f"The MO2 folder reader could not finish: {ex}; check the instance and build.") from ex
     if result.returncode:

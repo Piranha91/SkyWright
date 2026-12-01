@@ -501,7 +501,8 @@ def _child_run(parent, job_id, argv, log_path, env=None):
     with _run(job_id, **kw) as child:
         proc = subprocess.run(argv, capture_output=True, text=True,
                               encoding="utf-8", errors="replace",
-                              env={**os.environ, **(env or {})})
+                              env={**os.environ, **(env or {})},
+                              creationflags=_RUNLOG.no_window() if _RUNLOG is not None else 0)
         secs = time.time() - t0
         text = (proc.stdout or "") + (
             ("\n---- stderr ----\n" + proc.stderr) if proc.stderr else "")

@@ -466,7 +466,7 @@ public sealed class LauncherProcessTests
         var exe = WorkbenchExe();
         Assert.True(File.Exists(exe), $"build the workbench first: {exe}");
         var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int port = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop();
-        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         psi.Environment["WB_MCP_PORT"] = port.ToString();
         psi.Environment["WB_OUT"] = Path.Combine(Path.GetTempPath(), "hc-wb-launcher-" + Guid.NewGuid().ToString("N"));
         using var p = Process.Start(psi)!;
@@ -508,7 +508,7 @@ public sealed class LauncherProcessTests
         var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int port = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop();
         var tmp = Path.Combine(Path.GetTempPath(), "hc-wb-close-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tmp);
-        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WindowStyle = ProcessWindowStyle.Minimized };
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WindowStyle = ProcessWindowStyle.Minimized };
         psi.Environment["WB_MCP_PORT"] = port.ToString();
         psi.Environment["WB_OUT"] = tmp;
         psi.Environment["WB_LOG_DIR"] = tmp;
@@ -758,7 +758,7 @@ public sealed class InPlaceRunTests
         }));
         var decoy = Path.Combine(w.Root, "decoy-runlog"); Directory.CreateDirectory(decoy);
         var before = Listing(w.Root);                                 // the whole world root, not only instance and game
-        var psi = new ProcessStartInfo(R3Bundle.Runcontrol) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo(R3Bundle.Runcontrol) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in new[] { "run", "--entry", entry, "--machine", machine, "--out", work, "--through", "bundle" }) psi.ArgumentList.Add(a);
         psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = decoy;              // the run must set its own, under the work folder (not setdefault)
         using var p = Process.Start(psi)!;
@@ -813,7 +813,7 @@ public sealed class InPlaceRunTests
         // a PATH with every folder that holds a python*.exe taken out, and proof that it starts no Python
         var path = string.Join(';', (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
             .Where(d => !(Directory.Exists(d) && Directory.EnumerateFiles(d, "python*.exe").Any())));
-        var ask = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe")) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = w.Root };
+        var ask = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = w.Root };
         foreach (var a in new[] { "/d", "/c", "python --version" }) ask.ArgumentList.Add(a);
         ask.Environment["PATH"] = path;
         using (var q = Process.Start(ask)!)
@@ -826,7 +826,7 @@ public sealed class InPlaceRunTests
         var settings = Path.Combine(w.Root, "settings", LauncherSettings.FileName); Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
         var decoy = Path.Combine(w.Root, "decoy-runlog"); Directory.CreateDirectory(decoy);
         var outDir = Path.Combine(w.Root, "out");
-        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = w.Root };
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = w.Root };
         psi.Environment["PATH"] = path;
         psi.Environment["WB_MCP_PORT"] = port.ToString();
         psi.Environment["WB_SETTINGS"] = settings;
@@ -887,7 +887,7 @@ public sealed class InPlaceRunTests
             var log = File.ReadAllText(Path.Combine(folder, "pipeline.log"));
 
             // what the engine itself says of the run: every stage's standing, by its own status command
-            var st = new ProcessStartInfo(engine) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            var st = new ProcessStartInfo(engine) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var a in new[] { "status", "--out", Path.Combine(folder, "run") }) st.ArgumentList.Add(a);
             st.Environment["SKYWRIGHT_RUNLOG_DIR"] = Path.Combine(folder, "status-runlog");
             using var sp = Process.Start(st)!;
