@@ -1,4 +1,5 @@
 using SkyWright.Core;
+using SkyWright.Patch;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins.Records;
 using Noggog;
@@ -214,6 +215,78 @@ public sealed partial class DeltaParentTests
         Assert.True(o.Success, o.Error);
         Assert.Equal(0x11, (int)WrittenCell(out _).Grid!.Flags);
         Assert.Contains(Assert.Single(o.ParentPlans).Sources, x => x.Property == "Grid.Flags.0x00000010" && x.Plugin == "Lux.esp");
+    }
+
+    // ---- parent_takes and parent_conflicts on the tools (housecarl_apply, housecarl_forward; create's json) ----
+
+    string BinderApplyWith(object? takes, bool json = true)
+    {
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "binder-" + Guid.NewGuid().ToString("N")), TestCorpus.Path);
+        var args = new Dictionary<string, object?>
+        {
+            ["patch"] = "DeltaPatch", ["out_path"] = Output, ["format"] = json ? "json" : null,
+            ["ops"] = new[] { new Dictionary<string, object?> { ["formid"] = _child.ToString(), ["field_path"] = "Placement.Position", ["value"] = "40,50,60" } },
+        };
+        if (takes is not null) args["parent_takes"] = takes;
+        return HousecarlCalls.Invoke(svc, "housecarl_apply", args, default);
+    }
+
+    static Dictionary<string, object?> Take(string formid, string property, string plugin) =>
+        new() { ["formid"] = formid, ["property"] = property, ["plugin"] = plugin };
+
+    /// <summary>The conflict comes back as data in the tool's json (parent_conflicts) and nothing is written; a take on the
+    /// tool settles it and the patch is written with the chosen value.</summary>
+    [Fact]
+    public void TheApplyToolReturnsParentConflictsAndTakesAChoice()
+    {
+        MakeCityModLighting();
+        using (var refused = System.Text.Json.JsonDocument.Parse(BinderApplyWith(null)))
+        {
+            Assert.False(refused.RootElement.GetProperty("ok").GetBoolean());
+            var c = Assert.Single(refused.RootElement.GetProperty("parent_conflicts").EnumerateArray());
+            Assert.Equal("Lighting.AmbientColor", c.GetProperty("property").GetString());
+            Assert.Equal(new[] { "Lux.esp", "CityMod.esp" }, c.GetProperty("changes").EnumerateArray().Select(x => x.GetProperty("plugin").GetString()));
+            Assert.False(refused.RootElement.TryGetProperty("parent_undecided", out _));
+        }
+        Assert.Empty(Directory.GetFileSystemEntries(Output));
+        var answer = BinderApplyWith(new[] { Take(_cell.ToString(), "Lighting.AmbientColor", "CityMod.esp") }, json: false);
+        Assert.DoesNotContain("error:", answer);
+        Assert.Equal(CityAmbient.ToArgb(), WrittenCell(out _).Lighting!.AmbientColor.ToArgb());
+    }
+
+    /// <summary>A take that names no parent the write carries, no element of it, or a plugin that holds no full copy of it
+    /// below the patch is refused by name, and nothing is written; a malformed row is refused before anything runs.</summary>
+    [Theory]
+    [InlineData("other", "Lighting", "Lux.esp", "names no parent record this write carries")]
+    [InlineData("cell", "NotAnElement", "Lux.esp", "NotAnElement")]
+    [InlineData("cell", "Lighting", "Nobody.esp", "Nobody.esp")]
+    [InlineData("bad", "Lighting", "Lux.esp", "is not a record as")]
+    public void TheApplyToolRefusesATakeItCannotHonourByName(string which, string property, string plugin, string named)
+    {
+        string formid = which switch { "cell" => _cell.ToString(), "other" => new FormKey(Master, 0x800).ToString(), _ => "nonsense" };
+        var answer = BinderApplyWith(new[] { Take(formid, property, plugin) }, json: false);
+        Assert.StartsWith("error:", answer);
+        Assert.Contains(named, answer);
+        Assert.Empty(Directory.GetFileSystemEntries(Output));
+    }
+
+    /// <summary>housecarl_forward takes parent_takes too: forwarding WaterMod's cell meets the lighting conflict below it,
+    /// refuses with it as data, and writes with the choice.</summary>
+    [Fact]
+    public void TheForwardToolReturnsParentConflictsAndTakesAChoice()
+    {
+        MakeCityModLighting();
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "forward-data"), TestCorpus.Path);
+        var refused = ForwardTools.Forward(svc, source: "WaterMod.esp", formids: new[] { _cell.ToString() }, patch: "DeltaForward", format: "json");
+        using (var doc = System.Text.Json.JsonDocument.Parse(refused))
+            Assert.Equal("Lighting.AmbientColor", Assert.Single(doc.RootElement.GetProperty("parent_conflicts").EnumerateArray()).GetProperty("property").GetString());
+        var takes = System.Text.Json.JsonSerializer.SerializeToElement(new[] { Take(_cell.ToString(), "Lighting", "Lux.esp") });
+        var answer = ForwardTools.Forward(svc, source: "WaterMod.esp", formids: new[] { _cell.ToString() }, patch: "DeltaForward", parent_takes: takes);
+        Assert.DoesNotContain("error:", answer);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(Directory.GetFiles(Mods, "DeltaForward.esp", SearchOption.AllDirectories).Single(), SkyrimRelease.SkyrimSE);
+        var cell = written.EnumerateMajorRecords<ICellGetter>().Single();
+        Assert.Equal(LuxAmbient.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
+        Assert.Equal(ModWater, cell.WaterHeight);
     }
 
     // ---- S2: every write lane accepts takes and returns the open conflicts as data ----

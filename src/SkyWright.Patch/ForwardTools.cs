@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel;
 
 namespace SkyWright.Patch;
@@ -47,7 +48,9 @@ public static class ForwardTools
         [Description("'text' (default) or 'json' (the same data). Either way the reply states, per record, what was copied and the winner it will out-rank once enabled; a forward whose version already wins is flagged redundant. " + LaneSentences.Epoch)]
             string? format = null,
         [Description("Character limit on the reply: the forwarded-record rows, then the read-back. " + LaneSentences.MaxCharsCut + ".")]
-            int max_chars = 0) => Guard.Tool(ToolNames.Forward, () =>
+            int max_chars = 0,
+        [Description(ParentTakeWire.Description)]
+            JsonElement? parent_takes = null) => Guard.Tool(ToolNames.Forward, () =>
     {
         // format first, ahead of the unconfigured-MO2 prompt; contract in docs/architecture/write-path.md.
         bool json = Wire.WantsJson(format, out var ferr);
@@ -85,7 +88,9 @@ public static class ForwardTools
         if (targets.Count == 0)
             return Refuse("formids= expanded to an empty list — nothing to forward.");
 
-        var outcome = svc.ForwardRecords(targets, source.Trim(), patchName, into, readback, in_place, hasInPlace, acknowledge, dry_run);
+        var (takes, terr) = ParentTakeWire.Read(parent_takes);
+        if (terr is not null) return Refuse(terr);
+        var outcome = svc.ForwardRecords(targets, source.Trim(), patchName, into, readback, in_place, hasInPlace, acknowledge, dry_run, takes);
         // The lane the CALL named; contract in docs/architecture/write-path.md.
         return json
             ? JsonWire.RenderForwardOutcome(outcome, max_chars, readback, hasInPlace ? "in_place" : hasInto ? "into" : "patch")

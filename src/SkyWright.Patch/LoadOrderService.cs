@@ -425,15 +425,16 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     // The writes area's tool-facing surface; the bodies are in RecordWrites.cs, RecordCopy.cs, RecordCreates.cs, RecordReshape.cs and WriteMappers.cs.
     public WritePatchBuilder.PatchOutcome ApplyEdits(IReadOnlyList<BulkOp> ops, string? patchName, string? into,
         bool fullReadback = false, string? target = null, bool inPlace = false, bool acknowledge = false,
-        bool dryRun = false, IReadOnlyList<string?>? fromRecords = null, IReadOnlyList<string?>? opOrigins = null, string? outPath = null)
-        => _writes.ApplyEdits(ops, patchName, into, fullReadback, target, inPlace, acknowledge, dryRun, fromRecords, opOrigins, outPath);
+        bool dryRun = false, IReadOnlyList<string?>? fromRecords = null, IReadOnlyList<string?>? opOrigins = null, string? outPath = null,
+        IReadOnlyList<ParentTake>? parentTakes = null)
+        => _writes.ApplyEdits(ops, patchName, into, fullReadback, target, inPlace, acknowledge, dryRun, fromRecords, opOrigins, outPath, parentTakes);
     public WritePatchBuilder.RemovalOutcome RemoveRecords(IReadOnlyList<string> formids, string? patch,
         string? target = null, bool inPlace = false, bool acknowledge = false)
         => _writes.RemoveRecords(formids, patch, target, inPlace, acknowledge);
     public WritePatchBuilder.ForwardOutcome ForwardRecords(IReadOnlyList<string> formids, string fromPlugin, string? patchName, string? into,
         bool fullReadback = false, string? target = null, bool inPlace = false, bool acknowledge = false,
-        bool dryRun = false)
-        => _writes.ForwardRecords(formids, fromPlugin, patchName, into, fullReadback, target, inPlace, acknowledge, dryRun);
+        bool dryRun = false, IReadOnlyList<ParentTake>? parentTakes = null)
+        => _writes.ForwardRecords(formids, fromPlugin, patchName, into, fullReadback, target, inPlace, acknowledge, dryRun, parentTakes);
     public WritePatchBuilder.CreateOutcome CreateRecordsBatch(IReadOnlyList<CreateOp> records, string? patchName, string? into, bool fullReadback = false,
         string? target = null, bool inPlace = false, bool acknowledge = false, bool replace = false)
         => _writes.CreateRecordsBatch(records, patchName, into, fullReadback, target, inPlace, acknowledge, replace);

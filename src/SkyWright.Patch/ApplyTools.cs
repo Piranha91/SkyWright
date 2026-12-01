@@ -1,3 +1,4 @@
+using Mutagen.Bethesda.Plugins;
 using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
@@ -52,7 +53,9 @@ public static class ApplyTools
         [Description("'text' (default) or 'json' (the same data). " + LaneSentences.Epoch)]
             string? format = null,
         [Description("Character limit on the reply: in json the applied-op rows and the read-back, in text the read-back. " + LaneSentences.MaxCharsCut + "; raise it for a readback=true dump.")]
-            int max_chars = 0) => Guard.Tool(ToolNames.Apply, () =>
+            int max_chars = 0,
+        [Description(ParentTakeWire.Description)]
+            JsonElement? parent_takes = null) => Guard.Tool(ToolNames.Apply, () =>
     {
         // ---- TRANSPORT: format --------------------------------------------------------------------------
         // Ahead of the unconfigured-MO2 prompt; contract in docs/architecture/write-path.md.
@@ -145,7 +148,9 @@ public static class ApplyTools
             return Refuse($"refused — {problems.Count} of {edits.Count} operation(s) malformed; NOTHING written:\n  - "
                         + string.Join("\n  - ", problems));
 
-        var outcome = svc.ApplyEdits(wire, patchName, into, readback, in_place, hasInPlace, acknowledge, dry_run, fromRecords, origins, out_path);
+        var (takes, terr) = ParentTakeWire.Read(parent_takes);
+        if (terr is not null) return Refuse(terr);
+        var outcome = svc.ApplyEdits(wire, patchName, into, readback, in_place, hasInPlace, acknowledge, dry_run, fromRecords, origins, out_path, takes);
         // The lane the CALL named; contract in docs/architecture/write-path.md.
         return json
             ? JsonWire.RenderPatchOutcome(outcome, max_chars, readback, hasInPlace ? "in_place" : hasInto ? "into" : "patch")
@@ -232,6 +237,44 @@ public static class ApplyTools
 /// <summary>One field edit off housecarl_apply's wire — <see cref="BulkOp"/> with this surface's vocabulary:
 /// <c>verb</c> is <c>op</c> at the op level only, and the source plugin splits into <c>from</c> (the source RECORD)
 /// and <c>from_source</c> (the pole it is read at).</summary>
+/// <summary>One <c>parent_takes=</c> row on housecarl_apply and housecarl_forward: for this element of this carried parent
+/// record take this plugin's value (<see cref="ParentTake"/>).</summary>
+public sealed record ParentTakeWire
+{
+    public const string Description = "Choices for the parent records the write carries (a cell, worldspace or dialogue topic the edited records sit in), built element by element from each plugin's own changes: [{formid, property, plugin}, …]. property is an element as the record conflict view and parent_conflicts name it ('Lighting.AmbientColor', 'WaterHeight', 'Flags.HasWater'), or a path heading several ('Lighting'); plugin is the plugin whose value the patch takes, any plugin below it holding the record, the defining one (its original value) included. Needed when two plugins changed one element differently: the write then refuses, writes nothing and lists them as parent_conflicts (json) or in its error. A take on an element without a conflict is written as the patch's own choice.";
+
+    [JsonPropertyName("formid"), Description("The parent record, as 'XXXXXX:Plugin.esp'.")]
+    public string? Formid { get; init; }
+
+    [JsonPropertyName("property"), Description("The element, e.g. 'Lighting.AmbientColor', or a path heading several, e.g. 'Lighting'.")]
+    public string? Property { get; init; }
+
+    [JsonPropertyName("plugin"), Description("The plugin whose value to take, e.g. 'Lux.esp' or 'Skyrim.esm'.")]
+    public string? Plugin { get; init; }
+
+    /// <summary>Read <c>parent_takes=</c> (inline or "@file", as ops= is); null when it is not given.</summary>
+    internal static (IReadOnlyList<ParentTake>? Takes, string? Error) Read(JsonElement? el)
+    {
+        if (el is not { } e || e.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return (null, null);
+        var (rows, err) = ListParams.Read<ParentTakeWire>(e, "parent_takes", "{formid, property, plugin}");
+        if (err is not null) return (null, err);
+        var takes = new List<ParentTake>(rows!.Length);
+        var problems = new List<string>();
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var r = rows[i];
+            if (string.IsNullOrWhiteSpace(r.Formid) || !FormKey.TryFactory(r.Formid.Trim(), out var key) || key.IsNull)
+                { problems.Add($"parent_takes[{i}]: formid '{r.Formid}' is not a record as 'XXXXXX:Plugin.esp'."); continue; }
+            if (string.IsNullOrWhiteSpace(r.Property)) { problems.Add($"parent_takes[{i}]: property is required, the element to choose (e.g. 'Lighting.AmbientColor')."); continue; }
+            if (string.IsNullOrWhiteSpace(r.Plugin)) { problems.Add($"parent_takes[{i}]: plugin is required, the plugin whose value to take."); continue; }
+            takes.Add(new ParentTake(key, r.Property.Trim(), r.Plugin.Trim()));
+        }
+        return problems.Count > 0
+            ? (null, $"refused — {problems.Count} of {rows.Length} parent take(s) malformed; NOTHING written:\n  - " + string.Join("\n  - ", problems))
+            : (takes, null);
+    }
+}
+
 public sealed record ApplyOp
 {
     [JsonPropertyName("formid"), Description("The record to edit, as 'XXXXXX:Plugin.esp'.")]

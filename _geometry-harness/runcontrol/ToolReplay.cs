@@ -157,7 +157,7 @@ public static class ToolReplay
         ["asset_paths"] = "read", ["seeds"] = "read", ["types"] = "text", ["where"] = "text", ["where_source"] = "text",
         ["fields_source"] = "text", ["format"] = "text", ["patch"] = "name", ["under"] = "text", ["plugins"] = "text",
         ["exclude"] = "text", ["findings"] = "text", ["editorid_contains"] = "text", ["property_contains"] = "text",
-        ["ops"] = "text", ["assignments"] = "text",
+        ["ops"] = "text", ["assignments"] = "text", ["parent_takes"] = "text",
     };
 
     /// <summary>A bound tool argument the role table does not classify, as one sentence; null when every one is.</summary>
