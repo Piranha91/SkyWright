@@ -61,6 +61,10 @@ internal static class RecordConflictWindow
         w.Closed += (_, _) => Opened.Remove(key);
     }
 
+    /// <summary>The open window and view of <paramref name="record"/> (the first, if several patches show it); null when none.</summary>
+    internal static (Window Window, RecordConflictView View)? Find(FormKey record) =>
+        Opened.Where(kv => kv.Key.Record == record && kv.Value is { Tag: RecordConflictView }).Select(kv => ((Window, RecordConflictView)?)(kv.Value!, (RecordConflictView)kv.Value!.Tag)).FirstOrDefault();
+
     /// <summary>Every record view closes: the scene closed, and the choices they hold were for its load order.</summary>
     internal static void CloseAll()
     {
@@ -84,6 +88,7 @@ internal static class RecordConflictWindow
             Title = $"Record conflicts — {state.Title} — {state.Destination}", Width = 1240, Height = 760, Content = root,
             Background = Theme.Brush(Theme.Back), Owner = Shell.Window, WindowStartupLocation = Shell.Window is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
         };
+        w.Tag = view;
         close.Click += (_, _) => w.Close();
         // back on the window: the load order may have changed in MO2 meanwhile; the record is planned again if it did
         w.Activated += async (_, _) =>

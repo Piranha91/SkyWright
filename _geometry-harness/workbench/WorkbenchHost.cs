@@ -3100,9 +3100,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         catch (Exception ex)
         {
             CommitRefusal = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
+            // every refused commit is said on screen, whichever route asked (the bar's buttons, the script, the state tools)
             // a dry run the write refused while parent values are open: its sentence, and the way into the record view
             if (dryRun && gate?.Answer.Open.Count > 0) CommitRefusal = CommitRefusal.TrimEnd() + " " + char.ToUpperInvariant(ParentGate.WayIn[0]) + ParentGate.WayIn[1..] + ".";
             Say("refused: " + CommitRefusal);
+            Shell.SetBanner(CommitRefusal);
             return null;
         }
     }
@@ -3111,7 +3113,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// itself) its one sentence in the banner, where the modder reads it; the log alone is not on screen.</summary>
     async Task CommitFromBarAsync(bool dryRun)
     {
-        if (await CommitAsync(dryRun, "Workbench") is null && CommitRefusal is { } no) Shell.SetBanner(no);
+        await CommitAsync(dryRun, "Workbench");
     }
 
     /// <summary>Why the last commit was refused, in one sentence; null when it was not.</summary>

@@ -64,6 +64,22 @@ internal sealed class RecordConflictView
         return $"That choice could not be planned ({why}); nothing changed. Close the view and open the record again.";
     }
 
+    /// <summary>The state the view draws.</summary>
+    internal RecordConflictState State => _state;
+
+    // each drawn value cell by (property, plugin), for the state tools' right-click menu
+    readonly Dictionary<(string, string), FrameworkElement> _cells = new();
+
+    /// <summary>Open the right-click menu of <paramref name="plugin"/>'s value of <paramref name="property"/> (as a right click
+    /// does); null when that cell has none.</summary>
+    internal ContextMenu? OpenMenu(string property, string plugin)
+    {
+        if (!_cells.TryGetValue((property, plugin), out var cell) || cell.ContextMenu is not { } menu) return null;
+        menu.PlacementTarget = cell;
+        menu.IsOpen = true;
+        return menu;
+    }
+
     /// <summary>Show <paramref name="sentence"/> under the toolbar until the next choice.</summary>
     internal void Say(string sentence) { _said = sentence; Refresh(); }
 
@@ -86,6 +102,7 @@ internal sealed class RecordConflictView
     internal void Refresh()
     {
         _root.Children.Clear();
+        _cells.Clear();
         var top = new StackPanel { Margin = new Thickness(12, 10, 12, 6) };
         top.Children.Add(new TextBlock { Text = _state.Title, FontSize = 16, FontWeight = FontWeights.SemiBold });
         top.Children.Add(new TextBlock
@@ -325,6 +342,7 @@ internal sealed class RecordConflictView
         ToolTipService.SetShowDuration(cell, 20000);
         // right click: make this plugin the winner for this property, or for all its properties (absent where nothing is written)
         if (!readOnly && c.Value is not null) cell.ContextMenu = WinnerMenu(c.Plugin, cannot is null ? r.Property : null);
+        _cells[(r.Property, c.Plugin)] = cell;
         if (cannot is not null || readOnly) return cell;   // no click takes a value here
         var rest = cell.BorderBrush;
         cell.MouseEnter += (_, _) => cell.BorderBrush = B(Theme.Accent);

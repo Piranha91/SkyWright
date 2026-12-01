@@ -49,7 +49,7 @@ public sealed class ParentPlanMeasureTests
             var click = clock.Elapsed;
             lines.Add($"{parts[0]} {record}: {plugins} plugins in the load order; index built in {S(index)}, private memory +{Mb(privAfter - privBefore)} MB "
                       + $"(managed +{Mb(managedAfter - managedBefore)} MB); first plan {S(first)} ({state.Plugins.Count} plugins hold the record, {state.Rows.Count} rows, "
-                      + $"{state.Rows.Count(r => r.Differs)} changed, {state.OpenValues} open); asking ahead which values of the open rows can be taken: {plans} plans in {S(took)}; "
+                      + $"{state.Rows.Count(r => r.Differs)} changed, {state.OpenValues} open{string.Concat(state.Rows.Where(r => r.Conflict || r.Undecided).Select(r => $" [{r.Property}: {r.Why}]"))});asking ahead which values of the open rows can be taken: {plans} plans in {S(took)}; "
                       + $"one click's plan {S(click)}; if every row were open: {state.Rows.Count * Math.Max(0, state.Plugins.Count - 1)} plans, about "
                       + $"{S(click * (state.Rows.Count * Math.Max(0, state.Plugins.Count - 1)))}.");
         }
