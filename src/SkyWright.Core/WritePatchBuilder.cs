@@ -216,6 +216,12 @@ public static class WritePatchBuilder
         /// <summary>The structural-shell report for the cells this call created, filled by the SERVICE post-write.</summary>
         public CellShellReport? CellShell { get; init; }
 
+        /// <summary>The parent-record conflicts that refused this call, as data; on <see cref="PatchOutcome.ParentConflicts"/>'s contract.</summary>
+        public IReadOnlyList<ParentConflict> ParentConflicts { get; init; } = Array.Empty<ParentConflict>();
+
+        /// <summary>The undecided parent-record changes that refused this call, as data; on <see cref="PatchOutcome.ParentUndecided"/>'s contract.</summary>
+        public IReadOnlyList<ParentChange> ParentUndecided { get; init; } = Array.Empty<ParentChange>();
+
         public static CreateOutcome Fail(string error) =>
             new(false, error, "", false, Array.Empty<CreatedRecord>(), Array.Empty<string>(), 0);
 
@@ -679,10 +685,11 @@ public static class WritePatchBuilder
     public static PatchOutcome ApplyInPlace(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<PatchEdit> edits, string targetPath, string targetName, bool fullReadback = true,
-        bool dryRun = false, IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources = null)
+        bool dryRun = false, IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources = null,
+        IReadOnlyList<ParentTake>? parentTakes = null)
     {
         OrderStamp? epoch = null;
-        var outcome = ApplyInPlaceCore(resolver, rulebook, edits, targetPath, targetName, fullReadback, dryRun, copyFromSources, ref epoch);
+        var outcome = ApplyInPlaceCore(resolver, rulebook, edits, targetPath, targetName, fullReadback, dryRun, copyFromSources, parentTakes, ref epoch);
         return epoch is null ? outcome : outcome with { Stamp = epoch };
     }
 
@@ -690,7 +697,7 @@ public static class WritePatchBuilder
     static PatchOutcome ApplyInPlaceCore(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<PatchEdit> edits, string targetPath, string targetName, bool fullReadback,
-        bool dryRun, IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources, ref OrderStamp? epoch)
+        bool dryRun, IReadOnlyDictionary<PatchEdit, IMajorRecordGetter>? copyFromSources, IReadOnlyList<ParentTake>? parentTakes, ref OrderStamp? epoch)
     {
         if (edits.Count == 0) return PatchOutcome.Fail("no edits supplied.");
 
@@ -879,8 +886,8 @@ public static class WritePatchBuilder
         if (SyncEditedTopicMarkers(targetMod, edits, ops) is { } syncErr)
             return PatchOutcome.Fail($"refused — {syncErr} ('{fileName}' is UNTOUCHED).");
 
-        if (CarriedParents.Refresh(targetMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult) is { } parentError)
-            return PatchOutcome.Fail(parentError);
+        if (CarriedParents.Refresh(targetMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult, parentTakes) is { } parentError)
+            return PatchOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided, ParentPlans = parentResult.Plans };
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin). patchLane:false — in-place adds no baseline masters. ---
         if (dryRun)
@@ -1451,11 +1458,11 @@ public static class WritePatchBuilder
     public static ForwardOutcome ForwardRecordsInPlace(
         LoadOrderResolver resolver, IReadOnlyList<ForwardSpec> specs, string targetPath, string targetName,
         string sourceParam, bool fullReadback = true, bool dryRun = false,
-        OffOrderForwardSource? offOrder = null)
+        OffOrderForwardSource? offOrder = null, IReadOnlyList<ParentTake>? parentTakes = null)
     {
         OrderStamp? epoch = null;
         bool usedOffOrder = false;
-        var outcome = ForwardRecordsInPlaceCore(resolver, specs, targetPath, targetName, fullReadback, dryRun, sourceParam, offOrder, ref epoch, ref usedOffOrder);
+        var outcome = ForwardRecordsInPlaceCore(resolver, specs, targetPath, targetName, fullReadback, dryRun, sourceParam, offOrder, parentTakes, ref epoch, ref usedOffOrder);
         outcome = StampOffOrderSource(outcome, offOrder, usedOffOrder);
         return epoch is null ? outcome : outcome with { Stamp = epoch };
     }
@@ -1467,7 +1474,8 @@ public static class WritePatchBuilder
     /// <summary>The body of <see cref="ForwardRecordsInPlace"/> — split for the same single-point epoch stamp as <see cref="ApplyCore"/>.</summary>
     static ForwardOutcome ForwardRecordsInPlaceCore(
         LoadOrderResolver resolver, IReadOnlyList<ForwardSpec> specs, string targetPath, string targetName,
-        bool fullReadback, bool dryRun, string sourceParam, OffOrderForwardSource? offOrder, ref OrderStamp? epoch, ref bool usedOffOrder)
+        bool fullReadback, bool dryRun, string sourceParam, OffOrderForwardSource? offOrder, IReadOnlyList<ParentTake>? parentTakes,
+        ref OrderStamp? epoch, ref bool usedOffOrder)
     {
         if (specs.Count == 0) return ForwardOutcome.Fail("no records to forward supplied.");
 
@@ -1553,9 +1561,9 @@ public static class WritePatchBuilder
             }
         }
 
-        if (CarriedParents.Refresh(targetMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult,
+        if (CarriedParents.Refresh(targetMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult, parentTakes,
                 forwarded: parentForwards) is { } parentError)
-            return ForwardOutcome.Fail(parentError);
+            return ForwardOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided };
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin block); WriteInPlace adds no baseline masters. ---
         if (dryRun)
@@ -1802,6 +1810,12 @@ public static class WritePatchBuilder
         /// <summary>True ⇒ a DRY RUN: the real forward pipeline ran and stopped before the serialize, so nothing was written.</summary>
         public bool DryRun { get; init; }
 
+        /// <summary>The parent-record conflicts that refused this call, as data; on <see cref="PatchOutcome.ParentConflicts"/>'s contract.</summary>
+        public IReadOnlyList<ParentConflict> ParentConflicts { get; init; } = Array.Empty<ParentConflict>();
+
+        /// <summary>The undecided parent-record changes that refused this call, as data; on <see cref="PatchOutcome.ParentUndecided"/>'s contract.</summary>
+        public IReadOnlyList<ParentChange> ParentUndecided { get; init; } = Array.Empty<ParentChange>();
+
         public static ForwardOutcome Fail(string error) =>
             new(false, error, "", false, Array.Empty<ForwardedRecord>(), Array.Empty<string>(), 0);
 
@@ -1867,11 +1881,12 @@ public static class WritePatchBuilder
     /// <summary>FORWARD a NAMED plugin's version of each record INTO the patch as an override; contracts in docs/architecture/write-path.md.</summary>
     public static ForwardOutcome ForwardRecords(
         LoadOrderResolver resolver, IReadOnlyList<ForwardSpec> specs, string outPath, bool extend, string sourceParam,
-        bool fullReadback = false, bool dryRun = false, OffOrderForwardSource? offOrder = null)
+        bool fullReadback = false, bool dryRun = false, OffOrderForwardSource? offOrder = null,
+        IReadOnlyList<ParentTake>? parentTakes = null)
     {
         OrderStamp? epoch = null;
         bool usedOffOrder = false;
-        var outcome = ForwardRecordsCore(resolver, specs, outPath, extend, fullReadback, dryRun, sourceParam, offOrder, ref epoch, ref usedOffOrder);
+        var outcome = ForwardRecordsCore(resolver, specs, outPath, extend, fullReadback, dryRun, sourceParam, offOrder, parentTakes, ref epoch, ref usedOffOrder);
         outcome = StampOffOrderSource(outcome, offOrder, usedOffOrder);
         return epoch is null ? outcome : outcome with { Stamp = epoch };
     }
@@ -1885,7 +1900,8 @@ public static class WritePatchBuilder
     /// <summary>The body of <see cref="ForwardRecords"/> — split for the same single-point epoch stamp as <see cref="ApplyCore"/>.</summary>
     static ForwardOutcome ForwardRecordsCore(
         LoadOrderResolver resolver, IReadOnlyList<ForwardSpec> specs, string outPath, bool extend, bool fullReadback,
-        bool dryRun, string sourceParam, OffOrderForwardSource? offOrder, ref OrderStamp? epoch, ref bool usedOffOrder)
+        bool dryRun, string sourceParam, OffOrderForwardSource? offOrder, IReadOnlyList<ParentTake>? parentTakes,
+        ref OrderStamp? epoch, ref bool usedOffOrder)
     {
         if (specs.Count == 0) return ForwardOutcome.Fail("no records to forward supplied.");
 
@@ -1973,9 +1989,9 @@ public static class WritePatchBuilder
             }
         }
 
-        if (CarriedParents.Refresh(patchMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult,
+        if (CarriedParents.Refresh(patchMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult, parentTakes,
                 forwarded: parentForwards) is { } parentError)
-            return ForwardOutcome.Fail(parentError);
+            return ForwardOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided };
 
         // Same fork question Apply asks, off the same captured view: a forwarded body lands as an override like any other.
         var forkWarning = ForkWarning.For(view, resolved.Select(r => r.spec.Target), fileName);
@@ -2403,10 +2419,10 @@ public static class WritePatchBuilder
     public static CreateOutcome CreateRecords(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<CreateSpec> specs, string outPath, bool extend, bool fullReadback = false, string? inPlaceTarget = null,
-        bool replaceExisting = false)
+        bool replaceExisting = false, IReadOnlyList<ParentTake>? parentTakes = null)
     {
         OrderStamp? epoch = null;
-        var outcome = CreateRecordsCore(resolver, rulebook, specs, outPath, extend, fullReadback, inPlaceTarget, replaceExisting, ref epoch);
+        var outcome = CreateRecordsCore(resolver, rulebook, specs, outPath, extend, fullReadback, inPlaceTarget, replaceExisting, parentTakes, ref epoch);
         return epoch is null ? outcome : outcome with { Stamp = epoch };
     }
 
@@ -2414,7 +2430,7 @@ public static class WritePatchBuilder
     static CreateOutcome CreateRecordsCore(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<CreateSpec> specs, string outPath, bool extend, bool fullReadback, string? inPlaceTarget,
-        bool replaceExisting, ref OrderStamp? epoch)
+        bool replaceExisting, IReadOnlyList<ParentTake>? parentTakes, ref OrderStamp? epoch)
     {
         if (specs.Count == 0) return CreateOutcome.Fail("no records to create supplied.");
         bool inPlace = inPlaceTarget is not null;
@@ -2862,8 +2878,8 @@ public static class WritePatchBuilder
             { ParentHost = parentHosts[i], ParentContested = parentContested[i], ParentKey = parentKey });
         }
 
-        if (CarriedParents.Refresh(patchMod, view, session, created.Select(c => c.FormKey), existingParents, out var parentResult) is { } parentError)
-            return CreateOutcome.Fail(parentError);
+        if (CarriedParents.Refresh(patchMod, view, session, created.Select(c => c.FormKey), existingParents, out var parentResult, parentTakes) is { } parentError)
+            return CreateOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided };
         created = created.Select(c => c.ParentKey is { } key && parentResult.Hosts.TryGetValue(key, out var host)
             ? c with { ParentHost = host, ParentContested = false } : c).ToList();
 
@@ -2913,9 +2929,9 @@ public static class WritePatchBuilder
     public static CreateOutcome CreateRecordsInPlace(
         LoadOrderResolver resolver, CorpusRulebook rulebook,
         IReadOnlyList<CreateSpec> specs, string targetPath, string targetName, bool fullReadback = true,
-        bool replaceExisting = false)
+        bool replaceExisting = false, IReadOnlyList<ParentTake>? parentTakes = null)
         => CreateRecords(resolver, rulebook, specs, targetPath, extend: false, fullReadback, inPlaceTarget: targetName,
-                         replaceExisting: replaceExisting);
+                         replaceExisting: replaceExisting, parentTakes: parentTakes);
 
     /// <summary>Report every CREATED record from the written file, off ONE walk, with the per-record verdicts no op can carry.</summary>
     static List<CreatedRecord> VerifyCreatedAgainstFile(

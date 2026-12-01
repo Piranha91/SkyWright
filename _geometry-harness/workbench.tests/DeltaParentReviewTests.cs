@@ -117,6 +117,80 @@ public sealed partial class DeltaParentTests
         Assert.Equal("own", Assert.Single(o.ParentPlans).Rows.Single(r => r.Element == "WaterHeight").Why);
     }
 
+    // ---- S2: every write lane accepts takes and returns the open conflicts as data ----
+
+    /// <summary>In place, forward and create each meet the Lux/CityMod lighting conflict on the cell: each refuses with
+    /// the conflict as data and writes nothing, and each accepts a take that settles it.</summary>
+    [Theory]
+    [InlineData("in place")]
+    [InlineData("forward")]
+    [InlineData("forward in place")]
+    [InlineData("create")]
+    public void EveryWriteLaneReturnsTheConflictAndAcceptsATake(string lane)
+    {
+        MakeCityModLighting();
+        Save(Variant("Fog", c => c.Lighting!.FogFar = 9000), Master);
+        var order = new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "Fog.esp", "WaterMod.esp" };
+        if (lane == "in place")   // in place edits only what the file holds: WaterMod carries the child too
+            Save(Variant("WaterMod", c =>
+            {
+                c.WaterHeight = ModWater;
+                var child = new PlacedObject(_child, SkyrimRelease.SkyrimSE) { EditorID = "DeltaChild", Placement = new Placement { Position = new P3Float(10, 20, 30), Rotation = new P3Float(0, 0, 0) } };
+                child.Base.SetTo(new FormKey(Master, 0x800));
+                c.Temporary.Add(child);
+            }), Master);
+        string waterPath = PluginPath("WaterMod.esp");
+        var waterBefore = File.ReadAllBytes(waterPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(PatchPath)!);
+        (bool Success, string? Error, IReadOnlyList<ParentConflict> Conflicts) Write(IReadOnlyList<ParentTake>? takes)
+        {
+            using var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList());
+            var forward = new[] { new WritePatchBuilder.ForwardSpec { Target = _cell, FromPlugin = "WaterMod.esp" } };
+            switch (lane)
+            {
+                case "in place":
+                {
+                    var o = WritePatchBuilder.ApplyInPlace(r, Book.Value, new[] { new WritePatchBuilder.PatchEdit { Target = _child, Path = new[] { "Placement", "Position" }, Verb = "Set", Value = "40,50,60" } },
+                        waterPath, "WaterMod.esp", parentTakes: takes);
+                    return (o.Success, o.Error, o.ParentConflicts);
+                }
+                case "forward":
+                {
+                    var o = WritePatchBuilder.ForwardRecords(r, forward, PatchPath, extend: false, sourceParam: "WaterMod.esp", parentTakes: takes);
+                    return (o.Success, o.Error, o.ParentConflicts);
+                }
+                case "forward in place":
+                {
+                    // Fog's cell (only its fog changed) forwarded into WaterMod's own file: the lighting conflict below stays open
+                    var fwd = new[] { new WritePatchBuilder.ForwardSpec { Target = _cell, FromPlugin = "Fog.esp" } };
+                    var o = WritePatchBuilder.ForwardRecordsInPlace(r, fwd, waterPath, "WaterMod.esp", "Fog.esp", parentTakes: takes);
+                    return (o.Success, o.Error, o.ParentConflicts);
+                }
+                default:
+                {
+                    var spec = new WritePatchBuilder.CreateSpec
+                    {
+                        RecordType = "PlacedObject", EditorId = "DeltaNew", ParentRef = _cell.ToString(), IntoCollection = "Temporary",
+                        Edits = new[] { new WriteRequest { RecordType = "PlacedObject", Path = new[] { "Base" }, Verb = "Set", Value = new FormKey(Master, 0x800).ToString() } },
+                    };
+                    var o = WritePatchBuilder.CreateRecords(r, Book.Value, new[] { spec }, PatchPath, extend: false, parentTakes: takes);
+                    return (o.Success, o.Error, o.ParentConflicts);
+                }
+            }
+        }
+        var refused = Write(null);
+        Assert.False(refused.Success);
+        Assert.True(refused.Conflicts.Count == 1, refused.Error);
+        var conflict = refused.Conflicts[0];
+        Assert.Equal("Lighting.AmbientColor", conflict.Property);
+        Assert.Contains("nothing was written", refused.Error);
+        Assert.False(File.Exists(PatchPath));
+        Assert.Equal(waterBefore, File.ReadAllBytes(waterPath));
+        var settled = Write(new[] { new ParentTake(_cell, "Lighting.AmbientColor", "Lux.esp") });
+        Assert.True(settled.Success, settled.Error);
+        Assert.Empty(settled.Conflicts);
+    }
+
     /// <summary>Three plugins changing the lighting, where Lux is among LuxFix's masters and CityMod is not: LuxFix
     /// overrules Lux; CityMod and LuxFix do not know each other, so they conflict. Where LuxFix keeps Lux's value, it
     /// agrees with Lux, and Lux and CityMod conflict.</summary>
