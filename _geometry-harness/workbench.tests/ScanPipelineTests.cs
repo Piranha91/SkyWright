@@ -649,6 +649,39 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("No check found a clash between JK's Skyrim and your load order.", ScanPipeline.DoneLine(Mod, 0, 0));
     }
 
+    /// <summary>Review of round 4, should-fix 1: a check the modder stopped ("Stop this check") leaves an open record whose
+    /// process is gone, which alone reads as a crash. Given the checks the modder stopped, it reads "stopped", counts as
+    /// over, and the finished line says it was stopped; a check that crashed still did not finish.</summary>
+    [Fact]
+    public void ACheckTheModderStoppedReadsStoppedNotDidNotFinish()
+    {
+        Pipe("evaluate");
+        foreach (var id in RecordedOrder.Where(i => i is not "geometry.bos-overlay" and not "geometry.route-cut" and not "records.cell-attributes"))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
+        // both killed: an open record each whose process is gone (a pid that is not the record's process)
+        foreach (var (id, exe) in new[] { ("geometry.route-cut", "blockprobe"), ("records.cell-attributes", "cellattrprobe") })
+        {
+            Row(id, "baseline", id == "geometry.route-cut" ? "not-applicable" : "completed", "no-finding");
+            foreach (var op in new[] { $"{id}__candidate-01", exe })
+            {
+                var r = new RunRecord { RunId = $"{op}-{Guid.NewGuid():N}", Op = op, ParentRunId = op == exe ? null : "evalrun-check-x", StartedUtc = _t0.AddSeconds(900),
+                    Pid = Environment.ProcessId, ProcessStartUtc = _t0.AddYears(-1), Outcome = RunOutcome.Unknown };
+                File.WriteAllText(Path.Combine(_run, "runlog", "active", r.RunId + ".json"), JsonSerializer.Serialize(r, RunContract.Json));
+            }
+        }
+        File.WriteAllLines(Path.Combine(_run, "runlog", "history.jsonl"), _history.Select(h => JsonSerializer.Serialize(h, RunContract.Json).ReplaceLineEndings("")));
+        Directory.CreateDirectory(Path.Combine(_run, "evaluation"));
+        File.WriteAllText(Path.Combine(_run, "evaluation", "ledger.json"), JsonSerializer.Serialize(new { schemaVersion = 1, entries = _ledger }));
+        var m = ScanPipeline.Read(_run, Plan(), _t0.AddSeconds(960), ended: false, stopped: false, stoppedChecks: new[] { "geometry.route-cut" });
+        var route = m.Checks.Single(c => c.Id == "geometry.route-cut");
+        Assert.Equal("stopped", route.State);
+        Assert.Equal("stopped", route.With.State);
+        Assert.Equal("failed", m.Checks.Single(c => c.Id == "records.cell-attributes").State);
+        Assert.Equal(m.Planned, m.Done);
+        var finished = m with { Phase = "done" };
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check did not finish and 1 was stopped.", StartPage.FinishedLine(Mod, finished, 0, 0));
+    }
+
     /// <summary>Review of round 4, should-fix 2: the finished line never reads clean when checks did not run. When any check
     /// could not run here or did not finish, the same sentence says how many; a scan in which every check was refused or
     /// failed never says "No check found a clash".</summary>

@@ -447,7 +447,7 @@ public sealed class StartPageWordsTests
     public void WhileACheckRunsItsTubeOffersStopThisCheck()
     {
         var inst = Instance("stop-one");
-        Exception? failed = null; bool? runningOffers = null, doneOffers = null; List<string>? words = null; bool aborted = false;
+        Exception? failed = null; bool? runningOffers = null, doneOffers = null; List<string>? words = null, again = null, stale = null; bool aborted = false, staleAborted = false;
         ShellCollection.Ui.Value.Invoke(() =>
         {
             var l = Shell.Launcher;
@@ -498,9 +498,18 @@ public sealed class StartPageWordsTests
                     }
                     finally { menu.IsOpen = false; menu.PlacementTarget = null; w.Close(); }
                 }
-                Stop("geometry.route-cut")?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var stopRoute = Stop("geometry.route-cut");
+                stopRoute?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 aborted = l.AbortedChecks.Contains("geometry.route-cut");
                 words = Words(ui);
+                // review of round 4, should-fix 5: a second press, and a press on a menu opened while the check ran but
+                // clicked after it ended, say what is true and stop nothing
+                stopRoute?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                again = Words(ui);
+                var stopOverlap = (MenuItem)PipelineView.MenuOf("geometry.object-overlap")!.Items[2];   // its menu opened while it ran
+                stopOverlap.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                stale = Words(ui);
+                staleAborted = l.AbortedChecks.Contains("geometry.object-overlap");
             }
             catch (Exception ex) { failed = ex; }
             finally
@@ -514,6 +523,9 @@ public sealed class StartPageWordsTests
         Assert.False(doneOffers, "a finished check's tube offers Stop this check");
         Assert.True(aborted, "Stop this check did not stop the check");
         Assert.Contains("\"Blocked NPC paths\" will stop as soon as it starts; the rest of the scan goes on.", words!);
+        Assert.Contains("\"Blocked NPC paths\" is already stopped.", again!);
+        Assert.Contains($"\"{ProbeNames.Of("geometry.object-overlap")}\" is not running now, so there was nothing to stop.", stale!);
+        Assert.False(staleAborted, "a stale press stopped a check that had ended");
     }
 
     /// <summary>Review of round 3, should-fix 6: "Include some" says to tick disabled mods and press the main button, so it

@@ -121,9 +121,10 @@ internal static class ScanPipeline
 
     /// <summary>Read the scan whose run folder is <paramref name="runDir"/> (its <c>run</c> folder: <c>runlog</c> and
     /// <c>evaluation</c>). <paramref name="ended"/>: the scan's program has exited; <paramref name="stopped"/>: the modder
-    /// stopped it. <paramref name="found"/>: clashes to review per check, from the scan's results when they are open.</summary>
+    /// stopped it. <paramref name="found"/>: clashes to review per check, from the scan's results when they are open.
+    /// <paramref name="stoppedChecks"/>: the checks the modder stopped on their own while the scan went on.</summary>
     internal static PipeModel Read(string runDir, IReadOnlyList<PipePlanned> plan, DateTimeOffset now, bool ended, bool stopped,
-        IReadOnlyDictionary<string, int>? found = null)
+        IReadOnlyDictionary<string, int>? found = null, IReadOnlyCollection<string>? stoppedChecks = null)
     {
         Forget(runDir);
         var store = Path.Combine(runDir, "runlog");
@@ -234,6 +235,14 @@ internal static class ScanPipeline
                 : without.State == "stopped" || with.State == "stopped" ? "stopped"
                 // one setup done and the other not begun (the sweep runs every baseline first): waiting, half full
                 : "waiting";
+            // a check the modder stopped ("Stop this check") and that did not end on its own first: its killed run leaves a
+            // record whose process is gone, which is not a crash
+            if (stoppedChecks?.Contains(p.Id, StringComparer.OrdinalIgnoreCase) == true && state is not ("done" or "blocked"))
+            {
+                state = "stopped";
+                if (without.State is "failed" or "running") without = new PipeRun("stopped", without.Seconds);
+                if (with.State is "failed" or "running") with = new PipeRun("stopped", with.Seconds);
+            }
             string? result = state is "done" or "failed" or "blocked" ? Result(rows) : null;
             // why runcontrol refused it: the receipt's own sentence (runcontrol owns it; it is read, never copied here), only
             // for a refusal by design; a failure's note is the log's, not the page's
@@ -241,7 +250,7 @@ internal static class ScanPipeline
                 .Select(r => Cached(Path.Combine(runDir, "evaluation", r.ReceiptPath!), ReceiptNote)).FirstOrDefault(n => n.Length > 0) : null;
             checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, state, without, with, null, result, state == "done" && found is not null && found.TryGetValue(p.Id, out var n) ? n : null, why));
         }
-        int doneCount = checks.Count(c => c.State is "done" or "failed" or "blocked");
+        int doneCount = checks.Count(c => c.State is "done" or "failed" or "blocked" || c.State == "stopped" && stoppedChecks?.Contains(c.Id, StringComparer.OrdinalIgnoreCase) == true);
         int planned2 = checks.Count(c => c.State != "bypass");
         var current = checks.FirstOrDefault(c => c.State == "running")?.Name;
         bool allDone = doneCount == planned2;

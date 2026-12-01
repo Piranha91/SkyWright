@@ -53,8 +53,10 @@ internal static class PipelineView
     internal static Func<string, string?>? WhyNotAlone;
     /// <summary>Runs <c>id</c> on its own; set by the page.</summary>
     internal static Action<string>? RunAlone;
-    /// <summary>Stops <c>id</c> while the scan goes on (what the Advanced tile's Abort did); set by the page.</summary>
-    internal static Action<string>? StopAlone;
+    /// <summary>Stops <c>id</c> while the scan goes on (what the Advanced tile's Abort did); set by the page. Its second
+    /// argument says whether the channel drawn last shows the check running at the moment of the click (the menu may have
+    /// opened while it ran and been clicked after it ended).</summary>
+    internal static Action<string, bool>? StopAlone;
     // the checks running now, from the model drawn last: only their tubes offer Stop this check
     static readonly HashSet<string> RunningNow = new(StringComparer.Ordinal);
     static readonly Dictionary<string, ContextMenu> Menus = new(StringComparer.Ordinal);
@@ -71,7 +73,7 @@ internal static class PipelineView
         var help = new MenuItem { Header = "What this check does and how it works" };
         help.Click += (_, _) => ProbeHelpPopup.Show(id, on);
         var stop = new MenuItem { Header = "Stop this check", Visibility = Visibility.Collapsed, ToolTip = "stop this check now; the rest of the scan goes on" };
-        stop.Click += (_, _) => StopAlone?.Invoke(id);
+        stop.Click += (_, _) => StopAlone?.Invoke(id, RunningNow.Contains(id));        // re-checked at the click, not when the menu opened
         var menu = new ContextMenu { Tag = id, Items = { run, help, stop } };
         menu.Opened += (_, _) => Prepare(menu);
         Menus[id] = menu;

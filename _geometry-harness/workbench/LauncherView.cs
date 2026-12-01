@@ -136,7 +136,9 @@ internal static class LauncherView
         PipelineView.RunAlone = id => Try(() => L.Run(new[] { id }));
         PipelineView.WhyNotAlone = WhyNotAlone;
         // while a check runs, its tube's right-click stops it alone (what each Advanced tile's Abort did)
-        PipelineView.StopAlone = id => Try(() => L.AbortProbe(id));
+        // a stale press (the check ended after the menu opened) or a second one says what is true, and stops nothing
+        PipelineView.StopAlone = (id, running) => Try(() => L.AbortedChecks.Contains(id) ? StartPage.AlreadyStoppedLine(ProbeNames.Of(id))
+            : !running || L.RunTask is not { IsCompleted: false } ? StartPage.NotRunningLine(ProbeNames.Of(id)) : L.AbortProbe(id));
         Grid Row(string label, params UIElement[] els)
         {
             var r = new Grid { Margin = new Thickness(4, 2, 4, 2) };
@@ -650,6 +652,12 @@ internal static class StartPage
     internal static string BlockedLine(string title, string? why) =>
         why is { Length: > 0 } w ? $"\"{title}\" could not run here: {w}" : $"\"{title}\" could not run here.";
 
+    /// <summary>"Stop this check" on a check that is not running now (its menu opened while it ran): nothing is stopped.</summary>
+    internal static string NotRunningLine(string title) => $"\"{title}\" is not running now, so there was nothing to stop.";
+
+    /// <summary>"Stop this check" pressed again on a check already stopped.</summary>
+    internal static string AlreadyStoppedLine(string title) => $"\"{title}\" is already stopped.";
+
     /// <summary>Details' line on a check that did not finish (a crash, or a blocked(...) that is a failure): the page's own
     /// sentence; runcontrol's reason stays in the scan's log.</summary>
     internal static string UnfinishedLine(string title) => $"\"{title}\" did not finish; the scan's log has the reason.";
@@ -660,16 +668,18 @@ internal static class StartPage
     /// (never "No check found a clash" for a scan in which nothing was measured).</summary>
     internal static string FinishedLine(string mod, PipeModel m, int withClashes, int? clashes)
     {
-        int refused = m.Checks.Count(c => c.State == "blocked"), unfinished = m.Checks.Count(c => c.State is "failed" or "stopped");
+        int refused = m.Checks.Count(c => c.State == "blocked"), unfinished = m.Checks.Count(c => c.State == "failed"), stopped = m.Checks.Count(c => c.State == "stopped");
         var found = clashes is { } cl ? ScanPipeline.DoneLine(mod, withClashes, cl)
             : withClashes == 0 ? $"No check found anything between {mod} and your load order." : $"{withClashes} check{(withClashes == 1 ? "" : "s")} found something between {mod} and your load order.";
-        if (refused + unfinished == 0) return found;
-        string Checks(int n) => n == 1 ? "1 check" : $"{n} checks";
-        if (refused + unfinished >= m.Planned)
-            return $"None of the {m.Planned} checks finished on {mod}: " + string.Join(" and ", new[] { refused > 0 ? $"{refused} could not run here" : null, unfinished > 0 ? $"{unfinished} did not finish" : null }.OfType<string>()) + ".";
-        var not = refused > 0 && unfinished > 0 ? $"{Checks(refused)} could not run here and {unfinished} did not finish"
-            : refused > 0 ? $"{Checks(refused)} could not run here" : $"{Checks(unfinished)} did not finish";
-        return found.TrimEnd('.') + "; " + not + ".";
+        int not = refused + unfinished + stopped;
+        if (not == 0) return found;
+        var parts = new[] { (refused, "could not run here"), (unfinished, "did not finish"), (stopped, stopped == 1 ? "was stopped" : "were stopped") }
+            .Where(p => p.Item1 > 0).Select(p => $"{p.Item1} {p.Item2}").ToList();
+        string list = parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
+        if (not >= m.Planned) return $"None of the {m.Planned} checks finished on {mod}: {list}.";
+        // the first count names what it counts: "1 check could not run here and 2 did not finish"
+        int sp = list.IndexOf(' ');
+        return found.TrimEnd('.') + "; " + list[..sp] + (list.StartsWith("1 ", StringComparison.Ordinal) ? " check" : " checks") + list[sp..] + ".";
     }
 
     internal const string BlockedTip ="This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";

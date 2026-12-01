@@ -207,9 +207,11 @@ internal sealed class Launcher : IAsyncDisposable
         // once the scan has ended its time is read at the moment the app saw it end, so a stopped clock stands still
         var at = ended && RunEndedUtc is { } e && (now ?? DateTimeOffset.UtcNow) > e ? e : now ?? DateTimeOffset.UtcNow;
         // an ended scan's files no longer change: its channel is read once and kept (until the plan or the results change)
-        string key = $"{RunFolder}|{RunEndedUtc:O}|{_groupAborted}|{RunState}|{string.Join(",", plan.Select(p => p.Id + ":" + p.Bypass))}|{(found is null ? "" : string.Join(",", found.Select(kv => kv.Key + "=" + kv.Value)))}";
+        string[] stoppedOnes; lock (_gate) stoppedOnes = AbortedChecks.ToArray();
+        string key = $"{RunFolder}|{RunEndedUtc:O}|{_groupAborted}|{RunState}|{string.Join(",", plan.Select(p => p.Id + ":" + p.Bypass))}|{(found is null ? "" : string.Join(",", found.Select(kv => kv.Key + "=" + kv.Value)))}|{string.Join(",", stoppedOnes)}";
         if (ended && RunEndedUtc is not null && _endedModel is { } kept && kept.Key == key) return kept.Model;
-        var m = ScanPipeline.Read(Path.Combine(RunFolder, "run"), plan, at, ended, stopped: _groupAborted, found);
+        // the checks the modder stopped one by one read "stopped", not as a crash (their killed runs leave open records)
+        var m = ScanPipeline.Read(Path.Combine(RunFolder, "run"), plan, at, ended, stopped: _groupAborted, found, stoppedOnes);
         _endedModel = ended && RunEndedUtc is not null ? (key, m) : null;
         return m;
     }
