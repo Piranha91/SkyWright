@@ -512,6 +512,36 @@ public sealed class RecordConflictViewTests : IDisposable
         Draw(new RecordConflictState(new CannotWriteSource(_cell)), shots, "f-cannot-write-row-constructed-plan.png");
     }
 
+    /// <summary>Re-review must-fix 4: every menu entry is readable on the dark theme. The theme styled ContextMenu only, so a
+    /// submenu ("Make PLUGIN the winner for" with "this property" and "all properties" under it) drew its entries' light text
+    /// on the default template's light popup. With the theme's MenuItem style the submenu's popup is dark under light text.</summary>
+    [Fact]
+    public void ASubmenusEntriesAreLightOnADarkPopup()
+    {
+        double popupBack = -1, entryText = -1; string? missing = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var menu = new ContextMenu();
+            menu.Resources.MergedDictionaries.Add(Theme.Copy());
+            var head = new MenuItem { Header = "Make Lux.esp the winner for" };
+            var one = new MenuItem { Header = "this property" };
+            head.Items.Add(one); head.Items.Add(new MenuItem { Header = "all properties" });
+            menu.Items.Add(head);
+            menu.Measure(new Size(400, 400)); menu.Arrange(new Rect(0, 0, 400, 400)); menu.UpdateLayout();
+            if (head.Template?.FindName("PART_Popup", head) is not System.Windows.Controls.Primitives.Popup { Child: { } child }) { missing = "the submenu has no popup"; return; }
+            // the first Border of the popup's content is what the entries are drawn on
+            Border? Find(object o) => o is Border b && b.Background is SolidColorBrush ? b
+                : o is DependencyObject d ? LogicalTreeHelper.GetChildren(d).Cast<object>().Select(Find).FirstOrDefault(x => x is not null) : null;
+            if (Find(child) is not { Background: SolidColorBrush back }) { missing = "the submenu's popup has no background"; return; }
+            static double L(System.Windows.Media.Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
+            popupBack = L(back.Color);
+            entryText = L(((SolidColorBrush)one.Foreground).Color);
+        });
+        Assert.Null(missing);
+        Assert.True(popupBack < 0.25, $"the submenu's popup is light (luminance {popupBack:0.00}), under entries of luminance {entryText:0.00}");
+        Assert.True(entryText > 0.7, $"the submenu's entries are dark (luminance {entryText:0.00})");
+    }
+
     static void Draw(RecordConflictState state, string? folder, string file)
     {
         state.CheckWhatCanBeTaken();   // as the view asks it off the window's thread before it draws the marks
