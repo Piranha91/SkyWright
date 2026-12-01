@@ -477,6 +477,50 @@ public sealed class StartPageWordsTests
         Assert.Contains("\"Blocked NPC paths\" will stop as soon as it starts; the rest of the scan goes on.", words!);
     }
 
+    /// <summary>Review of round 3, should-fix 6: "Include some" says to tick disabled mods and press the main button, so it
+    /// shows only when the modder can do that: no scan running and no results holding the window, with the count of disabled
+    /// mods known from the last scan. While a scan runs the page says only the count, which is what is true then.</summary>
+    [Fact]
+    public void IncludeSomeShowsOnlyWhenItsAdviceCanBeFollowed()
+    {
+        var inst = Instance("include");
+        Exception? failed = null; var seen = new Dictionary<string, List<string>>();
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var l = Shell.Launcher;
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, AnyMember)!.SetValue(l, v);
+            try
+            {
+                l.SettingsPath = Path.Combine(inst, "settings.json");
+                l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+                l.SelectMods(new[] { "OnMod" }, "set");
+                var ui = (FrameworkElement)LauncherView.Build();
+                Set(nameof(Launcher.RunFolder), inst + "-work");
+                l.RunMods.Clear(); l.RunMods.Add("OnMod");
+                Set(nameof(Launcher.ScopeNote), "OnMod edits 194 cells in Tamriel; 3 other enabled plugins touch them; OffMod (disabled in MO2) also edits these cells; tick it to test them together.");
+                Set(nameof(Launcher.RunTask), new TaskCompletionSource().Task); Set(nameof(Launcher.RunState), "running");
+                LauncherView.Fill(); seen["scanning"] = Words(ui);
+                Set(nameof(Launcher.RunTask), Task.CompletedTask); Set(nameof(Launcher.RunState), "aborted");
+                LauncherView.Fill(); seen["stopped"] = Words(ui);
+                l.RunBlocker = () => "a scene is open";
+                LauncherView.Fill(); seen["stopped, results open"] = Words(ui);
+            }
+            catch (Exception ex) { failed = ex; }
+            finally
+            {
+                l.RunBlocker = null; Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.ScopeNote), null);
+                Set(nameof(Launcher.RunState), "idle"); l.RunMods.Clear();
+                try { LauncherView.Fill(); } catch (InvalidOperationException) { }
+            }
+        });
+        Assert.True(failed is null, "the Start tab did not build: " + failed);
+        Assert.Contains("1 disabled mod also edits those cells.", seen["scanning"]);
+        Assert.DoesNotContain("Include some", seen["scanning"]);
+        Assert.Contains("1 disabled mod also edits those cells.", seen["stopped"]);
+        Assert.Contains("Include some", seen["stopped"]);
+        Assert.DoesNotContain("Include some", seen["stopped, results open"]);
+    }
+
     [Fact]
     public void TheSentencesTheLauncherPutsOnThePageSayCheckNotProbe()
     {

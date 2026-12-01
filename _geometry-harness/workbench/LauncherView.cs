@@ -449,7 +449,7 @@ internal static class LauncherView
             int mods = L.ScanMods.Count;
             (first, second) = ScanPipeline.ScanLines(mod, scope, mods);
             first ??= m.Phase == "preparing" ? $"Reading what {mod} {(mods > 1 ? "change" : "changes")}." : null;
-            include = second is not null;
+            // while it runs, only the count: the main button is Stop now, so there is nothing to tick for
         }
         else if (done)
         {
@@ -460,7 +460,14 @@ internal static class LauncherView
         else if (L.RunState == "aborted") first = $"You stopped the scan after {m.Done} of {m.Planned} checks; the button starts a new one.";
         else if (L.RunState == "refused") first = StartPage.FailedLine;
         else if (one) first = StartPage.ReadyLine(L.Mods.Count(x => x.Selected));
-        string key = $"{first}|{second}|{details}|{include}";
+        // Include some, once the last scan has said how many disabled mods also edit its cells: only when the modder can
+        // follow it (no scan running, no results holding the window), so the main button can check them together
+        if (StartPage.OfferInclude(running, running ? null : L.RunBlocker?.Invoke(), L.RunFolder is null ? null : scope))
+        {
+            second = ScanPipeline.ScanLines(mod, scope, L.ScanMods.Count).Second;
+            include = true;
+        }
+        string key =$"{first}|{second}|{details}|{include}";
         if (key != _lines)
         {
             _lines = key;
@@ -620,6 +627,11 @@ internal static class StartPage
     internal static string IncludeLine(string mod, IReadOnlyList<string> named) => named.Count == 0
         ? $"Tick the disabled mods to check together with {mod}; the main button checks every ticked mod together."
         : $"Tick {string.Join(", ", named)} to check {(named.Count == 1 ? "it" : "them")} together with {mod}; the main button checks every ticked mod together.";
+
+    /// <summary>Whether "Include some" is offered: the last scan named disabled mods that also edit its cells, and the modder
+    /// can act on it now (no scan running, no results holding the window).</summary>
+    internal static bool OfferInclude(bool running, string? blocked, ScanPipeline.ScopeCounts? scope) =>
+        !running && blocked is null && scope is { Disabled: > 0 };
 
     /// <summary>Whether the main button can start a scan: a profile is open and at least one mod is ticked. Every ticked mod
     /// is checked together, enabled or disabled (the scan compares the load order without them against it with them all on).</summary>
