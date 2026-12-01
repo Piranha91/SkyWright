@@ -829,7 +829,14 @@ static class TexturedScene
             Console.WriteLine($"   texture policy: {TexturePolicy.Current.Label} ({TexturePolicy.Current.Source})");
             return new CellAssets(made, madeCache);
         }
-        var scopedAssets = live is not null ? live.Assets : cellScene is null ? MakeAssets() : cellScene.Assets(MakeAssets);
+        // The window's own whole-scene builds keep their resolver, pixel cache and mesh reads for the session's next scene
+        // (SceneSessionReuse.cs); every other kind of build keeps its own lifetime.
+        var reuse = interactive is not null && live is null && cellScene is null && depthMeasurement is null && graphicsCell is null
+                    && meshReadHooks is null && Environment.GetEnvironmentVariable("VP_NIF_DUMP") is not { Length: > 0 }
+            ? SceneSessionReuse.For(assets) : null;
+        var scopedAssets = live is not null ? live.Assets : cellScene is not null ? cellScene.Assets(MakeAssets)
+            : reuse is not null ? reuse.Assets(string.Join("|", dataDir, string.Join(";", folders), TexturePolicy.Current.Token), MakeAssets)
+            : MakeAssets();
         var (resolver, cache) = scopedAssets;
         if (depthMeasurement?.VisibleBand == true)
         {
@@ -1169,10 +1176,18 @@ static class TexturedScene
         // same calls on the same inputs, so the picture, the issues and every count are unchanged. The window is answered
         // meanwhile, and a request for another cell abandons the read-ahead with the build. Not under the test hooks or a
         // NIF dump, whose calls must happen in reference order.
-        var readAhead = ReadAhead(refs.Select(r => r.MeshRelPath.StartsWith("meshes", StringComparison.OrdinalIgnoreCase)
-                                                   ? r.MeshRelPath : Path.Combine("meshes", r.MeshRelPath)),
+        var sceneRels = refs.Select(r => r.MeshRelPath.StartsWith("meshes", StringComparison.OrdinalIgnoreCase)
+                                         ? r.MeshRelPath : Path.Combine("meshes", r.MeshRelPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int reusedMeshes = reuse is null ? 0 : sceneRels.Count(reuse.Meshes.ContainsKey);
+        IReadOnlyDictionary<string, ReadAheadEntry> readAhead = ReadAhead(reuse is null ? sceneRels : sceneRels.Where(r => !reuse.Meshes.ContainsKey(r)),
             enabled: meshReadHooks is null && nifDump is not { Length: > 0 },
             inline: cellScene is null && live is null, ReadSource, ReadInline, cache);
+        if (reuse is not null)
+        {
+            // a mesh read once in this session is the same read for every later scene: same resolver, same file
+            foreach (var (k, v) in readAhead) reuse.Keep(k, v);
+            readAhead = reuse.Meshes;
+        }
         SceneBuildProfile.Phase("read-ahead");
 
         foreach (var r in refs)
@@ -1893,6 +1908,13 @@ static class TexturedScene
         }
 
         SceneBuildProfile.Phase("objects");
+        if (reuse is not null)
+        {
+            int dropped = reuse.Trim(sceneRels);
+            Console.WriteLine($"   session reuse: {reusedMeshes:N0} of {sceneRels.Count:N0} distinct meshes were read by an earlier scene; "
+                            + $"{reuse.Meshes.Count:N0} kept ({reuse.MeshBytes / 1048576.0:0} MiB, budget {SceneSessionReuse.MeshBudgetBytes / 1048576} MiB"
+                            + (dropped > 0 ? $", {dropped:N0} dropped" : "") + $"); asset resolver made {reuse.AssetsMade} time(s) this session");
+        }
 
         // TERRAIN — drawn by SkyRender natively (SkyRender.World): one mesh per cell quadrant, its
         // painted layers (roads, paths, every ground blend) blended in the shader over the quadrant's
