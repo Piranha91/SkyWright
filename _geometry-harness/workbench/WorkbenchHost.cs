@@ -3043,7 +3043,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Shell.SetBanner(CommitRefusal);
             return null;
         }
-        finally { WriteControls(true); }
+        // a refused second write leaves the controls off while the first still runs: its own end turns them back on
+        finally { if (_session.WriteRunning is null) WriteControls(true); }
     }
 
     /// <summary>The one sentence a Revert that failed says: a refusal's own, else what stopped it.</summary>
