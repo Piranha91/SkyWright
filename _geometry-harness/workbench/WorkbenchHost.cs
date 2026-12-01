@@ -28,7 +28,7 @@ namespace Workbench;
 ///
 /// Headless: <c>WB_SCRIPT=file</c> runs the steps in <see cref="Script"/> (the same handlers the mouse uses), so every
 /// behaviour is testable without a hand on the mouse; <c>WB_OUT</c> is where captures and dumps go.</summary>
-internal sealed class WorkbenchHost : IWorkbenchScene
+internal sealed partial class WorkbenchHost : IWorkbenchScene
 {
     readonly InteractiveOptions _opt;
     readonly GlRenderer _renderer;
@@ -320,7 +320,9 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         var bar = new DockPanel { LastChildFill = true };
         if (!ReadOnly) bar.Height = 270;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        if (!ReadOnly) { buttons.Children.Add(undo); buttons.Children.Add(dry); buttons.Children.Add(write); }
+        if (!ReadOnly) { buttons.Children.Add(undo); buttons.Children.Add(dry); buttons.Children.Add(ParentRecordsButton()); buttons.Children.Add(_parentCount); buttons.Children.Add(write); }
+        // a results row's parent cell opens in the record conflict view
+        ResultDetail.OpenParentCell = cell => { if (FormKey.TryFactory(cell, out var k)) _ = OpenParentRecordAsync(k); };
         DockPanel.SetDock(buttons, Dock.Right);
         var tools = ToolsRow();
         DockPanel.SetDock(tools, Dock.Bottom);
@@ -2882,6 +2884,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
                 };
                 DockPanel.SetDock(revert, Dock.Right);
                 line.Children.Add(revert);
+                if (CellRecordButton(k) is { } cellRecord) { DockPanel.SetDock(cellRecord, Dock.Right); line.Children.Add(cellRecord); }
                 line.Children.Add(new TextBlock { Text = (staged ? "staged: " : "") + text, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
                 _pendingRows.Children.Add(line);
             }
@@ -3036,6 +3039,8 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             var cells = _opt.RefCells ?? new Dictionary<FormKey, FormKey>();
             var parents = PatchWriter.ParentRecordsSentence(net.Select(e => (e.Ref, cells.TryGetValue(e.Ref, out var c) ? c : (FormKey?)null)),
                                                             _opt.Interior ? null : _opt.Worldspace);
+            // the carried parents' values the modder has not chosen yet stop the write here, with the way into the record view
+            await GateParentsAsync(w, net, patchName);
             // the commit's refusals (a taken plugin name, Gate F) and the write, in the one place the tests drive too
             var text = parents + "\n" + await w.CommitStagedAsync(net, patchName, dryRun, _session.Proving);
             Say((dryRun ? "dry run" : "write") + " answer:\n" + text);
@@ -3043,6 +3048,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             if (!dryRun && text.Contains("wrote ", StringComparison.Ordinal))
             {
                 _session.MarkWritten(PluginName(patchName));
+                ParentTakesSeam.Clear(PluginName(patchName));   // the choices are in the written patch now
                 if ((net.FirstOrDefault(e => e.Ref == _session.Selected) ?? net.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
                 // proposal 03 R4: the written patch read back against what was staged, after the session owns the write (so Undo
                 // can take back a patch that fails it); a patch that is not the staged change is not re-checked

@@ -56,6 +56,9 @@ internal static class ResultDetail
         _ => (3, char.ToUpperInvariant(label[0]) + label[1..]),
     };
 
+    /// <summary>Opens a cell (its FormKey, as the row names it) in the record conflict view; set by the open scene.</summary>
+    internal static Action<string>? OpenParentCell { get; set; }
+
     /// <summary>The pane for one row.</summary>
     internal static UIElement Build(ResultRow r, Action copy)
     {
@@ -118,7 +121,16 @@ internal static class ResultDetail
 
         var copyButton = new Button { Content = "Copy details", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0), ToolTip = "copy this row's full account as text" };
         copyButton.Click += (_, _) => copy();
-        sp.Children.Add(copyButton);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        actions.Children.Add(copyButton);
+        // the cell this row's object sits in, in the record conflict view (when a scene that can open it is up)
+        if (OpenParentCell is { } open && r.Place.Cell is { Length: > 0 } cell && r.RecordType != "CELL")
+        {
+            var parent = new Button { Content = "Parent cell record", Margin = new Thickness(8, 12, 0, 0), ToolTip = $"what each plugin holds for cell {RecordWords.Form(cell)} and what the patch writes into it" };
+            parent.Click += (_, _) => open(cell);
+            actions.Children.Add(parent);
+        }
+        sp.Children.Add(actions);
         return sp;
     }
 }
