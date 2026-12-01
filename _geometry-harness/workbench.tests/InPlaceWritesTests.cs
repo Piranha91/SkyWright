@@ -223,6 +223,26 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_write_that_ends_after_its_window_closed_leaves_the_session_file_as_the_write_noted_it()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var saves = new List<string>();
+        bool open = true;
+        // the window closes while the plugin is being written; the write's continuation runs on after it
+        var (_, done) = await ledger.WriteAsync(s, EditWorld.Edit, async (net, noted) =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: x => { noted(x); open = false; });
+        }, save: () => saves.Add(s.WriteUnderWay is null ? "no write under way" : "write under way"), live: () => open);
+        Assert.NotNull(done);
+        // the record the note saved stays the file's last word, so the next start says the write and offers its backup
+        Assert.Equal(new[] { "write under way" }, saves);
+    }
+
+    [Fact]
     public async Task An_undo_pressed_during_a_write_changes_nothing_and_the_scene_the_list_and_the_file_agree()
     {
         var s = Scene();

@@ -42,7 +42,7 @@ internal sealed class InPlaceWrites
     /// <paramref name="journal"/>, when given, saves the session file when the write is noted instead, and may throw.</summary>
     internal async Task<(string Said, PluginEditWrite? Done)> WriteAsync(EditSession session, string plugin,
         Func<IReadOnlyList<PendingEdit>, Action<PluginEditWrite>, Task<(string Said, PluginEditWrite? Done)>> write, Action? save = null,
-        Action? journal = null)
+        Action? journal = null, Func<bool>? live = null)
     {
         try
         {
@@ -73,7 +73,8 @@ internal sealed class InPlaceWrites
                 }
             }
         }
-        finally { save?.Invoke(); }
+        // a write that ends after its window closed leaves the session file as the note saved it, so the next start says it
+        finally { if (live?.Invoke() ?? true) save?.Invoke(); }
     }
 
     /// <summary>After a write into a plugin: pushed onto that plugin's stack, and the staged objects shown as written into it.</summary>
