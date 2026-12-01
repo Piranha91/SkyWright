@@ -246,6 +246,36 @@ public sealed class ScanPipelineTests : IDisposable
     }
 
     [Fact]
+    public void AOneOfOneStageIsAStepNotALevel()
+    {
+        Pipe("evaluate");
+        Check("geometry.declared-dependencies", "candidate-01", "overlapprobe", 1500, null, stage: new RunStage { Id = "emit-artifact", Processed = 0, Total = 1, Unit = "artifacts" });
+        var deps = Read(1510).Checks.Single(c => c.Name == "Declared Dependencies");
+        Assert.Equal("running", deps.With.State);
+        Assert.Null(deps.With.Fraction);
+        Assert.Null(deps.With.Count);
+    }
+
+    [Fact]
+    public void ARetriedSweepShowsOnlyItsLastAttemptAndARecordWhoseProcessIsGoneDidNotFinish()
+    {
+        Pipe("evaluate");
+        // the first attempt of the sweep stopped with contactprobe's baseline failed; the retry's baseline ran clean
+        Rec("ordersweep-plan", 120, 130, RunOutcome.Error, parent: "evalrun-check-x");
+        Rec("contactprobe-baseline", 121, 129, RunOutcome.Error, parent: "ordersweep-x");
+        Rec("ordersweep-plan", 140, null, parent: "evalrun-check-y", stage: new RunStage { Id = "baseline", Processed = 1, Total = 5, Unit = "probes" });
+        Rec("contactprobe-baseline", 141, 150, parent: "ordersweep-y");
+        // a check whose record is open but whose process has gone (its pid now names another start)
+        var gone = Rec("functional.quest-alias-split__baseline", 900, null, parent: "evalrun-check-z");
+        gone.ProcessStartUtc = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        File.WriteAllText(Path.Combine(_run, "runlog", "active", gone.RunId + ".json"), JsonSerializer.Serialize(gone, RunContract.Json));
+        var m = Read(950);
+        Assert.Equal("done", m.Checks.Single(c => c.Name == "Placement Contact").Without.State);
+        var quest = m.Checks.Single(c => c.Name == "Quest Alias Split");
+        Assert.Equal("failed", quest.State);
+    }
+
+    [Fact]
     public void AStoppedOrCrashedScansClockStandsStillFromTheMomentTheAppSawItEnd()
     {
         foreach (bool stop in new[] { true, false })

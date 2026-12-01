@@ -147,7 +147,8 @@ internal static class ScanPipeline
             var st = probe is null ? null : probe.Stages.LastOrDefault(s => s.Id == probe.Stage) ?? probe.Stages.LastOrDefault();
             // a level only from a counter with a total, and not the plugin read every probe starts with (it shows full while
             // the probe goes on working)
-            bool real = st is { Total: > 0 } && !string.Equals(st.Unit, "plugins", StringComparison.OrdinalIgnoreCase);
+            // the probe goes on working), and not a one-of-one stage (overlapprobe's "1 of 1 artifacts" is a step, not a level)
+            bool real = st is { Total: > 1 } && !string.Equals(st.Unit, "plugins", StringComparison.OrdinalIgnoreCase);
             return new PipeRun(stopped || ended ? "stopped" : "running", (now - child.StartedUtc).TotalSeconds,
                 real ? Math.Clamp((double)st!.Processed / st.Total!.Value, 0, 1) : null,
                 real ? $"{st!.Processed.ToString("N0", CultureInfo.InvariantCulture)} of {st.Total!.Value.ToString("N0", CultureInfo.InvariantCulture)} {st.Unit}" : null,
@@ -160,6 +161,8 @@ internal static class ScanPipeline
             var open = recs.FirstOrDefault(r => r.EndedUtc is null);
             int closed = recs.Count(r => r.EndedUtc is not null);
             string? pass = parts > 1 ? $"pass {Math.Min(parts.Value, closed + 1)} of {parts}" : null;
+            // an open record whose process is gone did not finish (a crash, or a scan that ended without closing it)
+            if (open is not null && !stopped && (ended || !ProbeRuns.Alive(open))) return new PipeRun("failed", recs.Where(r => r.EndedUtc is not null).Sum(r => r.WallSeconds));
             if (open is not null) return Running(open, pass) with { Seconds = recs.Where(r => r.EndedUtc is not null).Sum(r => r.WallSeconds) + (now - open.StartedUtc).TotalSeconds };
             double wall = recs.Sum(r => r.WallSeconds);
             if (recs.Any(r => r.Outcome is not (RunOutcome.Ok or RunOutcome.Unknown))) return new PipeRun("failed", wall);
@@ -188,8 +191,10 @@ internal static class ScanPipeline
             PipeRun without, with;
             if (p.Sweep && p.Exe is { } exe)
             {
-                var b = all.Where(r => r.Op == exe + "-baseline").OrderBy(r => r.StartedUtc).ToList();
-                var c = all.Where(r => r.Op.StartsWith(exe + "-candidate", StringComparison.Ordinal) || r.Op.StartsWith("diff-" + exe + "-", StringComparison.Ordinal)).OrderBy(r => r.StartedUtc).ToList();
+                // a retried sweep: only its last attempt's records (those from its latest plan record on)
+                var since = sweepPlan?.StartedUtc ?? DateTimeOffset.MinValue;
+                var b = all.Where(r => r.Op == exe + "-baseline" && r.StartedUtc >= since).OrderBy(r => r.StartedUtc).ToList();
+                var c = all.Where(r => r.StartedUtc >= since && (r.Op.StartsWith(exe + "-candidate", StringComparison.Ordinal) || r.Op.StartsWith("diff-" + exe + "-", StringComparison.Ordinal))).OrderBy(r => r.StartedUtc).ToList();
                 without = Judge(FromRecords(b, 1), rows.Where(r => Base(r.Arm)).ToList());
                 with = Judge(FromRecords(c, passes), rows.Where(r => !Base(r.Arm)).ToList());
             }

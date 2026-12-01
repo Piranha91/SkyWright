@@ -152,7 +152,7 @@ internal static class ProbeRuns
     }
 
     /// <summary>Whether a run's own process is still running (its pid, checked against its recorded start time).</summary>
-    static bool Alive(RunRecord r)
+    internal static bool Alive(RunRecord r)
     {
         if (r.Pid <= 0) return false;
         try
