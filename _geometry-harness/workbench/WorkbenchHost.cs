@@ -2963,6 +2963,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
     }
 
+    /// <summary>Fill Write to as opening it does and choose <paramref name="plugin"/> there (the script's <c>writeto</c>).</summary>
+    internal async Task<string?> ChooseWriteToAsync(string plugin)
+    {
+        await FillWriteToAsync();
+        var item = _writeTo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag is string t && t.Equals(plugin, StringComparison.OrdinalIgnoreCase));
+        if (item is null) return $"Write to does not offer {plugin}: {_writeTo.ToolTip}";
+        _writeTo.SelectedItem = item;
+        return item.IsEnabled ? $"Write to: {plugin}" : $"Write to offers {plugin} greyed: {item.ToolTip}";
+    }
+
     /// <summary>The writes into existing plugins this session made, by each object they changed: what undo needs.</summary>
     readonly Dictionary<FormKey, PluginEditWrite> _intoWrites = new();
 

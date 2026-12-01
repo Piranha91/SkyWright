@@ -235,7 +235,18 @@ internal sealed class Script
             case "commit": Async(() => _h.CommitAsync(a[1] == "dry", a[2])); break;
             // commitinto dry|write <plugin>: the staged edits into an existing plugin (Allow editing), as Write to does
             case "commitinto": Async(() => _h.CommitIntoAsync(a[1] == "dry", string.Join(' ', a.Skip(2)))); break;
-            case "undowrite": Async(async () => await _h.RevertWrittenAsync(Mutagen.Bethesda.Plugins.FormKey.Factory(a[1]))); break;
+            // expand <header>: open the expander with that header in the main window (the Start page's Advanced, for a capture)
+            case "expand":
+            {
+                var header = string.Join(' ', a.Skip(1));
+                var hit = Find<System.Windows.Controls.Expander>(_h.MainWindow).FirstOrDefault(e => e.Header as string == header);
+                if (hit is null) WorkbenchHost.Say($"expand: no section '{header}' is on screen");
+                else { hit.IsExpanded = true; hit.BringIntoView(); }
+                _wait = 2; break;
+            }
+            // writeto <plugin>: fill the bar's Write to list as opening it does, and choose that plugin there
+            case "writeto": Async(async () => { var s = await _h.ChooseWriteToAsync(string.Join(' ', a.Skip(1))); WorkbenchHost.Say(s ?? ""); return s; }); break;
+            case "undowrite": Async(async () => { var s = await _h.RevertWrittenAsync(Mutagen.Bethesda.Plugins.FormKey.Factory(a[1])); WorkbenchHost.Say(s); return s; }); break;
             case "recheck": Async(() => _h.RecheckAsync(a[1])); break;
             case "repairpreview": Async(async () => (await Shell.Repair.PreviewAsync(Finding(a[1]))).Sentence); break;
             case "repairwrite": Async(async () => (await Shell.Repair.WriteAsync(Finding(a[1]), a[2])).Sentence); break;
@@ -540,6 +551,17 @@ internal sealed class Script
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+
+    /// <summary>Every <typeparamref name="T"/> under <paramref name="root"/> in the logical tree (a collapsed expander's
+    /// content included).</summary>
+    static IEnumerable<T> Find<T>(System.Windows.DependencyObject root) where T : System.Windows.DependencyObject
+    {
+        foreach (var c in System.Windows.LogicalTreeHelper.GetChildren(root).OfType<System.Windows.DependencyObject>())
+        {
+            if (c is T t) yield return t;
+            foreach (var d in Find<T>(c)) yield return d;
+        }
+    }
 
     void Async(Func<Task<string?>> f)
     {
