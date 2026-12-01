@@ -67,8 +67,10 @@ sealed class HcDataFolder(string dataDir) : IDataFolderProvider
 /// (<see cref="ArchiveEntryTables"/>), the same bytes as houseCARL's single-entry reader. The scoped
 /// variant is never exercised here (we use AdditionalFolders, not AdditionalScopes) and says so
 /// rather than guessing.</summary>
-sealed class HcBsaProvider(AssetResolver assets) : IBsaArchiveProvider
+class HcBsaProvider(AssetResolver assets) : IBsaArchiveProvider
 {
+    protected AssetResolver Assets => assets;
+
     public void EnsureAllArchivesOpened() { }
 
     public bool TryLocateInBsa(string subpath, out string? containingBsaPath)
@@ -120,6 +122,40 @@ sealed class HcBsaProvider(AssetResolver assets) : IBsaArchiveProvider
         }
         catch (Exception ex)
         {
+            error = ex.Message;
+            UnreadableAssets.ExtractionFailed(subpath, containingBsaPath, error);
+            return false;
+        }
+    }
+}
+
+/// <summary>The scene's archive provider when archived files are served from memory (SkyRender 4.1's
+/// <see cref="IBsaArchiveByteReader"/>): the resolver asks for an archived file's bytes instead of an extraction, keeps
+/// recent ones in its own bounded store (<see cref="GameAssetResolver.InMemoryAssetBudgetBytes"/>) and reads an evicted
+/// one from the archive again. The bytes are the extraction's, through the same session tables; nothing is written. A
+/// resolver made with <see cref="GameAssetResolver.ExtractBsaAssetsToDisk"/> set (the lean way) extracts through the base
+/// class as before.</summary>
+sealed class HcBsaByteProvider(AssetResolver assets) : HcBsaProvider(assets), IBsaArchiveByteReader
+{
+    public bool TryReadBytes(string containingBsaPath, string subpath, out byte[]? bytes, out string? error)
+    {
+        try
+        {
+            long t0 = SceneBuildProfile.Start();
+            bytes = ArchiveEntryTables.For(Assets).TryRead(containingBsaPath, subpath);
+            SceneBuildProfile.Stop(SceneBuildProfile.Part.ArchiveRead, t0, bytes?.LongLength ?? 0);
+            if (bytes is null)
+            {
+                error = $"'{subpath}' not present in '{Path.GetFileName(containingBsaPath)}'";
+                UnreadableAssets.ExtractionFailed(subpath, containingBsaPath, error);
+                return false;
+            }
+            error = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            bytes = null;
             error = ex.Message;
             UnreadableAssets.ExtractionFailed(subpath, containingBsaPath, error);
             return false;
@@ -229,6 +265,11 @@ readonly record struct WaterPlane(float Z,                                      
 
 static class TexturedScene
 {
+    /// <summary>The bound on archived files' bytes a resolver keeps in memory (GameAssetResolver.InMemoryAssetBudgetBytes;
+    /// SkyRender's default): recently read files, least recently used dropped first, a dropped one read from its archive
+    /// again on its next use. The bytes in it are what an extraction wrote to disk before (Markarth: 829 MiB per build).</summary>
+    internal const long ArchiveStoreBudgetBytes = 128L * 1024 * 1024;
+
     /// <summary>Test-only dependencies around the real mesh miss block. Production leaves this
     /// null and follows the existing resolver/builder/file path. The hook does not own or retain
     /// the per-shot cache; the RED gate uses that fact to observe today's lifetime.</summary>
@@ -322,7 +363,7 @@ static class TexturedScene
     /// <summary>One mesh read the way the retained mesh table keeps it (CellScene.cs <see cref="MeshState"/>): built,
     /// stripped of its root transform, normalised, with the file's identity. A missing file, a failed build and a failed
     /// identity read are each part of the outcome. GL-free: the live scene's prefetch calls it off the window's thread.</summary>
-    internal static (MeshOutcome Outcome, Exception? IdentityFailure) ReadOutcome(string? abs,
+    internal static (MeshOutcome Outcome, Exception? IdentityFailure) ReadOutcome(string? abs, GameAssetResolver? resolver,
         Func<string, List<NifMeshBuilder.BuiltMesh>> build, Func<string, byte[]> readBytes)
     {
         if (abs is null) return (new MeshOutcome(null, "", null, true), null);
@@ -333,7 +374,7 @@ static class TexturedScene
         try
         {
             built = build(abs);
-            StripNifRootTransform(abs, built);
+            StripNifRootTransform(abs, built, resolver);
             built = NormalizeMeshes(built);
         }
         catch (Exception ex) { buildFailure = ex; built = null; }
@@ -370,7 +411,7 @@ static class TexturedScene
             bool made = false;
             if (!session.Mesh.TryGet(rel, out var outcome))
             {
-                var (read1, identityFailure) = ReadOutcome(session.Assets.Resolver.ResolveAssetPath(rel), p => session.Mesh.Builder.BuildFromFile(p), File.ReadAllBytes);
+                var (read1, identityFailure) = ReadOutcome(session.Assets.Resolver.ResolveAssetPath(rel), session.Assets.Resolver, p => session.Mesh.Builder.BuildFromFile(p), session.Assets.Resolver.ReadResolvedBytes);
                 outcome = read1;
                 if (read1.MissingPath || read1.Failure is not null || identityFailure is null) session.Mesh.Store(rel, read1);
                 made = true;
@@ -851,6 +892,26 @@ static class TexturedScene
 
         var folders = ResolverFolders(modFoldersHighestFirst, overwriteDir);
 
+        // THE MEMORY ROUTE (SceneMemoryRoute.cs). A whole build reads its meshes ahead on half the cores and the window's
+        // builds keep their reads for the next scene only while the memory for that is free; short of it, the build takes
+        // the lean way: one read-ahead thread, a new resolver and nothing kept. Said in one line (the window's always; a
+        // probe's when it is lean), and on the window's status through SceneMemoryRoute.Last.
+        bool windowBuild = interactive is not null && live is null && cellScene is null && depthMeasurement is null && graphicsCell is null;
+        SceneMemoryRoute.Decision? memoryRoute = live is null ? SceneMemoryRoute.Read() : null;
+        if (memoryRoute is not null && (windowBuild || memoryRoute.Lean))
+        {
+            Console.WriteLine("   " + memoryRoute.Line);
+            if (memoryRoute.Warning is { } memoryWarning) Console.WriteLine("   " + memoryWarning);
+            SkyWright.RunLog.RunLog.Current?.Note(memoryRoute.Line);
+        }
+        if (windowBuild) SceneMemoryRoute.Last = memoryRoute;
+
+        // ARCHIVED FILES FROM MEMORY (SkyRender 4.1's IBsaArchiveByteReader; HcBsaByteProvider). A resolver this build makes
+        // serves an archived mesh or texture as bytes from a bounded store instead of extracting it to the scratch folder,
+        // and every reader below reads a resolved path through it (ReadResolvedBytes, NifFileLoader). Extracted to disk as
+        // before on the lean way (the store's memory is not there) and under a depth measurement, whose input identity
+        // (DepthInputs, DepthMeasurement) hashes and measures the file at the resolved path.
+        bool extractArchives = memoryRoute?.Lean == true || depthMeasurement is not null;
         // The bracket. GameAssetResolver captures Path.Combine(AppContext.BaseDirectory,
         // "SkyRenderCache") in its constructor and never re-reads it, so this is the one line
         // in the run where the redirect has to be in force — see ExtractionScratch.cs.
@@ -858,7 +919,11 @@ static class TexturedScene
         {
             GameAssetResolver made;
             using (ExtractionScratch.Redirect())
-                made = new GameAssetResolver(new HcDataFolder(dataDir), new HcBsaProvider(assets), gate, logger);
+                made = new GameAssetResolver(new HcDataFolder(dataDir), new HcBsaByteProvider(assets), gate, logger)
+                { ExtractBsaAssetsToDisk = extractArchives, InMemoryAssetBudgetBytes = ArchiveStoreBudgetBytes };
+            Console.WriteLine(made.ServesBsaAssetsFromMemory
+                ? $"   archived files: read from memory (a store of up to {ArchiveStoreBudgetBytes / 1048576} MiB); nothing is extracted to disk"
+                : $"   archived files: extracted to the scratch folder ({(memoryRoute?.Lean == true ? "the lean way: memory is short" : "a depth measurement hashes the files")})");
             made.SetAdditionalFolders(folders);
             return made;
         }
@@ -878,19 +943,6 @@ static class TexturedScene
             Console.WriteLine($"   texture policy: {TexturePolicy.Current.Label} ({TexturePolicy.Current.Source})");
             return new CellAssets(made, madeCache);
         }
-        // THE MEMORY ROUTE (SceneMemoryRoute.cs). A whole build reads its meshes ahead on half the cores and the window's
-        // builds keep their reads for the next scene only while the memory for that is free; short of it, the build takes
-        // the lean way: one read-ahead thread, a new resolver and nothing kept. Said in one line (the window's always; a
-        // probe's when it is lean), and on the window's status through SceneMemoryRoute.Last.
-        bool windowBuild = interactive is not null && live is null && cellScene is null && depthMeasurement is null && graphicsCell is null;
-        SceneMemoryRoute.Decision? memoryRoute = live is null ? SceneMemoryRoute.Read() : null;
-        if (memoryRoute is not null && (windowBuild || memoryRoute.Lean))
-        {
-            Console.WriteLine("   " + memoryRoute.Line);
-            if (memoryRoute.Warning is { } memoryWarning) Console.WriteLine("   " + memoryWarning);
-            SkyWright.RunLog.RunLog.Current?.Note(memoryRoute.Line);
-        }
-        if (windowBuild) SceneMemoryRoute.Last = memoryRoute;
         // The window's own whole-scene builds keep their resolver, pixel cache and mesh reads for the session's next scene
         // (SceneSessionReuse.cs); every other kind of build keeps its own lifetime. The lean way keeps nothing: what the
         // session kept is dropped and this scene makes its own.
@@ -1134,7 +1186,7 @@ static class TexturedScene
         void NifDumpIfAsked(string rel, string abs)
         {
             if (nifDump is not { Length: > 0 } || !rel.Contains(nifDump, StringComparison.OrdinalIgnoreCase) || !nifDumped.Add(rel)) return;
-            try { Console.WriteLine($"   ---- NIF dump of {rel} ----"); Console.WriteLine(NifDumpApi.DumpFileToString(abs)); }
+            try { Console.WriteLine($"   ---- NIF dump of {rel} ----"); Console.WriteLine(NifDumpApi.DumpToString(NifFileLoader.TryLoad(abs, resolver) ?? throw new InvalidOperationException($"Could not read '{abs}' as a NIF."), abs)); }
             catch (Exception ex) { Console.WriteLine($"   ---- NIF dump of {rel} failed: {ex.Message}"); }
         }
         var shapeDumped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1205,7 +1257,7 @@ static class TexturedScene
                 long tb = SceneBuildProfile.Start(), boundBytes = 0;
                 try
                 {
-                    var bytes = meshReadHooks?.ReadBytes(boundPath) ?? File.ReadAllBytes(boundPath);
+                    var bytes = meshReadHooks?.ReadBytes(boundPath) ?? resolver.ReadResolvedBytes(boundPath);
                     boundBytes = bytes.LongLength;
                     source = (null, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), null);
                     var measured = NifGeometry.Measure(bytes);
@@ -1234,12 +1286,12 @@ static class TexturedScene
                 NifDumpIfAsked(rel, abs);
                 long tm = SceneBuildProfile.Start();
                 built = meshReadHooks is null ? builder.BuildFromFile(abs) : meshReadHooks.Build(abs);
-                StripNifRootTransform(abs, built);
+                StripNifRootTransform(abs, built, resolver);
                 SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshBuild, tm);
                 if (needOcclusion && sourceHash.Length > 0)
                 {
                     long ti = SceneBuildProfile.Start();
-                    var renderedBytes = meshReadHooks?.ReadBytes(abs) ?? File.ReadAllBytes(abs);
+                    var renderedBytes = meshReadHooks?.ReadBytes(abs) ?? resolver.ReadResolvedBytes(abs);
                     inputHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(renderedBytes));
                     SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshIdentity, ti, renderedBytes.LongLength);
                     return new(built, inputHash, null, inputHash != sourceHash);
@@ -1317,9 +1369,9 @@ static class TexturedScene
                         var abs = meshReadHooks is null ? resolver.ResolveAssetPath(rel) : meshReadHooks.Resolve(rel);
                         SceneBuildProfile.Stop(SceneBuildProfile.Part.MeshResolve, tr);
                         if (abs is not null) NifDumpIfAsked(rel, abs);
-                        var (read, identityFailure) = ReadOutcome(abs,
+                        var (read, identityFailure) = ReadOutcome(abs, resolver,
                             meshReadHooks is null ? p => builder.BuildFromFile(p) : meshReadHooks.Build,
-                            p => meshReadHooks?.ReadBytes(p) ?? File.ReadAllBytes(p));
+                            p => meshReadHooks?.ReadBytes(p) ?? resolver.ReadResolvedBytes(p));
                         outcome = read;
                         // A build failure is itself the stable outcome to project each shot.
                         // Successful geometry needs a real identity; empty is never equality.
@@ -2293,7 +2345,7 @@ static class TexturedScene
                     LoadedCells = new LoadedCells(loadedCells),
                     Kinds = DistantLodLayer.Kinds(),
                     MaxDistance = DistantLodLayer.FarPlane,
-                }, p => cache.ResolveAssetPath(p));
+                }, p => cache.ResolveAssetPath(p), reader: resolver);   // the resolver reads an archived LOD file from memory
                 double lodBuildMs = lodSw.Elapsed.TotalMilliseconds;
                 if (lodData.Problem is { } lp) Console.WriteLine($"   lod: not drawn - {lp}");
                 else
@@ -4572,10 +4624,17 @@ void main(){
     // the root is appropriate. Skyrim's placed-object path starts the model transform below the
     // root instead. The decisive game check is SHouseIntDoor02: root=-90 degrees, REFR=270 degrees;
     // composing both makes the door edge-on, while Skyrim draws it flush in its north-facing arch.
-    static void StripNifRootTransform(string nifPath, IReadOnlyList<NifMeshBuilder.BuiltMesh> built)
+    static void StripNifRootTransform(string nifPath, IReadOnlyList<NifMeshBuilder.BuiltMesh> built, GameAssetResolver? resolver)
     {
         var nif = new NiflySharp.NifFile();
-        if (nif.Load(nifPath) != 0) return;
+        // an archived mesh served from memory has no file at its resolved path: its bytes come through the resolver
+        if (resolver is not null && resolver.IsInMemoryPath(nifPath))
+        {
+            if (NifFileLoader.TryReadBytes(nifPath, resolver) is not { } bytes) return;
+            using var ms = new MemoryStream(bytes, writable: false);
+            if (nif.Load(ms) != 0) return;
+        }
+        else if (nif.Load(nifPath) != 0) return;
         if (nif.GetRootNode() is not { } root) return;
         // the rotation's 9 floats in file order, as the renderer's NIF reader holds them
         var m = root.Rotation;

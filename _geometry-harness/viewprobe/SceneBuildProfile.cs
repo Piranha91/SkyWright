@@ -133,7 +133,11 @@ internal static class SceneBuildProfile
         lock (Phases) phases = string.Join(", ", Phases.Select(p => $"{p.Name} {F(p.Ms)}"));
         string bsa = bsaBefore is { } b0 && bsaNow is { } b1
             ? $"; archive files made available {b1.Materialized - b0.Materialized:N0} ({MiB(b1.MaterializedBytes - b0.MaterializedBytes)}) in {F(b1.MaterializeMs - b0.MaterializeMs)}"
-              + (b1.InMemoryMode ? " (in memory)" : " (extracted to disk)")
+              + (b1.InMemoryMode
+                  // the resolver's store of archived files' bytes (bounded; an evicted file is read from its archive again)
+                  ? $" (in memory, nothing written to disk; the store holds {MiB(b1.StoreResidentBytes)}, {b1.StoreHits - b0.StoreHits:N0} reads served from it, "
+                    + $"{b1.ReReads - b0.ReReads:N0} read from the archive again after eviction ({MiB(b1.ReReadBytes - b0.ReReadBytes)}) in {F(b1.ReReadMs - b0.ReReadMs)})"
+                  : $" (extracted to disk, {MiB(Bytes[(int)Part.ArchiveWrite])} written)")
             : "";
         string line = $"scene build breakdown ({_what}): {F(Ms(now - _begun))} in all; phases: {phases}; "
             + $"{_refs:N0} refs, {_distinctMeshes:N0} distinct meshes, {_shapes:N0} shapes; parts (time / calls, summed over the threads that worked): "

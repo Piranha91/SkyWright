@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using SkyRender;
 using SkyRender.Character;
 using SkyWright.Engine;
@@ -94,10 +94,11 @@ static class UnreadableAssets
     /// block and the run record all read what this returns — so a path too long for the library's
     /// reader is named once, in the reason, for whichever kind of asset hit it. See
     /// <see cref="AssetPathBudget"/> for what was measured and why an archive entry is left
-    /// alone.</summary>
-    public static Entry Record(string kind, string asset, string? resolved, string reason)
+    /// alone. An archived asset served from memory (<paramref name="inMemory"/>) has no file at its resolved path, so its
+    /// length is never the cause.</summary>
+    public static Entry Record(string kind, string asset, string? resolved, string reason, bool inMemory = false)
     {
-        var e = new Entry(kind, asset, resolved, reason + AssetPathBudget.Clause(kind, resolved));
+        var e = new Entry(kind, asset, resolved, reason + (inMemory ? null : AssetPathBudget.Clause(kind, resolved)));
         lock (Gate)
         {
             if (!Found.Any(f => f.Kind == kind && string.Equals(f.Asset, asset, StringComparison.OrdinalIgnoreCase)))
@@ -171,10 +172,12 @@ static class UnreadableAssets
                 continue;
             }
             if (path is null) continue;                       // absent: not ours
+            bool texInMemory = resolver.IsInMemoryPath(path);
             Add(Record("texture", tex, path,
-                       File.Exists(path)
+                       texInMemory ? "found in an archive, read into memory, and the decoder would not read it"
+                       : resolver.AssetFileExists(path)
                            ? "found on disk and the decoder would not read it"
-                           : "the resolver names a file that is not there"));
+                           : "the resolver names a file that is not there", texInMemory));
         }
 
         foreach (var rel in meshesWithNoGeometry ?? Array.Empty<string>())
@@ -186,7 +189,7 @@ static class UnreadableAssets
                 // opinion says, so this does not need - and must not wait for - a re-parse.
                 string? p0 = null;
                 try { p0 = resolver.ResolveAssetPath(rel); } catch (Exception) { }
-                AddMesh(Record("mesh", rel, p0, thrown), null);
+                AddMesh(Record("mesh", rel, p0, thrown, resolver.IsInMemoryPath(p0)), null);
                 continue;
             }
             string? path;
@@ -198,14 +201,16 @@ static class UnreadableAssets
             }
             if (path is null) continue;                       // absent: not ours
             byte[] bytes;
-            try { bytes = File.ReadAllBytes(path); }
+            // an archived mesh served from memory is read through the resolver (no file is at its path)
+            bool inMemory = resolver.IsInMemoryPath(path);
+            try { bytes = resolver.ReadResolvedBytes(path); }
             catch (Exception ex)
             {
-                AddMesh(Record("mesh", rel, path, $"found and could not be opened: {ex.GetType().Name}: {ex.Message}"), null);
+                AddMesh(Record("mesh", rel, path, $"found and could not be opened: {ex.GetType().Name}: {ex.Message}", inMemory), null);
                 continue;
             }
             var verdict = ClassifyMesh(bytes, path);
-            if (verdict.Reason is not null) AddMesh(Record("mesh", rel, path, verdict.Reason), verdict.ModelRadius);
+            if (verdict.Reason is not null) AddMesh(Record("mesh", rel, path, verdict.Reason, inMemory), verdict.ModelRadius);
             else if (verdict.NotDrawnByRule is not null) AddByRule(new Entry("mesh", rel, path, verdict.NotDrawnByRule));
             else if (Environment.GetEnvironmentVariable("VP_CV_VERBOSE") == "1")
                 Console.Error.WriteLine($"   [unreadable] dismissed '{rel}': the parse agrees there is "
@@ -268,7 +273,8 @@ static class UnreadableAssets
         // every shape is one the library skips by rule turns the disagreement into "not drawn by
         // design"; a file that cannot be re-read this way, or any shape the rule would draw, leaves
         // the disagreement standing - so a torn read of a textured mesh still fails the run.
-        var rule = path is null ? null : RendererRule(path);
+        // the same bytes the measure read: an archived mesh served from memory has no file at its path
+        var rule = path is null ? null : RendererRule(bytes);
         if (rule is { AnyDrawn: false, Shapes.Count: > 0 })
             return new MeshVerdict(null, drawable, "None",
                 "the rendering library skips every shape of it by rule: "
@@ -292,12 +298,13 @@ static class UnreadableAssets
     /// Skyrim's placed water (<c>BSWaterShaderProperty</c>, no texture set) and its editor-marker
     /// shapes meet the third rule. This is a statement about the library, not about the game: the
     /// game draws a rain barrel's water, and the entry says what the picture lacks.</summary>
-    public static RuleResult? RendererRule(string path)
+    public static RuleResult? RendererRule(byte[] bytes)
     {
         try
         {
             var nif = new NiflySharp.NifFile();
-            int rc = nif.Load(path);
+            using var stream = new MemoryStream(bytes, writable: false);
+            int rc = nif.Load(stream);
             if (rc != 0) return new RuleResult(Array.Empty<RuleShape>(), false, $"the NIF reader's Load returned {rc}");
             var list = new List<RuleShape>();
             foreach (var shape in nif.Blocks.OfType<NiflySharp.INiShape>().Where(b => b is not NiflySharp.Blocks.NiParticleSystem))
