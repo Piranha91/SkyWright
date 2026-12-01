@@ -108,6 +108,10 @@ def build_identity(exe: Path) -> dict:
                 "commitNote": "the provider command is not an existing file, so its build identity is unknown",
                 "sha256": {n: None for n in ("housecarl-mcp.dll", "housecarl-nexus.dll")}}
     exe = exe.resolve()
+    if not all((exe.parent / name).is_file() for name in ("housecarl-mcp.dll", "housecarl-nexus.dll")):
+        return {"exe": str(exe), "commit": None,
+                "commitNote": "the provider executable has no adjacent houseCARL DLL pair, so its build identity is unknown",
+                "sha256": {n: None for n in ("housecarl-mcp.dll", "housecarl-nexus.dll")}}
     try:
         got = subprocess.run(["git", "-C", str(exe.parent), "rev-parse", "HEAD"], capture_output=True, text=True,
                              timeout=30)

@@ -95,6 +95,18 @@ class HousecarlLaunchTests(unittest.TestCase):
         self.assertTrue(all(value is None for value in got["sha256"].values()))
         git.assert_not_called()
 
+    def test_absolute_host_without_server_dlls_has_unknown_build(self):
+        host = self.root / "dotnet.exe"
+        host.write_bytes(b"synthetic host, never launched")
+        with patch.object(patchsearch.subprocess, "run") as git:
+            git.return_value.returncode = 0
+            git.return_value.stdout = "unrelated-host-checkout"
+            got = patchsearch.build_identity(host)
+        self.assertIsNone(got["commit"])
+        self.assertIn("build identity is unknown", got["commitNote"])
+        self.assertTrue(all(value is None for value in got["sha256"].values()))
+        git.assert_not_called()
+
     def test_patch_search_records_descriptor_without_environment_values(self):
         launch = {"cmd": 'dotnet "a folder/provider.dll"', "argv": ["dotnet", "a folder/provider.dll"],
                   "env": {"API_KEY": "private-test-value"}, "from": "controlled descriptor"}
