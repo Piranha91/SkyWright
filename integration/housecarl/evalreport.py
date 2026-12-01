@@ -48,6 +48,7 @@ sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
 from runlog import Run  # noqa: E402
 import evalsettings  # noqa: E402
+from authorreading import LABEL as AUTHOR_READING_LABEL  # noqa: E402
 import recordrows  # noqa: E402
 import recordenrich  # noqa: E402
 import refscan  # noqa: E402
@@ -8953,7 +8954,7 @@ def copy_folder(row: dict) -> str | None:
 
 def author_reading_text(reading):
     """Display the verified AI reading without reducing unresolved claims to zero advice."""
-    parts = [str(reading.get("label") or "AI reading of the author's page") + ": "
+    parts = [str(reading.get("label") or AUTHOR_READING_LABEL) + ": "
              + str(reading.get("readingStatus") or "not-read") + "."]
     if reading.get("model"):
         parts.append("Model: " + str(reading["model"]) + ".")
@@ -9830,7 +9831,7 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
         check_id, arm_id = r.get("checkId"), r.get("armId")
         plain_ = bind(templates.get("catalogue", ""), {"count": r.get("count"), "unit": r.get("unit"), "armId": arm_id})
         adv_ = advice_by.get((check_id, arm_id)) or {}
-        if adv_.get("label") == "AI reading of the author's page":
+        if adv_.get("label") == AUTHOR_READING_LABEL:
             plain_ = author_reading_text(adv_)
         add({"id": None, "kind": "catalogue", "priority": 6, "checkId": check_id, "family": b.check_family(check_id),
              "armId": arm_id, "part": r.get("part"), "title": b.check_title(check_id),
@@ -9865,7 +9866,7 @@ def compile_plan(bundle_dir: Path, verify: dict, settings: dict, pr: dict, bundl
 
     completed_readings = {(r.get("checkId"), r.get("armId")) for r in ev.get("completedCatalogues") or []}
     for key, reading in advice_by.items():
-        if key not in completed_readings and reading.get("label") == "AI reading of the author's page":
+        if key not in completed_readings and reading.get("label") == AUTHOR_READING_LABEL:
             un_add("author-reading", "Author advice unassessed", author_reading_text(reading),
                    {"readingStatus": reading.get("readingStatus"), "pages": reading.get("pages") or []},
                    reading.get("checkId"), reading.get("armId"))
