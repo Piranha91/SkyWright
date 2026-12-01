@@ -157,11 +157,13 @@ internal sealed class Launcher : IAsyncDisposable
     {
         if (RunTask is not { IsCompleted: false }) return RunChecked();
         if (!seenStop && RunStartedUtc is { } s && (now ?? DateTimeOffset.UtcNow) - s < StopGrace)
-            return "The scan has just started, so this did not stop it; press Stop again to stop it.";
+            return JustStarted;
         return AbortRun();
     }
 
     internal static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(1.5);
+    /// <summary>What a press on Stop that is taken as part of the start says (the page and the state tool alike).</summary>
+    internal const string JustStarted = "The scan has just started, so this did not stop it; press Stop again to stop it.";
     (string Key, PipeModel Model)? _endedModel;
 
     /// <summary>When the current (or last) scan started, and when the app saw it end (null while it runs).</summary>

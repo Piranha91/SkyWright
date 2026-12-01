@@ -340,7 +340,7 @@ internal static class LauncherView
         if (L.RunTask is { IsCompleted: false })
         {
             // Stop counts only for a single press made after the page drew "Stop" for this scan
-            if (!StartPage.StopClickCounts(_stopDrawnAt, _pressAt ?? DateTime.UtcNow, _pressAt is null ? 1 : _pressCount)) { _pressAt = null; return; }
+            if (!StartPage.StopClickCounts(_stopDrawnAt, _pressAt ?? DateTime.UtcNow, _pressAt is null ? 1 : _pressCount)) { _pressAt = null; Status.Text = Launcher.JustStarted; return; }   // said, not silently ignored
             _pressAt = null;
             Try(() => L.Main(seenStop: true));
             Status.Text = "";                                        // the line under the button says the scan was stopped
