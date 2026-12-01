@@ -94,6 +94,29 @@ public sealed partial class DeltaParentTests
         Assert.All(plan.Rows, x => Assert.Null(x.CannotWrite));
     }
 
+    // ---- S1: a held parent's own value against a different value below is named, never kept silently ----
+
+    /// <summary>The patch holds WaterMod's water height 123 and masters WaterMod; WaterMod is updated to 200. SkyWright
+    /// cannot tell the patch's value from one it carried before the update, so it keeps the patch's own value (the ruling)
+    /// and says so, naming the element, the patch's value, the plugin and its value, and how to take that one instead.</summary>
+    [Fact]
+    public void AHeldCellsOwnValueAgainstADifferentValueBelowIsNamed()
+    {
+        Assert.True(CoreApply(null).Success);
+        Save(Variant("WaterMod", c => c.WaterHeight = 200), Master);
+        var o = CoreWrite(null, false, extend: true);
+        Assert.True(o.Success, o.Error);
+        Assert.Equal(ModWater, WrittenCell(out _).WaterHeight);
+        Assert.NotNull(o.Warning);
+        Assert.Contains("the patch's own value", o.Warning);
+        Assert.Contains("WaterHeight 123", o.Warning);
+        Assert.Contains("'WaterMod.esp' sets 200", o.Warning);
+        Assert.Contains("take", o.Warning);
+        Assert.DoesNotContain("decision", o.Warning);
+        Assert.DoesNotContain("Lighting", o.Warning);   // the patch agrees with Lux there: not its own value
+        Assert.Equal("own", Assert.Single(o.ParentPlans).Rows.Single(r => r.Element == "WaterHeight").Why);
+    }
+
     /// <summary>Three plugins changing the lighting, where Lux is among LuxFix's masters and CityMod is not: LuxFix
     /// overrules Lux; CityMod and LuxFix do not know each other, so they conflict. Where LuxFix keeps Lux's value, it
     /// agrees with Lux, and Lux and CityMod conflict.</summary>

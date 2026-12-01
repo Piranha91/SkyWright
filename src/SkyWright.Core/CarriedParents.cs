@@ -125,6 +125,7 @@ internal static class CarriedParents
                 // and after every plugin whose change it carries; the destination never masters itself.
                 foreach (var m in plan.Masters) if (!string.Equals(m, destinationName, StringComparison.OrdinalIgnoreCase)) masters.Add(ModKey.FromFileName(m));
                 if (MastersSentence(plan, destinationName, headerBefore) is { } why) warnings.Add(why);
+                if (held is not null && OwnValuesSentence(plan, destinationName) is { } kept) warnings.Add(kept);
                 if (asked is not null) warnings.Add(ForwardSentence(plan, asked.Source));
             }
             var open = plans.Where(p => !p.Settled).ToList();
@@ -166,6 +167,20 @@ internal static class CarriedParents
                  : $"'{m}' because a choice overrules its value";
         });
         return $"{plan.RecordType} {FormIdToken.Of(plan.Record)} is built from each plugin's own changes, so '{destination}' also masters " + string.Join("; ", reasons) + ".";
+    }
+
+    /// <summary>The review's S1, as ruled (Transfer.MD 17:26:35): a parent the destination already holds keeps its own value
+    /// where it differs from what is below it, and says so, element by element, because SkyWright cannot tell a value set on
+    /// purpose from one it carried before a mod was updated. Null when the held copy keeps no such value.</summary>
+    static string? OwnValuesSentence(ParentPlan plan, string destination)
+    {
+        var own = plan.Rows.Where(r => r.Why == "own")
+            .Select(r => plan.Changes.FirstOrDefault(c => c.Property == r.Element && string.Equals(c.Plugin, destination, StringComparison.OrdinalIgnoreCase)))
+            .OfType<ParentChange>().ToList();
+        if (own.Count == 0) return null;
+        var parts = own.Select(c => $"{c.Property} {c.New.Text} where " + (c.MadeFrom is null ? c.Old.Text : $"'{c.MadeFrom}' sets {c.Old.Text}"));
+        return $"{plan.RecordType} {FormIdToken.Of(plan.Record)} keeps the patch's own value where it differs from what is below it: {string.Join("; ", parts)}. "
+             + "SkyWright cannot tell a value set on purpose from one carried before a mod was updated; to carry the value from below instead, take it from that plugin in the record conflict view.";
     }
 
     /// <summary>What a forward of a parent-type record carried: only the source's own changes.</summary>

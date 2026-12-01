@@ -47,7 +47,7 @@ public sealed record ParentSource(string Property, string Plugin, bool Taken)
 /// <see cref="Values"/> holds every provider's value (each plugin's own copy, so a plugin that did not change it shows the
 /// value it carries from below), <see cref="ChangedBy"/> the providers that changed it against what they were made from,
 /// <see cref="Result"/> the plugin whose value the patch ends with (null while a conflict or undecided change is open),
-/// <see cref="Why"/> one of "unchanged", "change", "agreed", "taken", "own", "conflict", "undecided", and
+/// <see cref="Why"/> one of "unchanged", "change", "agreed", "taken", "own" (the patch's own value, kept where it differs from below: SkyWright cannot tell it from a value carried before a mod was updated), "conflict", "undecided", and
 /// <see cref="CannotWrite"/> the sentence the write would refuse with for this element, before any write.</summary>
 public sealed record ParentRow(string Element, string Group, string? GroupSignature, string Label,
     IReadOnlyDictionary<string, ParentValue> Values, IReadOnlyList<string> ChangedBy, string? Result, string Why, string? CannotWrite);
