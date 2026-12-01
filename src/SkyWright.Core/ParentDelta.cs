@@ -312,8 +312,29 @@ public static class ParentDelta
     {
         Kind.Header => (record.MajorRecordFlagsRaw & e.Bit) != 0,
         Kind.Bit => At(record, e.Chain) is { } f ? (Convert.ToInt64(f, CultureInfo.InvariantCulture) & e.Bit) != 0 : null,
-        _ => e.Group.Length == 0 ? At(record, e.Chain) : new[] { At(record, e.Chain) }.Concat(e.Group.Select(g => g.GetValue(record))).ToArray(),
+        _ => e.Group.Length == 0 ? AsStored(record, e, At(record, e.Chain)) : new[] { At(record, e.Chain) }.Concat(e.Group.Select(g => g.GetValue(record))).ToArray(),
     };
+
+    /// <summary>The lists the field scope names unordered (unorderedLists: a cell's region list, whose order the editor
+    /// rewrites on save), by record type and element.</summary>
+    static readonly Lazy<HashSet<string>> Unordered = new(() =>
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        if (Scope.Value.TryGetProperty("unorderedLists", out var u) && u.ValueKind == JsonValueKind.Object)
+            foreach (var t in u.EnumerateObject())
+                foreach (var n in t.Value.EnumerateArray()) set.Add($"{t.Name}.{n.GetString()}");
+        return set;
+    });
+
+    /// <summary>An unordered list read as a set (the coordinator's ruling of 2026-11-30 on the cell's region list): its
+    /// entries in one fixed order, so two copies with the same entries in another order are one value; the copy written
+    /// keeps the order of the copy it is built from, since an equal value is never copied.</summary>
+    static object? AsStored(IMajorRecordGetter record, Element e, object? value)
+    {
+        if (value is not IEnumerable list || value is string || KindOf(record) is not { } k || !Unordered.Value.Contains($"{k.Concrete.Name}.{e.Id}"))
+            return value;
+        return list.Cast<object?>().OrderBy(x => x is IFormLinkGetter f ? f.FormKeyNullable?.ToString() : x?.ToString(), StringComparer.Ordinal).ToArray();
+    }
 
     /// <summary>The top-level sub-object an expanded element sits in, for the appear-or-vanish rule; null for a header bit.</summary>
     static object? HeadValue(IMajorRecordGetter record, Element e) => e.Kind == Kind.Header ? true : At(record, e.Chain.Take(1).ToArray());
