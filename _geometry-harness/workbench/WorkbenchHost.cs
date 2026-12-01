@@ -2903,10 +2903,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 bool staged = _session.Pending.Any(e => e.Ref == k);
                 string text = staged
                     ? _session.Line(new PendingEdit(k, _session.Pending.First(e => e.Ref == k).Before, _session.Current(k), _session.IsDisabled(k), _session.Pending.Last(e => e.Ref == k).Nudge), _session.RefOf(k).Ref.BaseEditorId)
-                    : _session.WrittenDisabled.Contains(k) ? $"written to {_session.Written[k].Patch}: {_session.RefOf(k).Ref.BaseEditorId ?? k.ToString()}, initially disabled (the plugin is not enabled)"
-                    : _session.WrittenNudged.Contains(k) ? NudgeRule.WrittenLine(_session.RefOf(k).Ref.BaseEditorId ?? k.ToString(), _session.Written[k].Patch, _session.NudgeRechecked(k))
-                    : _session.InPlaceOf(k) is not null ? $"written into {_session.Written[k].Patch} itself: {_session.RefOf(k).Ref.BaseEditorId ?? k.ToString()}"
-                    : $"written to {_session.Written[k].Patch}: {_session.RefOf(k).Ref.BaseEditorId ?? k.ToString()}";
+                    : _session.WrittenDisabled.Contains(k) ? $"written to {_session.Written[k].Patch}: {_session.NameOf(k)}, initially disabled (the plugin is not enabled)"
+                    : _session.WrittenNudged.Contains(k) ? NudgeRule.WrittenLine(_session.NameOf(k), _session.Written[k].Patch, _session.NudgeRechecked(k))
+                    : _session.InPlaceOf(k) is not null ? $"written into {_session.Written[k].Patch} itself: {_session.NameOf(k)}"
+                    : $"written to {_session.Written[k].Patch}: {_session.NameOf(k)}";
                 var revert = new Button { Content = "Revert", Margin = new Thickness(4, 0, 0, 0), ToolTip = staged ? "drop this object's staged edits" : "remove this object's override from its patch" };
                 var key = k;
                 revert.Click += async (_, _) =>
@@ -3008,7 +3008,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             var w = await WriterAsync();
             var net = _session.Net();
-            var (said, done) = await w.CommitIntoAsync(net, plugin, dryRun);
+            var (said, done) = await w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf);
             Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
             if (done is not null)
             {

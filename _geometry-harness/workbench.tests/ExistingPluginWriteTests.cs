@@ -782,4 +782,19 @@ public sealed class ExistingPluginWriteTests : IDisposable
         try { Assert.Equal(SkyWright.Patch.InPlaceBlock.Localized, (await lib.InPlaceTargetAsync("SwAeLoc.esp")).Block); }
         finally { await Task.Run(lib.Dispose); }
     }
+
+    [Fact]
+    public async Task A_refusal_for_a_plugin_that_does_not_win_names_the_object_as_the_edit_list_does()
+    {
+        await using var w = Writer();
+        var later = _w.Path_("LaterMod", EditWorld.Later);
+        var ex = await Record.ExceptionAsync(async () =>
+        {
+            using (EditingSettings.UseForTest(On))
+                await w.CommitIntoAsync([.. Move(84f), Move2(40f)], EditWorld.Edit, dryRun: false, nameOf: k => k == EditWorld.Ref2 ? "SwAeStatic" : k.ToString());
+        });
+        Assert.Equal(ExistingPlugin.NotWinner("SwAeStatic", EditWorld.Edit, EditWorld.Later), ex?.Message);
+        Assert.DoesNotContain(EditWorld.Ref2.ToString(), ex!.Message);
+        Assert.True(File.Exists(later));
+    }
 }

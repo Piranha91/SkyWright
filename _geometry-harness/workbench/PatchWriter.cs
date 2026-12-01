@@ -210,9 +210,12 @@ internal sealed class PatchWriter : IAsyncDisposable
     /// touched-record verify is always on), and the written plugin read back by Mutagen. What to say, in SkyWright's own
     /// sentences (the core's answer goes to the log), and what undo needs. The switches are read here and again where the
     /// write is made (<see cref="HousecarlLibrary.CallEditingAsync"/>), never taken from a caller.</summary>
+    /// <para><paramref name="nameOf"/>: an object's name as the edit list shows it (the refusals name it so).</para>
     internal async Task<(string Said, PluginEditWrite? Done)> CommitIntoAsync(IReadOnlyList<PendingEdit> net, string plugin, bool dryRun,
-                                                                             CancellationToken ct = default, DateTime? now = null)
+                                                                             CancellationToken ct = default, DateTime? now = null,
+                                                                             Func<Mutagen.Bethesda.Plugins.FormKey, string>? nameOf = null)
     {
+        nameOf ??= k => k.ToString();
         var settings = EditingSettings.Current;
         if (net.Count == 0) throw new InvalidOperationException("there are no staged edits to write; move, rotate or disable a reference first.");
         var (path, no) = ExistingPlugin.Resolve(Target, plugin, settings);
@@ -229,7 +232,7 @@ internal sealed class PatchWriter : IAsyncDisposable
         var (winners, _) = await WinnersAsync(net.Select(e => (e.Ref, (ViewProbe.RefPlacementEdit.Pose?)null)).ToList(), ct);
         foreach (var e in net)
             if (!winners.TryGetValue(e.Ref, out var winner) || !string.Equals(winner, name, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException(ExistingPlugin.NotWinner(e.Ref.ToString(), name, winner is { Length: > 0 } ? winner : null));
+                throw new InvalidOperationException(ExistingPlugin.NotWinner(nameOf(e.Ref), name, winner is { Length: > 0 } ? winner : null));
         Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) into the existing plugin '{plugin}' of {Target}");
         var masters = MastersOf(path!);
         var (said, done) = await ExistingPlugin.WriteAsync(Target, plugin, settings, dryRun, net.Select(e => e.Ref).Distinct().ToList(), async name =>

@@ -192,6 +192,9 @@ internal sealed class EditSession
     /// else where the scene was built from.</summary>
     internal RefPlacementEdit.Pose LoadOrderPose(FormKey key) => _placedBy.TryGetValue(key, out var p) ? p : RefPlacementEdit.BakedPose(RefOf(key).Ref);
 
+    /// <summary>An object's name as the Edits list shows it: its base's EditorID, else its FormKey.</summary>
+    internal string NameOf(FormKey key) => IsDrawn(key) ? RefOf(key).Ref.BaseEditorId ?? key.ToString() : key.ToString();
+
     /// <summary>After a write: the staged edits become written ones (stage-4 review M-1). <paramref name="into"/>: they were
     /// written into an existing plugin itself, so the load order places them there now.</summary>
     internal void MarkWritten(string patch, InPlaceMark? into = null)
