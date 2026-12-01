@@ -74,7 +74,17 @@ static class UnreadableAssets
         }
     }
 
-    public static IReadOnlyList<Entry> Entries { get { lock (Gate) return Found.ToArray(); } }
+    /// <summary>Everything this process recorded, by kind and asset: an archive extraction failure is recorded by whichever
+    /// read-ahead worker met it (TexturedScene.ReadAhead), in the order the workers finish, so the order found is not
+    /// stable between runs and is not given out.</summary>
+    public static IReadOnlyList<Entry> Entries
+    {
+        get
+        {
+            lock (Gate)
+                return Found.OrderBy(e => e.Kind, StringComparer.Ordinal).ThenBy(e => e.Asset, StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+    }
     public static int Count { get { lock (Gate) return Found.Count; } }
 
     /// <summary>Remember one, for the exit code and the report. Returns the entry either way, so a
@@ -128,7 +138,8 @@ static class UnreadableAssets
 
     public static IReadOnlyList<Entry> ShotNotDrawnByRule { get { lock (Gate) return ThisShotByRule.Values.ToArray(); } }
 
-    /// <summary>What this shot found, in the order it was found.</summary>
+    /// <summary>What this shot found, in the order it was found: <see cref="Classify"/> adds to it on the build's own thread,
+    /// after the render, in the order of its inputs; no read-ahead worker adds here.</summary>
     public static IReadOnlyList<Entry> ShotEntries { get { lock (Gate) return ThisShot.Values.ToArray(); } }
 
     // ------------------------------------------------------------------ classification
