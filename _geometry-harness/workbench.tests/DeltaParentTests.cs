@@ -21,7 +21,7 @@ namespace WorkbenchTests;
 /// the master's lighting, loading after Lux), WaterMod.esp (the cell's water height), the patch last.
 /// No production instance is read.</summary>
 [Trait("tier", "integration")]
-public sealed class DeltaParentTests : IDisposable
+public sealed partial class DeltaParentTests : IDisposable
 {
     readonly string _root = Path.Combine(Path.GetTempPath(), "sw-delta-" + Guid.NewGuid().ToString("N"));
     string Instance => Path.Combine(_root, "instance");
@@ -572,9 +572,9 @@ public sealed class DeltaParentTests : IDisposable
         Assert.Null(refusal);
         Assert.NotNull(plan);
         Assert.True(plan!.Settled);
-        Assert.Equal("DeltaMaster.esm", plan.MadeFromOf["Lux.esp"]);
-        Assert.Equal("DeltaMaster.esm", plan.MadeFromOf["CityMod.esp"]);
-        Assert.Null(plan.MadeFromOf["DeltaMaster.esm"]);
+        Assert.Equal(new[] { "DeltaMaster.esm" }, plan.MadeFromOf["Lux.esp"]);
+        Assert.Equal(new[] { "DeltaMaster.esm" }, plan.MadeFromOf["CityMod.esp"]);
+        Assert.Empty(plan.MadeFromOf["DeltaMaster.esm"]);
         var light = plan.Rows.Single(x => x.Element == "Lighting.AmbientColor");
         Assert.Equal(("Lux.esp", "change"), (light.Result, light.Why));
         Assert.Null(light.CannotWrite);
@@ -644,6 +644,9 @@ public sealed class DeltaParentTests : IDisposable
         Assert.Equal("Skyrim.esm", MadeFrom.Pole(touchers, "A.esp", masters));
         Assert.Null(MadeFrom.Pole(touchers, "Skyrim.esm", masters));
         Assert.Equal("A.esp", MadeFrom.Pole(touchers, "Off.esp", masters));   // a plugin not among the touchers reads them all
+        // what a plugin was built on: every master below it that holds the record, in load order (the Pole is the last)
+        Assert.Equal(new[] { "Skyrim.esm", "A.esp" }, MadeFrom.BuiltOn(touchers, "C.esp", masters));
+        Assert.Empty(MadeFrom.BuiltOn(touchers, "Skyrim.esm", masters));
     }
 
     [Fact]

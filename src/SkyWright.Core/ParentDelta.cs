@@ -13,8 +13,10 @@ namespace SkyWright.Core;
 /// <summary>One side of a change: whether the element holds a value, and that value in words (display only; never parsed back).</summary>
 public sealed record ParentValue(bool Present, string Text);
 
-/// <summary>One plugin's change to one element of a parent record, against the version it was made from
-/// (<see cref="MadeFrom"/>). <see cref="Property"/> is the element's path as the conflict view shows it ("WaterHeight",
+/// <summary>One plugin's change to one element of a parent record, against what the plugins it was built on together give
+/// for that element (<see cref="SkyWright.Core.MadeFrom.BuiltOn"/>): <see cref="MadeFrom"/> is the plugin whose value that
+/// is, or null where those plugins conflict on the element (then <see cref="Old"/> names each with its value, and this
+/// change settles them). <see cref="Property"/> is the element's path as the conflict view shows it ("WaterHeight",
 /// "Lighting.FogFar", "Flags.HasWater", "RecordFlags.CantWait"). <see cref="Complete"/> is false where a side could not
 /// be read in full (a localized string whose text did not resolve): such a change is never inferred, only taken by choice.</summary>
 public sealed record ParentChange(FormKey Record, string RecordType, string Property, string Plugin, string? MadeFrom,
@@ -63,8 +65,10 @@ public sealed record ParentPlan(FormKey Record, string RecordType, string Destin
     /// <summary>Every element in order, with every provider's value and the outcome: the record conflict view's rows.</summary>
     public IReadOnlyList<ParentRow> Rows { get; init; } = Array.Empty<ParentRow>();
 
-    /// <summary>Each provider's made-from plugin (null for the defining plugin), in provider order.</summary>
-    public IReadOnlyDictionary<string, string?> MadeFromOf { get; init; } = new Dictionary<string, string?>();
+    /// <summary>The plugins each provider was built on (<see cref="MadeFrom.BuiltOn"/>: its masters, transitively, that
+    /// hold the record, in load order; empty for the defining plugin), in provider order. A provider's change to an
+    /// element is measured against what these give together (<see cref="ParentChange.MadeFrom"/>).</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> MadeFromOf { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
 
     /// <summary>The elements this plan was made over (a sub-object that appears or vanishes is one), for the write.</summary>
     internal object? Units { get; init; }
@@ -75,9 +79,9 @@ public sealed record ParentPlan(FormKey Record, string RecordType, string Destin
 
 /// <summary>The parent-record rule (the owner's ruling of 2026-11-30, decisions 154 and 155, and the coordinator's
 /// granularity ruling): a parent record a patch carries (a CELL, WRLD or DIAL) is built element by element, an element
-/// being what SSEEdit shows as one editable value. Each plugin's elements that differ from the version it was made from
-/// are its intentional changes; a later plugin made from an earlier one supersedes it; two changes to one element that
-/// differ are a conflict, never resolved here. Contract and grouping: docs/architecture/write-path.md, "Delta-built
+/// being what SSEEdit shows as one editable value. Each plugin's elements that differ from what the plugins it was built
+/// on give together (the coordinator's M1 ruling) are its intentional changes, and overrule the changes it knew; two
+/// changes to one element that differ, neither plugin knowing the other, are a conflict, never resolved here. Contract and grouping: docs/architecture/write-path.md, "Delta-built
 /// parents"; every field copy goes through <see cref="WriteEngine"/>.</summary>
 public static class ParentDelta
 {
@@ -415,23 +419,25 @@ public static class ParentDelta
         var closures = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
         if (held is not null) closures[destination] = heldMasters ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         IReadOnlySet<string> Closure(string p) => closures.TryGetValue(p, out var c) ? c : closures[p] = MadeFrom.Closure(view, p);
-        var madeFrom = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // What each provider was built on: its masters (transitively) that hold the record, in load order (MadeFrom.BuiltOn).
+        var builtOn = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in providers)
         {
-            if (string.Equals(p, definer, StringComparison.OrdinalIgnoreCase)) continue;
-            var made = MadeFrom.Pole(providers, p, Closure(p));
-            if (made is null)
+            if (string.Equals(p, definer, StringComparison.OrdinalIgnoreCase)) { builtOn[p] = Array.Empty<string>(); continue; }
+            var on = MadeFrom.BuiltOn(providers, p, Closure(p));
+            if (on.Count == 0)
             {
                 refusal = $"cannot build parent {id}: '{p}' holds it but masters none of the plugins below it that hold it, so what it changed cannot be told; check its masters in MO2 and retry, nothing was written.";
                 return null;
             }
-            madeFrom[p] = made;
+            builtOn[p] = on;
         }
 
-        // A sub-object that appears or vanishes in any plugin's change is one element for this record: its members collapse.
+        // A sub-object that appears or vanishes in any plugin's copy against what it was built on is one element for this
+        // record: its members collapse.
         var collapsed = elements.Where(e => e.Expanded && e.Kind != Kind.Header).Select(e => e.Head).Distinct()
-            .Where(h => madeFrom.Any(kv => (HeadValue(got[kv.Key], elements.First(e => e.Head == h)) is null)
-                                           != (HeadValue(got[kv.Value], elements.First(e => e.Head == h)) is null)))
+            .Where(h => builtOn.Any(kv => kv.Value.Any(m => (HeadValue(got[kv.Key], elements.First(e => e.Head == h)) is null)
+                                                            != (HeadValue(got[m], elements.First(e => e.Head == h)) is null))))
             .ToHashSet(StringComparer.Ordinal);
         var units = new List<Element>();
         foreach (var e in elements)
@@ -442,15 +448,38 @@ public static class ParentDelta
                                Bit = 0, BitName = null, LayoutBound = LayoutBoundType(e.Chain[0].PropertyType), Expanded = false });
         }
 
-        // each provider's changes against what it was made from
+        // Each provider's changes, element by element, against what the plugins it was built on together give (the
+        // coordinator's M1 ruling): the changes it knew (by plugins among its masters) that no other change it knew
+        // overrules. None: the newest plugin it was built on gives the value. They agree: their value. Its value differs:
+        // its own change, overruling every change it knew. They conflict: whatever it holds is its own change, settling them.
         var changes = new List<ParentChange>();
-        foreach (var (p, made) in madeFrom)
-            foreach (var e in units)
+        foreach (var e in units)
+        {
+            var known = new List<ParentChange>();   // this element's changes so far, in load order
+            foreach (var p in providers)
             {
-                object? mine = Read(got[p], e), theirs = Read(got[made], e);
-                if (Same(mine, theirs)) continue;
-                changes.Add(new ParentChange(parent, kind.Words, e.Id, p, made, Value(theirs), Value(mine), !Unresolved(mine) && !Unresolved(theirs)));
+                var on = builtOn[p];
+                if (on.Count == 0) continue;   // the defining plugin
+                var knew = known.Where(c => on.Contains(c.Plugin, StringComparer.OrdinalIgnoreCase)).ToList();
+                var live = knew.Where(c => !knew.Any(o => !ReferenceEquals(o, c) && Closure(o.Plugin).Contains(c.Plugin))).ToList();
+                object? mine = Read(got[p], e);
+                ParentChange? change;
+                if (live.Any(c => !ReferenceEquals(c, live[^1]) && !Same(Read(got[c.Plugin], e), Read(got[live[^1].Plugin], e))))
+                    change = new ParentChange(parent, kind.Words, e.Id, p, null,
+                        new ParentValue(true, string.Join("; ", live.Select(c => $"'{c.Plugin}' sets {c.New.Text}"))), Value(mine),
+                        !Unresolved(mine) && live.All(c => c.Complete));
+                else
+                {
+                    string from = live.Count > 0 ? live[^1].Plugin : on[^1];
+                    object? theirs = Read(got[from], e);
+                    change = Same(mine, theirs) ? null
+                        : new ParentChange(parent, kind.Words, e.Id, p, from, Value(theirs), Value(mine), !Unresolved(mine) && !Unresolved(theirs));
+                }
+                if (change is null) continue;
+                known.Add(change);
+                changes.Add(change);
             }
+        }
 
         var takeFor = new Dictionary<string, ParentTake>(StringComparer.Ordinal);
         foreach (var t in takes ?? Array.Empty<ParentTake>())
@@ -531,11 +560,16 @@ public static class ParentDelta
             else if (takeFor.ContainsKey(e.Id)) why = "taken";
             else if (by.Count == 0) why = "unchanged";
             else if (held is not null && string.Equals(result, destination, StringComparison.OrdinalIgnoreCase)) why = "own";
-            else why = by.Count(b => Same(Read(got[b], e), Read(got[result!], e))) > 1 ? "agreed" : "change";
+            else
+            {
+                // "agreed" when more than one change nobody overruled holds the result's value
+                var standing = by.Where(b => !by.Any(o => !string.Equals(o, b, StringComparison.OrdinalIgnoreCase) && Closure(o).Contains(b)));
+                why = standing.Count(b => Same(Read(got[b], e), Read(got[result!], e))) > 1 ? "agreed" : "change";
+            }
             rows.Add(new ParentRow(e.Id, e.Head, GroupSignature(e), e.Kind == Kind.Bit ? e.BitName! : e.Kind == Kind.Header ? e.Id[(RecordFlags.Length + 1)..] : e.Path[^1],
                 values, by, result, why, result is null ? null : CannotWrite(e, kind.Words, parent, result, got, basePlugin)));
         }
-        var madeFromOf = providers.ToDictionary(p => p, p => madeFrom.TryGetValue(p, out var m) ? m : (string?)null, StringComparer.OrdinalIgnoreCase);
+        var madeFromOf = providers.ToDictionary(p => p, p => builtOn[p], StringComparer.OrdinalIgnoreCase);
         return new ParentPlan(parent, kind.Words, destination, basePlugin, providers, changes, conflicts, undecided, sources, masters)
             { Units = units, Chosen = chosen, Rows = rows, MadeFromOf = madeFromOf };
     }
