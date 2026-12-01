@@ -472,7 +472,9 @@ class Session:
         self._stderr.seek(0, os.SEEK_END)
         self._stderr.seek(max(0, self._stderr.tell() - 8192))
         lines = self._stderr.read(8192).decode("utf-8", errors="replace").strip().splitlines()
-        cause = lines[-1].removeprefix("REFUSED: ") if lines else ""
+        cause = next((line.strip() for line in reversed(lines)
+                      if line.strip().startswith(("REFUSED:", "Unhandled exception"))),
+                     lines[-1].strip() if lines else "").removeprefix("REFUSED: ")
         return Refusal(f"the record reader exited before answering request {self.n} ({method})"
                        + (f": {cause}" if cause else "."))
 

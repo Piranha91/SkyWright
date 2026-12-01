@@ -125,6 +125,19 @@ class OwnedReaderTests(unittest.TestCase):
         self.assertLess(len(str(refused.exception)), 9000)
         self.assertNotIn("\n", str(refused.exception))
 
+    def test_startup_failure_prefers_the_cause_over_trailing_stack_frames(self):
+        for cause in ("REFUSED: fixture input is missing; supply it and retry.",
+                      "Unhandled exception. FixtureError: the fixture input is missing"):
+            with self.subTest(cause=cause):
+                failed = Session.__new__(Session)
+                diagnostic = cause + "\n   at Fixture.Start()\n   at Fixture.Main()\n"
+                command = [sys.executable, "-c", "import sys; sys.stderr.write(" + repr(diagnostic) + ")"]
+                with self.assertRaises(Refusal) as refused:
+                    failed.__init__(command, {}, "stack-startup", deadline_s=5)
+                self.assertIn(cause.removeprefix("REFUSED: "), str(refused.exception))
+                self.assertNotIn("Fixture.Main", str(refused.exception))
+                self.assertNotIn("\n", str(refused.exception))
+
     def test_request_ids_are_echoed_and_bad_requests_do_not_end_the_conversation(self):
         for identity in ("read-string-id", 37, None):
             self.session._send({"jsonrpc": "2.0", "id": identity, "method": "tools/call",
