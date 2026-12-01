@@ -464,6 +464,25 @@ public sealed class StartPageWordsTests
                 }
                 runningOffers = Stop("geometry.route-cut") is not null;
                 doneOffers = Stop("geometry.object-overlap") is not null;
+                // for the record: the running tube's menu, opened for real beside a window off the screen (WB_RENDER_DIR)
+                if (Environment.GetEnvironmentVariable("WB_RENDER_DIR") is { Length: > 0 } dir)
+                {
+                    var menu = PipelineView.MenuOf("geometry.route-cut")!;
+                    var w = new Window { Width = 300, Height = 120, Left = -3000, Top = -3000, ShowActivated = false, ShowInTaskbar = false, WindowStyle = WindowStyle.None };
+                    w.Resources.MergedDictionaries.Add(Theme.Copy());
+                    w.Show();
+                    try
+                    {
+                        menu.PlacementTarget = w; menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Relative; menu.IsOpen = true; menu.UpdateLayout();
+                        PipelineView.Prepare(menu); menu.UpdateLayout();
+                        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(menu.ActualWidth), (int)Math.Ceiling(menu.ActualHeight), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                        bmp.Render(menu);
+                        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                        Directory.CreateDirectory(dir);
+                        using var fs = File.Create(Path.Combine(dir, "tube-menu-route-cut-running.png")); enc.Save(fs);
+                    }
+                    finally { menu.IsOpen = false; menu.PlacementTarget = null; w.Close(); }
+                }
                 Stop("geometry.route-cut")?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 aborted = l.AbortedChecks.Contains("geometry.route-cut");
                 words = Words(ui);
