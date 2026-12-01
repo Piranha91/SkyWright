@@ -223,6 +223,8 @@ internal static class LauncherView
         var tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         tick.Tick += (_, _) =>
         {
+            // nothing to read while the page is not shown and no scan runs (a running scan still feeds the top strip)
+            if (_built is { IsVisible: false } && L.RunTask is not { IsCompleted: false }) return;
             bool changed = Signature() != _seen;
             if (changed) Fill(); else Refresh();
             if (changed || ++_diskTicks % 30 == 0) ReadDisk();
@@ -231,6 +233,11 @@ internal static class LauncherView
         var outer = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = Theme.Brush(Theme.Panel) };
         // the mod list scrolls on its own, at most about 40% of the tab, so the probes stay in view below it
         outer.SizeChanged += (_, _) => ModScroll.MaxHeight = Math.Max(160, outer.ActualHeight * 0.4);
+        // a scroll the page did not make (the modder's wheel, bar or keys) stops the channel following the scan
+        outer.ScrollChanged += (_, e) =>
+        {
+            if (e.OriginalSource == outer && e.VerticalChange != 0 && (DateTime.UtcNow - _autoScrollAt).TotalMilliseconds > 700) _follow = false;
+        };
         return _built = outer;
     }
 
@@ -411,9 +418,42 @@ internal static class LauncherView
     /// <summary>Start a scan of the switched-on checks; what the start says goes behind Details, a refusal stays in view.</summary>
     static void Start()
     {
-        try { _started = L.RunChecked(); Status.Text = ""; }
+        try
+        {
+            L.RunChecked();
+            Status.Text = "";
+            // the page's own sentence for Details (the launcher's start sentence names probes), for this scan only
+            _started = $"This scan runs {L.RunChecks.Count} check{(L.RunChecks.Count == 1 ? "" : "s")} on {L.ScanMod ?? "the selected mod"}; its files are in {L.RunFolder}.";
+            _startedFolder = L.RunFolder;
+        }
         catch (InvalidOperationException ex) { Status.Text = ex.Message; }
         Fill();
+    }
+
+    static string? _startedFolder, _followFolder;
+    // the channel follows the scan (into view at the start, then the running check) until the modder scrolls by hand
+    static bool _follow;
+    static DateTime _autoScrollAt;
+    static string? _followed;
+
+    /// <summary>Bring the channel into view when a scan starts, and the running check's tube as the scan moves on, unless the
+    /// modder has scrolled by hand since the start.</summary>
+    static void FollowChannel(bool start = false)
+    {
+        if (!_follow || _built is not { IsVisible: true } outer) return;
+        var target = start ? null : PipelineView.Running();
+        if (!start && (target is null || target == _followed)) return;
+        _followed = start ? null : target;
+        outer.Dispatcher.BeginInvoke(() =>
+        {
+            if (!_follow) return;
+            _autoScrollAt = DateTime.UtcNow;
+            var el = (FrameworkElement)PipelineView.Element;
+            if (start || PipelineView.TubeElement(target!) is not { } tube)
+                // the channel's top: the main button and the lines just above it stay as close as the window allows
+                el.BringIntoView(new Rect(0, -120, Math.Max(1, el.ActualWidth), Math.Min(el.ActualHeight + 120, Math.Max(200, outer.ViewportHeight))));
+            else tube.BringIntoView(new Rect(0, -40, Math.Max(1, tube.ActualWidth), tube.ActualHeight + 80));
+        }, DispatcherPriority.Loaded);
     }
 
     static StartPage.Buttons Buttons(bool running, bool done, int clashes, bool one, string? blocked) => StartPage.For(running, done, clashes, one, blocked);
@@ -474,7 +514,7 @@ internal static class LauncherView
                 : withClashes == 0 ? $"No check found anything between {mod} and your load order." : $"{withClashes} check{(withClashes == 1 ? "" : "s")} found something between {mod} and your load order.";
         }
         else if (L.RunState == "aborted") first = $"You stopped the scan after {m.Done} of {m.Planned} checks; the button starts a new one.";
-        else if (L.RunState == "refused") first = L.RunRefusal;
+        else if (L.RunState == "refused") first = StartPage.FailedLine;
         else if (one) { first = "Every check runs unless you switch it off below."; details = false; }
         string key = $"{first}|{second}|{details}|{include}";
         if (key != _lines)
@@ -498,16 +538,21 @@ internal static class LauncherView
         var said = new List<string>();
         if (L.PrepNote is { } pn) said.Add(char.ToUpperInvariant(pn[0]) + pn[1..] + ".");
         if (L.ScopeNote is { } sn) said.Add(sn);
-        if (running && L.PipelineLine() is { } pl) said.Add("Now: " + pl + ".");
-        if (_started is { } st) said.Add(char.ToUpperInvariant(st[0]) + st[1..] + (st.EndsWith('.') ? "" : "."));
-        if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
+        if (running) said.Add("Now: " + ScanPipeline.TopLine(m) + ".");
+        // the start sentence only for the scan the main button started (not one started from Advanced)
+        if (_started is { } st && _startedFolder == L.RunFolder) said.Add(st);
+        if (!running && L.RunState == "refused" && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
+        else if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
         if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
         DetailsText.Text = string.Join(Environment.NewLine + Environment.NewLine, said);
         DetailsText.Visibility = _details && details && first is not null && said.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         PipelineView.Show(m, mod, L.Usual);
+        // a scan just started (from the main button, Advanced or the state tools): the channel comes into view and follows it
+        if (running && L.RunFolder != _followFolder) { _followFolder = L.RunFolder; _follow = true; FollowChannel(start: true); }
+        else if (running) FollowChannel(); else _follow = false;
         PipelineView.Element.Visibility = one || running || L.RunFolder is not null ? Visibility.Visible : Visibility.Collapsed;
         // the top strip: checks finished of checks planned, and the scan's time since it started
-        if (running) Loading.Set("run", ScanPipeline.TopLine(m), m.Planned == 0 ? 0 : (double)m.Done / m.Planned);
+        if (running) Loading.Set("run", ScanPipeline.TopLine(m), ScanPipeline.Bar(m));
         else if (done && m.Phase == "done") Loading.Set("run", ScanPipeline.TopLine(m), 1);
         else Loading.Clear("run");
     }
@@ -522,8 +567,7 @@ internal static class LauncherView
         ModSearch.Text = named.Count == 1 ? named[0] : "";
         FilterMods();
         ModScroll.BringIntoView();
-        Status.Text = named.Count == 0 ? "Tick the disabled mods in the list to check them together with " + (L.ScanMod ?? "the mod") + " in the next scan."
-            : $"Tick the disabled mods in the list to check them together in the next scan; the scan names {string.Join(", ", named)}.";
+        Status.Text = StartPage.IncludeLine(L.ScanMod ?? "the mod", named);
     }
 
     /// <summary>Each tile's switch, reason, dot, progress, ETA and buttons, from the launcher's state now.</summary>
@@ -602,7 +646,16 @@ internal static class StartPage
     /// window keeps one set of results open (the launcher's RunBlocker), so a new scan needs SkyWright started again.</summary>
     internal const string AgainNote = "To check again, close SkyWright and open it again; this window keeps this scan's results open.";
     internal const string ScanNote = "To start a scan, close SkyWright and open it again; this window has results open.";
-    internal const string BlockedTip = "This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";
+    /// <summary>The failed state's one sentence; what the scan itself said is behind Details with its log.</summary>
+    internal const string FailedLine = "The scan stopped before it finished; Details has what it said and its log, and the button starts a new scan.";
+
+    /// <summary>What Include some says: the main button checks one mod at a time, so checking the mod together with disabled
+    /// mods is a scan started from Advanced (Run all) with them ticked; the scan's named ones are listed.</summary>
+    internal static string IncludeLine(string mod, IReadOnlyList<string> named) => named.Count == 0
+        ? $"The main button checks one mod at a time; to check {mod} together with disabled mods, tick them in the list and start the scan from Advanced with Run all."
+        : $"The main button checks one mod at a time; to check {mod} together with {string.Join(", ", named)}, tick them in the list and start the scan from Advanced with Run all.";
+
+    internal const string BlockedTip ="This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";
 
     internal static Buttons For(bool running, bool done, int clashes, bool one, string? blocked)
     {

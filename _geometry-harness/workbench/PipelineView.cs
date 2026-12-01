@@ -55,6 +55,7 @@ internal static class PipelineView
         bool ready = m.Phase == "ready";
         var shape = (ready ? "R|" : "S|") + string.Join(",", m.Checks.Select(c => c.Id + ":" + (c.Bypass ?? "")));
         if (shape != _shape) { _shape = shape; Build(m, ready); }
+        _running = m.Checks.FirstOrDefault(c => c.State == "running")?.Id;
         int row = 0;
         // Getting ready: four parts, the one going now working
         var prep = Tubes["prep"];
@@ -279,8 +280,10 @@ internal static class PipelineView
         Flow.BeginAnimation(TranslateTransform.XProperty, a);
     }
 
-    /// <summary>Stop the stripes now (the window was minimised); the next refresh starts them again when it should.</summary>
-    internal static void Pause() { _animating = false; Flow.BeginAnimation(TranslateTransform.XProperty, null); }
+    /// <summary>The check running now (drawn last), or null; and a check's tube, for the page to bring into view.</summary>
+    internal static string? Running() => _running;
+    internal static FrameworkElement? TubeElement(string id) => Tubes.TryGetValue(id, out var t) ? t.Shell : null;
+    static string? _running;
 
     /// <summary>Whether the stripes are moving now, for the state tools and the cost measurement.</summary>
     internal static bool Animating => _animating;
