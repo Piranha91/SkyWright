@@ -1,7 +1,7 @@
 from pathlib import Path
 import hashlib, json, sys
 stage = Path(__file__).resolve().parent
-checkout = Path('S:/Dev/SkyWright/.claude/worktrees/codex-decouple-2f')
+checkout = Path(sys.argv[1]).resolve()  # location parameterized after capture; private original retained
 sys.path.insert(0, str(checkout / 'integration' / 'housecarl'))
 import skywright_paths as SW
 from evalrecords import Session

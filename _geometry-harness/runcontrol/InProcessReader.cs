@@ -33,10 +33,14 @@ public sealed class InProcessWire : IReaderWire
     readonly LoadOrderService _svc;
     readonly Queue<string> _out = new();
     readonly string _serverName;
+    readonly string _serverVersion;
+    readonly bool _externalCaller;
 
-    public InProcessWire(PyDict env, string serverName = InProcessReader.ServerName)
+    public InProcessWire(PyDict env, string serverName = InProcessReader.ServerName, string? serverVersion = null, bool externalCaller = false)
     {
         _serverName = serverName;
+        _serverVersion = serverVersion ?? InProcessReader.Identity;
+        _externalCaller = externalCaller;
         string Need(string k) => env.Get(k) is { } v && PyValue.Truthy(v) ? Ev.Str(v)
             : throw new IOException($"the in-process reader needs {k} in its environment, which names the folder it reads");
         string corpus = Checkout.Corpus;
@@ -62,7 +66,7 @@ public sealed class InProcessWire : IReaderWire
                     w.WriteStartObject("capabilities"); w.WriteEndObject();
                     w.WriteStartObject("serverInfo");
                     w.WriteString("name", _serverName);
-                    w.WriteString("version", InProcessReader.Identity);
+                    w.WriteString("version", _serverVersion);
                     w.WriteEndObject();
                 });
                 break;
@@ -74,7 +78,14 @@ public sealed class InProcessWire : IReaderWire
                     foreach (var kv in a.EnumerateObject()) args[kv.Name] = kv.Value.Clone();
                 string answer; bool error = false;
                 try { answer = ReadToolCalls.Invoke(_svc, tool, args); }
-                catch (InvalidOperationException ex) { answer = "error: " + ex.Message; error = true; }
+                catch (InvalidOperationException ex)
+                {
+                    const string blame = "this is a fault in SkyWright.";
+                    string message = ex.Message;
+                    if (_externalCaller && message.EndsWith(blame, StringComparison.Ordinal))
+                        message = message[..^blame.Length] + "check the tool name and argument names and types, then retry.";
+                    answer = "error: " + message; error = true;
+                }
                 Answer(id, w =>
                 {
                     w.WriteStartArray("content");

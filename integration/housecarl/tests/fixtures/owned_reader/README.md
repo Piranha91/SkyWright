@@ -31,3 +31,14 @@ The owned reader truthfully identifies itself as `SkyWright record reader` with
 the loaded owned-assembly identity. Unlike the pin, it advertises no logging or
 dynamic tool-list capability, emits no startup notifications and only accepts
 the three read calls. These envelope changes do not alter the tool bodies.
+
+The original automatic-spill and explicit-file JSONL artifacts are now retained as `spill.jsonl` and `to-file.jsonl`,
+with hashes in provenance. They come from the original private capture, not a new server run. The parity check compares
+every normalized header and row byte, in addition to the reply body and row count. The capture helper's checkout path
+is parameterized after capture, and the two provenance commands redact only that location; private originals remain
+in `stage-4/fixture-provenance-originals`.
+
+The stdio reader's version label now says SkyWright stdio record reader while retaining the shared content identity.
+Caller argument mistakes receive a caller remedy; the in-process app binder keeps its prior wording. Pin extra-argument
+handling was not captured, so no parity claim is made for that error envelope. `stable_body` is a deliberate JSON subset
+of BinderContractTests.Canon; keeping the normalization classes aligned remains a documented maintenance limitation.

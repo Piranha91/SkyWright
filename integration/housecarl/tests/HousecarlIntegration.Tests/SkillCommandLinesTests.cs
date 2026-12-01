@@ -12,7 +12,8 @@ namespace SkyWright.Engine.Tests;
 /// <list type="bullet">
 /// <item>houseCARL's MCP tools: tools/list from a server explicitly named by WB_HOUSECARL_LAUNCH, its parameters,
 /// and explicit object members in its inputSchema (including plugins=). Opaque schemas and MCP lines with no named
-/// server are listed as unchecked, by name; a named server that fails is a failed check.</item>
+/// server or without SKYWRIGHT_TEST_NAMED_SERVER=1 are listed as unchecked, by name;
+/// an opted-in named server that fails is a failed check.</item>
 /// <item>Python tools: argparse's own --help, per subcommand.</item>
 /// <item>evalcontrol: the per-verb table its parser consults (Args.Takes), from the module's built evalcontrol.dll.</item>
 /// <item>runcontrol, switchprobe, nearprobe (plain args[i] parsers, no per-verb table): their row in docs/run-coverage.json,
@@ -60,13 +61,16 @@ public sealed class SkillCommandLinesTests
         readonly Dictionary<string, Options?> _options = new(StringComparer.Ordinal);
         readonly string _checkout;
         public string? McpUnchecked { get; }
+        public string McpSource { get; }
 
-        public static async Task<Known> Named() => new(await NamedServerTools.ReadAsync(Environment.GetEnvironmentVariable("WB_HOUSECARL_LAUNCH")));
+        public static async Task<Known> Named() => new(await NamedServerTools.ReadAsync(Environment.GetEnvironmentVariable("WB_HOUSECARL_LAUNCH"),
+            allowLaunch: Environment.GetEnvironmentVariable("SKYWRIGHT_TEST_NAMED_SERVER") == "1"));
 
         public Known(NamedServerTools listing)
         {
             _checkout = Checkout();
             McpUnchecked = listing.UncheckedReason;
+            McpSource = listing.SourceLabel;
             foreach (var (name, schema) in listing.Schemas)
                 Tools[name] = new Tool(name, schema.TryGetProperty("properties", out var props)
                     ? props.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.Ordinal)
@@ -299,15 +303,15 @@ public sealed class SkillCommandLinesTests
         Tool? NamedTool(Line line, string name)
         {
             if (k.McpUnchecked is { } why) { r.Unchecked.Add($"line {line.At}: {name} ({why})"); return null; }
-            if (!k.Tools.TryGetValue(name, out var tool)) { r.Problems.Add($"line {line.At}: the named server advertises no tool {name}"); return null; }
-            r.Checked.Add($"line {line.At}: {name} (named server tools/list)");
+            if (!k.Tools.TryGetValue(name, out var tool)) { r.Problems.Add($"line {line.At}: {k.McpSource} contains no tool {name}"); return null; }
+            r.Checked.Add($"line {line.At}: {name} ({k.McpSource})");
             return tool;
         }
 
         void Parameter(Line l, Tool tool, string key, string value)
         {
             if (!tool.Parameters.TryGetValue(key, out var schema)) { r.Problems.Add($"line {l.At}: {tool.Name} has no parameter {key}= ({l.Text})"); return; }
-            r.Checked.Add($"line {l.At}: {tool.Name} {key}= (named server inputSchema)");
+            r.Checked.Add($"line {l.At}: {tool.Name} {key}= ({k.McpSource} inputSchema)");
             if (!value.TrimStart().StartsWith('{')) return;
             var members = ObjectKeys(value.Trim());
             if (schema.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object)
@@ -551,7 +555,9 @@ public sealed class SkillCommandLinesTests
     {
         const string good = "```\nhousecarl_records(plugins={\"names\":[\"A.esp\"]})\n```";
         var k = RecordedKnown();
-        Assert.Empty(Resolve(good, SkillDir(), k).Problems);
+        var recorded = Resolve(good, SkillDir(), k);
+        Assert.Empty(recorded.Problems);
+        Assert.All(recorded.Checked, line => Assert.Contains("recorded tools/list snapshot", line));
         Assert.Contains(Resolve(good.Replace("names", "nmaes"), SkillDir(), k).Problems, p => p.Contains("nmaes"));
         Assert.Contains(Resolve(good.Replace("housecarl_records", "housecarl_recrods"), SkillDir(), k).Problems, p => p.Contains("housecarl_recrods"));
         var full = Resolve(SkillText(), SkillDir(), k);

@@ -1,6 +1,6 @@
 {
   "pin": "0ddd0592",
-  "command": "S:\\Dev\\SkyWright\\.claude\\worktrees\\codex-decouple-2f\\integration\\housecarl\\bin\\Release\\Tools\\housecarl-mcp\\housecarl-mcp.exe",
+  "command": "<CHECKOUT>\\integration\\housecarl\\bin\\Release\\Tools\\housecarl-mcp\\housecarl-mcp.exe",
   "fullSha256": "924ccfc716c60af66a3d86c0865d1aa13e8fbfbb8ac6e999cf7a980936258a8e",
   "scope": "tools/list only, synthetic private instance, no tools/call",
   "selected": [
@@ -11,5 +11,6 @@
     "housecarl_check",
     "housecarl_records"
   ],
-  "notTools": []
+  "notTools": [],
+  "commandRedaction": "Only the checkout location is replaced; original metadata retained privately in stage-4/fixture-provenance-originals."
 }

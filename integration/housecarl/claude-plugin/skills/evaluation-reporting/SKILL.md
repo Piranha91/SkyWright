@@ -350,7 +350,7 @@ about a planned camera admits its frames.
 
 ### Reading author requirements and advice
 
-For `patch.author-advice`, use the module's `pagetext` and `pagetext/AUTHOR-READING.md` contract. Prepare full saved
+For `patch.author-advice`, use the module's `pagetext` and `SW/integration/housecarl/pagetext/AUTHOR-READING.md` contract. Prepare full saved
 provider archives for the target and every required neighbour, with the baseline profile facts. Read each whole
 cleaned description and its requirements before proposing claims; keep whose page each passage belongs to.
 Record the exact quotes, passage ids, Unicode spans and text hashes, the names as written, proposed identities and

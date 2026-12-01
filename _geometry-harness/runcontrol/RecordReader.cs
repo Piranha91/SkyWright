@@ -9,6 +9,9 @@ namespace RunControl;
 /// Explicit service folders are required, and opening this transport creates no run-log entry.</summary>
 public static class RecordReader
 {
+    static readonly Lazy<string> Identity = new(() => SkyWright.Patch.HousecarlCalls.NamedIdentityOf(
+        "SkyWright stdio record reader", SkyWright.Patch.HousecarlCalls.AssemblyPaths.ToArray()));
+
     public static int Run(string[] args)
     {
         if (args.Length != 0)
@@ -21,7 +24,7 @@ public static class RecordReader
                                       "HouseCarl__Mo2InstanceDir", "HouseCarl__OverwriteDir" })
             if (Environment.GetEnvironmentVariable(key) is { } value) env[key] = value;
         InProcessWire wire;
-        try { wire = new InProcessWire(env, "SkyWright record reader"); }
+        try { wire = new InProcessWire(env, "SkyWright record reader", Identity.Value, externalCaller: true); }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"REFUSED: the record reader could not open its inputs ({OneLine(ex.Message)}); check the reader folders and SkyWright build, then retry.");

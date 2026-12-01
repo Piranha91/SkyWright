@@ -60,6 +60,11 @@ class OwnedReaderTests(unittest.TestCase):
                     lines = path.read_text(encoding="utf-8-sig").splitlines()
                     self.assertEqual(spill["row_count"], len(lines) - 1)
                     self.assertTrue(spill["complete"])
+                    actual_rows = path.read_bytes().decode("utf-8-sig")
+                    expected_rows = (FIXTURES / (name + ".jsonl")).read_bytes().decode("utf-8-sig")
+                    provenance = json.loads((FIXTURES / "provenance.json").read_bytes())
+                    pin_root = Path(provenance["environment"]["HouseCarl__DataDir"]).parent
+                    self.assertEqual(stable_body(expected_rows, pin_root), stable_body(actual_rows, self.root))
         self.assertEqual(self.before, snapshot(self.root))
 
     def test_writes_and_unknown_tools_are_refused_without_touching_inputs(self):
@@ -93,6 +98,8 @@ class OwnedReaderTests(unittest.TestCase):
         server = self.session.resp[0]["result"]["serverInfo"]
         self.assertEqual("SkyWright record reader", server["name"])
         self.assertIn("SkyWright.Patch", server["version"])
+        self.assertTrue(server["version"].startswith("SkyWright stdio record reader "))
+        self.assertNotIn("in-process houseCARL", server["version"])
         count = len(self.session.resp)
         self.session._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.session.call("tools/call", {"name": "not_a_tool", "arguments": {}})
@@ -111,6 +118,14 @@ class OwnedReaderTests(unittest.TestCase):
         reply = self.session.call("tools/call", {"name": "housecarl_records", "arguments": {
             "formids": ["000800:ReaderFixture.esp"], "format": "json"}})
         self.assertIn("ReaderFixture0000", reply["result"]["content"][0]["text"])
+
+    def test_bad_external_arguments_name_the_callers_remedy(self):
+        reply = self.session.call("tools/call", {"name": "housecarl_records", "arguments": {"formid": "typo"}})
+        self.assertTrue(reply["result"]["isError"])
+        text = reply["result"]["content"][0]["text"]
+        self.assertIn("formid", text)
+        self.assertIn("check the tool name and argument names and types", text)
+        self.assertNotIn("fault in SkyWright", text)
 
     def test_file_reply_can_be_read_back_and_eof_releases_the_plugin(self):
         self.session.tool("housecarl_records", {"formids": ["000800:ReaderFixture.esp"],

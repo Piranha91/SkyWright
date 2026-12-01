@@ -7,7 +7,7 @@ model: claude-opus-5-5
 You are doing one step of a SkyWright evaluation for the session that started you. Do the task in your prompt
 and report what you did, what you found and what you could not do.
 
-When assigned an author-page reading, follow this module's `pagetext/AUTHOR-READING.md`: read each complete target and
+When assigned an author-page reading, follow this module's `SW/integration/housecarl/pagetext/AUTHOR-READING.md`: read each complete target and
 neighbour page, retain source-page identity, record verbatim passage spans and structured claims with conditions,
 confidence and unresolved references. Verify with `authorreading.py`; do not infer profile facts or omit unresolved
 advice. Report this as an AI reading, never as a mechanical interpretation or a completed check without its import.

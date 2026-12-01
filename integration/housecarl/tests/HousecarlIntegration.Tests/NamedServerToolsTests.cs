@@ -37,7 +37,7 @@ public sealed class NamedServerToolsTests
             {
                 command = "python", args = new[] { script, fixture, trace }, env = new Dictionary<string, string> { ["SW_SCHEMA_TOKEN"] = "descriptor-value" },
             }));
-            var got = await NamedServerTools.ReadAsync(launch);
+            var got = await NamedServerTools.ReadAsync(launch, allowLaunch: true);
             using var expected = JsonDocument.Parse(File.ReadAllText(fixture));
             var schemas = NamedServerTools.FromJson(expected.RootElement).Schemas;
             Assert.Null(got.UncheckedReason);
@@ -57,8 +57,18 @@ public sealed class NamedServerToolsTests
     public async Task A_named_but_missing_launch_is_a_failure_not_an_unchecked_success()
     {
         string missing = Path.Combine(Path.GetTempPath(), "sw-missing-launch-" + Guid.NewGuid().ToString("N") + ".json");
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => NamedServerTools.ReadAsync(missing));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => NamedServerTools.ReadAsync(missing, allowLaunch: true));
         Assert.Contains("tools/list could not be read", ex.Message);
         Assert.Contains("WB_HOUSECARL_LAUNCH", ex.Message);
+        Assert.Contains(Path.GetFileName(missing), ex.Message);
+        Assert.DoesNotContain("\n", ex.Message);
+    }
+
+    [Fact]
+    public async Task A_client_entry_alone_does_not_opt_the_test_into_launching_it()
+    {
+        var result = await NamedServerTools.ReadAsync("this-descriptor-must-not-be-opened.json");
+        Assert.Empty(result.Schemas);
+        Assert.Contains("SKYWRIGHT_TEST_NAMED_SERVER=1", result.UncheckedReason);
     }
 }

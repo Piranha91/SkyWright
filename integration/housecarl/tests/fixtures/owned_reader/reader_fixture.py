@@ -51,7 +51,9 @@ def calls(root):
 
 
 def stable_body(text, root):
-    # Only fixture location and volatile fields already named by the binder's Canon contract.
+    # Owner: _geometry-harness/workbench.tests/BinderContractTests.cs, Canon.
+    # This JSON-only test subset deliberately repeats its normalization classes; keep changes aligned.
+    # Drift is a documented test-maintenance limit, not a second production normalization rule.
     # Keep whitespace, member order, number spelling, text and all other reply bytes untouched.
     full = str(root.resolve())
     for spelling in (full.replace('\\', '\\\\'), full, full.replace('\\', '/')):

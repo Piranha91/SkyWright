@@ -91,13 +91,16 @@ public static class HousecarlCalls
     /// <summary>A fingerprint of houseCARL's code: the SHA-256 of each assembly file's bytes, hashed together in order
     /// (the files' names are shown, not hashed). It changes whenever either assembly's bytes change, so a decision or a
     /// bundle keyed on it sees a new houseCARL build.</summary>
-    public static string IdentityOf(params string[] assemblies)
+    public static string IdentityOf(params string[] assemblies) => NamedIdentityOf("in-process houseCARL", assemblies);
+
+    /// <summary>The same content identity, labelled by the transport that exposes it.</summary>
+    public static string NamedIdentityOf(string label, params string[] assemblies)
     {
         if (assemblies.FirstOrDefault(a => string.IsNullOrEmpty(a) || !File.Exists(a)) is { } bad)
             throw new InvalidOperationException($"houseCARL's code is not a file this program can read ('{bad}'), so what reads and writes cannot be named; reinstall SkyWright.");
         var hashes = assemblies.Select(a => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(a))).ToLowerInvariant()).ToList();
         var whole = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", hashes)))).ToLowerInvariant();
-        return $"in-process houseCARL {whole[..16]} ({string.Join(", ", assemblies.Select((a, i) => $"{Path.GetFileName(a)} {hashes[i][..12]}"))})";
+        return $"{label} {whole[..16]} ({string.Join(", ", assemblies.Select((a, i) => $"{Path.GetFileName(a)} {hashes[i][..12]}"))})";
     }
 
     /// <summary>The JSON options each argument is converted with (JSON to the parameter's type). Until stage 2c the binder

@@ -5,12 +5,14 @@ using ModelContextProtocol.Client;
 namespace SkyWright.Engine.Tests;
 
 /// <summary>Tool schemas advertised by an explicitly named installed server, never by a built pin or guessed client entry.</summary>
-internal sealed record NamedServerTools(IReadOnlyDictionary<string, JsonElement> Schemas, string? UncheckedReason)
+internal sealed record NamedServerTools(IReadOnlyDictionary<string, JsonElement> Schemas, string? UncheckedReason, string SourceLabel = "named server")
 {
-    public static async Task<NamedServerTools> ReadAsync(string? launchFile)
+    public static async Task<NamedServerTools> ReadAsync(string? launchFile, bool allowLaunch = false)
     {
         if (string.IsNullOrWhiteSpace(launchFile))
             return new(new Dictionary<string, JsonElement>(), "no server named: set WB_HOUSECARL_LAUNCH to its {command, args, env} JSON to check MCP lines");
+        if (!allowLaunch)
+            return new(new Dictionary<string, JsonElement>(), "named-server test launch disabled: set SKYWRIGHT_TEST_NAMED_SERVER=1 to opt in");
         try
         {
             var launch = HousecarlLaunch.Locate(launchFile, "", Directory.GetCurrentDirectory());
@@ -25,10 +27,11 @@ internal sealed record NamedServerTools(IReadOnlyDictionary<string, JsonElement>
         }
         catch (Exception ex)
         {
-            throw new InvalidOperationException($"the named server's tools/list could not be read ({ex.GetType().Name}); check WB_HOUSECARL_LAUNCH and retry.", ex);
+            string cause = string.Join(" ", ex.Message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
+            throw new InvalidOperationException($"the named server's tools/list could not be read ({ex.GetType().Name}: {cause}); check WB_HOUSECARL_LAUNCH and retry.", ex);
         }
     }
 
     public static NamedServerTools FromJson(JsonElement root) => new(root.GetProperty("tools").EnumerateArray()
-        .ToDictionary(t => t.GetProperty("name").GetString()!, t => t.GetProperty("inputSchema").Clone(), StringComparer.Ordinal), null);
+        .ToDictionary(t => t.GetProperty("name").GetString()!, t => t.GetProperty("inputSchema").Clone(), StringComparer.Ordinal), null, "recorded tools/list snapshot");
 }
