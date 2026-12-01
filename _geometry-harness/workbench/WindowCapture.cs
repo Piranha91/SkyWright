@@ -59,4 +59,41 @@ internal static class WindowCapture
         enc.Save(f);
         return (w, h);
     }
+
+    /// <summary>Save the screen's pixels over <paramref name="window"/>'s client area as PNG, as the screen shows them: an open
+    /// menu or submenu (its own popup window) is in the picture. What covers the window on screen is in it too, so the window
+    /// is brought to the front first. Returns the size in device pixels.</summary>
+    internal static (int W, int H) SaveScreenArea(Window window, string path)
+    {
+        if (window.ActualWidth <= 0 || PresentationSource.FromVisual(window) is null)
+            throw new InvalidOperationException("the window is not on screen, so its area cannot be captured.");
+        var tl = window.PointToScreen(new Point(0, 0));
+        var br = window.PointToScreen(new Point(((FrameworkElement)window.Content).ActualWidth, ((FrameworkElement)window.Content).ActualHeight));
+        int x = (int)tl.X, y = (int)tl.Y, w = (int)Math.Ceiling(br.X - tl.X), h = (int)Math.Ceiling(br.Y - tl.Y);
+        IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), bmp = CreateCompatibleBitmap(screen, w, h);
+        try
+        {
+            var old = SelectObject(mem, bmp);
+            // CAPTUREBLT: layered windows (a popup with transparency) are copied too
+            if (!BitBlt(mem, 0, 0, w, h, screen, x, y, 0x00CC0020 | 0x40000000)) throw new InvalidOperationException("the screen could not be copied.");
+            SelectObject(mem, old);
+            var src = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            using var f = File.Create(path);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(src));
+            enc.Save(f);
+            return (w, h);
+        }
+        finally { DeleteObject(bmp); DeleteDC(mem); ReleaseDC(IntPtr.Zero, screen); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hWnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int w, int h);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int rop);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr hdc);
 }

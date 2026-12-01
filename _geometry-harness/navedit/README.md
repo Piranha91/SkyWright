@@ -16,7 +16,7 @@ navedit --selftest
   PLAN.json; it writes nothing else. Each navmesh comes out `planned`, with the write ops, or `refused`, with one
   sentence per reason. Exit 0 when all are planned, 1 when any is refused, 2 when the inputs cannot be read.
 - **`write`** writes the plan into a new patch plugin through houseCARL core's write engine, in this process, with no
-  server. Each carried cell and worldspace is forwarded from its winner, and the patch is read back. Exit 0 only when
+  server. Each carried cell and worldspace is built from each plugin's own changes (ParentDelta), and the patch is read back. Exit 0 only when
   the read-back holds. It refuses:
   - a plan made on a different load order;
   - a plan with any refused edit;
@@ -29,7 +29,7 @@ navedit --selftest
     kept triangle's cover fields are its winner's;
   - an edited navmesh's box is the used vertices' extent and its grid is `NavGrid`'s; a navmesh whose links alone
     changed keeps its winner's grid and box;
-  - the patch carries no other navmesh, and every carried record equals its winner.
+  - the patch carries no other navmesh, and every carried cell and worldspace holds its parent plan (ParentDelta.ReadBack: settled, every element the plan's result, no value no plugin below holds; a failing element names the take that fixes it), and any other carried record equals its winner.
 
 The profile comes from the flags, then the environment and the config `HOUSECARL_HARNESS_CONFIG` names, as for the other probes.
 

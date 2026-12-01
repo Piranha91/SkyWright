@@ -29,7 +29,7 @@ public sealed class R3Bundle : IDisposable
     public R3Bundle()
     {
         var gen = Path.Combine(Checkout(), "_geometry-harness", "tests", "fixtures", "evalreport", "make_report_fixtures.py");
-        var psi = new ProcessStartInfo("python") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo("python") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         psi.ArgumentList.Add(gen); psi.ArgumentList.Add("--out"); psi.ArgumentList.Add(Root); psi.ArgumentList.Add("--only"); psi.ArgumentList.Add("R3");
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         using var p = Process.Start(psi)!;

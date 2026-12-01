@@ -28,7 +28,7 @@ namespace Workbench;
 ///
 /// Headless: <c>WB_SCRIPT=file</c> runs the steps in <see cref="Script"/> (the same handlers the mouse uses), so every
 /// behaviour is testable without a hand on the mouse; <c>WB_OUT</c> is where captures and dumps go.</summary>
-internal sealed class WorkbenchHost : IWorkbenchScene
+internal sealed partial class WorkbenchHost : IWorkbenchScene
 {
     readonly InteractiveOptions _opt;
     readonly GlRenderer _renderer;
@@ -313,6 +313,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         var dry = new Button { Content = "Dry run", Margin = new Thickness(4) };
         var write = new Button { Content = "Write patch", Margin = new Thickness(4) };
         undo.Click += (_, _) => { _session.Undo(); AfterStage(); };
+        // the bar's Dry run and Write patch: the commit, whose every refusal is said in the banner (CommitAsync)
         dry.Click += async (_, _) => await CommitAsync(dryRun: true, "Workbench");
         write.Click += async (_, _) => await CommitAsync(dryRun: false, "Workbench");
         // an edit scene's bar has a fixed height, so the 3D view keeps its size whatever the edits list holds; a read-only
@@ -320,7 +321,13 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         var bar = new DockPanel { LastChildFill = true };
         if (!ReadOnly) bar.Height = 270;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        if (!ReadOnly) { buttons.Children.Add(undo); buttons.Children.Add(dry); buttons.Children.Add(write); }
+        if (!ReadOnly) { buttons.Children.Add(undo); buttons.Children.Add(dry); buttons.Children.Add(ParentRecordsButton()); buttons.Children.Add(_parentCount); buttons.Children.Add(write); }
+        // a results row's parent cell opens in the record conflict view
+        ResultDetail.OpenParentCell = cell =>
+        {
+            if (FormKey.TryFactory(cell, out var k)) _ = OpenParentRecordAsync(k);
+            else Shell.SetBanner($"This row names its cell as '{cell}', which is not a record SkyWright can open; open the cell from an edit's Cell record instead.");
+        };
         DockPanel.SetDock(buttons, Dock.Right);
         var tools = ToolsRow();
         DockPanel.SetDock(tools, Dock.Bottom);
@@ -331,7 +338,6 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         var edits = PendingPanel(); var context = ContextPanel();
         Grid.SetColumn(context, 1);
         pendingPanel.Children.Add(edits); pendingPanel.Children.Add(context);
-        DockPanel.SetDock(pendingPanel, Dock.Bottom);
         _layerBar = new LayerBar(() => _layers, (l, on) => { try { Shell.SetBanner(SetLayer(l, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } },
                                  (o, on) => { try { Shell.SetBanner(SetBorderOption(o, on)); } catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); _layerBar?.Refresh(); } });
         // the layer toggles, with the frame-rate switch at the row's right end and its readout under the row when shown
@@ -351,9 +357,14 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         bar.Children.Add(_fpsText);
         DockPanel.SetDock(_key, Dock.Top);
         bar.Children.Add(_key);
+        // the status line with the write buttons beside it has its own row under the layer toggles: the edits list fills what is
+        // left, so a fixed-height bar whose tools wrap onto more rows never squeezes Write patch and its count out of sight
+        var writeRow = new DockPanel();
+        writeRow.Children.Add(buttons); writeRow.Children.Add(_status);
+        DockPanel.SetDock(writeRow, Dock.Top);
+        bar.Children.Add(writeRow);
         bar.Children.Add(tools);
         if (!ReadOnly) bar.Children.Add(pendingPanel);
-        bar.Children.Add(buttons); bar.Children.Add(_status);
 
         // The view: a Win32 child window drawn with the scene's own context (NativeGlHost says why not GLWpfControl).
         _view = NewView(_opt.Window);
@@ -369,6 +380,12 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             _window.Width = Math.Max(w, Shell.MinWidth); _window.Height = Math.Max(h, Shell.MinHeight);
         }
         Shell.Current = this;
+        // the record view's choices live as long as the load order does: another scene on the same target keeps them, a
+        // scene on another target starts with none (the gate still catches a choice that no longer fits)
+        ParentChoices.Follow(TargetFromEnv());
+        // the count beside Write patch follows every staged or removed edit and every choice made in the record view
+        _session.Changed += _ => ScheduleParentCount();
+        ParentChoices.Changed += ScheduleParentCount;
         SceneDirector.SceneShown();
         if (!ReadOnly)
         {
@@ -430,6 +447,9 @@ internal sealed class WorkbenchHost : IWorkbenchScene
         if (Shell.Closed && Environment.GetEnvironmentVariable("WB_DUMP") is { Length: > 0 } dump) Shell.Dump(this, dump);
         System.Windows.Media.CompositionTarget.Rendering -= tick;
         Shell.Current = null;
+        ParentChoices.Changed -= ScheduleParentCount;
+        ResultDetail.OpenParentCell = null;   // a results row's Parent cell record opens nothing once its scene is gone
+        RecordConflictWindow.CloseAll();
         SceneDirector.SceneClosed();
         Shell.Unmount();
         _view.Dispose();
@@ -2882,6 +2902,7 @@ internal sealed class WorkbenchHost : IWorkbenchScene
                 };
                 DockPanel.SetDock(revert, Dock.Right);
                 line.Children.Add(revert);
+                if (CellRecordButton(k) is { } cellRecord) { DockPanel.SetDock(cellRecord, Dock.Right); line.Children.Add(cellRecord); }
                 line.Children.Add(new TextBlock { Text = (staged ? "staged: " : "") + text, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
                 _pendingRows.Children.Add(line);
             }
@@ -2992,7 +3013,13 @@ internal sealed class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>A manual session's target (the launcher's instance, profile, game and Output Folder); null in the bundle path.</summary>
-    internal static WriteTarget? ManualTarget { get; set; }
+    internal static WriteTarget? ManualTarget
+    {
+        get => _manualTarget;
+        // another profile: the record view's choices were made for the old load order
+        set { ParentChoices.Follow(value); _manualTarget = value; }
+    }
+    static WriteTarget? _manualTarget;
 
     internal static WriteTarget? TargetFromEnv()
     {
@@ -3027,27 +3054,37 @@ internal sealed class WorkbenchHost : IWorkbenchScene
     internal async Task<string?> CommitAsync(bool dryRun, string patchName, bool awaitRecheck = true)
     {
         CommitRefusal = null;
+        ParentGateResult? gate = null;
         try
         {
             var w = await WriterAsync();
             // The re-check finds the patch by its plugin name, so a real write goes to a name no mod folder holds yet
             // (the server would otherwise write a second, renamed patch).
             var net = _session.Net();
-            var cells = _opt.RefCells ?? new Dictionary<FormKey, FormKey>();
-            var parents = PatchWriter.ParentRecordsSentence(net.Select(e => (e.Ref, cells.TryGetValue(e.Ref, out var c) ? c : (FormKey?)null)),
-                                                            _opt.Interior ? null : _opt.Worldspace);
+            // the core's dry run of the carried parents with the modder's choices: the count, the choices the write sends, and
+            // for a real write the gate (values not chosen yet stop it here, with the way into the record view). A dry run is
+            // not gated: it shows what the write itself says.
+            if (net.Count > 0)
+            {
+                gate = await AskParentsAsync(w, net, patchName, NextAsk());
+                if (!dryRun && gate.Refusal is { } open) throw new InvalidOperationException(open);
+            }
             // the commit's refusals (a taken plugin name, Gate F) and the write, in the one place the tests drive too
-            var text = parents + "\n" + await w.CommitStagedAsync(net, patchName, dryRun, _session.Proving);
+            var sent = gate?.Sent ?? SentChoices.None(w.Target);
+            // the parent records the write carries, as the core's dry run named them
+            var parents = gate is { } g ? PatchWriter.ParentRecordsSentence(g.Answer.Carried) : null;
+            var text = (parents is null ? "" : parents + "\n") + await w.CommitStagedAsync(net, patchName, dryRun, _session.Proving, sent);
             Say((dryRun ? "dry run" : "write") + " answer:\n" + text);
             // A written edit stays drawn where the patch puts it, labelled (stage-4 review M-1), and the camera follows it.
             if (!dryRun && text.Contains("wrote ", StringComparison.Ordinal))
             {
                 _session.MarkWritten(PluginName(patchName));
+                ParentChoices.Written(sent);   // the choices it sent are in the written patch now; any made since stay
                 if ((net.FirstOrDefault(e => e.Ref == _session.Selected) ?? net.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
                 // proposal 03 R4: the written patch read back against what was staged, after the session owns the write (so Undo
                 // can take back a patch that fails it); a patch that is not the staged change is not re-checked
                 var file = Path.Combine(Recheck.PatchFolder(w.Target.PatchRoot, PluginName(patchName)), PluginName(patchName));
-                var order = SkyWright.Core.Mo2LoadOrder.Build(w.Target.ProfileDir, w.Target.ModsDir, w.Target.DataDir).OrderedPaths;
+                var order = w.Target.LoadOrder().OrderedPaths;
                 var (off, said) = await Task.Run(() => Recheck.WrittenReadBack(file, order, net));
                 Say(said);
                 // the write replaces whatever the banner said before it (a proof's "nothing is written until you commit"): what was
@@ -3064,7 +3101,16 @@ internal sealed class WorkbenchHost : IWorkbenchScene
             }
             return text;
         }
-        catch (Exception ex) { CommitRefusal = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message; Say("refused: " + CommitRefusal); return null; }
+        catch (Exception ex)
+        {
+            CommitRefusal = ex is AggregateException ae ? ae.GetBaseException().Message : ex.Message;
+            // every refused commit is said on screen, whichever route asked (the bar's buttons, the script, the state tools)
+            // a dry run the write refused while parent values are open: its sentence, and the way into the record view
+            if (dryRun && gate?.Answer.Open.Count > 0) CommitRefusal = CommitRefusal.TrimEnd() + " " + char.ToUpperInvariant(ParentGate.WayIn[0]) + ParentGate.WayIn[1..] + ".";
+            Say("refused: " + CommitRefusal);
+            Shell.SetBanner(CommitRefusal);
+            return null;
+        }
     }
 
     /// <summary>Why the last commit was refused, in one sentence; null when it was not.</summary>

@@ -138,4 +138,85 @@ public sealed class LostEditRuleTests
         Assert.Equal(RecordClashRule.NotSelected, RecordClashRule.LostEdit(loser with { Selected = false }, E("Other.esp", "folder:Other Mod", false), false).Reason);
         Assert.True(RecordClashRule.LostEdit(loser with { Selected = false }, E("Other.esp", "folder:Other Mod", true), false).Row);
     }
+
+    static readonly string[] Lists = { "Skyrim.esm", "A.esp", "B.esp", "X.esp", "Z.esp" };
+
+    static Dictionary<string, (IReadOnlyList<string> Lines, bool Complete)> Providers(params (string Plugin, string[] Lines)[] ps) =>
+        ps.ToDictionary(p => p.Plugin.ToLowerInvariant(), p => ((IReadOnlyList<string>)p.Lines, true));
+
+    /// <summary>Codex's review of core 3, MF2: the cell's regions in Skyrim, A and B are [R0], [R1] and [R2], and Z wins with
+    /// [R3]; each built-on copy's line against Z reads "1 vs Z.esp 1 item(s), contents differ". The counts agree; the lists
+    /// do not, so the field is one the built-on copies hold differently (not judged), never one they agree on.</summary>
+    [Fact]
+    public void Built_on_lists_of_the_same_count_are_never_taken_to_agree()
+    {
+        string[] line = { "Regions: 1 vs Z.esp 1 item(s), contents differ" };
+        var d = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp", "B.esp" },
+            Providers(("Skyrim.esm", line), ("A.esp", line), ("B.esp", line), ("Z.esp", Array.Empty<string>())), Lists);
+        Assert.NotNull(d);
+        Assert.Contains("Regions", d!);
+        // a scalar the built-on copies hold alike is still agreement
+        string[] scalar = { "WaterHeight=5 (Z.esp 1)" };
+        var same = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, Providers(("Skyrim.esm", scalar), ("A.esp", scalar)), Lists);
+        Assert.DoesNotContain("WaterHeight", same!);
+    }
+
+    /// <summary>MF2's second part: a provider line this reader cannot parse is unknown for the field it names, not "the
+    /// winner's value"; a line that names no field leaves every field unknown (the version is not judged).</summary>
+    [Fact]
+    public void An_unreadable_built_on_line_is_unknown_never_the_winners_value()
+    {
+        var d = LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" },
+            Providers(("Skyrim.esm", Array.Empty<string>()), ("A.esp", new[] { "WaterHeight=5 (NotLoaded.esp 1" })), Lists);
+        Assert.NotNull(d);
+        Assert.Contains("WaterHeight", d!);
+        Assert.Null(LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" },
+            Providers(("Skyrim.esm", Array.Empty<string>()), ("A.esp", new[] { "~ a line of no known shape" })), Lists));
+    }
+
+    /// <summary>The water-height rule's values in the lost-edit check (the coordinator's ruling of 2026-11-30, measured in
+    /// game): outdoors a water height of 3.4e38, of 4294953216 or none is one value, so a plugin that only swaps one marker for
+    /// another lost nothing; indoors they stay distinct, and where the cell's kind cannot be read the field is not judged.
+    /// -2147483648 ("no water") is a value of its own.</summary>
+    [Fact]
+    public void An_exterior_cells_default_water_heights_are_one_value_and_not_indoors()
+    {
+        var scope = RecordFieldScope.Shipped;   // [contract]
+        string[] order = { "Skyrim.esm", "WaterMod.esp", "Unaware.esp" };   // [contract]
+        Assert.True(scope.ExteriorSame("Cell", "WaterHeight", "3.4028235E+38", "4.2949532E+09"));   // [contract]
+        Assert.True(scope.ExteriorSame("Cell", "WaterHeight", "(absent)", "3.4028235E+38"));   // [contract]
+        Assert.False(scope.ExteriorSame("Cell", "WaterHeight", "-2.1474836E+09", "4.2949532E+09"));   // [contract]
+        Assert.False(scope.ExteriorSame("Cell", "WaterHeight", "0", "4.2949532E+09"));   // [contract]
+        Assert.False(scope.ExteriorSame("Worldspace", "WaterHeight", "3.4028235E+38", "4.2949532E+09"));   // [contract]
+        string[] authored = { "WaterHeight=3.4028235E+38 (Skyrim.esm 4.2949532E+09)" };   // [contract]
+        string[] vsWinner = { "WaterHeight=3.4028235E+38 (Unaware.esp 4.2949532E+09)" };   // [contract]
+        VersionResult J(Func<bool?>? ext, string[] a, string[] w) => LostEditRule.Judge("Cell", a, w, order, scope, exterior: ext);   // [contract]
+        Assert.Empty(J(() => true, authored, vsWinner).Lost);   // [contract]
+        Assert.Single(J(() => false, authored, vsWinner).Lost);   // [contract]
+        var unknown = J(() => null, authored, vsWinner);   // [contract]
+        Assert.Empty(unknown.Lost);   // [contract]
+        Assert.Equal(1, unknown.NotJudged[LostEditRule.ExteriorUnread]);   // [contract]
+        // a real change to "no water" lost to the default is a row outdoors too
+        string[] noWater = { "WaterHeight=-2.1474836E+09 (Skyrim.esm 4.2949532E+09)" };   // [contract]
+        string[] noWaterVsWinner = { "WaterHeight=-2.1474836E+09 (Unaware.esp 4.2949532E+09)" };   // [contract]
+        Assert.Single(J(() => true, noWater, noWaterVsWinner).Lost);   // [contract]
+        // a change from "no water" to the default, where the winner holds no water height at all: one value outdoors
+        string[] toDefault = { "WaterHeight=3.4028235E+38 (Skyrim.esm -2.1474836E+09)" };   // [contract]
+        string[] winnerAbsent = { "WaterHeight=3.4028235E+38 (Unaware.esp has WaterHeight ABSENT)" };   // [contract]
+        Assert.Empty(J(() => true, toDefault, winnerAbsent).Lost);   // [contract]
+        Assert.Single(J(() => false, toDefault, winnerAbsent).Lost);   // [contract]
+    }
+
+    /// <summary>The round-4 review's should-fix 5: built-on copies that differ only by an outdoor default marker (Skyrim.esm's
+    /// 4294953216 against a re-save's 3.4e38) agree on an exterior cell's water height; indoors, or where that cannot be read,
+    /// they do not.</summary>
+    [Fact]
+    public void Built_on_default_water_markers_agree_outdoors_only()
+    {
+        var providers = Providers(("Skyrim.esm", new[] { "WaterHeight=4.2949532E+09 (Z.esp -13600)" }), ("A.esp", new[] { "WaterHeight=3.4028235E+38 (Z.esp -13600)" }));
+        IReadOnlySet<string>? D(bool? outdoors) => LostEditRule.Disagreeing(new[] { "Skyrim.esm", "A.esp" }, providers, Lists, RecordFieldScope.Shipped, "Cell", () => outdoors);   // [contract]
+        Assert.DoesNotContain("WaterHeight", D(true)!);   // [contract]
+        Assert.Contains("WaterHeight", D(false)!);   // [contract]
+        Assert.Contains("WaterHeight", D(null)!);   // [contract]
+    }
 }

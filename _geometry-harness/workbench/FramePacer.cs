@@ -22,6 +22,7 @@ internal sealed class FramePacer : IDisposable
     readonly Dispatcher _ui;
     readonly Action _frame;
     readonly Func<Composition?> _compose;
+    readonly Action<CompositionWait>? _observedWait;
     readonly PaceChoice _choice;
     readonly AutoResetEvent _wake = new(false), _composed = new(false), _watchWake = new(false);
     readonly Thread _thread, _watch;
@@ -47,10 +48,13 @@ internal sealed class FramePacer : IDisposable
     /// <param name="compose">Test hook: waits for one composition and says when it happened and which frame it was, by the
     /// compositor's counters, or null when it could not; the default is DwmFlush, then DwmGetCompositionTimingInfo.</param>
     /// <param name="periodMs">Test hook: the display's refresh period; the default asks the compositor.</param>
-    internal FramePacer(Dispatcher ui, Action frame, Func<Composition?>? compose = null, double? periodMs = null)
+    /// <param name="observedWait">Test hook: observes the native wait after it completes, before posting a frame.</param>
+    internal FramePacer(Dispatcher ui, Action frame, Func<Composition?>? compose = null, double? periodMs = null,
+                        Action<CompositionWait>? observedWait = null)
     {
         _ui = ui; _frame = frame;
         _compose = compose ?? (() => DwmFlush() == 0 ? LastComposition() : null);
+        _observedWait = observedWait;
         _choice = new PaceChoice(periodMs ?? RefreshPeriodMs() ?? 1000.0 / 60);
         _timer = CreateWaitableTimerEx(IntPtr.Zero, null, 0x2 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, 0x1F0003);
         _thread = new Thread(Loop) { IsBackground = true, Name = "frame pacer", Priority = ThreadPriority.AboveNormal };
@@ -91,21 +95,18 @@ internal sealed class FramePacer : IDisposable
     /// <summary>Waits on each composition while frames are wanted, signals it, and feeds its interval to the choice.</summary>
     void Watch()
     {
-        Composition? last = null;
         while (!_stop)
         {
-            if (Stopwatch.GetTimestamp() > Volatile.Read(ref _watchUntil)) { last = null; _choice.Paused(); _watchWake.WaitOne(200); continue; }
+            if (Stopwatch.GetTimestamp() > Volatile.Read(ref _watchUntil)) { _choice.Paused(); _watchWake.WaitOne(200); continue; }
             var c = _compose();
             if (c is null)
             {
                 Fallback ??= "the desktop compositor's frame wait (DwmFlush) or its timing counters failed, so frames are paced by a 60 Hz clock";
-                _choice.Failed(); last = null;
+                _choice.Failed();
                 Thread.Sleep(100);
                 continue;
             }
-            // A watch that woke after two compositions sees both: the interval is per composed frame, by the compositor's times.
-            if (last is { } l && c.Value.Frame > l.Frame) _choice.Composed((c.Value.AtMs - l.AtMs) / (c.Value.Frame - l.Frame));
-            if (last is null || c.Value.Frame > last.Value.Frame) last = c;
+            _choice.Observed(c.Value);
             _composed.Set();
         }
     }
@@ -120,10 +121,15 @@ internal sealed class FramePacer : IDisposable
         {
             _waitHandles[0] = _composed.SafeWaitHandle.DangerousGetHandle();
             _waitHandles[1] = _timer;
-            WaitForMultipleObjects(2, _waitHandles, false, 200);
+            var result = WaitForMultipleObjects(2, _waitHandles, false, 200);
             _composed.Reset();
+            _observedWait?.Invoke(new CompositionWait(due, true, result));
         }
-        else _composed.WaitOne((int)Math.Ceiling(_choice.PeriodMs * 3));   // no timer: late rather than never
+        else
+        {
+            _composed.WaitOne((int)Math.Ceiling(_choice.PeriodMs * 3));   // no timer: late rather than never
+            _observedWait?.Invoke(new CompositionWait(due, false, null));
+        }
     }
 
     readonly IntPtr[] _waitHandles = new IntPtr[2];
@@ -192,6 +198,9 @@ internal sealed class FramePacer : IDisposable
 /// <summary>One desktop composition by the compositor's own counters: when it happened (ms on a monotonic clock) and its frame number.</summary>
 internal readonly record struct Composition(double AtMs, ulong Frame);
 
+/// <summary>Test observation of the real composition wait: the native timer request and the wait's returned handle index.</summary>
+internal readonly record struct CompositionWait(long Due100ns, bool TimerArmed, uint? Result);
+
 /// <summary>Whether the pacer follows the compositor or its own clock, decided from the time between compositions: two in a
 /// row more than a period and a half apart switch to the clock, thirty in a row within it (half a second at 60 Hz) switch
 /// back. The gap between the two counts is what keeps a desktop near the boundary from flapping.</summary>
@@ -201,11 +210,20 @@ internal sealed class PaceChoice
     volatile bool _onClock;
     int _onTime, _slow;
     double _last = double.NaN;
+    Composition? _lastComposition;
 
     internal PaceChoice(double periodMs) => PeriodMs = periodMs;
     internal double PeriodMs { get; }
     internal bool OnClock => _onClock;
     internal double LastIntervalMs => Volatile.Read(ref _last);
+
+    /// <summary>Use the compositor's counters, never the watch thread's wake time; skipped frames contribute their average interval.</summary>
+    internal void Observed(Composition composition)
+    {
+        if (_lastComposition is { } last && composition.Frame > last.Frame)
+            Composed((composition.AtMs - last.AtMs) / (composition.Frame - last.Frame));
+        if (_lastComposition is null || composition.Frame > _lastComposition.Value.Frame) _lastComposition = composition;
+    }
 
     /// <summary>One composition came <paramref name="intervalMs"/> after the previous one.</summary>
     internal void Composed(double intervalMs)
@@ -217,8 +235,8 @@ internal sealed class PaceChoice
     }
 
     /// <summary>The compositor could not be waited on: keep the clock until it composes on time again.</summary>
-    internal void Failed() { _onTime = 0; _slow = SlowToClock; _onClock = true; }
+    internal void Failed() { _onTime = 0; _slow = SlowToClock; _onClock = true; _lastComposition = null; }
 
     /// <summary>The watch paused with nothing to draw: the counts start again, the choice stays.</summary>
-    internal void Paused() { _onTime = 0; _slow = 0; }
+    internal void Paused() { _onTime = 0; _slow = 0; _lastComposition = null; }
 }

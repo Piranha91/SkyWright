@@ -284,14 +284,15 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
     [Fact]
     public async Task A_press_before_the_scene_s_read_ends_waits_for_it_and_says_so()
     {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<NudgeScope>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var scopes = new NudgeScopes((seeds, ct) => release.Task);
+        using var scopes = new NudgeScopes((seeds, ct) => { started.TrySetResult(); return release.Task; });
         _ = scopes.Start(() => SceneKeys);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(15));
         var press = scopes.ForAsync(SceneKeys[1], SceneKeys, CancellationToken.None);
-        await Task.Delay(50);
         Assert.False(press.IsCompleted, "the press did not wait for the scene's read");
         release.SetResult(Scope(SceneKeys));
-        var (got, waited) = await press;
+        var (got, waited) = await press.WaitAsync(TimeSpan.FromSeconds(15));
         Assert.True(waited is not null && waited.Contains("still being read", StringComparison.Ordinal) && scopes.Reads == 1,
             $"the press did not say it waited for the scene's read, or started a read of its own: {waited} ({scopes.Reads} read(s))");
     }
@@ -319,23 +320,35 @@ public sealed class NudgeFastTests : IClassFixture<DisableWorld>
     [Fact]
     public async Task A_press_waiting_on_a_read_a_write_invalidated_gets_the_read_after_the_write()
     {
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var first = new TaskCompletionSource<NudgeScope>(TaskCreationOptions.RunContinuationsAsynchronously);
         var second = new TaskCompletionSource<NudgeScope>(TaskCreationOptions.RunContinuationsAsynchronously);
         int reads = 0;
-        var scopes = new NudgeScopes((seeds, ct) => Interlocked.Increment(ref reads) == 1 ? first.Task : second.Task);
+        using var scopes = new NudgeScopes((seeds, ct) =>
+        {
+            if (Interlocked.Increment(ref reads) == 1) { firstStarted.SetResult(); return first.Task; }
+            secondStarted.TrySetResult();
+            return second.Task;
+        });
         _ = scopes.Start(() => SceneKeys);
+        // A queued Task.Run is not a started reader: a drop can cancel it before the delegate is ever called.
+        // Establish the old read by an event, so "first" cannot accidentally become the replacement read.
+        await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(15));
         var press = scopes.ForAsync(SceneKeys[0], SceneKeys, CancellationToken.None);
         var batch = scopes.ForAllAsync(SceneKeys, SceneKeys, CancellationToken.None);
-        await Task.Delay(50);
+        Assert.False(press.IsCompleted);
+        Assert.False(batch.IsCompleted);
         scopes.Drop("a written edit changed what a patch holds");   // the write lands while both presses wait on the first read
         var before = Scope(SceneKeys); var after = Scope(SceneKeys);
         first.SetResult(before);
-        await Task.Delay(50);
+        await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(15));
         second.SetResult(after);
-        var (got, _) = await press;
-        var (gotAll, _) = await batch;
+        var (got, _) = await press.WaitAsync(TimeSpan.FromSeconds(15));
+        var (gotAll, _) = await batch.WaitAsync(TimeSpan.FromSeconds(15));
         Assert.True(ReferenceEquals(got, after) && ReferenceEquals(gotAll, after),
             $"a press that waited on a read started before a write was given that read (one object: {(ReferenceEquals(got, before) ? "BEFORE WRITE" : "after")}, batch: {(ReferenceEquals(gotAll, before) ? "BEFORE WRITE" : "after")}); it must get the read after the write");
         Assert.True(scopes.Held == 1 && scopes.HeldFor(SceneKeys) is { } h && ReferenceEquals(h, after), "the read from before the write was held");
+        Assert.Equal(2, reads);
     }
 }

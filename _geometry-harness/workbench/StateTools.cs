@@ -31,7 +31,7 @@ internal sealed class StateTools
     static readonly string[] EditVerbs = { "stage", "disable", "nudge", "undo", "commit", "recheck", "revert", "drop", "move_with", "find_clear", "choose" };
     /// <summary>Every verb workbench_act takes, as its description and its unknown-verb refusal name them (one list:
     /// <c>StateToolsTests</c> holds each to the dispatch).</summary>
-    internal const string VerbList = "select, stage, disable, nudge, undo, revert, drop, view, decide, commit, recheck, move_with, find_clear, choose, repair_preview, repair_write, repair_take_back, layer, frame_log, load_order, map, results, world, open_profile, select_mods, select_probes, set_output, set_work_folder, run, continue, abort, capture_window, show_tab, search_mods or open";
+    internal const string VerbList = "parents, select, stage, disable, nudge, undo, revert, drop, view, decide, commit, recheck, move_with, find_clear, choose, repair_preview, repair_write, repair_take_back, layer, frame_log, load_order, map, results, world, open_profile, select_mods, select_probes, set_output, set_work_folder, run, continue, abort, capture_window, show_tab, search_mods or open";
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     internal static CallToolResult Refuse(string sentence) => new() { IsError = true, Content = [new TextContentBlock { Text = sentence }] };
@@ -134,6 +134,11 @@ internal sealed class StateTools
                  "select also takes `scene` (a scene's number: opens its best row). move_with (`refs`: stage the selected reference's move, as one rigid move, for each named reference). " +
                  "find_clear (candidate positions for the selected reference of the open conflict, `max` default 3, at most 6, `snap` a grid: each is written as its own trial patch under the Work Folder and judged only by the open row's re-check, about 67-76 s each, in the background; read with workbench_state placements). " +
                  "choose (`n`: stage that candidate like any edit). " +
+                 "parents (the record conflict view, as the modder uses it: `op` open with `ref` the parent record, as Parent records or Cell record opens it; " +
+                 "take with `ref`, `plugin` and `search` the property's element id (Lighting.AmbientColor) or all, the click's or the right-click menu's choice, which the core may refuse; " +
+                 "undo_all with `ref`; menu with `ref`, `plugin`, `search` and `path`, a value's right-click menu and its submenu opened in place and written as pictures; " +
+                 "capture with `ref` and `path`, the record window's picture; window_menu with `search` (words of a main-window button's tip or of its menu's entries) and `path`, that button's menu opened and the screen over the window written; " +
+                 "it never writes a patch: a write goes through commit and its gate). " +
                  "Manual mode (the launcher): open_profile (`mode` free with `instance`, `profile`, optional `game`), select_mods (`mods`, `how` " +
                  "set/add/remove), select_probes (`checks`: check ids, probe names or [\"all\"]), set_output (`path`, the Output Folder every " +
                  "write goes under), set_work_folder (`path`, where a run keeps its files), run (the ticked probes, only `checks`, or [\"all\"]: every available probe except those requiring a separate selection), " +
@@ -150,7 +155,7 @@ internal sealed class StateTools
         [Description("one of " + VerbList + "; the other arguments say which verb reads them.")] string verb,
         [Description("select: the rank of the conflict to open, as workbench_state's conflicts list it.")] int? conflict = null,
         [Description("select: the rank of a Findings row to open, as workbench_state's findings list it.")] int? finding = null,
-        [Description("select or stage: a reference as XXXXXX:Plugin.esp (6 hex digits, a colon, the defining plugin), or \"none\" for select.")] string? @ref = null,
+        [Description("select or stage: a reference as XXXXXX:Plugin.esp (6 hex digits, a colon, the defining plugin), or \"none\" for select. parents: the parent record, the same way.")] string? @ref = null,
         [Description("stage: the move, [dx, dy, dz] in Skyrim units (about 70 to a metre; +X east, +Y north, +Z up).")] float[]? delta = null,
         [Description("stage: the turn about the vertical (Z) axis, in degrees, composed with the current rotation.")] float? turn_degrees = null,
         [Description("stage: an absolute position, [x, y, z] in Skyrim units.")] float[]? position = null,
@@ -165,17 +170,17 @@ internal sealed class StateTools
         [Description("select_mods: mod folder names, as the launcher lists them.")] string[]? mods = null,
         [Description("select_mods: set (default), add or remove.")] string? how = null,
         [Description("select_probes: check ids or probe names, or [\"all\"] for every available probe check (greyed checks and those requiring a separate selection are left out).")] string[]? checks = null,
-        [Description("set_output or set_work_folder: the folder, by its full path. open: the folder or file to open. capture_window: the .png to write. frame_log: the .csv to write (absent: stop the log).")] string? path = null,
+        [Description("set_output or set_work_folder: the folder, by its full path. open: the folder or file to open. capture_window: the .png to write. frame_log: the .csv to write (absent: stop the log). parents menu, capture or window_menu: the .png to write.")] string? path = null,
         [Description("show_tab: the view to bring to the front (Start, Conflicts, Findings, Results, Records or World; or a tab's header, as Explore or In the world).")] string? tab = null,
-        [Description("search_mods: the text the Start tab's mod list is filtered by (any case; empty shows every mod). results: list only rows holding this text. world: part of a cell's EditorID or name, a FormKey, or a grid x,y.")] string? search = null,
+        [Description("search_mods: the text the Start tab's mod list is filtered by (any case; empty shows every mod). results: list only rows holding this text. world: part of a cell's EditorID or name, a FormKey, or a grid x,y. parents take or menu: the property's element id, or all for take; parents window_menu: words of the button's tip or of its menu's entries.")] string? search = null,
         [Description("stage: a typed offset, such as \"+120 x\", \"-30 z\" or \"15°\" (a turn about the vertical).")] string? offset = null,
         [Description("stage: lock the move to x, y, z or xy.")] string? axis = null,
         [Description("stage: round the axes the edit moved to this grid, in units (0 or absent: off).")] float? snap = null,
         [Description("stage: round a turn about the vertical to this step, in degrees.")] float? angle_snap = null,
-        [Description("view: show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate or restore.")] string? op = null,
+        [Description("view: show_original, show_edited, ghost_on, ghost_off, hide, hide_part, hide_in_front, see_through, isolate or restore. parents: open, take, undo_all, menu, capture or window_menu.")] string? op = null,
         [Description("view hide_part: which part of the reference, counting its drawn shapes from 0.")] int? part = null,
         [Description("view see_through: a mod folder, as the launcher lists it; the references its plugins win are drawn see-through.")] string? mod = null,
-        [Description("view see_through: a plugin file name; the references it wins are drawn see-through. load_order: the plugin to switch off (show false) or on (show true), or all with show true; with `ref`, for that drawn object only.")] string? plugin = null,
+        [Description("view see_through: a plugin file name; the references it wins are drawn see-through. load_order: the plugin to switch off (show false) or on (show true), or all with show true; with `ref`, for that drawn object only. parents take or menu: the plugin whose value is taken or whose menu opens.")] string? plugin = null,
         [Description("decide: real problem, intentional or unsure.")] string? verdict = null,
         [Description("decide: a few words saying why.")] string? reason = null,
         [Description("select: a scene by its number, as workbench_state's scenes list them; it opens the scene's best row.")] int? scene = null,
@@ -198,6 +203,11 @@ internal sealed class StateTools
         {
             var v = (verb ?? "").Trim().ToLowerInvariant();
             if (v is "results" or "world") return OpenInputsTools.Act(v, pair, groups, categories, setup, search, row, cell, @ref);
+            if (v is "parents")
+            {
+                try { return Answer(new { said = await ParentRecordTools.ActAsync(op, @ref, plugin, search, path) }); }
+                catch (InvalidOperationException ex) { return Refuse(ex.Message); }
+            }
             if (v == "load_order")
             {
                 try

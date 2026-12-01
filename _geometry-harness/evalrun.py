@@ -27,7 +27,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "scripts"))
-from runlog import Run  # noqa: E402
+from runlog import Run, no_window  # noqa: E402
 
 sys.path.insert(0, str(HERE))
 
@@ -61,7 +61,7 @@ def configuration_fingerprints(configs: list[dict]) -> list[str]:
         raise RuntimeError(f"the configuration fingerprint could not be computed: {ex}") from None
     try:
         r = subprocess.run([str(exe), "fingerprint"], input=json.dumps(configs), capture_output=True, text=True,
-                           encoding="utf-8", timeout=120)
+                           encoding="utf-8", timeout=120, creationflags=no_window())
     except (OSError, subprocess.SubprocessError) as ex:
         raise RuntimeError(f"the configuration fingerprint could not be computed: runcontrol fingerprint could not run "
                            f"({ex}); rebuild runcontrol and try again.") from None
@@ -226,7 +226,7 @@ def verify_quiet(d: Path) -> tuple[int | None, str | None]:
     except evalbase.Refusal as ex:
         return None, str(ex).rstrip(".")
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=900).returncode, None
+        return subprocess.run(argv, capture_output=True, text=True, timeout=900, creationflags=no_window()).returncode, None
     except (OSError, subprocess.SubprocessError) as ex:
         return None, f"runcontrol verify-bundle could not run on {d}: {ex}"
 

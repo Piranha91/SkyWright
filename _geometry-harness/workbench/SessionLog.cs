@@ -39,7 +39,7 @@ internal static class SessionLog
     internal static string Open()
     {
         if (FilePath is null || !File.Exists(FilePath)) throw new InvalidOperationException("this session has no log file; the temp folder could not be written.");
-        Process.Start(new ProcessStartInfo(FilePath) { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo(FilePath) { UseShellExecute = true });   // shown on purpose: the user's own text viewer
         return $"the log is open ({FilePath})";
     }
 

@@ -173,6 +173,8 @@ internal static class Shell
         {
             if (Selected() is not { } f) { SetBanner("select a navmesh row under Other issues first."); return; }
             try { var r = await Repair.WriteAsync(f, "WbNavRepair"); SetBanner((r.NotChecked is null ? "repair: " : "repair written, not checked: ") + r.Sentence); foreach (var (row, kind, verdict) in r.Verdicts) WorkbenchHost.Say($"repair re-check: {kind} {row}: {verdict}"); }
+            // a refusal for open parent values is its own whole sentence ("The repair was not written: ..."); others are prefixed
+            catch (RepairParentsOpen ex) { SetBanner(ex.Message); }
             catch (Exception ex) { SetBanner("repair write refused: " + ex.Message); }
         };
         // the last written repair, taken back: the file its write made (and the folder, if it made it), unless changed or enabled
@@ -188,8 +190,31 @@ internal static class Shell
         repairPreview.IsEnabled = repairWrite.IsEnabled = false;
         ToolTipService.SetShowOnDisabled(repairPreview, true); ToolTipService.SetShowOnDisabled(repairWrite, true); ToolTipService.SetShowOnDisabled(repairTakeBack, true);
         FindingList.SelectionChanged += (_, _) => repairPreview.IsEnabled = repairWrite.IsEnabled = Selected() is not null;
+        // the parent values a refused repair left open, in the record conflict view planned in the repair's patch
+        var repairParents = new Button { Content = "Parent records", Margin = new Thickness(4), IsEnabled = false,
+                                         ToolTip = "choose, value by value, what the repair's patch writes into the cells it carries; enabled when a repair was refused for them" };
+        repairParents.Click += async (_, _) =>
+        {
+            if (Repair.OpenParents is not { } o) return;
+            var path = Path.Combine(o.Target.PatchRoot, "(new patch)", o.Plugin);
+            var records = o.Open.Select(x => x.Record).Distinct().ToList();
+            if (records.Count == 1) { await RecordConflictWindow.OpenAsync(o.Target, records[0], path); return; }
+            var menu = new ContextMenu();
+            Dictionary<Mutagen.Bethesda.Plugins.FormKey, string>? titles = null;
+            try { titles = await CoreParentRecordSource.TitlesAsync(o.Target, records); }
+            catch (Exception ex) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); }   // the FormIDs stand
+            foreach (var r in records)
+            {
+                var mi = new MenuItem { Header = titles?[r] ?? $"{o.Open.First(x => x.Record == r).RecordType} {SkyWright.Core.FormIdToken.Of(r)}" };
+                mi.Click += async (_, _) => await RecordConflictWindow.OpenAsync(o.Target, r, path);
+                menu.Items.Add(mi);
+            }
+            menu.PlacementTarget = repairParents; menu.IsOpen = true;
+        };
+        Repair.Changed += () => repairParents.Dispatcher.BeginInvoke(() => repairParents.IsEnabled = Repair.OpenParents is not null);
+        ToolTipService.SetShowOnDisabled(repairParents, true);
         var repairBar = new StackPanel { Orientation = Orientation.Horizontal };
-        repairBar.Children.Add(repairPreview); repairBar.Children.Add(repairWrite); repairBar.Children.Add(repairTakeBack);
+        repairBar.Children.Add(repairPreview); repairBar.Children.Add(repairWrite); repairBar.Children.Add(repairParents); repairBar.Children.Add(repairTakeBack);
         var findingsTab = new DockPanel();
         DockPanel.SetDock(repairBar, Dock.Top);
         findingsTab.Children.Add(repairBar); findingsTab.Children.Add(FindingList);

@@ -71,9 +71,10 @@ sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "..", "scripts
 import renderequiv as RE  # noqa: E402
 
 try:
-    from runlog import Runner                    # the project's run records
+    from runlog import Runner, no_window         # the project's run records; no console window per child
 except ImportError:                              # pragma: no cover - a checkout without scripts/
     Runner = None
+    no_window = None
 
 # The shot's position in the run, in a file name: `<cell>-c1s2-<label slug>-fp.png`.
 POSITION = re.compile(r"-c(\d+)s(\d+)-")
@@ -423,7 +424,7 @@ def labels_unique(wl):
 def foreign_renderer_running(exe):
     try:
         out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True,
-                             text=True).stdout.lower()
+                             text=True, creationflags=no_window() if no_window else 0).stdout.lower()
     except OSError:
         return False
     return os.path.basename(exe).lower() in out

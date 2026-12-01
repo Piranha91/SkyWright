@@ -28,6 +28,7 @@ bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.
 bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe tool-index
 bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe fence
 bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe child-runner
+bin\Release\net10.0-windows10.0.19041.0\Tools\SkyWright.Guards\SkyWright.Guards.exe no-console-windows
 dotnet test integration\housecarl\bin\Release\Tests\HousecarlIntegration.Tests\HousecarlIntegration.Tests.dll
 ```
 

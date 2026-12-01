@@ -216,7 +216,7 @@ internal static class PluginReadSelfTest
         modlist ??= new[] { "+Pr" };
         foreach (var row in modlist) Directory.CreateDirectory(Path.Combine(inst, "mods", row[1..]));
         File.WriteAllLines(Path.Combine(prof, "modlist.txt"), modlist);
-        var psi = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var psi = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in extraArgs) psi.ArgumentList.Add(a);
         foreach (var a in new[] { "--instance", inst, "--game", game, "--profile", "P" }) psi.ArgumentList.Add(a);
         if (dumpTo is not null) { psi.ArgumentList.Add("--winning-refs-dump"); psi.ArgumentList.Add(dumpTo); }
