@@ -273,6 +273,17 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public void Opening_another_result_set_during_a_write_says_the_write_is_running()
+    {
+        var s = Scene();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        Assert.Equal("opening another bundle would drop 1 staged edit(s); write or undo them first.", Workbench.Program.OpenBundleRefusal(s));
+        using (s.HoldStaging(EditWorld.Edit))
+            Assert.Equal(EditSession.WhileWriting(EditWorld.Edit), Workbench.Program.OpenBundleRefusal(s));
+        Assert.Null(Workbench.Program.OpenBundleRefusal(Scene()));
+    }
+
+    [Fact]
     public async Task A_second_write_while_one_runs_is_refused_as_not_started()
     {
         var s = Scene();
