@@ -188,8 +188,28 @@ internal static class Shell
         repairPreview.IsEnabled = repairWrite.IsEnabled = false;
         ToolTipService.SetShowOnDisabled(repairPreview, true); ToolTipService.SetShowOnDisabled(repairWrite, true); ToolTipService.SetShowOnDisabled(repairTakeBack, true);
         FindingList.SelectionChanged += (_, _) => repairPreview.IsEnabled = repairWrite.IsEnabled = Selected() is not null;
+        // the parent values a refused repair left open, in the record conflict view planned in the repair's patch
+        var repairParents = new Button { Content = "Parent records", Margin = new Thickness(4), IsEnabled = false,
+                                         ToolTip = "choose, value by value, what the repair's patch writes into the cells it carries; enabled when a repair was refused for them" };
+        repairParents.Click += async (_, _) =>
+        {
+            if (Repair.OpenParents is not { } o) return;
+            var path = Path.Combine(o.Target.PatchRoot, "(new patch)", o.Plugin);
+            var records = o.Open.Select(x => x.Record).Distinct().ToList();
+            if (records.Count == 1) { await RecordConflictWindow.OpenAsync(o.Target, records[0], path); return; }
+            var menu = new ContextMenu();
+            foreach (var r in records)
+            {
+                var mi = new MenuItem { Header = $"{o.Open.First(x => x.Record == r).RecordType} {SkyWright.Core.FormIdToken.Of(r)}" };
+                mi.Click += async (_, _) => await RecordConflictWindow.OpenAsync(o.Target, r, path);
+                menu.Items.Add(mi);
+            }
+            menu.PlacementTarget = repairParents; menu.IsOpen = true;
+        };
+        Repair.Changed += () => repairParents.Dispatcher.BeginInvoke(() => repairParents.IsEnabled = Repair.OpenParents is not null);
+        ToolTipService.SetShowOnDisabled(repairParents, true);
         var repairBar = new StackPanel { Orientation = Orientation.Horizontal };
-        repairBar.Children.Add(repairPreview); repairBar.Children.Add(repairWrite); repairBar.Children.Add(repairTakeBack);
+        repairBar.Children.Add(repairPreview); repairBar.Children.Add(repairWrite); repairBar.Children.Add(repairParents); repairBar.Children.Add(repairTakeBack);
         var findingsTab = new DockPanel();
         DockPanel.SetDock(repairBar, Dock.Top);
         findingsTab.Children.Add(repairBar); findingsTab.Children.Add(FindingList);

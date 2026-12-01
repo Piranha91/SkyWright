@@ -267,7 +267,12 @@ internal static class NavRepairLane
         if (writer.Target.Output is not { } outDir) throw new InvalidOperationException("no Output Folder is chosen, so the repair has nowhere to go; choose one in the launcher.");
         var plugin = WorkbenchHost.PluginName(patchName);
         var ops = JsonSerializer.Deserialize<List<Dictionary<string, object?>>>(p.Ops.ToJsonString())!;
-        await writer.CallAsync("housecarl_apply", new Dictionary<string, object?> { ["ops"] = ops, ["patch"] = Path.GetFileNameWithoutExtension(plugin), ["out_path"] = outDir }, ct);
+        // the carried parents first: while the core leaves a value open the repair is refused with the way into the record
+        // view, and nothing is written; the write carries the view's choices
+        var args = RepairParentGate.Args(ops, plugin, outDir);
+        if (await RepairParentGate.CheckAsync(writer, args, ct) is { Count: > 0 } open) throw new RepairParentsOpen(open, plugin);
+        await writer.CallAsync("housecarl_apply", args, ct);
+        ParentTakesSeam.Clear(plugin);   // the choices are in the written repair now
         var folder = Path.GetFullPath(Recheck.PatchFolder(writer.Target.PatchRoot, plugin));
         var esp = Path.Combine(folder, plugin);
         placed?.Invoke(esp);                                 // the patch is in the Output Folder from here
@@ -416,6 +421,10 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
     /// <summary>Raised when a write is made or taken back (the window's Take back button follows it).</summary>
     internal event Action? Changed;
     internal RepairPreview? Preview => _state.Preview;
+
+    /// <summary>The parent values the last repair write was refused for (nothing written), with the target and the repair's
+    /// patch the record view plans them in; null when the last write was not refused for them.</summary>
+    internal (WriteTarget Target, string Plugin, IReadOnlyList<OpenParent> Open)? OpenParents { get; private set; }
     internal RepairWritten? Written => _state.Written;
 
     static void Check(RankedFinding f)
@@ -444,6 +453,7 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         var (_, t, probe, work) = inputs();
         var before = NavRepairLane.FoldersOf(t);
         var route = p.Set is not null ? "navedit" : "houseCARL";
+        OpenParents = null;
         string? placed = null;
         void Placed(string esp) { placed = esp; _made = NavRepairLane.Record(t, esp, before); Changed?.Invoke(); }
         RepairWritten w;
@@ -451,22 +461,33 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         {
             if (p.Set is not null)
             {
+                // navedit does not take the record view's choices yet (its option comes with the core corrections lane):
+                // the carried parents are asked of the core first, and an open value refuses here, saying so
+                if (p.Ops.Count > 0 && t.Output is { } outDir)
+                {
+                    var plugin = WorkbenchHost.PluginName(patch);
+                    var ops = JsonSerializer.Deserialize<List<Dictionary<string, object?>>>(p.Ops.ToJsonString())!;
+                    var asked = RepairParentGate.Args(ops, plugin, outDir);
+                    asked.Remove("parent_takes");   // navedit writes without them, so the core is asked without them too
+                    if (await RepairParentGate.CheckAsync(await WriterFor(t), asked) is { Count: > 0 } open)
+                        throw new RepairParentsOpen(open, plugin, viaNavedit: true);
+                }
                 var nexe = navedit?.Invoke() ?? NavRepairLane.NaveditExe((HarnessShared.CheckoutLayout.Locate(null, out var why) ?? throw new InvalidOperationException(why + "; build SkyWright first.")).Root);
                 var sdir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
                 w = await NavRepairLane.WriteSetAsync(p, t, patch, nexe, probe, sdir, Placed);
             }
             else
             {
-                // the writer of the target the inputs name now: a desk never keeps the writer of a profile it was given before
-                if (_writer is null || _writer.Target != t)
-                {
-                    var old = _writer;
-                    _writer = await startWriter(t);
-                    if (old is not null && old != _writer && !HousecarlWriters.Owns(old)) await Task.Run(async () => await old.DisposeAsync());
-                }
                 var dir = Path.Combine(work, "repair-write-" + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmssfff"));
-                w = await NavRepairLane.WriteAsync(_writer, p, patch, probe, t.Instance, t.Profile, t.Game, dir, Placed);
+                w = await NavRepairLane.WriteAsync(await WriterFor(t), p, patch, probe, t.Instance, t.Profile, t.Game, dir, Placed);
             }
+        }
+        catch (RepairParentsOpen open)
+        {
+            // nothing written: the parent values to choose, for the repair bar's "Parent records"
+            OpenParents = (t, open.Plugin, open.Open);
+            Changed?.Invoke();
+            throw;
         }
         catch (Exception ex) when (placed is not null)
         {
@@ -485,6 +506,18 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         _made = NavRepairLane.Record(t, w.Patch, before);
         Changed?.Invoke();
         return _state.Wrote(w);
+    }
+
+    /// <summary>The writer of the target the inputs name now: a desk never keeps the writer of a profile it was given before.</summary>
+    async Task<PatchWriter> WriterFor(WriteTarget t)
+    {
+        if (_writer is null || _writer.Target != t)
+        {
+            var old = _writer;
+            _writer = await startWriter(t);
+            if (old is not null && old != _writer && !HousecarlWriters.Owns(old)) await Task.Run(async () => await old.DisposeAsync());
+        }
+        return _writer;
     }
 
     /// <summary>Take back the last written repair (<see cref="NavRepairLane.TakeBack"/>); a refusal keeps it, a success

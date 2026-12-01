@@ -142,5 +142,53 @@ public sealed class ParentGateTests : IDisposable
         Assert.Empty(ParentTakesSeam.For(Plugin));
     }
 
+    // ---- the repair desk's write (review MF2): the same choices, asked of the core in a dry run before it writes ----
+
+    List<Dictionary<string, object?>> MoveOps() =>
+        new() { new() { ["formid"] = _child.ToString(), ["field_path"] = "Placement.Position", ["value"] = "40,50,60" } };
+
+    [Fact]
+    public void TheRepairsCallCarriesTheChoicesForItsPatchOnly()
+    {
+        var bare = RepairParentGate.Args(MoveOps(), Plugin, Output);
+        Assert.False(bare.ContainsKey("parent_takes"));
+        Assert.Equal(_patch, bare["patch"]);
+        ParentTakesSeam.Offer(Plugin, _cell, new[] { new ParentTake(_cell, "Lighting.AmbientColor", "Lux.esp") });
+        try
+        {
+            var args = RepairParentGate.Args(MoveOps(), Plugin, Output);
+            var row = Assert.Single((List<Dictionary<string, object?>>)args["parent_takes"]!);
+            Assert.Equal(("Lighting.AmbientColor", "Lux.esp"), ((string)row["property"]!, (string)row["plugin"]!));
+            Assert.False(RepairParentGate.Args(MoveOps(), "Other.esp", Output).ContainsKey("parent_takes"));
+        }
+        finally { ParentTakesSeam.Clear(Plugin); }
+    }
+
+    [Fact]
+    public async Task TheRepairIsRefusedWhileAParentValueIsOpenAndGoesOnOnceChosen()
+    {
+        await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
+        var open = await RepairParentGate.CheckAsync(writer, RepairParentGate.Args(MoveOps(), Plugin, Output));
+        var o = Assert.Single(open);
+        Assert.Equal((_cell, "Lighting.AmbientColor"), (o.Record, o.Property));
+        var said = new RepairParentsOpen(open, Plugin).Message;
+        Assert.Contains("Ambient Color", said); Assert.Contains("Parent records", said); Assert.Contains("not written", said);
+        Assert.Empty(Directory.GetFiles(Output, Plugin, SearchOption.AllDirectories));   // the dry run wrote nothing
+        ParentTakesSeam.Offer(Plugin, _cell, new[] { new ParentTake(_cell, "Lighting.AmbientColor", "Lux.esp") });
+        try { Assert.Empty(await RepairParentGate.CheckAsync(writer, RepairParentGate.Args(MoveOps(), Plugin, Output))); }
+        finally { ParentTakesSeam.Clear(Plugin); }
+    }
+
+    [Fact]
+    public void AnAnswerWithoutJsonListsNothingOpen()
+    {
+        Assert.Empty(RepairParentGate.OpenIn("error: the write was refused for another reason."));
+        var open = RepairParentGate.OpenIn("{\"error\":\"x\",\"parent_undecided\":[{\"formid\":\"000800:Skyrim.esm\",\"record_type\":\"cell\",\"property\":\"Name\",\"change\":{}}]}");
+        Assert.Equal("Name", Assert.Single(open).Property);
+        // the navedit route cannot carry choices yet: its refusal says so instead of sending the modder to choose
+        var navedit = new RepairParentsOpen(open, "WbNavRepair.esp", viaNavedit: true).Message;
+        Assert.Contains("navedit", navedit); Assert.Contains("cannot take those choices yet", navedit);
+    }
+
     public void Dispose() { try { Directory.Delete(_root, true); } catch { /* fixture cleanup */ } }
 }

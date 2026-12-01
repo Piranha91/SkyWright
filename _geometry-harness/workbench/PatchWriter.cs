@@ -60,6 +60,11 @@ internal sealed class PatchWriter : IAsyncDisposable
     internal async Task<string> CallAsync(string tool, Dictionary<string, object?> args, CancellationToken ct = default) =>
         HousecarlAnswer.Checked(tool, await _library.CallAsync(tool, args, ct));
 
+    /// <summary>One houseCARL tool call's answer as the tool gave it, a refusal included (for a json answer whose refusal
+    /// carries data, such as a dry run's parent_conflicts). The caller reads it; nothing is checked here.</summary>
+    internal Task<string> CallRawAsync(string tool, Dictionary<string, object?> args, CancellationToken ct = default) =>
+        _library.CallAsync(tool, args, ct);
+
     /// <summary>The reads <see cref="DisableRule"/> is asked with at a commit, through this writer's own houseCARL; kept, so
     /// the large-reference lists are read once per load order.</summary>
     ServerContextSource Rules => _rules ??= new ServerContextSource(Task.FromResult(this), _ => null);
