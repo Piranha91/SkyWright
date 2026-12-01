@@ -1,13 +1,13 @@
 """evalrecords - the record capture for an evaluation's mcp-only checks, one reader session per arm.
 
-    python integration/housecarl/evalrecords.py capture --run RUN --views DIR --reader-cmd CMD --out DIR
+    python integration/housecarl/evalrecords.py capture --run RUN --views DIR [--reader-cmd CMD] --out DIR
            --profile-dir PROFILE --data DIR --mods DIR [--arm ARM ...] [--reader-data DIR]
 
-What this is for. Five checks of the module's list (evalcontrol/ai-checks.json) are `mcp-only`: their capability
-is the houseCARL record and check tools, which no controller can call. This module calls them for each planned arm of
-the AI-side overlay through the built houseCARL server, in its explicit-paths mode (the arm's own plugins.txt,
-loadorder.txt and modlist.txt, and the base profile's INIs, so the base archives are read), and writes one schema-1
-import document per (check, arm) for `evalcontrol import`.
+What this is for. Five checks of the module's list (evalcontrol/ai-checks.json) are `mcp-only`. This module calls the
+record and check tools for each planned arm of the AI-side overlay through SkyWright's `runcontrol record-reader`
+by default, or an explicitly selected reader. It supplies the arm's own plugins.txt, loadorder.txt and modlist.txt,
+and the base profile's INIs so the base archives are read, then writes one schema-1 import document per (check, arm)
+for `evalcontrol import`.
 Every session's `initialize` names `evalrun:<planId>:<armId>`, so each import is `fresh` for its arm.
 
 The selection, per arm: A, every record the arm's evaluated plugins (its plugins minus the dependency baseline) touch.

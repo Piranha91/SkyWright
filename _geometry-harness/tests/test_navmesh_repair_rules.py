@@ -107,9 +107,10 @@ once plainly, once with --edge-tolerance 8,64 (the border rules, independent of 
     2698  review of Gate C (the unit after R10): the re-check of a written set says whether it is whole: per navmesh the set
           carries, its rows base against the order with the patch (RowsAt.Compare), in the re-check's output file
 
-The write of the plan through houseCARL's server program, its read-back and the re-check (2494-2499, 2504, 2505) are the
-module's suite integration/housecarl/tests/test_navmesh_repair_write.py, on this fixture: only the module holds that
-program. Probes come from this checkout's Release builds unless HC_NR_HARNESS names another build folder. HC_NR_CASES
+The full-plan write through SkyWright's in-process writer, its read-back and the re-check (2494-2497, 2504, 2505) are in
+_geometry-harness/workbench.tests/NavRepairWriteTests.cs, using this fixture's scenarios. The first-write parent
+control replaces the obsolete corrective-forward cases 2498/2499. Probes come from this checkout's Release builds
+unless HC_NR_HARNESS names another build folder. HC_NR_CASES
 (e.g. "2463,2483") runs those cases only.
 """
 
