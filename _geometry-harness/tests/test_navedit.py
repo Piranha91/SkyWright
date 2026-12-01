@@ -184,6 +184,7 @@ CASES = [
     ("read-back: a carried cell holds the parent rule's plan (Lux under an unaware CityMod)", lambda: selftest("parent-readback-cell")),
     ("read-back: a carried worldspace holds the parent rule's plan (a cleared flag under an unaware winner)", lambda: selftest("parent-readback-worldspace")),
     ("read-back: a cell that drops a change fails, and its fix names the take", lambda: selftest("parent-readback-fix-names-the-take")),
+    ("write: a parent conflict prints its choices as data; --parent-takes settles it", lambda: selftest("parent-takes-settle-a-conflict")),
     ("2513 interior move planned with its grid and ops", lambda: selftest("2513")),
     ("2514 a fold is refused", lambda: selftest("2514")),
     ("2515 a linked edge holds sideways, moves in height", lambda: selftest("2515")),

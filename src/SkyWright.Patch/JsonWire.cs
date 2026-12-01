@@ -2301,6 +2301,44 @@ static class JsonWire
     /// be read. Settled by passing parent_takes. Written only when non-empty.</summary>
     static void WriteParentOpen(Utf8JsonWriter w, IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided)
     {
+        WriteParentOpenRows(w, conflicts, undecided);
+    }
+
+    /// <summary>The parent-record choices a refused write left open, as one json object with the tool's
+    /// <c>parent_conflicts</c> and <c>parent_undecided</c> (each written only when non-empty): for a lane that has no json
+    /// reply of its own (navedit write) to print as data.</summary>
+    internal static string RenderParentOpen(IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided, IReadOnlyList<ParentPlan> plans)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, Opts))
+        {
+            w.WriteStartObject();
+            WriteParentOpenRows(w, conflicts, undecided);
+            WriteParentRecords(w, plans);
+            w.WriteEndObject();
+            w.Flush();
+        }
+        return Finish(ms);
+    }
+
+    /// <summary><c>parent_records</c>: every parent record the write carries (built by the parent rule), each its formid and
+    /// record type, so a caller sends takes only for those (a take naming another is refused). Written when the call passed
+    /// parent_takes (an empty list asks for it without choosing), so an answer without them is as it was.</summary>
+    static void WriteParentRecords(Utf8JsonWriter w, IReadOnlyList<ParentPlan> plans)
+    {
+        w.WriteStartArray("parent_records");
+        foreach (var p in plans)
+        {
+            w.WriteStartObject();
+            w.WriteString("formid", FormIdToken.Of(p.Record));
+            w.WriteString("record_type", p.RecordType);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    static void WriteParentOpenRows(Utf8JsonWriter w, IReadOnlyList<ParentConflict> conflicts, IReadOnlyList<ParentChange> undecided)
+    {
         void Change(ParentChange c)
         {
             w.WriteStartObject();
@@ -2344,7 +2382,7 @@ static class JsonWire
         }
     }
 
-    public static string RenderPatchOutcome(WritePatchBuilder.PatchOutcome o, int maxChars, bool readback, string lane)
+    public static string RenderPatchOutcome(WritePatchBuilder.PatchOutcome o, int maxChars, bool readback, string lane, bool parentRecords = false)
     {
         int cap = WriteSentences.Cap(maxChars);   // the WRITE budget rule, shared with the text twin
         using var ms = new CharCountedStream();
@@ -2356,6 +2394,7 @@ static class JsonWire
             w.WriteBoolean("dry_run", o.DryRun);
             w.WriteString("lane", lane);
             WriteEpoch(w, o.Stamp);
+            if (parentRecords) WriteParentRecords(w, o.ParentPlans);   // asked for by passing parent_takes
             if (!o.Success)
             {
                 // NeedsAcknowledge carries its prompt in Error — labelled as a prompt, never as an error string.
@@ -2729,7 +2768,7 @@ static class JsonWire
     // ---- housecarl_forward --------------------------------------------------------------------------
     /// <summary>The machine-readable twin of <see cref="WriteTools.RenderForward"/>, on
     /// <see cref="RenderPatchOutcome"/>'s contract; the bracketed per-record facts are flags here.</summary>
-    public static string RenderForwardOutcome(WritePatchBuilder.ForwardOutcome o, int maxChars, bool readback, string lane)
+    public static string RenderForwardOutcome(WritePatchBuilder.ForwardOutcome o, int maxChars, bool readback, string lane, bool parentRecords = false)
     {
         int cap = WriteSentences.Cap(maxChars);   // the WRITE budget rule, shared with the text twin
         using var ms = new CharCountedStream();
@@ -2741,6 +2780,7 @@ static class JsonWire
             w.WriteBoolean("dry_run", o.DryRun);
             w.WriteString("lane", lane);
             WriteEpoch(w, o.Stamp);
+            if (parentRecords) WriteParentRecords(w, o.ParentPlans);   // asked for by passing parent_takes
             if (!o.Success)
             {
                 WriteNullable(w, o.NeedsAcknowledge ? "confirmation" : "error", o.Error);

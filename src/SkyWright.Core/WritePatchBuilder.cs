@@ -100,7 +100,9 @@ public static class WritePatchBuilder
         /// otherwise. A <see cref="ParentTake"/> on the element settles one as it settles a conflict.</summary>
         public IReadOnlyList<ParentChange> ParentUndecided { get; init; } = Array.Empty<ParentChange>();
 
-        /// <summary>How each parent record this call newly carries was built: its changes, sources and masters.</summary>
+        /// <summary>How each parent record this call carries was built: its changes, sources and masters. Set on success, dry
+        /// run and a refusal for open choices alike (the tools' parent_records); empty where the call refused before the parents
+        /// were planned.</summary>
         public IReadOnlyList<ParentPlan> ParentPlans { get; init; } = Array.Empty<ParentPlan>();
 
         public static PatchOutcome Fail(string error) =>
@@ -897,7 +899,7 @@ public static class WritePatchBuilder
         if (SyncEditedTopicMarkers(targetMod, edits, ops) is { } syncErr)
             return PatchOutcome.Fail($"refused — {syncErr} ('{fileName}' is UNTOUCHED).");
 
-        if (CarriedParents.Refresh(targetMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult, parentTakes) is { } parentError)
+        if (CarriedParents.Refresh(targetMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult, parentTakes, inPlace: true) is { } parentError)
             return PatchOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided, ParentPlans = parentResult.Plans };
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin). patchLane:false — in-place adds no baseline masters. ---
@@ -911,6 +913,7 @@ public static class WritePatchBuilder
             {
                 DryRun = true, InPlace = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = JoinNotes(linkNote, MasterGrowWouldNote(fileName, mastersBefore, wouldMasters)),
+                ParentPlans = parentResult.Plans,
             };
         }
 
@@ -958,7 +961,7 @@ public static class WritePatchBuilder
 
         return new PatchOutcome(true, null, targetPath, false, masters, reported, bytes)
             { ReadBack = readBack, InPlace = true, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
-              Note = JoinNotes(linkNote, MasterGrowNote(fileName, mastersBefore, masters)) };
+              Note = JoinNotes(linkNote, MasterGrowNote(fileName, mastersBefore, masters)), ParentPlans = parentResult.Plans };
     }
 
     /// <summary>The re-sort note when a write GREW the target's master header, since a plugin loads only AFTER its masters.</summary>
@@ -1583,8 +1586,8 @@ public static class WritePatchBuilder
         }
 
         if (CarriedParents.Refresh(targetMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult, parentTakes,
-                forwarded: parentForwards) is { } parentError)
-            return ForwardOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided };
+                forwarded: parentForwards, inPlace: true) is { } parentError)
+            return ForwardOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided, ParentPlans = parentResult.Plans };
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin block); WriteInPlace adds no baseline masters. ---
         if (dryRun)
@@ -1597,6 +1600,7 @@ public static class WritePatchBuilder
             {
                 DryRun = true, InPlace = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = MasterGrowWouldNote(fileName, mastersBefore, wouldMasters),
+                ParentPlans = parentResult.Plans,
             };
         }
 
@@ -1634,7 +1638,7 @@ public static class WritePatchBuilder
 
         return new ForwardOutcome(true, null, targetPath, false, forwarded, masters, bytes)
             { ReadBack = readBack, InPlace = true, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
-              Note = MasterGrowNote(fileName, mastersBefore, masters) };
+              Note = MasterGrowNote(fileName, mastersBefore, masters), ParentPlans = parentResult.Plans };
     }
 
 
@@ -1837,6 +1841,9 @@ public static class WritePatchBuilder
         /// <summary>The undecided parent-record changes that refused this call, as data; on <see cref="PatchOutcome.ParentUndecided"/>'s contract.</summary>
         public IReadOnlyList<ParentChange> ParentUndecided { get; init; } = Array.Empty<ParentChange>();
 
+        /// <summary>How each parent record this call carries was built; on <see cref="PatchOutcome.ParentPlans"/>'s contract.</summary>
+        public IReadOnlyList<ParentPlan> ParentPlans { get; init; } = Array.Empty<ParentPlan>();
+
         public static ForwardOutcome Fail(string error) =>
             new(false, error, "", false, Array.Empty<ForwardedRecord>(), Array.Empty<string>(), 0);
 
@@ -2012,7 +2019,7 @@ public static class WritePatchBuilder
 
         if (CarriedParents.Refresh(patchMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult, parentTakes,
                 forwarded: parentForwards) is { } parentError)
-            return ForwardOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided };
+            return ForwardOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided, ParentPlans = parentResult.Plans };
 
         // Same fork question Apply asks, off the same captured view: a forwarded body lands as an override like any other.
         var forkWarning = JoinNotes(ForkWarning.For(view, resolved.Select(r => r.spec.Target), fileName), OffOrderParentNote(resolved));
@@ -2028,6 +2035,7 @@ public static class WritePatchBuilder
             {
                 DryRun = true, ReadBack = dryBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
                 Note = mastersBefore is null ? null : MasterGrowWouldNote(fileName, mastersBefore, wouldMasters),
+                ParentPlans = parentResult.Plans,
             };
         }
 
@@ -2065,7 +2073,7 @@ public static class WritePatchBuilder
 
         return new ForwardOutcome(true, null, outPath, extend, forwarded, masters, bytes)
             { ReadBack = readBack, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
-              Note = mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters) };
+              Note = mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters), ParentPlans = parentResult.Plans };
     }
 
     /// <summary>Create an EMPTY, HEADER-ONLY plugin, re-read before success is reported; an empty master set forces no baseline.</summary>
@@ -2899,7 +2907,7 @@ public static class WritePatchBuilder
             { ParentHost = parentHosts[i], ParentContested = parentContested[i], ParentKey = parentKey });
         }
 
-        if (CarriedParents.Refresh(patchMod, view, session, created.Select(c => c.FormKey), existingParents, out var parentResult, parentTakes) is { } parentError)
+        if (CarriedParents.Refresh(patchMod, view, session, created.Select(c => c.FormKey), existingParents, out var parentResult, parentTakes, inPlace: inPlace) is { } parentError)
             return CreateOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided };
         created = created.Select(c => c.ParentKey is { } key && parentResult.Hosts.TryGetValue(key, out var host)
             ? c with { ParentHost = host, ParentContested = false } : c).ToList();

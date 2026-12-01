@@ -30,7 +30,7 @@ internal static class CarriedParents
     internal static string? Refresh(SkyrimMod destination, LoadOrderResolver.IndexView view,
         LoadOrderResolver.OverlaySession session, IEnumerable<FormKey> edited, IReadOnlySet<FormKey> existingParents,
         out Result result, IReadOnlyList<ParentTake>? takes = null,
-        IReadOnlyDictionary<FormKey, Forwarded>? forwarded = null)
+        IReadOnlyDictionary<FormKey, Forwarded>? forwarded = null, bool inPlace = false)
     {
         var hosts = new Dictionary<FormKey, string>();
         result = new Result(Array.Empty<ModKey>(), null, hosts);
@@ -64,11 +64,21 @@ internal static class CarriedParents
             var plans = new List<ParentPlan>();
             string destinationName = destination.ModKey.FileName.String;
             IReadOnlySet<string>? heldMasters = null;
+            var keptWhole = new HashSet<FormKey>();
             foreach (var key in ordered)
             {
+                Forwarded? asked = forwarded is not null && forwarded.TryGetValue(key, out var fw) ? fw : null;
+                // In place (the final review's SF2, as the coordinator ruled 19:36:41 for the owner's review): a parent the
+                // mod's own file already holds is the mod's own record, kept whole: nothing from below merged in, no master
+                // added for it. A parent it lacks is built by the rule, as a new patch's is; a forward on request is built.
+                if (inPlace && asked is null && existingParents.Contains(key))
+                {
+                    keptWhole.Add(key);
+                    hosts[key] = $"parent {FormIdToken.Of(key)} kept as '{destinationName}' holds it (an in-place write leaves a parent the plugin already holds as it is)";
+                    continue;
+                }
                 if (ParentDelta.WriteRefusal(view, key, destinationName) is { } excluded) return excluded;   // the view's entry runs the same
                 var existing = destination.EnumerateMajorRecords().Single(r => r.FormKey == key);
-                Forwarded? asked = forwarded is not null && forwarded.TryGetValue(key, out var fw) ? fw : null;
                 // The destination's own copy from before this call: a parent it already held, or the copy a forward replaced.
                 IMajorRecordGetter? held = asked is not null ? asked.Held : existingParents.Contains(key) ? existing : null;
                 if (view.ResolveWinnerBefore(key, destinationName) is null)
@@ -133,6 +143,8 @@ internal static class CarriedParents
                 result = new Result(Array.Empty<ModKey>(), null, hosts) { Plans = plans, Conflicts = open.SelectMany(p => p.Conflicts).ToList(), Undecided = open.SelectMany(p => p.Undecided).ToList() };
                 return ParentDelta.OpenSentence(open);
             }
+            if (takes?.FirstOrDefault(t => keptWhole.Contains(t.Record)) is { } onKept)
+                return $"the choice for {FormIdToken.Of(onKept.Record)} {onKept.Property} names a parent record '{destinationName}' already holds, which an in-place write leaves as it is; drop the choice, or forward that record into the plugin to rebuild it, nothing was written.";
             if (takes?.FirstOrDefault(t => !plans.Any(p => p.Record == t.Record)) is { } stray)
                 return $"the choice for {FormIdToken.Of(stray.Record)} {stray.Property} names no parent record this write carries; drop it or name a carried parent, nothing was written.";
             result = new Result(masters.ToArray(), warnings.Count == 0 ? null : string.Join(" ", warnings), hosts) { Plans = plans };
@@ -161,6 +173,7 @@ internal static class CarriedParents
         var going = toRemove.Select(r => r.Target).ToHashSet();
         var removed = new List<string>();
         var kept = new List<string>();
+        var lost = new List<string>();
         IReadOnlySet<string>? heldMasters = null;
         var pending = new Queue<FormKey>(going);
         var judged = new HashSet<FormKey>();
@@ -169,16 +182,33 @@ internal static class CarriedParents
             if (parents.ParentOf(child) is not { } parent || going.Contains(parent) || !judged.Add(parent)) continue;
             if (parent.ModKey == patch.ModKey || !bodies.TryGetValue(parent, out var body)
                 || body is not (ICellGetter or IWorldspaceGetter or IDialogTopicGetter)) continue;
-            string what = $"{(body is ICellGetter ? "cell" : body is IWorldspaceGetter ? "worldspace" : "dialogue topic")} {FormIdToken.Of(parent)}";
+            string kindWord = body is ICellGetter ? "cell" : body is IWorldspaceGetter ? "worldspace" : "dialogue topic";
+            string what = $"{kindWord} {FormIdToken.Of(parent)}";
             if (edges.Any(e => e.Parent == parent && !going.Contains(e.Child))) { kept.Add($"{what}, which holds other records of the patch"); continue; }
             heldMasters ??= ParentDelta.HeldMasters(view, patch);
-            var plan = ParentDelta.PlanCore(view, session, parent, name, null, out _, out var refusal, body, heldMasters);
+            var plan = ParentDelta.PlanCore(view, session, parent, name, null, out var planBodies, out var refusal, body, heldMasters);
             if (plan is null) { kept.Add($"{what}, whose own values could not be told ({refusal?.TrimEnd('.')})"); continue; }
-            var own = plan.Changes.Where(c => string.Equals(c.Plugin, name, StringComparison.OrdinalIgnoreCase)).Select(c => c.Property).Distinct().ToList();
+            var mine = plan.Changes.Where(c => string.Equals(c.Plugin, name, StringComparison.OrdinalIgnoreCase)).ToList();
+            var own = mine.Where(c => c.Complete).Select(c => c.Property).Distinct().ToList();
             if (own.Count > 0) { kept.Add($"{what}, which holds the patch's own value for {string.Join(", ", own)}"); continue; }
+            // a text that could not be read is never taken for the patch's own value, nor for none (the final review's N5)
+            if (mine.Count > 0)
+            {
+                kept.Add($"{what}, whose text for {string.Join(", ", mine.Select(c => c.Property).Distinct())} could not be read, so whether the patch holds a value of its own there cannot be told");
+                continue;
+            }
             going.Add(parent);
             toRemove.Add(new WritePatchBuilder.RemovedRecord(parent, RecordNaming.StripOverlay(body.GetType().Name), body.EditorID));
             removed.Add(what);
+            // what stops applying in game with it: each element where its copy differs from the winner below (the final review's SF1)
+            if (view.ResolveWinnerBefore(parent, name) is { } below)
+            {
+                var gone = ParentDelta.LostOnRemoval(plan, planBodies, body, below.WinnerPlugin);
+                if (gone.Count > 0)
+                    lost.Add($"in game {what} is now '{below.WinnerPlugin}''s copy, so {(gone.Count == 1 ? "this value no longer applies" : "these values no longer apply")}: "
+                             + string.Join("; ", gone.Select(g => $"{g.Element} {g.Value}" + (g.Whose is null ? "" : $" ('{g.Whose}''s)") + $", where '{below.WinnerPlugin}' has {g.WinnerValue}"))
+                             + $"; to keep {(gone.Count == 1 ? "it" : "one")}, forward the {kindWord} from {(gone.Count == 1 && gone[0].Whose is { } w ? $"'{w}'" : "the plugin it was from")} into the patch again");
+            }
             pending.Enqueue(parent);   // its own parent (a worldspace) may now hold nothing of the patch either
         }
         // a carried parent that stays keeps the masters that hold it (not only those its links name)
@@ -190,7 +220,11 @@ internal static class CarriedParents
                 foreach (var h in header.Where(h => string.Equals(h.FileName.String, p, StringComparison.OrdinalIgnoreCase))) keepSet.Add(h);
         keep = keepSet.ToList();
         var said = new List<string>();
-        if (removed.Count > 0) said.Add($"also removed the carried parent {string.Join(", ", removed)}, since the patch held nothing else of it and no value of its own");
+        if (removed.Count > 0)
+            said.Add(removed.Count == 1
+                ? $"also removed the carried parent {removed[0]}, since the patch held nothing else of it and no value of its own"
+                : $"also removed the carried parents {string.Join(", ", removed)}, since the patch held nothing else of them and no value of its own in them");
+        said.AddRange(lost);
         if (kept.Count > 0) said.Add($"kept the carried parent {string.Join("; ", kept)}, with the masters of what it carries");
         return said.Count == 0 ? null : string.Join("; ", said) + ".";
     }

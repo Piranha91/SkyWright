@@ -1,5 +1,6 @@
 using HarnessShared;
 using Mutagen.Bethesda;
+using SkyWright.Core;
 using SkyWright.Engine;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;
@@ -100,6 +101,11 @@ static class NavEditSelfTest
         Case("parent-readback-cell", () => ParentReadBackCase(world: false, dropLux: false));
         Case("parent-readback-worldspace", () => ParentReadBackCase(world: true, dropLux: false));
         Case("parent-readback-fix-names-the-take", () => ParentReadBackCase(world: false, dropLux: true));
+
+        // The final review's MF2, navedit's half: a write into a cell whose lighting two unaware plugins changed differently
+        // refuses, prints the open choices as one line of data and names --parent-takes and SkyWright's record conflict view;
+        // --parent-takes (the tool's rows, read by its reader) settles it, and the read-back with those takes holds.
+        Case("parent-takes-settle-a-conflict", ParentTakesCase);
 
         // C2513: the interior vertex moves 20 u east and 10 u north; the box keeps, the grid is NavGrid's for the moved mesh,
         // and the ops set exactly that vertex, the box and the grid.
@@ -1531,5 +1537,98 @@ static class NavEditSelfTest
             return null;
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
+    static string? ParentTakesCase()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "navedit-takes-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var stdout = Console.Out; var stderr = Console.Error;
+        try
+        {
+            var layout = CheckoutLayout.Locate(null, out var noLayout);
+            if (layout is null) return "no build layout, so the rulebook cannot be read: " + noLayout;
+            var rulebook = SkyWright.Core.CorpusRulebook.Load(layout.PathOf(CheckoutLayout.Piece.Corpus));
+            var masterKey = ModKey.FromFileName("TakeMaster.esm");
+            string P(string file) => Path.Combine(root, file);
+            void Save(SkyrimMod mod, params ModKey[] masters) => mod.BeginWrite.ToPath(P(mod.ModKey.FileName)).WithLoadOrder(masters)
+                .WithKnownMasters(masters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).WithExtraIncludedMasters(masters).Write();
+            var master = new SkyrimMod(masterKey, SkyrimRelease.SkyrimSE);
+            var stat = master.Statics.AddNew(); stat.EditorID = "TakeObject";
+            var cell = new Cell(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
+            {
+                EditorID = "TakeCell", Flags = Cell.Flag.IsInteriorCell,
+                Lighting = new CellLighting { AmbientColor = System.Drawing.Color.FromArgb(0, 10, 20, 30), FogNear = 5 },
+            };
+            var child = new PlacedObject(master.GetNextFormKey(), SkyrimRelease.SkyrimSE)
+                { EditorID = "TakeChild", Placement = new Placement { Position = new Noggog.P3Float(1, 2, 3), Rotation = new Noggog.P3Float(0, 0, 0) } };
+            child.Base.SetTo(stat); cell.Temporary.Add(child);
+            void Put(SkyrimMod mod, Cell c)
+            {
+                var block = new CellBlock { BlockNumber = 0, GroupType = GroupTypeEnum.InteriorCellBlock };
+                var sub = new CellSubBlock { BlockNumber = 0, GroupType = GroupTypeEnum.InteriorCellSubBlock };
+                sub.Cells.Add(c); block.SubBlocks.Add(sub); mod.Cells.Records.Add(block);
+            }
+            SkyrimMod Variant(string name, System.Drawing.Color ambient)
+            {
+                var mod = new SkyrimMod(ModKey.FromFileName(name), SkyrimRelease.SkyrimSE);
+                var copy = cell.DeepCopy(); copy.Temporary.Clear(); copy.Lighting!.AmbientColor = ambient; Put(mod, copy);
+                return mod;
+            }
+            Put(master, cell); Save(master);
+            var city = System.Drawing.Color.FromArgb(0, 1, 2, 3);
+            Save(Variant("Lux.esp", System.Drawing.Color.FromArgb(0, 200, 150, 100)), masterKey);
+            Save(Variant("CityMod.esp", city), masterKey);
+            var order = new[] { P(masterKey.FileName), P("Lux.esp"), P("CityMod.esp") };
+            var edits = new[] { new WritePatchBuilder.PatchEdit { Target = child.FormKey, Path = new[] { "Placement", "Position" }, Verb = "Set", Value = "40,50,60" } };
+
+            // no choice: refused, the open choice printed as data, the remedy naming the option and the view
+            var outLines = new StringWriter(); var errLines = new StringWriter();
+            Console.SetOut(outLines); Console.SetError(errLines);
+            int rc;
+            using (var resolver = LoadOrderResolver.Build(order))
+            {
+                var applied = WritePatchBuilder.Apply(resolver, rulebook, edits, P("Open.esp"), extend: false);
+                rc = applied.Success ? 0 : NavEditCli.Refused(applied);
+            }
+            Console.SetOut(stdout); Console.SetError(stderr);
+            if (rc != 1 || File.Exists(P("Open.esp"))) return $"a conflicting cell must refuse and write nothing (exit {rc})";
+            var dataLine = outLines.ToString().Split('\n').Select(l => l.TrimEnd('\r')).SingleOrDefault(l => l.StartsWith(NavEditCli.ParentOpenPrefix, StringComparison.Ordinal));
+            if (dataLine is null) return "no data line of open choices: " + outLines;
+            var open = JsonNode.Parse(dataLine[NavEditCli.ParentOpenPrefix.Length..])!;
+            var conflict = open["parent_conflicts"]?.AsArray().SingleOrDefault();
+            if ((string?)conflict?["property"] != "Lighting.AmbientColor" || conflict["changes"]!.AsArray().Count != 2)
+                return "the data line does not hold the one lighting conflict with both changes: " + dataLine;
+            if (!errLines.ToString().Contains("--parent-takes") || !errLines.ToString().Contains("record conflict view"))
+                return "the remedy does not name --parent-takes and SkyWright's record conflict view: " + errLines;
+
+            // the choice, from a file in the tool's rows: written with CityMod's colour, and its read-back holds
+            File.WriteAllText(P("takes.json"), $"[{{\"formid\": \"{FormIdToken.Of(cell.FormKey)}\", \"property\": \"Lighting.AmbientColor\", \"plugin\": \"CityMod.esp\"}}]");
+            var takes = NavEditCli.ParentTakes(new Dictionary<string, string> { ["--parent-takes"] = P("takes.json") });
+            if (takes is not { Count: 1 }) return "the takes file was not read as one choice";
+            using (var resolver = LoadOrderResolver.Build(order))
+            {
+                var applied = WritePatchBuilder.Apply(resolver, rulebook, edits, P("Chosen.esp"), extend: false, parentTakes: takes);
+                if (!applied.Success) return "the write with the choice refused: " + applied.Error;
+            }
+            using (var written = SkyrimMod.CreateFromBinaryOverlay(P("Chosen.esp"), SkyrimRelease.SkyrimSE))
+            {
+                var got = written.EnumerateMajorRecords<ICellGetter>().Single().Lighting!.AmbientColor;
+                if (got.ToArgb() != city.ToArgb()) return $"the chosen colour is not CityMod's: {got}";
+                var (records, _, failed) = NavRepairReadBack.Carried(written, order, takes: takes);
+                var cellRow = records.Single(r => (string?)r!["type"] == "Cell");
+                if (!(bool)cellRow!["holds"]!) return "the read-back with the choice does not hold: " + records.ToJsonString();
+            }
+            // a malformed file is refused in one sentence before anything runs
+            File.WriteAllText(P("bad.json"), "[{\"formid\": \"nope\", \"property\": \"Lighting\", \"plugin\": \"Lux.esp\"}]");
+            try { NavEditCli.ParentTakes(new Dictionary<string, string> { ["--parent-takes"] = P("bad.json") }); return "a malformed takes file was accepted"; }
+            catch (NavEditCli.Refusal r) when (r.Message.Contains("--parent-takes") && r.Message.Contains("parent_takes[0]")) { }
+            return null;
+        }
+        finally
+        {
+            Console.SetOut(stdout); Console.SetError(stderr);
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
     }
 }

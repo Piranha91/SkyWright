@@ -50,7 +50,12 @@ public sealed record ParentSource(string Property, string Plugin, bool Taken)
 /// <see cref="Why"/> one of "unchanged", "change", "agreed", "taken", "own" (the patch's own value, kept where it differs from below: SkyWright cannot tell it from a value carried before a mod was updated), "conflict", "undecided", and
 /// <see cref="CannotWrite"/> the sentence the write would refuse with for this element, before any write.</summary>
 public sealed record ParentRow(string Element, string Group, string? GroupSignature, string Label,
-    IReadOnlyDictionary<string, ParentValue> Values, IReadOnlyList<string> ChangedBy, string? Result, string Why, string? CannotWrite);
+    IReadOnlyDictionary<string, ParentValue> Values, IReadOnlyList<string> ChangedBy, string? Result, string Why, string? CannotWrite)
+{
+    /// <summary>The plugins in <see cref="ChangedBy"/> whose value the patch does not end with (an overruled change, or one a
+    /// take passed over); plugins that agree with the result are taken. Empty while the row is open (no result yet).</summary>
+    public IReadOnlyList<string> NotTaken { get; init; } = Array.Empty<string>();
+}
 
 /// <summary>How one parent record is built for a destination: its providers (below the destination, partial copies left
 /// out), every change each made, the conflicts and undecided changes left open, the elements taken from a plugin other
@@ -472,6 +477,24 @@ public static class ParentDelta
         return new ParentReadBack(plan, differences, fixes);
     }
 
+    /// <summary>For undo (the final review's SF1): the elements where <paramref name="held"/>, the patch's copy of a parent it
+    /// is about to drop, differs from <paramref name="winner"/>'s copy below it, which the game takes once the patch's copy is
+    /// gone. Each: the element, the copy's value, whose value it was (the plan's result; null where none settled it) and the
+    /// winner's value.</summary>
+    internal static IReadOnlyList<(string Element, string Value, string? Whose, string WinnerValue)> LostOnRemoval(
+        ParentPlan plan, IReadOnlyDictionary<string, IMajorRecordGetter> bodies, IMajorRecordGetter held, string winner)
+    {
+        var lost = new List<(string, string, string?, string)>();
+        if (plan.Units is not List<Element> units || !bodies.TryGetValue(winner, out var below)) return lost;
+        foreach (var e in units)
+        {
+            object? mine = Read(held, e), theirs = Read(below, e);
+            if (Same(mine, theirs)) continue;
+            lost.Add((e.Id, Show(mine), plan.Chosen is { } c && c.TryGetValue(e.Id, out var whose) ? whose : null, Show(theirs)));
+        }
+        return lost;
+    }
+
     /// <summary>The refusals a carried parent meets before it is planned, the write's and the view's alike: a plugin the index
     /// excluded holds it, or touches it below the destination.</summary>
     internal static string? WriteRefusal(LoadOrderResolver.IndexView view, FormKey parent, string destination)
@@ -688,7 +711,8 @@ public static class ParentDelta
                 values, by, result, why,
                 // settled: the plan's own copy; open: the takes the view offers (each changer's value)
                 result is not null ? CannotWrite(e, kind.Words, parent, result, got, into)
-                    : by.Select(b => CannotWrite(e, kind.Words, parent, b, got, into)).FirstOrDefault(s => s is not null)));
+                    : by.Select(b => CannotWrite(e, kind.Words, parent, b, got, into)).FirstOrDefault(s => s is not null))
+                { NotTaken = result is null ? Array.Empty<string>() : by.Where(b => !Same(Read(got[b], e), Read(got[result], e))).ToList() });
         }
         var madeFromOf = providers.ToDictionary(p => p, p => builtOn[p], StringComparer.OrdinalIgnoreCase);
         return new ParentPlan(parent, kind.Words, destination, basePlugin, providers, changes, conflicts, undecided, sources, masters)

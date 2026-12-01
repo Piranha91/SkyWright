@@ -336,10 +336,48 @@ public sealed partial class DeltaParentTests
 
     // ---- S2: every write lane accepts takes and returns the open conflicts as data ----
 
-    /// <summary>In place, forward and create each meet the Lux/CityMod lighting conflict on the cell: each refuses with
-    /// the conflict as data and writes nothing, and each accepts a take that settles it.</summary>
+    /// <summary>The final review's SF2, as the coordinator ruled 19:36:41 (for the owner's review): an in-place write into a
+    /// mod's own file that already holds the cell keeps that cell whole. With the Lux/CityMod lighting conflict below, moving
+    /// WaterMod's own reference in place writes, adds no master, leaves the cell record's bytes as they were and says no
+    /// "patch's own value" sentence; a choice naming that cell is refused in one sentence.</summary>
+    [Fact]
+    public void InPlaceKeepsAParentTheTargetAlreadyHoldsWhole()
+    {
+        MakeCityModLighting();
+        Save(Variant("WaterMod", c =>
+        {
+            c.WaterHeight = ModWater;
+            var child = new PlacedObject(_child, SkyrimRelease.SkyrimSE) { EditorID = "DeltaChild", Placement = new Placement { Position = new P3Float(10, 20, 30), Rotation = new P3Float(0, 0, 0) } };
+            child.Base.SetTo(new FormKey(Master, 0x800));
+            c.Temporary.Add(child);
+        }), Master);
+        var order = new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" };
+        string waterPath = PluginPath("WaterMod.esp");
+        var cellBefore = CellRecordBytes(waterPath);
+        WritePatchBuilder.PatchOutcome Move(IReadOnlyList<ParentTake>? takes)
+        {
+            using var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList());
+            return WritePatchBuilder.ApplyInPlace(r, Book.Value, new[] { new WritePatchBuilder.PatchEdit { Target = _child, Path = new[] { "Placement", "Position" }, Verb = "Set", Value = "40,50,60" } },
+                waterPath, "WaterMod.esp", parentTakes: takes);
+        }
+        var refused = Move(new[] { new ParentTake(_cell, "Lighting.AmbientColor", "Lux.esp") });
+        Assert.False(refused.Success);
+        Assert.Contains("already holds, which an in-place write leaves as it is", refused.Error);
+        Assert.Equal(cellBefore, CellRecordBytes(waterPath));
+        var o = Move(null);
+        Assert.True(o.Success, o.Error);
+        Assert.Empty(o.ParentConflicts);
+        Assert.DoesNotContain("own value", o.Warning ?? "");
+        Assert.Equal(cellBefore, CellRecordBytes(waterPath));
+        using var written = SkyrimMod.CreateFromBinaryOverlay(waterPath, SkyrimRelease.SkyrimSE);
+        Assert.Equal(new[] { "DeltaMaster.esm" }, written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String));
+        Assert.Equal(new P3Float(40, 50, 60), written.EnumerateMajorRecords<IPlacedObjectGetter>().Single().Placement!.Position);
+    }
+
+    /// <summary>Forward, forward in place and create each meet the Lux/CityMod lighting conflict on the cell: each refuses
+    /// with the conflict as data and writes nothing, and each accepts a take that settles it. (In place into a file that
+    /// already holds the cell keeps it whole: InPlaceKeepsAParentTheTargetAlreadyHoldsWhole.)</summary>
     [Theory]
-    [InlineData("in place")]
     [InlineData("forward")]
     [InlineData("forward in place")]
     [InlineData("create")]
@@ -423,5 +461,84 @@ public sealed partial class DeltaParentTests
         Assert.False(o.Success);
         var conflict = Assert.Single(o.ParentConflicts);
         Assert.Equal(ownValue ? new[] { "CityMod.esp", "LuxFix.esp" } : new[] { "Lux.esp", "CityMod.esp" }, conflict.Changes.Select(c => c.Plugin));
+    }
+
+    // ---- the view lane's asks (Transfer.MD 20:07:20, ruled 20:07:48) ----
+
+    static string[] ParentRecords(System.Text.Json.JsonElement root) => root.GetProperty("parent_records").EnumerateArray()
+        .Select(x => x.GetProperty("formid").GetString() + " " + x.GetProperty("record_type").GetString()).ToArray();
+
+    /// <summary>With parent_takes given (an empty list asks without choosing), the tools' json lists every parent the
+    /// write carries, refused for a conflict, as a dry run and written; without parent_takes the answer has no such list.</summary>
+    [Fact]
+    public void TheToolsListTheParentsAWriteCarriesWhenAskedWithParentTakes()
+    {
+        MakeCityModLighting();
+        string want = FormIdToken.Of(_cell) + " cell";
+        using (var refused = System.Text.Json.JsonDocument.Parse(BinderApplyWith(Array.Empty<object>())))
+        {
+            Assert.False(refused.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal(new[] { want }, ParentRecords(refused.RootElement));
+        }
+        using (var plain = System.Text.Json.JsonDocument.Parse(BinderApplyWith(null)))
+            Assert.False(plain.RootElement.TryGetProperty("parent_records", out _));
+        var take = new[] { Take(_cell.ToString(), "Lighting.AmbientColor", "Lux.esp") };
+        using (var written = System.Text.Json.JsonDocument.Parse(BinderApplyWith(take)))
+        {
+            Assert.True(written.RootElement.GetProperty("ok").GetBoolean(), written.RootElement.ToString());
+            Assert.Equal(new[] { want }, ParentRecords(written.RootElement));
+        }
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "records-forward"), TestCorpus.Path);
+        var fwd = ForwardTools.Forward(svc, source: "WaterMod.esp", formids: new[] { _cell.ToString() }, patch: "DeltaRecords", format: "json",
+                                       dry_run: true, parent_takes: System.Text.Json.JsonDocument.Parse("[]").RootElement);
+        using var dry = System.Text.Json.JsonDocument.Parse(fwd);
+        Assert.Equal(new[] { want }, ParentRecords(dry.RootElement));
+    }
+
+    /// <summary>The final review's SF1: a cell forwarded on request (WaterMod's water over CityMod, an unaware later winner),
+    /// then extended with a child, then the child taken back. The cell holds no value of its own, so it goes (the 17:26:35
+    /// ruling), and the answer names each value that no longer applies in game, whose it was, and how to keep it.</summary>
+    [Fact]
+    public void UndoOfAForwardedCellSaysWhichValuesNoLongerApply()
+    {
+        var order = new[] { "DeltaMaster.esm", "Lux.esp", "WaterMod.esp", "CityMod.esp" };
+        Directory.CreateDirectory(Path.GetDirectoryName(PatchPath)!);
+        using (var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
+        {
+            var fwd = WritePatchBuilder.ForwardRecords(r, new[] { new WritePatchBuilder.ForwardSpec { Target = _cell, FromPlugin = "WaterMod.esp" } },
+                                                       PatchPath, extend: false, sourceParam: "WaterMod.esp");
+            Assert.True(fwd.Success, fwd.Error);
+        }
+        var extended = CoreWrite(null, false, extend: true, order);
+        Assert.True(extended.Success, extended.Error);
+        Assert.Equal(ModWater, WrittenCell(out _).WaterHeight);
+        WritePatchBuilder.RemovalOutcome removed;
+        using (var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
+            removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
+        Assert.True(removed.Success, removed.Error);
+        Assert.Contains(removed.Removed, x => x.Target == _cell);
+        Assert.Contains("also removed the carried parent cell", removed.Note);
+        Assert.Contains("is now 'CityMod.esp''s copy, so these values no longer apply:", removed.Note);
+        Assert.Contains("WaterHeight 123 ('WaterMod.esp''s), where 'CityMod.esp' has 1", removed.Note);
+        Assert.Contains("Lighting.AmbientColor RGB 200,150,100 ('Lux.esp''s), where 'CityMod.esp' has RGB 10,20,30", removed.Note);
+        Assert.Contains("to keep one, forward the cell from the plugin it was from into the patch again", removed.Note);
+        Assert.Equal(0, removed.RemainingRecords);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.Empty(written.EnumerateMajorRecords<ICellGetter>());
+        Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
+    }
+
+    /// <summary>A row says which plugins' own changes the result does not take: settled by a take of Lux's lighting, CityMod's
+    /// change is not taken; a row with one change taken has none; an open row has none.</summary>
+    [Fact]
+    public void ARowNamesThePluginsWhoseChangeTheResultDoesNotTake()
+    {
+        MakeCityModLighting();
+        using var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList());
+        var open = ParentDelta.Plan(r, _cell, PatchPath, null, out _)!;
+        Assert.Empty(open.Rows.Single(x => x.Element == "Lighting.AmbientColor").NotTaken);
+        var taken = ParentDelta.Plan(r, _cell, PatchPath, new[] { new ParentTake(_cell, "Lighting.AmbientColor", "Lux.esp") }, out _)!;
+        Assert.Equal(new[] { "CityMod.esp" }, taken.Rows.Single(x => x.Element == "Lighting.AmbientColor").NotTaken);
+        Assert.Empty(taken.Rows.Single(x => x.Element == "WaterHeight").NotTaken);
     }
 }
