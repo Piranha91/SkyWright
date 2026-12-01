@@ -66,9 +66,7 @@ internal static class PipelineView
         {
             if (Tubes.TryGetValue(c.Id, out var t))
             {
-                double Share(PipeRun r) => r.Settled ? 0.5 : r.Fraction is { } f ? 0.5 * f : 0;
-                double k = c.State == "done" ? 1 : Share(c.Without) + Share(c.With);
-                var working = c.Without.State == "running" && c.Without.Fraction is null ? c.Without : c.With.State == "running" && c.With.Fraction is null ? c.With : null;
+                var (k, w) = ScanPipeline.Fill(c);
                 var run = c.Without.State is "running" or "stopped" ? (c.Without, false) : (c.With, true);
                 string status = ready ? "" : c.State switch
                 {
@@ -81,7 +79,7 @@ internal static class PipelineView
                 };
                 bool pill = m.Phase == "done" && (c.Found is > 0 || c.Found is null && c.Result == "found something");
                 bool off = ready && c.Bypass == "switched off";
-                Set(t, off ? 0 : k, working is not null ? 0.5 : 0, ready ? "ready" : c.State switch { "done" => "done", "running" => "active", "failed" or "stopped" => "done", _ => "wait" },
+                Set(t, off ? 0 : k, w,ready ? "ready" : c.State switch { "done" => "done", "running" => "active", "failed" or "stopped" => "done", _ => "wait" },
                     ready, status, pill ? status : null, failed: c.State == "failed");
                 if (t.Switch is { } sw) sw.IsChecked = c.Bypass is null;
             }

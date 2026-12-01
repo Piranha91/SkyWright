@@ -30,7 +30,7 @@ public sealed class ScanPipelineTests : IDisposable
     };
 
     static IReadOnlyList<PipePlanned> Plan(params string[] off) =>
-        ScanPipeline.Order(Launcher.Registry()).Where(c => Launcher.ProbeKinds.Contains(c.Kind) && !c.Held)
+        ScanPipeline.RegistryOrder(Launcher.Registry()).Where(c => Launcher.ProbeKinds.Contains(c.Kind) && !c.Held)
             .Select(c => new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe,
                 c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : off.Contains(c.Id) ? "switched off" : null)).ToList();
 
@@ -38,7 +38,8 @@ public sealed class ScanPipelineTests : IDisposable
     {
         var r = new RunRecord
         {
-            RunId = $"{op}-{Guid.NewGuid():N}", Op = op, ParentRunId = parent, StartedUtc = _t0.AddSeconds(start), Pid = end is null ? 4242 : 0,
+            // an open record's process is this test's own (alive); a finished one names none
+            RunId = $"{op}-{Guid.NewGuid():N}", Op = op, ParentRunId = parent, StartedUtc = _t0.AddSeconds(start), Pid = end is null ? Environment.ProcessId : 0,
             EndedUtc = end is { } e ? _t0.AddSeconds(e) : null, WallSeconds = end is { } e2 ? e2 - start : 0, Outcome = end is null ? RunOutcome.Unknown : outcome,
         };
         if (stage is not null) { r.Stages.Add(stage); r.Stage = stage.Id; }
@@ -68,11 +69,35 @@ public sealed class ScanPipelineTests : IDisposable
         if (!ended) File.WriteAllText(Path.Combine(_run, "runlog", "active", r.RunId + ".json"), JsonSerializer.Serialize(r, RunContract.Json));
     }
 
+    // plan.json as runcontrol writes it, the parts the channel reads: each check's arms and their plan status, the setups
+    // (baseline: the profile without the selected mods; candidate-01: as it is) and the sweep's probes in its own order
+    readonly Dictionary<string, (string Arm, string Status)[]> _planArms = new();
+    string[]? _sweepProbes;
+    bool _plan;
+
+    void PlanJson(string[]? sweepProbes = null, params (string Id, string BaselineStatus, string CandidateStatus)[] checks)
+    {
+        _plan = true; _sweepProbes = sweepProbes;
+        foreach (var (id, b, c) in checks) _planArms[id] = new[] { ("baseline", b), ("candidate-01", c) };
+    }
+
     PipeModel Read(double now, bool ended = false, bool stopped = false, IReadOnlyDictionary<string, int>? found = null, params string[] off)
     {
         File.WriteAllLines(Path.Combine(_run, "runlog", "history.jsonl"), _history.Select(h => JsonSerializer.Serialize(h, RunContract.Json).ReplaceLineEndings("")));
         Directory.CreateDirectory(Path.Combine(_run, "evaluation"));
         File.WriteAllText(Path.Combine(_run, "evaluation", "ledger.json"), JsonSerializer.Serialize(new { schemaVersion = 1, entries = _ledger }));
+        if (_plan)
+            File.WriteAllText(Path.Combine(_run, "evaluation", "plan.json"), JsonSerializer.Serialize(new
+            {
+                schemaVersion = 2,
+                arms = new object[]
+                {
+                    new { armId = "baseline", kind = "baseline", provenance = new { arm = "without-selection", role = "the profile without the selected mods" } },
+                    new { armId = "candidate-01", kind = "candidate", provenance = new { arm = "combined", role = "the profile as it is" } },
+                },
+                checks = _planArms.Select(kv => new { checkId = kv.Key, arms = kv.Value.Select(a => new { armId = a.Arm, status = a.Status }).ToArray() }).ToArray(),
+                ordersweepProbes = _sweepProbes ?? new[] { "contactprobe", "navownprobe", "overlapprobe", "seamprobe", "waterprobe" },
+            }));
         return ScanPipeline.Read(_run, Plan(off), _t0.AddSeconds(now), ended, stopped, found);
     }
 
@@ -92,11 +117,213 @@ public sealed class ScanPipelineTests : IDisposable
         }
     }
 
-    [Fact]
-    public void TheDrawingOrderIsTheOrderARecordedScanRanItsChecksIn()
+    // the recorded scan's ledger (full1), its checks in the order runcontrol wrote their rows, which is the order its
+    // schedule reached them (checks the scan did not run included, at their place)
+    static readonly string[] Full1Ledger =
     {
-        Assert.Equal(RecordedOrder, Plan().Select(p => p.Id).Where(RecordedOrder.Contains).ToArray());
-        Assert.Equal(new[] { "Placement Contact", "Navmesh Ownership", "Object Overlap", "Land Seams", "Water Boundaries" }, Plan().Where(p => p.Sweep).Select(p => p.Name));
+        "loadability.masters-and-order", "geometry.navmesh-ownership", "geometry.object-overlap", "geometry.placement-contact",
+        "environment.water-boundaries", "environment.land-seams", "geometry.fixture-empty-space", "geometry.terrain-support", "geometry.bos-overlay",
+        "geometry.route-cut", "functional.quest-alias-split", "functional.linked-dependencies", "functional.collective-route-connectivity",
+        "state.switch-census", "state.conditional-geometry", "environment.generated-output-regeneration", "loadability.dangling-references",
+        "loadability.missing-assets", "records.contested-fields", "records.cell-attributes", "records.registration-and-dialogue",
+        "geometry.stranded-object", "geometry.load-door", "geometry.declared-dependencies", "environment.occlusion", "environment.lighting",
+    };
+    static readonly string[] Full1Sweep = { "contactprobe", "navownprobe", "overlapprobe", "seamprobe", "waterprobe" };
+
+    // a copy of it permuted, as a scan under a different schedule would have written it
+    static readonly string[] PermutedLedger =
+    {
+        "loadability.masters-and-order", "environment.lighting", "records.contested-fields", "geometry.placement-contact", "environment.land-seams",
+        "geometry.object-overlap", "environment.water-boundaries", "geometry.navmesh-ownership", "geometry.route-cut", "geometry.fixture-empty-space",
+        "geometry.bos-overlay", "functional.quest-alias-split", "state.switch-census", "state.conditional-geometry", "records.cell-attributes",
+        "geometry.declared-dependencies",
+    };
+    static readonly string[] PermutedSweep = { "waterprobe", "seamprobe", "overlapprobe", "navownprobe", "contactprobe" };
+    static readonly string[] PermutedDrawn =
+    {
+        "loadability.masters-and-order", "environment.lighting", "records.contested-fields", "environment.water-boundaries", "environment.land-seams",
+        "geometry.object-overlap", "geometry.navmesh-ownership", "geometry.placement-contact", "geometry.route-cut", "geometry.fixture-empty-space",
+        "geometry.bos-overlay", "functional.quest-alias-split", "state.switch-census", "state.conditional-geometry", "records.cell-attributes",
+        "geometry.declared-dependencies",
+    };
+
+    [Fact]
+    public void BeforeAScanTheChannelDrawsTheRegistrysOrder()
+    {
+        var reg = Launcher.Registry().Where(c => Launcher.ProbeKinds.Contains(c.Kind) && !c.Held).ToList();
+        // the registry's order, the sweep's lanes drawn as one block at the place of its first
+        var expect = reg.Select(c => c.Id).ToList();
+        var sweep = reg.Where(c => c.Kind == "ordersweep-probe").Select(c => c.Id).ToList();
+        int at = expect.IndexOf(sweep[0]);
+        expect.RemoveAll(sweep.Contains); expect.InsertRange(at, sweep);
+        Assert.Equal(expect, Plan().Select(p => p.Id));
+        Assert.Equal(expect, ScanPipeline.Ready(Plan()).Checks.Select(c => c.Id));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void DuringAScanTheChannelDrawsTheOrderTheScansOwnFilesState(int which)
+    {
+        var (ledger, sweep, drawn) = which == 0 ? (Full1Ledger, Full1Sweep, RecordedOrder) : (PermutedLedger, PermutedSweep, PermutedDrawn);
+        Pipe("evaluate");
+        PlanJson(sweep);
+        foreach (var id in ledger) Row(id, "baseline", "completed", "no-finding");
+        var m = Read(1500);
+        Assert.Equal(drawn, m.Checks.Select(c => c.Id));
+    }
+
+    [Fact]
+    public void ChecksStartedButNotYetInTheLedgerFollowItInTheOrderTheirRecordsStartAndTheRestKeepTheRegistrysOrder()
+    {
+        Pipe("evaluate");
+        PlanJson();
+        Row("loadability.masters-and-order", "baseline", "completed", "no-finding");
+        Row("loadability.masters-and-order", "candidate-01", "completed", "no-finding");
+        foreach (var id in new[] { "geometry.navmesh-ownership", "geometry.object-overlap", "geometry.placement-contact", "environment.water-boundaries", "environment.land-seams" })
+            Row(id, "baseline", "completed", "no-finding");
+        Check("functional.quest-alias-split", "baseline", "driftprobe", 900, 910);
+        Check("geometry.fixture-empty-space", "baseline", "contactprobe", 950, null);
+        var m = Read(960);
+        Assert.Equal(new[]
+        {
+            "loadability.masters-and-order", "geometry.placement-contact", "geometry.navmesh-ownership", "geometry.object-overlap", "environment.land-seams",
+            "environment.water-boundaries", "functional.quest-alias-split", "geometry.fixture-empty-space",
+            "records.contested-fields", "records.cell-attributes", "geometry.declared-dependencies", "geometry.bos-overlay", "geometry.route-cut",
+            "state.switch-census", "state.conditional-geometry", "environment.lighting",
+        }, m.Checks.Select(c => c.Id));
+    }
+
+    [Fact]
+    public void TheSweepsPassCountComesFromItsOwnRecords()
+    {
+        Pipe("evaluate");
+        PlanJson();
+        // a sweep without the reverse pass: its plan record counts 5 probes, then 10 probe-arms (a run and a comparison each)
+        var plan = Rec("ordersweep-plan", 124, null, parent: "evalrun-check-x", stage: new RunStage { Id = "baseline", Processed = 5, Total = 5, Unit = "probes" });
+        plan.Stages.Add(new RunStage { Id = "candidates", Processed = 2, Total = 10, Unit = "probe-arms" }); plan.Stage = "candidates";
+        File.WriteAllText(Path.Combine(_run, "runlog", "active", plan.RunId + ".json"), JsonSerializer.Serialize(plan, RunContract.Json));
+        double t = 125;
+        foreach (var exe in Full1Sweep) { Rec(exe + "-baseline", t, t + 10, parent: "ordersweep-x"); t += 11; }
+        Rec("contactprobe-candidate-01", t, t + 10, parent: "ordersweep-x"); Rec("diff-contactprobe-candidate-01", t + 10, t + 11, parent: "ordersweep-x");
+        Rec("navownprobe-candidate-01", t + 12, null, parent: "ordersweep-x");
+        var m = Read(t + 20);
+        Assert.Equal("done", m.Checks.Single(c => c.Name == "Placement Contact").With.State);
+        Assert.Equal("pass 1 of 2", m.Checks.Single(c => c.Name == "Navmesh Ownership").With.Pass);
+    }
+
+    [Fact]
+    public void ACheckMeasuredOnOneSetupFillsItsWholeTubeFromThatRunAndItsLevelAgreesWithItsWords()
+    {
+        Pipe("evaluate");
+        // the recorded scan's plan: lighting is measured only with the selected mods; route cut's baseline does not apply
+        PlanJson(null, ("environment.lighting", "not-applicable", "planned"), ("geometry.route-cut", "not-applicable", "planned"));
+        Row("geometry.route-cut", "baseline", "not-applicable");
+        Check("geometry.route-cut", "candidate-01", "blockprobe", 1500, null, stage: new RunStage { Id = "scan", Processed = 14, Total = 14, Unit = "plugins" });
+        Row("geometry.route-cut", "candidate-01", "running");
+        var route = Read(1510).Checks.Single(c => c.Name == "Route Cut");
+        Assert.Equal("na", route.Without.State);
+        Assert.Equal((0.0, 1.0), ScanPipeline.Fill(route));            // no level, and the working stripes fill the tube
+
+        _history.Clear();
+        foreach (var f in Directory.GetFiles(Path.Combine(_run, "runlog", "active"))) File.Delete(f);
+        _ledger.Clear();
+        Pipe("evaluate");
+        Row("geometry.route-cut", "baseline", "not-applicable"); Row("geometry.route-cut", "candidate-01", "completed", "finding");
+        Check("environment.lighting", "candidate-01", "lightprobe", 1600, null, stage: new RunStage { Id = "cells", Processed = 298, Total = 360, Unit = "scenes" });
+        Row("environment.lighting", "candidate-01", "running");
+        var light = Read(1620).Checks.Single(c => c.Name == "Lighting");
+        Assert.Equal("na", light.Without.State);
+        var (level, working) = ScanPipeline.Fill(light);
+        Assert.Equal(298.0 / 360, level, 6);
+        Assert.Equal(83, (int)Math.Round(level * 100));
+        Assert.Equal(0, working);
+        Assert.Equal("298 of 360 scenes", light.With.Count);
+    }
+
+    [Fact]
+    public void AStoppedOrCrashedScansClockStandsStillFromTheMomentTheAppSawItEnd()
+    {
+        foreach (bool stop in new[] { true, false })
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "hc-wb-clock-" + Guid.NewGuid().ToString("N"));
+            var store = Path.Combine(dir, "run", "runlog");
+            Directory.CreateDirectory(Path.Combine(store, "active"));
+            try
+            {
+                // the pipeline's record as a killed runcontrol leaves it: open, never closed
+                var pipe = new RunRecord { RunId = "runcontrol-run-x", Op = "runcontrol-run", StartedUtc = DateTimeOffset.UtcNow.AddSeconds(-140), Pid = 0 };
+                pipe.Notes.Add("stage evaluate started");
+                File.WriteAllText(Path.Combine(store, "active", pipe.RunId + ".json"), JsonSerializer.Serialize(pipe, RunContract.Json));
+                var l = new Launcher();
+                const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+                typeof(Launcher).GetProperty(nameof(Launcher.RunFolder), Any)!.SetValue(l, dir);
+                typeof(Launcher).GetProperty(nameof(Launcher.RunState), Any)!.SetValue(l, "running");
+                l.RunChecks.Add("loadability.masters-and-order");
+                var run = new TaskCompletionSource();
+                typeof(Launcher).GetMethod("Track", Any)!.Invoke(l, new object[] { run.Task });
+                if (stop) l.AbortRun();
+                run.SetResult();                                                    // the program has exited
+                var seen = DateTimeOffset.UtcNow;
+                var soon = l.Pipeline(now: seen.AddMinutes(3));
+                var later = l.Pipeline(now: seen.AddHours(1));
+                Assert.Equal(stop ? "stopped" : "failed", soon.Phase);
+                Assert.InRange(soon.Seconds, 139, 150);
+                Assert.Equal(ScanPipeline.TopLine(soon), ScanPipeline.TopLine(later));
+            }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+    }
+
+    [Fact]
+    public void ADoubleClickOrASecondMainButtonCallRightAfterTheStartDoesNotStopTheScan()
+    {
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        var start = DateTimeOffset.UtcNow;
+        Launcher Going()
+        {
+            var l = new Launcher();
+            typeof(Launcher).GetProperty(nameof(Launcher.RunTask), Any)!.SetValue(l, new TaskCompletionSource().Task);
+            typeof(Launcher).GetProperty(nameof(Launcher.RunStartedUtc), Any)!.SetValue(l, start);
+            return l;
+        }
+        // the state tool's run ["main"] sent twice: the second, 0.3 s after the start, is taken as part of the start
+        var twice = Going();
+        Assert.Equal("The scan has just started, so this did not stop it; press Stop again to stop it.", twice.Main(now: start.AddMilliseconds(300)));
+        Assert.NotEqual("aborted", twice.RunState);
+        Assert.Equal("aborted the whole run: every probe it started was stopped.", twice.Main(now: start.AddSeconds(2)));
+        // a click on the Stop the page has drawn stops it at once
+        var seen = Going();
+        seen.Main(seenStop: true, now: start.AddMilliseconds(300));
+        Assert.Equal("aborted", seen.RunState);
+        // the page's rule for clicks: a single click pressed after Stop was drawn
+        var drawn = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        Assert.False(StartPage.StopClickCounts(null, drawn, 1));                       // Stop not drawn yet
+        Assert.False(StartPage.StopClickCounts(drawn, drawn.AddMilliseconds(-50), 1));  // pressed before it was drawn (queued)
+        Assert.False(StartPage.StopClickCounts(drawn, drawn.AddMilliseconds(150), 2));  // the second click of a double click
+        Assert.True(StartPage.StopClickCounts(drawn, drawn.AddSeconds(3), 1));
+    }
+
+    [Fact]
+    public void AfterAFinishedScanNoButtonOffersANewScanTheWindowWouldRefuse()
+    {
+        const string Blocked = "a scene is open in this window; restart the workbench to run another selection.";
+        var clashes = StartPage.For(running: false, done: true, clashes: 4238, one: true, Blocked);
+        Assert.Equal("Review 4,238 clashes", clashes.Main);
+        Assert.True(clashes.MainEnabled);
+        Assert.False(clashes.CheckAgain);
+        Assert.Equal(StartPage.AgainNote, clashes.Note);
+        var clean = StartPage.For(running: false, done: true, clashes: 0, one: true, Blocked);
+        Assert.Equal("Check compatibility with my load order", clean.Main);
+        Assert.False(clean.MainEnabled);
+        Assert.Equal(StartPage.BlockedTip, clean.Tip);
+        Assert.False(clean.CheckAgain);
+        Assert.Equal(StartPage.AgainNote, clean.Note);
+        // nothing in the window refuses: Check again shows and nothing is said
+        var free = StartPage.For(running: false, done: true, clashes: 4238, one: true, null);
+        Assert.True(free.CheckAgain);
+        Assert.Null(free.Note);
+        Assert.True(StartPage.For(running: false, done: true, clashes: 0, one: true, null).MainEnabled);
     }
 
     [Fact]

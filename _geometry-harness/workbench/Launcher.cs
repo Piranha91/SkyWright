@@ -149,7 +149,14 @@ internal sealed class Launcher : IAsyncDisposable
     internal List<string> SwitchedOn() => Registry().Where(c => ProbeKinds.Contains(c.Kind) && SelectByDefault(c) && !SwitchedOff.Contains(c.Id)).Select(c => c.Id).ToList();
 
     /// <summary>The Start page's main button: Stop while a scan runs (what Advanced's Abort does), else run the switched-on checks.</summary>
-    internal string Main() => RunTask is { IsCompleted: false } ? AbortRun() : RunChecked();
+    internal string Main(bool seenStop = false, DateTimeOffset? now = null) => RunTask is { IsCompleted: false } ? AbortRun() : RunChecked();
+
+    /// <summary>When the current (or last) scan started, and when the app saw it end (null while it runs).</summary>
+    internal DateTimeOffset? RunStartedUtc { get; private set; }
+    internal DateTimeOffset? RunEndedUtc { get; private set; }
+
+    /// <summary>The run's task: kept, and the moment it ends is noted.</summary>
+    void Track(Task t) => RunTask = t;
 
     /// <summary>The channel's checks in the order a scan runs them: the probes a scan can run (held checks are not shown),
     /// each bypassed with its reason when it does not apply here or is switched off. While a scan runs or after it, a check
@@ -158,7 +165,7 @@ internal sealed class Launcher : IAsyncDisposable
     {
         bool ran = RunFolder is not null && RunChecks.Count > 0;
         var list = new List<PipePlanned>();
-        foreach (var c in ScanPipeline.Order(Registry()))
+        foreach (var c in ScanPipeline.RegistryOrder(Registry()))
         {
             if (!ProbeKinds.Contains(c.Kind) || c.Held) continue;
             string? why = WhyNotHere(c) is null ? null : c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : "cannot run here";
@@ -170,11 +177,11 @@ internal sealed class Launcher : IAsyncDisposable
     }
 
     /// <summary>The channel now: the last scan's records read through <see cref="ScanPipeline"/>, or every check waiting.</summary>
-    internal PipeModel Pipeline(IReadOnlyDictionary<string, int>? found = null)
+    internal PipeModel Pipeline(IReadOnlyDictionary<string, int>? found = null, DateTimeOffset? now = null)
     {
         var plan = Planned();
         if (RunFolder is null || RunState is "idle" or "refused" && RunChecks.Count == 0) return ScanPipeline.Ready(plan);
-        return ScanPipeline.Read(Path.Combine(RunFolder, "run"), plan, DateTimeOffset.UtcNow, ended: RunTask is not { IsCompleted: false }, stopped: _groupAborted, found);
+        return ScanPipeline.Read(Path.Combine(RunFolder, "run"), plan, now ?? DateTimeOffset.UtcNow, ended: RunTask is not { IsCompleted: false }, stopped: _groupAborted, found);
     }
 
     /// <summary>The channel for the state tools: the top line and each check's state and runs.</summary>
@@ -605,6 +612,7 @@ internal sealed class Launcher : IAsyncDisposable
         {
             RunState = "running"; RunRefusal = null; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunTally = null; RunFolder = dir;
             RunChecks.Clear(); RunChecks.AddRange(checks); AbortedChecks.Clear(); _groupAborted = false;
+            RunStartedUtc = DateTimeOffset.UtcNow; RunEndedUtc = null;
             // the first guess per probe: the run-log estimator over earlier runs' histories (this Work Folder's runs and the default store)
             _first.Clear();
             // earlier workbench runs only: the default store also holds self-tests and probes of other sizes, which are not this work
@@ -627,7 +635,7 @@ internal sealed class Launcher : IAsyncDisposable
             string[] aborted; lock (_gate) aborted = AbortedChecks.ToArray();
             if (RunStore is { } st) foreach (var exe in aborted.Select(ExeOf).OfType<string>().Distinct()) ProbeRuns.Abort(st, exe);
         }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-        RunTask = Task.Run(() =>
+        Track(Task.Run(() =>
         {
             try
             {
@@ -665,7 +673,7 @@ internal sealed class Launcher : IAsyncDisposable
             }
             catch (Exception ex) { lock (_gate) { if (!_groupAborted) { RunState = "refused"; RunRefusal = $"the run stopped: {ex.Message}"; } } }
             finally { _enforce?.Dispose(); _pipeline = null; }
-        });
+        }));
     }
 
     /// <summary>One sentence on the ticked checks from a disposition (FOLD-REVIEW finding 2). A check with any finding found

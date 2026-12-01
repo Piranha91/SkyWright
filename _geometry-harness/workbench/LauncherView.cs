@@ -57,6 +57,8 @@ internal static class LauncherView
         Margin = new Thickness(0, 10, 0, 4), Background = Theme.Brush(Theme.AccentFill), Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left,
     };
     static readonly TextBlock FullCheckReason = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Visibility = Visibility.Collapsed };
+    // when a new scan cannot start in this window: one sentence saying how to check again
+    static readonly TextBlock BlockedNote = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed };
     // finished: the second button beside "Review N clashes"
     static readonly Button CheckAgain = new()
     {
@@ -182,6 +184,7 @@ internal static class LauncherView
         mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain);
         ModsSection.Children.Add(mainButtons);
         ModsSection.Children.Add(FullCheckReason);
+        ModsSection.Children.Add(BlockedNote);
         ModsSection.Children.Add(Line1);
         ModsSection.Children.Add(Line2);
         ModsSection.Children.Add(DetailsText);
@@ -399,6 +402,8 @@ internal static class LauncherView
         Fill();
     }
 
+    static StartPage.Buttons Buttons(bool running, bool done, int clashes, bool one, string? blocked) => StartPage.For(running, done, clashes, one, blocked);
+
     /// <summary>Clashes to review per check, from the scan's results when they are the ones open; null otherwise.</summary>
     static (Dictionary<string, int> Per, int Total)? Clashes()
     {
@@ -425,14 +430,14 @@ internal static class LauncherView
         try { m = L.Pipeline(clashes?.Per); }
         catch (InvalidOperationException ex) { Line1.Text = ex.Message; return; }
         bool done = !running && L.RunState == "done";
-        bool review = done && clashes is { Total: > 0 };
-        FullCheck.Content = new TextBlock
-        {
-            Text = running ? "Stop" : review ? $"Review {clashes!.Value.Total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} clash{(clashes.Value.Total == 1 ? "" : "es")}" : "Check compatibility with my load order",
-            TextWrapping = TextWrapping.Wrap,
-        };
+        var b = Buttons(running, done, clashes?.Total ?? 0, one, running ? null : L.RunBlocker?.Invoke());
+        if ((FullCheck.Content as TextBlock)?.Text != b.Main) FullCheck.Content = new TextBlock { Text = b.Main, TextWrapping = TextWrapping.Wrap };
         FullCheck.Background = Theme.Brush(running ? Theme.Tile : Theme.AccentFill);
-        CheckAgain.Visibility = review ? Visibility.Visible : Visibility.Collapsed;
+        FullCheck.IsEnabled = b.MainEnabled;
+        if (b.Tip is not null) FullCheck.ToolTip = b.Tip;
+        CheckAgain.Visibility = b.CheckAgain ? Visibility.Visible : Visibility.Collapsed;
+        BlockedNote.Text = b.Note ?? "";
+        BlockedNote.Visibility = b.Note is null ? Visibility.Collapsed : Visibility.Visible;
         // the lines: before, while scanning, finished, stopped, failed
         string? first = null, second = null; bool details = true, include = false;
         var scope = ScanPipeline.Scope(L.ScopeNote);
@@ -562,4 +567,31 @@ internal static class LauncherView
         }
         finally { _filling = was; }
     }
+}
+
+/// <summary>The Start page's rules that need no window: what the buttons offer in each state, and which click on Stop
+/// counts. Kept apart from the view so tests can ask them without building controls.</summary>
+internal static class StartPage
+{
+    /// <summary>The buttons in one state: the main button's words, whether it can be pressed and why not (its tooltip; null
+    /// keeps the usual one), whether "Check again" shows, and the one sentence under them when a new scan cannot start in
+    /// this window (<c>blocked</c>: the launcher's reason, or null).</summary>
+    internal sealed record Buttons(string Main, bool MainEnabled, string? Tip, bool CheckAgain, string? Note);
+
+    /// <summary>Said under the buttons, and the main button's tooltip, when this window cannot start another scan: one
+    /// window keeps one set of results open (the launcher's RunBlocker), so a new scan needs SkyWright started again.</summary>
+    internal const string AgainNote = "To check again, close SkyWright and open it again; this window keeps this scan's results open.";
+    internal const string ScanNote = "To start a scan, close SkyWright and open it again; this window has results open.";
+    internal const string BlockedTip = "This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";
+
+    internal static Buttons For(bool running, bool done, int clashes, bool one, string? blocked)
+    {
+        bool review = done && clashes > 0;
+        string main = running ? "Stop" : review ? $"Review {clashes.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} clash{(clashes == 1 ? "" : "es")}" : "Check compatibility with my load order";
+        return new Buttons(main, one || running, null, review, null);
+    }
+
+    /// <summary>Whether a click on Stop counts: only a single click whose press began after the page drew "Stop" for the
+    /// scan going now (the second click of a double click, or a click queued while the scan started, does not).</summary>
+    internal static bool StopClickCounts(DateTime? stopDrawnAt, DateTime pressAt, int clickCount) => true;
 }

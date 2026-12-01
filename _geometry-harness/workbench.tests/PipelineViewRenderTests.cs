@@ -14,7 +14,7 @@ namespace WorkbenchTests;
 public sealed class PipelineViewRenderTests
 {
     static IReadOnlyList<PipePlanned> Plan(params string[] off) =>
-        ScanPipeline.Order(Launcher.Registry()).Where(c => Launcher.ProbeKinds.Contains(c.Kind) && !c.Held)
+        ScanPipeline.RegistryOrder(Launcher.Registry()).Where(c => Launcher.ProbeKinds.Contains(c.Kind) && !c.Held)
             .Select(c => new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe,
                 c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : off.Contains(c.Id) ? "switched off" : null)).ToList();
 

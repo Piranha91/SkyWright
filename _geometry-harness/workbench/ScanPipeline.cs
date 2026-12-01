@@ -68,6 +68,18 @@ internal static class ScanPipeline
         return order;
     }
 
+    /// <summary>The order before a scan.</summary>
+    internal static List<Launcher.RegistryCheck> RegistryOrder(IReadOnlyList<Launcher.RegistryCheck> reg) => Order(reg);
+
+    /// <summary>How full a check's tube is (0..1) and how much of it after the level shows the working stripes.</summary>
+    internal static (double Level, double Working) Fill(PipeCheck c)
+    {
+        double Share(PipeRun r) => r.Settled ? 0.5 : r.Fraction is { } f ? 0.5 * f : 0;
+        double k = c.State == "done" ? 1 : Share(c.Without) + Share(c.With);
+        bool working = c.Without.State == "running" && c.Without.Fraction is null || c.With.State == "running" && c.With.Fraction is null;
+        return (k, working ? 0.5 : 0);
+    }
+
     /// <summary>A check's name on its tube: the tile's name without its family ("Masters and Order").</summary>
     internal static string ShortName(string id) { var n = ProbeNames.Of(id); int c = n.IndexOf(": ", StringComparison.Ordinal); return c < 0 ? n : n[(c + 2)..]; }
 
