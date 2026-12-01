@@ -420,7 +420,7 @@ internal sealed class RecordConflictView
                     PatchFrom.Change => $"{p.Plugin}'s change",
                     PatchFrom.Chosen => $"► your choice: {p.Plugin}",
                     PatchFrom.Own => "◆ your earlier decision",
-                    PatchFrom.HeldBack => $"held back: the game's value today, from {p.Plugin}",
+                    PatchFrom.HeldBack => $"held back, as the game shows it: {p.Plugin}",
                     _ => "no plugin changed it",
                 };
             string fore = r.CannotWrite is not null ? "#FF9A94" : p.From == PatchFrom.Chosen ? Theme.Accent : p.From == PatchFrom.Own ? Violet
