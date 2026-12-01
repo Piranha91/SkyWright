@@ -336,10 +336,48 @@ public sealed partial class DeltaParentTests
 
     // ---- S2: every write lane accepts takes and returns the open conflicts as data ----
 
-    /// <summary>In place, forward and create each meet the Lux/CityMod lighting conflict on the cell: each refuses with
-    /// the conflict as data and writes nothing, and each accepts a take that settles it.</summary>
+    /// <summary>The final review's SF2, as the coordinator ruled 19:36:41 (for the owner's review): an in-place write into a
+    /// mod's own file that already holds the cell keeps that cell whole. With the Lux/CityMod lighting conflict below, moving
+    /// WaterMod's own reference in place writes, adds no master, leaves the cell record's bytes as they were and says no
+    /// "patch's own value" sentence; a choice naming that cell is refused in one sentence.</summary>
+    [Fact]
+    public void InPlaceKeepsAParentTheTargetAlreadyHoldsWhole()
+    {
+        MakeCityModLighting();
+        Save(Variant("WaterMod", c =>
+        {
+            c.WaterHeight = ModWater;
+            var child = new PlacedObject(_child, SkyrimRelease.SkyrimSE) { EditorID = "DeltaChild", Placement = new Placement { Position = new P3Float(10, 20, 30), Rotation = new P3Float(0, 0, 0) } };
+            child.Base.SetTo(new FormKey(Master, 0x800));
+            c.Temporary.Add(child);
+        }), Master);
+        var order = new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" };
+        string waterPath = PluginPath("WaterMod.esp");
+        var cellBefore = CellRecordBytes(waterPath);
+        WritePatchBuilder.PatchOutcome Move(IReadOnlyList<ParentTake>? takes)
+        {
+            using var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList());
+            return WritePatchBuilder.ApplyInPlace(r, Book.Value, new[] { new WritePatchBuilder.PatchEdit { Target = _child, Path = new[] { "Placement", "Position" }, Verb = "Set", Value = "40,50,60" } },
+                waterPath, "WaterMod.esp", parentTakes: takes);
+        }
+        var refused = Move(new[] { new ParentTake(_cell, "Lighting.AmbientColor", "Lux.esp") });
+        Assert.False(refused.Success);
+        Assert.Contains("already holds, which an in-place write leaves as it is", refused.Error);
+        Assert.Equal(cellBefore, CellRecordBytes(waterPath));
+        var o = Move(null);
+        Assert.True(o.Success, o.Error);
+        Assert.Empty(o.ParentConflicts);
+        Assert.DoesNotContain("own value", o.Warning ?? "");
+        Assert.Equal(cellBefore, CellRecordBytes(waterPath));
+        using var written = SkyrimMod.CreateFromBinaryOverlay(waterPath, SkyrimRelease.SkyrimSE);
+        Assert.Equal(new[] { "DeltaMaster.esm" }, written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String));
+        Assert.Equal(new P3Float(40, 50, 60), written.EnumerateMajorRecords<IPlacedObjectGetter>().Single().Placement!.Position);
+    }
+
+    /// <summary>Forward, forward in place and create each meet the Lux/CityMod lighting conflict on the cell: each refuses
+    /// with the conflict as data and writes nothing, and each accepts a take that settles it. (In place into a file that
+    /// already holds the cell keeps it whole: InPlaceKeepsAParentTheTargetAlreadyHoldsWhole.)</summary>
     [Theory]
-    [InlineData("in place")]
     [InlineData("forward")]
     [InlineData("forward in place")]
     [InlineData("create")]

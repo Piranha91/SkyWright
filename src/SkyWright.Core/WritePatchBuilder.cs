@@ -899,7 +899,7 @@ public static class WritePatchBuilder
         if (SyncEditedTopicMarkers(targetMod, edits, ops) is { } syncErr)
             return PatchOutcome.Fail($"refused — {syncErr} ('{fileName}' is UNTOUCHED).");
 
-        if (CarriedParents.Refresh(targetMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult, parentTakes) is { } parentError)
+        if (CarriedParents.Refresh(targetMod, view, session, edits.Select(e => e.Target), existingParents, out var parentResult, parentTakes, inPlace: true) is { } parentError)
             return PatchOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided, ParentPlans = parentResult.Plans };
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin). patchLane:false — in-place adds no baseline masters. ---
@@ -1586,7 +1586,7 @@ public static class WritePatchBuilder
         }
 
         if (CarriedParents.Refresh(targetMod, view, session, specs.Select(s => s.Target), existingParents, out var parentResult, parentTakes,
-                forwarded: parentForwards) is { } parentError)
+                forwarded: parentForwards, inPlace: true) is { } parentError)
             return ForwardOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided, ParentPlans = parentResult.Plans };
 
         // --- DRY RUN: stop AT the point of no return (see Apply's twin block); WriteInPlace adds no baseline masters. ---
@@ -2907,7 +2907,7 @@ public static class WritePatchBuilder
             { ParentHost = parentHosts[i], ParentContested = parentContested[i], ParentKey = parentKey });
         }
 
-        if (CarriedParents.Refresh(patchMod, view, session, created.Select(c => c.FormKey), existingParents, out var parentResult, parentTakes) is { } parentError)
+        if (CarriedParents.Refresh(patchMod, view, session, created.Select(c => c.FormKey), existingParents, out var parentResult, parentTakes, inPlace: inPlace) is { } parentError)
             return CreateOutcome.Fail(parentError) with { ParentConflicts = parentResult.Conflicts, ParentUndecided = parentResult.Undecided };
         created = created.Select(c => c.ParentKey is { } key && parentResult.Hosts.TryGetValue(key, out var host)
             ? c with { ParentHost = host, ParentContested = false } : c).ToList();

@@ -30,7 +30,7 @@ internal static class CarriedParents
     internal static string? Refresh(SkyrimMod destination, LoadOrderResolver.IndexView view,
         LoadOrderResolver.OverlaySession session, IEnumerable<FormKey> edited, IReadOnlySet<FormKey> existingParents,
         out Result result, IReadOnlyList<ParentTake>? takes = null,
-        IReadOnlyDictionary<FormKey, Forwarded>? forwarded = null)
+        IReadOnlyDictionary<FormKey, Forwarded>? forwarded = null, bool inPlace = false)
     {
         var hosts = new Dictionary<FormKey, string>();
         result = new Result(Array.Empty<ModKey>(), null, hosts);
@@ -64,11 +64,21 @@ internal static class CarriedParents
             var plans = new List<ParentPlan>();
             string destinationName = destination.ModKey.FileName.String;
             IReadOnlySet<string>? heldMasters = null;
+            var keptWhole = new HashSet<FormKey>();
             foreach (var key in ordered)
             {
+                Forwarded? asked = forwarded is not null && forwarded.TryGetValue(key, out var fw) ? fw : null;
+                // In place (the final review's SF2, as the coordinator ruled 19:36:41 for the owner's review): a parent the
+                // mod's own file already holds is the mod's own record, kept whole: nothing from below merged in, no master
+                // added for it. A parent it lacks is built by the rule, as a new patch's is; a forward on request is built.
+                if (inPlace && asked is null && existingParents.Contains(key))
+                {
+                    keptWhole.Add(key);
+                    hosts[key] = $"parent {FormIdToken.Of(key)} kept as '{destinationName}' holds it (an in-place write leaves a parent the plugin already holds as it is)";
+                    continue;
+                }
                 if (ParentDelta.WriteRefusal(view, key, destinationName) is { } excluded) return excluded;   // the view's entry runs the same
                 var existing = destination.EnumerateMajorRecords().Single(r => r.FormKey == key);
-                Forwarded? asked = forwarded is not null && forwarded.TryGetValue(key, out var fw) ? fw : null;
                 // The destination's own copy from before this call: a parent it already held, or the copy a forward replaced.
                 IMajorRecordGetter? held = asked is not null ? asked.Held : existingParents.Contains(key) ? existing : null;
                 if (view.ResolveWinnerBefore(key, destinationName) is null)
@@ -133,6 +143,8 @@ internal static class CarriedParents
                 result = new Result(Array.Empty<ModKey>(), null, hosts) { Plans = plans, Conflicts = open.SelectMany(p => p.Conflicts).ToList(), Undecided = open.SelectMany(p => p.Undecided).ToList() };
                 return ParentDelta.OpenSentence(open);
             }
+            if (takes?.FirstOrDefault(t => keptWhole.Contains(t.Record)) is { } onKept)
+                return $"the choice for {FormIdToken.Of(onKept.Record)} {onKept.Property} names a parent record '{destinationName}' already holds, which an in-place write leaves as it is; drop the choice, or forward that record into the plugin to rebuild it, nothing was written.";
             if (takes?.FirstOrDefault(t => !plans.Any(p => p.Record == t.Record)) is { } stray)
                 return $"the choice for {FormIdToken.Of(stray.Record)} {stray.Property} names no parent record this write carries; drop it or name a carried parent, nothing was written.";
             result = new Result(masters.ToArray(), warnings.Count == 0 ? null : string.Join(" ", warnings), hosts) { Plans = plans };
