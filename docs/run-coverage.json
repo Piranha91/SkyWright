@@ -7802,6 +7802,48 @@
   ],
   "supportingEntries": [
     {
+      "id": "_geometry-harness/workbench.tests/test_real_data.py",
+      "path": "_geometry-harness/workbench.tests/test_real_data.py",
+      "kind": "script",
+      "answers": [
+        "Do all eight retained-data workbench checks pass on pinned inputs without skips?"
+      ],
+      "useWhen": "Run the real-run workbench tier against a reviewed local dataset, with isolated outputs and before/after input hashes; see workbench.tests/README.md.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/workbench.tests/test_real_data.py",
+          "anchor": "Run the eight retained-data checks with pinned inputs and isolated outputs"
+        }
+      ],
+      "inputs": [
+        "A schema-1 local manifest with environment paths and SHA-256 pins, a built workbench test assembly, and a new scratch output folder."
+      ],
+      "outputs": [
+        "Input and invocation receipts, test log and TRX, results and world reports, and result.json; nonzero on missing or changed data, failures, skips or timeout."
+      ]
+    },
+    {
+      "id": "_geometry-harness/workbench.tests/test_real_data_runner.py",
+      "path": "_geometry-harness/workbench.tests/test_real_data_runner.py",
+      "kind": "script",
+      "answers": [
+        "Does the retained-data runner reject changed inputs, unsafe output paths and incomplete test results?"
+      ],
+      "useWhen": "Qualify the real-data runner's preflight, isolation, result accounting and post-run identity checks without lab data.",
+      "evidence": [
+        {
+          "path": "_geometry-harness/workbench.tests/test_real_data_runner.py",
+          "anchor": "Failure controls for the real-data launcher; no lab data or dotnet needed"
+        }
+      ],
+      "inputs": [
+        "Synthetic temporary files and test-result documents; no external dataset or dotnet process."
+      ],
+      "outputs": [
+        "Unittest assertions for preflight refusal, output containment, exact eight-case coverage, child failure and input mutation."
+      ]
+    },
+    {
       "id": "_geometry-harness/tests/fixtures/evalreport/make_report_fixtures.py",
       "path": "_geometry-harness/tests/fixtures/evalreport/make_report_fixtures.py",
       "kind": "script",
