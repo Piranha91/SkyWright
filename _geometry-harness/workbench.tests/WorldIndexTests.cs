@@ -517,9 +517,26 @@ public sealed class WorldIndexRealRunTests
     public async Task The_index_of_a_real_load_order_holds_its_invariants()
     {
         string instance = Env("WB_WORLD_INSTANCE"), profile = Env("WB_WORLD_PROFILE"), game = Env("WB_WORLD_GAME");
-        var order = Mo2LoadOrder.Build(Path.Combine(instance, "profiles", profile), Path.Combine(instance, "mods"),
-                                       Path.Combine(game, "Data"), Path.Combine(instance, "overwrite"));
+        var folders = Mo2Instance.Folders(instance);
+        var order = Mo2LoadOrder.Build(Path.Combine(folders.ProfilesDir, profile), folders.ModsDir,
+                                       Path.Combine(game, "Data"), folders.OverwriteDir);
         Assert.NotEmpty(order.OrderedPaths);
+        // Identity comes from the same resolver as the index, not a second plugin-discovery rule in the runner.
+        // Hash before and after the read; an optional expectation also rejects a different winner or order.
+        static string Hash(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f)).ToLowerInvariant(); }
+        var inputs = order.OrderedPaths.Select(p => (path: Path.GetFullPath(p), sha256: Hash(p))).ToArray();
+        if (Environment.GetEnvironmentVariable("WB_WORLD_INPUTS_EXPECT") is { Length: > 0 } expected)
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(expected));
+            var want = doc.RootElement.GetProperty("plugins").EnumerateArray()
+                .Select(p => (path: p.GetProperty("path").GetString()!, sha256: p.GetProperty("sha256").GetString()!)).ToArray();
+            Assert.Equal(want, inputs);
+        }
+        if (Environment.GetEnvironmentVariable("WB_WORLD_INPUTS_REPORT") is { Length: > 0 } inputReport)
+            File.WriteAllText(inputReport, System.Text.Json.JsonSerializer.Serialize(new
+            {
+                plugins = inputs.Select(p => new { p.path, p.sha256 }),
+            }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
         var corpus = Environment.GetEnvironmentVariable("WB_CORPUS") is { Length: > 0 } c ? c : TestCorpus.Path;
 
         long heapBefore = GC.GetTotalMemory(true);
@@ -608,6 +625,7 @@ public sealed class WorldIndexRealRunTests
             Assert.NotNull(located);
         }
 
+        Assert.All(inputs, p => Assert.Equal(p.sha256, Hash(p.path)));
         if (Environment.GetEnvironmentVariable("WB_WORLD_REPORT") is { Length: > 0 } report) File.WriteAllLines(report, _lines);
     }
 }
