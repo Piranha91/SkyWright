@@ -419,9 +419,6 @@ internal sealed class Launcher : IAsyncDisposable
         bool AllowExplicitSelection = false)
     {
         internal bool RequiresExplicitSelection => Held && AllowExplicitSelection;
-        /// <summary>The registry's `required` and `prerequisites`: read from the registry (runcontrol schedules by them; the Start page draws the order the scan's own files state).</summary>
-        internal bool Required { get; init; }
-        internal IReadOnlyList<string> Prerequisites { get; init; } = Array.Empty<string>();
     }
 
     /// <summary>The greyed line of a check the registry holds back (its `optIn` field, never its id) and gives no reason
@@ -441,12 +438,7 @@ internal sealed class Launcher : IAsyncDisposable
             string? S(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             bool held = c.TryGetProperty("optIn", out var oi) && oi.ValueKind == JsonValueKind.True;
             bool explicitSelection = c.TryGetProperty("allowExplicitSelection", out var es) && es.ValueKind == JsonValueKind.True;
-            return new RegistryCheck(c.GetProperty("id").GetString()!, S(ad, "kind") ?? "unsupported", S(c, "title") ?? "", S(ad, "exe"), held, S(c, "heldWhy"), explicitSelection)
-            {
-                Required = c.TryGetProperty("required", out var rq) && rq.ValueKind == JsonValueKind.True,
-                Prerequisites = c.TryGetProperty("prerequisites", out var pr) && pr.ValueKind == JsonValueKind.Array
-                    ? pr.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : Array.Empty<string>(),
-            };
+            return new RegistryCheck(c.GetProperty("id").GetString()!, S(ad, "kind") ?? "unsupported", S(c, "title") ?? "", S(ad, "exe"), held, S(c, "heldWhy"), explicitSelection);
         }).ToList();
         return _registry;
     }
