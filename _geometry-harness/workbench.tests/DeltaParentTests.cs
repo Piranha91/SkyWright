@@ -346,6 +346,8 @@ public sealed partial class DeltaParentTests : IDisposable
         Assert.True(removed.Success, removed.Error);
         Assert.Contains(removed.Removed, x => x.Target == _cell);
         Assert.Contains("also removed the carried parent cell", removed.Note);
+        // what stops applying in game (the final review's SF1): Lux's lighting, under WaterMod's copy, the winner below
+        Assert.Contains("is now 'WaterMod.esp''s copy, so this value no longer applies: Lighting.AmbientColor RGB 200,150,100 ('Lux.esp''s), where 'WaterMod.esp' has RGB 10,20,30; to keep it, forward the cell from 'Lux.esp' into the patch again", removed.Note);
         using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
         Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
         Assert.Empty(written.EnumerateMajorRecords<ICellGetter>());

@@ -457,6 +457,39 @@ public sealed partial class DeltaParentTests
         Assert.Equal(new[] { want }, ParentRecords(dry.RootElement));
     }
 
+    /// <summary>The final review's SF1: a cell forwarded on request (WaterMod's water over CityMod, an unaware later winner),
+    /// then extended with a child, then the child taken back. The cell holds no value of its own, so it goes (the 17:26:35
+    /// ruling), and the answer names each value that no longer applies in game, whose it was, and how to keep it.</summary>
+    [Fact]
+    public void UndoOfAForwardedCellSaysWhichValuesNoLongerApply()
+    {
+        var order = new[] { "DeltaMaster.esm", "Lux.esp", "WaterMod.esp", "CityMod.esp" };
+        Directory.CreateDirectory(Path.GetDirectoryName(PatchPath)!);
+        using (var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
+        {
+            var fwd = WritePatchBuilder.ForwardRecords(r, new[] { new WritePatchBuilder.ForwardSpec { Target = _cell, FromPlugin = "WaterMod.esp" } },
+                                                       PatchPath, extend: false, sourceParam: "WaterMod.esp");
+            Assert.True(fwd.Success, fwd.Error);
+        }
+        var extended = CoreWrite(null, false, extend: true, order);
+        Assert.True(extended.Success, extended.Error);
+        Assert.Equal(ModWater, WrittenCell(out _).WaterHeight);
+        WritePatchBuilder.RemovalOutcome removed;
+        using (var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
+            removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
+        Assert.True(removed.Success, removed.Error);
+        Assert.Contains(removed.Removed, x => x.Target == _cell);
+        Assert.Contains("also removed the carried parent cell", removed.Note);
+        Assert.Contains("is now 'CityMod.esp''s copy, so these values no longer apply:", removed.Note);
+        Assert.Contains("WaterHeight 123 ('WaterMod.esp''s), where 'CityMod.esp' has 1", removed.Note);
+        Assert.Contains("Lighting.AmbientColor RGB 200,150,100 ('Lux.esp''s), where 'CityMod.esp' has RGB 10,20,30", removed.Note);
+        Assert.Contains("to keep one, forward the cell from the plugin it was from into the patch again", removed.Note);
+        Assert.Equal(0, removed.RemainingRecords);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.Empty(written.EnumerateMajorRecords<ICellGetter>());
+        Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
+    }
+
     /// <summary>A row says which plugins' own changes the result does not take: settled by a take of Lux's lighting, CityMod's
     /// change is not taken; a row with one change taken has none; an open row has none.</summary>
     [Fact]

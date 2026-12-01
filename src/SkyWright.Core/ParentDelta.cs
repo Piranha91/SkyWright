@@ -477,6 +477,24 @@ public static class ParentDelta
         return new ParentReadBack(plan, differences, fixes);
     }
 
+    /// <summary>For undo (the final review's SF1): the elements where <paramref name="held"/>, the patch's copy of a parent it
+    /// is about to drop, differs from <paramref name="winner"/>'s copy below it, which the game takes once the patch's copy is
+    /// gone. Each: the element, the copy's value, whose value it was (the plan's result; null where none settled it) and the
+    /// winner's value.</summary>
+    internal static IReadOnlyList<(string Element, string Value, string? Whose, string WinnerValue)> LostOnRemoval(
+        ParentPlan plan, IReadOnlyDictionary<string, IMajorRecordGetter> bodies, IMajorRecordGetter held, string winner)
+    {
+        var lost = new List<(string, string, string?, string)>();
+        if (plan.Units is not List<Element> units || !bodies.TryGetValue(winner, out var below)) return lost;
+        foreach (var e in units)
+        {
+            object? mine = Read(held, e), theirs = Read(below, e);
+            if (Same(mine, theirs)) continue;
+            lost.Add((e.Id, Show(mine), plan.Chosen is { } c && c.TryGetValue(e.Id, out var whose) ? whose : null, Show(theirs)));
+        }
+        return lost;
+    }
+
     /// <summary>The refusals a carried parent meets before it is planned, the write's and the view's alike: a plugin the index
     /// excluded holds it, or touches it below the destination.</summary>
     internal static string? WriteRefusal(LoadOrderResolver.IndexView view, FormKey parent, string destination)
