@@ -210,8 +210,19 @@ def case_04_the_summary_keeps_plan_order(tmp):
 
 
 def case_05_arms_really_overlap(tmp):
+    check_overlap(tmp)
+
+
+def case_05b_slow_reader_start_still_proves_overlap(tmp):
+    check_overlap(tmp, initialize_delay=4)
+
+
+def check_overlap(tmp, initialize_delay=0):
     lab = Lab(tmp / "a")
-    lab.capture(workers=3, script={a: {"delay": 2} for a in ARMS})
+    script = {a: {"waitForReaders": 3} for a in ARMS}
+    script["candidate-02"]["initializeDelay"] = initialize_delay
+    p = lab.capture(workers=3, script=script)
+    T.check(p.returncode == 0, f"05: capture finished, exit {p.returncode}: {p.stderr[-200:]}")
     T.expect(lab.most_at_once(), 3, "05: three readers ran at once, no more")
     T.expect(lab.record().get("workers"), 3, "05: the record says three")
     T.check(all(a.get("reader", {}).get("pid") or a.get("reader") == {} for arm in ARMS for a in lab.record().get("arms", {}).get(arm, {}).get("attempts", [])), "05: attempts name their reader")

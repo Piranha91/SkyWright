@@ -6,6 +6,7 @@ static class OcclStationFactsSelfTest
 {
     internal static void Run(Action<string, bool, string> check)
     {
+        OcclWaterMetadataSelfTest.Run(check);
         string dir = Path.Combine(Path.GetTempPath(), "occl-station-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try

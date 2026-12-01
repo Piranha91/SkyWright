@@ -20,7 +20,17 @@ public static class PartialForms
     public static bool InEffect(IModContext context, ModKey plugin)
     {
         if (context.Record is not IMajorRecordGetter record) return false;
+        return InEffect(record, plugin);
+    }
+
+    /// <summary>The same rule for a record getter already being walked, without allocating a context.</summary>
+    public static bool InEffect(IMajorRecordGetter record, ModKey plugin)
+    {
         string signature = record switch { ICellGetter => "CELL", IWorldspaceGetter => "WRLD", IDialogTopicGetter => "DIAL", _ => "" };
         return InEffect(record.FormKey, plugin, unchecked((uint)record.MajorRecordFlagsRaw), signature);
     }
+
+    /// <summary>After the first copy, a full copy always wins; a partial copy wins only over a partial copy.
+    /// This preserves the resolver's fallback when every available copy is partial.</summary>
+    public static bool LaterCopyWins(bool winnerPartial, bool incomingPartial) => !incomingPartial || winnerPartial;
 }

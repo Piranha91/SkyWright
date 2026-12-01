@@ -437,6 +437,8 @@ static class RouteStationMode
         public readonly Dictionary<FormKey, NavmeshGeometry> Child = new();
         readonly LastSightingNavSet _navW = new(), _navChild = new();
         public readonly HashSet<(int X, int Y)> Bound = new();
+        readonly WaterRecordWalk _water = new();
+        readonly Dictionary<FormKey, (int X, int Y)> _waterGrid = new();
 
         public Walk(FormKey ws, IEnumerable<FormKey> children, FormKey plane)
         {
@@ -489,20 +491,29 @@ static class RouteStationMode
             using (mod as IDisposable)
                 foreach (var ws in mod.Worldspaces.Records)
                 {
-                    WorldChain[ws.FormKey.ToString()] = (ws.LandDefaults?.DefaultWaterHeight,
-                        ws.Parent?.Worldspace.FormKeyNullable is { IsNull: false } wp ? wp.ToString() : null);
+                    bool takesWorld = _water.World(ws, mod.ModKey, out var worldWater);
+                    if (takesWorld) WorldChain[ws.FormKey.ToString()] = (worldWater.RawDefault, worldWater.Parent?.ToString());
                     bool isW = ws.FormKey == _ws, isChild = _children.Contains(ws.FormKey);
                     if (!isW && !isChild) continue;
-                    if (isW && ws.EditorID is { Length: > 0 } ed) WsEditorId = ed;
+                    if (isW && takesWorld && worldWater.EditorId is { Length: > 0 } ed) WsEditorId = ed;
                     foreach (var c in CellsOf(ws))
                     {
                         if (isChild) continue;   // the child worldspaces' navmeshes: the floor pass below
                         (int X, int Y)? grid = c.Grid?.Point is { } gp ? (gp.X, gp.Y) : null;
-                        if (grid is { } g && Bound.Contains(g))
-                            Cells[g] = (c.FormKey.ToString(), new DetectorModel.WaterTuple(
-                                c.Flags.HasFlag(Cell.Flag.HasWater), false,
-                                c.Water.FormKeyNullable is { IsNull: false } cw ? cw.ToString() : null,
-                                c.WaterHeight ?? float.MaxValue, null, null, null, null));
+                        // Body selection precedes the spatial filter: an out-of-bound full copy
+                        // still excludes later partial copies and removes its old in-bound water.
+                        if (_water.Cell(c, mod.ModKey, out var cellWater))
+                        {
+                            if (_waterGrid.Remove(c.FormKey, out var old) && Cells.TryGetValue(old, out var prior)
+                                && prior.Cell == c.FormKey.ToString()) Cells.Remove(old);
+                            if (grid is { } g && Bound.Contains(g))
+                            {
+                                _waterGrid[c.FormKey] = g;
+                                Cells[g] = (c.FormKey.ToString(), new DetectorModel.WaterTuple(
+                                    cellWater.Has, false, cellWater.Water?.ToString(),
+                                    cellWater.Height, null, null, null, null));
+                            }
+                        }
                         foreach (var p in PlacedOf(c))
                         {
                             if (CityPlacedKeys.Contains(p.FormKey))

@@ -501,7 +501,7 @@ public sealed class LoadOrderResolver : IDisposable
     }
 
     // The one winner rule, used while building the whole index and when selecting a bounded prefix of it.
-    static bool LaterCopyWins(bool winnerPartial, bool incomingPartial) => !incomingPartial || winnerPartial;
+    static bool LaterCopyWins(bool winnerPartial, bool incomingPartial) => PartialForms.LaterCopyWins(winnerPartial, incomingPartial);
 
     /// <summary>The epoch fingerprint: a deterministic identity for ONE build, over every plugin's filename, RESOLVED PATH and freshness stamp in priority order plus which plugins it
     /// EXCLUDED; the contract and its known approximations are in docs/architecture/load-order-resolver.md.</summary>
