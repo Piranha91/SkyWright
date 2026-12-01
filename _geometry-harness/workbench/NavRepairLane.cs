@@ -297,8 +297,7 @@ internal static class NavRepairLane
         // the carried parents first: while the core leaves a value open the repair is refused with the way into the record
         // view, and nothing is written; the write carries the view's choices
         var gate = await RepairParentGate.CheckAsync(writer, ops, plugin, outDir, ct);
-        if (gate.Answer.Open.Count > 0) throw new RepairParentsOpen(gate.Answer.Open, plugin);
-        if (gate.Refusal is { } stale) throw new InvalidOperationException(stale);
+        RepairParentGate.Refuse(gate, plugin);
         // the choices stay: they are the modder's for this load order's records, which the staged edits' commit may carry too
         await writer.CallAsync("housecarl_apply", RepairParentGate.Args(ops, plugin, outDir, gate.Sent), ct);
         var folder = Path.GetFullPath(Recheck.PatchFolder(writer.Target.PatchRoot, plugin));
@@ -497,8 +496,7 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
                     var plugin = WorkbenchHost.PluginName(patch);
                     var ops = JsonSerializer.Deserialize<List<Dictionary<string, object?>>>(p.Ops.ToJsonString())!;
                     var gate = await RepairParentGate.CheckAsync(await WriterFor(t), ops, plugin, outDir);
-                    if (gate.Answer.Open.Count > 0) throw new RepairParentsOpen(gate.Answer.Open, plugin);
-                    if (gate.Refusal is { } stale) throw new InvalidOperationException(stale);
+                    RepairParentGate.Refuse(gate, plugin);
                     takes = gate.Sent.Takes;
                 }
                 var nexe = navedit?.Invoke() ?? NavRepairLane.NaveditExe((HarnessShared.CheckoutLayout.Locate(null, out var why) ?? throw new InvalidOperationException(why + "; build SkyWright first.")).Root);
@@ -513,7 +511,8 @@ internal sealed class RepairDesk(Func<(string Candidate, WriteTarget Target, str
         }
         catch (RepairParentsOpen open)
         {
-            // nothing written: the parent values to choose, for the repair bar's "Parent records"
+            // nothing written: the records to choose in (open values, or a choice that no longer fits), for the repair bar's
+            // "Parent records"
             OpenParents = (t, open.Plugin, open.Open);
             Changed?.Invoke();
             throw;

@@ -378,6 +378,30 @@ public sealed class ParentGateTests : IDisposable
         finally { Forget(); }
     }
 
+    /// <summary>Re-review must-fix 3, the gate both repair routes share (the houseCARL writer's and the set's navedit write,
+    /// each through <see cref="RepairParentGate.Refuse"/>): a choice that no longer fits refuses the repair with the repair
+    /// bar's own way out, never the write bar's, and names the record the repair bar's "Parent records" then lists.</summary>
+    [Fact]
+    public async Task AStaleChoiceRefusesTheRepairWithTheRepairBarsWayOut()
+    {
+        Choose("Lighting.AmbientColor", "Gone.esp");
+        try
+        {
+            await using var writer = PatchWriter.OpenInProcess(Target, Path.Combine(_root, "writer"), TestCorpus.Path, _ => { });
+            var gate = await RepairParentGate.CheckAsync(writer, MoveOps(), Plugin, Output);
+            Assert.NotNull(gate.Refusal);
+            Assert.Contains("\"Parent records\" beside Write repair", gate.Refusal);
+            Assert.DoesNotContain("Write patch", gate.Refusal);
+            Assert.Contains("Gone.esp", gate.Refusal); Assert.Contains("dropped", gate.Refusal);
+            Assert.DoesNotContain("\n", gate.Refusal);
+            var refused = Assert.Throws<RepairParentsOpen>(() => RepairParentGate.Refuse(gate, Plugin));
+            Assert.Equal(gate.Refusal, refused.Message);
+            Assert.Equal((_cell, "cell"), (Assert.Single(refused.Open).Record, refused.Open[0].RecordType));
+            Assert.Empty(Directory.GetFiles(Output, Plugin, SearchOption.AllDirectories));
+        }
+        finally { Forget(); }
+    }
+
     [Fact]
     public void AnAnswerWithoutJsonListsNothingOpen()
     {

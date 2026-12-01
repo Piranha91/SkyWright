@@ -43,7 +43,13 @@ internal sealed record ParentAnswer(IReadOnlyList<(FormKey Record, string Record
 
 /// <summary>What the gate found for one write: the core's answer with the choices it sends, the answer without them, the
 /// choices themselves, and the one sentence the write is refused with (null: it may go on).</summary>
-internal sealed record ParentGateResult(ParentAnswer Answer, ParentAnswer Bare, SentChoices Sent, string? Refusal);
+internal sealed record ParentGateResult(ParentAnswer Answer, ParentAnswer Bare, SentChoices Sent, string? Refusal)
+{
+    /// <summary>The records the write carries whose choices it sent, as the core names them: where a choice that no longer
+    /// fits is, and what the way out opens.</summary>
+    internal IReadOnlyList<OpenParent> ChosenRecords =>
+        Bare.Carried.Where(c => Sent.Versions.ContainsKey(c.Record)).Select(c => new OpenParent(c.Record, c.RecordType, "")).ToList();
+}
 
 /// <summary>The write step's gate on the parent records a write carries, from the core's own dry run (json): the core says
 /// which parents the write carries and which of their values are open with the modder's choices (<see cref="ParentChoices"/>);
@@ -53,9 +59,8 @@ internal static class ParentGate
 {
     internal const string WayIn = "click \"Parent records\" beside Write patch to choose";
 
-    /// <summary>The way out of a refusal caused by an earlier choice the core no longer accepts.</summary>
-    internal const string StaleWayOut = "Your choices for that record may no longer fit your load order: click \"Parent records\" beside Write patch and open it, "
-                                      + "and a choice that no longer fits is dropped there so you can choose again.";
+    /// <summary>The way out of a refusal caused by an earlier choice the core no longer accepts, on the write bar.</summary>
+    internal const string StaleWayOut = "click \"Parent records\" beside Write patch and open the record, where a choice that no longer fits is dropped so you can choose again";
 
     /// <summary>The one count of values waiting for a choice: distinct (record, element) rows, whatever the reason each is
     /// open for. The bar beside Write patch and the view's badge both count with it.</summary>
@@ -72,9 +77,10 @@ internal static class ParentGate
 
     /// <summary>The gate for a write whose arguments <paramref name="args"/> builds with the choices it sends: the core is
     /// asked which parents the write carries, the modder's choices for those are sent (a take for a record the write does not
-    /// carry would be refused), and the core is asked again with them. <paramref name="what"/> is "patch" or "repair".</summary>
+    /// carry would be refused), and the core is asked again with them. <paramref name="what"/> is "patch" or "repair";
+    /// <paramref name="wayIn"/> and <paramref name="staleWayOut"/> name the way into the record view where the modder is.</summary>
     internal static async Task<ParentGateResult> CheckAsync(PatchWriter w, Func<SentChoices, Dictionary<string, object?>> args, string what = "patch",
-                                                           string wayIn = WayIn, CancellationToken ct = default)
+                                                           string wayIn = WayIn, string staleWayOut = StaleWayOut, CancellationToken ct = default)
     {
         var bare = await AskAsync(w, args(SentChoices.None(w.Target)), ct);
         var sent = ParentChoices.ForWrite(w.Target, bare.Carried.Select(c => c.Record));
@@ -82,7 +88,7 @@ internal static class ParentGate
         string? refusal = null;
         if (answer.Open.Count > 0) refusal = Sentence(answer.Open, what, wayIn);
         // refused with the choices and not without them: a choice no longer fits; the way out is the view, which drops it
-        else if (answer.Refusal is { } no && sent.Takes.Count > 0 && bare.Refusal != no) refusal = Capital(no) + " " + StaleWayOut;
+        else if (answer.Refusal is { } no && sent.Takes.Count > 0 && bare.Refusal != no) refusal = StaleSentence(what, no, staleWayOut);
         return new ParentGateResult(answer, bare, sent, refusal);
     }
 
@@ -105,5 +111,7 @@ internal static class ParentGate
                + $"{(n == 1 ? "waits" : "wait")} for your choice, in {string.Join("; ", parts)}; {wayIn}.";
     }
 
-    static string Capital(string s) => s.Length > 0 && char.IsLower(s[0]) ? char.ToUpperInvariant(s[0]) + s[1..] : s;
+    /// <summary>The one sentence a write is refused with for a choice the core no longer accepts.</summary>
+    internal static string StaleSentence(string what, string coreSays, string wayOut) =>
+        $"The {what} was not written, as a choice of yours no longer fits your load order ({coreSays.Trim().TrimEnd('.')}): {wayOut}.";
 }
