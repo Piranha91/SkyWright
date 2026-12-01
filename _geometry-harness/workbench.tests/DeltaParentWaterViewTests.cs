@@ -149,6 +149,66 @@ public sealed partial class DeltaParentTests
         RecordConflictViewTests.Draw(s, shots, "h-held-back-water-height-taken.png");
     }
 
+    /// <summary>The patch column's words that run past their cell when the view is <paramref name="width"/> wide, each as
+    /// "words (ends at X, the cell is Y wide)"; and every text of the patch column.</summary>
+    static (List<string> Cut, List<string> Words) PatchColumnAt(RecordConflictState s, double width)
+    {
+        var cut = new List<string>(); var words = new List<string>();
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            static IEnumerable<System.Windows.DependencyObject> All(System.Windows.DependencyObject d)
+            {
+                yield return d;
+                for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i++)
+                    foreach (var c in All(System.Windows.Media.VisualTreeHelper.GetChild(d, i))) yield return c;
+            }
+            var view = new RecordConflictView(s);
+            var host = new System.Windows.Controls.Border { Width = width, Height = 1400, Child = view.Root };
+            host.Resources.MergedDictionaries.Add(Theme.Copy());   // the app's own styles, as the window draws them
+            host.Measure(new System.Windows.Size(width, 1400)); host.Arrange(new System.Windows.Rect(0, 0, width, 1400)); host.UpdateLayout();
+            int patchCol = s.Plugins.Count + 1;
+            var grid = All(host).OfType<System.Windows.Controls.Grid>().First(g => g.ColumnDefinitions.Count == patchCol + 1);
+            foreach (var cell in grid.Children.OfType<System.Windows.FrameworkElement>()
+                                     .Where(e => System.Windows.Controls.Grid.GetColumn(e) == patchCol && System.Windows.Controls.Grid.GetColumnSpan(e) == 1))
+                foreach (var t in All(cell).OfType<System.Windows.Controls.TextBlock>())
+                {
+                    words.Add(t.Text);
+                    double right = t.TranslatePoint(new System.Windows.Point(t.ActualWidth, 0), cell).X;
+                    if (right > cell.ActualWidth + 0.5) cut.Add($"{t.Text} (ends at {right:0}, the cell is {cell.ActualWidth:0} wide)");
+                }
+            host.Child = null;
+            view.Detach();
+        });
+        return (cut, words);
+    }
+
+    /// <summary>The patch column's words are read whole: with several plugin columns the column is narrow, and its words
+    /// (the held-back sentence, the kept copy's, a choice with its Undo, the value) wrap inside the cell instead of running
+    /// past it (lane 4's live capture cut "held back, as the game shows it: SWWH-Un…" at the window's edge).</summary>
+    [Fact]
+    public void ThePatchColumnsWordsWrapInsideTheirCellWhenTheColumnIsNarrow()
+    {
+        var held = WaterView();                                               // three plugins, the view 900 wide
+        var (cut, words) = PatchColumnAt(held, 900);
+        Assert.Contains("held back, as the game shows it: Unaware.esp", words);
+        Assert.Contains("the worldspace's default", words);
+        Assert.Empty(cut);
+        Assert.Null(held.Take("WaterHeight", "WaterMod.esp"));                // a choice, with its Undo beside the words
+        (cut, words) = PatchColumnAt(held, 900);
+        Assert.Contains("► your choice: WaterMod.esp", words);
+        Assert.Empty(cut);
+    }
+
+    [Fact]
+    public void ThePatchColumnsWordsWrapWithFivePluginColumns()
+    {
+        var plural = WaterView(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised, ["Fix"] = -13900, ["Other"] = -13000 },
+                               "DeltaMaster.esm", "WaterMod.esp", "Other.esp", "Fix.esp", "Unaware.esp");
+        var (cut, words) = PatchColumnAt(plural, 1180);
+        Assert.Contains("held back, as the game shows it: Unaware.esp", words);
+        Assert.Empty(cut);
+    }
+
     [Fact]
     public void AllPropertiesLeavesAHeldBackRowAsTheGameShowsItAndSaysSo()
     {
