@@ -489,6 +489,7 @@ def stamp(doc: dict, by: str) -> dict:
 def skywright_build() -> dict:
     """The evaluation controller's built provenance, never the checkout's current commit or a server not used."""
     exe = SW.tool("evalcontrol")
+    # Directory.Build.props owns the provenance/build.json location beside each built program.
     path = exe.parent / "provenance" / "build.json"
     try:
         if not exe.is_file():
