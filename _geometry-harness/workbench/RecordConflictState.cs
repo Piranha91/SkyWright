@@ -52,13 +52,37 @@ internal sealed class RecordConflictState
     readonly List<ParentTake> _takes = new();
     readonly Dictionary<(string, string), string?> _wouldFail = new();
 
+    /// <summary>The state for the record with the modder's earlier <paramref name="takes"/>. A take the core no longer accepts
+    /// (its plugin left the load order, or the element it names changed with a mod's update) is dropped, never a dead end:
+    /// the record opens with the takes it still accepts, and <see cref="Dropped"/> says in one sentence which went and why.</summary>
     internal RecordConflictState(IParentRecordSource source, IReadOnlyList<ParentTake>? takes = null)
     {
         _source = source;
         if (takes is not null) _takes.AddRange(takes);
-        Plan = source.Plan(_takes, out var refusal) ?? throw new InvalidOperationException(refusal ?? "the record could not be planned; reopen the view.");
+        var plan = source.Plan(_takes, out var refusal);
+        if (plan is null && _takes.Count > 0 && source.Plan(Array.Empty<ParentTake>(), out _) is { } bare)
+        {
+            // keep each earlier take the core still accepts, in order; say each it refuses, with its sentence
+            plan = bare;
+            var kept = new List<ParentTake>();
+            var dropped = new List<string>();
+            foreach (var t in _takes)
+            {
+                var trial = kept.Append(t).ToList();
+                if (source.Plan(trial, out var no) is { } p) { kept = trial; plan = p; }
+                else dropped.Add($"{t.Plugin}'s value for {RecordConflictNames.Name(t.Property)} ({(no ?? "it no longer fits this load order").TrimEnd('.')})");
+            }
+            _takes.Clear(); _takes.AddRange(kept);
+            Dropped = (dropped.Count == 1 ? "Your earlier choice of " : "Your earlier choices of ") + string.Join("; ", dropped)
+                      + (dropped.Count == 1 ? " was dropped, as it no longer fits your load order" : " were dropped, as they no longer fit your load order")
+                      + ": choose again where a value is open.";
+        }
+        Plan = plan ?? throw new InvalidOperationException(refusal ?? "the record could not be planned; reopen the view.");
         Rows = Build();
     }
+
+    /// <summary>The sentence saying which earlier choices the core no longer accepted and were dropped on opening; null when none.</summary>
+    internal string? Dropped { get; }
 
     internal string Title => _source.Title;
     internal string Destination => _source.Destination;

@@ -123,7 +123,23 @@ public sealed class ParentGateTests : IDisposable
         finally { Forget(); }
     }
 
-    PendingEdit Move => new(_child, Before, Before with { Position = new Vec3(40, 50, 60) });
+    /// <summary>Review must-fix 3: a write refused because of a choice the core no longer accepts names the way out.</summary>
+    [Fact]
+    public void AStaleChoiceRefusesTheWriteWithTheWayOut()
+    {
+        Choose("Lighting.AmbientColor", "Gone.esp");
+        try
+        {
+            var said = ParentGate.Refusal(ParentGate.Check(Target, new[] { _cell }, NewPatch));
+            Assert.NotNull(said);
+            Assert.Contains("Gone.esp", said);
+            Assert.Contains("Parent records", said); Assert.Contains("dropped", said);
+            Assert.DoesNotContain("\n", said);
+        }
+        finally { Forget(); }
+    }
+
+    PendingEdit Move =>new(_child, Before, Before with { Position = new Vec3(40, 50, 60) });
 
     /// <summary>Review must-fix 2: a choice belongs to the load order and the record, so a nudge trial's and a batch proof's
     /// patch (their own names, their own folders) carry it as the commit does, and a write of another load order carries none.</summary>

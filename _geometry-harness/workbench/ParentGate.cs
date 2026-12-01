@@ -23,6 +23,9 @@ internal static class ParentResolvers
 /// <summary>One parent record the write carries and what the core's plan says about it now.</summary>
 internal sealed record ParentCheck(FormKey Record, string DestinationPath, ParentPlan? Plan, string? Refusal)
 {
+    /// <summary>The plan was asked with the modder's choices for the record.</summary>
+    internal bool WithChoices { get; init; }
+
     /// <summary>Values the modder must choose before the write goes on: open conflicts, undecided changes, and values the
     /// core says cannot be written as planned.</summary>
     internal int Open => Plan is null ? 0 : Plan.Conflicts.Count + Plan.Undecided.Count + Plan.Rows.Count(r => r.CannotWrite is not null && r.Why is not ("conflict" or "undecided"));
@@ -36,14 +39,19 @@ internal static class ParentGate
 {
     internal const string WayIn = "click \"Parent records\" beside Write patch to choose";
 
+    /// <summary>The way out of a refusal caused by an earlier choice the core no longer accepts.</summary>
+    internal const string StaleWayOut = "Your choices for that record may no longer fit your load order: click \"Parent records\" beside Write patch and open it, "
+                                      + "and a choice that no longer fits is dropped there so you can choose again.";
+
     /// <summary>Plan every parent for the patch at <paramref name="destinationPath"/>. Runs off the window's thread.</summary>
     internal static IReadOnlyList<ParentCheck> Check(WriteTarget target, IEnumerable<FormKey> parents, string destinationPath)
     {
         var resolver = ParentResolvers.For(target);
         return parents.Distinct().Select(p =>
         {
-            var plan = ParentDelta.Plan(resolver, p, destinationPath, ParentChoices.Of(target, p), out var refusal);
-            return new ParentCheck(p, destinationPath, plan, refusal);
+            var takes = ParentChoices.Of(target, p);
+            var plan = ParentDelta.Plan(resolver, p, destinationPath, takes, out var refusal);
+            return new ParentCheck(p, destinationPath, plan, refusal) { WithChoices = takes.Count > 0 };
         }).ToList();
     }
 
@@ -51,7 +59,8 @@ internal static class ParentGate
     internal static string? Refusal(IReadOnlyList<ParentCheck> checks)
     {
         if (checks.FirstOrDefault(c => c.Plan is null) is { } refused)
-            return refused.Refusal ?? $"the parent record {FormIdToken.Of(refused.Record)} could not be planned; nothing was written.";
+            return (refused.Refusal ?? $"the parent record {FormIdToken.Of(refused.Record)} could not be planned; nothing was written.")
+                   + (refused.WithChoices ? " " + StaleWayOut : "");
         int open = checks.Sum(c => c.Open);
         if (open == 0) return null;
         var parts = checks.Where(c => c.Open > 0).Select(c =>

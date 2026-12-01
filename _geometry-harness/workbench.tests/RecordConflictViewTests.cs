@@ -245,6 +245,24 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.Equal(PatchFrom.Change, Row(s, "WaterHeight").Patch.From);
     }
 
+    /// <summary>Review must-fix 3: an earlier choice naming a plugin that left the load order is no dead end: the record
+    /// opens without it, keeps the choices the core still accepts, and says in one sentence which was dropped and why.</summary>
+    [Fact]
+    public void AnEarlierChoiceTheCoreNoLongerAcceptsIsDroppedOnOpeningAndSaid()
+    {
+        MakeCityModLighting();
+        Open();   // builds the resolver over the four plugins
+        var s = new RecordConflictState(new CoreParentRecordSource(_resolver!, _cell, PathOf(Patch)),
+            new[] { new ParentTake(_cell, "Lighting.AmbientColor", "Gone.esp"), new ParentTake(_cell, "WaterHeight", "Skyrim.esm") });
+        Assert.Equal(new[] { new ParentTake(_cell, "WaterHeight", "Skyrim.esm") }, s.Takes);
+        Assert.NotNull(s.Dropped);
+        Assert.Contains("Gone.esp", s.Dropped); Assert.Contains("Ambient Color", s.Dropped); Assert.Contains("dropped", s.Dropped);
+        Assert.DoesNotContain("\n", s.Dropped);
+        Assert.Equal(1, s.OpenConflicts);   // the conflict it settled is open again, to choose
+        Assert.Equal(PatchFrom.Chosen, Row(s, "WaterHeight").Patch.From);
+        Assert.Null(Open().Dropped);        // nothing dropped where nothing was stale
+    }
+
     [Fact]
     public void RowNamesReadAsSseEditGroupsAndWords()
     {

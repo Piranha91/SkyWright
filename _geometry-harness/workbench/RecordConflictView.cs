@@ -36,6 +36,7 @@ internal sealed class RecordConflictView
     internal RecordConflictView(RecordConflictState state)
     {
         _state = state;
+        _said = state.Dropped;   // an earlier choice dropped on opening is said until the next choice
         _state.Changed += OnChanged;
         Refresh();
     }

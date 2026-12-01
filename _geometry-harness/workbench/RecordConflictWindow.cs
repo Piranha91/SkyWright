@@ -33,6 +33,8 @@ internal static class RecordConflictWindow
             WorkbenchHost.Say($"record view refused for {FormIdToken.Of(record)} in {destinationPath}: {why}");
             return;
         }
+        // earlier choices the core no longer accepts were dropped on opening: the write no longer sends them either
+        if (state.Dropped is not null) ParentChoices.Offer(target, record, state.Takes);
         Show(state, target, closed);
     }
 
