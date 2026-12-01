@@ -14,7 +14,7 @@
 //                        --rebuild-ledger first rebuilds the ledger from the journal and the receipts
 //   evalcontrol import   --run AI --file DOC
 //                        bind a record reader's evidence (houseCARL's record tools), or a live game driver's export
-//                        (switchflip.py export), to one arm the overlay left open
+//                        (switchflip.py export), or a quoted model reading of author pages, to one arm the overlay left open
 //   evalcontrol switchflip-outcome
 //                        read one JSON request on standard input ({"classify": {events, flipStart, windowSeconds?}},
 //                        {"armReading": [...]} or {"rules": true}); print the switch-flip reading rule's answer, for

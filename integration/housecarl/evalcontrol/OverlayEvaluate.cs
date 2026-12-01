@@ -75,6 +75,14 @@ public static class OverlayEvaluate
                     ex.Account(check, arm, "mcp-only", null,
                         PyValue.Truthy(check.Get("unsupportedReason")) ? (string)check["unsupportedReason"]! : "the list records no command-line adapter for this check");
                 else if (Ev.Eq(st, "live-import")) AccountLive(ex, run, plan, ledger, check, arm);
+                else if (Ev.Eq(st, "author-reading"))
+                {
+                    if (ImportRows.Gate(ex, run, plan, check, arm["armId"]) is { } g)
+                        ex.Account(check, arm, g.status, "blocked-prerequisite", g.detail);
+                    else ex.Account(check, arm, "author-reading", null,
+                        "author advice is unassessed: prepare the whole saved pages with pagetext, read them with the driving model, "
+                        + "then import the quoted reading with evalcontrol import; a saved page alone does not complete this check");
+                }
                 else if (Ev.Eq(st, "planned") && ModuleRows.LaunchKinds.Contains(kind)) LaunchRow(ex, run, plan, check, arm);
                 else throw new Refusal($"{Ev.Str(check["checkId"])}: adapter kind {PyText.Repr(kind)} is not one evalcontrol evaluates.");
                 advance();

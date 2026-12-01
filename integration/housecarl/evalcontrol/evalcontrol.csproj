@@ -50,6 +50,10 @@
       <_Parameter1>HousecarlIntegrationBuild</_Parameter1>
       <_Parameter2>$([MSBuild]::MakeRelative('$(SkyWrightIntegrationLayoutRoot)$(SkyWrightTools)\evalcontrol\', '$(SkyWrightIntegrationLayoutRoot)'))</_Parameter2>
     </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>HousecarlIntegrationRoot</_Parameter1>
+      <_Parameter2>$([MSBuild]::MakeRelative('$(SkyWrightIntegrationLayoutRoot)$(SkyWrightTools)\evalcontrol\', '$(MSBuildProjectDirectory)\..\'))</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 
   <Target Name="EvalcontrolNeedsTheApp" BeforeTargets="ResolveAssemblyReferences">

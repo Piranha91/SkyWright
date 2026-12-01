@@ -142,6 +142,8 @@ public static class RecordImport
         string manifestSha = Hashing.Sha256Bytes(manifestBytes);
         object? cid = doc.Get("checkId"), aid = doc.Get("armId");
         var adapter = Ev.OrEmpty(check.Get("adapter"));
+        if (adapter.Get("kind") is "author-reading")
+            return AuthorReadingImport.Import(o, runId, outputs, imported);
         // a live game driver's receipts: their own validator re-reads every launch
         if (adapter.Get("kind") is "live-import")
             return LiveImport.Import(run, src, plan, ledger, check, arm, doc, manifestBytes, programs, runId, outputs, imported);

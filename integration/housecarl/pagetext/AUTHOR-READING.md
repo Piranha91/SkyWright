@@ -49,3 +49,20 @@ measures relative precedence only; qualifiers such as "immediately" remain in
 their symptom separately and do not imply that changing load order fixes them.
 The report retains all claims, conditions, quotes, resolution reasons and page
 availability, including unknown and inapplicable readings.
+
+For an evaluation row planned as `author-reading`, use `evalcontrol import --run AI
+--file reading-import.json`. Its schema-1 descriptor names `planId`, `checkId`,
+`armId`, `pages` and `claims` paths, and their exact `pagesSha256` and
+`claimsSha256`. Relative paths are relative to the descriptor. Optional `python`
+selects the interpreter executable; otherwise the documented `python` on PATH is
+used. The verifier script is always this module's owned script, not a supplied one.
+
+The import checks prerequisites, the baseline arm's ordered plugin identities and
+hashes, and the target plus every neighbouring mod page the frozen configuration
+names. It regenerates preparation from each archive or its named catalogue origin
+using the plan's instance, profile and game folders. The reading's facts hash must
+match this regenerated export. Every required page must be available and marked
+read; zero claims is allowed only after those readings. Evidence is copied beside
+the run and hashed in a catalogue receipt, including full raw archives, claims,
+regenerated text/facts, verified report/rules and child logs. Refused imports keep
+their diagnostics as uncredited evidence and never complete the row.

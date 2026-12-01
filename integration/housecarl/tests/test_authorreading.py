@@ -10,6 +10,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import authorreading as A
+from test_pagetext import page as raw_page
 
 
 class AuthorReadingTests(unittest.TestCase):
@@ -178,6 +179,44 @@ class AuthorReadingTests(unittest.TestCase):
         self.assertEqual(2, result.returncode)
         self.assertIn("profile-facts hash", result.stderr)
         self.assertFalse((self.root / "bad").exists())
+
+    def test_full_saved_pages_through_real_preparation_and_verifier(self):
+        instance = self.root / "instance"
+        profile = instance / "profiles" / "P"
+        profile.mkdir(parents=True)
+        (profile / "modlist.txt").write_text("+Alpha\n+Beta\n")
+        (profile / "loadorder.txt").write_text("Beta.esp\nAlpha.esp\n")
+        (profile / "plugins.txt").write_text("*Beta.esp\n*Alpha.esp\n")
+        for name, mid in (("Alpha", 9001), ("Beta", 9002)):
+            folder = instance / "mods" / name
+            folder.mkdir(parents=True)
+            (folder / "meta.ini").write_text(f"[General]\nmodid={mid}\n")
+            (folder / f"{name}.esp").write_bytes(name.encode())
+            (self.root / f"{mid}.json").write_text(json.dumps(raw_page(mid, self.page["text"] if mid == 9001 else "A synthetic neighbour page.")))
+        out = self.root / "prepared"
+        env = {**os.environ, "SKYWRIGHT_RUNLOG_DIR": str(self.root / "runlog")}
+        prepared = subprocess.run([str(A.SW.program("pagetext")), "--mod", "9001", "--page", str(self.root / "9001.json"),
+            "--with", "9002", "--page", "9002=" + str(self.root / "9002.json"), "--instance", str(instance), "--profile", "P",
+            "--game", str(self.root / "game"), "--out", str(out)], capture_output=True, text=True, encoding="utf-8", timeout=60, env=env)
+        self.assertEqual(0, prepared.returncode, prepared.stdout + prepared.stderr)
+        pages = json.loads((out / "pages.json").read_bytes())
+        text = pages["pages"][0]["text"]
+        quote = "Load Alpha.esp after Beta.esp."
+        start = text.index(quote)
+        passage = next(p for p in pages["pages"][0]["passages"] if p["start"] <= start < p["end"])
+        self.claim.update(textSha256=pages["pages"][0]["textSha256"], quotes=[{"passageId": passage["id"], "start": start, "end": start + len(quote), "quote": quote}])
+        self.claims["readings"] = [{"pageId": p["pageId"], "textSha256": p["textSha256"], "state": "read"} for p in pages["pages"]]
+        self.claims["profileSha256"] = A.digest((out / "profile-facts.json").read_bytes())
+        claims = self.root / "whole-reading.json"
+        claims.write_text(json.dumps(self.claims))
+        checked = self.root / "whole-verified"
+        result = subprocess.run([sys.executable, str(HERE.parent / "authorreading.py"), "--pages", str(out / "pages.json"),
+            "--claims", str(claims), "--facts", str(out / "profile-facts.json"), "--out", str(checked)],
+            capture_output=True, text=True, encoding="utf-8", timeout=30, env=env)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        report = json.loads((checked / "report-9001.json").read_bytes())
+        self.assertEqual("read", report["readingStatus"])
+        self.assertEqual(("Beta.esp", "Alpha.esp"), (report["rules"][0]["before"], report["rules"][0]["after"]))
 
 
 if __name__ == "__main__":
