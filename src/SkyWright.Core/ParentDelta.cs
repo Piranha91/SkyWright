@@ -183,7 +183,8 @@ public static class ParentDelta
                 if ((bit & StorageBits) != 0) continue;
                 string name = majorNames is not null && Enum.IsDefined(majorNames, Enum.ToObject(majorNames, (int)bit)) ? Enum.GetName(majorNames, Enum.ToObject(majorNames, (int)bit))!
                     : Enum.IsDefined(typeof(SkyrimMajorRecord.SkyrimMajorRecordFlag), (int)bit) ? Enum.GetName(typeof(SkyrimMajorRecord.SkyrimMajorRecordFlag), (int)bit)!
-                    : "0x" + bit.ToString("X8", CultureInfo.InvariantCulture);
+                    : "";
+                if (name.Length == 0) continue;   // an unnamed bit is no element: nobody chooses it, the base keeps it
                 list.Add(new Element($"{RecordFlags}.{name}", Kind.Header, Array.Empty<PropertyInfo>(), Array.Empty<string>(), bit, null, false, RecordFlags, true, Array.Empty<PropertyInfo>()));
             }
             var grouped = new Dictionary<string, List<PropertyInfo>>(StringComparer.Ordinal);
@@ -215,6 +216,7 @@ public static class ParentDelta
                 object v = Enum.ToObject(e, bit);
                 string? name = formatBits is not null ? (b < formatBits.Length ? formatBits[b] : null)
                              : Enum.IsDefined(e, v) ? Enum.GetName(e, v) : null;
+                if (name is null) continue;   // an unused bit is no element: nobody chooses it, the base keeps it
                 into.Add(new Element($"{id}.{name ?? "0x" + bit.ToString("X8", CultureInfo.InvariantCulture)}", Kind.Bit, chain, path, bit, name, false, head, true, group));
             }
             return;

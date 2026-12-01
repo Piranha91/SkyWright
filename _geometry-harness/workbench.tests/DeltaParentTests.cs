@@ -322,8 +322,8 @@ public sealed class DeltaParentTests : IDisposable
     }
 
     /// <summary>The lab control's finding (tier 2, 2026-11-30): two mods' copies of an exterior cell carry different unused
-    /// bits in the grid's "force hide land" flags (XCLC), an enum Mutagen leaves unmarked. They are flags: bit by bit, each
-    /// mod's bits are its own change, and the two never conflict.</summary>
+    /// bits in the grid's "force hide land" flags (XCLC), an enum Mutagen leaves unmarked. Only the format's four quad bits
+    /// are elements; the unused bits are nobody's choice and stay as the base copy has them, so they never conflict.</summary>
     [Fact]
     public void UnusedGridFlagBitsFromTwoModsAreNoConflict()
     {
@@ -333,8 +333,8 @@ public sealed class DeltaParentTests : IDisposable
         Assert.True(o.Success, o.Error);
         var cell = WrittenCell(out _);
         Assert.Equal(LuxAmbient.ToArgb(), cell.Lighting!.AmbientColor.ToArgb());
-        // each bit either plugin changed from the master's Quad1 (0x1) is taken; their shared changed bits agree
-        Assert.Equal(unchecked((int)(0xE4554A01u | 0xFA4D0A01u)), (int)cell.Grid!.Flags);
+        Assert.Equal(1, (int)cell.Grid!.Flags);   // the base (WaterMod's copy) keeps the master's bits
+        Assert.DoesNotContain(Assert.Single(o.ParentPlans).Sources, s => s.Property.StartsWith("Grid."));
     }
 
     /// <summary>A persistent exterior reference: its cell is the worldspace's persistent top cell, and both the top cell and
@@ -395,7 +395,8 @@ public sealed class DeltaParentTests : IDisposable
         var ids = ParentDelta.PropertiesOf(_vanilla)!;
         Assert.Contains("WaterHeight", ids); Assert.Contains("Lighting.FogFar", ids); Assert.Contains("Lighting.AmbientColor", ids);
         Assert.Contains("Flags.HasWater", ids); Assert.Contains(ids, i => i.StartsWith("RecordFlags.")); Assert.Contains("Regions", ids);
-        Assert.DoesNotContain("Lighting", ids); Assert.DoesNotContain("Flags", ids); Assert.DoesNotContain("Lighting.Versioning", ids);
+        Assert.DoesNotContain("Lighting", ids); Assert.DoesNotContain("Flags", ids);
+        Assert.Contains("Grid.Flags.Quad4", ids); Assert.DoesNotContain(ids, i => i.StartsWith("Grid.Flags.0x") || i.StartsWith("Flags.0x")); Assert.DoesNotContain("Lighting.Versioning", ids);
         Assert.DoesNotContain(ids, i => i.StartsWith("RecordFlags.Compressed") || i == "RecordFlags.0x00004000");
         foreach (var no in new[] { "Temporary", "Persistent", "NavigationMeshes", "Landscape", "Timestamp", "FormVersion", "VersionControl",
                                    "MajorFlags", "FormKey", "OcclusionData", "MaxHeightData", "UnknownGroupData" })
