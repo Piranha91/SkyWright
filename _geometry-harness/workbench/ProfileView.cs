@@ -30,6 +30,13 @@ internal sealed class ProfileView : IDisposable
     /// <summary>One captured build of the load order as it is on disk now.</summary>
     internal LoadOrderResolver.IndexView Capture()
     {
+        lock (_gate) return Resolver().Capture();
+    }
+
+    /// <summary>The index of the load order as it is on disk now (built again when the plugin list changed, re-read where a
+    /// plugin file changed), for a read that takes the resolver itself (the record conflict view's <c>ParentDelta.Plan</c>).</summary>
+    internal LoadOrderResolver Resolver()
+    {
         var paths = PathsNow();
         lock (_gate)
         {
@@ -40,7 +47,7 @@ internal sealed class ProfileView : IDisposable
                 _paths = paths;
             }
             else _resolver.RefreshIfStale();
-            return _resolver.Capture();
+            return _resolver;
         }
     }
 

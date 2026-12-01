@@ -145,6 +145,11 @@ internal sealed class PatchWriter : IAsyncDisposable
                 throw new InvalidOperationException(no);
         }
         var args = new Dictionary<string, object?> { ["ops"] = Ops(net), ["dry_run"] = dryRun };
+        // the modder's choices for the parent records this write carries, from the record conflict view
+        string destination = into is not null ? Path.GetFileName(Directory.EnumerateFiles(into, "*.esp").FirstOrDefault() ?? WorkbenchHost.PluginName(patchName))
+                                              : WorkbenchHost.PluginName(patchName);
+        var takes = ParentTakesSeam.For(destination);
+        if (takes.Count > 0) args["parent_takes"] = ParentTakesSeam.Wire(takes);
         if (into is not null) args["into"] = into;
         else
         {
