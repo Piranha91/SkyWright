@@ -417,34 +417,42 @@ static class TexturedScene
         using var cts = new CancellationTokenSource();
         var options = new ParallelOptions { CancellationToken = cts.Token, MaxDegreeOfParallelism = threads ?? Math.Max(1, Environment.ProcessorCount / 2) };
         var texturePaths = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
-        var work = Task.Run(() =>
+        // Its own thread, and a plain event to wait on: a waited Task can be run inline on the waiting thread when the pool is
+        // busy, which would read the whole scene on the window's thread with the window never answered.
+        using var finished = new ManualResetEventSlim(false);
+        var work = Task.Factory.StartNew(() =>
         {
-            Parallel.ForEach(distinct, options, rel =>
+            try
             {
-                var source = readSource(rel);
-                var read = inline ? readInline(rel, source.Hash) : null;
-                done[rel] = new ReadAheadEntry(source, read);
-                foreach (var b in read?.Built ?? [])
-                    foreach (var t in b.TexturePaths.Values)
-                        if (t is { Length: > 0 }) texturePaths.TryAdd(t, 0);
-            });
-            if (cache is not null)
-                // the loop asks the same resolver for the same paths; a path that fails here fails there, and is reported there
-                Parallel.ForEach(texturePaths.Keys, options, t => { try { cache.ResolveAssetPath(t); } catch (Exception) when (!cts.IsCancellationRequested) { } });
-        });
+                Parallel.ForEach(distinct, options, rel =>
+                {
+                    var source = readSource(rel);
+                    var read = inline ? readInline(rel, source.Hash) : null;
+                    done[rel] = new ReadAheadEntry(source, read);
+                    foreach (var b in read?.Built ?? [])
+                        foreach (var t in b.TexturePaths.Values)
+                            if (t is { Length: > 0 }) texturePaths.TryAdd(t, 0);
+                });
+                if (cache is not null)
+                    // the loop asks the same resolver for the same paths; a path that fails here fails there, and is reported there
+                    Parallel.ForEach(texturePaths.Keys, options, t => { try { cache.ResolveAssetPath(t); } catch (Exception) when (!cts.IsCancellationRequested) { } });
+            }
+            finally { finished.Set(); }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
-            while (!work.Wait(15)) RenderStages.Tick?.Invoke();
-        }
-        catch (AggregateException ae) when (ae.Flatten().InnerExceptions.Count >= 1)
-        {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ae.Flatten().InnerExceptions[0]).Throw();
+            while (!finished.Wait(15)) RenderStages.Tick?.Invoke();
         }
         catch
         {
             cts.Cancel();
-            try { work.Wait(); } catch (AggregateException) { /* cancelled: the build is abandoned */ }
+            finished.Wait();
             throw;
+        }
+        try { work.GetAwaiter().GetResult(); }
+        catch (AggregateException ae) when (ae.Flatten().InnerExceptions.Count >= 1)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ae.Flatten().InnerExceptions[0]).Throw();
         }
         return done;
     }
