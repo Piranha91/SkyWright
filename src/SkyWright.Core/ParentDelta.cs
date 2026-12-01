@@ -572,7 +572,7 @@ public static class ParentDelta
                 fixes.Add(new ParentFix(parent, plan.RecordType, e.Id, null, others.Count > 0 ? others : new[] { unread.Plugin }));
                 continue;
             }
-            if (row.Why == "own")
+            if (row.Why is "own" or "held back")   // a held-back row keeps the patch's value: still checked (the round-4 review, should-fix 1)
             {
                 // the patch's own value: a take when a plugin below holds it, else a value nobody chose
                 if (plan.Providers.Any(p => !string.Equals(p, name, StringComparison.OrdinalIgnoreCase) && Same(Read(bodies[p], e), mine))) continue;
@@ -615,7 +615,7 @@ public static class ParentDelta
         {
             object? mine = Read(held, e), theirs = Read(below, e);
             if (Same(mine, theirs)) continue;
-            lost.Add((e.Id, Show(mine), plan.Chosen is { } c && c.TryGetValue(e.Id, out var whose) ? whose : null, Show(theirs)));
+            lost.Add((e.Id, Say(mine), plan.Chosen is { } c && c.TryGetValue(e.Id, out var whose) ? whose : null, Say(theirs)));   // in-sentence words (should-fix 3)
         }
         return lost;
     }
@@ -829,10 +829,16 @@ public static class ParentDelta
             var notTaken = result is null ? new List<string>() : by.Where(b => !Same(Read(got[b], e), Read(got[result], e))).ToList();
             ParentHeldBack? heldRow = null;
             string? warning = null;
-            if (heldBack.Contains(e.Id) && notTaken.Count > 0)
+            // held back names only the live changes the patch does not carry: a change a later plugin replaced while
+            // mastering its plugin (it knew it) was replaced on purpose, not held back (the round-4 review's must-fix);
+            // "live" is the rule's own measure, as for the merge above
+            var liveNotTaken = heldBack.Contains(e.Id)
+                ? notTaken.Where(p => !by.Any(o => !string.Equals(o, p, StringComparison.OrdinalIgnoreCase) && Closure(o).Contains(p))).ToList()
+                : new List<string>();
+            if (liveNotTaken.Count > 0)
             {
                 why = "held back";
-                heldRow = new ParentHeldBack(notTaken, HeldBackSentence(e, notTaken, result!, Read(got[result!], e), held is not null));
+                heldRow = new ParentHeldBack(liveNotTaken, HeldBackSentence(e, liveNotTaken, result!, Read(got[result!], e), held is not null));
             }
             else if (conflicts.Any(c => c.Property == e.Id)) why = "conflict";
             else if (undecided.Any(c => c.Property == e.Id)) why = "undecided";
@@ -874,7 +880,7 @@ public static class ParentDelta
     static string HeldBackSentence(Element e, IReadOnlyList<string> plugins, string keeper, object? kept, bool own) =>
         $"{Plugins(plugins)} changed the {Words(e)} of this cell; SkyWright keeps the {Words(e)} the game shows today ({Say(kept)}, "
         + (own ? "the patch's own" : $"from {keeper}") + $"), because carrying it into one cell would leave a step in the water at the border with its neighbouring cells; "
-        + "to carry it anyway, take that plugin's value for it.";
+        + (plugins.Count == 1 ? "to carry it anyway, take that plugin's value for it." : "to carry it anyway, take one of those plugins' values for it.");
 
     /// <summary>The warning a take of a held-back element carries: the neighbouring cells keep their own value.</summary>
     static string TakenWarning(Element e, string plugin, object? value) =>

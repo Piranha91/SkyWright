@@ -263,7 +263,7 @@ static class LostEditCheck
             // the parent rule's measure (the final review's SF4): the version's change is read against its newest master's copy
             // only where every plugin it was built on holds that field alike; a field they hold differently is not judged
             IReadOnlySet<string>? disagree = ctx.Instrument || defines ? new HashSet<string>()
-                : LostEditRule.Disagreeing(MadeFrom.BuiltOn(v.Touchers, v.Loser, lm.Closure), v.Providers, names);
+                : LostEditRule.Disagreeing(MadeFrom.BuiltOn(v.Touchers, v.Loser, lm.Closure), v.Providers, names, scope, v.Type, v.Type == "Cell" ? () => Exterior(v) : null);
             if (disagree is null) { Add(unjudged, LostEditRule.Incomplete); continue; }
             // the instrument is the Python capture's rule, which compared rotations and positions as plain numbers and listed derived data
             var r = LostEditRule.Judge(v.Type, authored, v.VsWinner, names, scope, complete, defines, lm.Closure, v.Providers, lm.Blind, angles: !ctx.Instrument, tolerances: !ctx.Instrument,

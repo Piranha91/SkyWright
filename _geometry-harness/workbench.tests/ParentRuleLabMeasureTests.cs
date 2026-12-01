@@ -30,11 +30,19 @@ public sealed class ParentRuleLabMeasureTests
         var patch = Path.Combine(target.PatchRoot, "(new patch)", "Measure.esp");
         var keys = new List<(FormKey Key, string Kind)>();
         var seen = new HashSet<FormKey>();
+        var editorIds = new Dictionary<FormKey, string>();
+        var waterRows = new List<string>();
+        var exterior = new HashSet<FormKey>();
         foreach (var path in paths)
         {
             using var mod = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);
             foreach (var w in mod.Worldspaces) if (seen.Add(w.FormKey)) keys.Add((w.FormKey, "worldspace"));
-            foreach (var c in mod.EnumerateMajorRecords<ICellGetter>()) if (seen.Add(c.FormKey)) keys.Add((c.FormKey, "cell"));
+            foreach (var c in mod.EnumerateMajorRecords<ICellGetter>())
+            {
+                if (seen.Add(c.FormKey)) keys.Add((c.FormKey, "cell"));
+                if (c.EditorID is { Length: > 0 } ed) editorIds.TryAdd(c.FormKey, ed);
+                if ((c.Flags & Cell.Flag.IsInteriorCell) == 0) exterior.Add(c.FormKey);
+            }
         }
         var held = keys.Where(k => (index.TouchingPlugins(k.Key)?.Count ?? 0) >= 2).ToList();
         var clock = Stopwatch.StartNew();
@@ -63,9 +71,18 @@ public sealed class ParentRuleLabMeasureTests
             foreach (var row in plan.Rows.Where(r => r.Why == "held back"))
             {
                 heldBack++;
-                string set = string.Join(", ", row.NotTaken);
+                string set = string.Join(", ", row.HeldBack?.Plugins ?? row.NotTaken);
                 heldBackSets[set] = heldBackSets.GetValueOrDefault(set) + 1;
             }
+            // every exterior water-height row a plugin's change did not reach, held back or replaced on purpose: listed whole
+            foreach (var row in plan.Rows.Where(r => exterior.Contains(key) && r.Element == "WaterHeight" && r.NotTaken.Count > 0 && r.Why != "taken"))
+                waterRows.Add($"  {(editorIds.TryGetValue(key, out var ed) ? ed : "")} {FormIdToken.Of(key)}: {row.Why}; result {row.Result}; "
+                    + string.Join("; ", row.Values.Select(v => $"{v.Key} {v.Value.Text}")) + $"; not taken {string.Join(", ", row.NotTaken)}"
+                    + $"; held back {(row.HeldBack is null ? "none" : string.Join(", ", row.HeldBack.Plugins))}; "
+                    + string.Join("; ", row.NotTaken.Select(p => $"{p} replaced by a later plugin that masters it: "
+                        + (plan.Providers.SkipWhile(x => !string.Equals(x, p, StringComparison.OrdinalIgnoreCase)).Skip(1)
+                               .Where(x => plan.MadeFromOf.TryGetValue(x, out var on) && on.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList() is { Count: > 0 } by
+                           ? string.Join(", ", by) : "no"))));
             if (plan.Settled) { clean++; continue; }
             open++;
             openByKind[kind] = openByKind.GetValueOrDefault(kind) + 1;
@@ -89,6 +106,8 @@ public sealed class ParentRuleLabMeasureTests
             lines.Add($"  {count,6}  {label}: " + string.Join(" | ", sets.OrderByDescending(s => s.Value).Take(3).Select(s => $"{s.Value}x [{s.Key}]")));
         lines.Add($"held-back rows (an exterior cell's water height kept at the level the game shows today; not a choice, never blocks a write) {heldBack}"
                   + (heldBack == 0 ? "" : ", by the plugins whose change was not carried: " + string.Join(" | ", heldBackSets.OrderByDescending(s => s.Value).Take(5).Select(s => $"{s.Value}x [{s.Key}]"))));
+        lines.Add($"water-height rows whose change the patch does not carry (held back, or replaced on purpose by a later plugin that knew it) {waterRows.Count}:");
+        lines.AddRange(waterRows);
         lines.Add("refusals before planning (record names masked):");
         foreach (var (why, n) in refusals.OrderByDescending(kv => kv.Value).Take(10)) lines.Add($"  {n,6}  {why}");
         File.WriteAllLines(outFile, lines);

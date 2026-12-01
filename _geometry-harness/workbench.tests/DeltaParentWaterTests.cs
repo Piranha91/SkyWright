@@ -47,9 +47,9 @@ public sealed partial class DeltaParentTests
             var block = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
             block.Items.Add(sub); world.SubCells.Add(block);
             mod.Worldspaces.Add(world);
-            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : new[] { Master };
+            var fileMasters = mod.ModHeader.MasterReferences.Select(m => m.Master).ToArray();   // each plugin keeps its own masters
             mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
-                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).WithExtraIncludedMasters(fileMasters).Write();
         }
     }
 
@@ -101,6 +101,57 @@ public sealed partial class DeltaParentTests
         var again = CoreWrite(null, false, extend: true, WaterOrder);
         Assert.True(again.Success, again.Error);
         Assert.Equal(Raised, WrittenCell(out _).WaterHeight);
+    }
+
+    /// <summary>The round-4 review's must-fix: a change a later plugin replaced while mastering its plugin was replaced on
+    /// purpose, not held back. Fix.esp masters WaterMod.esp and sets its own level; Unaware wins below the patch. Fix's own
+    /// change is live and held back; WaterMod's, which Fix replaced knowing it, is not named. Mixed: Other.esp, which Fix
+    /// does not master, also changed the level: Other and Fix are named, WaterMod is not.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AChangeAnInformedPluginReplacedIsNotHeldBack(bool mixed)
+    {
+        const float FixLevel = -13900, OtherLevel = -13000;
+        var levels = new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised, ["Fix"] = FixLevel, ["Other"] = OtherLevel };
+        Save(Variant("Fix", _ => { }), Master, ModKey.FromNameAndExtension("WaterMod.esp"));
+        Save(Variant("Other", _ => { }), Master);
+        MakeExterior(levels);
+        // a patch whose base is today's level: Unaware wins below it, made from the master alone
+        var order = mixed ? new[] { "DeltaMaster.esm", "WaterMod.esp", "Other.esp", "Fix.esp", "Unaware.esp" }
+                          : new[] { "DeltaMaster.esm", "WaterMod.esp", "Fix.esp", "Unaware.esp" };
+        var o = CoreApply(null, false, order);
+        Assert.True(o.Success, o.Error);
+        var row = WaterRow(o);
+        Assert.Equal(0x4F7FFFC9u, Bits(WrittenCell(out _).WaterHeight));   // the level the game shows today, as before
+        if (!mixed)
+        {
+            // Fix's own change is live (Unaware does not know it): held back, naming Fix only, never WaterMod
+            Assert.Equal("held back", row.Why);
+            Assert.Equal(new[] { "Fix.esp" }, row.HeldBack!.Plugins);   // [contract]
+            Assert.DoesNotContain("WaterMod.esp", o.Warning);
+            return;
+        }
+        Assert.Equal("held back", row.Why);
+        Assert.Equal(new[] { "Other.esp", "Fix.esp" }, row.HeldBack!.Plugins);   // [contract]
+        Assert.DoesNotContain("WaterMod.esp changed", o.Warning);
+    }
+
+    /// <summary>A change replaced on purpose by the winner itself (the review's shape: the unofficial patch masters
+    /// HearthFires and overrides its level, and wins): not held back; the row is the winner's change.</summary>
+    [Fact]
+    public void AWinnerThatReplacedTheChangeOnPurposeIsNoHeldBackRow()
+    {
+        var levels = new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised, ["Fix"] = -13900 };
+        Save(Variant("Fix", _ => { }), Master, ModKey.FromNameAndExtension("WaterMod.esp"));
+        MakeExterior(levels);
+        var o = CoreApply(null, false, "DeltaMaster.esm", "WaterMod.esp", "Fix.esp");
+        Assert.True(o.Success, o.Error);
+        var row = WaterRow(o);
+        Assert.Equal(("Fix.esp", "change"), (row.Result, row.Why));
+        Assert.Null(row.HeldBack);   // [contract]
+        Assert.DoesNotContain("step in the water", o.Warning ?? "");
+        Assert.Equal(-13900, WrittenCell(out _).WaterHeight);
     }
 
     /// <summary>3.4e38, 4294953216 and absent are one water height outdoors: a plugin that only swaps one for another changed
@@ -173,5 +224,82 @@ public sealed partial class DeltaParentTests
         Assert.Equal(ModWater, WrittenCell(out var masters).WaterHeight);
         Assert.Contains("WaterMod.esp", masters);
         Assert.Equal(("WaterMod.esp", "change"), (WaterRow(o).Result, WaterRow(o).Why));
+    }
+
+    /// <summary>The round-4 review's should-fix 1: the read-back (navedit's) still checks the level a held-back row writes.
+    /// A patch whose exterior cell holds a level no plugin below it holds fails the read-back; the level the rule wrote holds.</summary>
+    [Fact]
+    public void TheReadBackChecksAHeldBackWaterHeight()
+    {
+        MakeExterior(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised });
+        Assert.True(CoreApply(null, false, WaterOrder).Success);
+        ParentReadBack Check()
+        {
+            using var r = LoadOrderResolver.Build(WaterOrder.Select(PluginPath).ToList());
+            using var patch = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+            return ParentDelta.ReadBack(r, _cell, patch);
+        }
+        Assert.True(Check().Holds, string.Join("; ", Check().Differences));
+        var mod = SkyrimMod.CreateFromBinary(PatchPath, SkyrimRelease.SkyrimSE);
+        mod.EnumerateMajorRecords<Cell>().Single().WaterHeight = 555;   // a writer fault: a level nobody holds
+        var keys = mod.ModHeader.MasterReferences.Select(m => m.Master).ToArray();
+        mod.BeginWrite.ToPath(PatchPath).WithLoadOrder(keys)
+            .WithKnownMasters(keys.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).WithExtraIncludedMasters(keys).Write();
+        var bad = Check();
+        Assert.False(bad.Holds);
+        Assert.Contains(bad.Differences, d => d.StartsWith("WaterHeight: the patch holds 555"));
+    }
+
+    /// <summary>Should-fix 2: a forward on request of WaterMod's exterior cell does not carry its water height either: the
+    /// forwarded copy holds Unaware's bytes, and the answer says why.</summary>
+    [Fact]
+    public void AForwardOfAnExteriorCellHoldsBackItsWaterHeight()
+    {
+        MakeExterior(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised });
+        Order(WaterOrder);
+        using var svc = HousecarlCalls.Open(Data, Mods, Profile, Path.Combine(_root, "water-forward"), TestCorpus.Path);
+        var answer = ForwardTools.Forward(svc, source: "WaterMod.esp", formids: new[] { _cell.ToString() }, patch: "DeltaWaterForward");
+        Assert.DoesNotContain("error:", answer);
+        Assert.Contains("WaterMod.esp changed the water height of this cell", answer);
+        using var written = SkyrimMod.CreateFromBinaryOverlay(Directory.GetFiles(Mods, "DeltaWaterForward.esp", SearchOption.AllDirectories).Single(), SkyrimRelease.SkyrimSE);
+        Assert.Equal(0x4F7FFFC9u, Bits(written.EnumerateMajorRecords<ICellGetter>().Single().WaterHeight));
+    }
+
+    /// <summary>Should-fix 2: a worldspace's persistent top cell is exterior too: WaterMod's level is held back there.</summary>
+    [Fact]
+    public void APersistentTopCellsWaterHeightIsHeldBack()
+    {
+        Save(Variant("Unaware", _ => { }), Master);
+        MakeWorld(top: true);
+        var o = CoreApply(null, false, WaterOrder);
+        Assert.True(o.Success, o.Error);
+        Assert.Equal(("Unaware.esp", "held back"), (WaterRow(o).Result, WaterRow(o).Why));
+        using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
+        Assert.Equal(VanillaWater, written.Worldspaces.Single().TopCell!.WaterHeight);
+    }
+
+    /// <summary>Should-fix 3: undo's sentence names special values in their in-sentence words.</summary>
+    [Fact]
+    public void UndoNamesSpecialWaterHeightsInWords()
+    {
+        MakeExterior(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = NoWater });
+        Assert.True(CoreApply(new[] { new ParentTake(_cell, "WaterHeight", "WaterMod.esp") }, false, WaterOrder).Success);
+        WritePatchBuilder.RemovalOutcome removed;
+        using (var r = LoadOrderResolver.Build(WaterOrder.Select(PluginPath).ToList()))
+            removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
+        Assert.True(removed.Success, removed.Error);
+        Assert.Contains("Water Height no water, which differs from Unaware.esp's the worldspace's default level", removed.Note);
+    }
+
+    /// <summary>Should-fix 4: two plugins held back: the sentence asks for one of their values.</summary>
+    [Fact]
+    public void TwoHeldBackPluginsAreNamedInThePlural()
+    {
+        Save(Variant("Other", _ => { }), Master);
+        MakeExterior(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised, ["Other"] = -13000 });
+        var o = CoreApply(null, false, "DeltaMaster.esm", "WaterMod.esp", "Other.esp", "Unaware.esp");
+        Assert.True(o.Success, o.Error);
+        Assert.Contains("WaterMod.esp and Other.esp changed the water height of this cell", o.Warning);
+        Assert.Contains("take one of those plugins' values for it", o.Warning);
     }
 }
