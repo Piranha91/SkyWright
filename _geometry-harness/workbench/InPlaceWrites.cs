@@ -11,6 +11,11 @@ internal sealed class InPlaceWrites
 {
     readonly Dictionary<string, List<PluginEditWrite>> _stacks = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Objects shown as written into a plugin by a write made before SkyWright was last closed (restored from the
+    /// session file), kept when a write of this session marks them anew: when that write is reverted and the plugin's
+    /// file still holds the earlier write, the object points at the earlier write's backup again.</summary>
+    readonly Dictionary<FormKey, InPlaceMark> _earlier = new();
+
     static string KeyOf(string pluginPath) => Path.GetFullPath(pluginPath);
 
     internal static InPlaceMark MarkOf(PluginEditWrite w) => new(w.Plugin, w.PluginPath, w.BackupPath);
@@ -19,9 +24,10 @@ internal sealed class InPlaceWrites
     internal static string LaterFirst(FormKey key, PluginEditWrite w, PluginEditWrite newest) =>
         $"{key} was written into {w.Plugin} at {w.At:HH:mm:ss}, and a later write into {w.Plugin} at {newest.At:HH:mm:ss} stands, so revert the later write first.";
 
-    /// <summary>A write into a plugin made before SkyWright was last closed: this session has no record of it to undo.</summary>
+    /// <summary>A write into a plugin made before SkyWright was last closed: this session has no record of it to undo. Its
+    /// backup is the plugin as it was before that write, so copying it back also takes back every later write.</summary>
     internal static string EarlierSession(FormKey key, InPlaceMark mark) => mark.Backup is { } b
-        ? $"{key} was written into {mark.Plugin} before SkyWright was last closed, so this session cannot undo that write; to undo it by hand, close the game and MO2 and copy {b} over {mark.PluginPath}."
+        ? $"{key} was written into {mark.Plugin} before SkyWright was last closed, so this session cannot undo that write; to undo it by hand, close the game and MO2 and copy {b} over {mark.PluginPath}, which returns {mark.Plugin} to what it was before that write and so also undoes every later write into {mark.Plugin}."
         : $"{key} was written into {mark.Plugin} before SkyWright was last closed, with Auto backups off, so there is no backup to undo it from; restore {mark.Plugin} from your mod manager (reinstall the mod).";
 
     /// <summary>A write into <paramref name="plugin"/> of the staged edits, start to end, as the window's Write and the
@@ -62,6 +68,8 @@ internal sealed class InPlaceWrites
     void Written(EditSession session, PluginEditWrite w, IReadOnlyList<PendingEdit> net, IReadOnlyList<PendingEdit> staged)
     {
         session.NoteWriteUnderWay(null);   // recorded now: the session file keeps the write itself
+        foreach (var e in net)
+            if (session.InPlaceOf(e.Ref) is { } m && Holding(m.PluginPath, e.Ref) is null) _earlier[e.Ref] = m;
         Push(w);
         session.MarkWritten(w.Plugin, MarkOf(w), net.Where(e => w.Refs.Contains(e.Ref)).ToList(), staged);
     }
@@ -140,8 +148,9 @@ internal sealed class InPlaceWrites
     }
 
     /// <summary>Draw <paramref name="key"/> where the plugin's file places it now: as written by <paramref name="standing"/>
-    /// when one still holds it, else as the load order places it; an object written to a new patch since keeps that patch.</summary>
-    static void Redraw(EditSession session, string pluginPath, FormKey key, PluginEditWrite? standing)
+    /// when one still holds it, or by an earlier session's write the file still holds, else as the load order places it; an
+    /// object written to a new patch since keeps that patch.</summary>
+    void Redraw(EditSession session, string pluginPath, FormKey key, PluginEditWrite? standing)
     {
         if (!session.IsDrawn(key)) return;
         var (pose, disabled) = ReadFromFile(pluginPath, key);
@@ -149,6 +158,8 @@ internal sealed class InPlaceWrites
         if (pose is not { } p) { if (!toPatch) session.ForgetWritten(key); return; }
         if (toPatch) session.PlacedBy(key, p, keepWritten: true);
         else if (standing is not null) session.ShowWrittenInPlace(key, p, MarkOf(standing), disabled);
+        else if (_earlier.TryGetValue(key, out var earlier) && string.Equals(KeyOf(earlier.PluginPath), KeyOf(pluginPath), StringComparison.OrdinalIgnoreCase))
+            session.ShowWrittenInPlace(key, p, earlier, disabled);   // the earlier session's write stands in the file again
         else session.PlacedBy(key, p);
     }
 

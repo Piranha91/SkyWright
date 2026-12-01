@@ -292,4 +292,30 @@ public sealed class InPlaceWritesTests : IDisposable
         Assert.Equal(SessionFile.Unfinished(kept), note);
         Assert.Contains($"copy {done.BackupPath} over {_w.EditPath}", note);
     }
+
+    [Fact]
+    public async Task A_new_write_after_a_restart_keeps_the_pointer_to_the_earlier_sessions_backup()
+    {
+        var s = Scene();
+        await using var w = Writer();
+        var a = At(EditWorld.Pos, 90f);
+        s.Stage(EditWorld.Ref, a);
+        var first = await Write(w, s, new InPlaceWrites());
+        var saved = Assert.Single(SessionFile.WrittenOf(s, _ => null));
+
+        // a restart, then a new write of the same object and its revert
+        var again = new EditSession(new[] { DisableTests.Drawn(EditWorld.Ref, a.Position, EditWorld.Rot, 1f) });
+        Assert.Empty(SessionFile.Restore(again, new SessionData("plan", "arm", null, null, null, [], [saved]),
+                                         (k, sw) => InPlaceWrites.ReadFromFile(Path.Combine(sw.PatchFolder, sw.Patch), k).Pose));
+        var ledger = new InPlaceWrites();
+        again.Stage(EditWorld.Ref, At(EditWorld.Pos, 95f));
+        await Write(w, again, ledger);
+        ledger.Revert(again, EditWorld.Ref);
+        Placed(again, EditWorld.Ref, a);
+        // the plugin holds the first session's write again, and the object points at that write's backup
+        Assert.Equal(first.BackupPath, again.InPlaceOf(EditWorld.Ref)?.Backup);
+        Assert.Equal(first.BackupPath, Assert.Single(SessionFile.WrittenOf(again, _ => null)).Backup);
+        var ex = Record.Exception(() => ledger.Revert(again, EditWorld.Ref));
+        Assert.Contains("also undoes every later write into " + EditWorld.Edit, ex?.Message);
+    }
 }
