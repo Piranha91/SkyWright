@@ -287,6 +287,7 @@ try
     {
         string Git(string a)
         {
+            // keeps the caller's console, no CreateNoWindow: git's errors go to it, and a windowless child would lose them
             var psi = new ProcessStartInfo("git", $"-C \"{dir.FullName}\" {a}") { RedirectStandardOutput = true, UseShellExecute = false };
             using var pr = Process.Start(psi)!; var o = pr.StandardOutput.ReadToEnd().Trim(); pr.WaitForExit(); return o;
         }

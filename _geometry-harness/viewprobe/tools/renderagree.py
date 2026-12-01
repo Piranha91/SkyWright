@@ -36,9 +36,10 @@ import renderequiv as RE  # noqa: E402
 import renderlimit as RL  # noqa: E402
 
 try:
-    from runlog import Run                     # the project's run records
+    from runlog import Run, no_window          # the project's run records; no console window per child
 except ImportError:                            # pragma: no cover - a checkout without scripts/
     Run = None
+    no_window = None
 
 
 def foreign_renderer_running(exe):
@@ -46,7 +47,7 @@ def foreign_renderer_running(exe):
     contention this measures, and on a broken build they would share the folder under test."""
     try:
         out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True,
-                             text=True).stdout.lower()
+                             text=True, creationflags=no_window() if no_window else 0).stdout.lower()
     except OSError:
         return False
     return os.path.basename(exe).lower() in out
@@ -57,7 +58,8 @@ def render(exe, args, out_dir, tag, parent=None):
     os.makedirs(out_dir, exist_ok=True)
     log = out_dir + ".log"
     with open(log, "wb") as f:
-        p = subprocess.Popen([exe, *args, "--out", out_dir], stdout=f, stderr=subprocess.STDOUT)
+        p = subprocess.Popen([exe, *args, "--out", out_dir], stdout=f, stderr=subprocess.STDOUT,
+                             creationflags=no_window() if no_window else 0)
     return {"tag": tag, "proc": p, "out": out_dir, "log": log}
 
 

@@ -161,7 +161,10 @@ static class LostEditCheck
             bool Partial(JsonElement n) => n.TryGetProperty("is_partial", out var p) && p.ValueKind == JsonValueKind.True;
             var fullProviders = nodes.Where(n => !Partial(n) && S(n, "plugin") is not null).ToList();
             var fullNames = fullProviders.Select(n => S(n, "plugin")!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            touchers = touchers.Where(fullNames.Contains).ToList();
+            // the providers by the parent rule's own predicate (MadeFrom.FullCopies; the final review's SF5): no partial copy
+            var partialNames = nodes.Where(Partial).Select(n => RecordDelta.Spelling(S(n, "plugin"), names) ?? S(n, "plugin") ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var listed = touchers;
+            touchers = MadeFrom.FullCopies(listed, i => partialNames.Contains(listed[i])).Where(fullNames.Contains).ToList();
             var providers = fullProviders.GroupBy(n => S(n, "plugin")!.ToLowerInvariant())
                 .ToDictionary(g => g.Key, g => ((IReadOnlyList<string>)Lines(g.First(), "deltas"), Complete(g.First())));
             foreach (var n in nodes)
@@ -172,7 +175,7 @@ static class LostEditCheck
                 var lm = MastersOf(loser); var wm = MastersOf(winner);
                 var admit = LostEditRule.Admit(type, End(byName, loser), End(byName, winner), wm.Closure.Contains(loser), lm.Blind || wm.Blind, ctx.Instrument, scope, registration);
                 if (!admit.Judge) { if (admit.SetAside is { } sa) Add(setAside, sa); if (admit.NotJudged is { } nj) Add(unjudged, nj); continue; }
-                string? versus = ctx.Instrument ? "previous_provider" : LostEditRule.MadeWithPole(touchers, loser, lm.Closure);
+                string? versus = ctx.Instrument ? "previous_provider" : MadeFrom.Pole(touchers, loser, lm.Closure);
                 pending.Add(new Version(fid, type, S(tree, "editorid"), loser, winner, touchers, Lines(n, "deltas"), Complete(n), versus, providers));
             }
         }
@@ -220,6 +223,26 @@ static class LostEditCheck
             return got;   // a list missing here, while a line names it, is not judged
         }
 
+        // whether a cell is exterior (no interior flag on the winner's copy), asked only where the rule meets an exterior
+        // cell's special values (the scope's exteriorSameValues); null when the read does not say
+        var exteriorOf = new Dictionary<string, bool?>(StringComparer.OrdinalIgnoreCase);
+        bool? Exterior(Version v)
+        {
+            if (exteriorOf.TryGetValue(v.FormId, out var known)) return known;
+            bool? answer = null;
+            try
+            {
+                var root = Ask(ctx, new() { ["formids"] = new[] { v.FormId }, ["source"] = v.Winner, ["project"] = new Dictionary<string, object?> { ["form"] = "fields", ["fields"] = new[] { "Flags" }, ["depth"] = 1 } },
+                               $"{v.Winner}'s cell flags");
+                var rec = root.TryGetProperty("records", out var rs) && rs.ValueKind == JsonValueKind.Array ? rs.EnumerateArray().FirstOrDefault() : default;
+                if (rec.ValueKind == JsonValueKind.Object && S(rec, "error") is null && rec.TryGetProperty("fields", out var fs) && fs.ValueKind == JsonValueKind.Array
+                    && fs.EnumerateArray().FirstOrDefault(f => S(f, "path") == "Flags") is { ValueKind: JsonValueKind.Object } flags && S(flags, "value") is { } value)
+                    answer = !value.Contains("IsInteriorCell", StringComparison.Ordinal);
+            }
+            catch (CheckRefused) { answer = null; }
+            return exteriorOf[v.FormId] = answer;
+        }
+
         var found = new List<(Version V, LostField F)>();
         long judged = 0, fields = 0;
         foreach (var v in pending)
@@ -237,9 +260,14 @@ static class LostEditCheck
                 else { authored = Lines(row, "deltas"); complete &= Complete(row); }
             }
             var lm = MastersOf(v.Loser);
+            // the parent rule's measure (the final review's SF4): the version's change is read against its newest master's copy
+            // only where every plugin it was built on holds that field alike; a field they hold differently is not judged
+            IReadOnlySet<string>? disagree = ctx.Instrument || defines ? new HashSet<string>()
+                : LostEditRule.Disagreeing(MadeFrom.BuiltOn(v.Touchers, v.Loser, lm.Closure), v.Providers, names, scope, v.Type, v.Type == "Cell" ? () => Exterior(v) : null);
+            if (disagree is null) { Add(unjudged, LostEditRule.Incomplete); continue; }
             // the instrument is the Python capture's rule, which compared rotations and positions as plain numbers and listed derived data
             var r = LostEditRule.Judge(v.Type, authored, v.VsWinner, names, scope, complete, defines, lm.Closure, v.Providers, lm.Blind, angles: !ctx.Instrument, tolerances: !ctx.Instrument,
-                                       items: ItemsFor(v));
+                                       items: ItemsFor(v), builtOnDisagree: disagree, exterior: v.Type == "Cell" ? () => Exterior(v) : null);
             foreach (var (why, n) in r.NotJudged) Add(unjudged, why, n);
             foreach (var (why, n) in r.SetAside ?? new Dictionary<string, long>()) Add(setAside, why, n);
             if (!complete) continue;
@@ -248,7 +276,7 @@ static class LostEditCheck
         }
 
         // whether the winner changed each lost field itself, against what it was made with, or only carries an older value
-        var winnerPole = found.Select(x => x.V).Distinct().ToDictionary(v => v, v => LostEditRule.MadeWithPole(v.Touchers, v.Winner, MastersOf(v.Winner).Closure));
+        var winnerPole = found.Select(x => x.V).Distinct().ToDictionary(v => v, v => MadeFrom.Pole(v.Touchers, v.Winner, MastersOf(v.Winner).Closure));
         var winnerDeltas = new Dictionary<(string, string, string), JsonElement>();
         foreach (var g in winnerPole.Where(kv => kv.Value is not null).GroupBy(kv => (kv.Key.Winner, kv.Value!)))
             foreach (var (fid, row) in Rows(ctx, g.Select(kv => kv.Key.FormId), b => new() { ["formids"] = b, ["source"] = g.Key.Winner, ["versus"] = g.Key.Item2, ["project"] = new Dictionary<string, object?> { ["form"] = "delta" } },

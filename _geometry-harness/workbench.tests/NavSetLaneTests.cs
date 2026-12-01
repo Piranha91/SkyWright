@@ -235,7 +235,7 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
             + "pp = Plugin(patch).navmeshes(); taken.update(pp)\nheld = {('skyrim.esm', 0xB20), ('skyrim.esm', 0xB21)}\n"
             + "src = held | {k for k, n in taken.items() if any(l[1] in held for l in n.links)}\n"
             + "print(json.dumps({'held': sorted('%06X:%s' % (k[1], k[0]) for k in pp), 'notReturned': [str(x) for x in not_returned(taken, sorted(src, key=str), held)]}))\n";
-        var psi = new ProcessStartInfo("python") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo("python") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in new[] { "-c", script, tests, _w.Fixture, esp }) psi.ArgumentList.Add(a);
         var (exit, text) = Recheck.Run(psi, Path.Combine(_w.Root, "raw-read.log"));
         Assert.True(exit == 0, $"the raw reader exited {exit}: {text}");

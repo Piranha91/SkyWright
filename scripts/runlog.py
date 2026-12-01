@@ -64,7 +64,7 @@ LOCK_WAIT_S = 10.0
 #: reported as `treeStopped: false`, never as a clean stop.
 DEADLINE_CLEANUP_S = 15.0
 
-__all__ = ["Run", "Runner", "store_dir", "read_history", "estimate", "Clock", "FakeClock"]
+__all__ = ["Run", "Runner", "store_dir", "read_history", "estimate", "Clock", "FakeClock", "no_window"]
 
 
 class _ObserverError(RuntimeError):
@@ -801,6 +801,30 @@ class Run:
         return False                                    # never swallow the caller's exception
 
 
+# ----------------------------------------------------------------------- no window --
+
+def no_window(extra=0):
+    """``creationflags`` for a program SkyWright starts and reads the output of, joined with ``extra``: CREATE_NO_WINDOW
+    when this process has no console window, else nothing added; 0 off Windows, where Popen takes no creation flags.
+    The one owner: every subprocess start in SkyWright's Python tools passes ``creationflags=runlog.no_window()``
+    (SkyWright.Guards no-console-windows fails one that does not). A console program started by a parent with no console
+    (the WPF app, or a tool it started windowless) gets a new, visible console window; started with CREATE_NO_WINDOW it
+    gets a console with no window, and its own children inherit that console, so they open none either (measured
+    2026-11-30). A parent with a console window (a terminal) lets the child share it, as before, so Ctrl+C there reaches
+    the child too. GetConsoleWindow is NULL when there is no such console window
+    (learn.microsoft.com/windows/console/getconsolewindow). Python's page: docs.python.org/3/library/subprocess.html,
+    "Windows Constants" (CREATE_NO_WINDOW, 3.7+, Windows only); Microsoft's:
+    learn.microsoft.com/windows/win32/procthread/process-creation-flags, the same rule as SkyWright.Engine's ChildRunner."""
+    if sys.platform != "win32":
+        return 0
+    import ctypes
+    get_console_window = ctypes.WinDLL("kernel32").GetConsoleWindow
+    get_console_window.restype = ctypes.c_void_p             # an HWND; None when there is no console window
+    if get_console_window():
+        return extra
+    return subprocess.CREATE_NO_WINDOW | extra
+
+
 # -------------------------------------------------------------------------- runner --
 
 class Runner:
@@ -1171,7 +1195,7 @@ class Runner:
                 proc = subprocess.run(job["argv"], cwd=job.get("cwd"),
                                       env={**os.environ, **(job.get("env") or {})},
                                       capture_output=True, text=True,
-                                      encoding="utf-8", errors="replace")
+                                      encoding="utf-8", errors="replace", creationflags=no_window())
                 secs = self.clock.monotonic() - t0
                 text = (proc.stdout or "") + (
                     ("\n---- stderr ----\n" + proc.stderr) if proc.stderr else "")
@@ -1333,10 +1357,9 @@ class _ProcessTree:
     @classmethod
     def launch(cls, argv, **kw):
         if os.name != "nt":
-            return cls(subprocess.Popen(argv, start_new_session=True, **kw), None, "session")
+            return cls(subprocess.Popen(argv, start_new_session=True, creationflags=no_window(kw.pop("creationflags", 0)), **kw), None, "session")
         import ctypes
-        flags = kw.pop("creationflags", 0) | _CREATE_SUSPENDED
-        proc = subprocess.Popen(argv, creationflags=flags, **kw)
+        proc = subprocess.Popen(argv, creationflags=no_window(kw.pop("creationflags", 0) | _CREATE_SUSPENDED), **kw)
         job, why = None, None
         try:
             k32 = _kernel32()

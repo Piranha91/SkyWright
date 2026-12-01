@@ -7,10 +7,13 @@ namespace Workbench;
 internal static class Theme
 {
     internal const string Back = "#1E1E1E", Panel = "#252526", Tile = "#2D2D33", Line = "#3F3F46", Text = "#E6E6E6", Dim = "#9A9A9A", Accent = "#3D8BFD";
+    // The brighter accent marks borders; filled surfaces need a darker blue for small white text.
+    internal const string AccentFill = "#286AC4";
 
-    const string Xaml = """
+    const string Xaml = $$$"""
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SolidColorBrush x:Key="AccentFill" Color="{{{AccentFill}}}"/>
   <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="#1E1E1E"/>
   <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#E6E6E6"/>
   <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#2D2D30"/>
@@ -135,7 +138,7 @@ internal static class Theme
           <Border x:Name="Bd" Background="Transparent" Padding="6,3"><ContentPresenter/></Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Bd" Property="Background" Value="#264F78"/></Trigger>
-            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="#3D8BFD"/><Setter Property="Foreground" Value="#FFFFFF"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentFill}"/><Setter Property="Foreground" Value="#FFFFFF"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -258,6 +261,42 @@ internal static class Theme
   </Style>
   <Style TargetType="ToolTip"><Setter Property="Background" Value="#2D2D30"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/></Style>
   <Style TargetType="ContextMenu"><Setter Property="Background" Value="#252526"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/></Style>
+  <Style TargetType="MenuItem">
+    <Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="Background" Value="#252526"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="MenuItem">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+            <Grid Margin="0,4">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <TextBlock x:Name="Check" Text="&#x2713;" Foreground="#3D8BFD" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+              <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
+              <Path x:Name="Arrow" Grid.Column="2" Data="M 0 0 L 4 4 L 0 8 Z" Fill="#C8C8C8" VerticalAlignment="Center" Margin="0,0,10,0" Visibility="Collapsed"/>
+              <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-2" VerticalOffset="-3" AllowsTransparency="True" Focusable="False" PopupAnimation="None"
+                     IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                <Border Background="#252526" BorderBrush="#55555C" BorderThickness="1" Padding="0,2">
+                  <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto">
+                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Check" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="Role" Value="SubmenuHeader"><Setter TargetName="Arrow" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="Role" Value="TopLevelHeader"><Setter TargetName="PART_Popup" Property="Placement" Value="Bottom"/></Trigger>
+            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Bd" Property="Background" Value="#264F78"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="#7A7A7A"/><Setter TargetName="Arrow" Property="Fill" Value="#7A7A7A"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style TargetType="Expander">
     <Setter Property="Foreground" Value="#E6E6E6"/>
     <Setter Property="Template">

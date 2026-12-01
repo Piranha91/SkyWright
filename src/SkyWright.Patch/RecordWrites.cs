@@ -34,7 +34,8 @@ internal sealed partial class RecordWrites
     /// drive <see cref="WritePatchBuilder.Apply"/>. All-or-nothing, and a new patch unless <paramref name="into"/> extends one.</summary>
     public WritePatchBuilder.PatchOutcome ApplyEdits(IReadOnlyList<BulkOp> ops, string? patchName, string? into,
         bool fullReadback, string? target, bool inPlace, bool acknowledge,
-        bool dryRun, IReadOnlyList<string?>? fromRecords, IReadOnlyList<string?>? opOrigins, string? outRoot = null)
+        bool dryRun, IReadOnlyList<string?>? fromRecords, IReadOnlyList<string?>? opOrigins, string? outRoot = null,
+        IReadOnlyList<ParentTake>? parentTakes = null)
     {
         if (ops.Count == 0)
             return WritePatchBuilder.PatchOutcome.Fail("no operations supplied.");
@@ -89,7 +90,7 @@ internal sealed partial class RecordWrites
                     if (ipOverlays is not null) foreach (var d in ipOverlays) d.Dispose();
                     return WritePatchBuilder.PatchOutcome.Fail(ipError) with { Stamp = ipEpoch };
                 }
-                try { return ApplyEditsInPlace(resolver, roots, rulebook, edits, target!.Trim(), acknowledge, dryRun, ipSources); }
+                try { return ApplyEditsInPlace(resolver, roots, rulebook, edits, target!.Trim(), acknowledge, dryRun, ipSources, parentTakes); }
                 finally { if (ipOverlays is not null) foreach (var d in ipOverlays) d.Dispose(); }
             }
 
@@ -110,7 +111,7 @@ internal sealed partial class RecordWrites
             }
             try
             {
-                var outcome = WritePatchBuilder.Apply(resolver, rulebook, edits, outPath, extend, fullReadback, copyFromSources, dryRun);
+                var outcome = WritePatchBuilder.Apply(resolver, rulebook, edits, outPath, extend, fullReadback, copyFromSources, dryRun, parentTakes);
                 if (!outcome.Success && created) RemoveFolderCreatedThisCall(outPath);   // a refused write leaves no orphan folder
                 return outcome;
             }
@@ -294,7 +295,8 @@ internal sealed partial class RecordWrites
     WritePatchBuilder.PatchOutcome ApplyEditsInPlace(
         LoadOrderResolver resolver, Mo2Roots roots, CorpusRulebook rulebook, IReadOnlyList<WritePatchBuilder.PatchEdit> edits,
         string target, bool acknowledge, bool dryRun = false,
-        IReadOnlyDictionary<WritePatchBuilder.PatchEdit, IMajorRecordGetter>? copyFromSources = null)
+        IReadOnlyDictionary<WritePatchBuilder.PatchEdit, IMajorRecordGetter>? copyFromSources = null,
+        IReadOnlyList<ParentTake>? parentTakes = null)
     {
         var view = resolver.Capture();
         var targetPath = ResolveActivePluginPath(view, Path.GetFileName(target.Trim()), out var targetName);
@@ -332,7 +334,7 @@ internal sealed partial class RecordWrites
             return WritePatchBuilder.PatchOutcome.Fail(why) with { Stamp = view.Stamp };
 
         // The write, with the touched-record verify forced on.
-        var outcome = WritePatchBuilder.ApplyInPlace(resolver, rulebook, edits, targetPath, targetName, fullReadback: true, dryRun, copyFromSources);
+        var outcome = WritePatchBuilder.ApplyInPlace(resolver, rulebook, edits, targetPath, targetName, fullReadback: true, dryRun, copyFromSources, parentTakes);
 
         // A successful dry run stamps nothing — no editedInPlace marker and no .seq note.
         if (dryRun)
@@ -576,7 +578,7 @@ internal sealed partial class RecordWrites
     /// override into". The SOURCE plugin decides the content, so forwarding the origin master reverts a record to vanilla.</summary>
     public WritePatchBuilder.ForwardOutcome ForwardRecords(IReadOnlyList<string> formids, string fromPlugin, string? patchName, string? into,
         bool fullReadback, string? target, bool inPlace, bool acknowledge,
-        bool dryRun)
+        bool dryRun, IReadOnlyList<ParentTake>? parentTakes = null)
     {
         if (string.IsNullOrWhiteSpace(fromPlugin))
             return WritePatchBuilder.ForwardOutcome.Fail(
@@ -627,7 +629,7 @@ internal sealed partial class RecordWrites
             try
             {
                 if (inPlace)
-                    return ForwardRecordsInPlace(resolver, roots, specs, target!.Trim(), acknowledge, dryRun, offOrder);
+                    return ForwardRecordsInPlace(resolver, roots, specs, target!.Trim(), acknowledge, dryRun, offOrder, parentTakes);
 
                 // A dry run resolves the would-be output path without creating the mod folder.
                 string outPath; bool extend, created;
@@ -635,7 +637,7 @@ internal sealed partial class RecordWrites
                 // Stamped like every post-capture outcome: the source resolve above already consulted the build.
                 catch (Exception ex) { return WritePatchBuilder.ForwardOutcome.Fail(ex.Message) with { Stamp = offEpoch }; }
 
-                var outcome = WritePatchBuilder.ForwardRecords(resolver, specs, outPath, extend, ForwardSourceParam, fullReadback, dryRun, offOrder);
+                var outcome = WritePatchBuilder.ForwardRecords(resolver, specs, outPath, extend, ForwardSourceParam, fullReadback, dryRun, offOrder, parentTakes);
                 if (!outcome.Success && created) RemoveFolderCreatedThisCall(outPath);   // a refused forward leaves no orphan folder
                 return outcome;
             }
@@ -647,7 +649,7 @@ internal sealed partial class RecordWrites
     /// <see cref="WritePatchBuilder.ForwardRecordsInPlace"/> with the touched-record verify forced on.</summary>
     WritePatchBuilder.ForwardOutcome ForwardRecordsInPlace(
         LoadOrderResolver resolver, Mo2Roots roots, IReadOnlyList<WritePatchBuilder.ForwardSpec> specs, string target, bool acknowledge,
-        bool dryRun = false, WritePatchBuilder.OffOrderForwardSource? offOrder = null)
+        bool dryRun = false, WritePatchBuilder.OffOrderForwardSource? offOrder = null, IReadOnlyList<ParentTake>? parentTakes = null)
     {
         var view = resolver.Capture();
         var targetPath = ResolveActivePluginPath(view, Path.GetFileName(target.Trim()), out var targetName);
@@ -685,7 +687,7 @@ internal sealed partial class RecordWrites
             return WritePatchBuilder.ForwardOutcome.Fail(why) with { Stamp = view.Stamp };
 
         // The write, with the touched-record verify forced on.
-        var outcome = WritePatchBuilder.ForwardRecordsInPlace(resolver, specs, targetPath, targetName, ForwardSourceParam, fullReadback: true, dryRun, offOrder);
+        var outcome = WritePatchBuilder.ForwardRecordsInPlace(resolver, specs, targetPath, targetName, ForwardSourceParam, fullReadback: true, dryRun, offOrder, parentTakes);
 
         // A successful dry run stamps nothing — no editedInPlace marker and no .seq note.
         if (dryRun)

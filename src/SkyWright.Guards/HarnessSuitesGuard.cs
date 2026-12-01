@@ -55,7 +55,7 @@ internal static class HarnessSuitesGuard
 
     internal static readonly Config SkyWright = new(
         PythonFolders: new[] { "_geometry-harness/tests", "_geometry-harness/viewprobe/tools", "_geometry-harness/planeassess", "integration/housecarl/tests" },
-        PythonSingles: new[] { "scripts/test_runlog.py", "scripts/test_runlog_store.py" },
+        PythonSingles: new[] { "scripts/test_runlog.py", "scripts/test_runlog_store.py", "_geometry-harness/workbench.tests/test_real_data_runner.py" },
         SelfTestFlags: new[] { "--self-test", "--moved-ref-selftest" },
         SuiteProbes: new[] { "crossprobe", "proofprobe" },
         Excluded: new[]
@@ -354,7 +354,7 @@ internal static class HarnessSuitesGuard
             }
         }
         if (r.Exe != "python" && !File.Exists(r.Exe)) return new Outcome(-1, 0, new List<string> { $"not built: {r.Exe}" });
-        var psi = new ProcessStartInfo(r.Exe) { WorkingDirectory = repo, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var psi = new ProcessStartInfo(r.Exe) { WorkingDirectory = repo, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in r.Args) psi.ArgumentList.Add(a);
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = SuiteRunLog;

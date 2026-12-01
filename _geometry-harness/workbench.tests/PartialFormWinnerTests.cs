@@ -365,8 +365,9 @@ public sealed class PartialFormWinnerTests : IDisposable
             new { formid = Fid(child), field_path = dialogue ? "Prompt" : "EditorID", value = "Second child edit" }
         }));
         Assert.True(!answer.Contains("error:"), answer);
-        Assert.Contains("kept existing parent", answer);
-        Assert.Contains("Forward that parent explicitly", answer);
+        // Decision 154 (hand-back 2): the held parent is built with the patch as its top provider; its own change
+        // (the EditorID) is kept, nothing below changed anything else, so the bytes stay and no notice is owed.
+        Assert.DoesNotContain("kept existing parent", answer);
         Assert.DoesNotContain("own changes", answer);
         Assert.Equal(before, ParentBytes(path, dialogue ? "DIAL" : "WRLD"));
         using var written = SkyrimMod.CreateFromBinaryOverlay(path, SkyrimRelease.SkyrimSE);

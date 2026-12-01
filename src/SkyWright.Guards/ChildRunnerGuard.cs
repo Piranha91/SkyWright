@@ -23,6 +23,7 @@ internal static class ChildRunnerGuard
     public static int RunGuard(string[] args)
     {
         if (IsNestedCall(args)) return NestedChild();
+        if (args.Length == 3 && args[0] == ChildRunnerTerminal.Flag) return ChildRunnerTerminal.Parent(args[1], args[2]);
         int fail = RunCases();
         Console.WriteLine(fail == 0 ? "================ CHILD-RUNNER GUARD PASS ================" : $"================ {fail} CHECK(S) FAILED ================");
         return fail == 0 ? 0 : 1;
@@ -307,6 +308,9 @@ internal static class ChildRunnerGuard
                       && Row(id) is { Status: RunStatus.Completed, Outcome: RunOutcome.Refused, ExitCode: -1, StoppedBy: null },
                       $"a child killed from outside ({(bounded ? "under a deadline" : "plain")}) returns normally with its exit code and no stop");
             }
+
+            // ---- in a terminal: the child shares the terminal's console (Ctrl+C, code page)
+            foreach (var (passed, label) in ChildRunnerTerminal.Cases(dir)) Check(passed, label);
 
             // ---- inside another job
             var self = SelfCommand();

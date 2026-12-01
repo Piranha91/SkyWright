@@ -63,7 +63,7 @@ static partial class MotionProof
     static (int Exit, string Line, string Err) RunProxyChild(string mode, string? heapLimit)
     {
         var psi = new ProcessStartInfo(Environment.ProcessPath!, $"--proxy-memory-child {mode}")
-        { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         if (heapLimit is not null) psi.Environment["DOTNET_GCHeapHardLimit"] = heapLimit;
         using var p = Process.Start(psi)!;
         var outTask = p.StandardOutput.ReadToEndAsync(); var errTask = p.StandardError.ReadToEndAsync();

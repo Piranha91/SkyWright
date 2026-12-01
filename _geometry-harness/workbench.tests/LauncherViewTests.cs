@@ -12,42 +12,89 @@ namespace WorkbenchTests;
 [Collection("Shell"), Trait("tier", "render")]
 public sealed class LauncherViewTests
 {
-    [Fact]
-    public void The_start_tab_draws_its_controls_for_an_open_profile()
+    [Theory]
+    [InlineData(320, 700, false, 1)]
+    [InlineData(320, 700, true, 1)]
+    [InlineData(420, 700, false, 1)]
+    [InlineData(640, 900, false, 1)]
+    [InlineData(420, 700, true, 1)]
+    [InlineData(640, 900, true, 1)]
+    [InlineData(420, 700, false, 0)]
+    [InlineData(420, 700, false, 2)]
+    public void The_start_tab_draws_its_controls_for_an_open_profile(int width, int height, bool advanced, int selected)
     {
         var inst = Path.Combine(Path.GetTempPath(), "hc-wb-view-" + Guid.NewGuid().ToString("N"));
         foreach (var d in new[] { "profiles/P", "profiles/Q", "mods/TopMod", "mods/OnMod", "mods/OffMod", "overwrite", "Data" }) Directory.CreateDirectory(Path.Combine(inst, d));
         File.WriteAllText(Path.Combine(inst, "ModOrganizer.ini"), "[General]" + Environment.NewLine + "selected_profile=@ByteArray(P)" + Environment.NewLine);
         File.WriteAllLines(Path.Combine(inst, "profiles", "P", "modlist.txt"), new[] { "+TopMod", "+Stuff_separator", "+OnMod", "-OffMod", "*DLC: Dawnguard" });
-        Exception? failed = null; int drawn = 0;
+        Exception? failed = null;
         ShellCollection.Ui.Value.Invoke(() =>
         {
             try
             {
                 var l = Shell.Launcher;
+                l.SettingsPath = Path.Combine(inst, "settings.json");
                 l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
-                l.SelectMods(new[] { "OnMod" }, "set");
+                l.SelectMods(new[] { "OnMod", "TopMod" }.Take(selected).ToArray(), "set");
                 l.SelectProbes(new[] { "geometry.object-overlap", "state.conditional-geometry" });
                 l.SetOutput(inst + "-out");
                 var ui = (FrameworkElement)LauncherView.Build();
                 LauncherView.Fill();
-                var host = new Border { Width = 640, Height = 1100, Background = Brushes.White, Child = ui };
-                host.Measure(new Size(640, 1100)); host.Arrange(new Rect(0, 0, 640, 1100)); host.UpdateLayout();
-                var bmp = new RenderTargetBitmap(640, 1100, 96, 96, PixelFormats.Pbgra32);
-                bmp.Render(host);
-                var px = new byte[640 * 1100 * 4]; bmp.CopyPixels(px, 640 * 4, 0);
-                for (int i = 0; i < px.Length; i += 4) if (px[i] < 128 && px[i + 1] < 128 && px[i + 2] < 128) drawn++;   // dark pixels: text and borders
-                if (Environment.GetEnvironmentVariable("WB_RENDER_OUT") is { Length: > 0 } outPath)
+                var host = new Border { Width = width, Height = height, Background = Theme.Brush(Theme.Back), Child = ui };
+                host.Resources.MergedDictionaries.Add(Theme.Copy());
+                System.Windows.Documents.TextElement.SetForeground(host, Theme.Brush(Theme.Text));
+                try
                 {
-                    var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
-                    Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
-                    using var fs = File.Create(outPath); enc.Save(fs);
+                    host.Measure(new Size(width, height)); host.Arrange(new Rect(0, 0, width, height)); host.UpdateLayout();
+                    Descendants(host).OfType<Expander>().Single(e => Equals(e.Header, "Advanced")).IsExpanded = advanced;
+                    host.UpdateLayout();
+                    var bmp = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+                    bmp.Render(host);
+                    var outPath = Environment.GetEnvironmentVariable("WB_RENDER_DIR") is { Length: > 0 } dir
+                        ? Path.Combine(dir, $"start-{width}-{(advanced ? "advanced" : "open")}-{selected}.png")
+                        : Environment.GetEnvironmentVariable("WB_RENDER_OUT");
+                    if (!string.IsNullOrEmpty(outPath))
+                    {
+                        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
+                        Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+                        using var fs = File.Create(outPath); enc.Save(fs);
+                    }
+                    // A dark background alone used to satisfy the pixel-count assertion. Check the actual content
+                    // and its bounds instead; the screenshots still need human review for visual quality.
+                    var controls = Descendants(host).OfType<Control>().Where(c => Drawn(c) && c is Button or TextBox or ComboBox or CheckBox).ToList();
+                    Assert.Contains(controls.OfType<CheckBox>(), c => Equals(c.Tag, "OnMod") && c.IsChecked == (selected > 0));
+                    var scan = controls.OfType<Button>().Single(b => b.Content is TextBlock { Text: "Check compatibility with my load order" });
+                    Assert.Equal("Check compatibility with my load order", new System.Windows.Automation.Peers.ButtonAutomationPeer(scan).GetName());
+                    Assert.Equal(selected == 1, scan.IsEnabled);
+                    if (!scan.IsEnabled)
+                        Assert.Contains(Descendants(host).OfType<TextBlock>(), t => Drawn(t) && t.Text == (string)scan.ToolTip);
+                    var overflow = controls.Where(c => c.TransformToAncestor(host).TransformBounds(new Rect(c.RenderSize)).Right > width + .5)
+                        .Select(c => $"{c.GetType().Name}: {(c as ContentControl)?.Content ?? (c as TextBox)?.Text}");
+                    Assert.True(!overflow.Any(), "controls overflow the Start pane: " + string.Join("; ", overflow));
                 }
-                host.Child = null;   // the tab's controls are built once per process; give them back for the next test that draws it
+                finally { host.Child = null; }   // controls are built once per process; give them back even on failure
             }
             catch (Exception ex) { failed = ex; }
         });
         Assert.True(failed is null, "the Start tab did not draw: " + failed);
-        Assert.True(drawn > 1000, $"the Start tab drew {drawn} dark pixels; its controls are not on it");
+    }
+
+    // IsVisible requires a presentation source; this fixture intentionally never opens a window.
+    static bool Drawn(FrameworkElement element)
+    {
+        if (element.ActualWidth == 0 || element.ActualHeight == 0) return false;
+        for (DependencyObject? node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+            if (node is UIElement ui && ui.Visibility != Visibility.Visible) return false;
+        return true;
+    }
+
+    static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (var nested in Descendants(child)) yield return nested;
+        }
     }
 }

@@ -383,7 +383,7 @@ public sealed class RunStoreBoundTests : IDisposable
                  + "with runlog.Run('pykeyed', mode='m') as r:\n    pass\n"
                  + "print(r.record['compatKey'])\n"
                  + "print(sum(1 for x in runlog.read_history() if x.get('runId') == 'cskey-000001'))\n";
-        var psi = new ProcessStartInfo("python") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var psi = new ProcessStartInfo("python") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in new[] { "-c", code, scripts }) psi.ArgumentList.Add(a);
         psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = _store;
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("python did not start; put Python 3.12 on PATH and run again");
@@ -577,7 +577,7 @@ public sealed class RunStoreBoundTests : IDisposable
                  + "    print(r.run_id, flush=True)\n";
         var pys = Enumerable.Range(0, Writers).Select(w =>
         {
-            var psi = new ProcessStartInfo("python") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            var psi = new ProcessStartInfo("python") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
             foreach (var a in new[] { "-c", code, scripts, w.ToString(), Each.ToString() }) psi.ArgumentList.Add(a);
             psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = _store;
             return Process.Start(psi) ?? throw new InvalidOperationException("python did not start; put Python 3.12 on PATH and run again");

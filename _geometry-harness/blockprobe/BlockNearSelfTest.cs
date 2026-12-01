@@ -48,7 +48,7 @@ static class BlockNearSelfTest
         (int Exit, string Out, Dictionary<string, string>? Judged, JsonElement? Near) Probe(string profile, string label, params string[] args)
         {
             var rows = Path.Combine(t.Root, label + ".route-cut-rows.json");
-            var psi = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            var psi = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
             foreach (var a in args.Concat(new[] { "--rows", rows })) psi.ArgumentList.Add(a);
             psi.Environment["HOUSECARL_MO2_INSTANCE"] = inst; psi.Environment["HOUSECARL_MO2_PROFILE"] = profile; psi.Environment["HOUSECARL_GAME_PATH"] = game;
             psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = Path.Combine(t.Root, "runlog");

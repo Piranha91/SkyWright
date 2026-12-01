@@ -5,6 +5,8 @@ most one more saying how to check it.
 
 ## Unreleased
 
+- **The Start tab keeps the opened profile's folders while MO2 updates its settings, so refreshing the checks cannot crash on a locked settings file.** Reopening refreshes the folders together; a failed profile read or Output Folder recheck says what to try.
+
 - **The run store stays bounded: past 16 MiB its history is compacted to at most 8 MiB (per kind of run the newest 20 finished runs and 5 others, the longest-idle kinds dropped first), a history line is at most 16 KiB, finished runs' event files are kept 14 days and at most 2,000 files or 64 MiB, and crashed runs are recorded as interrupted once a day.** Run `dotnet test bin\Release\net10.0-windows10.0.19041.0\Tests\SkyWright.Engine.Tests\SkyWright.Engine.Tests.dll --filter RunStoreBoundTests`.
 - **A probe started without a run-log folder no longer reads the run history to guess its time at start (the app never showed that guess); a scan started from the app keeps its estimates, progress and Abort.** Its run record and live progress are written as before.
 - **SkyWright keeps its run records in its own store, `%LOCALAPPDATA%\SkyWright\runs` (or the folder `SKYWRIGHT_RUNLOG_DIR` names), starts it empty and never writes houseCARL's `%LOCALAPPDATA%\houseCARL\runs`; `HOUSECARL_RUNLOG_DIR` or `HOUSECARL_SESSION_ID` set without its `SKYWRIGHT_` name is refused in one sentence and the run is not recorded.** Run a probe with no run-log folder and look for its line in `%LOCALAPPDATA%\SkyWright\runs\history.jsonl`.

@@ -16,10 +16,12 @@ internal static class RunLogFolder
     /// <summary>The run log beside <paramref name="file"/>, in that file's folder.</summary>
     internal static string Beside(string file) => In(Path.GetDirectoryName(Path.GetFullPath(file))!);
 
-    /// <summary>A program started with its run records in <paramref name="runlogDir"/>; the caller sets the rest.</summary>
+    /// <summary>A program started with its run records in <paramref name="runlogDir"/> and no console window of its own (the
+    /// app has no console, so a console program it starts would otherwise open one; its children inherit the windowless
+    /// console, so they open none either); the caller redirects its output and sets the rest.</summary>
     internal static ProcessStartInfo Start(string program, string runlogDir)
     {
-        var psi = new ProcessStartInfo(program) { UseShellExecute = false };
+        var psi = new ProcessStartInfo(program) { UseShellExecute = false, CreateNoWindow = true };
         psi.Environment[Variable] = runlogDir;   // set, not left to a default
         return psi;
     }

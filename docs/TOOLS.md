@@ -22,6 +22,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do SkyWright's known-answer suites pass, and do its run-coverage manifest and tool index match the tree?](#tool-skywright.guards) — `SkyWright.Guards`
 - [Do a whole-order pass's leads name the records stage unassessed until the module's record pass reads it, and hold its rows after?](#tool-integration-housecarl-tests-test_orderpass_records.py) — `integration/housecarl/tests/test_orderpass_records.py`
 - [Do adjacent cells disagree at their landscape height or texture boundary?](#tool-seamprobe) — `seamprobe`
+- [Do all eight retained-data workbench checks pass on pinned inputs without skips?](#tool-_geometry-harness-workbench.tests-test_real_data.py) — `_geometry-harness/workbench.tests/test_real_data.py`
 - [Do contactprobe's anchor, surface, volume and motion outputs name the solid rule their results depend on, and say none when no solid rule applied?](#tool-_geometry-harness-tests-test_contact_solid_rule.py) — `_geometry-harness/tests/test_contact_solid_rule.py`
 - [Do motionprobe sweep and lightprobe outputs name the solid rule their results depend on, and say none when no solid rule applied?](#tool-_geometry-harness-tests-test_solid_rule_named.py) — `_geometry-harness/tests/test_solid_rule_named.py`
 - [Do overlapprobe, contactprobe (default pass and --empty-space) and stateprobe with --population keep exactly the whole-order rows of the plan's population, in both arms?](#tool-_geometry-harness-tests-test_population_scope.py) — `_geometry-harness/tests/test_population_scope.py`
@@ -185,6 +186,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the requested canvas aspect reach every worklist and capture path?](#tool-_geometry-harness-tests-test_worklist_aspect.py) — `_geometry-harness/tests/test_worklist_aspect.py`
 - [Does the retained scene look a resident texture up under the key this SkyRender package stores it by, under each texture policy?](#tool-_geometry-harness-viewprobe-tools-test_resident_key.py) — `_geometry-harness/viewprobe/tools/test_resident_key.py`
 - [Does the retained scene look a resident texture up under the key this SkyRender package stores it by, under each texture policy?](#tool-viewprobe.resident-key-selftest) — `viewprobe.resident-key-selftest`
+- [Does the retained-data runner reject changed inputs, unsafe output paths and incomplete test results?](#tool-_geometry-harness-workbench.tests-test_real_data_runner.py) — `_geometry-harness/workbench.tests/test_real_data_runner.py`
 - [Does the review reel plan and render Piranha's vignette format by rule: opening still, without/with/highlight vignettes, data stills, plain words, own-pair patch sentences and a closing still?](#tool-integration-housecarl-tests-test_reel_vignettes.py) — `integration/housecarl/tests/test_reel_vignettes.py`
 - [Does the route-cut check read each arm's candidate and only the targets that arm loads?](#tool-_geometry-harness-tests-test_route_cut_adapter.py) — `_geometry-harness/tests/test_route_cut_adapter.py`
 - [Does the run controller still write the JSON bytes, hashes, orderings and stage ledger its known answers record?](#tool-runcontrol) — `runcontrol`
@@ -1926,6 +1928,36 @@ Inputs: Controlled fixtures for test_shotplan_vp.
 Outputs: Assertion results or generated fixture data for: Does shotplan resolve a usable viewprobe and explain unavailable builds?
 
 Source: [_geometry-harness/viewprobe/tools/test_shotplan_vp.py](../_geometry-harness/viewprobe/tools/test_shotplan_vp.py) — `Which viewprobe a plan launches, and what it says when it cannot use the built one.`
+
+
+<a id="tool-_geometry-harness-workbench.tests-test_real_data.py"></a>
+
+### _geometry-harness/workbench.tests/test_real_data.py
+
+**Do all eight retained-data workbench checks pass on pinned inputs without skips?**
+
+Run the real-run workbench tier against a reviewed local dataset, with isolated outputs and before/after input hashes; see workbench.tests/README.md.
+
+Inputs: A schema-1 local manifest with environment paths and SHA-256 pins, a built workbench test assembly, and a new scratch output folder.
+
+Outputs: Input and invocation receipts, test log and TRX, results and world reports, and result.json; nonzero on missing or changed data, failures, skips or timeout.
+
+Source: [_geometry-harness/workbench.tests/test_real_data.py](../_geometry-harness/workbench.tests/test_real_data.py) — `Run the eight retained-data checks with pinned inputs and isolated outputs`
+
+
+<a id="tool-_geometry-harness-workbench.tests-test_real_data_runner.py"></a>
+
+### _geometry-harness/workbench.tests/test_real_data_runner.py
+
+**Does the retained-data runner reject changed inputs, unsafe output paths and incomplete test results?**
+
+Qualify the real-data runner's preflight, isolation, result accounting and post-run identity checks without lab data.
+
+Inputs: Synthetic temporary files and test-result documents; no external dataset or dotnet process.
+
+Outputs: Unittest assertions for preflight refusal, output containment, exact eight-case coverage, child failure and input mutation.
+
+Source: [_geometry-harness/workbench.tests/test_real_data_runner.py](../_geometry-harness/workbench.tests/test_real_data_runner.py) — `Failure controls for the real-data launcher; no lab data or dotnet needed`
 
 
 <a id="tool-adviceprobe"></a>
@@ -4838,9 +4870,9 @@ Source: [_geometry-harness/mutagenprobe/Program.cs](../_geometry-harness/mutagen
 
 Move, add or remove navmesh vertices and triangles, place navmesh markers, or write a repair plan that navownprobe produced.
 
-Inputs: An edits, repair-plan or markers file and the MO2 instance, game folder and profile.
+Inputs: An edits, repair-plan or markers file and the MO2 instance, game folder and profile.; For a write, optionally --parent-takes TAKES.json: the choices for the carried cells and worldspaces, as housecarl_apply's parent_takes rows.
 
-Outputs: A plan file, or a new patch plugin with its read-back verdict.
+Outputs: A plan file, or a new patch plugin with its read-back verdict.; A write that a parent record's conflict refuses prints the open choices as one line of data, "parent choices open: {json}".
 
 Source: [_geometry-harness/navedit/Program.cs](../_geometry-harness/navedit/Program.cs) — `// navedit — NAVMESH EDITING from the command line`
 
