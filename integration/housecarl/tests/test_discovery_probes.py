@@ -491,6 +491,23 @@ def main() -> int:
               f"poolprobe judged the one never-installed archive ({doc.get('counts')})")
         check(not hits_named(doc, "BPatch.esp"), "an archive some instance installed is not a pool hit")
 
+        # ---- poolprobe with an instance whose folder settings are invalid: said in one line and in the hit list, the
+        # walk goes on (it used to skip that instance with no word); removed again so the cases below keep two instances
+        broken = m["roots"] / "Broken"
+        broken.mkdir()
+        (broken / "ModOrganizer.ini").write_text("[Settings]\nmod_directory=relative\\mods\n", encoding="utf-8")
+        try:
+            r, _ = run(exes["poolprobe"], ["--json", out / "pool-broken.json"], m, "poolprobe with a broken instance")
+            said = [ln for ln in r.stdout.splitlines() if "not scanned" in ln and str(broken) in ln]
+            check(r.returncode == 0 and len(said) == 1 and "2 MO2 instances scanned" in r.stdout,
+                  f"poolprobe says in one line that the broken instance was not scanned and scans the other two ({said})")
+            doc = load(out / "pool-broken.json")
+            ns = [s for s in doc.get("sourcesNotSearched") or [] if s.get("kind") == "instance"]
+            check(len(ns) == 1 and Path(ns[0].get("path", "")) == broken and doc.get("complete") is False,
+                  f"poolprobe's hit list names the broken instance as not searched and is not complete ({ns})")
+        finally:
+            shutil.rmtree(broken, ignore_errors=True)
+
         # ---- poolprobe hit order: a second pool, so the checks above keep their one-archive pool
         pool_order(exes["poolprobe"], m, out, sz)
 
