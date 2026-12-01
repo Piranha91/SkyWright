@@ -572,6 +572,57 @@ public sealed class StartPageWordsTests
         Assert.DoesNotContain("Include some", seen["stopped, results open"]);
     }
 
+    /// <summary>Review of round 4, should-fix 3: a finished scan with clashes and no scene open offers Include some while the
+    /// main button reads "Review N clashes", so its sentence names the button that checks every ticked mod together:
+    /// "Check again", never "the main button".</summary>
+    [Fact]
+    public void IncludeSomeAfterAScanWithClashesNamesCheckAgain()
+    {
+        var inst = Instance("include-review");
+        Exception? failed = null; List<string>? words = null; string? main = null; bool again = false, offered = false;
+        var oldBundle = ShellCollection.Ui.Value.Invoke(() => Shell.Bundle);
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var l = Shell.Launcher;
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, AnyMember)!.SetValue(l, v);
+            try
+            {
+                l.SettingsPath = Path.Combine(inst, "settings.json");
+                l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+                l.SelectMods(new[] { "OnMod" }, "set");
+                var ui = (FrameworkElement)LauncherView.Build();
+                var bundle = Path.Combine(inst + "-work", "run", "bundle", "evidence");
+                Set(nameof(Launcher.RunFolder), inst + "-work"); Set(nameof(Launcher.RunBundle), bundle);
+                l.RunMods.Clear(); l.RunMods.Add("OnMod");
+                Set(nameof(Launcher.ScopeNote), "OnMod edits 194 cells in Tamriel; 3 other enabled plugins touch them; OffMod (disabled in MO2) also edits these cells; tick it to test them together.");
+                Set(nameof(Launcher.RunTask), Task.CompletedTask); Set(nameof(Launcher.RunState), "done");
+                // the results open without a scene (record-only findings, or the viewer closed): no RunBlocker
+                Shell.Bundle = new BundleConflicts { Dir = bundle, PlanId = "stand-in", Arm = "baseline", Targets = [], VerifyPath = "", VerifySummary = "",
+                    Rows = [], Notes = [], EmitsRead = [], Checks = [new CheckStatus("geometry.route-cut", "ran", 3, null)] };
+                LauncherView.Fill();
+                main = (LauncherView.FullCheck.Content as TextBlock)?.Text;
+                again = LauncherView.CheckAgain.Visibility == Visibility.Visible;
+                offered = LauncherView.Line2.Inlines.OfType<Hyperlink>().FirstOrDefault(h => h.Inlines.FirstInline is Run { Text: "Include some" }) is { } link;
+                if (offered) ((Hyperlink)LauncherView.Line2.Inlines.OfType<Hyperlink>().First()).RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
+                words = Words(ui);
+            }
+            catch (Exception ex) { failed = ex; }
+            finally
+            {
+                Shell.Bundle = oldBundle; Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunBundle), null);
+                Set(nameof(Launcher.ScopeNote), null); Set(nameof(Launcher.RunState), "idle"); l.RunMods.Clear();
+                LauncherView.Search(null);                                     // Include some typed the mod's name in the search
+                try { LauncherView.Fill(); } catch (InvalidOperationException) { }
+            }
+        });
+        Assert.True(failed is null, "the Start tab did not build: " + failed);
+        Assert.Equal("Review 3 clashes", main);
+        Assert.True(again, "Check again is not shown");
+        Assert.True(offered, "Include some is not offered: " + string.Join(" | ", words!));
+        Assert.Contains("Tick OffMod to check it together with OnMod; \"Check again\" checks every ticked mod together.", words!);
+        Assert.DoesNotContain(words!, w => w.Contains("the main button checks", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void TheSentencesTheLauncherPutsOnThePageSayCheckNotProbe()
     {

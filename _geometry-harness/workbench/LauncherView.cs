@@ -53,7 +53,7 @@ internal static class LauncherView
         ToolTip = "The last scan's search for wrongly hidden objects stopped at its allowance; this checks the saved inputs and continues it with one more allowance. Earlier results are kept.",
     };
     // the one check a modder runs: always shown once a profile is loaded, greyed out with the reason in its tooltip
-    static readonly Button FullCheck = new()
+    internal static readonly Button FullCheck = new()
     {
         Content = new TextBlock { Text = "Check compatibility with my load order", TextWrapping = TextWrapping.Wrap },
         FontWeight = FontWeights.SemiBold, FontSize = 14, Padding = new Thickness(16, 8, 16, 8),
@@ -63,14 +63,14 @@ internal static class LauncherView
     // when a new scan cannot start in this window: one sentence saying how to check again
     static readonly TextBlock BlockedNote = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed };
     // finished: the second button beside "Review N clashes"
-    static readonly Button CheckAgain = new()
+    internal static readonly Button CheckAgain = new()
     {
         Content = "Check again", FontWeight = FontWeights.SemiBold, FontSize = 14, Padding = new Thickness(16, 8, 16, 8),
         Margin = new Thickness(10, 10, 0, 4), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed,
     };
     // at most two short lines under the button; everything else the page used to say is behind Details
     static readonly TextBlock Line1 = new() { TextWrapping = TextWrapping.Wrap, FontSize = 14, Margin = new Thickness(0, 8, 0, 0) };
-    static readonly TextBlock Line2 = new() { TextWrapping = TextWrapping.Wrap, FontSize = 14, Margin = new Thickness(0, 4, 0, 0), Foreground = Theme.Brush(Theme.Dim) };
+    internal static readonly TextBlock Line2 = new() { TextWrapping = TextWrapping.Wrap, FontSize = 14, Margin = new Thickness(0, 4, 0, 0), Foreground = Theme.Brush(Theme.Dim) };
     static readonly TextBlock DetailsText = new() { TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Dim), Margin = new Thickness(12, 6, 0, 0), Visibility = Visibility.Collapsed };
     static bool _details;
     /// <summary>What the main button's last start said (the checks it runs, where its files go, what it left out): Details.</summary>
@@ -531,7 +531,9 @@ internal static class LauncherView
         ModSearch.Text = named.Count == 1 ? named[0] : "";
         FilterMods();
         ModScroll.BringIntoView();
-        Status.Text = StartPage.IncludeLine(L.ScanMod ?? "the mod", named);
+        // after a scan with clashes the main button reads "Review N clashes": the sentence names "Check again" instead
+        bool review = L.RunTask is not { IsCompleted: false } && L.RunState == "done" && Clashes() is { Total: > 0 };
+        Status.Text = StartPage.IncludeLine(L.ScanMod ?? "the mod", named, review);
     }
 
     /// <summary>The page's buttons, lines and channel from the launcher's state now.</summary>
@@ -628,10 +630,14 @@ internal static class StartPage
     internal const string FailedLine = "The scan stopped before it finished; Details has what it said and its log, and the button starts a new scan.";
 
     /// <summary>What Include some says: tick the disabled mods to check together with the scan's mod, and the main button
-    /// checks every ticked mod together; the disabled mods the scan named are listed.</summary>
-    internal static string IncludeLine(string mod, IReadOnlyList<string> named) => named.Count == 0
-        ? $"Tick the disabled mods to check together with {mod}; the main button checks every ticked mod together."
-        : $"Tick {string.Join(", ", named)} to check {(named.Count == 1 ? "it" : "them")} together with {mod}; the main button checks every ticked mod together.";
+    /// checks every ticked mod together; the disabled mods the scan named are listed. <paramref name="review"/>: the main
+    /// button reads "Review N clashes" (a finished scan with clashes), so the sentence names "Check again", which starts it.</summary>
+    internal static string IncludeLine(string mod, IReadOnlyList<string> named, bool review = false)
+    {
+        var how = review ? "\"Check again\" checks every ticked mod together." : "the main button checks every ticked mod together.";
+        return named.Count == 0 ? $"Tick the disabled mods to check together with {mod}; {how}"
+            : $"Tick {string.Join(", ", named)} to check {(named.Count == 1 ? "it" : "them")} together with {mod}; {how}";
+    }
 
     /// <summary>Whether "Include some" is offered: the last scan named disabled mods that also edit its cells, and the modder
     /// can act on it now (no scan running, no results holding the window).</summary>
