@@ -217,7 +217,9 @@ internal sealed class RecordConflictView
             sp.Children.Add(new TextBlock { Text = builtOn, Foreground = B(onMods ? "#D8C49A" : Theme.Dim), FontSize = 11, TextWrapping = TextWrapping.Wrap,
                                             ToolTip = made.Count == 0 ? $"{p} defines this record."
                                                     : $"{p} masters {list}, which hold this record: its own changes are the values that differ from what they give it." });
-            Put(new Border { Background = B(i + 1 == winnerCol ? "#2A2D33" : Theme.Panel), BorderBrush = B(Theme.Line), BorderThickness = new Thickness(0, 0, 1, 1), Padding = new Thickness(8, 6, 8, 6), Child = sp }, h, i + 1);
+            var head = new Border { Background = B(i + 1 == winnerCol ? "#2A2D33" : Theme.Panel), BorderBrush = B(Theme.Line), BorderThickness = new Thickness(0, 0, 1, 1), Padding = new Thickness(8, 6, 8, 6), Child = sp };
+            if (_state.ReadOnlyWhy is null) head.ContextMenu = WinnerMenu(p, null);   // the column header offers only "all properties"
+            Put(head, h, i + 1);
         }
         var ph = new StackPanel();
         ph.Children.Add(new TextBlock { Text = "Patch: what SkyWright writes", FontWeight = FontWeights.SemiBold, Foreground = B("#BFD8FF") });
@@ -317,6 +319,8 @@ internal sealed class RecordConflictView
                        : $"Click, or press Enter, to use {c.Plugin}'s value in the patch; Undo in the patch column takes it back."),
         };
         ToolTipService.SetShowDuration(cell, 20000);
+        // right click: make this plugin the winner for this property, or for all its properties (absent where nothing is written)
+        if (!readOnly && c.Value is not null) cell.ContextMenu = WinnerMenu(c.Plugin, cannot is null ? r.Property : null);
         if (cannot is not null || readOnly) return cell;   // no click takes a value here
         var rest = cell.BorderBrush;
         cell.MouseEnter += (_, _) => cell.BorderBrush = B(Theme.Accent);
@@ -395,6 +399,14 @@ internal sealed class RecordConflictView
         line.Children.Add(new TextBlock { Text = _state.OpenSentence, FontWeight = FontWeights.SemiBold, Foreground = B(n == 0 ? "#9BD99F" : "#FFB3AE") });
         sp.Children.Add(line);
         var takes = _state.Takes;
+        if (takes.Count > 0 && _state.ReadOnlyWhy is null)
+        {
+            var undoAll = new Button { Content = "Undo all my choices for this record", HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 1, 8, 1),
+                                       Margin = new Thickness(0, 6, 0, 0), ToolTip = "every value goes back to SkyWright's proposal" };
+            undoAll.Click += (_, _) => _ = UndoAll();
+            DockPanel.SetDock(undoAll, Dock.Bottom);
+            sp.Children.Add(undoAll);
+        }
         sp.Children.Add(new TextBlock
         {
             Text = takes.Count == 0 ? "Your choices: none yet. Every value is SkyWright's proposal."
@@ -408,4 +420,29 @@ internal sealed class RecordConflictView
     internal Task Take(string property, string plugin) => RunAsync(() => _state.Take(property, plugin));
 
     internal Task Undo(string property) => RunAsync(() => _state.Undo(property));
+
+    internal Task UndoAll() => RunAsync(_state.UndoAll);
+
+    /// <summary>The batch setting (the owner's words): every property of the record from <paramref name="plugin"/>, as far as
+    /// the core accepts; its one sentence says what was taken and what was not.</summary>
+    internal Task TakeAll(string plugin) => RunAsync(() => _state.TakeAll(plugin));
+
+    /// <summary>"Make PLUGIN the winner for": "this property" (the same take a click makes, offered where the value can be
+    /// taken) and "all properties".</summary>
+    ContextMenu WinnerMenu(string plugin, string? property)
+    {
+        var menu = new ContextMenu();
+        var head = new MenuItem { Header = $"Make {plugin} the winner for" };
+        if (property is not null)
+        {
+            var one = new MenuItem { Header = "this property" };
+            one.Click += (_, _) => _ = Take(property, plugin);
+            head.Items.Add(one);
+        }
+        var all = new MenuItem { Header = "all properties", ToolTip = "every value of this record from this plugin, also the rows that do not differ; Undo all takes them back" };
+        all.Click += (_, _) => _ = TakeAll(plugin);
+        head.Items.Add(all);
+        menu.Items.Add(head);
+        return menu;
+    }
 }

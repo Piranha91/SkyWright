@@ -186,6 +186,63 @@ internal sealed class RecordConflictState
         lock (_lock) return _takes.Any(t => t.Property == property) ? Apply(_takes.Where(t => t.Property != property).ToList()) : null;
     }
 
+    /// <summary>Undo every choice made for this record: each row goes back to SkyWright's proposal.</summary>
+    internal string? UndoAll()
+    {
+        if (ReadOnlyWhy is { } ro) return ro;
+        lock (_lock) return _takes.Count > 0 ? Apply(new List<ParentTake>()) : null;
+    }
+
+    /// <summary>"Make <paramref name="plugin"/> the winner for all properties" (the owner's batch setting): that plugin's
+    /// value is taken on every row of the record it holds a value for, hidden rows included, as one take per element. The
+    /// core decides each: the batch is asked at once, and a row whose taken value the core says cannot be written is left as
+    /// it was; when the core refuses the batch as a whole, each row is asked alone and the ones it refuses are left as they
+    /// were. Returns one sentence: how many were taken, and the ones not taken with the core's reason.</summary>
+    internal string TakeAll(string plugin)
+    {
+        if (ReadOnlyWhy is { } ro) return ro;
+        lock (_lock)
+        {
+            var rows = Rows.Where(r => r.Cells.Any(c => Same(c.Plugin, plugin) && c.Value is not null)).Select(r => r.Property).ToList();
+            var notTaken = new List<string>();
+            ParentTake TakeOfRow(string property) => new(Plan.Record, property, plugin);
+            var batch = _takes.Where(t => !rows.Contains(t.Property)).Concat(rows.Select(TakeOfRow)).ToList();
+            var plan = _source.Plan(batch, out var refusal);
+            if (plan is null)
+            {
+                // refused as a whole: ask row by row, keeping each the core accepts
+                batch = _takes.ToList();
+                plan = Plan;
+                foreach (var property in rows)
+                {
+                    var trial = batch.Where(t => t.Property != property).Append(TakeOfRow(property)).ToList();
+                    string why;
+                    if (_source.Plan(trial, out var no) is not { } p) why = no ?? "it could not be taken";
+                    else if (p.Rows.FirstOrDefault(r => r.Element == property)?.CannotWrite is { } c) why = c;
+                    else { batch = trial; plan = p; continue; }
+                    notTaken.Add($"{RecordConflictNames.Name(property)} ({why.TrimEnd('.')})");
+                }
+            }
+            else
+            {
+                // the rows whose taken value cannot be written are left as they were, and the rest asked again
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    var cannot = plan.Rows.Where(r => rows.Contains(r.Element) && r.CannotWrite is not null && Same(r.Result ?? "", plugin)).ToList();
+                    if (cannot.Count == 0) break;
+                    foreach (var r in cannot) notTaken.Add($"{RecordConflictNames.Name(r.Element)} ({r.CannotWrite!.TrimEnd('.')})");
+                    var leave = cannot.Select(r => r.Element).ToHashSet();
+                    batch = batch.Where(t => !leave.Contains(t.Property)).Concat(_takes.Where(t => leave.Contains(t.Property))).ToList();
+                    plan = _source.Plan(batch, out refusal) ?? throw new InvalidOperationException(refusal ?? "The record could not be planned; close the view and open it again.");
+                }
+            }
+            Use(batch, plan);
+            int taken = rows.Count - notTaken.Count;
+            return $"Made {plugin} the winner for {taken} of {rows.Count} {(rows.Count == 1 ? "property" : "properties")}"
+                   + (notTaken.Count == 0 ? "." : $"; not taken: {string.Join("; ", notTaken)}.");
+        }
+    }
+
     internal ParentTake? TakeOf(string property) => _takes.LastOrDefault(t => t.Property == property);
 
     /// <summary>The core's cannot-write sentence for the row if <paramref name="plugin"/>'s value were taken: the core is asked

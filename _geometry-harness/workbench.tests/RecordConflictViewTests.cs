@@ -355,6 +355,49 @@ public sealed class RecordConflictViewTests : IDisposable
         Assert.Contains("take the patch back", s.OpenSentence);
     }
 
+    /// <summary>Item 13 (the owner's batch setting): "Make WaterMod.esp the winner for all properties" takes its value on every
+    /// row, hidden ones included, one take per element; undo all takes them back. "This property" is the click's take.</summary>
+    [Fact]
+    public void MakingAPluginTheWinnerForAllPropertiesTakesEveryRowAndUndoesInOne()
+    {
+        var s = Open();
+        var said = s.TakeAll("WaterMod.esp");
+        int rows = s.Rows.Count(r => r.Cells.Any(c => c.Plugin == "WaterMod.esp" && c.Value is not null));
+        Assert.Equal(rows, s.Takes.Count);
+        Assert.All(s.Takes, t => Assert.Equal(("WaterMod.esp", _cell), (t.Plugin, t.Record)));
+        Assert.Equal(s.Takes.Count, s.Takes.Select(t => t.Property).Distinct().Count());
+        Assert.Contains(s.Takes, t => t.Property == "Lighting.FogFar");   // a row "Rows that differ" hides
+        Assert.Contains($"for {rows} of {rows} properties", said);
+        // Lux's ambient change is overruled by WaterMod's (vanilla) value: the patch takes it, as the modder's choice
+        var ambient = Row(s, "Lighting.AmbientColor");
+        Assert.Equal((PatchFrom.Chosen, "WaterMod.esp"), (ambient.Patch.From, ambient.Patch.Plugin));
+        Assert.Null(s.UndoAll());
+        Assert.Empty(s.Takes);
+        Assert.Equal("Lux.esp", Row(s, "Lighting.AmbientColor").Patch.Plugin);
+        // this property: the same take a click makes
+        Assert.Null(s.Take("WaterHeight", "Skyrim.esm"));
+        Assert.Equal(new[] { new ParentTake(_cell, "WaterHeight", "Skyrim.esm") }, s.Takes);
+    }
+
+    /// <summary>Item 13: a row the core refuses for that plugin (its value cannot be written) is left as it was inside the
+    /// batch, and the one sentence names it with the reason.</summary>
+    [Fact]
+    public void ARowTheCoreRefusesInABatchIsLeftAndNamed()
+    {
+        var s = new RecordConflictState(new CannotWriteSource(_cell));
+        var said = s.TakeAll("Skyrim.esm");
+        Assert.Equal(new[] { new ParentTake(_cell, "WaterHeight", "Skyrim.esm") }, s.Takes);
+        Assert.Equal("Lux.esp", Row(s, "Lighting.FogNear").Patch.Plugin);   // left as it was
+        Assert.Contains("1 of 2 properties", said);
+        Assert.Contains("not taken: Fog Near", said);
+        Assert.Contains("has no Lighting", said);
+        Assert.DoesNotContain("\n", said);
+        // read only: nothing is taken
+        var ro = new RecordConflictState(new CannotWriteSource(_cell), null, RecordConflictState.WrittenWhy);
+        Assert.Equal(RecordConflictState.WrittenWhy, ro.TakeAll("Skyrim.esm"));
+        Assert.Empty(ro.Takes);
+    }
+
     [Fact]
     public void RowNamesReadAsSseEditGroupsAndWords()
     {
