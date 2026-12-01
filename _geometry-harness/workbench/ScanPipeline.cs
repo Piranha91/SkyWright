@@ -19,10 +19,11 @@ internal sealed record PipeRun(string State, double Seconds = 0, double? Fractio
 }
 
 /// <summary>One check in the channel with its two runs (without the selected mods, with them). State: waiting, running,
-/// done, failed, stopped, blocked (runcontrol refused to start it here, which is not a crash) or bypass. Found is the
-/// number of clashes to review once the run's results are open; Result is the run's own word when no count is known
-/// ("found something", "nothing found", "could not run here"). Why is runcontrol's own sentence on a blocked check, read
-/// from its receipt (the sentence's one owner); null otherwise.</summary>
+/// done, failed, stopped, blocked (runcontrol refused it by design here, <see cref="ScanPipeline.RefusedByDesign"/>; any
+/// other blocked(...) is failed) or bypass. Found is the number of clashes to review once the run's results are open;
+/// Result is the run's own word when no count is known ("found something", "nothing found", "could not run here", "did
+/// not finish"). Why is runcontrol's own sentence on a refused check, read from its receipt (the sentence's one owner);
+/// null otherwise.</summary>
 internal sealed record PipeCheck(string Id, string Name, bool Sweep, string State, PipeRun Without, PipeRun With, string? Bypass, string? Result = null, int? Found = null,
     string? Why = null);
 
@@ -189,8 +190,9 @@ internal static class ScanPipeline
             // its probes take turns
             if (rows.Any(r => r.Status == "running")) return fromRecords;
             if (rows.All(r => r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "excluded")) return new PipeRun("na");
-            // runcontrol refused to start it on this setup (blocked(...)): it never ran, which is not a failure of the check
-            if (rows.All(r => Blocked(r.Status) || r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "excluded")) return new PipeRun("blocked", fromRecords.Seconds);
+            // runcontrol refused it by design on this setup: it has nothing to compare here, which is not a failure of the
+            // check; any other blocked(...) is a failure and falls through to "failed"
+            if (rows.All(r => RefusedByDesign(r.Status) || r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "excluded")) return new PipeRun("blocked", fromRecords.Seconds);
             if (rows.All(r => r.Status is "completed" or "reused" or "not-applicable")) return fromRecords with { State = "done", Fraction = null, Count = null, Pass = null };
             return fromRecords with { State = "failed" };
         }
@@ -233,8 +235,9 @@ internal static class ScanPipeline
                 // one setup done and the other not begun (the sweep runs every baseline first): waiting, half full
                 : "waiting";
             string? result = state is "done" or "failed" or "blocked" ? Result(rows) : null;
-            // why runcontrol refused it: the receipt's own sentence (runcontrol owns it; it is read, never copied here)
-            string? why = state == "blocked" ? rows.Where(r => Blocked(r.Status) && r.ReceiptPath is not null)
+            // why runcontrol refused it: the receipt's own sentence (runcontrol owns it; it is read, never copied here), only
+            // for a refusal by design; a failure's note is the log's, not the page's
+            string? why = state == "blocked" ? rows.Where(r => RefusedByDesign(r.Status) && r.ReceiptPath is not null)
                 .Select(r => Cached(Path.Combine(runDir, "evaluation", r.ReceiptPath!), ReceiptNote)).FirstOrDefault(n => n.Length > 0) : null;
             checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, state, without, with, null, result, state == "done" && found is not null && found.TryGetValue(p.Id, out var n) ? n : null, why));
         }
@@ -257,13 +260,23 @@ internal static class ScanPipeline
     {
         if (rows.Count == 0) return null;
         var other = rows.Where(r => r.Status is not ("completed" or "reused" or "not-applicable" or "skipped-user" or "not-opted-in" or "running")).ToList();
-        if (other.Count > 0 && other.All(r => Blocked(r.Status)) && !rows.Any(r => r.Status is "completed" or "reused")) return "could not run here";
+        if (other.Count > 0 && other.All(r => RefusedByDesign(r.Status)) && !rows.Any(r => r.Status is "completed" or "reused")) return "could not run here";
         if (other.Count > 0) return "did not finish";
         return rows.Any(r => r.Arm != "baseline" && r.Detector == "finding") ? "found something" : "nothing found";
     }
 
     /// <summary>A ledger status runcontrol gives a check it refused to start (<c>blocked(…)</c>).</summary>
     static bool Blocked(string status) => status.StartsWith("blocked(", StringComparison.Ordinal);
+
+    /// <summary>The block reasons that are a refusal by design: the check has nothing to compare on this load order, which
+    /// is that check's answer here, not a failure. runcontrol owns each reason and writes it (lighting-arrangements:
+    /// <c>_geometry-harness/runcontrol/LightingArrangements.cs</c>, <c>Fill</c>); its ledger and receipt carry no field that
+    /// tells a refusal from a failure, so this is the one list of them. Every other blocked(...) (a failed prerequisite, a
+    /// missing program, no target, uncontained, a missing payload, a changed input, an unreadable census) did not finish.</summary>
+    static readonly string[] Refusals = { "lighting-arrangements" };
+
+    /// <summary>A ledger status that is one of runcontrol's refusals by design (<see cref="Refusals"/>).</summary>
+    internal static bool RefusedByDesign(string status) => Blocked(status) && status.EndsWith(')') && Refusals.Contains(status["blocked(".Length..^1], StringComparer.Ordinal);
 
     /// <summary>A receipt's own sentence on its result (<c>result.note</c>), or "" when it has none.</summary>
     static string ReceiptNote(string path)

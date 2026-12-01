@@ -496,8 +496,10 @@ internal static class LauncherView
         if (_started is { } st && _startedFolder == L.RunFolder) said.Add(st);
         if (!running && L.RunState == "refused" && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
         else if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
-        // a check runcontrol refused to start: runcontrol's own sentence, read from its receipt
+        // a check runcontrol refused by design: runcontrol's own sentence, read from its receipt; a check that did not
+        // finish: the page's own sentence (the reason is in the log)
         foreach (var c in m.Checks.Where(c => c.State == "blocked")) said.Add(StartPage.BlockedLine(c.Name, c.Why));
+        foreach (var c in m.Checks.Where(c => c.State == "failed")) said.Add(StartPage.UnfinishedLine(c.Name));
         if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
         if (NotHereLine() is { } nh) said.Add(nh);
         DetailsText.Text = string.Join(Environment.NewLine + Environment.NewLine, said);
@@ -648,6 +650,10 @@ internal static class StartPage
     /// check's receipt), or the title alone when the receipt gives none.</summary>
     internal static string BlockedLine(string title, string? why) =>
         why is { Length: > 0 } w ? $"\"{title}\" could not run here: {w}" : $"\"{title}\" could not run here.";
+
+    /// <summary>Details' line on a check that did not finish (a crash, or a blocked(...) that is a failure): the page's own
+    /// sentence; runcontrol's reason stays in the scan's log.</summary>
+    internal static string UnfinishedLine(string title) => $"\"{title}\" did not finish; the scan's log has the reason.";
 
     internal const string BlockedTip ="This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";
 

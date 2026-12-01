@@ -556,6 +556,53 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("\"Orphaned or blocked lights\" could not run here: " + Why, StartPage.BlockedLine(light.Name, light.Why));
     }
 
+    /// <summary>A ledger row runcontrol accounted without running the check (blocked(...)), with its receipt and the
+    /// receipt's own note, as Executor.Account writes them.</summary>
+    void BlockedRow(string id, string arm, string status, string note)
+    {
+        _ledger[$"{id}__{arm}"] = new { checkId = id, armId = arm, part = (string?)null, status, detector = (string?)null, receiptPath = $"receipts/{id}__{arm}.json" };
+        Directory.CreateDirectory(Path.Combine(_run, "evaluation", "receipts"));
+        File.WriteAllText(Path.Combine(_run, "evaluation", "receipts", $"{id}__{arm}.json"),
+            JsonSerializer.Serialize(new { checkId = id, result = new { execution = status, note } }));
+    }
+
+    /// <summary>Review of round 4, must-fix 1: runcontrol writes blocked(...) for failures too (a failed prerequisite, a
+    /// missing program). Only a refusal by design (today lighting's) reads "could not run here"; a failure stays "did not
+    /// finish" in the failure state, with none of runcontrol's note on the page, also when the other setup completed.</summary>
+    [Fact]
+    public void ABlockedCheckThatFailedStaysDidNotFinishAndOnlyARefusalCouldNotRunHere()
+    {
+        const string Pre = "the prerequisite loadability.masters-and-order is failed on this arm, which decides for this arm: the baseline's answer does not settle it";
+        const string Tool = "no Release binary for 'blockprobe' under bin - build it, or stand one in with --probe-cmd";
+        const string Light = "Without the selected mods the profile loads only what the selection itself needs, so nothing can clash with it.";
+        Pipe("bundle", ended: true);
+        foreach (var id in RecordedOrder.Where(i => i is not "geometry.bos-overlay" and not "environment.lighting" and not "geometry.route-cut" and not "records.cell-attributes"))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
+        // a failed prerequisite on the with-mods setup; the setup without them completed
+        Row("records.cell-attributes", "baseline", "completed", "no-finding");
+        BlockedRow("records.cell-attributes", "candidate-01", "blocked(prerequisite:loadability.masters-and-order)", Pre);
+        // a missing program on both setups
+        BlockedRow("geometry.route-cut", "baseline", "blocked(tool-missing)", Tool);
+        BlockedRow("geometry.route-cut", "candidate-01", "blocked(tool-missing)", Tool);
+        PlanJson(null, ("environment.lighting", "not-planned", "planned"));
+        BlockedRow("environment.lighting", "candidate-01", "blocked(lighting-arrangements)", Light);
+        var m = Read(1500, ended: true);
+        foreach (var id in new[] { "records.cell-attributes", "geometry.route-cut" })
+        {
+            var c = m.Checks.Single(x => x.Id == id);
+            Assert.True(c.State == "failed", $"{id}: {c.State}");
+            Assert.Equal("did not finish", c.Result);
+            Assert.Null(c.Why);
+        }
+        var light = m.Checks.Single(c => c.Id == "environment.lighting");
+        Assert.Equal("blocked", light.State);
+        Assert.Equal("could not run here", light.Result);
+        Assert.Equal(Light, light.Why);
+        Assert.True(ScanPipeline.RefusedByDesign("blocked(lighting-arrangements)"));
+        foreach (var s in new[] { "blocked(prerequisite:x.y)", "blocked(tool-missing)", "blocked(no-target)", "blocked(uncontained)", "blocked(payload-missing)", "blocked(candidate-changed)", "blocked(census-unreadable)", "completed" })
+            Assert.False(ScanPipeline.RefusedByDesign(s), s);
+    }
+
     [Fact]
     public void AFinishedScanCarriesEachChecksClashesToReview()
     {

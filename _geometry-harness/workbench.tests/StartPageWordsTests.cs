@@ -345,6 +345,21 @@ public sealed class StartPageWordsTests
         Assert.True(bad.Count == 0, $"{bad.Count} thing(s) the page shows use a word a modder would not: " + string.Join(" || ", bad));
     }
 
+    /// <summary>Review of round 4, must-fix 1: the page shows runcontrol's note only for a refusal by design (lighting's),
+    /// so every note it can show is one of the sentences LightingArrangements.cs writes (read from that file, their one
+    /// owner, never copied here); each, as Details and the tooltip say it, and the page's own line on a check that did not
+    /// finish, is in the modder's words.</summary>
+    [Fact]
+    public void EveryRefusalNoteThePageCanShowIsInTheModdersWords()
+    {
+        var src = File.ReadAllText(Path.Combine(ReviewSpeedPart2Tests.RepoRoot(), "_geometry-harness", "runcontrol", "LightingArrangements.cs"));
+        var notes = System.Text.RegularExpressions.Regex.Matches(src, @"(?:refusal = |return )\$?""([^""]+\.)""").Select(m => m.Groups[1].Value).ToList();
+        Assert.True(notes.Count >= 6, $"read {notes.Count} of lighting's refusal sentences");
+        var said = notes.Select(n => StartPage.BlockedLine("Orphaned or blocked lights", n)).Append(StartPage.UnfinishedLine("Orphaned or blocked lights")).ToList();
+        var bad = said.Where(s => Banned.Any(b => System.Text.RegularExpressions.Regex.IsMatch(s, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase))).ToList();
+        Assert.True(bad.Count == 0, string.Join(" || ", bad));
+    }
+
     /// <summary>Review of round 3, should-fix 2: Continue needs this scan's results open, and open results usually hold a
     /// scene, which refuses a new run (RunBlocker). It can act when the results opened without a scene (no row names a
     /// placed object to open): the button shows then, and only then; with a scene open it is not offered at all.</summary>
