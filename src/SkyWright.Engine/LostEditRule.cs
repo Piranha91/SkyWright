@@ -59,7 +59,12 @@ public static class LostEditRule
 
     public const string BuiltOnDisagree = "a field the plugins a version was built on hold differently, which is not judged for that version: SkyWright does not guess which of them it was made from (counted per field)";
 
+    public const string ExteriorUnread = "a cell's water height between two values that are one value outdoors (the worldspace's default) but not indoors, where whether the cell is exterior could not be read (counted per field)";
+
     public static bool IsNavmesh(string rtype) => rtype == "NavigationMesh";
+
+    /// <summary>The field a delta line begins with, for a line of no shape <see cref="RecordDelta.Parse"/> knows.</summary>
+    static readonly System.Text.RegularExpressions.Regex FieldNamed = new(@"^([A-Za-z0-9_.\[\]]+)(?:=|:| only in )", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>The fields the plugins a version was built on (<c>MadeFrom.BuiltOn</c>, the parent rule's measure: the final
     /// review's SF4) hold differently, read off the record's tree (each provider's lines against the winner; no line is the
@@ -77,8 +82,26 @@ public static class LostEditRule
             if (!providers.TryGetValue(p.ToLowerInvariant(), out var pr) || !pr.Complete) return null;
             var d = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var line in pr.Lines)
-                if (RecordDelta.Parse(line, plugins) is { } x && x.Kind != DeltaKind.Order)
-                    d[x.Field] = x.Kind == DeltaKind.OwnAbsent ? "\u0000absent" : x.Own ?? "";
+            {
+                // Codex's review of core 3 (MF2): agreement is never inferred from what a line does not say. A list line
+                // says only that the list differs from the winner's and its count, not its contents, so two of them are
+                // never taken to agree; a line this reader cannot parse is unknown for the field it names (and for every
+                // field when it names none), never "the winner's value".
+                var x = RecordDelta.Parse(line, plugins);
+                if (x is null)
+                {
+                    if (FieldNamed.Match(line) is not { Success: true } fm) return null;
+                    d[fm.Groups[1].Value] = "\u0000unread:" + p;
+                    continue;
+                }
+                if (x.Kind == DeltaKind.Order) continue;
+                d[x.Field] = x.Kind switch
+                {
+                    DeltaKind.OwnAbsent => "\u0000absent",
+                    DeltaKind.List => "\u0000list:" + p,
+                    _ => x.Own ?? "",
+                };
+            }
             held.Add(d);
         }
         foreach (var f in held.SelectMany(d => d.Keys).Distinct(StringComparer.Ordinal))
@@ -150,8 +173,18 @@ public static class LostEditRule
     public static VersionResult Judge(string rtype, IReadOnlyList<string> authoredLines, IReadOnlyList<string> vsWinnerLines, IReadOnlyList<string> plugins,
         RecordFieldScope scope, bool complete = true, bool defines = false, IReadOnlySet<string>? masters = null,
         IReadOnlyDictionary<string, (IReadOnlyList<string> Lines, bool Complete)>? providers = null, bool mastersUnread = false, bool angles = true,
-        bool tolerances = true, IReadOnlyDictionary<string, ListItems>? items = null, IReadOnlySet<string>? builtOnDisagree = null)
+        bool tolerances = true, IReadOnlyDictionary<string, ListItems>? items = null, IReadOnlySet<string>? builtOnDisagree = null,
+        Func<bool?>? exterior = null)
     {
+        // an exterior cell's special values (the scope's exteriorSameValues) are one value: equal when the cell is exterior,
+        // not judged when that cannot be read; asked only for such a pair (exterior: null when the caller cannot tell)
+        bool? outdoors = null; bool askedOutdoors = false;
+        bool? ExteriorEqual(string field, string? x, string? y)
+        {
+            if (!scope.ExteriorSame(rtype, field, x, y)) return false;
+            if (!askedOutdoors) { outdoors = exterior?.Invoke(); askedOutdoors = true; }
+            return outdoors;   // true: one value; false (indoors): distinct; null: not judged
+        }
         bool ItemMode(string field) => items is not null && scope.ItemList(rtype, RecordDelta.Top(field));
         var itemFields = new List<string>();
         void ItemField(string field) { string t = RecordDelta.Top(field); if (!itemFields.Contains(t)) itemFields.Add(t); }
@@ -219,6 +252,17 @@ public static class LostEditRule
             if (a.How == "Value" && Same(field, own, prev)) continue;   // no change from what it was made with
             if (w.Kind == DeltaKind.Value && (Same(field, w.Own, w.OtherValue) || scope.MaskedEqual(rtype, field, w.Own, w.OtherValue))) continue;
             if (a.How == "Value" && scope.MaskedEqual(rtype, field, own, prev)) continue;
+            // an exterior cell's special values: the loser's change, and its difference from the winner, as the game reads them
+            bool? noChange = a.How is "Value" or "Absent" or "removed" ? ExteriorEqual(field, own, prev) : false;
+            bool? winnerSame = w.Kind switch
+            {
+                DeltaKind.Value => ExteriorEqual(field, w.Own, w.OtherValue),
+                DeltaKind.Absent => ExteriorEqual(field, w.Own, null),
+                DeltaKind.OwnAbsent => ExteriorEqual(field, null, w.OtherValue),
+                _ => false,
+            };
+            if (noChange == true || winnerSame == true) continue;
+            if (noChange is null || winnerSame is null) { Count(ExteriorUnread); continue; }
             string top = RecordDelta.Top(field);
             if (!rows.TryGet(top, out var parts)) rows.Set(top, parts = new());
             parts.Add((field, own, w.OtherValue, prev));

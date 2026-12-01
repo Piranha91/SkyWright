@@ -138,6 +138,7 @@ internal static class CarriedParents
                 foreach (var m in plan.Masters) if (!string.Equals(m, destinationName, StringComparison.OrdinalIgnoreCase)) masters.Add(ModKey.FromFileName(m));
                 if (MastersSentence(plan, destinationName, headerBefore) is { } why) warnings.Add(why);
                 if (held is not null && OwnValuesSentence(plan, destinationName) is { } kept) warnings.Add(kept);
+                warnings.AddRange(HeldBackSentences(plan));
                 if (asked is not null) warnings.Add(ForwardSentence(plan, asked.Source));
             }
             // a choice this write cannot use is refused in the same answer as any open choice (the final review's N4)
@@ -201,6 +202,15 @@ internal static class CarriedParents
             if (view.ResolveWinnerBefore(parent, name) is not { } below)
             {
                 stays.Add($"the {what} stays in the patch: no plugin below it holds the {kindWord}, so whether it equals the copy the game would use cannot be told");
+                continue;
+            }
+            // Codex's review of core 3 (MF1): the winner below is the READABLE one; a plugin excluded as unreadable that holds
+            // the record below the patch may be the copy the game uses, and it was never compared, so that is doubt: it stays.
+            if (view.ExcludedTouchersBefore(parent, name) is { Count: > 0 } unreadable)
+            {
+                stays.Add($"the {what} stays in the patch: whether it equals the copy the game uses without it cannot be told, since "
+                          + $"{string.Join(", ", unreadable)} also {(unreadable.Count == 1 ? "holds" : "hold")} it below the patch and could not be read this session; "
+                          + $"fix or remove {(unreadable.Count == 1 ? "that plugin" : "those plugins")}, then remove the {kindWord} too if you no longer want it");
                 continue;
             }
             heldMasters ??= ParentDelta.HeldMasters(view, patch);
@@ -284,6 +294,11 @@ internal static class CarriedParents
         return $"{plan.RecordType} {FormIdToken.Of(plan.Record)} keeps the patch's own value where it differs from what is below it: {string.Join("; ", parts)}. "
              + "SkyWright cannot tell a value set on purpose from one carried before a mod was updated; to carry the value from below instead, take it from that plugin in the record conflict view.";
     }
+
+    /// <summary>Each held-back element and each warned take of the plan, one sentence each, naming the record.</summary>
+    static IEnumerable<string> HeldBackSentences(ParentPlan plan) => plan.Rows
+        .Select(r => r.HeldBack?.Sentence ?? r.Warning).OfType<string>()
+        .Select(s => $"in {plan.RecordType} {FormIdToken.Of(plan.Record)}, {s}");
 
     /// <summary>What a forward of a parent-type record carried: only the source's own changes.</summary>
     static string ForwardSentence(ParentPlan plan, string source)

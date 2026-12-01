@@ -1,0 +1,177 @@
+using SkyWright.Core;
+using SkyWright.Patch;
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Plugins.Records;
+using Mutagen.Bethesda.Skyrim;
+using Noggog;
+using Xunit;
+
+namespace WorkbenchTests;
+
+/// <summary>The water-height rule (the coordinator's ruling of 2026-11-30, decisions row 167, for the owner's review), after
+/// the in-game test (C:/hc-runs/2026-11-30-water-height-ingame/RESULT.md): a patch that carried one exterior cell with
+/// WaterMod's raised water left a straight step in the sea at the border with the neighbour it did not carry. The measured
+/// shape: WaterMod raises cells A and B, Unaware (made from the master alone) restores both and wins, and a fix lands in A.
+/// An exterior cell's water height is never forwarded on its own: the patch keeps the level the game shows today, the row is
+/// held back naming WaterMod, and the write goes ahead; a take is still the modder's choice, written with a warning.
+/// Outdoors 3.4e38, 4294953216 and an absent water height are one value; -2147483648 ("no water") and numbers are not.</summary>
+public sealed partial class DeltaParentTests
+{
+    // the values as the plugin file stores them (table.md of the in-game run): c9ff7f4f, ffff7f7f, 000000cf
+    static readonly float DefaultWrap = BitConverter.UInt32BitsToSingle(0x4F7FFFC9);   // 4294953216
+    static readonly float DefaultMax = BitConverter.UInt32BitsToSingle(0x7F7FFFFF);    // 3.4e38
+    static readonly float NoWater = BitConverter.UInt32BitsToSingle(0xCF000000);       // -2147483648
+    const float Raised = -13600;
+    static readonly string[] WaterOrder = { "DeltaMaster.esm", "WaterMod.esp", "Unaware.esp" };
+
+    FormKey CellB => new(Master, 0x950);
+
+    /// <summary>Every plugin's cell made the exterior cell A of one worldspace, beside a neighbour B, both with the plugin's
+    /// water height (the master's where the map names none; null is a cell without one); Unaware.esp added, made from the
+    /// master alone.</summary>
+    void MakeExterior(IReadOnlyDictionary<string, float?> water)
+    {
+        Save(Variant("Unaware", _ => { }), Master);
+        foreach (var path in Directory.GetFiles(Mods, "*.es?", SearchOption.AllDirectories))
+        {
+            var mod = SkyrimMod.CreateFromBinary(path, SkyrimRelease.SkyrimSE);
+            var a = mod.EnumerateMajorRecords<Cell>().Single();
+            mod.Cells.Records.Clear(); a.Flags &= ~Cell.Flag.IsInteriorCell;
+            float? level = water.TryGetValue(mod.ModKey.Name, out var w) ? w : water["DeltaMaster"];
+            a.WaterHeight = level;
+            var b = new Cell(CellB, SkyrimRelease.SkyrimSE) { EditorID = "DeltaCellB", WaterHeight = level, Grid = new CellGrid { Point = new P2Int(1, 0) } };
+            var world = new Worldspace(new FormKey(Master, 0x900), SkyrimRelease.SkyrimSE) { EditorID = "DeltaWorld" };
+            var sub = new WorldspaceSubBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellSubBlock };
+            sub.Items.Add(a); sub.Items.Add(b);
+            var block = new WorldspaceBlock { BlockNumberX = 0, BlockNumberY = 0, GroupType = GroupTypeEnum.ExteriorCellBlock };
+            block.Items.Add(sub); world.SubCells.Add(block);
+            mod.Worldspaces.Add(world);
+            var fileMasters = mod.ModKey == Master ? Array.Empty<ModKey>() : new[] { Master };
+            mod.BeginWrite.ToPath(path).WithLoadOrder(fileMasters)
+                .WithKnownMasters(fileMasters.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).Write();
+        }
+    }
+
+    static uint Bits(float? v) => BitConverter.SingleToUInt32Bits(v ?? float.NaN);
+
+    ParentRow WaterRow(WritePatchBuilder.PatchOutcome o) =>
+        o.ParentPlans.Single(p => p.Record == _cell).Rows.Single(r => r.Element == "WaterHeight");
+
+    [Fact]
+    public void AnExteriorCellKeepsTheWaterHeightTheGameShowsToday()
+    {
+        MakeExterior(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised });
+        var o = CoreApply(null, false, WaterOrder);
+        Assert.True(o.Success, o.Error);
+        Assert.Empty(o.ParentConflicts);
+        var cell = WrittenCell(out var masters);
+        Assert.Equal(_cell, cell.FormKey);
+        Assert.Equal(0x4F7FFFC9u, Bits(cell.WaterHeight));   // Unaware's bytes, the level the game shows today
+        Assert.DoesNotContain("WaterMod.esp", masters);
+        var row = WaterRow(o);
+        Assert.Equal(("Unaware.esp", "held back"), (row.Result, row.Why));
+        Assert.Equal(new[] { "WaterMod.esp" }, row.ChangedBy);
+        Assert.Equal(new[] { "WaterMod.esp" }, row.NotTaken);
+        Assert.Contains($"in cell {FormIdToken.Of(_cell)}, WaterMod.esp changed the water height of this cell; SkyWright keeps the water height the game shows today", o.Warning);
+        Assert.Contains("the game shows today (the worldspace's default level, from Unaware.esp), because carrying it into one cell would leave a step in the water at the border with its neighbouring cells", o.Warning);
+        // a special value is shown in words, never as a number (the coordinator's wording ruling, 2026-11-30)
+        Assert.Equal("the worldspace's default", row.Values["Unaware.esp"].Text);
+        Assert.Equal("-13600", row.Values["WaterMod.esp"].Text);
+        Assert.DoesNotContain("4294953216", o.Warning); Assert.DoesNotContain("E+09", o.Warning);
+        Assert.Equal(new[] { "WaterMod.esp" }, row.HeldBack!.Plugins);   // [contract]
+        Assert.StartsWith("WaterMod.esp changed the water height of this cell;", row.HeldBack.Sentence);   // [contract]
+        Assert.Null(row.Warning);   // [contract]
+    }
+
+    [Fact]
+    public void ATakeOfTheHeldBackWaterHeightIsWrittenWithAWarning()
+    {
+        MakeExterior(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = Raised });
+        var o = CoreApply(new[] { new ParentTake(_cell, "WaterHeight", "WaterMod.esp") }, false, WaterOrder);
+        Assert.True(o.Success, o.Error);
+        Assert.Equal(Raised, WrittenCell(out var masters).WaterHeight);
+        Assert.Contains("WaterMod.esp", masters);
+        var row = WaterRow(o);
+        Assert.Equal(("WaterMod.esp", "taken"), (row.Result, row.Why));
+        Assert.Contains("the water height taken from WaterMod.esp (-13600) is carried into this cell only; its neighbouring cells keep their own", o.Warning);
+        Assert.Null(row.HeldBack);   // [contract]
+        Assert.Contains("carried into this cell only", row.Warning);   // [contract]
+        // the patch now holds the level: a later child-only write keeps the patch's own value
+        var again = CoreWrite(null, false, extend: true, WaterOrder);
+        Assert.True(again.Success, again.Error);
+        Assert.Equal(Raised, WrittenCell(out _).WaterHeight);
+    }
+
+    /// <summary>3.4e38, 4294953216 and absent are one water height outdoors: a plugin that only swaps one for another changed
+    /// nothing, and the patch keeps the bytes of the copy it is built from.</summary>
+    [Theory]
+    [InlineData("wrap", "max")]
+    [InlineData("max", "wrap")]
+    [InlineData("wrap", "absent")]
+    [InlineData("absent", "max")]
+    public void SpecialWaterHeightsOutdoorsAreOneValue(string master, string mod)
+    {
+        float? V(string s) => s switch { "wrap" => DefaultWrap, "max" => DefaultMax, _ => null };
+        MakeExterior(new Dictionary<string, float?> { ["DeltaMaster"] = V(master), ["WaterMod"] = V(mod) });
+        var o = CoreApply(null, false, WaterOrder);
+        Assert.True(o.Success, o.Error);
+        var row = WaterRow(o);
+        Assert.Equal("unchanged", row.Why);
+        Assert.Empty(row.ChangedBy);
+        Assert.Equal(Bits(V(master)), Bits(WrittenCell(out var masters).WaterHeight));   // Unaware's copy, as it is
+        Assert.DoesNotContain("WaterMod.esp", masters);
+    }
+
+    /// <summary>-2147483648 is "no water", a value of its own: a change against the default, held back all the same.</summary>
+    [Fact]
+    public void NoWaterAgainstTheDefaultIsAChangeHeldBack()
+    {
+        MakeExterior(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap, ["WaterMod"] = NoWater });
+        var o = CoreApply(null, false, WaterOrder);
+        Assert.True(o.Success, o.Error);
+        var row = WaterRow(o);
+        Assert.Equal(("Unaware.esp", "held back"), (row.Result, row.Why));
+        Assert.Equal(new[] { "WaterMod.esp" }, row.ChangedBy);
+        Assert.Equal(0x4F7FFFC9u, Bits(WrittenCell(out _).WaterHeight));
+        Assert.Equal("no water", row.Values["WaterMod.esp"].Text);
+        Assert.Equal("the worldspace's default", row.Values["DeltaMaster.esm"].Text);
+        // a take of "no water" warns in words too
+        var taken = CoreApply(new[] { new ParentTake(_cell, "WaterHeight", "WaterMod.esp") }, false, WaterOrder);
+        Assert.True(taken.Success, taken.Error);
+        Assert.Contains("the water height taken from WaterMod.esp (no water) is carried into this cell only", taken.Warning);
+    }
+
+    /// <summary>Undo compares an exterior cell's water height the same way: the patch's 3.4e38 equals the winner's
+    /// 4294953216, so the cell goes with its last child.</summary>
+    [Fact]
+    public void UndoTakesTheDefaultWaterHeightsAsOneValue()
+    {
+        MakeExterior(new Dictionary<string, float?> { ["DeltaMaster"] = DefaultWrap });
+        var order = new[] { "DeltaMaster.esm", "Unaware.esp" };
+        Assert.True(CoreApply(null, false, order).Success);
+        var mod = SkyrimMod.CreateFromBinary(PatchPath, SkyrimRelease.SkyrimSE);
+        mod.EnumerateMajorRecords<Cell>().Single().WaterHeight = DefaultMax;   // the patch as another tool saved it
+        var keys = mod.ModHeader.MasterReferences.Select(m => m.Master).ToArray();
+        mod.BeginWrite.ToPath(PatchPath).WithLoadOrder(keys)
+            .WithKnownMasters(keys.Select(k => new KeyedMasterStyle(k, MasterStyle.Full)).ToArray()).WithExtraIncludedMasters(keys).Write();
+        WritePatchBuilder.RemovalOutcome removed;
+        using (var r = LoadOrderResolver.Build(order.Select(PluginPath).ToList()))
+            removed = WritePatchBuilder.RemoveRecords(r, new[] { _child }, PatchPath);
+        Assert.True(removed.Success, removed.Error);
+        Assert.Contains(removed.Removed, x => x.Target == _cell);
+    }
+
+    /// <summary>The control: an interior cell's water height is forwarded as before (WaterMod's change over an unaware
+    /// winner).</summary>
+    [Fact]
+    public void AnInteriorCellsWaterHeightIsForwardedAsBefore()
+    {
+        Save(Variant("Unaware", _ => { }), Master);
+        var o = CoreApply(null, false, WaterOrder);
+        Assert.True(o.Success, o.Error);
+        Assert.Equal(ModWater, WrittenCell(out var masters).WaterHeight);
+        Assert.Contains("WaterMod.esp", masters);
+        Assert.Equal(("WaterMod.esp", "change"), (WaterRow(o).Result, WaterRow(o).Why));
+    }
+}
