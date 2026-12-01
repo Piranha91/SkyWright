@@ -137,16 +137,21 @@ internal static class CarriedParents
                 if (held is not null && OwnValuesSentence(plan, destinationName) is { } kept) warnings.Add(kept);
                 if (asked is not null) warnings.Add(ForwardSentence(plan, asked.Source));
             }
+            // a choice this write cannot use is refused in the same answer as any open choice (the final review's N4)
+            string? strayRefusal =
+                takes?.FirstOrDefault(t => keptWhole.Contains(t.Record)) is { } onKept
+                    ? $"the choice for {FormIdToken.Of(onKept.Record)} {onKept.Property} names a parent record '{destinationName}' already holds, which an in-place write leaves as it is; drop the choice, or forward that record into the plugin to rebuild it, nothing was written."
+                : takes?.FirstOrDefault(t => !plans.Any(p => p.Record == t.Record)) is { } stray
+                    ? $"the choice for {FormIdToken.Of(stray.Record)} {stray.Property} names no parent record this write carries; drop it or name a carried parent, nothing was written."
+                : null;
             var open = plans.Where(p => !p.Settled).ToList();
             if (open.Count > 0)
             {
                 result = new Result(Array.Empty<ModKey>(), null, hosts) { Plans = plans, Conflicts = open.SelectMany(p => p.Conflicts).ToList(), Undecided = open.SelectMany(p => p.Undecided).ToList() };
-                return ParentDelta.OpenSentence(open);
+                var openSentence = ParentDelta.OpenSentence(open);
+                return strayRefusal is null ? openSentence : strayRefusal[..^", nothing was written.".Length] + "; and " + openSentence;
             }
-            if (takes?.FirstOrDefault(t => keptWhole.Contains(t.Record)) is { } onKept)
-                return $"the choice for {FormIdToken.Of(onKept.Record)} {onKept.Property} names a parent record '{destinationName}' already holds, which an in-place write leaves as it is; drop the choice, or forward that record into the plugin to rebuild it, nothing was written.";
-            if (takes?.FirstOrDefault(t => !plans.Any(p => p.Record == t.Record)) is { } stray)
-                return $"the choice for {FormIdToken.Of(stray.Record)} {stray.Property} names no parent record this write carries; drop it or name a carried parent, nothing was written.";
+            if (strayRefusal is not null) return strayRefusal;
             result = new Result(masters.ToArray(), warnings.Count == 0 ? null : string.Join(" ", warnings), hosts) { Plans = plans };
             return null;
         }

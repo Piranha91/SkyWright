@@ -528,6 +528,33 @@ public sealed partial class DeltaParentTests
         Assert.Empty(written.EnumerateMajorRecords<IPlacedObjectGetter>());
     }
 
+    /// <summary>The final review's N4: a choice naming a record the write does not carry is refused in the same answer as
+    /// the open conflict, not on the next try.</summary>
+    [Fact]
+    public void AStrayChoiceIsRefusedWithTheOpenConflict()
+    {
+        MakeCityModLighting();
+        var o = CoreApply(new[] { new ParentTake(new FormKey(Master, 0x800), "Lighting", "Lux.esp") });
+        Assert.False(o.Success);
+        Assert.Contains("names no parent record this write carries", o.Error);
+        Assert.Contains("Lighting.AmbientColor", o.Error);
+        Assert.Single(o.ParentConflicts);
+        Assert.EndsWith("nothing was written.", o.Error);
+    }
+
+    /// <summary>The final review's N8: the view's entry refuses in one sentence on a destination file it cannot read.</summary>
+    [Fact]
+    public void ThePlanEntryRefusesAnUnreadableDestination()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(PatchPath)!);
+        File.WriteAllText(PatchPath, "not a plugin");
+        using var r = LoadOrderResolver.Build(new[] { "DeltaMaster.esm", "Lux.esp", "CityMod.esp", "WaterMod.esp" }.Select(PluginPath).ToList());
+        var plan = ParentDelta.Plan(r, _cell, PatchPath, null, out var refusal);
+        Assert.Null(plan);
+        Assert.Contains("could not be read", refusal);
+        Assert.Contains("ask again", refusal);
+    }
+
     /// <summary>A row says which plugins' own changes the result does not take: settled by a take of Lux's lighting, CityMod's
     /// change is not taken; a row with one change taken has none; an open row has none.</summary>
     [Fact]

@@ -400,7 +400,14 @@ public static class ParentDelta
                                    IReadOnlyList<ParentTake>? takes, out string? refusal)
     {
         if (!File.Exists(destinationPath)) return PlanIn(resolver, parent, Path.GetFileName(destinationPath), null, takes, out refusal);
-        var mod = LoadOrderResolver.OpenOverlay(destinationPath, resolver.Capture().DataDir);
+        ISkyrimModGetter mod;
+        try { mod = LoadOrderResolver.OpenOverlay(destinationPath, resolver.Capture().DataDir); }
+        catch (Exception ex)
+        {
+            MemoryFailure.ThrowIfOutOfMemory(ex);
+            refusal = $"the plugin at '{destinationPath}' could not be read ({ex.Message.TrimEnd('.')}), so how {FormIdToken.Of(parent)} would be built in it cannot be told; check that it is a whole plugin and not being written, and ask again.";
+            return null;
+        }
         try { return PlanIn(resolver, parent, mod.ModKey.FileName.String, mod, takes, out refusal); }
         finally { (mod as IDisposable)?.Dispose(); }
     }
