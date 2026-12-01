@@ -42,7 +42,13 @@ public sealed class ParentPlanMeasureTests
             clock.Restart();
             var state = new RecordConflictState(new CoreParentRecordSource(resolver, record, Path.Combine(target.PatchRoot, "(new patch)", "Workbench.esp")));
             var first = clock.Elapsed;
-            var (plans, took) = state.CheckWhatCanBeTaken();
+            // what asking ahead would cost (the view does not: it asks on a click): each open or cannot-write row's values
+            clock.Restart();
+            int plans = 0;
+            foreach (var r in state.Rows.Where(r => r.CannotWrite is not null || r.Conflict || r.Undecided))
+                foreach (var c in r.Cells.Where(c => c.Value is not null && !string.Equals(c.Plugin, r.Patch.Plugin, StringComparison.OrdinalIgnoreCase)))
+                { state.WouldFail(r.Property, c.Plugin); plans++; }
+            var took = clock.Elapsed;
             // one more plan, as a click asks: the defining plugin's value on the first row that is not open (not asked above)
             var row = state.Rows.First(r => !r.Conflict && !r.Undecided && r.CannotWrite is null);
             clock.Restart();

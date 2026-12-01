@@ -313,8 +313,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var dry = new Button { Content = "Dry run", Margin = new Thickness(4) };
         var write = new Button { Content = "Write patch", Margin = new Thickness(4) };
         undo.Click += (_, _) => { _session.Undo(); AfterStage(); };
-        dry.Click += async (_, _) => await CommitFromBarAsync(dryRun: true);
-        write.Click += async (_, _) => await CommitFromBarAsync(dryRun: false);
+        // the bar's Dry run and Write patch: the commit, whose every refusal is said in the banner (CommitAsync)
+        dry.Click += async (_, _) => await CommitAsync(dryRun: true, "Workbench");
+        write.Click += async (_, _) => await CommitAsync(dryRun: false, "Workbench");
         // an edit scene's bar has a fixed height, so the 3D view keeps its size whatever the edits list holds; a read-only
         // scene's bar is as tall as its rows, so no empty band sits between the status line and the view tools
         var bar = new DockPanel { LastChildFill = true };
@@ -3110,13 +3111,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Shell.SetBanner(CommitRefusal);
             return null;
         }
-    }
-
-    /// <summary>The bar's Dry run and Write patch: the commit, and when it is refused (by the app's gate or by the write
-    /// itself) its one sentence in the banner, where the modder reads it; the log alone is not on screen.</summary>
-    async Task CommitFromBarAsync(bool dryRun)
-    {
-        await CommitAsync(dryRun, "Workbench");
     }
 
     /// <summary>Why the last commit was refused, in one sentence; null when it was not.</summary>

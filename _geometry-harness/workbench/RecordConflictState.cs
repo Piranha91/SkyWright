@@ -280,23 +280,6 @@ internal sealed class RecordConflictState
         lock (_failLock) return _wouldFail.TryGetValue(key, out var s) ? (true, s) : (false, null);
     }
 
-    /// <summary>The values a click could be refused for, asked of the core once per plan: on each row that is open or cannot
-    /// be written, each plugin's value the patch does not already take (one plan each; other rows are asked on a click).
-    /// Runs off the window's thread; returns how many plans it made and how long they took.</summary>
-    internal (int Plans, TimeSpan Took) CheckWhatCanBeTaken()
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        int plans = 0;
-        lock (_lock)
-        {
-            if (ReadOnlyWhy is not null) return (0, clock.Elapsed);
-            foreach (var r in Rows.Where(r => r.CannotWrite is not null || r.Conflict || r.Undecided))
-                foreach (var c in r.Cells.Where(c => c.Value is not null && !string.Equals(c.Plugin, r.Patch.Plugin, StringComparison.OrdinalIgnoreCase)))
-                    if (!_wouldFail.ContainsKey(Key(r.Property, c.Plugin))) { WouldFail(r.Property, c.Plugin); plans++; }
-        }
-        return (plans, clock.Elapsed);
-    }
-
     string? Apply(List<ParentTake> next)
     {
         if (_source.Plan(next, out var refusal) is not { } plan) return refusal ?? "That choice could not be made in this load order, so nothing changed; choose another plugin's value.";

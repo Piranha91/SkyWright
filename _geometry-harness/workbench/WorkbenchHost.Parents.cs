@@ -20,9 +20,6 @@ internal sealed partial class WorkbenchHost
     /// <summary>The path the next patch is planned at: a new patch, so no file is there yet.</summary>
     static string NewPatchPath(WriteTarget target, string patchName) => Path.Combine(target.PatchRoot, "(new patch)", PluginName(patchName));
 
-    /// <summary>The core's last answer about the parents the staged edits' write carries (from the count or the gate); null
-    /// before the first. "Parent records" lists its records.</summary>
-    ParentAnswer? _lastParents;
     int _countAsk;
 
     /// <summary>The gate of a write of <paramref name="net"/> into <paramref name="patchName"/>: the core's dry run says which
@@ -32,7 +29,6 @@ internal sealed partial class WorkbenchHost
     async Task<ParentGateResult> AskParentsAsync(PatchWriter w, IReadOnlyList<PendingEdit> net, string patchName, int ask)
     {
         var gate = await ParentGate.CheckAsync(w, s => w.ApplyArgs(net, patchName, dryRun: true, into: null, outPath: null, s));
-        _lastParents = gate.Answer;
         if (IsLatest(ask)) ShowParentCount(gate.Answer.OpenCount);
         return gate;
     }
@@ -67,8 +63,8 @@ internal sealed partial class WorkbenchHost
         if (!_window.Dispatcher.CheckAccess()) { _window.Dispatcher.BeginInvoke(ScheduleParentCount); return; }
         int ask = NextAsk();
         var net = _session.Net();
-        if (net.Count == 0 || TargetFromEnv() is not { } target) { _lastParents = null; ShowParentCount(0); return; }
-        if (target.Output is null) { _lastParents = null; ShowParentCount(0, NoOutputFolder); return; }
+        if (net.Count == 0 || TargetFromEnv() is not { } target) { ShowParentCount(0); return; }
+        if (target.Output is null) { ShowParentCount(0, NoOutputFolder); return; }
         var writer = WriterAsync();   // asked for here, on the window's thread, where the writer is kept
         _ = Task.Run(async () =>
         {

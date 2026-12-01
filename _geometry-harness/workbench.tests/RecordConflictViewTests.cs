@@ -596,7 +596,6 @@ public sealed class RecordConflictViewTests : IDisposable
 
     static void Draw(RecordConflictState state, string? folder, string file)
     {
-        state.CheckWhatCanBeTaken();   // as the view asks it off the window's thread before it draws the marks
         Exception? failed = null; int lit = 0;
         ShellCollection.Ui.Value.Invoke(() =>
         {
