@@ -11623,6 +11623,27 @@
           "anchor": "Settings identify the owned build's provenance"
         }
       ]
+    },
+    {
+      "id": "integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs",
+      "path": "integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs",
+      "kind": "test",
+      "answers": [
+        "Does the stdio reader contain unexpected request failures and explain fatal exits?"
+      ],
+      "useWhen": "Qualify only the stdio transport exception boundary; the app dispatch is unchanged.",
+      "inputs": [
+        "Controlled IReaderWire exceptions and JSON-RPC requests."
+      ],
+      "outputs": [
+        "Assertions for error replies, continuation, notifications and closure."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs",
+          "anchor": "public sealed class RecordReaderTransportTests"
+        }
+      ]
     }
   ],
   "duplicateGroups": [

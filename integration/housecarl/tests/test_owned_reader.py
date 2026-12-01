@@ -127,6 +127,44 @@ class OwnedReaderTests(unittest.TestCase):
         moved.rename(plugin)
         self.assertEqual(self.before, snapshot(self.root))
 
+    def test_utf8_plugin_and_destination_arrive_unchanged(self):
+        self.session.close()
+        plugin_name = "Città Rifatta.esp"
+        (self.root / "mods" / "ReaderMod" / "ReaderFixture.esp").rename(
+            self.root / "mods" / "ReaderMod" / plugin_name)
+        profile = self.root / "profiles" / "Default"
+        (profile / "plugins.txt").write_text("*" + plugin_name + "\n", encoding="utf-8")
+        (profile / "loadorder.txt").write_text(plugin_name + "\n", encoding="utf-8")
+        session = Session(SW.reader_command(), self.env, "utf8-reader-test", deadline_s=60)
+        self.addCleanup(session.close)
+        destination = self.root / "résultats 東京" / "éléments.jsonl"
+        # Session normally escapes non-ASCII JSON; send literal UTF-8 over its real pipe
+        # so the transport's decoder, rather than JSON's ASCII escape decoder, is exercised.
+        request = {"jsonrpc": "2.0", "id": "utf8", "method": "tools/call", "params": {
+            "name": "housecarl_records", "arguments": {"formids": ["000800:" + plugin_name],
+            "format": "json", "to_file": str(destination)}}}
+        session.p.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
+        session.p.stdin.flush()
+        reply = json.loads(session.p.stdout.readline())
+        self.assertEqual("utf8", reply["id"])
+        body = json.loads(reply["result"]["content"][0]["text"])
+        self.assertNotIn("error", body)
+        self.assertTrue(destination.is_file(), body)
+        rows = destination.read_text(encoding="utf-8-sig").splitlines()
+        self.assertEqual("000800:" + plugin_name, json.loads(rows[1])["formid"])
+
+    def test_unwritable_destination_does_not_end_the_conversation(self):
+        destination = self.root / "already-a-directory.jsonl"
+        destination.mkdir()
+        body = self.session.tool("housecarl_records", {
+            "formids": ["000800:ReaderFixture.esp"], "format": "json", "to_file": str(destination)})
+        self.assertIn("error", body)
+        self.assertIn("could not write", body["error"])
+        answer = self.session.tool("housecarl_records", {
+            "formids": ["000800:ReaderFixture.esp"], "format": "json"})
+        self.assertEqual("000800:ReaderFixture.esp", answer["records"][0]["formid"])
+        self.assertIsNone(self.session.p.poll())
+
 
 if __name__ == "__main__":
     unittest.main()

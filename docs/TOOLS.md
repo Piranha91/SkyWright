@@ -199,6 +199,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the scene preflight refuse an arm whose view lacks meshes an installed folder outside it has, and pass the controls?](#tool-_geometry-harness-tests-test_plan_view_mesh_gaps.py) — `_geometry-harness/tests/test_plan_view_mesh_gaps.py`
 - [Does the scratch refusal propagation diagnostic satisfy its expected contract?](#tool-viewprobe.extraction-scratch-fail) — `viewprobe.extraction-scratch-fail`
 - [Does the setup without the evaluated mod show the navmesh comparison's broken crossing at the same camera?](#tool-capture-acquire.navmesh-control) — `capture-acquire.navmesh-control`
+- [Does the stdio reader contain unexpected request failures and explain fatal exits?](#tool-integration-housecarl-tests-housecarlintegration.tests-recordreadertransporttests.cs) — `integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs`
 - [Does the surface-crossing primitive match hand-built known answers?](#tool-crossprobe) — `crossprobe`
 - [Does the unreadable mesh classification diagnostic satisfy its expected contract?](#tool-viewprobe.unreadable-asset-smoke) — `viewprobe.unreadable-asset-smoke`
 - [Does the unreadable plugin refusal diagnostic satisfy its expected contract?](#tool-viewprobe.plugin-read-selftest) — `viewprobe.plugin-read-selftest`
@@ -3412,6 +3413,21 @@ Inputs: PNG images, crop/compare options and metadata requests.
 Outputs: Reading copies, pixel differences and embedded metadata.
 
 Source: [_geometry-harness/viewprobe/tools/imgcheck.py](../_geometry-harness/viewprobe/tools/imgcheck.py) — `imgcheck — the verification half of viewprobe's render discipline.`
+
+
+<a id="tool-integration-housecarl-tests-housecarlintegration.tests-recordreadertransporttests.cs"></a>
+
+### integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs
+
+**Does the stdio reader contain unexpected request failures and explain fatal exits?**
+
+Qualify only the stdio transport exception boundary; the app dispatch is unchanged.
+
+Inputs: Controlled IReaderWire exceptions and JSON-RPC requests.
+
+Outputs: Assertions for error replies, continuation, notifications and closure.
+
+Source: [integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs](../integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs) — `public sealed class RecordReaderTransportTests`
 
 
 <a id="tool-integration-housecarl-tests-ai_report_fixtures.py"></a>
