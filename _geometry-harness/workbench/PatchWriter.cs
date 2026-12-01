@@ -199,16 +199,15 @@ internal sealed class PatchWriter : IAsyncDisposable
         return await CommitAsync(net, patchName, dryRun, ct: ct, choices: choices);
     }
 
-    /// <summary>One sentence naming the parent records a placement override carries with it (stage-2 review L-b): the
-    /// write path carries each edited reference's CELL, and for an exterior its WRLD, built from each plugin's own changes
-    /// when the patch is written (two plugins changing one property differently refuse the write), so a patch loaded last
-    /// masks any later edit to those records.</summary>
-    internal static string ParentRecordsSentence(IEnumerable<(Mutagen.Bethesda.Plugins.FormKey Ref, Mutagen.Bethesda.Plugins.FormKey? Cell)> edits,
-                                                 Mutagen.Bethesda.Plugins.FormKey? worldspace)
+    /// <summary>One sentence naming the parent records a write carries with it (stage-2 review L-b), as the core's dry run
+    /// names them (<c>parent_records</c>, <see cref="ParentAnswer.Carried"/>): built from each plugin's own changes when the
+    /// patch is written, so a patch loaded last masks any later edit to those records. Null when the core names none.</summary>
+    internal static string? ParentRecordsSentence(IReadOnlyList<(Mutagen.Bethesda.Plugins.FormKey Record, string RecordType)> carried)
     {
-        var cells = edits.Select(e => e.Cell is { } c ? c.ToString() : $"(the cell of {e.Ref}, not recorded by the scene)").Distinct().ToList();
-        string parents = (cells.Count == 1 ? "cell " : "cells ") + string.Join(", ", cells)
-                         + (worldspace is { IsNull: false } w ? $" and worldspace {w}" : "");
+        if (carried.Count == 0) return null;
+        var kinds = carried.GroupBy(c => c.RecordType, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (g.Count() == 1 ? g.Key + " " : g.Key + "s ") + string.Join(", ", g.Select(c => c.Record.ToString()).Distinct())).ToList();
+        string parents = kinds.Count == 1 ? kinds[0] : string.Join(", ", kinds.Take(kinds.Count - 1)) + " and " + kinds[^1];
         return $"The patch also carries {parents}, built from each plugin's own changes to them, so loaded last it masks any later edit to those records.";
     }
 

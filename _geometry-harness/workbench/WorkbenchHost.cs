@@ -3060,9 +3060,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             // The re-check finds the patch by its plugin name, so a real write goes to a name no mod folder holds yet
             // (the server would otherwise write a second, renamed patch).
             var net = _session.Net();
-            var cells = _opt.RefCells ?? new Dictionary<FormKey, FormKey>();
-            var parents = PatchWriter.ParentRecordsSentence(net.Select(e => (e.Ref, cells.TryGetValue(e.Ref, out var c) ? c : (FormKey?)null)),
-                                                            _opt.Interior ? null : _opt.Worldspace);
             // the core's dry run of the carried parents with the modder's choices: the count, the choices the write sends, and
             // for a real write the gate (values not chosen yet stop it here, with the way into the record view). A dry run is
             // not gated: it shows what the write itself says.
@@ -3073,7 +3070,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             }
             // the commit's refusals (a taken plugin name, Gate F) and the write, in the one place the tests drive too
             var sent = gate?.Sent ?? SentChoices.None(w.Target);
-            var text = parents + "\n" + await w.CommitStagedAsync(net, patchName, dryRun, _session.Proving, sent);
+            // the parent records the write carries, as the core's dry run named them
+            var parents = gate is { } g ? PatchWriter.ParentRecordsSentence(g.Answer.Carried) : null;
+            var text = (parents is null ? "" : parents + "\n") + await w.CommitStagedAsync(net, patchName, dryRun, _session.Proving, sent);
             Say((dryRun ? "dry run" : "write") + " answer:\n" + text);
             // A written edit stays drawn where the patch puts it, labelled (stage-4 review M-1), and the camera follows it.
             if (!dryRun && text.Contains("wrote ", StringComparison.Ordinal))

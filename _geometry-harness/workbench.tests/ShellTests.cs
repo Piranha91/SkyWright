@@ -125,13 +125,15 @@ public class ShellTests
     [Fact]
     public void The_dry_run_names_the_parent_cell_and_worldspace_the_patch_carries_in_one_sentence()
     {
-        var s = PatchWriter.ParentRecordsSentence(new[] { (K(0x801), (FormKey?)K(0x900)), (K(0x802), (FormKey?)K(0x900)) }, K(0x3C));
+        // re-review S6: the records are the core's (its dry run's parent_records), never the app's own list
+        var s = PatchWriter.ParentRecordsSentence(new[] { (K(0x900), "cell"), (K(0x3C), "worldspace") })!;
         Assert.Contains("cell " + K(0x900), s);
         Assert.Contains("worldspace " + K(0x3C), s);
         Assert.Contains("masks any later edit", s);
         Assert.Single(s.Split(". ", StringSplitOptions.RemoveEmptyEntries));
-        var interior = PatchWriter.ParentRecordsSentence(new[] { (K(0x801), (FormKey?)K(0x900)) }, null);
+        var interior = PatchWriter.ParentRecordsSentence(new[] { (K(0x900), "cell") })!;
         Assert.DoesNotContain("worldspace", interior);
+        Assert.Null(PatchWriter.ParentRecordsSentence(Array.Empty<(FormKey, string)>()));
     }
 
     [Fact]
