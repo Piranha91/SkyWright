@@ -73,7 +73,7 @@ internal sealed class InPlaceWrites
     void LeftChanged(EditSession session, PluginEditWrite w, IReadOnlyList<PendingEdit> net, IReadOnlyList<PendingEdit> staged)
     {
         Written(session, w, net, staged);
-        foreach (var r in w.Refs) Redraw(session, w.PluginPath, r, w);
+        foreach (var r in w.Refs) TryRedraw(session, w.PluginPath, r, w);
     }
 
     void Push(PluginEditWrite w)
@@ -100,12 +100,14 @@ internal sealed class InPlaceWrites
     }
 
     /// <summary>After <paramref name="w"/> was undone (<see cref="ExistingPlugin.Undo"/>): taken off its stack, and each of its
-    /// objects drawn from the plugin's file, never from an earlier read.</summary>
-    internal void Reverted(EditSession session, PluginEditWrite w)
+    /// objects drawn from the plugin's file, never from an earlier read. What could not be drawn is said, one sentence each.</summary>
+    internal IReadOnlyList<string> Reverted(EditSession session, PluginEditWrite w)
     {
         var stack = _stacks[KeyOf(w.PluginPath)];
         if (stack.Count > 0 && ReferenceEquals(stack[^1], w)) stack.RemoveAt(stack.Count - 1);
-        foreach (var r in w.Refs) Redraw(session, w.PluginPath, r, Holding(w.PluginPath, r));
+        var notes = new List<string>();
+        foreach (var r in w.Refs) if (TryRedraw(session, w.PluginPath, r, Holding(w.PluginPath, r)) is { } no) notes.Add(no);
+        return notes;
     }
 
     /// <summary>Revert of <paramref name="key"/>'s write into a plugin, start to end (the tests' and the state tools' route;
@@ -114,8 +116,7 @@ internal sealed class InPlaceWrites
     {
         var w = ToRevert(session, key);
         var said = ExistingPlugin.Undo(w);
-        Reverted(session, w);
-        return said;
+        return string.Join(" ", new[] { said }.Concat(Reverted(session, w)));
     }
 
     /// <summary>After a patch's override of <paramref name="key"/> was removed: when a write into a plugin still holds the
@@ -125,6 +126,17 @@ internal sealed class InPlaceWrites
         if (session.Written.ContainsKey(key)) return;
         var w = _stacks.Values.Select(s => s.LastOrDefault(x => x.Refs.Contains(key))).OfType<PluginEditWrite>().OrderByDescending(x => x.At).FirstOrDefault();
         if (w is not null) Redraw(session, w.PluginPath, key, w);
+    }
+
+    /// <summary><see cref="Redraw"/>, or the one sentence saying the object could not be read back (the plugin itself is
+    /// as the write or its undo left it; only the drawing waits for the scene to be opened again).</summary>
+    string? TryRedraw(EditSession session, string pluginPath, FormKey key, PluginEditWrite? standing)
+    {
+        try { Redraw(session, pluginPath, key, standing); return null; }
+        catch (Exception ex)
+        {
+            return $"{session.NameOf(key)} could not be read back from {Path.GetFileName(pluginPath)} ({(ex is AggregateException ae ? ae.GetBaseException() : ex).Message.Trim().TrimEnd('.')}), so the view may not show where it stands now; reopen the scene to draw it again.";
+        }
     }
 
     /// <summary>Draw <paramref name="key"/> where the plugin's file places it now: as written by <paramref name="standing"/>

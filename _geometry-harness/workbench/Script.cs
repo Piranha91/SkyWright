@@ -246,7 +246,8 @@ internal sealed class Script
             }
             // writeto <plugin>: fill the bar's Write to list as opening it does, and choose that plugin there
             case "writeto": Async(async () => { var s = await _h.ChooseWriteToAsync(string.Join(' ', a.Skip(1))); WorkbenchHost.Say(s ?? ""); return s; }); break;
-            case "undowrite": Async(async () => { var s = await _h.RevertWrittenAsync(Mutagen.Bethesda.Plugins.FormKey.Factory(a[1])); WorkbenchHost.Say(s); return s; }); break;
+            // undowrite <formkey>: as the Edits list's Revert does it, said in the banner too
+            case "undowrite": Async(async () => { var s = await _h.RevertWrittenSayingAsync(Mutagen.Bethesda.Plugins.FormKey.Factory(a[1])); WorkbenchHost.Say(s); return s; }); break;
             case "recheck": Async(() => _h.RecheckAsync(a[1])); break;
             case "repairpreview": Async(async () => (await Shell.Repair.PreviewAsync(Finding(a[1]))).Sentence); break;
             case "repairwrite": Async(async () => (await Shell.Repair.WriteAsync(Finding(a[1]), a[2])).Sentence); break;

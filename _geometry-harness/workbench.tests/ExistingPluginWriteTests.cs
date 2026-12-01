@@ -797,4 +797,44 @@ public sealed class ExistingPluginWriteTests : IDisposable
         Assert.DoesNotContain(EditWorld.Ref2.ToString(), ex!.Message);
         Assert.True(File.Exists(later));
     }
+
+    [Fact]
+    public async Task Revert_counts_a_plugin_already_back_as_it_was_as_reverted()
+    {
+        var original = File.ReadAllBytes(_w.EditPath);
+        var (_, done) = await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], ChangesThen(null));
+        // an earlier Revert put the bytes back and then failed: the plugin is as it was before the write
+        File.WriteAllBytes(_w.EditPath, original);
+        string? said = null;
+        var ex = Record.Exception(() => said = ExistingPlugin.Undo(done!));
+        Assert.Null(ex);
+        Assert.StartsWith($"Returned {EditWorld.Edit} to its backup from ", said);
+        Assert.Equal(original, File.ReadAllBytes(_w.EditPath));
+    }
+
+    [Fact]
+    public async Task Revert_of_a_plugin_that_cannot_be_read_is_refused_in_one_sentence_and_changes_nothing()
+    {
+        var (_, done) = await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], ChangesThen(null));
+        var now = File.ReadAllBytes(_w.EditPath);
+        Exception? ex;
+        using (new FileStream(_w.EditPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            ex = Record.Exception(() => ExistingPlugin.Undo(done!));
+        Assert.IsType<InvalidOperationException>(ex);
+        Assert.StartsWith($"{EditWorld.Edit} could not be read (", ex.Message);
+        Assert.EndsWith("press Revert again.", ex.Message);
+        Assert.Equal(now, File.ReadAllBytes(_w.EditPath));
+        Assert.StartsWith($"Returned {EditWorld.Edit} to its backup from ", ExistingPlugin.Undo(done!));
+    }
+
+    [Fact]
+    public void The_restore_checks_the_bytes_it_put_back()
+    {
+        var backup = Path.Combine(_w.Root, "b.backup");
+        File.Copy(_w.EditPath, backup);
+        var want = Sha(backup);
+        File.AppendAllText(_w.EditPath, "changed");
+        var ex = Record.Exception(() => ExistingPlugin.PutBackFrom(backup, _w.EditPath, want, afterSwap: p => File.AppendAllText(p, "spoiled")));
+        Assert.Equal("the plugin does not match its backup after it was put back", ex?.Message);
+    }
 }

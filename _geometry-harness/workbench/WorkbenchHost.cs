@@ -2917,7 +2917,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 revert.Click += async (_, _) =>
                 {
                     try { Shell.SetBanner(_session.Revert(key) is { } r ? $"reverted {key}" : await RevertWrittenAsync(key)); AfterStage(); }
-                    catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
+                    // every failure is said, none stops the app (a click handler's exception would)
+                    catch (Exception ex) { Shell.SetBanner(RevertFailed(key, ex)); }
                 };
                 DockPanel.SetDock(revert, Dock.Right);
                 line.Children.Add(revert);
@@ -3044,6 +3045,25 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         finally { WriteControls(true); }
     }
 
+    /// <summary>The one sentence a Revert that failed says: a refusal's own, else what stopped it.</summary>
+    internal string RevertFailed(FormKey key, Exception ex)
+    {
+        var e = ex is AggregateException ae ? ae.GetBaseException() : ex;
+        return e is InvalidOperationException ? e.Message
+            : $"Revert of {_session.NameOf(key)} stopped ({e.Message.Trim().TrimEnd('.')}); reopen the scene to see where it stands, then try again.";
+    }
+
+    /// <summary>Revert of a written edit as the Edits list's Revert does it, for the script's <c>undowrite</c>: said in the
+    /// banner, and never an exception.</summary>
+    internal async Task<string> RevertWrittenSayingAsync(FormKey key)
+    {
+        string said;
+        try { said = await RevertWrittenAsync(key); AfterStage(); }
+        catch (Exception ex) { said = RevertFailed(key, ex); }
+        Shell.SetBanner(said);
+        return said;
+    }
+
     /// <summary>Undo a written edit: its override is removed from the patch, and the view draws the load order's place. An
     /// edit written into an existing plugin takes back that whole write, the newest of its plugin first: the plugin is
     /// returned to its backup, and its objects are drawn where the plugin's file then places them.</summary>
@@ -3054,8 +3074,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             var into = _inPlace.ToRevert(_session, key);
             var back = await Task.Run(() => ExistingPlugin.Undo(into));
-            _inPlace.Reverted(_session, into);
-            return back;
+            return string.Join(" ", new[] { back }.Concat(_inPlace.Reverted(_session, into)));
         }
         if (!_session.Written.TryGetValue(key, out var w)) throw new InvalidOperationException($"{key} has no written edit to undo.");
         var folder = PatchFolderOf(w.Patch) ?? throw new InvalidOperationException($"the folder holding {w.Patch} was not found under the write target, so its override cannot be removed.");

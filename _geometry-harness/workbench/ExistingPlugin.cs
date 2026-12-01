@@ -351,7 +351,7 @@ internal static class ExistingPlugin
 
     /// <summary>Put <paramref name="backup"/>'s bytes back over <paramref name="path"/> (copied beside it, then swapped in)
     /// and check both hold <paramref name="want"/>; an <see cref="IOException"/> saying what did not hold.</summary>
-    static void PutBackFrom(string backup, string path, string want)
+    internal static void PutBackFrom(string backup, string path, string want, Action<string>? afterSwap = null)
     {
         if (Sha(backup) != want) throw new IOException("the backup no longer holds the plugin as it was");
         var tmp = Path.Combine(Path.GetDirectoryName(path)!, ".skywright-undo-" + Guid.NewGuid().ToString("N"));
@@ -359,14 +359,16 @@ internal static class ExistingPlugin
         {
             File.Copy(backup, tmp);
             File.Move(tmp, path, overwrite: true);
-            // a copy keeps the backup's time; the restored plugin is a change now, for every reader that watches times
-            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             try { File.Delete(tmp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             throw new IOException(Reason(ex), ex);
         }
+        // a copy keeps the backup's time; the restored plugin is a change now, for every reader that watches times (the
+        // bytes are back whether or not the time can be set, so a failure here is no failure of the restore)
+        try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        afterSwap?.Invoke(path);   // a test that spoils the restored file, to prove the check below
         if (Sha(path) != want) throw new IOException("the plugin does not match its backup after it was put back");
     }
 
@@ -384,20 +386,34 @@ internal static class ExistingPlugin
     static string UndoOnce(PluginEditWrite w)
     {
         string Restore() => $"restore {w.Plugin} from your mod manager (reinstall the mod) instead.";
+        string Done() => $"Returned {w.Plugin} to its backup from {w.At:yyyy-MM-dd HH:mm:ss}; the whole write ({w.Refs.Count} object(s)) is undone.";
         if (!File.Exists(w.PluginPath)) throw new InvalidOperationException($"{w.Plugin} is no longer at {w.PluginPath}, so SkyWright cannot undo its write; {Restore()}");
-        if (Sha(w.PluginPath) != w.HashAfter)
+        string now;
+        try { now = Sha(w.PluginPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"{w.Plugin} could not be read ({Reason(ex)}), so SkyWright did not undo its write; close any program using it and press Revert again.");
+        }
+        // already as it was before the write (an earlier Revert put it back and then failed): the write is undone
+        if (now == w.HashBefore) return Done();
+        if (now != w.HashAfter)
             throw new InvalidOperationException($"{w.Plugin} changed after SkyWright wrote into it, so undoing would lose those changes; {Restore()}");
         if (w.BackupPath is null)
             throw new InvalidOperationException($"No backup of {w.Plugin} was made (Auto backups was off), so SkyWright cannot return it to what it was; {Restore()}");
         if (!File.Exists(w.BackupPath))
             throw new InvalidOperationException($"The backup of {w.Plugin} at {w.BackupPath} is gone, so SkyWright cannot return it to what it was; {Restore()}");
-        if (Sha(w.BackupPath) != w.HashBefore)
-            throw new InvalidOperationException($"The backup of {w.Plugin} at {w.BackupPath} no longer holds the plugin as it was, so SkyWright cannot return it to what it was; {Restore()}");
-        try { PutBackFrom(w.BackupPath, w.PluginPath, w.HashBefore); }
+        try
+        {
+            if (Sha(w.BackupPath) != w.HashBefore)
+                throw new InvalidOperationException($"The backup of {w.Plugin} at {w.BackupPath} no longer holds the plugin as it was, so SkyWright cannot return it to what it was; {Restore()}");
+            PutBackFrom(w.BackupPath, w.PluginPath, w.HashBefore);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // the bytes may be back although a later step failed: the file decides, so the stack and the plugin agree
+            if (ShaOrNone(w.PluginPath) == w.HashBefore) return Done();
             throw new InvalidOperationException($"{w.Plugin} could not be returned to its backup ({Reason(ex)}); close any program using it and try again, or copy {w.BackupPath} over {w.PluginPath} yourself.");
         }
-        return $"Returned {w.Plugin} to its backup from {w.At:yyyy-MM-dd HH:mm:ss}; the whole write ({w.Refs.Count} object(s)) is undone.";
+        return Done();
     }
 }
