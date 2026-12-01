@@ -588,6 +588,8 @@ public sealed class RecordConflictViewTests : IDisposable
             static double L(System.Windows.Media.Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
             popupBack = L(back.Color);
             entryText = L(((SolidColorBrush)one.Foreground).Color);
+            // an entry paints its own dark ground, so the default ContextMenu template's light icon gutter never shows under it
+            if (head.Background is not SolidColorBrush { Color.A: 255 } ground || L(ground.Color) > 0.25) missing = "a menu entry does not paint a dark ground of its own";
         });
         Assert.Null(missing);
         Assert.True(popupBack < 0.25, $"the submenu's popup is light (luminance {popupBack:0.00}), under entries of luminance {entryText:0.00}");

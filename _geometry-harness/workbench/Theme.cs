@@ -259,7 +259,7 @@ internal static class Theme
   <Style TargetType="ToolTip"><Setter Property="Background" Value="#2D2D30"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/></Style>
   <Style TargetType="ContextMenu"><Setter Property="Background" Value="#252526"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/></Style>
   <Style TargetType="MenuItem">
-    <Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="Background" Value="#252526"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="MenuItem">
