@@ -80,7 +80,8 @@ public static class ToolIdentity
         return rec;
     }
 
-    // shutil.which on Windows: the current folder, then PATH, trying the name and each PATHEXT ending.
+    // shutil.which with X_OK on Windows: a direct match needs a PATHEXT suffix; otherwise
+    // try only executable suffixes. An existing DLL is not an executable locator.
     static string? Which(string cmd)
     {
         string dirname = Path.GetDirectoryName(cmd) ?? "";
@@ -95,10 +96,9 @@ public static class ToolIdentity
         }
         string extSource = Environment.GetEnvironmentVariable("PATHEXT") is { Length: > 0 } e ? e : ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC";
         var exts = extSource.Split(';').Where(x => x.Length > 0).ToList();
-        var files = new List<string> { cmd };
+        var files = new List<string>();
+        if (exts.Any(x => cmd.EndsWith(x, StringComparison.OrdinalIgnoreCase))) files.Add(cmd);
         files.AddRange(exts.Select(x => cmd + x));
-        string suffix = Path.GetExtension(cmd).ToUpperInvariant();
-        if (!exts.Any(x => x.ToUpperInvariant() == suffix)) { files.RemoveAt(0); files.Add(cmd); }
         var seen = new HashSet<string>();
         foreach (string dir in path)
         {

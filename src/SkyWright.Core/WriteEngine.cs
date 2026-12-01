@@ -1417,7 +1417,11 @@ public static class WriteEngine
     /// <summary>Stage 2 of the atomic write: swap the staged temp over the target — File.Replace when it exists, a rename when it does not.</summary>
     static void CommitStagedPatch(string tmpPath, string outputPath)
     {
-        try { AtomicFile.Commit(tmpPath, outputPath); }
+        try
+        {
+            PluginCompression.Verify(tmpPath);
+            AtomicFile.Commit(tmpPath, outputPath);
+        }
         finally { CleanupStaged(tmpPath); }
     }
 

@@ -133,12 +133,10 @@ internal sealed class Launcher : IAsyncDisposable
         var inst = OutputFolderPolicy.Full(instance);
         if (!File.Exists(Mo2Instance.IniPath(inst)) && !Directory.Exists(Path.Combine(inst, "profiles")))
             throw new InvalidOperationException($"'{inst}' is not an MO2 instance: it has no ModOrganizer.ini and no profiles folder.");
-        var root = Mo2Instance.LayoutRoot(inst);
-        if (!string.Equals(OutputFolderPolicy.Full(root), inst, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"'{inst}' keeps its mods and profiles in '{root}' (ModOrganizer.ini base_directory), and the probes read <instance>/mods and <instance>/profiles, so a manual run cannot use this instance yet.");
+        var folders = Mo2Instance.Folders(inst);
         var prof = string.IsNullOrWhiteSpace(profile) ? Mo2Instance.ReadSelectedProfile(inst) : profile.Trim();
         if (prof is null) throw new InvalidOperationException($"name a profile of '{inst}'; its ModOrganizer.ini selects none.");
-        var profDir = Path.Combine(root, "profiles", prof);
+        var profDir = Path.Combine(folders.ProfilesDir, prof);
         var modlist = Path.Combine(profDir, "modlist.txt");
         if (!File.Exists(modlist)) throw new InvalidOperationException($"the profile '{prof}' has no modlist.txt at '{profDir}'; name a profile of that instance.");
         string g;
@@ -358,7 +356,7 @@ internal sealed class Launcher : IAsyncDisposable
         if (!ProbeKinds.Contains(c.Kind)) return $"it is not a probe; it {ProbeNames.NotAProbe(c.Kind)}";
         if (c.Held && !c.RequiresExplicitSelection) return c.HeldReason ?? HeldWhy;
         if (Instance is null) return null;
-        var mods = Path.Combine(Mo2Instance.LayoutRoot(Instance), "mods");
+        var mods = Mo2Instance.Folders(Instance).ModsDir;
         if (c.Id == "geometry.bos-overlay")
         {
             var roots = Mods.Where(m => (m.Enabled || m.Selected) && !m.Separator).Select(m => Path.Combine(mods, m.Name)).Append(Path.Combine(Game!, "Data"));
@@ -647,7 +645,7 @@ internal sealed class Launcher : IAsyncDisposable
 
     internal static string[] ProfilesOf(string inst)
     {
-        var dir = Path.Combine(Mo2Instance.LayoutRoot(inst), "profiles");
+        var dir = Mo2Instance.Folders(inst).ProfilesDir;
         return Directory.Exists(dir) ? Directory.GetDirectories(dir).Select(Path.GetFileName).OfType<string>().OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray() : Array.Empty<string>();
     }
 }

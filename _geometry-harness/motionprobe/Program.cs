@@ -123,8 +123,9 @@ if (loose is not null)
 }
 else
 {
-    string profileDir = Path.Combine(instance!, "profiles", profile!), modsDir = Path.Combine(instance!, "mods"),
-           overwriteDir = Path.Combine(instance!, "overwrite"), dataDir = Path.Combine(game!, "Data");
+    var mo2Folders = HarnessTarget.Folders(instance!);
+    string profileDir = Path.Combine(mo2Folders.ProfilesDir, profile!), modsDir = mo2Folders.ModsDir,
+           overwriteDir = mo2Folders.OverwriteDir, dataDir = Path.Combine(game!, "Data");
     var cfg = HarnessOrderCli.Resolve(profile!, profileDir, modsDir, dataDir, overwriteDir, game!, order!, null, null);
     if (cfg.Refused) { Console.Error.WriteLine(cfg.RefusedReason); return 2; }
     assets = AssetResolver.Build(overwriteDir, modsDir, dataDir, cfg.EnabledMods, cfg.Archives.Archives);

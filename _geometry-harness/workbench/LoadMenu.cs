@@ -40,8 +40,15 @@ internal static class LoadMenu
 
     static void Mo2Profile()
     {
+        string? profiles = null;
+        try
+        {
+            if (Shell.Launcher.Instance is { } instance)
+                profiles = SkyWright.Core.Mo2Instance.Folders(instance).ProfilesDir;
+        }
+        catch (Exception ex) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); Say(ex.Message); return; }
         var d = new Microsoft.Win32.OpenFolderDialog { Title = "Choose an MO2 profile folder (profiles\\<name>), or an MO2 instance folder for its selected profile",
-                                                       InitialDirectory = Shell.Launcher.Instance is { } i && Directory.Exists(Path.Combine(i, "profiles")) ? Path.Combine(i, "profiles") : null };
+                                                       InitialDirectory = Directory.Exists(profiles) ? profiles : null };
         if (d.ShowDialog() == true) _ = OpenAsync(d.FolderName);
     }
 
@@ -66,7 +73,7 @@ internal static class LoadMenu
     /// <summary>Open a path as the Load choices do: a profile goes to the Start tab's mod list as well as to its world.</summary>
     internal static async Task OpenAsync(string path)
     {
-        if (ProfileReader.Parse(path) is { } p)
+        if (ProfileReader.Parse(path, Shell.Launcher.Instance) is { } p)
         {
             try { Say(await Shell.Launcher.OpenProfileAsync("free", p.Instance, p.Profile, null)); LauncherView.Fill(); }
             catch (InvalidOperationException ex) { Say(ex.Message); return; }

@@ -10,7 +10,8 @@ internal readonly record struct AssetCapture(AssetResolver.AssetView View, IRead
 }
 
 /// <summary>The four MO2 roots, taken in one <c>_gate</c> hold after the roots are derived.</summary>
-internal readonly record struct Mo2Roots(string ProfileDir, string DataDir, string ModsDir, string OverwriteDir);
+internal readonly record struct Mo2Roots(string ProfileDir, string DataDir, string ModsDir, string OverwriteDir,
+                                        IReadOnlyList<string>? InstanceRoots = null);
 
 /// <summary>The head members areas share; contract in docs/architecture/load-order-service.md.</summary>
 internal interface ILoadOrderHost

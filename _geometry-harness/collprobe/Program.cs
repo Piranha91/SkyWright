@@ -25,9 +25,10 @@ using var __run = RunLog.BeginProcess("collprobe", args);
 
 string Instance = HarnessTarget.Require(HarnessTarget.Instance, "MO2 instance directory", "instance");
 string GamePath = HarnessTarget.Require(HarnessTarget.Game, "game directory", "game");
-string profileDir = Path.Combine(Instance, "profiles", HarnessTarget.Require(HarnessTarget.Profile, "MO2 profile name", "profile"));
-string modsDir = Path.Combine(Instance, "mods");
-string overwriteDir = Path.Combine(Instance, "overwrite");
+var mo2Folders = HarnessTarget.Folders(Instance);
+string profileDir = Path.Combine(mo2Folders.ProfilesDir, HarnessTarget.Require(HarnessTarget.Profile, "MO2 profile name", "profile"));
+string modsDir = mo2Folders.ModsDir;
+string overwriteDir = mo2Folders.OverwriteDir;
 string dataDir = Path.Combine(GamePath, "Data");
 string vanilla = Path.Combine(dataDir, "Skyrim.esm");
 

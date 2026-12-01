@@ -171,7 +171,7 @@ internal static class Recheck
     internal static string ModsEntry(string patchFolder, string instance)
     {
         var f = SkyWright.Core.OutputFolderPolicy.Full(patchFolder);
-        var mods = SkyWright.Core.OutputFolderPolicy.Full(Path.Combine(SkyWright.Core.Mo2Instance.LayoutRoot(instance), "mods"));
+        var mods = SkyWright.Core.OutputFolderPolicy.Full(SkyWright.Core.Mo2Instance.Folders(instance).ModsDir);
         return string.Equals(Path.GetDirectoryName(f), mods, StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(f) : f;
     }
 
@@ -513,8 +513,9 @@ internal static class Recheck
         try
         {
             ct.ThrowIfCancellationRequested();
-            string mods = Path.Combine(instance, "mods"), data = Path.Combine(game, "Data"), overwrite = Path.Combine(instance, "overwrite");
-            var current = HarnessOrderCli.Resolve(profile, Path.Combine(instance, "profiles", profile), mods, data, overwrite, game, order, null, null);
+            var mo2Folders = SkyWright.Core.Mo2Instance.Folders(instance);
+            string mods = mo2Folders.ModsDir, data = Path.Combine(game, "Data"), overwrite = mo2Folders.OverwriteDir;
+            var current = HarnessOrderCli.Resolve(profile, Path.Combine(mo2Folders.ProfilesDir, profile), mods, data, overwrite, game, order, null, null);
             if (current.Refused) return run with { Refused = current.RefusedReason };
             var actual = run.Inputs!.Configuration;
             run = RouteCutProof.Bind(run, current.Identity(actual.Population, actual.State), question);

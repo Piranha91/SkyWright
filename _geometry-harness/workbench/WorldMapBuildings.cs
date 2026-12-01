@@ -20,8 +20,9 @@ internal sealed class BuildingMeshes : IDisposable
     /// order file's, as the probes build it.</summary>
     internal static BuildingMeshes For(LoadOrderSpec o)
     {
-        string profileDir = Path.Combine(o.Instance, "profiles", o.Profile), mods = Path.Combine(o.Instance, "mods"),
-               overwrite = Path.Combine(o.Instance, "overwrite"), data = Path.Combine(o.Game, "Data");
+        var mo2Folders = SkyWright.Core.Mo2Instance.Folders(o.Instance);
+        string profileDir = Path.Combine(mo2Folders.ProfilesDir, o.Profile), mods = mo2Folders.ModsDir,
+               overwrite = mo2Folders.OverwriteDir, data = Path.Combine(o.Game, "Data");
         if (o.OrderFile is null)
         {
             var comp = Mo2LoadOrder.ReadComposition(profileDir);

@@ -8,12 +8,13 @@ namespace SkyWright.Patch;
 /// <summary>Owns the load-order resolver's lifecycle and is the one place the tools reach the core engines; contract in docs/architecture/load-order-service.md.</summary>
 public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHost, IReadHost, IOutputHost, IWriteHost
 {
+    IReadOnlyList<string> _outputInstanceRoots = Array.Empty<string>();
     string? _instanceDir;                          // INSTANCE-mode source of truth; null in explicit/unconfigured mode
     string _dataDir;                               // DERIVED (instance mode) or configured (explicit); mutable for a live profile switch
     string _modsDir;
     string _profileDir;
     string _profileName;                           // the active profile (instance mode: from selected_profile)
-    string _overwriteDir = "";                     // MO2's overwrite layer (instance mode: derived; explicit mode: none)
+    string _overwriteDir = "";                     // MO2's overwrite layer, derived from an instance or explicitly supplied
     bool _configured;                              // false ⇒ tools return the trained prompt instead of resolving
     readonly UserConfigStore _store;               // the sole owner of houseCARL.user.json (MO2 instance dir + tool paths)
     readonly InPlaceConsent _inPlaceConsent;       // the in-place consent over _store; writes and assets take it through the door
@@ -74,9 +75,31 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         => new(string.IsNullOrWhiteSpace(instanceDir) ? null : instanceDir.Trim(),
                "", "", "", configured: !string.IsNullOrWhiteSpace(instanceDir), maxPlugins, store);
 
-    /// <summary>EXPLICIT mode (dev override): the three roots are configured directly; no ModOrganizer.ini is read.</summary>
-    public static LoadOrderService WithExplicitPaths(string dataDir, string modsDir, string profileDir, int maxPlugins, UserConfigStore store)
-        => new(null, dataDir, modsDir, profileDir, configured: true, maxPlugins, store);
+    /// <summary>EXPLICIT mode: the three roots are configured directly. Optional instanceRoots come from
+    /// Mo2FolderPaths (actual instance first); its folder owner supplies overwrite, even before MO2 creates it.
+    /// A directly supplied overwriteDir must exist and agree with that owner when both are given.
+    /// With neither, the view is isolated: no instance or overwrite is inferred from its folders.</summary>
+    public static LoadOrderService WithExplicitPaths(string dataDir, string modsDir, string profileDir, int maxPlugins, UserConfigStore store,
+                                                     string[]? instanceRoots = null, string? overwriteDir = null)
+    {
+        var folders = instanceRoots is { Length: > 0 } ? Mo2Instance.Folders(instanceRoots[0]) : null;
+        string? explicitPath = null;
+        if (overwriteDir is not null)
+        {
+            if (string.IsNullOrWhiteSpace(overwriteDir) || !Path.IsPathFullyQualified(overwriteDir))
+                throw new InvalidOperationException($"The overwrite folder '{overwriteDir}' needs an absolute path to an existing directory.");
+            explicitPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(overwriteDir));
+            if (folders is not null && !PathEq(explicitPath, folders.OverwriteDir))
+                throw new InvalidOperationException($"The explicit overwrite folder '{explicitPath}' disagrees with the instance's overwrite folder '{folders.OverwriteDir}'; use the instance's folder or open an isolated view.");
+            if (!Directory.Exists(explicitPath))
+                throw new InvalidOperationException($"The explicit overwrite folder '{explicitPath}' does not exist; name an existing directory.");
+        }
+        return new(null, dataDir, modsDir, profileDir, configured: true, maxPlugins, store)
+        {
+            _overwriteDir = folders?.OverwriteDir ?? explicitPath ?? "",
+            _outputInstanceRoots = folders?.InstanceRoots ?? Array.Empty<string>()
+        };
+    }
 
     public void Dispose()
     {
@@ -825,6 +848,7 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         if (!ReResolve(new(ProfileDir: p.ProfileDir, DataDir: p.DataDir, ModsDir: p.ModsDir, OverwriteDir: p.OverwriteDir))) return true;
         _iniStamp = iniStamp;                                     // advance only once the new roots are published
         _profileDir = p.ProfileDir; _modsDir = p.ModsDir; _dataDir = p.DataDir; _profileName = p.ProfileName; _overwriteDir = p.OverwriteDir;
+        _outputInstanceRoots = p.InstanceRoots.ToArray();
         System.Threading.Interlocked.Increment(ref _gameRootsGen);   // the game roots moved → the runtime memo re-probes
         InvalidateClassParents();                                // the mods tree may have moved — drop the cached hierarchy with it
         return true;
@@ -882,6 +906,7 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         var iniStamp = FileStamp.Of(Mo2Instance.IniPath(_instanceDir)); // stat BEFORE the read: an ini write during/after Resolve is caught next call
         var p = Mo2Instance.Resolve(_instanceDir);               // throws, naming the missing piece, if this is not a usable instance
         _profileDir = p.ProfileDir; _modsDir = p.ModsDir; _dataDir = p.DataDir; _profileName = p.ProfileName; _overwriteDir = p.OverwriteDir;
+        _outputInstanceRoots = p.InstanceRoots.ToArray();
         _iniStamp = iniStamp;
         InvalidateClassParents();                                // _modsDir just gained a value — a cache built before derivation is baseline-only
     }
@@ -905,10 +930,11 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     OutputRoots ILoadOrderHost.ConfiguredRoots() => ConfiguredRoots();
 
     /// <summary>The four roots as they stand; caller holds <see cref="_gate"/>.</summary>
-    Mo2Roots RootsLocked() => new(ProfileDir: _profileDir, DataDir: _dataDir, ModsDir: _modsDir, OverwriteDir: _overwriteDir);
+    Mo2Roots RootsLocked() => new(ProfileDir: _profileDir, DataDir: _dataDir, ModsDir: _modsDir, OverwriteDir: _overwriteDir, InstanceRoots: _outputInstanceRoots);
 
     static bool PathEq(string a, string b) =>
-        string.Equals(a.TrimEnd('\\', '/'), b.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        string.Equals(string.IsNullOrEmpty(a) ? a : OutputFolderPolicy.Full(a),
+            string.IsNullOrEmpty(b) ? b : OutputFolderPolicy.Full(b), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether houseCARL has an MO2 location to resolve against.</summary>
     public bool IsConfigured { get { lock (_gate) { return _configured; } } }
@@ -1010,6 +1036,7 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
             _instanceDir = paths.InstanceDir;
             _dataDir = paths.DataDir; _modsDir = paths.ModsDir; _profileDir = paths.ProfileDir; _profileName = paths.ProfileName;
             _overwriteDir = paths.OverwriteDir;
+            _outputInstanceRoots = paths.InstanceRoots.ToArray();
             _iniStamp = iniStamp;
             _configured = true;
             _resolver?.Dispose(); _resolver = null;              // force a rebuild against the new instance on the next query

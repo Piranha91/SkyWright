@@ -65,8 +65,9 @@ if (emitPath is null) { Console.Error.WriteLine("recordprobe: no --emit OUT.json
 Instance = HarnessTarget.Require(Instance, "MO2 instance directory", "instance", "--instance");
 GamePath = HarnessTarget.Require(GamePath, "game directory", "game", "--game");
 profileName = HarnessTarget.Require(profileName, "MO2 profile name", "profile", "--profile");
-string profileDir = Path.Combine(Instance, "profiles", profileName), modsDir = Path.Combine(Instance, "mods");
-string overwriteDir = Path.Combine(Instance, "overwrite"), dataDir = Path.Combine(GamePath, "Data");
+var mo2Folders = HarnessTarget.Folders(Instance);
+string profileDir = Path.Combine(mo2Folders.ProfilesDir, profileName), modsDir = mo2Folders.ModsDir;
+string overwriteDir = mo2Folders.OverwriteDir, dataDir = Path.Combine(GamePath, "Data");
 
 var sw = Stopwatch.StartNew();
 var costs = new RecordCosts();
@@ -142,7 +143,8 @@ IReadOnlyList<string>? AssetLinks(string formid, string plugin)
 }
 try
 {
-    using var svc = costs.Measure("source-initialization", () => HousecarlCalls.Open(dataDir, modsDir, view, hcData, CorpusRulebook.CorpusPath));
+    using var svc = costs.Measure("source-initialization", () => HousecarlCalls.Open(dataDir, modsDir, view, hcData, CorpusRulebook.CorpusPath,
+        instanceRoots: mo2Folders.InstanceRoots));
     Func<string, IReadOnlyDictionary<string, object?>, string> OwnView(IReadOnlyList<string> mods)
     {
         string key = string.Join("|", mods);

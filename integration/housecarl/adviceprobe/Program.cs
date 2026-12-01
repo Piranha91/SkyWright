@@ -284,9 +284,10 @@ foreach (var wid in withIds)
 // ---------------------------------------------------------------------------------------------------------
 __run.Stage("resolve", "resolving names against the instance", 1, "instances");
 
-string profileDir = Path.Combine(Instance, "profiles", profileName);
-string modsDir = Path.Combine(Instance, "mods");
-string overwriteDir = Path.Combine(Instance, "overwrite");
+var mo2Folders = HarnessTarget.Folders(Instance);
+string profileDir = Path.Combine(mo2Folders.ProfilesDir, profileName);
+string modsDir = mo2Folders.ModsDir;
+string overwriteDir = mo2Folders.OverwriteDir;
 string dataDir = Path.Combine(GamePath, "Data");
 
 // Exempt from the missing-master refusal (ruling 12): only mod metadata is read to write rules; no record is read.

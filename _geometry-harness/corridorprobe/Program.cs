@@ -112,8 +112,9 @@ catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
 if (mode is "arms" or "cut")
 {
     string mmInstance = HarnessTarget.Require(HarnessTarget.Instance, "MO2 instance directory", "instance");
-    string mmProfile = Path.Combine(mmInstance, "profiles", HarnessTarget.Require(HarnessTarget.Profile, "MO2 profile name", "profile"));
-    string mmMods = Path.Combine(mmInstance, "mods"), mmOverwrite = Path.Combine(mmInstance, "overwrite");
+    var mmFolders = HarnessTarget.Folders(mmInstance);
+    string mmProfile = Path.Combine(mmFolders.ProfilesDir, HarnessTarget.Require(HarnessTarget.Profile, "MO2 profile name", "profile"));
+    string mmMods = mmFolders.ModsDir, mmOverwrite = mmFolders.OverwriteDir;
     var mmOrder = Mo2LoadOrder.Build(mmProfile, mmMods, dataDir, mmOverwrite);
     if (OrderMasters.RefusalForProfile(mmProfile, mmMods, dataDir, mmOverwrite, mmOrder.OrderedPaths) is { } missingMaster)
     { Console.Error.WriteLine(missingMaster); return 2; }
@@ -124,8 +125,9 @@ if (mode is "arms" or "cut")
 var pluginPath = HarnessShared.PluginOpen.Locate(plugin, dataDir, () =>
 {
     string inst = HarnessTarget.Require(HarnessTarget.Instance, "MO2 instance directory", "instance");
-    string prof = Path.Combine(inst, "profiles", HarnessTarget.Require(HarnessTarget.Profile, "MO2 profile name", "profile"));
-    return Mo2LoadOrder.Build(prof, Path.Combine(inst, "mods"), dataDir, Path.Combine(inst, "overwrite")).OrderedPaths;
+    var orderFolders = HarnessTarget.Folders(inst);
+    string prof = Path.Combine(orderFolders.ProfilesDir, HarnessTarget.Require(HarnessTarget.Profile, "MO2 profile name", "profile"));
+    return Mo2LoadOrder.Build(prof, orderFolders.ModsDir, dataDir, orderFolders.OverwriteDir).OrderedPaths;
 });
 if (pluginPath is null) { Console.Error.WriteLine(HarnessShared.PluginOpen.NotLocated(plugin, dataDir)); return 2; }
 ISkyrimModGetter mod;
@@ -238,8 +240,9 @@ if (mode == "arms" || mode == "cut")
 {
     // ---- the VFS, for the obstacles' meshes ----
     string Instance = HarnessTarget.Require(HarnessTarget.Instance, "MO2 instance directory", "instance");
-    string profileDir = Path.Combine(Instance, "profiles", HarnessTarget.Require(HarnessTarget.Profile, "MO2 profile name", "profile"));
-    string modsDir = Path.Combine(Instance, "mods"), overwriteDir = Path.Combine(Instance, "overwrite");
+    var mo2Folders = HarnessTarget.Folders(Instance);
+    string profileDir = Path.Combine(mo2Folders.ProfilesDir, HarnessTarget.Require(HarnessTarget.Profile, "MO2 profile name", "profile"));
+    string modsDir = mo2Folders.ModsDir, overwriteDir = mo2Folders.OverwriteDir;
     var comp = Mo2LoadOrder.ReadComposition(profileDir);
     var arch = ArchiveDiscovery.Discover(profileDir, modsDir, dataDir, overwriteDir, GamePath);
     using var assets = AssetResolver.Build(overwriteDir, modsDir, dataDir, comp.EnabledMods, arch.Archives);
