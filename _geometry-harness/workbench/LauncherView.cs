@@ -554,6 +554,8 @@ internal static class LauncherView
         // the top strip: checks finished of checks planned, and the scan's time since it started
         if (running) Loading.Set("run", ScanPipeline.TopLine(m), ScanPipeline.Bar(m));
         else if (done && m.Phase == "done") Loading.Set("run", ScanPipeline.TopLine(m), 1);
+        // a stopped or failed scan keeps its line (where it stopped, and its time, which no longer moves)
+        else if (L.RunFolder is not null && m.Phase is "stopped" or "failed" && L.RunState is "aborted" or "refused") Loading.Set("run", ScanPipeline.TopLine(m), ScanPipeline.Bar(m));
         else Loading.Clear("run");
     }
 

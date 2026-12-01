@@ -60,8 +60,10 @@ internal static class PipelineView
         // Getting ready: four parts, the one going now working
         var prep = Tubes["prep"];
         bool prepDone = m.PrepPart >= 4;
-        Set(prep, ready ? 0 : prepDone ? 1 : m.PrepPart / 4.0, !ready && !prepDone ? 0.25 : 0, ready ? "ready" : prepDone ? "done" : "active", ready,
-            ready ? "" : prepDone ? "done" : PipeModel.PrepWords[m.PrepPart], null);
+        // a scan stopped or failed while getting ready: that step says so and its stripes stop
+        bool halted = m.Phase is "stopped" or "failed";
+        Set(prep, ready ? 0 : prepDone ? 1 : m.PrepPart / 4.0, !ready && !prepDone && !halted ? 0.25 : 0, ready ? "ready" : prepDone || halted ? "done" : "active", ready,
+            ready ? "" : prepDone ? "done" : halted ? (m.Phase == "stopped" ? "stopped" : "did not finish") : PipeModel.PrepWords[m.PrepPart], null);
         row++;
         foreach (var c in m.Checks)
         {
