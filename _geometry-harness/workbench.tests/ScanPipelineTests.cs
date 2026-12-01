@@ -530,6 +530,32 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("found something", route.Result);
     }
 
+    /// <summary>Review of round 3, should-fix 1: a check runcontrol refused to start (ledger blocked(...), as lighting was in
+    /// the lane's real two-mod scan) is not "did not finish": it could not run here, it counts as finished, and it carries
+    /// the receipt's own sentence (runcontrol owns it) for its tooltip and Details.</summary>
+    [Fact]
+    public void ACheckRuncontrolRefusedToStartCouldNotRunHereAndSaysTheReceiptsSentence()
+    {
+        const string Why = "Without the selected mods the profile loads only what the selection itself needs, so nothing can clash with it; scan a profile with other mods.";
+        Pipe("bundle", ended: true);
+        foreach (var id in RecordedOrder.Where(i => i is not "geometry.bos-overlay" and not "environment.lighting"))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
+        PlanJson(null, ("environment.lighting", "not-planned", "planned"));
+        _ledger["environment.lighting__candidate-01"] = new { checkId = "environment.lighting", armId = "candidate-01", part = (string?)null, status = "blocked(lighting-arrangements)",
+            detector = (string?)null, receiptPath = "receipts/environment.lighting__candidate-01.json" };
+        Directory.CreateDirectory(Path.Combine(_run, "evaluation", "receipts"));
+        File.WriteAllText(Path.Combine(_run, "evaluation", "receipts", "environment.lighting__candidate-01.json"),
+            JsonSerializer.Serialize(new { checkId = "environment.lighting", result = new { execution = "blocked(lighting-arrangements)", note = Why } }));
+        var m = Read(1500, ended: true);
+        var light = m.Checks.Single(c => c.Id == "environment.lighting");
+        Assert.Equal("blocked", light.State);
+        Assert.Equal("could not run here", light.Result);
+        Assert.Equal(Why, light.Why);
+        Assert.Equal(m.Planned, m.Done);
+        Assert.Equal("done", m.Phase);
+        Assert.Equal("\"Orphaned or blocked lights\" could not run here: " + Why, StartPage.BlockedLine(light.Name, light.Why));
+    }
+
     [Fact]
     public void AFinishedScanCarriesEachChecksClashesToReview()
     {

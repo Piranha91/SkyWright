@@ -19,9 +19,12 @@ internal sealed record PipeRun(string State, double Seconds = 0, double? Fractio
 }
 
 /// <summary>One check in the channel with its two runs (without the selected mods, with them). State: waiting, running,
-/// done, failed, stopped or bypass. Found is the number of clashes to review once the run's results are open; Result is the
-/// run's own word when no count is known ("found something", "nothing found").</summary>
-internal sealed record PipeCheck(string Id, string Name, bool Sweep, string State, PipeRun Without, PipeRun With, string? Bypass, string? Result = null, int? Found = null);
+/// done, failed, stopped, blocked (runcontrol refused to start it here, which is not a crash) or bypass. Found is the
+/// number of clashes to review once the run's results are open; Result is the run's own word when no count is known
+/// ("found something", "nothing found", "could not run here"). Why is runcontrol's own sentence on a blocked check, read
+/// from its receipt (the sentence's one owner); null otherwise.</summary>
+internal sealed record PipeCheck(string Id, string Name, bool Sweep, string State, PipeRun Without, PipeRun With, string? Bypass, string? Result = null, int? Found = null,
+    string? Why = null);
 
 /// <summary>The whole scan as the channel draws it. Phase: ready, preparing, checking, collecting, done, stopped or failed.
 /// PrepPart is the preparation step going now (0..3: reading the mods, setting up the load orders, checking they load,
@@ -186,6 +189,8 @@ internal static class ScanPipeline
             // its probes take turns
             if (rows.Any(r => r.Status == "running")) return fromRecords;
             if (rows.All(r => r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "excluded")) return new PipeRun("na");
+            // runcontrol refused to start it on this setup (blocked(...)): it never ran, which is not a failure of the check
+            if (rows.All(r => Blocked(r.Status) || r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "excluded")) return new PipeRun("blocked", fromRecords.Seconds);
             if (rows.All(r => r.Status is "completed" or "reused" or "not-applicable")) return fromRecords with { State = "done", Fraction = null, Count = null, Pass = null };
             return fromRecords with { State = "failed" };
         }
@@ -219,16 +224,21 @@ internal static class ScanPipeline
                 if (!planned.Any(Base) && without.State == "waiting") without = new PipeRun("na");
                 if (!planned.Any(a => !Base(a)) && with.State == "waiting") with = new PipeRun("na");
             }
+            bool Over(PipeRun r) => r.Settled || r.State == "blocked";
             string state = without.State == "failed" || with.State == "failed" ? "failed"
                 : without.State == "running" || with.State == "running" ? "running"
+                : (without.State == "blocked" || with.State == "blocked") && Over(without) && Over(with) ? "blocked"
                 : without.Settled && with.Settled ? "done"
                 : without.State == "stopped" || with.State == "stopped" ? "stopped"
                 // one setup done and the other not begun (the sweep runs every baseline first): waiting, half full
                 : "waiting";
-            string? result = state is "done" or "failed" ? Result(rows) : null;
-            checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, state, without, with, null, result, state == "done" && found is not null && found.TryGetValue(p.Id, out var n) ? n : null));
+            string? result = state is "done" or "failed" or "blocked" ? Result(rows) : null;
+            // why runcontrol refused it: the receipt's own sentence (runcontrol owns it; it is read, never copied here)
+            string? why = state == "blocked" ? rows.Where(r => Blocked(r.Status) && r.ReceiptPath is not null)
+                .Select(r => Cached(Path.Combine(runDir, "evaluation", r.ReceiptPath!), ReceiptNote)).FirstOrDefault(n => n.Length > 0) : null;
+            checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, state, without, with, null, result, state == "done" && found is not null && found.TryGetValue(p.Id, out var n) ? n : null, why));
         }
-        int doneCount = checks.Count(c => c.State is "done" or "failed");
+        int doneCount = checks.Count(c => c.State is "done" or "failed" or "blocked");
         int planned2 = checks.Count(c => c.State != "bypass");
         var current = checks.FirstOrDefault(c => c.State == "running")?.Name;
         bool allDone = doneCount == planned2;
@@ -246,11 +256,30 @@ internal static class ScanPipeline
     static string? Result(IReadOnlyList<Row> rows)
     {
         if (rows.Count == 0) return null;
-        if (rows.Any(r => r.Status is not ("completed" or "reused" or "not-applicable" or "skipped-user" or "not-opted-in" or "running"))) return "did not finish";
+        var other = rows.Where(r => r.Status is not ("completed" or "reused" or "not-applicable" or "skipped-user" or "not-opted-in" or "running")).ToList();
+        if (other.Count > 0 && other.All(r => Blocked(r.Status)) && !rows.Any(r => r.Status is "completed" or "reused")) return "could not run here";
+        if (other.Count > 0) return "did not finish";
         return rows.Any(r => r.Arm != "baseline" && r.Detector == "finding") ? "found something" : "nothing found";
     }
 
-    sealed record Row(string Check, string Arm, string? Part, string Status, string? Detector);
+    /// <summary>A ledger status runcontrol gives a check it refused to start (<c>blocked(…)</c>).</summary>
+    static bool Blocked(string status) => status.StartsWith("blocked(", StringComparison.Ordinal);
+
+    /// <summary>A receipt's own sentence on its result (<c>result.note</c>), or "" when it has none.</summary>
+    static string ReceiptNote(string path)
+    {
+        if (!File.Exists(path)) return "";
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var d = JsonDocument.Parse(fs);
+            return d.RootElement.TryGetProperty("result", out var r) && r.ValueKind == JsonValueKind.Object && r.TryGetProperty("note", out var n) && n.ValueKind == JsonValueKind.String
+                ? n.GetString()!.Trim() : "";
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return ""; }
+    }
+
+    sealed record Row(string Check, string Arm, string? Part, string Status, string? Detector, string? ReceiptPath = null);
 
     static List<Row> Ledger(string path)
     {
@@ -265,7 +294,7 @@ internal static class ScanPipeline
             static string? S(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             foreach (var p in e.EnumerateObject())
                 if (p.Value.ValueKind == JsonValueKind.Object && S(p.Value, "checkId") is { } c && S(p.Value, "armId") is { } a)
-                    rows.Add(new Row(c, a, S(p.Value, "part"), S(p.Value, "status") ?? "", S(p.Value, "detector")));
+                    rows.Add(new Row(c, a, S(p.Value, "part"), S(p.Value, "status") ?? "", S(p.Value, "detector"), S(p.Value, "receiptPath")));
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }   // being rewritten: read next tick
         return rows;

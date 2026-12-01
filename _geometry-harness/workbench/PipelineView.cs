@@ -119,14 +119,17 @@ internal static class PipelineView
                     "done" when m.Phase == "done" => c.Found is { } n ? (n > 0 ? $"{n} to review" : "nothing found") : c.Result ?? "done",
                     "done" => "done",
                     "failed" => "did not finish",
+                    "blocked" => "could not run here",
                     "stopped" => "stopped",
                     _ => "",
                 };
                 bool pill = m.Phase == "done" && (c.Found is > 0 || c.Found is null && c.Result == "found something");
                 bool off = ready && c.Bypass == "switched off";
-                Set(t, off ? 0 : k, w,ready ? "ready" : c.State switch { "done" => "done", "running" => "active", "failed" or "stopped" => "done", _ => "wait" },
+                Set(t, off ? 0 : k, w,ready ? "ready" : c.State switch { "done" => "done", "running" => "active", "failed" or "stopped" or "blocked" => "done", _ => "wait" },
                     ready, status, pill ? status : null, failed: c.State == "failed");
                 if (t.Switch is { } sw) sw.IsChecked = c.Bypass is null;
+                // a check runcontrol refused to start says why in its tooltip, in runcontrol's own sentence
+                if (t.Shell.Parent is FrameworkElement holder) holder.ToolTip = c.Why is { } why ? (Says(c.Id) is { } says ? says + Environment.NewLine + Environment.NewLine : "") + why : Says(c.Id);
             }
             else if (Lines.TryGetValue(c.Id, out var line)) line.Background = B(Passed(m, c.Id) ? Blue : Grey);
         }
@@ -143,12 +146,12 @@ internal static class PipelineView
     static bool Passed(PipeModel m, string id)
     {
         if (id == "prep") return m.PrepPart >= 4 && m.Phase != "ready";
-        if (id == "sweep") return m.Checks.Where(c => c.Sweep && c.Bypass is null).All(c => c.State is "done" or "failed");
+        if (id == "sweep") return m.Checks.Where(c => c.Sweep && c.Bypass is null).All(c => c.State is "done" or "failed" or "blocked");
         int i = m.Checks.ToList().FindIndex(c => c.Id == id);
         if (i < 0) return false;
         var c = m.Checks[i];
         if (c.Bypass is not null) return i == 0 ? Passed(m, "prep") : Passed(m, m.Checks[i - 1].Sweep ? "sweep" : m.Checks[i - 1].Id);
-        return c.State is "done" or "failed";
+        return c.State is "done" or "failed" or "blocked";
     }
 
     static void Build(PipeModel m, bool ready)

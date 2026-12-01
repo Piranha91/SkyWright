@@ -484,6 +484,8 @@ internal static class LauncherView
         if (_started is { } st && _startedFolder == L.RunFolder) said.Add(st);
         if (!running && L.RunState == "refused" && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
         else if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
+        // a check runcontrol refused to start: runcontrol's own sentence, read from its receipt
+        foreach (var c in m.Checks.Where(c => c.State == "blocked")) said.Add(StartPage.BlockedLine(c.Name, c.Why));
         if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
         if (NotHereLine() is { } nh) said.Add(nh);
         DetailsText.Text = string.Join(Environment.NewLine + Environment.NewLine, said);
@@ -623,6 +625,11 @@ internal static class StartPage
     internal static string ReadyLine(int ticked) => ticked > 1
         ? $"Every check runs on the {ticked} ticked mods unless you switch it off below."
         : "Every check runs unless you switch it off below.";
+
+    /// <summary>Details' line on a check runcontrol refused to start here: its title and runcontrol's own sentence (from the
+    /// check's receipt), or the title alone when the receipt gives none.</summary>
+    internal static string BlockedLine(string title, string? why) =>
+        why is { Length: > 0 } w ? $"\"{title}\" could not run here: {w}" : $"\"{title}\" could not run here.";
 
     internal const string BlockedTip ="This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";
 
