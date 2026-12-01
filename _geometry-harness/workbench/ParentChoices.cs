@@ -13,12 +13,14 @@ internal sealed record SentChoices(WriteTarget Target, IReadOnlyList<ParentTake>
 /// <summary>The modder's choices for the parent records a write carries, made in the record conflict view: held per write
 /// target (the load order) and record, never per patch file name, so every write the app makes of the staged edits (the
 /// commit, a nudge trial, a batch proof, a repair) carries the same choices, and another profile's write carries none.
-/// They are cleared when the scene changes (<see cref="Clear"/>), and after the commit only those that write sent.</summary>
+/// They live as long as the load order does: another scene on the same target keeps them, a change of target clears them
+/// (<see cref="Follow"/>), and after a write only those it sent go; the gate still catches a choice that no longer fits.</summary>
 internal static class ParentChoices
 {
     static readonly object Gate = new();
     static readonly Dictionary<(WriteTarget Target, FormKey Record), (IReadOnlyList<ParentTake> Takes, long Version)> Held = new();
     static long _clock;
+    static WriteTarget? _target;
 
     /// <summary>Raised when any choice is offered, dropped or cleared (the count beside Write patch follows it).</summary>
     internal static event Action? Changed;
@@ -64,7 +66,20 @@ internal static class ParentChoices
         Changed?.Invoke();
     }
 
-    /// <summary>Every choice is forgotten: the scene closed or another one opened (its load order may differ).</summary>
+    /// <summary>The app now works on <paramref name="target"/> (a scene opened, or the launcher's profile chosen): the same
+    /// target keeps every choice; another target (instance, profile, game, Output Folder) forgets them. Null (no target) keeps them.</summary>
+    internal static void Follow(WriteTarget? target)
+    {
+        if (target is null) return;
+        bool clear;
+        lock (Gate) { clear = ClearsFor(_target, target); _target = target; }
+        if (clear) Clear();
+    }
+
+    /// <summary>Whether moving from <paramref name="was"/> to <paramref name="now"/> forgets the choices: only a change of target.</summary>
+    internal static bool ClearsFor(WriteTarget? was, WriteTarget now) => was is not null && was != now;
+
+    /// <summary>Every choice is forgotten (the target changed).</summary>
     internal static void Clear()
     {
         lock (Gate) Held.Clear();

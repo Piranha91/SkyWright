@@ -380,8 +380,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _window.Width = Math.Max(w, Shell.MinWidth); _window.Height = Math.Max(h, Shell.MinHeight);
         }
         Shell.Current = this;
-        // the record view's choices belong to one scene's load order: a new scene starts with none
-        ParentChoices.Clear();
+        // the record view's choices live as long as the load order does: another scene on the same target keeps them, a
+        // scene on another target starts with none (the gate still catches a choice that no longer fits)
+        ParentChoices.Follow(TargetFromEnv());
         // the count beside Write patch follows every staged or removed edit and every choice made in the record view
         _session.Changed += _ => ScheduleParentCount();
         ParentChoices.Changed += ScheduleParentCount;
@@ -447,7 +448,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         System.Windows.Media.CompositionTarget.Rendering -= tick;
         Shell.Current = null;
         ParentChoices.Changed -= ScheduleParentCount;
-        ParentChoices.Clear();
         ResultDetail.OpenParentCell = null;   // a results row's Parent cell record opens nothing once its scene is gone
         RecordConflictWindow.CloseAll();
         SceneDirector.SceneClosed();
@@ -3017,7 +3017,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         get => _manualTarget;
         // another profile: the record view's choices were made for the old load order
-        set { if (value != _manualTarget) ParentChoices.Clear(); _manualTarget = value; }
+        set { ParentChoices.Follow(value); _manualTarget = value; }
     }
     static WriteTarget? _manualTarget;
 

@@ -351,6 +351,18 @@ public sealed class ParentGateTests : IDisposable
         Assert.Empty(Directory.GetFiles(Output, Plugin, SearchOption.AllDirectories));
     }
 
+    /// <summary>The owner's item 1 (ruled): choices live as long as the load order does. Another scene on the same target
+    /// keeps them; a change of target (instance, profile) forgets them; a first target forgets nothing.</summary>
+    [Fact]
+    public void ChoicesLiveAsLongAsTheTarget()
+    {
+        Assert.False(ParentChoices.ClearsFor(Target, Target));
+        Assert.False(ParentChoices.ClearsFor(Target, new WriteTarget(Instance, "Default", Data, Output)));   // the same target, made again
+        Assert.False(ParentChoices.ClearsFor(null, Target));
+        Assert.True(ParentChoices.ClearsFor(Target, Target with { Profile = "Other" }));
+        Assert.True(ParentChoices.ClearsFor(Target, Target with { Instance = Instance + "2" }));
+    }
+
     [Fact]
     public void ChoicesAreHeldPerLoadOrderAndRecord()
     {
