@@ -7,15 +7,16 @@ from __future__ import annotations
 
 import json
 import hashlib
+import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import skywright_paths as SW
-import buildlayout
 from evalrecords import Session
 
 FIXTURES = HERE / "fixtures" / "owned_reader"
@@ -28,12 +29,16 @@ class OwnedReaderTests(unittest.TestCase):
         self.scratch = tempfile.TemporaryDirectory(prefix="sw-reader-")
         self.addCleanup(self.scratch.cleanup)
         self.root = Path(self.scratch.name)
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("HOUSECARL_RECORD_READER_CMD", None)
         self.env = make_world(self.root)
         # The pin's explicit-path startup ignores OverwriteDir; compare that surface as it existed.
         # A separate test below proves the owned reader's explicit overwrite input.
         self.env.pop("HouseCarl__OverwriteDir")
         self.before = snapshot(self.root)
-        self.session = Session(f'"{buildlayout.program("runcontrol")}" record-reader', self.env,
+        self.session = Session(SW.reader_command(), self.env,
                                "owned-reader-tests", deadline_s=60)
         self.addCleanup(self.session.close)
 
@@ -75,7 +80,7 @@ class OwnedReaderTests(unittest.TestCase):
     def test_explicit_overwrite_folder_is_read(self):
         self.session.close()
         self.env["HouseCarl__OverwriteDir"] = str(self.root / "overwrite")
-        session = Session(f'"{buildlayout.program("runcontrol")}" record-reader', self.env,
+        session = Session(SW.reader_command(), self.env,
                           "overwrite-reader-test", deadline_s=60)
         self.addCleanup(session.close)
         result = session.tool("housecarl_asset_status", {"asset_paths": ["meshes/reader/fixture.nif"],

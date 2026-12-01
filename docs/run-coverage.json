@@ -1640,7 +1640,7 @@
         "--profile": "The MO2 profile name.",
         "--game": "The game folder.",
         "--order": "The candidate order file the pass read, if it read one.",
-        "--reader": "The houseCARL MCP server (or HOUSECARL_READER).",
+        "--reader": "record reader command; defaults to SkyWright's read-only reader",
         "--deadline-min": "The read's time limit."
       }
     },
@@ -6912,7 +6912,7 @@
       "modifiers": {
         "--run": "the evaluation's run folder (plan.json)",
         "--baseline-from": "the run folder's prepare/preparation.json (its dependency baseline)",
-        "--reader-cmd": "the houseCARL server command line",
+        "--reader-cmd": "record reader command; defaults to SkyWright's read-only reader",
         "--data": "the game's Data folder",
         "--mods": "the lab instance's mods folder",
         "--overwrite": "the instance's resolved overwrite folder, included in capture reuse keys; omit for an intentionally isolated view",
@@ -7019,7 +7019,7 @@
         "--instance": "the source MO2 instance",
         "--profile": "the source profile",
         "--game": "the source game folder",
-        "--reader-cmd": "the houseCARL server command line",
+        "--reader-cmd": "record reader command; defaults to SkyWright's read-only reader",
         "--out": "the census folder",
         "--batch": "candidates per scopeprobe launch",
         "--key-max-masters": "read edit kinds of key patches with at most this many masters (larger ones are listed only)",
@@ -11467,6 +11467,27 @@
         {
           "path": "integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py",
           "anchor": "Synthetic, redistributable inputs for the real record-reader Session"
+        }
+      ]
+    },
+    {
+      "id": "integration/housecarl/tests/test_reader_defaults.py",
+      "path": "integration/housecarl/tests/test_reader_defaults.py",
+      "kind": "script",
+      "answers": [
+        "Do the module entry points default to the owned reader and preserve explicit command precedence?"
+      ],
+      "useWhen": "Qualify command selection and whole-order reader arguments.",
+      "inputs": [
+        "Controlled environment and parser arguments; a built runcontrol."
+      ],
+      "outputs": [
+        "Assertions for defaults, overrides and executable argument handling."
+      ],
+      "evidence": [
+        {
+          "path": "integration/housecarl/tests/test_reader_defaults.py",
+          "anchor": "Reader command selection through the module entry points"
         }
       ]
     }

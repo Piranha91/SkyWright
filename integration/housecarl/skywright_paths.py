@@ -75,6 +75,18 @@ def server(config: str | None = None) -> Path:
     return tool("housecarl-mcp", config)
 
 
+def reader_command(explicit: str | None = None) -> str:
+    """An explicit record reader, the existing environment override, or SkyWright's owned read-only reader."""
+    command = explicit or os.environ.get("HOUSECARL_RECORD_READER_CMD")
+    if command:
+        return command
+    import buildlayout
+    import shlex
+    import subprocess
+    argv = [str(buildlayout.program("runcontrol")), "record-reader"]
+    return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+
+
 RUN_LOG = "SKYWRIGHT_RUNLOG_DIR"
 
 

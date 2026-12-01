@@ -4,7 +4,7 @@
                                                       --reader EXE [--order FILE] [--deadline-min 150]
 
 What this is for. orderpass.py (SkyWright's whole-order pass of its own probes) leaves its records stage unassessed,
-because the record read goes through houseCARL's record reader (the record capture, evalrecords.capture_arm). This step
+because the record read goes through the module's record reader (the record capture, evalrecords.capture_arm). This step
 reads it: every plugin of the pass's map in one reader session, the lost-edit rows written to DIR/records.json, the
 stage recorded in DIR/stages.json, then the leads built again (orderleads build), so they hold the record rows. A
 refused read is recorded as refused, with its sentence, and the leads keep naming the check unassessed.
@@ -28,11 +28,12 @@ import mo2folders  # noqa: E402  the Core owner of configured MO2 folders
 def read(a, out: Path, m: dict) -> dict:
     """The record stage's row for stages.json, writing records.json on success."""
     t0 = time.time()
-    if not a.reader or not (os.path.isfile(a.reader) or shutil.which(a.reader)):
-        return {"seconds": round(time.time() - t0, 1), "exit": None, "stopped": None,
-                "refused": f"no record reader: pass --reader (the houseCARL MCP server), not found: {a.reader}"}
     try:
         import evalrecords as ER
+        argv = ER.reader_argv(a.reader or "")
+        if not argv or not (os.path.isfile(argv[0]) or shutil.which(argv[0])):
+            return {"seconds": round(time.time() - t0, 1), "exit": None, "stopped": None,
+                    "refused": f"the record reader was not found: {a.reader}; build SkyWright (scripts/build.ps1) or pass --reader with a built reader command."}
         plugins = [p["name"] for p in m["plugins"]]
         baseline = [p["name"] for p in m["plugins"] if p["baseGame"]]
         direct = {p["name"].lower(): {x.lower() for x in p["masters"]} for p in m["plugins"]}
@@ -75,7 +76,8 @@ def main(argv=None) -> int:
     ap.add_argument("--profile", required=True, help="the MO2 profile name")
     ap.add_argument("--game", required=True, help="the game folder")
     ap.add_argument("--order", default=None, help="the candidate order file the pass read, if it read one")
-    ap.add_argument("--reader", default=os.environ.get("HOUSECARL_READER"), help="the houseCARL MCP server")
+    ap.add_argument("--reader", default=SW.reader_command(os.environ.get("HOUSECARL_READER")),
+                    help="record reader command; default: SkyWright's read-only reader")
     ap.add_argument("--deadline-min", type=float, default=150, help="the read's time limit")
     a = ap.parse_args(argv)
     out = Path(a.pass_dir)

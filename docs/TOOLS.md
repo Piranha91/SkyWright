@@ -40,6 +40,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do the geometry probes leave out activators and doors whose base record has no model, set editor markers aside by name, and keep a marker carrying a collision primitive unjudged?](#tool-_geometry-harness-tests-test_modelless_activators_doors.py) — `_geometry-harness/tests/test_modelless_activators_doors.py`
 - [Do the island box rule and flag rule hold on every navmesh info map entry of the base game?](#tool-_geometry-harness-tests-navi_floor.py) — `_geometry-harness/tests/navi_floor.py`
 - [Do the load-order and geometry rules pass their constructed known-answer cases?](#tool-proofprobe) — `proofprobe`
+- [Do the module entry points default to the owned reader and preserve explicit command precedence?](#tool-integration-housecarl-tests-test_reader_defaults.py) — `integration/housecarl/tests/test_reader_defaults.py`
 - [Do the report and reel give a verdict and next step per patch, say unfinished testing first, name one patch per outcome, show every produced picture, and plan the reel's counts, labels, pages and closing in the report's terms?](#tool-integration-housecarl-tests-test_reader_rules.py) — `integration/housecarl/tests/test_reader_rules.py`
 - [Do the report and reel say a single case in the singular, one reason per unchecked check, offline renders as renders, the location list's share of the load order, places by name or grid, forward-versus-carry-both, worse patch placements, a patch's lines on its own pair only, and relative PDF links?](#tool-integration-housecarl-tests-test_report_reel_batch.py) — `integration/housecarl/tests/test_report_reel_batch.py`
 - [Do the report lane and orderleads read the shared record-flag table, do the report and reel name a mod the same way, does the patch search keep its unread listings, hub paths and build, does the author-advice count include stated clashes, and does the reel read media from every joined sibling?](#tool-integration-housecarl-tests-test_report_reel_batch_2.py) — `integration/housecarl/tests/test_report_reel_batch_2.py`
@@ -2784,7 +2785,7 @@ Modifiers (do not select a separate mode):
 - `--out` — the capture folder
 - `--overwrite` — the instance's resolved overwrite folder, included in capture reuse keys; omit for an intentionally isolated view
 - `--profile-dir` — the base profile, whose INIs every view copies
-- `--reader-cmd` — the houseCARL server command line
+- `--reader-cmd` — record reader command; defaults to SkyWright's read-only reader
 - `--reader-data` — a private HOUSECARL_DATA_DIR for the reader
 - `--run` — the evaluation's run folder (plan.json)
 - `--summary-to` — for one arm of a capture running several: write its result here and leave the capture's own files to the parent
@@ -4208,6 +4209,21 @@ Outputs: One GREEN, RED or CRASH line per check (C2340-C2349).
 Source: [integration/housecarl/tests/test_patch_clash_pictures.py](../integration/housecarl/tests/test_patch_clash_pictures.py) — `Known answers for pictures of clashes new with the supplied patches`
 
 
+<a id="tool-integration-housecarl-tests-test_reader_defaults.py"></a>
+
+### integration/housecarl/tests/test_reader_defaults.py
+
+**Do the module entry points default to the owned reader and preserve explicit command precedence?**
+
+Qualify command selection and whole-order reader arguments.
+
+Inputs: Controlled environment and parser arguments; a built runcontrol.
+
+Outputs: Assertions for defaults, overrides and executable argument handling.
+
+Source: [integration/housecarl/tests/test_reader_defaults.py](../integration/housecarl/tests/test_reader_defaults.py) — `Reader command selection through the module entry points`
+
+
 <a id="tool-integration-housecarl-tests-test_reader_rules.py"></a>
 
 ### integration/housecarl/tests/test_reader_rules.py
@@ -4809,7 +4825,7 @@ Modifiers (do not select a separate mode):
 - `--key-max-masters` — read edit kinds of key patches with at most this many masters (larger ones are listed only)
 - `--out` — the census folder
 - `--profile` — the source profile
-- `--reader-cmd` — the houseCARL server command line
+- `--reader-cmd` — record reader command; defaults to SkyWright's read-only reader
 
 <a id="tool-modnames"></a>
 
@@ -5153,7 +5169,7 @@ Modifiers (do not select a separate mode):
 - `--order` — The candidate order file the pass read, if it read one.
 - `--pass` — The pass folder orderpass.py wrote.
 - `--profile` — The MO2 profile name.
-- `--reader` — The houseCARL MCP server (or HOUSECARL_READER).
+- `--reader` — record reader command; defaults to SkyWright's read-only reader
 
 <a id="tool-orderprobe"></a>
 

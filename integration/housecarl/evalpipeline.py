@@ -775,11 +775,7 @@ def measure_overlay(ctx) -> None:
 
 
 def reader_cmd(ctx) -> str:
-    cmd = ctx.machine.get("readerCmd") or os.environ.get("HOUSECARL_RECORD_READER_CMD")
-    if not cmd:
-        raise Refusal("no record reader is named: set readerCmd in the machine file (a houseCARL server whose folder "
-                      "carries its generated corpus.json).")
-    return cmd
+    return SW.reader_command(ctx.machine.get("readerCmd"))
 
 
 def names_env(ctx) -> dict:

@@ -413,12 +413,17 @@ class TranscriptFile:
         os.replace(self.partial, self.path)
 
 
+def reader_argv(cmd: str) -> list[str]:
+    """Parse a named reader command the same way for launch, validation and its checkpoint identity."""
+    return [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t for t in shlex.split(cmd, posix=os.name != "nt")]
+
+
 class Session:
-    """One houseCARL server over stdio for one arm, every message kept for the import's transcripts: in memory, or as
+    """One record reader over stdio for one arm, every message kept for the import's transcripts: in memory, or as
     they arrive when `stream_to` names the session's folder."""
 
     def __init__(self, cmd: str, env: dict, token: str, deadline_s: float | None = None, stream_to: Path | None = None):
-        argv = [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t for t in shlex.split(cmd, posix=os.name != "nt")]
+        argv = reader_argv(cmd)
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   text=True, encoding="utf-8", env={**os.environ, **env})
         self.req, self.resp, self.n = [], [], 0
@@ -852,8 +857,7 @@ def reader_identity(reader_cmd: str) -> dict:
     """The record reader as the checkpoint key names it: its command line and, where the command's program is a file,
     that file's sha256 and its folder's package digest (a rebuild can change the dll and corpus beside an unchanged exe)."""
     import toolidentity
-    argv = [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t
-            for t in shlex.split(reader_cmd, posix=os.name != "nt")]
+    argv = reader_argv(reader_cmd)
     exe = Path(argv[0]) if argv else None
     if exe is None or not exe.is_file():
         return {"cmd": reader_cmd, "sha256": None}
@@ -1065,7 +1069,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("capture", help="capture every planned arm's mcp-only checks and write import documents")
     p.add_argument("--run", required=True, help="the evalrun run folder (plan.json)")
     p.add_argument("--baseline-from", required=True, help="evalpipeline's preparation.json (its dependency baseline)")
-    p.add_argument("--reader-cmd", required=True, help="the houseCARL server command line")
+    p.add_argument("--reader-cmd", default=SW.reader_command(), help="record reader command; default: SkyWright's read-only reader")
     p.add_argument("--data", required=True, help="the game's Data folder")
     p.add_argument("--mods", required=True, help="the lab instance's mods folder")
     p.add_argument("--overwrite", help="the instance's resolved overwrite folder; omitted for an isolated view")
