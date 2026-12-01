@@ -9,8 +9,11 @@ namespace Workbench;
 internal sealed record SavedEdit(string Ref, RefPlacementEdit.Pose Before, RefPlacementEdit.Pose After, bool Disable = false, string? Nudge = null,
                                  string? Batch = null);
 
-/// <summary>A written edit as saved: the reference and the patch (and its folder) that holds it.</summary>
-internal sealed record SavedWritten(string Ref, string Patch, string PatchFolder, bool Disable = false, bool Nudge = false);
+/// <summary>A written edit as saved: the reference and the patch (and its folder) that holds it. <paramref name="InPlace"/>:
+/// written into an existing plugin itself (Allow editing), <paramref name="Patch"/> that plugin, in
+/// <paramref name="PatchFolder"/>, backed up to <paramref name="Backup"/> (null when Auto backups was off).</summary>
+internal sealed record SavedWritten(string Ref, string Patch, string PatchFolder, bool Disable = false, bool Nudge = false,
+                                    bool InPlace = false, string? Backup = null);
 
 /// <summary>One review's session: selection, open row, camera, staged and written edits.</summary>
 internal sealed record SessionData(string PlanId, string Arm, string? Selected, int? OpenConflict, float[]? Camera,
@@ -49,8 +52,12 @@ internal static class SessionFile
 
     /// <summary>The written edits as the session file keeps them: patch, folder, and whether each is a disable or came from a nudge.</summary>
     internal static List<SavedWritten> WrittenOf(EditSession s, Func<string, string?> folderOf) =>
-        s.Written.Select(kv => new SavedWritten(kv.Key.ToString(), kv.Value.Patch, folderOf(kv.Value.Patch) ?? "", s.WrittenDisabled.Contains(kv.Key),
-                                                s.WrittenNudged.Contains(kv.Key))).ToList();
+        s.Written.Select(kv => s.InPlaceOf(kv.Key) is { } into
+            // a write into an existing plugin: that plugin's own folder and the backup its write made
+            ? new SavedWritten(kv.Key.ToString(), into.Plugin, Path.GetDirectoryName(into.PluginPath) ?? "", s.WrittenDisabled.Contains(kv.Key),
+                               s.WrittenNudged.Contains(kv.Key), InPlace: true, Backup: into.Backup)
+            : new SavedWritten(kv.Key.ToString(), kv.Value.Patch, folderOf(kv.Value.Patch) ?? "", s.WrittenDisabled.Contains(kv.Key),
+                               s.WrittenNudged.Contains(kv.Key))).ToList();
 
     /// <summary>The staged edits as the session file keeps them, in staging order, with the batch each is part of.</summary>
     internal static List<SavedEdit> StagedOf(EditSession s) => s.Pending.Select(e => new SavedEdit(e.Ref.ToString(), e.Before, e.After, e.Disable, e.Nudge, e.Batch)).ToList();
@@ -109,7 +116,9 @@ internal static class SessionFile
             if (!FormKey.TryFactory(w.Ref, out var k) || !session.IsDrawn(k)) { notes.Add($"{w.Ref}'s written edit in {w.Patch} is kept for its cell; it is drawn again when that cell is open."); continue; }
             if (readWritten(k, w) is { } pose)
             {
-                if (w.Disable) session.ShowWrittenDisabled(k, pose, w.Patch); else session.ShowWritten(k, pose, w.Patch);
+                // a write into an existing plugin stays one: Revert then says how to undo it from its backup by hand
+                if (w.InPlace) session.ShowWrittenInPlace(k, pose, new InPlaceMark(w.Patch, Path.Combine(w.PatchFolder, w.Patch), w.Backup), w.Disable);
+                else if (w.Disable) session.ShowWrittenDisabled(k, pose, w.Patch); else session.ShowWritten(k, pose, w.Patch);
                 if (w.Nudge) session.MarkWrittenNudged(k);       // its re-check runs contactprobe and says what was not checked
             }
             else notes.Add($"{w.Ref}'s written edit was not restored: {w.Patch} no longer holds it.");

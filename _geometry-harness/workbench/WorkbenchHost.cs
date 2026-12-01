@@ -3118,7 +3118,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     static RefPlacementEdit.Pose? ReadPatchPose(FormKey key, SavedWritten w)
     {
-        var plugin = Path.Combine(w.PatchFolder, PluginName(w.Patch));
+        var plugin = Path.Combine(w.PatchFolder, w.InPlace ? w.Patch : PluginName(w.Patch));
         if (!File.Exists(plugin)) return null;
         using var mod = Mutagen.Bethesda.Skyrim.SkyrimMod.CreateFromBinaryOverlay(plugin, Mutagen.Bethesda.Skyrim.SkyrimRelease.SkyrimSE);
         var r = mod.EnumerateMajorRecords<Mutagen.Bethesda.Skyrim.IPlacedObjectGetter>().FirstOrDefault(x => x.FormKey == key);

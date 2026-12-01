@@ -91,6 +91,34 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_write_into_a_plugin_is_marked_in_the_session_file_and_after_a_restart_revert_is_refused_naming_the_backup()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        var a = At(EditWorld.Pos, 90f);
+        s.Stage(EditWorld.Ref, a);
+        var done = await Write(w, s, ledger);
+        var h1 = Sha(_w.EditPath);
+        var saved = Assert.Single(SessionFile.WrittenOf(s, _ => null));
+        Assert.True(saved.InPlace, "the session file keeps a write into a plugin as a patch write");
+        Assert.Equal(EditWorld.Edit, saved.Patch);
+        Assert.Equal(Path.GetDirectoryName(_w.EditPath), saved.PatchFolder);
+        Assert.Equal(done.BackupPath, saved.Backup);
+
+        // a restart: a fresh scene (built from the load order, which places the object where the write put it) and no record of the write
+        var again = new EditSession(new[] { DisableTests.Drawn(EditWorld.Ref, a.Position, EditWorld.Rot, 1f) });
+        var notes = SessionFile.Restore(again, new SessionData("plan", "arm", null, null, null, [], [saved]),
+                                        (k, sw) => InPlaceWrites.ReadFromFile(Path.Combine(sw.PatchFolder, sw.Patch), k).Pose);
+        Assert.Empty(notes);
+        Assert.True(new InPlaceWrites().Routes(again, EditWorld.Ref), "after a restart Revert takes the patch route for a write into a plugin");
+        var ex = Record.Exception(() => new InPlaceWrites().Revert(again, EditWorld.Ref));
+        Assert.Equal(InPlaceWrites.EarlierSession(EditWorld.Ref, new InPlaceMark(EditWorld.Edit, _w.EditPath, done.BackupPath)), ex?.Message);
+        Assert.Contains(done.BackupPath!, ex!.Message);
+        Assert.Equal(h1, Sha(_w.EditPath));
+    }
+
+    [Fact]
     public async Task An_older_write_is_refused_while_a_newer_one_into_the_same_plugin_stands()
     {
         var s = Scene();
