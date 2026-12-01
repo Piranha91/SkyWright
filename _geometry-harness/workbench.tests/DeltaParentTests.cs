@@ -725,6 +725,15 @@ public sealed partial class DeltaParentTests : IDisposable
         // what a plugin was built on: every master below it that holds the record, in load order (the Pole is the last)
         Assert.Equal(new[] { "Skyrim.esm", "A.esp" }, MadeFrom.BuiltOn(touchers, "C.esp", masters));
         Assert.Empty(MadeFrom.BuiltOn(touchers, "Skyrim.esm", masters));
+        // the closure's one owner (the review's S6), with the lost-edit check's "blind" result for a header not read
+        var headers = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+            { ["C.esp"] = new[] { "B.esp", "A.esp" }, ["A.esp"] = new[] { "Skyrim.esm" }, ["Skyrim.esm"] = Array.Empty<string>() };
+        var (closure, blind) = MadeFrom.Masters("C.esp", p => headers.TryGetValue(p, out var m) ? m : null);
+        Assert.Equal(new[] { "A.esp", "B.esp", "Skyrim.esm" }, closure.OrderBy(x => x, StringComparer.Ordinal));
+        Assert.True(blind);   // B.esp's header was not read
+        var lostEdit = SkyWright.Engine.RecordClashRule.Masters("C.esp", p => headers.TryGetValue(p, out var m) ? m : null);
+        Assert.Equal(closure.OrderBy(x => x, StringComparer.Ordinal), lostEdit.Closure.OrderBy(x => x, StringComparer.Ordinal));
+        Assert.Equal(blind, lostEdit.Blind);
     }
 
     [Fact]

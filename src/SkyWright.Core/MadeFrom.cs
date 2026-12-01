@@ -29,20 +29,32 @@ public static class MadeFrom
     public static string? Pole(IReadOnlyList<string> touchers, string plugin, IReadOnlySet<string> masters) =>
         BuiltOn(touchers, plugin, masters) is { Count: > 0 } on ? on[^1] : null;
 
-    /// <summary>Every plugin <paramref name="plugin"/> masters, directly or through its masters, read from the declared
-    /// headers of this build (case-insensitive). A master that is not in the load order is listed but not followed.</summary>
-    internal static IReadOnlySet<string> Closure(LoadOrderResolver.IndexView view, string plugin)
+    /// <summary>The transitive master closure, the one owner of it (the review's S6): every plugin <paramref name="plugin"/>
+    /// masters, directly or through its masters, from each plugin's header (<paramref name="direct"/>: its masters, or null
+    /// when its header could not be read or it is not in the order; case-insensitive). Blind when any header on the way
+    /// could not be read: the closure may then miss masters. The lost-edit check (RecordClashRule.Masters) and the
+    /// parent-record rule both read it.</summary>
+    public static (IReadOnlySet<string> Closure, bool Blind) Masters(string plugin, Func<string, IReadOnlyList<string>?> direct)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var pending = new Stack<string>();
-        pending.Push(plugin);
-        while (pending.TryPop(out var next))
+        var first = direct(plugin);
+        bool blind = first is null;
+        var stack = new Stack<string>(first ?? Array.Empty<string>());
+        while (stack.Count > 0)
         {
-            if (view.OrderIndexOf(next) < 0) continue;
-            bool excluded = view.ExcludedPlugins.ContainsKey(next);
-            foreach (var master in view.DeclaredMasters(next, parseExcluded: excluded))
-                if (seen.Add(master)) pending.Push(master);
+            var m = stack.Pop();
+            if (!seen.Add(m)) continue;
+            var next = direct(m);
+            if (next is null) blind = true;
+            else foreach (var n in next) stack.Push(n);
         }
-        return seen;
+        return (seen, blind);
     }
+
+    /// <summary><see cref="Masters"/> read from the declared headers of this build. A master not in the load order is
+    /// listed but not followed (blind): it holds no copy of any record here, so the parent-record rule reads what a plugin
+    /// knew among the providers from its other masters.</summary>
+    internal static IReadOnlySet<string> Closure(LoadOrderResolver.IndexView view, string plugin) =>
+        Masters(plugin, p => view.OrderIndexOf(p) < 0 ? null
+                             : view.DeclaredMasters(p, parseExcluded: view.ExcludedPlugins.ContainsKey(p)).ToList()).Closure;
 }
