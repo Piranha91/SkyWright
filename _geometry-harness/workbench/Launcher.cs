@@ -641,10 +641,13 @@ internal sealed class Launcher : IAsyncDisposable
     /// (ChildRunner.Launched.Stop: a process of the scan could not be held, Windows refused to end the job, a process had not
     /// exited by its own handle within the allowance, a process started during the stop, or the job could not be read), the
     /// stop itself failed (<see cref="Launched.RequestStop"/>), or the scan was not in SkyWright's job, so no check it
-    /// started could be confirmed (<see cref="Launch"/>). What exactly happened is in the scan's log.</summary>
+    /// started could be confirmed (<see cref="Launch"/>). What exactly happened is in the scan's log. The programs named
+    /// are examples, not a list: a scan's program is runcontrol.exe and its checks run from the Probes folder, but a
+    /// machine file may name a reader program too. For a scan in SkyWright's job, closing SkyWright has Windows end them;
+    /// the Task Manager look is for a scan that was not, and to see that they did end.</summary>
     internal const string StopUnconfirmedLine = "SkyWright told the scan and every check it started to stop, but could not make sure that all of them have ended; "
-        + "the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of its programs is still running, "
-        + "then open it again to scan; earlier results are kept.";
+        + "the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of the scan's programs is still running "
+        + "(for example runcontrol.exe, or a check's program from SkyWright's Probes folder), then open it again to scan; earlier results are kept.";
 
     // ---- a scan ends with SkyWright ----
 
@@ -1027,8 +1030,8 @@ internal sealed class Launcher : IAsyncDisposable
 
     internal static string LeftoverUnconfirmedLine =>
         $"A program the scan started was still running {CloseWait.TotalSeconds:0} seconds after the scan's program ended; SkyWright told it to stop but could not "
-        + "make sure it has ended; the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of its programs "
-        + "is still running, then open it again to scan; any results this scan made are kept.";
+        + "make sure it has ended; the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of the scan's programs "
+        + "is still running (for example a check's program from SkyWright's Probes folder), then open it again to scan; any results this scan made are kept.";
 
     /// <summary>What Details says when the scan stopped on its own (shown after "What the scan said when it stopped: "): what
     /// went wrong (the scan's program's exit and last words, or why SkyWright could not run it) and what to try, never a raw

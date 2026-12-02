@@ -123,8 +123,8 @@ public sealed class ScanCloseTests
             await (Task)typeof(Launcher).GetField("_stopTask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(l)!;
             pending.SetResult();
             const string said = "SkyWright told the scan and every check it started to stop, but could not make sure that all of them have ended; "
-                + "the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of its programs is still running, "
-                + "then open it again to scan; earlier results are kept.";
+                + "the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of the scan's programs is still running "
+                + "(for example runcontrol.exe, or a check's program from SkyWright's Probes folder), then open it again to scan; earlier results are kept.";
             Assert.Equal(said, l.RunRefusal);
             Assert.False(l.CanContinue);
             Assert.Equal(said, Assert.Throws<InvalidOperationException>(() => l.Run()).Message);
@@ -188,8 +188,8 @@ public sealed class ScanCloseTests
         var settle = Task.Run(() => l.WaitAndSettle(run, Array.Empty<Task>()));
         Assert.True(settle.Wait(SettleBound), $"the step settled within {SettleBound.TotalSeconds:0} s");
         const string said = "A program the scan started was still running 10 seconds after the scan's program ended; SkyWright told it to stop but could not "
-            + "make sure it has ended; the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of its programs "
-            + "is still running, then open it again to scan; any results this scan made are kept.";
+            + "make sure it has ended; the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of the scan's programs "
+            + "is still running (for example a check's program from SkyWright's Probes folder), then open it again to scan; any results this scan made are kept.";
         Assert.Equal(said, l.AfterScanNote);
         Assert.Equal(said, Assert.Throws<InvalidOperationException>(() => l.Run()).Message);
         lock (logged) Assert.Contains(logged, line => line.Contains(how));
