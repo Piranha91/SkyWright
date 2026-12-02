@@ -6,10 +6,13 @@ namespace RunControl;
 
 /// <summary>tool-replay's confinement (review 0c M1, M2): every argument naming a place a tool writes must be an
 /// absolute path under the output folder, on every tool and both routes. Each refused script is run through the command
-/// itself against a synthetic load order whose mods folder holds a houseCARL patch; the order's files must be unchanged
-/// by hash, and the output folder must not exist afterwards.</summary>
+/// itself against a synthetic load order whose mods folder holds a SkyWright patch (named and marked as the writer makes
+/// one); the order's files must be unchanged by hash, and the output folder must not exist afterwards.</summary>
 internal static class SelfTestToolReplay
 {
+    /// <summary>The load order's own patch folder, named as the writer names it.</summary>
+    static readonly string LabPatch = SkyWright.Core.HousecarlOwnerMeta.FolderName("LabPatch");
+
     internal static void Run(Action<string, Func<string?>> Case)
     {
         Case("tool-replay: every string argument of the bound tools is classified", () => ToolReplay.TableGap());
@@ -17,15 +20,15 @@ internal static class SelfTestToolReplay
         var cases = new (string Name, string Tool, string Via, Func<string, string, JsonObject> Args, string Says)[]
         {
             ("out_path under the output folder beside into naming the load order's patch", "housecarl_apply", "binder",
-             (o, lab) => new() { ["ops"] = new JsonArray(), ["out_path"] = o + "\\x", ["into"] = "houseCARL - LabPatch" }, "not an absolute path"),
+             (o, lab) => new() { ["ops"] = new JsonArray(), ["out_path"] = o + "\\x", ["into"] = LabPatch }, "not an absolute path"),
             ("out_path and into both under the output folder", "housecarl_apply", "binder",
              (o, lab) => new() { ["ops"] = new JsonArray(), ["out_path"] = o + "\\x", ["into"] = o + "\\y" }, "both out_path and into"),
             ("a bare into (a mod name)", "housecarl_remove", "binder",
-             (o, lab) => new() { ["formids"] = new JsonArray("000801:Lab.esm"), ["into"] = "houseCARL - LabPatch" }, "not an absolute path"),
+             (o, lab) => new() { ["formids"] = new JsonArray("000801:Lab.esm"), ["into"] = LabPatch }, "not an absolute path"),
             ("a relative into", "housecarl_forward", "binder",
-             (o, lab) => new() { ["formids"] = new JsonArray("000801:Lab.esm"), ["into"] = "..\\lab\\mods\\houseCARL - LabPatch" }, "not an absolute path"),
+             (o, lab) => new() { ["formids"] = new JsonArray("000801:Lab.esm"), ["into"] = "..\\lab\\mods\\" + LabPatch }, "not an absolute path"),
             ("into the load order's patch by its absolute path", "housecarl_apply", "binder",
-             (o, lab) => new() { ["ops"] = new JsonArray(), ["into"] = lab + "\\mods\\houseCARL - LabPatch" }, "outside the output folder"),
+             (o, lab) => new() { ["ops"] = new JsonArray(), ["into"] = lab + "\\mods\\" + LabPatch }, "outside the output folder"),
             ("records to_file into the load order, through the wire", "housecarl_records", "wire",
              (o, lab) => new() { ["formids"] = new JsonArray("000801:Lab.esm"), ["to_file"] = lab + "\\mods\\Foo\\x.jsonl" }, "outside the output folder"),
             ("records to_file into the load order, through the binder", "housecarl_records", "binder",
@@ -60,12 +63,12 @@ internal static class SelfTestToolReplay
         var outDir = Path.Combine(root, "out");
         try
         {
-            var patch = Path.Combine(lab, "mods", "houseCARL - LabPatch");
+            var patch = Path.Combine(lab, "mods", LabPatch);
             Directory.CreateDirectory(patch);
             Directory.CreateDirectory(Path.Combine(lab, "profiles", "P"));
             Directory.CreateDirectory(Path.Combine(lab, "Data"));
             File.WriteAllText(Path.Combine(patch, "LabPatch.esp"), "the load order's patch");
-            File.WriteAllText(Path.Combine(patch, "meta.ini"), "[houseCARL]\r\ngenerated=true\r\n");
+            File.WriteAllText(Path.Combine(patch, "meta.ini"), SkyWright.Core.HousecarlOwnerMeta.Section + "\r\ngenerated=true\r\n");
             File.WriteAllText(Path.Combine(lab, "profiles", "P", "plugins.txt"), "*LabPatch.esp\r\n");
             var before = Hashes(lab);
             var script = Path.Combine(root, "script.json");
