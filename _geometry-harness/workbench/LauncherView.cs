@@ -712,6 +712,8 @@ internal static class StartPage
         if (not == 0) return found;
         var parts = Others(m);
         string list = And(parts);
+        // one check alone: "The one check on X has no result: it found no program to run."
+        if (not >= m.Planned && m.Planned == 1) return $"The one check on {mod} has no result: it {list[2..]}.";
         if (not >= m.Planned) return $"None of the {m.Planned} checks finished on {mod}: {list}.";
         // the first count names what it counts: "1 check could not run here and 2 ended with an error"
         int sp = list.IndexOf(' ');
@@ -739,7 +741,7 @@ internal static class StartPage
         if (withClashes > 0) parts.Add($"{withClashes} found clashes");
         if (done - withClashes > 0) parts.Add($"{done - withClashes} found nothing");
         parts.AddRange(Others(m));
-        return parts.Count == 0 ? $"None of the {m.Planned} checks has a result." : $"Of the {m.Planned} checks, {And(parts)}.";
+        return parts.Count == 0 ? $"None of the {m.Planned} checks has a result." : $"Of the {m.Planned} check{(m.Planned == 1 ? "" : "s")}, {And(parts)}.";
     }
 
     /// <summary>Details' line on what the checks of a finished scan could not judge, in the modder's words
