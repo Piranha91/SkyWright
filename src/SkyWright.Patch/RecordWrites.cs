@@ -448,6 +448,9 @@ internal sealed partial class RecordWrites
     /// preserving every other line and only under ModsDir. Best-effort: a note on failure. Contract in docs/architecture/write-path.md.</summary>
     static string? MergeEditedInPlaceMarker(Mo2Roots roots, string? modFolder)
     {
+        // The stamp keeps main's section on purpose: it is not the ownership mark (HousecarlOwnerMeta.Section,
+        // "[SkyWright] generated=true"), and moving it into the plugin's own header is a later, separate change.
+        const string StampSection = "[houseCARL]";
         try
         {
             if (string.IsNullOrEmpty(modFolder) || !IsUnderModsDir(roots, modFolder)) return null;   // N/A for a non-MO2 target
@@ -455,11 +458,11 @@ internal sealed partial class RecordWrites
             var stamp = $"editedInPlace={DateTime.UtcNow:o}";
             var lines = File.Exists(meta) ? File.ReadAllLines(meta).ToList() : new List<string>();
 
-            int sec = lines.FindIndex(l => l.Trim().Equals(HousecarlOwnerMeta.Section, StringComparison.OrdinalIgnoreCase));
+            int sec = lines.FindIndex(l => l.Trim().Equals(StampSection, StringComparison.OrdinalIgnoreCase));
             if (sec < 0)
             {
                 if (lines.Count > 0 && lines[^1].Trim().Length > 0) lines.Add("");
-                lines.Add(HousecarlOwnerMeta.Section);
+                lines.Add(StampSection);
                 lines.Add(stamp);
             }
             else
