@@ -28,6 +28,41 @@ public sealed class ScanCloseTests
             Shell.ScanCloseQuestion("C:\\w\\20261201T000000Z"));
     }
 
+    /// <summary>Review of round 8, must-fix 3: the question says a scan is running, so when the scan ends while it is open
+    /// it closes as "Keep scanning" (the window stays open, showing the finished scan), the answer both of its askers
+    /// (Shell.ScanClosing and WriteCloser) already give a scan that ended while it was asked. A fail-safe closes it after
+    /// 8 s, which only the old dialog needs.</summary>
+    [Fact]
+    public void TheQuestionClosesAsKeepWhenTheScanEndsWhileItIsOpen()
+    {
+        var runTask = typeof(Launcher).GetProperty(nameof(Launcher.RunTask), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
+        var scan = new TaskCompletionSource();
+        bool failSafe = false, stopped = true;
+        var clock = Stopwatch.StartNew();
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            runTask.SetValue(Shell.Launcher, scan.Task);
+            try
+            {
+                var end = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+                end.Tick += (_, _) => { end.Stop(); scan.TrySetResult(); };
+                var guard = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+                guard.Tick += (_, _) =>
+                {
+                    guard.Stop(); failSafe = true;
+                    foreach (var s in System.Windows.PresentationSource.CurrentSources.OfType<System.Windows.PresentationSource>().ToList())
+                        if (s.RootVisual is System.Windows.Window w) w.Close();
+                };
+                end.Start(); guard.Start();
+                stopped = Shell.AskStopScan();
+                end.Stop(); guard.Stop();
+            }
+            finally { runTask.SetValue(Shell.Launcher, null); }
+        });
+        Assert.False(failSafe, $"the question stayed open after the scan ended ({clock.Elapsed})");
+        Assert.False(stopped);   // as "Keep scanning": the window is not closed and nothing is stopped
+    }
+
     /// <summary>Stop: the scan's process (here a stand-in) is ended through AbortRun, and StopForClose returns once its
     /// task has ended, within the stated limit.</summary>
     [Fact]

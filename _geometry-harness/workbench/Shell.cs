@@ -377,6 +377,10 @@ internal static class Shell
         panel.Children.Add(new TextBlock { Text = ScanCloseQuestion(Launcher.RunFolder, Launcher.Untied is not null), TextWrapping = TextWrapping.Wrap, MaxWidth = 460, Margin = new Thickness(0, 0, 0, 10) });
         panel.Children.Add(buttons);
         dlg.Content = panel;
+        // the scan ending while this is asked makes the question untrue: it closes as "Keep scanning", so the window stays
+        // open showing the finished scan (review of round 8, must-fix 3)
+        if (Launcher.RunTask is { } scan)
+            dlg.Loaded += (_, _) => scan.ContinueWith(_ => dlg.Dispatcher.BeginInvoke(() => { if (dlg.IsVisible && !stopped) dlg.Close(); }), TaskScheduler.Default);
         dlg.ShowDialog();
         return stopped;
     }
