@@ -36,24 +36,6 @@ HAS_WORKERS = "--workers" in subprocess.run([sys.executable, ER, "capture", "--h
 print(f"capture takes --workers: {HAS_WORKERS}", flush=True)
 
 
-def alive(pid: int) -> bool:
-    if os.name != "nt":
-        try:
-            os.kill(pid, 0)
-            return True
-        except OSError:
-            return False
-    k = ctypes.WinDLL("kernel32")
-    k.OpenProcess.restype = ctypes.c_void_p
-    h = k.OpenProcess(0x1000, False, pid)
-    if not h:
-        return False
-    code = ctypes.c_ulong()
-    k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
-    k.CloseHandle(ctypes.c_void_p(h))
-    return code.value == 259
-
-
 class Lab(K.Lab):
     def __init__(self, tmp: Path, arms=None):
         self.arm_ids = list(arms or ARMS)
@@ -723,6 +705,7 @@ def case_16b_a_killed_arm_leaves_no_finished_transcript(tmp):
     lab = Lab(tmp / "a", arms=ARMS[:1])
     p = lab.popen(workers=1, script={"baseline": {"delay": 30}})
     T.check(lab.wait_starts(1, 20), "16b: the reader started")
+    watched = watch_readers(lab.starts())  # held by identity while it runs, so the cleanup below ends only this reader
     time.sleep(1)
     names = {f.name for f in lab.session_files("baseline")}
     T.check("response.jsonl.partial" in names, f"16b: the response is on disk as it arrives, under its working name, got {names}")
@@ -731,10 +714,7 @@ def case_16b_a_killed_arm_leaves_no_finished_transcript(tmp):
     p.wait()
     names = {f.name for f in lab.session_files("baseline")}
     T.check("response.jsonl" not in names and "request.jsonl" not in names, f"16b: a hard kill leaves no file an import could name, got {names}")
-    time.sleep(1)
-    for r in lab.starts():
-        if alive(r["pid"]):
-            subprocess.run(["taskkill", "/F", "/PID", str(r["pid"])], capture_output=True)
+    survivors_at(watched, time.monotonic() + 1, then=0)  # ends a leftover reader through its own handle
 
 
 def case_16c_a_refused_arm_keeps_its_partial_transcript(tmp):
