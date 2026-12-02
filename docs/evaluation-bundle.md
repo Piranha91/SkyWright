@@ -13,7 +13,7 @@ from those reads, supplied media) is the houseCARL integration module's:
 [`integration/housecarl/AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md). The places this document used to
 describe them now point there.
 
-Related contracts: houseCARL's run-event contract (`standards/HOUSECARL_RUN_EVENTS.md` in the pinned houseCARL:
+Related contracts: houseCARL's run-event contract (`standards/HOUSECARL_RUN_EVENTS.md` in houseCARL's own repository:
 lifecycle, timing, the run store) and its Nexus catalogue (`standards/HOUSECARL_NEXUS_CATALOG.md`: discovery
 evidence), and, in this checkout, `_geometry-harness/_shared/ConflictReport.cs` (findings, coverage, row identity),
 `_geometry-harness/_shared/Configuration.cs` (`ConfigurationIdentity`, `CandidateFile`), `conflictdiff` (the credit
