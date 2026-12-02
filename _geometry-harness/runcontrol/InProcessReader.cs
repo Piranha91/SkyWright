@@ -89,8 +89,8 @@ public sealed class InProcessWire : IReaderWire
                     string message = ex.Message;
                     if (_externalCaller)
                     {
-                        const string oldOwner = "houseCARL's ";
-                        if (message.StartsWith(oldOwner, StringComparison.Ordinal)) message = message[oldOwner.Length..];
+                        const string owner = "SkyWright's ";   // the in-process service's own name for its tool
+                        if (message.StartsWith(owner, StringComparison.Ordinal)) message = message[owner.Length..];
                         if (message.EndsWith(blame, StringComparison.Ordinal))
                             message = message[..^blame.Length] + "check the tool name and argument names and types, then retry.";
                     }
