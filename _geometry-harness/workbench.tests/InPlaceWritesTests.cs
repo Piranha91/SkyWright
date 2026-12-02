@@ -1388,7 +1388,7 @@ public sealed class InPlaceWritesTests : IDisposable
         Assert.EndsWith("\n" + InPlaceWrites.NotSaved(done!), said);
         // SkyWright closed before a later save (a new session's ledger knows nothing of it): the record stays and refuses
         // a new write into the plugin while the plugin holds that write, as the sentence says
-        Assert.Contains($"if SkyWright is closed before such a save, the record stays, and while {EditWorld.Edit} holds that write it refuses every new write into {EditWorld.Edit} until you delete the record", said);
+        Assert.Contains($"if this scene or SkyWright is closed before such a save, the record stays, and while {EditWorld.Edit} holds that write it refuses every new write into {EditWorld.Edit} until you delete the record", said);
         var refused = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => Task.FromResult("wrote")));
         Assert.Contains("so this write was not started", refused?.Message);
         // the session holds it: Revert undoes it, and its record goes with it

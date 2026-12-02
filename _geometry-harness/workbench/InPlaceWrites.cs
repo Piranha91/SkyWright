@@ -139,7 +139,7 @@ internal sealed class InPlaceWrites
 
     /// <summary>The session file could not keep a write the session holds: its record beside the backup stays.</summary>
     internal static string NotSaved(PluginEditWrite w) =>
-        $"The session file could not keep this write into {w.Plugin}, so its record {w.Record} stays until a later save of the session file succeeds, and every scene that opens before then names it; if SkyWright is closed before such a save, the record stays, and while {w.Plugin} holds that write it refuses every new write into {w.Plugin} until you delete the record, once {w.Plugin} is as you want it.";
+        $"The session file could not keep this write into {w.Plugin}, so its record {w.Record} stays until a later save of the session file succeeds, and every scene that opens before then names it; if this scene or SkyWright is closed before such a save, the record stays, and while {w.Plugin} holds that write it refuses every new write into {w.Plugin} until you delete the record, once {w.Plugin} is as you want it.";
 
     /// <summary>After a write into a plugin (a caller with no session file: the tests' route): pushed onto that plugin's
     /// stack, the staged objects shown as written into it, and its record beside the backup removed.</summary>
