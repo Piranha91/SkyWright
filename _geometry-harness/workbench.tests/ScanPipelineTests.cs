@@ -634,7 +634,7 @@ public sealed class ScanPipelineTests : IDisposable
             ["records.cell-attributes"] = ("needed another check to pass", "\"Reverted cell settings\" needs \"Missing masters and load order\" to pass first"),
             ["geometry.route-cut"] = ("found no program to run", "\"Blocked NPC paths\" could not run because its program is missing from this SkyWright folder."),
             ["environment.lighting"] = ("could not read a plugin", "\"Orphaned or blocked lights\" could not read the header of Odd.esp"),
-            ["functional.quest-alias-split"] = ("never started", "The scan ended before it started \"Quest markers and objects moved apart\""),
+            ["functional.quest-alias-split"] = ("never started", "The scan ended before it started \"Quest markers and objects\""),
         };
         var vague = CheckEndsTests.Vague;
         foreach (var (id, (word, starts)) in expect)
@@ -680,7 +680,7 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Contains(unj, u => u.Check == "functional.quest-alias-split");
         var line = StartPage.UnjudgedLine(unj)!;
         Assert.Contains("Overlapping objects: 617 object models it could not read whole, 7,670 placed objects with no shape to measure and 17 shape comparisons", line);
-        Assert.Contains("Quest markers and objects moved apart: 9,492 quest roles with no fixed place", line);
+        Assert.Contains("Quest markers and objects: 9,492 quest roles with no fixed place", line);
         Assert.Contains("Linked objects moved apart: some of what it read, which the scan's log lists", line);
         foreach (var raw in new[] { "candidate refs", "LAND", "alias", "positional", "base records", "rows" })
             Assert.DoesNotContain(raw, line);

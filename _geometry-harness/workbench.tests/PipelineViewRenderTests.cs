@@ -81,7 +81,7 @@ public sealed class PipelineViewRenderTests
         Assert.True(failed is null, "the channel did not draw: " + failed);
         Assert.Contains("12 to review", said);
         Assert.Contains("Base Object Swapper swaps · not needed, no swap files here", said);
-        Assert.Contains("Quest markers and objects moved apart · switched off", said);
+        Assert.Contains("Quest markers and objects · switched off", said);
         Assert.Contains("with JK's Skyrim · pass 1 of 3 · 0:02 · usually about 0:22", said);
     }
 

@@ -10,7 +10,7 @@ namespace Workbench;
 /// id in words ("Loadability: Masters and Order").</summary>
 internal static class ProbeNames
 {
-    /// <summary>Each check's title, short and plain (the owner's list, decisions rows 185 and 186): no word a lay modder
+    /// <summary>Each check's title, short and plain (the owner's list, decisions rows 185, 186 and 193): no word a lay modder
     /// would have to look up. Ids do not change.</summary>
     internal static string? Title(string id) => id switch
     {
@@ -20,10 +20,10 @@ internal static class ProbeNames
         "geometry.object-overlap" => "Overlapping objects",
         "environment.land-seams" => "Gaps in the landscape",
         "environment.water-boundaries" => "Mismatched water levels",
-        "geometry.fixture-empty-space" => "Objects left floating in removed rooms",
+        "geometry.fixture-empty-space" => "Orphaned objects",
         "geometry.bos-overlay" => "Base Object Swapper swaps",
         "geometry.route-cut" => "Blocked NPC paths",
-        "functional.quest-alias-split" => "Quest markers and objects moved apart",
+        "functional.quest-alias-split" => "Quest markers and objects",
         "state.switch-census" => "Objects that switch on and off",
         "state.conditional-geometry" => "Clashes after objects switch on",
         "records.contested-fields" => "Reverted record changes",
@@ -39,7 +39,7 @@ internal static class ProbeNames
         "geometry.terrain-support" => "Objects on reshaped ground",
         "functional.linked-dependencies" => "Links outside the mod's cells",
         // the checks no scan runs (worked out from others, done by hand, or not built), titled the same way
-        "functional.collective-route-connectivity" => "Places NPCs can no longer reach",
+        "functional.collective-route-connectivity" => "Pathing impediments",
         "environment.generated-output-regeneration" => "Generated files to rebuild",
         "patch.order-evaluation" => "Which load order passes",
         "patch.candidate-qualification" => "Which fixes were tried",

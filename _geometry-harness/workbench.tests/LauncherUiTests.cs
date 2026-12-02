@@ -320,8 +320,10 @@ public sealed class LauncherUiTests : IDisposable
         Assert.Equal("Missing masters and load order", ProbeNames.Of("loadability.masters-and-order"));
         Assert.Equal("Base Object Swapper swaps", ProbeNames.Of("geometry.bos-overlay"));
         Assert.Equal("Objects that switch on and off", ProbeNames.Of("state.switch-census"));
-        Assert.Equal("Objects left floating in removed rooms", ProbeNames.Of("geometry.fixture-empty-space"));
-        Assert.Equal("Quest markers and objects moved apart", ProbeNames.Of("functional.quest-alias-split"));
+        // the owner's words of 2026-12-01 (decisions row 193), in the page's sentence case
+        Assert.Equal("Orphaned objects", ProbeNames.Of("geometry.fixture-empty-space"));
+        Assert.Equal("Quest markers and objects", ProbeNames.Of("functional.quest-alias-split"));
+        Assert.Equal("Pathing impediments", ProbeNames.Of("functional.collective-route-connectivity"));
         // no word a lay modder would have to look up, in a title or in the description that is its tube's tooltip
         var banned = new[] { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP", "emit", "arm " };
         foreach (var c in Launcher.Registry())
