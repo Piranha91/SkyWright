@@ -1831,7 +1831,7 @@ public static class WritePatchBuilder
         /// <summary>That build's fingerprint, read through the stamp.</summary>
         public string? Epoch => Stamp?.Epoch;
 
-        /// <summary>True ⇒ the forwards were written INTO the target's own file, not a houseCARL patch folder.</summary>
+        /// <summary>True ⇒ the forwards were written INTO the target's own file, not a SkyWright patch folder.</summary>
         public bool InPlace { get; init; }
 
         /// <summary>Non-null ⇒ the bodies came from a source the ACTIVE ORDER does not contain; which copy is reported as a fact.</summary>

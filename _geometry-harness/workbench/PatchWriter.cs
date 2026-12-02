@@ -5,10 +5,10 @@ namespace Workbench;
 
 /// <summary>Where the houseCARL server reads and writes: an explicit game Data folder, MO2 mods folder and profile
 /// folder (the server's explicit-paths mode), so the profile is never whatever MO2 last had selected; and the Output
-/// Folder a new patch's houseCARL folder goes in (null: the instance's mods folder, the server's default lane).</summary>
+/// Folder a new patch's SkyWright folder goes in (null: the instance's mods folder, the server's default lane).</summary>
 internal sealed record WriteTarget(string Instance, string Profile, string DataDir, string? Output = null)
 {
-    /// <summary>The folder new patches' houseCARL folders are made in.</summary>
+    /// <summary>The folder new patches' SkyWright folders are made in.</summary>
     internal string PatchRoot => Output ?? ModsDir;
     internal string Game => Path.GetDirectoryName(Path.GetFullPath(DataDir.TrimEnd('\\', '/')))!;
     internal SkyWright.Core.Mo2FolderPaths Folders { get; } = SkyWright.Core.Mo2Instance.Folders(Instance);

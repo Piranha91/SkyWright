@@ -68,7 +68,7 @@ public sealed partial class InProcessStrictTests
         Assert.NotEmpty(PatchFaults(esp, TiltedRefWorld.Ref, after with { Rotation = TiltedRefWorld.Rot }));
     }
 
-    /// <summary>The Output Folder rule as the files show it: the patch lands at Output\houseCARL - name\name.esp with its
+    /// <summary>The Output Folder rule as the files show it: the patch lands at Output\SkyWright - name\name.esp with its
     /// marker, and nothing else anywhere changes (instance, game, Output); a refused folder gets nothing. Rejects a write
     /// that also touches the instance or the game folder.</summary>
     [Fact]

@@ -21,16 +21,16 @@ internal sealed class OutputLocations
 
     internal OutputLocations(IOutputHost host) => _host = host;
 
-    /// <summary>Serializes a fresh houseCARL folder's check-then-create; taken last, after the write gate and the index lock, and never takes the index lock.</summary>
+    /// <summary>Serializes a fresh SkyWright folder's check-then-create; taken last, after the write gate and the index lock, and never takes the index lock.</summary>
     internal readonly object FolderAllocationGate = new();
 
-    /// <summary>The resolved output location for a NON-.esp rider: the directory to WRITE into, the mod-folder ROOT cleanup operates on, whether THIS call created it fresh, and the folder's <paramref name="Stem"/> without the "houseCARL - " prefix.</summary>
+    /// <summary>The resolved output location for a NON-.esp rider: the directory to WRITE into, the mod-folder ROOT cleanup operates on, whether THIS call created it fresh, and the folder's <paramref name="Stem"/> without the "SkyWright - " prefix.</summary>
     public readonly record struct RiderFolder(string OutputDir, string ModFolder, bool CreatedFresh, string Stem);
 
     /// <summary>How ONE rider lane names the mod folder it creates — the calling tool's own statement, the way <see cref="FreshPatchRemedy"/> is for the record lanes. <paramref name="RefuseTaken"/> is set only by a lane whose artifact's exact basename is load-bearing; <paramref name="Noun"/> is what the lane writes, for the patch=/into= refusal.</summary>
     public readonly record struct RiderNaming(string Param, StemRefusal? RefuseTaken = null, string Noun = "output");
 
-    /// <summary>Resolve a houseCARL-owned mod folder under ModsDir for a non-.esp output: a fresh marker-stamped folder, auto-suffixed so a prior one is never clobbered, or <paramref name="into"/> an existing owned one. Derives ModsDir with no index build, and throws the unconfigured prompt when there is no instance.</summary>
+    /// <summary>Resolve a SkyWright-owned mod folder under ModsDir for a non-.esp output: a fresh marker-stamped folder, auto-suffixed so a prior one is never clobbered, or <paramref name="into"/> an existing owned one. Derives ModsDir with no index build, and throws the unconfigured prompt when there is no instance.</summary>
     public RiderFolder ResolvePatchModFolder(string? patchName, string? into, string defaultStem, RiderNaming? naming)
         => ResolvePatchModFolder(_host.ConfiguredRoots(), patchName, into, defaultStem, naming);   // cheap: roots only, NO resolver build
 
@@ -82,8 +82,8 @@ internal sealed class OutputLocations
     /// <summary>The MO2 mod-folder name for a patch stem; the prefix is the human-visible ownership signal, while the meta.ini marker is the structural one.</summary>
     internal static string ModFolderName(string stem) => HousecarlOwnerMeta.FolderName(stem);
 
-    /// <summary>The record lane's out_path=: the folder a new patch's own houseCARL folder is created in. The rule is
-    /// housecarl-core's <see cref="OutputFolderPolicy"/>, the same one the workbench's Output Folder calls: the mods folder
+    /// <summary>The record lane's out_path=: the folder a new patch's own SkyWright folder is created in. The rule is
+    /// SkyWright.Core's <see cref="OutputFolderPolicy"/>, the same one the workbench's Output Folder calls: the mods folder
     /// itself, or a folder outside the instance (the folder holding mods/ and profiles/) and outside the game folder.</summary>
     internal static string RecordOutRoot(Mo2Roots roots, string outPath)
     {
@@ -101,7 +101,7 @@ internal sealed class OutputLocations
         return o;
     }
 
-    /// <summary>The given stem if <c>root\houseCARL - stem</c> does not exist, else the first free <c>stem_NNN</c> (the default
+    /// <summary>The given stem if <c>root\SkyWright - stem</c> does not exist, else the first free <c>stem_NNN</c> (the default
     /// lane's suffix rule, for a folder outside the mods folder, where no active plugin can share the name).</summary>
     internal static string UniqueStemIn(string root, string stem)
     {
@@ -303,7 +303,7 @@ internal sealed class OutputLocations
                 }));
     }
 
-    /// <summary>The owned patches this refusal may offer: the capped, nearest-first <c>into=</c> spellings, how many the cap dropped, how many patches no spelling reaches, and whether the scan itself threw — three different ways the list comes back empty, only one of which is "houseCARL owns none".</summary>
+    /// <summary>The owned patches this refusal may offer: the capped, nearest-first <c>into=</c> spellings, how many the cap dropped, how many patches no spelling reaches, and whether the scan itself threw — three different ways the list comes back empty, only one of which is "SkyWright owns none".</summary>
     readonly record struct PatchCandidates(IReadOnlyList<string> Tokens, int BeyondCap, int Unreachable, bool NeedEsp,
                                            bool ScanFailed);
 
@@ -323,7 +323,7 @@ internal sealed class OutputLocations
         else if (candidates.Unreachable > 0)
             tries.Add($"renaming one of the {candidates.Unreachable} patch{(candidates.Unreachable == 1 ? "" : "es")} SkyWright owns "
                     + "in MO2, since no single into= spelling reaches any of them (their folder and plugin names collide)");
-        // A scan that threw must NOT say houseCARL owns nothing.
+        // A scan that threw must NOT say SkyWright owns nothing.
         else if (candidates.ScanFailed)
             tries.Add("again once the mods folder can be read, since SkyWright could not scan it just now and so cannot "
                     + "name a patch or tell whether it owns any");
@@ -342,7 +342,7 @@ internal sealed class OutputLocations
         return "cannot extend: " + said + (tries.Count == 0 ? "." : "; try " + string.Join(", or ", tries) + ".");
     }
 
-    /// <summary>houseCARL-owned mod folders under ModsDir holding a plugin file named <paramref name="espFileName"/> at their root, as full .esp paths. Ownership-gated, so a user mod sharing the basename is never returned.</summary>
+    /// <summary>SkyWright-owned mod folders under ModsDir holding a plugin file named <paramref name="espFileName"/> at their root, as full .esp paths. Ownership-gated, so a user mod sharing the basename is never returned.</summary>
     static List<string> OwnedFoldersHolding(Mo2Roots roots, string espFileName)
     {
         var hits = new List<string>();
@@ -357,7 +357,7 @@ internal sealed class OutputLocations
     /// <summary>One owned patch folder as this refusal saw it; the plugins are read for EVERY owned folder, since whether a token resolves depends on which OTHER folders hold the same plugin.</summary>
     readonly record struct OwnedPatch(string Dir, string Name, IReadOnlyList<string> Plugins);
 
-    /// <summary>The houseCARL-owned patches an extend refusal may name as <c>into=</c> spellings (#380). Every spelling emitted is one that RESOLVES back to the patch it stands for, run through this resolver's own arms against the folders read here, so a caller who takes one literally never meets a second refusal; a patch no token reaches is counted instead. Nearest <paramref name="stem"/> first, capped at three with the drops counted. Best-effort: an unreadable ModsDir yields no candidates rather than a partial set, and its failure is carried out.</summary>
+    /// <summary>The SkyWright-owned patches an extend refusal may name as <c>into=</c> spellings (#380). Every spelling emitted is one that RESOLVES back to the patch it stands for, run through this resolver's own arms against the folders read here, so a caller who takes one literally never meets a second refusal; a patch no token reaches is counted instead. Nearest <paramref name="stem"/> first, capped at three with the drops counted. Best-effort: an unreadable ModsDir yields no candidates rather than a partial set, and its failure is carried out.</summary>
     static PatchCandidates OwnedPatchCandidates(Mo2Roots roots, bool needEsp, string stem)
     {
         const int cap = 3;
@@ -445,7 +445,7 @@ internal sealed class OutputLocations
         }
     }
 
-    /// <summary>A houseCARL-owned mod folder named exactly <paramref name="rawName"/> or "<c>houseCARL - &lt;rawName&gt;</c>" — the folder catch-all behind <c>into=</c>. Bare name only, so it cannot escape ModsDir; null when no such folder is owned.</summary>
+    /// <summary>A SkyWright-owned mod folder named exactly <paramref name="rawName"/> or "<c>SkyWright - &lt;rawName&gt;</c>" — the folder catch-all behind <c>into=</c>. Bare name only, so it cannot escape ModsDir; null when no such folder is owned.</summary>
     static string? ResolveOwnedFolderByName(Mo2Roots roots, string rawName)
     {
         var bare = Path.GetFileName(rawName.Trim());
@@ -458,10 +458,10 @@ internal sealed class OutputLocations
         return null;
     }
 
-    /// <summary>A mod folder is houseCARL-owned iff its <c>meta.ini</c> carries the marker; fail-safe, so a missing or stripped one reads as NOT owned.</summary>
+    /// <summary>A mod folder is SkyWright-owned iff its <c>meta.ini</c> carries the marker; fail-safe, so a missing or stripped one reads as NOT owned.</summary>
     static bool IsHouseCarlOwned(string folder) => HousecarlOwnerMeta.MarksOwned(folder);
 
-    /// <summary>Write the new mod folder's <c>meta.ini</c>: the <c>[houseCARL]</c> ownership marker plus a minimal <c>[General]</c> for MO2's display.</summary>
+    /// <summary>Write the new mod folder's <c>meta.ini</c>: the <c>[SkyWright]</c> ownership mark plus a minimal <c>[General]</c> for MO2's display.</summary>
     internal static void WriteOwnerMeta(string folder, string plugin)
     {
         var content =

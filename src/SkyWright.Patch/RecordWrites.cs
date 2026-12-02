@@ -531,7 +531,7 @@ internal sealed partial class RecordWrites
         }
     }
 
-    /// <summary>Remove whole records a houseCARL patch carries, the companion to <see cref="ApplyEdits"/>: <paramref
+    /// <summary>Remove whole records a SkyWright patch carries, the companion to <see cref="ApplyEdits"/>: <paramref
     /// name="patch"/> is required and ownership-gated, or <paramref name="inPlace"/> drops from an existing plugin.</summary>
     public WritePatchBuilder.RemovalOutcome RemoveRecords(IReadOnlyList<string> formids, string? patch,
         string? target, bool inPlace, bool acknowledge)
@@ -771,7 +771,7 @@ internal sealed partial class RecordWrites
     }
 
     /// <summary>Resolve a patch's output path under the folder-per-patch model: a fresh, marker-stamped mod folder, or
-    /// <paramref name="into"/> an existing houseCARL-owned one, with <paramref name="createdFolder"/> reporting whether THIS
+    /// <paramref name="into"/> an existing SkyWright-owned one, with <paramref name="createdFolder"/> reporting whether THIS
     /// call cut it. The remedy arguments and the one-gate rule: docs/architecture/write-path.md. Where output lands:
     /// docs/architecture/output-and-artifacts.md.</summary>
     string ResolveOutputPath(OutputRoots snapshot, string? patchName, string? into, out bool extend, out bool createdFolder, bool create = true,
@@ -785,8 +785,8 @@ internal sealed partial class RecordWrites
         if (!Directory.Exists(roots.ModsDir))
             throw new InvalidOperationException($"cannot write: ModsDir '{roots.ModsDir}' does not exist. Check HouseCarl:ModsDir.");
 
-        // into= an absolute folder (a patch written earlier under an out_path): extended only when it carries houseCARL's
-        // ownership marker; a name keeps today's resolver under ModsDir
+        // into= an absolute folder (a patch written earlier under an out_path): extended only when it carries SkyWright's
+        // ownership mark; a name keeps today's resolver under ModsDir
         if (!string.IsNullOrWhiteSpace(into) && Path.IsPathFullyQualified(into.Trim()))
         {
             extend = true;
@@ -801,7 +801,7 @@ internal sealed partial class RecordWrites
             throw new InvalidOperationException($"cannot extend: SkyWright folder '{folder}' {why}.");
         }
 
-        // out_path=: the folder a NEW patch's own houseCARL folder is created in, instead of ModsDir
+        // out_path=: the folder a NEW patch's own SkyWright folder is created in, instead of ModsDir
         string? root = null;
         if (!string.IsNullOrWhiteSpace(outRoot) && string.IsNullOrWhiteSpace(into))
             root = OutputLocations.RecordOutRoot(roots, outRoot!);
@@ -843,7 +843,7 @@ internal sealed partial class RecordWrites
         }
     }
 
-    /// <summary>The single top-level plugin in a houseCARL folder, so <c>into=</c> a folder name needs no basename; null plus a named <paramref name="reason"/> when the folder holds none or more than one.</summary>
+    /// <summary>The single top-level plugin in a SkyWright folder, so <c>into=</c> a folder name needs no basename; null plus a named <paramref name="reason"/> when the folder holds none or more than one.</summary>
     static string? SoleEspInFolder(string folder, out string reason)
     {
         var plugins = Directory.EnumerateFiles(folder)

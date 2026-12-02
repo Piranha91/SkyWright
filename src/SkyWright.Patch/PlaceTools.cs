@@ -8,7 +8,7 @@ using SkyWright.Core;
 namespace SkyWright.Patch;
 
 /// <summary>housecarl_place — the S2 write tool: one call places any number of chosen file copies as winning
-/// overrides in ONE houseCARL-owned MO2 mod folder, the write counterpart to housecarl_asset_status. It writes the
+/// overrides in ONE SkyWright-owned MO2 mod folder, the write counterpart to housecarl_asset_status. It writes the
 /// source it is handed and auto-resolves only when exactly one copy exists; which copy is correct is the caller's
 /// judgement. A placement never wins on write (docs/architecture/assets.md).</summary>
 public static class PlaceTools

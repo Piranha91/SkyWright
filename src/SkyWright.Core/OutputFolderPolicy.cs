@@ -16,7 +16,7 @@ public sealed record Mo2OutputLayout(IReadOnlyList<string> InstanceRoots, string
     }
 }
 
-/// <summary>Where houseCARL may put a new patch's own "houseCARL - name" folder: the instance's mods folder itself, or any
+/// <summary>Where SkyWright may put a new patch's own "SkyWright - name" folder: the instance's mods folder itself, or any
 /// folder outside the instance and outside the game folder. The one owner of this rule: the server's out_path lane and the
 /// workbench's Output Folder both call <see cref="Refusal"/>. Paths compare as resolved full paths, case-insensitively; a
 /// junction is not followed.</summary>
@@ -32,7 +32,7 @@ public static class OutputFolderPolicy
             || path.StartsWith(d + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Null when <paramref name="output"/> may take a patch's houseCARL folder, else one sentence saying why not.</summary>
+    /// <summary>Null when <paramref name="output"/> may take a patch's SkyWright folder, else one sentence saying why not.</summary>
     public static string? Refusal(string? output, Mo2OutputLayout l)
     {
         if (string.IsNullOrWhiteSpace(output) || !Path.IsPathFullyQualified(output.Trim().Trim('"')))

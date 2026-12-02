@@ -562,7 +562,7 @@ public sealed class LauncherProcessTests
 
 /// <summary>the run's work folder (bundle, logs, candidates,
 /// re-checks) never goes under the instance's mods folder or anywhere MO2 would list it as a mod; only a patch's own new
-/// "houseCARL - name" folder may land there. WorkFolderRule.Check(work, instance, profile, game) returns null or one
+/// "SkyWright - name" folder may land there. WorkFolderRule.Check(work, instance, profile, game) returns null or one
 /// sentence; the default work folder is outside the instance.</summary>
 public sealed class WorkFolderRuleTests : IDisposable
 {

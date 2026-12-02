@@ -103,7 +103,7 @@ public sealed partial class InProcessStrictTests
         Assert.Contains(Path.Combine(o, "stray.txt"), Diff(reverted, Contents(o, trials)), StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>The default destination: a write with no out_path or into lands in a new houseCARL folder in the
+    /// <summary>The default destination: a write with no out_path or into lands in a new SkyWright folder in the
     /// instance's mods folder, and nothing else of the instance or the game changes (the profile included).</summary>
     [Fact]
     public async Task A_write_with_no_destination_lands_in_its_own_new_folder_in_the_mods_folder_and_nowhere_else()

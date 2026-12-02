@@ -380,7 +380,7 @@ internal static class NavRepairLane
 
     /// <summary>The folder a write that stopped part-way left in the Output Folder, or null: a folder under the patch root
     /// that was not among <paramref name="before"/> and is named as that route names the patch's folder (navedit's
-    /// "SkyWright - stem"; the houseCARL writer's "houseCARL - stem", or "houseCARL - stem_NNN" when the name was taken).</summary>
+    /// "SkyWright - stem"; the patch writer's "SkyWright - stem", or "SkyWright - stem_NNN" when the name was taken).</summary>
     internal static string? LeftBehind(WriteTarget t, string plugin, string route, IReadOnlySet<string> before)
     {
         var stem = Path.GetFileNameWithoutExtension(plugin);

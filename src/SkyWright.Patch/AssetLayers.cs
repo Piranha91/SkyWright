@@ -204,7 +204,7 @@ internal sealed partial class AssetLayers
     /// <summary>Apply the whitelisted write ops to a mesh: resolve to the winning copy (or
     /// <paramref name="sourceProvider"/>'s), read the bytes in process, hand them to <see cref="NifService.Set"/>,
     /// which verifies or refuses loudly, then place the verified bytes. Two lanes, mirroring the record writes: a
-    /// loose override in a houseCARL folder, or IN-PLACE behind the same consent handshake with no backup. Serialized
+    /// loose override in a SkyWright folder, or IN-PLACE behind the same consent handshake with no backup. Serialized
     /// on the write gate, and "wrote it" is never "it wins" (docs/architecture/assets.md).</summary>
     public NifSetResult NifSet(string relPath, IReadOnlyList<NifSetOp> ops, string? sourceProvider, string? patchName, string? into, bool inPlace, bool acknowledge)
     {
@@ -366,7 +366,7 @@ internal sealed partial class AssetLayers
 
     // ---- place assets so the correct copies win the VFS (housecarl_place) ----
 
-    /// <summary>Place one or more assets into a houseCARL-owned MO2 mod folder so the correct copy can win the VFS:
+    /// <summary>Place one or more assets into a SkyWright-owned MO2 mod folder so the correct copy can win the VFS:
     /// resolve each request's providers (auto-resolving only a sole provider), read the bytes in process, and write
     /// them crash-atomically. Originals untouched; "wrote it" is not "it wins" (docs/architecture/assets.md).</summary>
     public PlaceOutcome PlaceAssets(IReadOnlyList<PlaceRequest> requests, string? patchName, string? into)
