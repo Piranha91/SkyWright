@@ -274,11 +274,13 @@ internal sealed partial class RecordWrites
 
             // Opt-in: repoint each external referencer in place, per-plugin all-or-nothing, with every result reported.
             var repointed = new List<WritePatchBuilder.RepointReport>();
+            var repointNoNotes = new List<string>();
             if (willRepoint)
                 foreach (var ext in id.ExternalPlugins)
                 {
                     var rep = RemapEngine.RepointInPlace(resolver, ext, remapDict);
                     repointed.Add(new WritePatchBuilder.RepointReport(ext, rep.Success, rep.Error));
+                    if (rep.NoNote is not null) repointNoNotes.Add(rep.NoNote);
                 }
 
             // Carry the FormID-keyed assets a renumber moves — FaceGen head mesh and tint, voice .fuz/.lip — into the P′
@@ -316,8 +318,9 @@ internal sealed partial class RecordWrites
                     new[] { $"SEQ regenerate skipped ({ex.Message}) — if '{name}' has start-game-enabled quests, run {ToolNames.WriteSeq} on the compacted plugin." });
             }
 
-            // Audit markers: stamp the editedInPlace breadcrumb into every file rewritten in place. Compact keeps its own
-            // per-call confirm rather than the persistent acknowledgement, and the markers are best-effort.
+            // Every file rewritten in place carries the header note, written by the core in that same write (PluginEditNote);
+            // its sentence when a header had no room is said here. Compact keeps its own per-call confirm rather than the
+            // persistent acknowledgement.
             var markerNotes = new List<string>();
             if (offOrderNote is not null) markerNotes.Add(offOrderNote);
             // The new-file lane produces the SAME de-localized plugin the in-place lane is refused for, so it says so.
@@ -332,12 +335,8 @@ internal sealed partial class RecordWrites
                     + "source's .STRINGS files do not describe it, and any language it shipped that this read did not "
                     + "resolve is not in the output. Read the output before you enable it in place of the original.");
             if (flagOnlyNote is not null) markerNotes.Add(flagOnlyNote);
-            if (inPlace) { var n = MergeEditedInPlaceMarker(roots, Path.GetDirectoryName(srcPath)); if (n is not null) markerNotes.Add(n); }
-            foreach (var r in repointed.Where(r => r.Success))
-            {
-                var rp = view.PluginPath(r.Plugin);
-                if (rp is not null) { var n = MergeEditedInPlaceMarker(roots, Path.GetDirectoryName(rp)); if (n is not null) markerNotes.Add(n); }
-            }
+            if (build.NoNote is not null) markerNotes.Add(build.NoNote);
+            markerNotes.AddRange(repointNoNotes);
 
             return new WritePatchBuilder.CompactOutcome(
                 true, null, false, outPath, name, inPlace, esl, build.Masters, build.RecordsCopied, build.RecordsRenumbered,

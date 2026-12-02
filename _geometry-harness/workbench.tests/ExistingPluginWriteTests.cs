@@ -153,7 +153,7 @@ public sealed class EditWorld : IDisposable
 
 /// <summary>The owner's rulings, decisions rows 161 and 180: with Allow editing off every route into an existing plugin
 /// leaves it byte-identical and says so in one sentence; with it on the plugin ends up exactly as a new patch of the same
-/// edits merged into it, nothing else in its mod folder changes but MO2's meta.ini marker, and the read-back passes; the
+/// edits merged into it, nothing else in its mod folder changes (the note is in the plugin's header), and the read-back passes; the
 /// backup is made and compared before the first byte changes, never overwrites one, and a backup that cannot be made
 /// stops the write; Auto backups off writes none and says so; the refusals that hold with the switch on; undo returns the
 /// plugin to its original bytes; the settings default as ruled and survive a restart.</summary>
@@ -456,11 +456,8 @@ public sealed class ExistingPluginWriteTests : IDisposable
         var folderAfter = Folder(Path.GetDirectoryName(_w.EditPath)!);
         var changed = folderAfter.Where(kv => !folderBefore.TryGetValue(kv.Key, out var b) || b != kv.Value).Select(kv => kv.Key).OrderBy(k => k).ToList();
         Assert.Empty(folderBefore.Keys.Except(folderAfter.Keys));
-        Assert.Equal(new[] { EditWorld.Edit, "meta.ini" }, changed);
-        var meta = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(_w.EditPath)!, "meta.ini")).Where(l => l.Trim().Length > 0).ToList();
-        Assert.Equal(2, meta.Count);
-        Assert.Equal("[houseCARL]", meta[0]);
-        Assert.StartsWith("editedInPlace=", meta[1]);
+        // the plugin alone: the note that SkyWright edited it is in its own header (PluginEditNoteTests), not in meta.ini
+        Assert.Equal(new[] { EditWorld.Edit }, changed);
     }
 
     /// <summary>Two records are the same when Mutagen's deep equality says so, after a copy out of the binary overlay.</summary>
