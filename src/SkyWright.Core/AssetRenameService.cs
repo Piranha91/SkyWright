@@ -199,7 +199,7 @@ public static class AssetRenameService
     /// <summary>One asset to carry: read <see cref="OldPath"/>'s winning copy and place its bytes at <see cref="NewPath"/> under the output dir.</summary>
     readonly record struct CarryItem(string OldPath, string NewPath, FormKey Owner, string Label);
 
-    /// <summary>The shared TWO-PHASE carry both facegen and voice ride: every read stages to a '.houseCARL-tmp'
+    /// <summary>The shared TWO-PHASE carry both facegen and voice ride: every read stages to a '.skywright-tmp'
     /// sibling, and only once EVERY read is done are the temps committed — the in-place aliasing contract in
     /// docs/architecture/assets.md. A resolve miss is skipped; a FOUND-but-unwritable file is a named failure.</summary>
     static (int Files, HashSet<FormKey> Owners) CarryItems(
@@ -207,7 +207,7 @@ public static class AssetRenameService
     {
         var pending = new List<(string Staged, string Final, FormKey Owner)>();
 
-        // ---- phase 1: read every old asset + stage it to a temp (writes ONLY '.houseCARL-tmp', never an old read path) ----
+        // ---- phase 1: read every old asset + stage it to a temp (writes ONLY '.skywright-tmp', never an old read path) ----
         foreach (var it in items)
         {
             var res = assets.ResolveForPlacement(it.OldPath);
@@ -217,7 +217,7 @@ public static class AssetRenameService
             if (err is not null) { failures.Add($"{it.Label}: {err}"); continue; }
 
             var final = Path.Combine(outDir, it.NewPath);
-            var staged = final + ".houseCARL-tmp";                         // sibling temp — distinct from every old read path
+            var staged = final + ".skywright-tmp";                         // sibling temp — distinct from every old read path
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(final)!);

@@ -33,7 +33,7 @@ wrong-copy, which is applied while the order is resolved rather than after).
 
 RESOLVING A PLUGIN THE pluginDir DOES NOT HOLD (Q44 / D1). A candidate may name a plugin that is not
 in `pluginDir` — a supplied patch. It is then resolved through `--instance/--profile/--game` (or
-HOUSECARL_MO2_INSTANCE / _PROFILE / HOUSECARL_GAME_PATH, which every child also receives) by the
+SKYWRIGHT_MO2_INSTANCE / _PROFILE / SKYWRIGHT_GAME_PATH, which every child also receives) by the
 probes' OWN precedence, written here from `_shared/HarnessOrderCli.cs` (`BuildLayerMap`, `ProviderOf`
 and the out-of-view LIMIT sentence) and `src/housecarl-core/Mo2LoadOrder.cs` (`ParseModlist`) — NOT
 from evalrun.py, which implements the same definition independently. The five layers, first sighting
@@ -134,9 +134,9 @@ def parse_modlist(path: Path):
 def resolve_ctx(a: dict, scen: dict, candidate: dict) -> dict:
     """The instance the layers are walked in. The flags come first; a probe run without them finds the
     same instance through HarnessTarget's environment variables, so the fallback is not a guess."""
-    instance = a.get("instance") or os.environ.get("HOUSECARL_MO2_INSTANCE")
-    profile = a.get("profile") or os.environ.get("HOUSECARL_MO2_PROFILE")
-    game = a.get("game") or os.environ.get("HOUSECARL_GAME_PATH")
+    instance = a.get("instance") or os.environ.get("SKYWRIGHT_MO2_INSTANCE")
+    profile = a.get("profile") or os.environ.get("SKYWRIGHT_MO2_PROFILE")
+    game = a.get("game") or os.environ.get("SKYWRIGHT_GAME_PATH")
     # HarnessOrderCli.cs:147 is `cand.Mods ?? comp.EnabledMods`: an EMPTY Mods list is a real empty
     # view — the candidate stages no mod folders — and only a NULL or absent one falls back. A
     # truthiness test here silently turns the first into the second.

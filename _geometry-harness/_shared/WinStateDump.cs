@@ -6,15 +6,15 @@ namespace HarnessShared;
 
 // WINNING-STATE DUMP: what a probe's load-order walk ended up holding, written for an independent reader to compare.
 //
-// Silent unless asked: nothing is written or printed unless HOUSECARL_WINSTATE_DUMP names a file. Each call appends one
+// Silent unless asked: nothing is written or printed unless SKYWRIGHT_WINSTATE_DUMP names a file. Each call appends one
 // JSON line: the site's name, the filter it applied (wanted cells, target cells, grids), and every entry the walk holds
 // (FormKey, cell, position, deleted and persistent flags), plus, for a floor filing, each grid's references and LAND.
 // It reads the walk's own structures and changes nothing.
 public static class WinStateDump
 {
-    public const string EnvVar = "HOUSECARL_WINSTATE_DUMP";
+    public const string EnvVar = "SKYWRIGHT_WINSTATE_DUMP";
 
-    public static bool Asked => Environment.GetEnvironmentVariable(EnvVar) is { Length: > 0 };
+    public static bool Asked => SkyWright.RunLog.RenamedEnvironment.ReadForCommandLine(EnvVar) is { Length: > 0 };
 
     public static object Entry(PlacedRef r, FormKey? cell) => new
     {
@@ -51,7 +51,7 @@ public static class WinStateDump
     /// <summary>Append one JSON line when asked; otherwise do nothing.</summary>
     public static void Write(string site, object payload)
     {
-        if (Environment.GetEnvironmentVariable(EnvVar) is not { Length: > 0 } path) return;
+        if (SkyWright.RunLog.RenamedEnvironment.ReadForCommandLine(EnvVar) is not { Length: > 0 } path) return;
         var line = JsonSerializer.Serialize(new { site, payload });
         File.AppendAllText(path, line + "\n");
     }

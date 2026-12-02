@@ -1046,7 +1046,7 @@ def relative_pdf_links(pdf: Path, folder: Path) -> str | None:
 # ------------------------------------------------------------------------------ bundle verification --
 
 def run_verify_bundle(bundle: Path, out: Path, ai: Path | None = None) -> tuple[dict | None, int, str]:
-    """D1: the built-in controller's `runcontrol verify-bundle DIR` is the authority (HOUSECARL_RUNCONTROL, else this
+    """D1: the built-in controller's `runcontrol verify-bundle DIR` is the authority (SKYWRIGHT_RUNCONTROL, else this
     checkout's build). It reads the bundle in place and writes its result to OUT/verify.json (`--out`), so the bundle is
     never written and nothing is copied. An earlier OUT/verify.json is removed first, so a verify that dies before
     writing cannot be read as this run's verdict. With `ai`, the AI-side overlay bundle bound to it: `evalcontrol verify`

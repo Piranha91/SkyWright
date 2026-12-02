@@ -466,7 +466,7 @@ public sealed class RunStoreBoundTests : IDisposable
         var dead = new SwRunLog.RunRecord { RunId = "dead-20261101T000000000-0123abcd", Op = "x", CompatKey = "k", Status = SwRunLog.RunStatus.Running, Pid = 0, StartedUtc = T0 };
         var snap = Path.Combine(active, dead.RunId + ".json");
         File.WriteAllText(snap, JsonSerializer.Serialize(dead, SwRunLog.RunContract.JsonIndented));
-        var tmp = Path.Combine(active, "x-20261101T000000000-0123abcd.json.houseCARL-tmp");
+        var tmp = Path.Combine(active, "x-20261101T000000000-0123abcd.json.skywright-tmp");
         File.WriteAllText(tmp, "{"); File.SetLastWriteTimeUtc(tmp, DateTime.UtcNow.AddDays(-2));
         var now = DateTimeOffset.UtcNow;
 

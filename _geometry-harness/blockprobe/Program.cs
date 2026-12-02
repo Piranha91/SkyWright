@@ -131,7 +131,7 @@ for (int i = 0; i < args.Length; i++)
     else
     {
         Console.Error.WriteLine(args[i] is "--instance" or "--profile" or "--game"
-            ? $"blockprobe does not take {args[i]}: it reads the instance, profile and game from HOUSECARL_MO2_INSTANCE, HOUSECARL_MO2_PROFILE and HOUSECARL_GAME_PATH (or the harness config); set those instead."
+            ? $"blockprobe does not take {args[i]}: it reads the instance, profile and game from SKYWRIGHT_MO2_INSTANCE, SKYWRIGHT_MO2_PROFILE and SKYWRIGHT_GAME_PATH (or the harness config); set those instead."
             : $"blockprobe does not know the argument '{args[i]}' (or it is missing its value); check the usage line and run again.");
         return 2;
     }

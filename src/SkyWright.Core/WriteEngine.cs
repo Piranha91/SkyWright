@@ -1376,7 +1376,7 @@ public static class WriteEngine
     static string WritePatchStaged(SkyrimMod patchMod, ISkyrimModGetter[] ordered, ModKey[] baseline, string outputPath,
                                    bool preserveEncoding)
     {
-        var tmpDir = Path.Combine(Path.GetDirectoryName(outputPath)!, ".housecarl-tmp");
+        var tmpDir = Path.Combine(Path.GetDirectoryName(outputPath)!, ".skywright-tmp");
         var tmpPath = Path.Combine(tmpDir, Path.GetFileName(outputPath));
         Directory.CreateDirectory(tmpDir);
 
@@ -1498,7 +1498,7 @@ public static class WriteEngine
     /// <summary>Stage 1 of the in-place write: own declared masters, the counter verbatim with NO floor, no baseline, staged in the sibling temp.</summary>
     static string WriteInPlaceStaged(SkyrimMod targetMod, ISkyrimModGetter[] ordered, string outputPath, IReadOnlyList<ModKey>? carriedMasters)
     {
-        var tmpDir = Path.Combine(Path.GetDirectoryName(outputPath)!, ".housecarl-tmp");
+        var tmpDir = Path.Combine(Path.GetDirectoryName(outputPath)!, ".skywright-tmp");
         var tmpPath = Path.Combine(tmpDir, Path.GetFileName(outputPath));
         Directory.CreateDirectory(tmpDir);
         try

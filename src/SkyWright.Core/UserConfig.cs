@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace SkyWright.Core;
 
-/// <summary>The on-disk user config shape (houseCARL.user.json) — four independent concerns in one file; they coexist because the only writer is <see cref="UserConfigStore.Update"/>, as docs/architecture/mo2-instance.md sets out.</summary>
+/// <summary>The on-disk user config shape (SkyWright.user.json) — four independent concerns in one file; they coexist because the only writer is <see cref="UserConfigStore.Update"/>, as docs/architecture/mo2-instance.md sets out.</summary>
 public sealed class UserConfig
 {
     /// <summary>The MO2 instance folder housecarl_set_mo2_instance saved; it beats appsettings' Mo2InstanceDir, and absent means fall through to explicit paths.</summary>
@@ -20,7 +20,7 @@ public sealed class UserConfig
     public Dictionary<string, List<string>>? ImportSets { get; set; }
 }
 
-/// <summary>The single OWNER of houseCARL.user.json — atomic, cross-process, and loud about a corrupt file; a write failure is RETURNED rather than thrown, so a tool can say the choice will not survive a restart.</summary>
+/// <summary>The single OWNER of SkyWright.user.json — atomic, cross-process, and loud about a corrupt file; a write failure is RETURNED rather than thrown, so a tool can say the choice will not survive a restart.</summary>
 public sealed class UserConfigStore
 {
     readonly string _path;
@@ -170,12 +170,12 @@ public sealed class UserConfigStore
             try
             {
                 File.Copy(_path, backup, overwrite: true);
-                note = $"houseCARL.user.json was unreadable (corrupt JSON: {ex.Message}). The corrupt file was backed up to " +
+                note = $"SkyWright.user.json was unreadable (corrupt JSON: {ex.Message}). The corrupt file was backed up to " +
                        $"'{backup}'; previously saved settings (MO2 instance / tool paths) are NOT loaded and need re-saving.";
             }
             catch (Exception bex)
             {
-                note = $"houseCARL.user.json is unreadable (corrupt JSON: {ex.Message}) AND backing it up failed ({bex.Message}). " +
+                note = $"SkyWright.user.json is unreadable (corrupt JSON: {ex.Message}) AND backing it up failed ({bex.Message}). " +
                        $"The corrupt file remains at '{_path}'; previously saved settings are NOT loaded.";
             }
             return new UserConfig();

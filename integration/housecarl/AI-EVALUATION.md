@@ -265,7 +265,7 @@ refuses the whole `--media` document by name rather than dropping the item.
 
 **What the picture stages are bound to.** report-plan, capture and report reuse an accepted result only while the
 programs they start are the same: viewprobe (capture), runcontrol and evalcontrol (all three), each as toolidentity's
-package digest of the folder the stage's child actually runs (the machine file's, else `HOUSECARL_RUNCONTROL` for
+package digest of the folder the stage's child actually runs (the machine file's, else `SKYWRIGHT_RUNCONTROL` for
 runcontrol, else the build), and the build's `Data` pieces the controllers read (corpus, check registry, severity,
 scene policy, and the layout marker). The build writes no commit into a program, neither as a version stamp nor
 through source link in its debug file (`Directory.Build.props`), so a

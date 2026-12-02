@@ -4,7 +4,7 @@
 
 The REAL viewprobe on CfFixture.esp (viewprobe/CaptureFixture.cs), laid out over a Skyrim SE game's own archives
 (tests/capture_fixture_lab.py). Cell CfCutaway has a navmesh floor under (0,0). Without game data
-(HOUSECARL_FIXTURE_GAME or `fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
+(SKYWRIGHT_FIXTURE_GAME or `fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
 
     C1940  --nav-at on a run with no first-person camera (no --eye): an answer line, or a one-sentence refusal naming
            --nav-at (exit not 0); never exit 0 with neither

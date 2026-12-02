@@ -97,7 +97,7 @@ sealed class BlockWalk
         }
     }
 
-    /// <summary>HOUSECARL_WINSTATE_DUMP: the winning state and the floor filing, for an independent reader.</summary>
+    /// <summary>SKYWRIGHT_WINSTATE_DUMP: the winning state and the floor filing, for an independent reader.</summary>
     public void Dump()
     {
         if (!WinStateDump.Asked) return;

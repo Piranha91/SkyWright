@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 HARNESS = HERE.parent
 sys.path.append(str(HARNESS))
 import buildlayout  # noqa: E402  where the build put each program
+import renamed_environment  # the one old/new setting map
 REPO = HARNESS.parent
 EVALRUN = HARNESS / "evalrun.py"
 from test_evalrun import CONTROLLER  # noqa: E402  (the built-in controller, runcontrol, as test_evalrun starts it)
@@ -40,8 +41,9 @@ def check(ok, label):
 
 def clean_env() -> dict:
     """No instance may leak in from the machine: the explicit-instance rule reads these."""
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH")}
+    absent = {'SKYWRIGHT_MO2_INSTANCE', 'SKYWRIGHT_MO2_PROFILE', 'SKYWRIGHT_GAME_PATH'}
+    absent.update(renamed_environment.NAMES[n] for n in tuple(absent))
+    env = {k: v for k, v in os.environ.items() if k not in absent}
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 

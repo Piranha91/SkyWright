@@ -20,7 +20,7 @@ public static class RecordReader
             return Exit.Refused;
         }
         var env = new PyDict();
-        foreach (string key in new[] { "HouseCarl__DataDir", "HouseCarl__ModsDir", "HouseCarl__ProfileDir", "HOUSECARL_DATA_DIR",
+        foreach (string key in new[] { "HouseCarl__DataDir", "HouseCarl__ModsDir", "HouseCarl__ProfileDir", "SKYWRIGHT_DATA_DIR", "HOUSECARL_DATA_DIR",
                                       "HouseCarl__Mo2InstanceDir", "HouseCarl__OverwriteDir" })
             if (Environment.GetEnvironmentVariable(key) is { } value) env[key] = value;
         InProcessWire wire;

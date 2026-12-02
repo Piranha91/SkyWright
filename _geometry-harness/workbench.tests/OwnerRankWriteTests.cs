@@ -406,7 +406,7 @@ public sealed class OwnerRankWriteTests : IDisposable
             new Dictionary<FormKey, FormKey>(), new[] { ExtraName, BaseName }, _ => null,
             outPath, dataDir: null, isFaction: FailLookup));
         Assert.False(File.Exists(outPath));
-        Assert.False(Directory.Exists(Path.Combine(_root, ".housecarl-tmp")));
+        Assert.False(Directory.Exists(Path.Combine(_root, ".skywright-tmp")));
     }
 
     // Independent byte reader: TES4 MAST names and COED's second 32-bit word, without Mutagen's owner parser.

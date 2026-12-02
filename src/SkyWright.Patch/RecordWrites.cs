@@ -864,7 +864,7 @@ internal sealed partial class RecordWrites
             {
                 var name = Path.GetFileName(entry);
                 if (File.Exists(entry) && name.Equals("meta.ini", StringComparison.OrdinalIgnoreCase)) continue;
-                if (Directory.Exists(entry) && name.Equals(".housecarl-tmp", StringComparison.OrdinalIgnoreCase)
+                if (Directory.Exists(entry) && name.Equals(".skywright-tmp", StringComparison.OrdinalIgnoreCase)
                     && !Directory.EnumerateFileSystemEntries(entry).Any()) continue;
                 return;                                       // real content appeared — leave the folder alone
             }

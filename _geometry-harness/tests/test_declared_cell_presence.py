@@ -15,7 +15,7 @@ calls the same DeclaredCellPresence the capture path calls. Identities are gener
 the exit code.
 
 Case numbers C600-C607. C607 is data-driven over a fixture extracted from a real capture pair and
-skips loudly without HOUSECARL_TEST_P111_FIXTURE.
+skips loudly without SKYWRIGHT_TEST_P111_FIXTURE.
 """
 import json
 import os
@@ -30,9 +30,9 @@ import buildlayout  # noqa: E402  where the build put each program
 sys.path.insert(0, HARNESS)
 import overlap_attribution  # noqa: E402
 
-# HOUSECARL_TEST_OVERLAPPROBE runs the cases against another build (a baseline or a sabotage arm).
-EXE = os.environ.get("HOUSECARL_TEST_OVERLAPPROBE") or str(buildlayout.program("overlapprobe"))
-KNOWN_ANSWER = os.environ.get("HOUSECARL_TEST_P111_FIXTURE")
+# SKYWRIGHT_TEST_OVERLAPPROBE runs the cases against another build (a baseline or a sabotage arm).
+EXE = buildlayout.environment("SKYWRIGHT_TEST_OVERLAPPROBE") or str(buildlayout.program("overlapprobe"))
+KNOWN_ANSWER = buildlayout.environment("SKYWRIGHT_TEST_P111_FIXTURE")
 
 BASE = "TestBase.esm"
 LOADED = "TestLoaded.esp"
@@ -121,7 +121,7 @@ class DeclaredCellPresence(unittest.TestCase):
         self.assertEqual(result["absentDeclaredCells"], [])
 
     @unittest.skipUnless(KNOWN_ANSWER and os.path.exists(KNOWN_ANSWER or ""),
-                         "set HOUSECARL_TEST_P111_FIXTURE to a known-answer fixture extracted from a real capture pair")
+                         "set SKYWRIGHT_TEST_P111_FIXTURE to a known-answer fixture extracted from a real capture pair")
     def test_c607_known_answer_from_a_real_capture_pair(self):
         """The fixture holds a real seed scene's declared cells, the plugin lists of the setups that imported it, and the
         counts computed independently from those files. The candidate-off setup must find every candidate-owned cell

@@ -49,7 +49,7 @@ public static class HousecarlCalls
                                        string[]? instanceRoots = null, string? overwriteDir = null)
     {
         HousecarlRulebook.Use(corpusPath);
-        var store = new UserConfigStore(Path.Combine(dataDir, "houseCARL.user.json"));
+        var store = new UserConfigStore(Path.Combine(dataDir, "SkyWright.user.json"));
         var svc = LoadOrderService.WithExplicitPaths(gameData, modsDir, profileDir, 0, store, instanceRoots, overwriteDir);
         Directory.CreateDirectory(dataDir);
         return svc;

@@ -7,7 +7,7 @@ A library with no entry point. Bundle enrichment (evalrun enrich, bundleenrich),
   Refusal             one sentence: what went wrong and what to try
   plugin_header       a plugin's TES4 header (masters, ESM/ESL flags) and the file's sha256
   plugin_records      the record count a header states
-  runcontrol_exe      the built-in controller: the machine file's, else HOUSECARL_RUNCONTROL, else this checkout's build
+  runcontrol_exe      the built-in controller: the machine file's, else SKYWRIGHT_RUNCONTROL, else this checkout's build
   verify_bundle_argv  the bundle check, `runcontrol verify-bundle`, its one owner
   arm_masters         each plugin's masters, closed transitively, and which closures meet an unreadable header
 """
@@ -86,13 +86,13 @@ def plugin_records(path) -> int | None:
 
 #: The environment variable naming runcontrol.exe for a tool started without a machine file (evalreport, evalrun enrich);
 #: the pipeline sets it on every child from the machine file's `runcontrol`.
-RUNCONTROL_ENV = "HOUSECARL_RUNCONTROL"
+RUNCONTROL_ENV = "SKYWRIGHT_RUNCONTROL"
 
 
 def runcontrol_exe(machine: dict | None) -> Path:
-    """The built-in controller: the machine file's `runcontrol`, else HOUSECARL_RUNCONTROL, else this checkout's build;
+    """The built-in controller: the machine file's `runcontrol`, else SKYWRIGHT_RUNCONTROL, else this checkout's build;
     refused when it is absent."""
-    named = (machine or {}).get("runcontrol") or (os.environ.get(RUNCONTROL_ENV) or "").strip()
+    named = (machine or {}).get("runcontrol") or (buildlayout.environment(RUNCONTROL_ENV) or "").strip()
     exe = Path(named) if named else buildlayout.runcontrol()
     if not exe.is_file():
         raise Refusal(f"the built-in controller is not at {fwd(exe)}; build it (scripts/build.ps1) or "

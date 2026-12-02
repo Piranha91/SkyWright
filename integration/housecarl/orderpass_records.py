@@ -57,7 +57,7 @@ def read(a, out: Path, m: dict) -> dict:
         modlist = json.loads(Path(a.order).read_text(encoding="utf-8"))["Mods"] if a.order else m["folders"]
         ER.write_view(view, {"plugins": plugins, "mods": modlist}, ini)
         env = {"HouseCarl__DataDir": f"{a.game}/Data", "HouseCarl__ModsDir": str(folders["mods"]), "HouseCarl__ProfileDir": str(view),
-               "HOUSECARL_DATA_DIR": str(out / "reader-data"), "SKYWRIGHT_RUNLOG_DIR": str(out / "reader-data" / "runs"),
+               "SKYWRIGHT_DATA_DIR": str(out / "reader-data"), "HOUSECARL_DATA_DIR": str(out / "reader-data"), "SKYWRIGHT_RUNLOG_DIR": str(out / "reader-data" / "runs"),
                "HouseCarl__Mo2InstanceDir": str(folders["instance"])}
         if folders["overwrite"].is_dir():
             env["HouseCarl__OverwriteDir"] = str(folders["overwrite"])

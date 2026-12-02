@@ -75,7 +75,7 @@ public static class ToolReplay
         };
 
         // the reads' wire, as the names read opens it, and the binder's service, as the app's writer opens it
-        var env = new PyDict { ["HouseCarl__DataDir"] = data, ["HouseCarl__ModsDir"] = mods, ["HouseCarl__ProfileDir"] = profile, ["HOUSECARL_DATA_DIR"] = Path.Combine(store, "wire") };
+        var env = new PyDict { ["HouseCarl__DataDir"] = data, ["HouseCarl__ModsDir"] = mods, ["HouseCarl__ProfileDir"] = profile, ["SKYWRIGHT_DATA_DIR"] = Path.Combine(store, "wire") };
         if (serviceInstance is not null) env["HouseCarl__Mo2InstanceDir"] = serviceInstance;
         if (overwrite is not null) env["HouseCarl__OverwriteDir"] = overwrite;
         IReaderWire wire = new InProcessWire(env);

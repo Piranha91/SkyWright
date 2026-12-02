@@ -78,6 +78,9 @@ using var __scratch = ViewProbe.ExtractionScratch.ProcessScope();
 try { ViewProbe.TexturePolicy.Refresh(); }
 catch (ViewProbe.TexturePolicyRefusal ex) { Console.Error.WriteLine(ex.Message); return 2; }
 
+// A renamed verification switch must refuse before any render or self-test can silently skip it.
+_ = RenamedEnvironment.ReadForCommandLine(ViewProbe.MaskEvidence.VerifyVariable);
+
 if (args.Length == 2 && args[0] == "--report-mode-smoke")
     return ViewProbe.TexturedScene.ReportModeSmoke(args[1]);
 if (args.Length == 1 && args[0] == "--nav-selection-smoke")
@@ -2328,7 +2331,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
     if (fedWalk) Console.WriteLine($"   world read: the fed walk took {walkRecordsSw.Elapsed.TotalSeconds:0.00}s over the plugins' records and {walkCellsSw.Elapsed.TotalSeconds:0.00}s over the fed cells");
     ViewProbe.StationFloorFiling.Finish(stationFloor, targetWorldspace, stationRefsByGrid, stationLandByGrid, stationUnreadableLand);
     stationReach = stationFloor?.ReachOf(targetWorldspace);
-    // HOUSECARL_WINSTATE_DUMP: the render's selected navmeshes after the walk, for an independent reader.
+    // SKYWRIGHT_WINSTATE_DUMP: the render's selected navmeshes after the walk, for an independent reader.
     if (HarnessShared.WinStateDump.Asked)
         HarnessShared.WinStateDump.Write("viewprobe-navsel", new
         {
@@ -5294,7 +5297,7 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 if (File.Exists(jsonPath)) throw new System.IO.IOException("Refusing to replace a report: " + jsonPath);
                 string HashFile(string path) { using var f = File.OpenRead(path); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f)); }
                 var plugins = order.OrderedPaths.Select(p => new { file = Path.GetFileName(p), sha256 = HashFile(p) }).ToArray();
-                // HOUSECARL_WINSTATE_DUMP: every drawn reference with the base and transform it is drawn with (after the Base
+                // SKYWRIGHT_WINSTATE_DUMP: every drawn reference with the base and transform it is drawn with (after the Base
                 // Object Swapper), the report's own scene list, for an independent reader.
                 if (HarnessShared.WinStateDump.Asked)
                     HarnessShared.WinStateDump.Write("viewprobe-drawn", new

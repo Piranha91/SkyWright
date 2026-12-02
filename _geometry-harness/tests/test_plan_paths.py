@@ -29,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 HARNESS = HERE.parent
 sys.path.append(str(HARNESS))
 import buildlayout  # noqa: E402  where the build put each program
+import renamed_environment  # the one old/new setting map
 REPO = HARNESS.parent
 EVALRUN = HARNESS / "evalrun.py"
 from test_evalrun import CONTROLLER  # noqa: E402  (the built-in controller, runcontrol, as test_evalrun starts it)
@@ -115,8 +116,10 @@ def main() -> int:
         fx = setup(tmp)
         env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(fx["scenario"]), SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"),
                    PYTHONIOENCODING="utf-8")
-        for k in ("HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH", "HOUSECARL_EVAL_SETTINGS"):
+        for k in ("SKYWRIGHT_MO2_INSTANCE", "SKYWRIGHT_MO2_PROFILE", "SKYWRIGHT_GAME_PATH", "HOUSECARL_EVAL_SETTINGS"):
             env.pop(k, None)
+            if old := renamed_environment.NAMES.get(k):
+                env.pop(old, None)
         elsewhere, third = tmp / "elsewhere", tmp / "third"
         elsewhere.mkdir()
         third.mkdir()

@@ -3195,7 +3195,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var target = TargetFromEnv()
                 ?? throw new InvalidOperationException("no write target: set WB_INSTANCE, WB_PROFILE and WB_GAME_DATA to the MO2 instance, profile and game Data folder the scene was built from.");
             var fresh = _writer?.Target != target;
-            _writer = HousecarlWriters.For(target, Path.Combine(_outDir, "housecarl-data"), Program.Corpus(), Say);
+            _writer = HousecarlWriters.For(target, Path.Combine(_outDir, "skywright-data"), Program.Corpus(), Say);
             // the status line belongs to the window: it is updated there
             if (fresh) { if (_window?.Dispatcher is { } d && !d.CheckAccess()) _ = d.BeginInvoke(UpdateStatus); else UpdateStatus(); }
             return Task.FromResult(_writer);

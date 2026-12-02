@@ -45,7 +45,7 @@ sealed class AliasTargets
         return null;
     }
 
-    /// <summary>HOUSECARL_WINSTATE_DUMP: every reference CHECK 1 would call deleted, for an independent reader.</summary>
+    /// <summary>SKYWRIGHT_WINSTATE_DUMP: every reference CHECK 1 would call deleted, for an independent reader.</summary>
     public void Dump(Func<int, string> pluginName)
     {
         if (!WinStateDump.Asked) return;

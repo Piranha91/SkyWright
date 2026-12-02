@@ -80,10 +80,10 @@ def main() -> int:
         (inst / "ModOrganizer.ini").write_text(f"[General]\ngamePath=@ByteArray({game})\n", encoding="utf-8")
         (tmp / "harness.json").write_text(json.dumps({"instance": inst.as_posix(), "profile": "P", "game": game.as_posix()}),
                                           encoding="utf-8")
-        env = {k: v for k, v in os.environ.items() if not k.startswith("HOUSECARL_MO2") and k != "HOUSECARL_GAME_PATH"}
-        env.update({"HOUSECARL_HARNESS_CONFIG": str(tmp / "harness.json"), "SKYWRIGHT_RUNLOG_DIR": str(tmp / "runlog"),
-                    "HOUSECARL_MO2_INSTANCE": inst.as_posix(), "HOUSECARL_MO2_PROFILE": "P",
-                    "HOUSECARL_GAME_PATH": game.as_posix()})
+        env = {k: v for k, v in os.environ.items() if not k.startswith("SKYWRIGHT_MO2") and k != "SKYWRIGHT_GAME_PATH"}
+        env.update({"SKYWRIGHT_HARNESS_CONFIG": str(tmp / "harness.json"), "SKYWRIGHT_RUNLOG_DIR": str(tmp / "runlog"),
+                    "SKYWRIGHT_MO2_INSTANCE": inst.as_posix(), "SKYWRIGHT_MO2_PROFILE": "P",
+                    "SKYWRIGHT_GAME_PATH": game.as_posix()})
 
         def run(name: str) -> tuple[int, str]:
             try:

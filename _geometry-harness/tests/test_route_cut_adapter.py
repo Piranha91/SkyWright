@@ -25,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 HARNESS = HERE.parent
 sys.path.append(str(HARNESS))
 import buildlayout  # noqa: E402  where the build put each program
+import renamed_environment  # the one old/new setting map
 REPO = HARNESS.parent
 EVALRUN = HARNESS / "evalrun.py"
 from test_evalrun import CONTROLLER  # noqa: E402  (the built-in controller, runcontrol, as test_evalrun starts it)
@@ -81,9 +82,10 @@ def case_455(tmp: Path):
     (game / "Data").mkdir(parents=True)
     for f in ("modlist.txt", "plugins.txt", "loadorder.txt"):
         (inst / "profiles" / "P" / f).write_text("", encoding="utf-8")
-    env = dict(os.environ, HOUSECARL_MO2_INSTANCE=str(inst), HOUSECARL_MO2_PROFILE="P", HOUSECARL_GAME_PATH=str(game),
+    env = dict(os.environ, SKYWRIGHT_MO2_INSTANCE=str(inst), SKYWRIGHT_MO2_PROFILE="P", SKYWRIGHT_GAME_PATH=str(game),
                SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"))
-    env.pop("HOUSECARL_HARNESS_CONFIG", None)
+    env.pop("SKYWRIGHT_HARNESS_CONFIG", None)
+    env.pop(renamed_environment.NAMES["SKYWRIGHT_HARNESS_CONFIG"], None)
 
     def run(*args):
         r = subprocess.run([str(exe), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -93,7 +95,7 @@ def case_455(tmp: Path):
     rc, out = run("A.esp", "--bogus")
     check(rc == 2 and "does not know the argument '--bogus'" in out, f"455: an unknown flag is refused, exit 2 ({rc}: {out[-160:]})")
     rc, out = run("A.esp", "--profile", "Other")
-    check(rc == 2 and "does not take --profile" in out and "HOUSECARL_MO2_PROFILE" in out,
+    check(rc == 2 and "does not take --profile" in out and "SKYWRIGHT_MO2_PROFILE" in out,
           f"455: --profile is refused with where the profile comes from ({rc}: {out[-160:]})")
     rc, out = run("A.esp", "B.esp")
     check(rc == 1 and "'A.esp' is not in the active load order" in out and "does not know" not in out,
@@ -107,8 +109,9 @@ def main() -> int:
         argv_dir = tmp / "argv"
         env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(fx["scenario"]), EVALRUN_FAKE_ARGV_DIR=str(argv_dir),
                    SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"), PYTHONIOENCODING="utf-8")
-        for k in ("HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH"):
+        for k in ("SKYWRIGHT_MO2_INSTANCE", "SKYWRIGHT_MO2_PROFILE", "SKYWRIGHT_GAME_PATH"):
             env.pop(k, None)
+            env.pop(renamed_environment.NAMES[k], None)
         run = tmp / "run"
         cmds = []
         for p in ("scopeprobe", "blockprobe"):

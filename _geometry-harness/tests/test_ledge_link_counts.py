@@ -5,7 +5,7 @@
 The REAL viewprobe on CfFixture.esp (viewprobe/CaptureFixture.cs), laid out over a Skyrim SE game's own archives
 (tests/capture_fixture_lab.py). Cell CfLedge (viewprobe/LedgeLinkFixture.cs) holds three flat grids joined only by typed
 links: L (z 0) to U (z 200) by 4 Ledge Up links, U to L by 4 Ledge Down, L and S (z 0) by 7 Enable/Disable links and 1 of
-type 7. The default policy walks Ledge Down only, so 12 links are held. Without game data (HOUSECARL_FIXTURE_GAME or
+type 7. The default policy walks Ledge Down only, so 12 links are held. Without game data (SKYWRIGHT_FIXTURE_GAME or
 `fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
 
     C1990  CfLedge: the route-solve graph line reports 4 up + 4 down ledge links, 7 enable/disable, 1 unknown type and

@@ -137,7 +137,7 @@ def run_vp(path: Path):
     inst, game = path.parent / "synthetic-instance", path.parent / "synthetic-game"
     inst.mkdir(exist_ok=True)
     (game / "Data").mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, HOUSECARL_MO2_INSTANCE=str(inst), HOUSECARL_GAME_PATH=str(game), HOUSECARL_MO2_PROFILE="Default")
+    env = dict(os.environ, SKYWRIGHT_MO2_INSTANCE=str(inst), SKYWRIGHT_GAME_PATH=str(game), SKYWRIGHT_MO2_PROFILE="Default")
     p = subprocess.run([str(VP), str(path)], capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=180, env=env)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
