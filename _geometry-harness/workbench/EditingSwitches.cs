@@ -25,7 +25,7 @@ internal static class EditingSwitches
     /// goes back to the instance's own folder.</summary>
     internal static UIElement BackupFolder(Func<string?> instance)
     {
-        var box = new TextBox { Text = EditingSettings.Current.BackupFolder ?? "", MinWidth = 320, Margin = new Thickness(4, 0, 4, 0),
+        var box = new TextBox { Text = EditingSettings.Current.BackupFolder ?? "", MinWidth = 60, Margin = new Thickness(4, 0, 4, 0),
                                 ToolTip = "where SkyWright keeps the backups of plugins it writes into; empty: " + DefaultFolderText };
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(20, 2, 0, 0) };
         void Say(string? s) { note.Text = s ?? ""; note.Visibility = s is null ? Visibility.Collapsed : Visibility.Visible; }
