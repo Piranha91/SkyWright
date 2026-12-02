@@ -928,6 +928,53 @@ public sealed class ExistingPluginWriteTests : IDisposable
     }
 
     [Fact]
+    public void The_backup_folder_row_refuses_the_games_Data_and_a_new_folder_under_a_junction_into_mods_and_says_what_it_could_not_check()
+    {
+        // the game's Data folder: refused on the row too, not only at the write
+        Assert.Contains("is inside the game's Data folder", EditingSwitches.Check(Path.Combine(_w.DataDir, "B"), _w.Instance).Refusal);
+        // a folder still to be made, under a junction that leads into MO2's mods folder: refused on the row and at the
+        // write, and never made through the junction
+        var link = Path.Combine(_w.Root, "to-mods");
+        Junction(link, _w.Mods);
+        var fresh = Path.Combine(link, "Backups", "new");
+        Assert.Contains("is inside MO2's mods folder", EditingSwitches.Check(fresh, _w.Instance).Refusal);
+        Assert.Contains("is inside MO2's mods folder", ExistingPlugin.BackupFolderRefusal(fresh, Target().Folders, _w.DataDir, EditWorld.Edit));
+        Assert.False(Directory.Exists(Path.Combine(_w.Mods, "Backups")), "a refused backup folder was made inside MO2's mods folder");
+        // an instance whose MO2 folders cannot be read: said, never silently passed
+        var broken = Path.Combine(_w.Root, "broken instance");
+        Directory.CreateDirectory(broken);
+        File.WriteAllText(Path.Combine(broken, "ModOrganizer.ini"), "[Settings]\nbase_directory=not\\a\\full\\path\n");   // MO2 needs a full path
+        var (no, notChecked) = EditingSwitches.Check(Path.Combine(_w.Root, "fine"), broken);
+        Assert.Null(no);
+        Assert.StartsWith($"MO2's folders of {broken} could not be read (", notChecked);
+    }
+
+    [Fact]
+    public void One_unreadable_subfolder_does_not_hide_the_other_records_in_a_backup_folder()
+    {
+        var root = Path.Combine(_w.Root, "backups");
+        var w = new PluginEditWrite(EditWorld.Edit, _w.EditPath, null, "0", "", new DateTime(2026, 12, 1, 9, 0, 0), [EditWorld.Ref]);
+        WriteRecord.Begin(WriteRecord.PathFor(Path.Combine(root, "EditMod"), EditWorld.Edit), w).Dispose();
+        var locked = Directory.CreateDirectory(Path.Combine(root, "AAA Locked"));
+        var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var deny = new System.Security.AccessControl.FileSystemAccessRule(me, System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny);
+        var acl = locked.GetAccessControl();
+        acl.AddAccessRule(deny);
+        locked.SetAccessControl(acl);
+        try
+        {
+            Assert.Throws<UnauthorizedAccessException>(() => Directory.GetFiles(locked.FullName));   // the folder is unreadable
+            var said = WriteRecord.Said([root]);
+            Assert.True(said.Count == 1, $"one unreadable subfolder hid the records of {root}: {said.Count} said");
+        }
+        finally
+        {
+            acl.RemoveAccessRule(deny);
+            locked.SetAccessControl(acl);
+        }
+    }
+
+    [Fact]
     public void A_plugin_whose_masters_cannot_be_read_is_named_and_does_not_refuse_every_write()
     {
         // an active plugin that cannot be opened (the load order's index excludes it)

@@ -171,7 +171,8 @@ internal static class WriteRecord
 
     static IEnumerable<string> SafeFiles(string root)
     {
-        try { return Directory.GetFiles(root, "*" + Suffix, SearchOption.AllDirectories); }
+        // one subfolder that cannot be read hides only itself, never every record in the folder
+        try { return Directory.GetFiles(root, "*" + Suffix, new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 }); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
     }
 }

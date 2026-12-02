@@ -222,16 +222,30 @@ internal static class ExistingPlugin
     static bool InModsByName(WriteTarget t, string full) =>
         Path.GetDirectoryName(Path.GetDirectoryName(full) ?? "") is { } parent && parent.Equals(Full(t.ModsDir), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The path as the file system finally resolves it (every junction, link and short name followed), or the
-    /// full path when the file or folder does not exist.</summary>
+    /// <summary>The path as the file system finally resolves it (every junction, link and short name followed). A file or
+    /// folder that does not exist yet is resolved through its nearest existing parent, the rest of the path kept as
+    /// spelled, so a folder still to be made under a junction is placed where the junction leads.</summary>
     internal static string RealPath(string p)
     {
         var full = Full(p);
+        var rest = new Stack<string>();
+        for (var cur = full; ;)
+        {
+            if (Final(cur) is { } real) return rest.Aggregate(real, (a, b) => Path.Combine(a, b));
+            if (Path.GetDirectoryName(cur) is not { } parent) return full;
+            rest.Push(Path.GetFileName(cur));
+            cur = parent;
+        }
+    }
+
+    /// <summary>The final path of an existing file or folder, or null when it cannot be opened.</summary>
+    static string? Final(string full)
+    {
         using var h = CreateFileW(full, 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, BackupSemantics, IntPtr.Zero);
-        if (h.IsInvalid) return full;
+        if (h.IsInvalid) return null;
         var buf = new char[32768];
         var n = GetFinalPathNameByHandleW(h, buf, (uint)buf.Length, 0);
-        if (n == 0 || n >= buf.Length) return full;
+        if (n == 0 || n >= buf.Length) return null;
         var s = new string(buf, 0, (int)n);
         s = s.StartsWith(@"\\?\UNC\", StringComparison.Ordinal) ? @"\\" + s[8..] : s.StartsWith(@"\\?\", StringComparison.Ordinal) ? s[4..] : s;
         return s.TrimEnd('\\');

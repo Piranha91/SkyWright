@@ -44,18 +44,36 @@ internal static class EditingSwitches
     }
 
     /// <summary>Set the backup folder to <paramref name="text"/> ("" for the instance's own), checked first against the
-    /// instance's MO2 folders when <paramref name="instance"/> is known: the sentence refusing it or saying the save failed,
-    /// else null.</summary>
+    /// instance's MO2 folders and the game's Data folder when <paramref name="instance"/> is known: the sentence refusing it
+    /// or saying the save failed; when the instance's folders could not be read, the folder is set and the sentence says it
+    /// was not checked against them (every write checks it again); else null.</summary>
     internal static string? Choose(string text, string? instance)
     {
         var folder = text.Trim();
-        if (folder.Length > 0)
+        var (no, notChecked) = folder.Length > 0 ? Check(folder, instance) : (null, null);
+        if (no is not null) return no;
+        if (EditingSettings.Set(backupFolder: folder) is { } unsaved) return char.ToUpperInvariant(unsaved[0]) + unsaved[1..];
+        return notChecked is null ? null
+            : $"The backup folder is set to {folder}, but {notChecked}, so it was not checked against those folders here; every write checks it again before anything is written.";
+    }
+
+    /// <summary>The row's check of <paramref name="folder"/>: the refusal (<see cref="ExistingPlugin.BackupFolderRefusal"/>
+    /// against MO2's folders and the game's Data folder of <paramref name="instance"/>), and what of the instance could not
+    /// be read to check against (never silently skipped).</summary>
+    internal static (string? Refusal, string? NotChecked) Check(string folder, string? instance)
+    {
+        SkyWright.Core.Mo2FolderPaths? mo2 = null;
+        string? data = null, notChecked = null;
+        if (!string.IsNullOrWhiteSpace(instance))
         {
-            SkyWright.Core.Mo2FolderPaths? mo2 = null;
-            if (!string.IsNullOrWhiteSpace(instance)) try { mo2 = SkyWright.Core.Mo2Instance.Folders(instance); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException) { }
-            if (ExistingPlugin.BackupFolderRefusal(folder, mo2, null) is { } no) return no;
+            try { mo2 = SkyWright.Core.Mo2Instance.Folders(instance); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            { notChecked = $"MO2's folders of {instance} could not be read ({(e.InnerException ?? e).Message.Trim().TrimEnd('.')})"; }
+            var (ok, paths, problems) = SkyWright.Core.Mo2Instance.Validate(instance);
+            if (ok && paths!.DataDir is { Length: > 0 } d) data = d;
+            else notChecked ??= $"the game's Data folder could not be found from {instance} ({string.Join("; ", problems).Trim().TrimEnd('.')})";
         }
-        return EditingSettings.Set(backupFolder: folder) is { } unsaved ? char.ToUpperInvariant(unsaved[0]) + unsaved[1..] : null;
+        return (ExistingPlugin.BackupFolderRefusal(folder, mo2, data), notChecked);
     }
 
     /// <summary>One switch; <paramref name="unread"/> is the sentence saying the settings file could not be read, shown under
