@@ -268,7 +268,9 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>The scan's own log, which holds its whole output.</summary>
     internal string? ScanLog => RunFolder is null ? null : Path.Combine(RunFolder, "pipeline.log");
 
-    System.Diagnostics.Process? _pipeline;
+    Launched? _activeRun;
+    Task? _stopTask;
+    string? _stopRefusal;
     System.Threading.Timer? _enforce;
     bool _groupAborted;
 
@@ -323,7 +325,7 @@ internal sealed class Launcher : IAsyncDisposable
                 var name = lines[i][1..].Trim();
                 Mods.Add(new LauncherMod(name, lines.Count - 1 - i, lines[i][0] != '-', name.EndsWith("_separator", StringComparison.OrdinalIgnoreCase)) { Unmanaged = lines[i][0] == '*' });
             }
-            Output = null; WorkFolder = null; WorkFolderChosen = false; RunState = "idle"; RunRefusal = null;
+            Output = null; WorkFolder = null; WorkFolderChosen = false; RunState = _stopRefusal is null ? "idle" : "refused"; RunRefusal = _stopRefusal;
         }
         Remember();
         return $"opened profile '{prof}' of '{inst}' (game '{g}'): {Mods.Count(x => !x.Separator)} mod folder(s), {Mods.Count(x => x.Enabled && !x.Separator)} enabled";
@@ -543,7 +545,7 @@ internal sealed class Launcher : IAsyncDisposable
     /// under the Work Folder, its <c>run --through bundle</c>, and the bundle it verifies. Returns at once.</summary>
     internal string Run() => Run(null);
 
-    internal bool CanContinue => RunTask is not { IsCompleted: false } && RunFolder is not null && RunBundle is not null
+    internal bool CanContinue => _stopRefusal is null && RunTask is not { IsCompleted: false } && RunFolder is not null && RunBundle is not null
         && Shell.Bundle is { OcclusionPending: true } b && string.Equals(Path.GetFullPath(b.Dir), Path.GetFullPath(RunBundle), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether Continue can act in this window now: there is something to continue and no scene holds the window
@@ -552,6 +554,7 @@ internal sealed class Launcher : IAsyncDisposable
 
     internal string Continue()
     {
+        if (_stopRefusal is { } stopRefusal) throw new InvalidOperationException(stopRefusal);
         if (!CanContinue) throw new InvalidOperationException("There is no unfinished occlusion result from this launcher's run; open its latest results or start a new scan.");
         if (RunBlocker?.Invoke() is { } blocked) throw new InvalidOperationException(blocked);
         string dir = RunFolder!, run = Path.Combine(dir, "run"), id = Guid.NewGuid().ToString("N");
@@ -599,11 +602,25 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>Stop the whole run: the pipeline and every probe it started.</summary>
     internal string AbortRun()
     {
-        if (RunTask is not { IsCompleted: false }) throw new InvalidOperationException("no run is going, so there is nothing to abort.");
-        _groupAborted = true;
-        try { _pipeline?.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-        lock (_gate) { RunState = "aborted"; RunRefusal = "this run segment was aborted; any earlier results are retained."; }
-        return "Stopped the scan and every check it started.";
+        lock (_gate)
+        {
+            if (RunTask is not { IsCompleted: false }) throw new InvalidOperationException("no run is going, so there is nothing to abort.");
+            _groupAborted = true;
+            RunState = "aborted";
+            RunRefusal = "Stopping the scan and every check it started; any earlier results are retained.";
+            if (_activeRun is { } run) _stopTask ??= StopAndRecord(run);
+        }
+        return "Stopping the scan and every check it started.";
+    }
+
+    async Task StopAndRecord(Launched run)
+    {
+        var result = await run.RequestStop().ConfigureAwait(false);
+        lock (_gate)
+        {
+            _stopRefusal = result.Gone ? null : $"The scan was told to stop, but not every process was confirmed ended ({result.How}); close SkyWright and check its processes have ended before reopening it; any earlier results are retained.";
+            RunRefusal = _stopRefusal ?? "Stopped the scan and every check it started; any earlier results are retained.";
+        }
     }
 
     // ---- a scan ends with SkyWright ----
@@ -625,9 +642,33 @@ internal sealed class Launcher : IAsyncDisposable
         internal required TextReader Out { get; init; }
         internal required TextReader Err { get; init; }
         internal required Func<int?> Wait { get; init; }
+        internal required Func<double, (bool Gone, string How)> StopTree { get; init; }
         internal string? Untied { get; init; }
         internal IDisposable? Hold { get; init; }
-        public void Dispose() { Hold?.Dispose(); Process.Dispose(); }
+        readonly object _stopGate = new();
+        Task<(bool Gone, string How)>? _stopping;
+        bool _disposed;
+        internal Task<(bool Gone, string How)> RequestStop()
+        {
+            lock (_stopGate)
+            {
+                if (_stopping is not null) return _stopping;
+                if (_disposed) return Task.FromResult((false, "the scan's process handles were already closed"));
+                return _stopping = Task.Run(() =>
+                {
+                    try { return StopTree(CloseWait.TotalSeconds); }
+                    catch (Exception ex) { return (false, $"the stop could not be confirmed: {ex.Message}"); }
+                });
+            }
+        }
+        public void Dispose()
+        {
+            Task<(bool Gone, string How)>? stopping;
+            lock (_stopGate) { _disposed = true; stopping = _stopping; }
+            // Keep every handle alive while the worker confirms exit; stopping never waits on the UI thread.
+            stopping?.GetAwaiter().GetResult();
+            Hold?.Dispose(); Process.Dispose();
+        }
     }
 
     /// <summary>Start a scan's program in the app's job (the Engine's <see cref="SkyWright.Engine.ChildRunner.KillOnCloseJob.Start"/>:
@@ -646,7 +687,7 @@ internal sealed class Launcher : IAsyncDisposable
             var env = psi.Environment.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value!, StringComparer.OrdinalIgnoreCase);
             var s = job.Start(new SkyWright.Engine.ChildJob("scan", new[] { psi.FileName }.Concat(psi.ArgumentList).ToList(),
                 string.IsNullOrEmpty(psi.WorkingDirectory) ? null : psi.WorkingDirectory, env));
-            return new Launched { Process = s.Process, Out = s.StandardOutput, Err = s.StandardError, Wait = s.WaitForExit, Hold = s };
+            return new Launched { Process = s.Process, Out = s.StandardOutput, Err = s.StandardError, Wait = s.WaitForTreeExit, StopTree = s.Stop, Hold = s };
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is not (2 or 3 or 5))   // not a program missing or denied
         {
@@ -655,6 +696,12 @@ internal sealed class Launcher : IAsyncDisposable
         catch (SkyWright.Engine.ChildRunner.KillOnCloseJob.NotContained ex) { untied = ex.Message; }
         var p = System.Diagnostics.Process.Start(psi)!;
         return new Launched { Process = p, Out = p.StandardOutput, Err = p.StandardError, Wait = () => { p.WaitForExit(); return p.ExitCode; },
+            StopTree = seconds =>
+            {
+                try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                p.WaitForExit((int)(seconds * 1000));
+                return (false, "Windows did not contain this scan, so its descendants' exits could not be confirmed");
+            },
             Untied = untied + $", so this scan would keep running if SkyWright ended without its window being closed; closing the window asks, and a check still running {CloseWait.TotalSeconds:0} seconds after the scan is stopped may go on after SkyWright closes." };
     }
 
@@ -680,8 +727,10 @@ internal sealed class Launcher : IAsyncDisposable
     {
         if (RunTask is not { IsCompleted: false } t) return "no scan was running";
         try { AbortRun(); } catch (InvalidOperationException) { return "the scan ended before it was stopped"; }
-        var first = await Task.WhenAny(t, Task.Delay(CloseWait)).ConfigureAwait(false);
-        return first == t ? "the scan and every check it started were stopped"
+        Task stopping;
+        lock (_gate) stopping = Task.WhenAll(t, _stopTask ?? Task.CompletedTask);
+        var first = await Task.WhenAny(stopping, Task.Delay(CloseWait)).ConfigureAwait(false);
+        return first == stopping ? (_stopRefusal ?? "the scan and every check it started were stopped")
             : $"the scan had not ended {CloseWait.TotalSeconds:0} s after it was stopped; " + (Untied is null ? "what is left ends with SkyWright" : "what is left may go on after SkyWright closes, since the scan is not in SkyWright's job");
     }
 
@@ -751,6 +800,7 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>Start a run of <paramref name="only"/>, or of the ticked probes when it is null.</summary>
     internal string Run(IReadOnlyList<string>? only)
     {
+        if (_stopRefusal is { } stopRefusal) throw new InvalidOperationException(stopRefusal);
         if (Instance is null) throw new InvalidOperationException("there is nothing to run: open a profile first.");
         if (RunBlocker?.Invoke() is { } blocked) throw new InvalidOperationException(blocked);
         if (RunTask is { IsCompleted: false }) throw new InvalidOperationException("a run is already going; wait for it to end or abort it.");
@@ -802,6 +852,7 @@ internal sealed class Launcher : IAsyncDisposable
     void StartCommands(string dir, IReadOnlyList<string> checks,
         IReadOnlyList<(System.Diagnostics.ProcessStartInfo Start, int[] Accepted)> steps, string bundle, string log)
     {
+        lock (_gate) { _stopTask = null; _stopRefusal = null; }
         // an aborted probe stays stopped: any later pass of it in this run is stopped as it starts
         _enforce?.Dispose();
         _enforce = new System.Threading.Timer(_ =>
@@ -820,10 +871,11 @@ internal sealed class Launcher : IAsyncDisposable
                     // the scan ends with SkyWright, however SkyWright ends (closing the window asks first, ShellClose): it is
                     // started inside SkyWright's job, before it can start anything (Launch)
                     using var run = Launch(step.Start);
-                    var p = run.Process;
-                    _pipeline = p;
-                    Untied = run.Untied;
-                    if (_groupAborted) { try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } return; }
+                    lock (_gate)
+                    {
+                        _activeRun = run; Untied = run.Untied;
+                        if (_groupAborted) _stopTask ??= StopAndRecord(run);
+                    }
                     void Out(string line)
                     {
                         lock (w) w.WriteLine(line);
@@ -835,7 +887,9 @@ internal sealed class Launcher : IAsyncDisposable
                     var reading = new[] { Task.Run(() => Pump(run.Out, Out)), Task.Run(() => Pump(run.Err, Err)) };
                     int? code = run.Wait();
                     Task.WaitAll(reading);
-                    _pipeline = null;
+                    Task? stopping;
+                    lock (_gate) { stopping = _stopTask; _activeRun = null; }
+                    stopping?.GetAwaiter().GetResult();
                     if (_groupAborted) return;
                     if (code is not { } exit || !step.Accepted.Contains(exit))
                         throw new InvalidOperationException($"the scan's program ended with exit code {code?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}, and the last thing it said was \"{RunLine?.Trim()}\"");
@@ -850,7 +904,16 @@ internal sealed class Launcher : IAsyncDisposable
                 else lock (_gate) { RunState = "refused"; RunRefusal = $"the run made no result bundle: {RunLine?.Trim()} (its log: {log})"; }
             }
             catch (Exception ex) { lock (_gate) { if (!_groupAborted) { RunState = "refused"; RunRefusal = StoppedSentence(ex, log); } } }
-            finally { _enforce?.Dispose(); _pipeline = null; }
+            finally
+            {
+                _enforce?.Dispose();
+                Task? stopping;
+                lock (_gate) { _activeRun = null; stopping = _stopTask; }
+                stopping?.GetAwaiter().GetResult();
+                lock (_gate)
+                    if (_groupAborted && stopping is null)
+                        RunRefusal = "The scan was stopped before another check started; any earlier results are retained.";
+            }
         }));
     }
 

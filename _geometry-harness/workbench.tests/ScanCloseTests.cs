@@ -71,15 +71,63 @@ public sealed class ScanCloseTests
     public async Task StopTheScanAndCloseEndsTheScanWithinTheLimit()
     {
         var l = new Launcher();
-        using var p = Sleeper();
-        typeof(Launcher).GetField("_pipeline", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(l, p);
-        typeof(Launcher).GetProperty(nameof(Launcher.RunTask), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, p.WaitForExitAsync());
+        using var run = Launcher.Launch(new ProcessStartInfo("cmd.exe") { ArgumentList = { "/c", "ping -n 120 127.0.0.1" }, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true });
+        var p = run.Process;
+        typeof(Launcher).GetField("_activeRun", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(l, run);
+        var work = Task.Run(() => run.Wait());
+        typeof(Launcher).GetProperty(nameof(Launcher.RunTask), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, work);
         var clock = Stopwatch.StartNew();
         Assert.Equal("the scan and every check it started were stopped", await l.StopForClose());
         Assert.True(p.HasExited);
         Assert.True(clock.Elapsed < Launcher.CloseWait, $"took {clock.Elapsed}");
         Assert.Equal("aborted", l.RunState);
         Assert.Equal("no scan was running", await l.StopForClose());
+    }
+
+    [Fact]
+    public void Stopping_one_launch_confirms_its_child_has_exited_and_leaves_a_sibling_running()
+    {
+        using var job = ChildRunner.KillOnCloseJob.Create();
+        using var first = job.Start(new ChildJob("first", new[] { "cmd.exe", "/c", "ping -n 120 127.0.0.1" }));
+        using var descendant = PingIn(job);
+        Assert.NotNull(descendant);
+        using var other = job.Start(new ChildJob("other", new[] { "cmd.exe", "/c", "ping -n 120 127.0.0.1" }));
+        var stopped = first.Stop(5);
+        Assert.True(stopped.Gone, stopped.How);
+        Assert.True(first.Process.HasExited);
+        Assert.True(descendant!.HasExited);  // no allowance AFTER Stop returns
+        Assert.False(other.Process.HasExited);
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_stop_never_says_every_check_ended_or_allows_another_scan()
+    {
+        var l = new Launcher();
+        using var p = Sleeper();
+        using var run = new Launcher.Launched
+        {
+            Process = p, Out = TextReader.Null, Err = TextReader.Null, Wait = () => 0,
+            StopTree = _ => (false, "test: Windows could not confirm exit"),
+        };
+        typeof(Launcher).GetField("_activeRun", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(l, run);
+        var pending = new TaskCompletionSource();
+        typeof(Launcher).GetProperty(nameof(Launcher.RunTask), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, pending.Task);
+        try
+        {
+            Assert.Equal("Stopping the scan and every check it started.", l.AbortRun());
+            await (Task)typeof(Launcher).GetField("_stopTask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(l)!;
+            pending.SetResult();
+            Assert.Contains("not every process was confirmed ended", l.RunRefusal);
+            Assert.False(l.CanContinue);
+            Assert.Contains("not every process was confirmed ended", Assert.Throws<InvalidOperationException>(() => l.Run()).Message);
+            Assert.Contains("not every process was confirmed ended", Assert.Throws<InvalidOperationException>(() => l.Continue()).Message);
+        }
+        finally
+        {
+            pending.TrySetResult();
+            if (!p.HasExited) p.Kill(entireProcessTree: true);
+            await p.WaitForExitAsync();
+        }
     }
 
     /// <summary>SkyWright's process ending (a crash, the task manager): Windows closes the job's last handle, which ends

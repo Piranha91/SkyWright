@@ -812,6 +812,6 @@ public sealed class StartPageWordsTests
         foreach (var refusal in new Func<string>[] { () => new Launcher().SelectProbes(new[] { "environment.generated-output-regeneration" }), () => new Launcher().AbortProbe("geometry.object-overlap") })
             said.Add(Assert.Throws<InvalidOperationException>(refusal).Message);
         foreach (var s in said) Assert.DoesNotContain("probe", s, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("Stopped the scan and every check it started.", said[0]);
+        Assert.Equal("Stopping the scan and every check it started.", said[0]);
     }
 }

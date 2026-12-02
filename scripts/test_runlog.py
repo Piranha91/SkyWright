@@ -30,6 +30,82 @@ import runlog                                                    # noqa: E402
 FAILURES = []
 
 
+def process_exit_confirmation_checks():
+    """An empty job count is not permission to release files while a process handle is unsignaled."""
+    if os.name != "nt":
+        return
+    import ctypes
+    from types import SimpleNamespace
+
+    class Kernel:
+        def __init__(self, fault):
+            self.fault, self.terminated, self.closed, self.waited = fault, False, [], []
+
+        def QueryInformationJobObject(self, job, kind, buf, size, returned):
+            if self.fault == "query" or self.fault == "list" and kind == 3:
+                ctypes.set_last_error(5)
+                return False
+            data = bytearray(size)
+            if kind == 1:
+                data[36:40] = (3 if self.terminated and self.fault == "new-child" else 2).to_bytes(4, "little")
+                data[40:44] = (0 if self.terminated else 2).to_bytes(4, "little")
+            elif kind == 3:
+                data[:4] = data[4:8] = (1 if self.fault == "missing-member" else 2).to_bytes(4, "little")
+                width = ctypes.sizeof(ctypes.c_void_p)
+                for i, pid in enumerate((11, 22)):
+                    data[8 + i * width:8 + (i + 1) * width] = pid.to_bytes(width, "little")
+            ctypes.memmove(buf, bytes(data), size)
+            return True
+
+        def OpenProcess(self, access, inherit, pid):
+            if self.fault == "open":
+                ctypes.set_last_error(5)
+                return 0
+            return pid + 100
+
+        def IsProcessInJob(self, handle, job, result):
+            if self.fault == "membership-exception":
+                raise OSError("injected membership read failure")
+            ctypes.cast(result, ctypes.POINTER(ctypes.c_int))[0] = int(self.fault != "foreign")
+            return True
+
+        def TerminateJobObject(self, job, code):
+            self.terminated = True
+            ctypes.set_last_error(5)
+            return self.fault != "terminate"
+
+        def WaitForSingleObject(self, handle, milliseconds):
+            self.waited.append(handle)
+            return 258 if (self.fault == "unsignaled" and handle == 122 or self.fault == "root-unsignaled" and handle == 111) else 0
+
+        def CloseHandle(self, handle):
+            self.closed.append(handle)
+            return True
+
+    original = runlog._kernel32
+    try:
+        for fault in ("unsignaled", "root-unsignaled", "query", "list", "missing-member", "open", "foreign", "membership-exception", "terminate", "new-child", "none"):
+            kernel = Kernel(fault)
+            runlog._kernel32 = lambda: kernel
+            tree = runlog._ProcessTree(SimpleNamespace(pid=11, _handle=111), job=7)
+            try:
+                gone, why = tree.stop(0.01)
+                check(fault != "membership-exception", "process exit: a membership read exception is propagated")
+            except OSError as ex:
+                check(fault == "membership-exception", f"process exit: only the injected membership failure throws: {ex}")
+                gone, why = False, str(ex)
+            check(gone == (fault == "none"), f"process exit: {fault} gives confirmed={gone}: {why}")
+            check(kernel.terminated, f"process exit: {fault} still attempts to terminate its owned job")
+            if fault == "none":
+                check(122 in kernel.waited, "process exit: the descendant's own handle is waited on")
+                check(122 in kernel.closed, "process exit: the descendant handle is released")
+            check(111 not in kernel.closed, "process exit: the launched process's borrowed handle stays owned by Popen")
+            if fault == "membership-exception":
+                check(122 in kernel.closed, "process exit: a held descendant handle is released even when reading membership throws")
+    finally:
+        runlog._kernel32 = original
+
+
 def check(condition, label):
     print(("  PASS  " if condition else "  FAIL  ") + label)
     if not condition:
@@ -1178,6 +1254,7 @@ def main():
         deadline_checks(store)
         deadline_tree_gap_checks(store)
         deadline_review_checks(store)
+        process_exit_confirmation_checks()
 
         # ---- 9c monitored runner RED ------------------------------------------
         monitored_runner_red_checks(store)

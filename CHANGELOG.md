@@ -6,6 +6,7 @@ most one more saying how to check it.
 ## Unreleased
 
 - **Compacting a plugin keeps its author and description, including line breaks, whether writing a new copy or replacing it.** Run `CompactHeaderTests` in `workbench.tests`.
+- **Stopping a scan waits for its processes to end before saying they stopped; an unconfirmed stop keeps another scan blocked and keeps the integration runner's lock.** Run `ScanCloseTests`, `ChildExitTests`, `scripts/test_runlog.py` and `integration/housecarl/tests/test_records_parallel.py` (case 11 allows no extra time after Stop returns).
 
 - **SkyWright's owned tool settings use `SKYWRIGHT_*`, and an old-only override names its replacement instead of selecting a different build or skipping a check.** Explicitly selected run-log stores keep their existing precedence; installed houseCARL server and catalogue settings keep their own names.
 - **New patches use `SkyWright - <name>` folders and the `[SkyWright]` generated marker; the old `[houseCARL]` marker cannot authorize extending or undoing a patch.**
