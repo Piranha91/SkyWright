@@ -113,13 +113,33 @@ internal sealed class InPlaceWrites
             bool kept = (live?.Invoke() ?? true) && (save?.Invoke() ?? true);
             // the session file keeps the write first; only then does its record beside the backup go
             if (recorded is not null) left = kept ? WriteRecord.End(recorded) : live?.Invoke() ?? true ? NotSaved(recorded) : null;
+            if (recorded is not null && !kept && (live?.Invoke() ?? true)) _notSaved.Add(recorded);
+            // this save kept the session, so it kept every earlier write it holds whose save had failed: their records go too
+            if (kept && save is not null && Saved() is { Count: > 0 } also) left = string.Join("\n", new[] { left }.Concat(also).OfType<string>());
         }
         return left is not null ? (result.Said + "\n" + left, result.Done) : result;
     }
 
+    /// <summary>Writes the session holds whose session file could not be saved: their records wait for a save that succeeds.</summary>
+    readonly List<PluginEditWrite> _notSaved = [];
+
+    /// <summary>The session file was saved: each write whose earlier save failed and that the session still holds is kept
+    /// in it now, so its record beside the backup goes (a write reverted since has lost its record already). The sentences
+    /// of records that could not be removed.</summary>
+    internal IReadOnlyList<string> Saved()
+    {
+        var said = new List<string>();
+        foreach (var w in _notSaved.ToList())
+        {
+            _notSaved.Remove(w);
+            if (Held(w) is not null && WriteRecord.End(w) is { } no) said.Add(no);
+        }
+        return said;
+    }
+
     /// <summary>The session file could not keep a write the session holds: its record beside the backup stays.</summary>
     internal static string NotSaved(PluginEditWrite w) =>
-        $"The session file could not keep this write into {w.Plugin}, so its record {w.Record} stays and every scene that opens names it; once {w.Plugin} is as you want it, delete {w.Record}.";
+        $"The session file could not keep this write into {w.Plugin}, so its record {w.Record} stays until a later save of the session file succeeds, and every scene that opens before then names it.";
 
     /// <summary>After a write into a plugin (a caller with no session file: the tests' route): pushed onto that plugin's
     /// stack, the staged objects shown as written into it, and its record beside the backup removed.</summary>

@@ -3244,7 +3244,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary><see cref="SaveSession"/>, saying whether the session file was written (a write's record waits on it).</summary>
     bool SaveSessionKept()
     {
-        try { SessionFile.Save(new LiveSurface()); return true; }
+        try
+        {
+            SessionFile.Save(new LiveSurface());
+            // the session file now keeps the writes whose earlier save failed: their records go
+            foreach (var no in _inPlace.Saved()) { Say(no); Shell.SetBanner(no); }
+            return true;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Say($"the session file could not be written ({ex.Message})"); return false; }
     }
 

@@ -1136,6 +1136,36 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_record_left_because_the_session_could_not_be_saved_goes_when_a_later_save_succeeds()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var (_, done) = await ledger.WriteAsync(s, EditWorld.Edit, async net =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false);
+        }, save: () => false);
+        Assert.True(File.Exists(RecordPath));
+        // a later write's save succeeds: the session file keeps the earlier write now, so its record goes
+        s.Stage(EditWorld.Ref3, At(EditWorld.Pos3, 90f));
+        await ledger.WriteAsync(s, EditWorld.Edit, net => Task.FromResult<(string, PluginEditWrite?)>(("nothing written", null)), save: () => true);
+        Assert.False(File.Exists(RecordPath), "the record stayed after a later save of the session succeeded");
+        Assert.NotNull(ledger.Held(done!));
+        // an ordinary save (no write) does the same
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 95f));
+        var (_, done2) = await ledger.WriteAsync(s, EditWorld.Edit, async net =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false);
+        }, save: () => false);
+        Assert.True(File.Exists(done2!.Record));
+        Assert.Empty(ledger.Saved());
+        Assert.False(File.Exists(done2.Record), "the record stayed after the session file was saved");
+    }
+
+    [Fact]
     public async Task A_new_write_after_a_restart_keeps_the_pointer_to_the_earlier_sessions_backup()
     {
         var s = Scene();
