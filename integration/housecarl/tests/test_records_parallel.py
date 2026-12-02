@@ -372,7 +372,9 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
     unbound = [r for r in lab.starts() if (r["pid"], r["t"]) not in seen]
     # Measured: the hung reader was still running at the instant the stop returned in 2 of 10 runs beside a build, exiting
     # -0.004 s and +0.003 s around it: the stop confirms by the job's active-process count reaching zero, and Windows signals
-    # the process object a few ms later. So the guarantee checked is: every bound reader is gone within 1.0 s of the return.
+    # the process object a few ms later. The 1.0 s bound below is INTERIM, not the stop's contract: a caller acts the
+    # moment the stop returns (evalpipeline release_stopped_lock), so the stop is to confirm exit by the processes' own
+    # handles in its own lane, and then this bound returns to zero.
     left = survivors_at(watched, stopped_mono + 1.0)
     for w in watched:
         if w.handle is not None or w.exited:
@@ -396,7 +398,7 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
     why = "; ".join(w.why or "held" for w in hung) or "its start event was not seen before the stop"
     T.check(any(w.handle is not None and not w.why for w in hung),
             f"11: the hung arm candidate-03 was held by a live handle before the stop, got: {why}")
-    T.expect([f"{w.arm} pid {w.pid}" for w in left], [], "11: no reader is left 1.0 s after the stop returns")
+    T.expect([f"{w.arm} pid {w.pid}" for w in left], [], "11: no reader is left 1.0 s after the stop returns (an interim bound; the stop's own promise is zero)")
     T.check(not (lab.out / "capture-summary.json").is_file(), "11: a stopped capture writes no summary")
     done = [a for a in ARMS if lab.checkpoint(a)]
     T.expect(sorted(done), sorted(ARMS[:3]), "11: finished arms are kept, the hung one not")
@@ -443,9 +445,16 @@ def _times(k, W, h):
     return unix[0], (unix[1] if unix[1] > 0 else None)
 
 
+#: How far a reader's creation time may read after its own start event and still be that reader. The reader exists
+#: before it writes its start line, so its creation time is never later; this only covers the two clocks' resolution and
+#: the float conversion (GetProcessTimes in 100 ns units, the start line's time.time()), a few milliseconds.
+CREATED_AFTER_START_ALLOWANCE = 0.005
+
+
 def watch_readers(rows):
     """Open a handle on each reader that is running now (SYNCHRONIZE, query, terminate), bound to the reader by its
-    creation time: a process created after the reader wrote its start event is a different process."""
+    creation time: a process created after the reader wrote its start event is a different process, never held, never
+    ended."""
     k, W = _k32()
     watched = []
     for r in rows:
@@ -456,7 +465,7 @@ def watch_readers(rows):
         else:
             w.handle = h
             w.created, _ = _times(k, W, h)
-            if w.created is None or w.created > w.started + 1.0:
+            if w.created is None or w.created > w.started + CREATED_AFTER_START_ALLOWANCE:
                 w.why = f"pid {w.pid} was created at {w.created}, after its reader's start event at {w.started}: not that reader"
                 k.CloseHandle(h)  # never watched or ended: it is another process
                 w.handle = None
@@ -525,6 +534,29 @@ def case_11b_killing_the_capture_alone_ends_its_arms(tmp):
     if planted is not None:
         planted.wait(timeout=10)
     T.expect([f"{w.arm} pid {w.pid}" for w in left], [], "11b: killing the capture leaves no reader running")
+
+
+def case_11c_a_process_newer_than_the_start_event_is_never_held_or_ended(tmp):
+    """The control for the identity binding of 11, 11b and 16b: a start row naming a process created AFTER the row's
+    time (as a reused number would be) comes back unbound with its reason, is not a survivor, and is left running."""
+    t = time.time()
+    time.sleep(0.05)
+    newer = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        watched = watch_readers([{"event": "start", "t": t, "arm": "reused-number", "pid": newer.pid}])
+        left = survivors_at(watched, time.monotonic() + 0.2, then=0)
+        w = watched[0]
+        print(f"   11c: start event {t:.3f}, pid {newer.pid} created {w.created}: {w.why or 'held'}", flush=True)
+        T.check(w.handle is None and "not that reader" in w.why, f"11c: a newer process is not held as the reader, got: {w.why or 'held'}")
+        T.expect([x.pid for x in left], [], "11c: a newer process is never counted a surviving reader")
+        try:  # an ending process is signaled a few ms after TerminateProcess, so give it half a second to show
+            ended = newer.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            ended = None
+        T.check(ended is None, f"11c: a newer process is never ended by the reader cleanup, got exit {ended}")
+    finally:
+        newer.kill()
+        newer.wait(timeout=10)
 
 
 def case_12_finished_arms_are_reused_at_any_worker_count(tmp):
