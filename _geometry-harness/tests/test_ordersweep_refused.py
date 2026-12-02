@@ -6,7 +6,9 @@ The refusal strings are collected from source, not listed by hand: every C# stri
 obj excluded) that carries REFUSED or MISSING MASTER, and every message handed to PopulationRefused(...) or a configuration
 Refuse(...). Interpolation holes are filled with a word, never a number, so a refusal sentence is not mistaken for a count.
 The count lines are the console formats that print a number of refused items (overlapprobe's pair-loop timer line, the
-contactprobe review summaries, the acceleration self-test), filled with numbers.
+contactprobe review summaries, the acceleration self-test), filled with numbers. They are taken only from the programs
+whose console output ordersweep reads with REFUSED_RE (a probe's job log), never from the workbench, the app, whose
+sentences reach its window and its own log and whose holes before "refused" are names as often as numbers.
 Each test names the wrong answer it rejects.
 """
 
@@ -88,9 +90,12 @@ def refusal_messages():
 
 
 def count_lines():
-    """Console formats that print a NUMBER of refused things (holes filled with numbers)."""
+    """Console formats that print a NUMBER of refused things (holes filled with numbers), from the programs whose console
+    ordersweep reads: the workbench (the app) is not one."""
     out = []
     for p, src in sources():
+        if p.relative_to(HARNESS).parts[0] == "workbench":
+            continue
         for m in LITERAL.finditer(src):
             body = m.group(2)
             if re.search(r"refused \{|\} refused\b(?!:)", body):
