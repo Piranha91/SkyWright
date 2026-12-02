@@ -608,6 +608,49 @@ internal sealed class Launcher : IAsyncDisposable
         return "Stopped the scan and every check it started.";
     }
 
+    // ---- a scan ends with SkyWright ----
+
+    /// <summary>The app's own kill-on-close job (the Engine's, <see cref="SkyWright.Engine.ChildRunner.KillOnCloseJob"/>, the
+    /// one runcontrol puts each check in): made once and held for the process's life, so Windows ends every scan it holds,
+    /// and every check those started, when SkyWright's process ends in any way. Nothing reads a scan's folder while it is
+    /// still being written by a scan that outlived its window: Continue and a later start read only a scan this window ran.</summary>
+    static SkyWright.Engine.ChildRunner.KillOnCloseJob? _appJob;
+    static readonly object _jobGate = new();
+
+    /// <summary>Put a scan's process in the app's job; null when it is in, else the one sentence Details says (the scan then
+    /// runs on, and would outlive a SkyWright that ends without closing its window).</summary>
+    internal static string? Tie(System.Diagnostics.Process p)
+    {
+        try
+        {
+            lock (_jobGate) { _appJob ??= SkyWright.Engine.ChildRunner.KillOnCloseJob.Create(); _appJob.Add(p); }
+            return null;
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return $"{ex.Message} (Windows error {ex.NativeErrorCode}), so this scan would keep running if SkyWright ended without its window being closed; closing the window still asks and stops it.";
+        }
+    }
+
+    /// <summary>Why the running scan is not tied to SkyWright's process (<see cref="Tie"/>), or null.</summary>
+    internal string? Untied { get; private set; }
+
+    /// <summary>How long a closing window waits for the scan and its checks to end after Stop, before it closes anyway;
+    /// whatever is left then is ended with SkyWright's process (its job).</summary>
+    internal static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>The window is closing and the modder chose to stop the scan: it is stopped through the Stop button's owner
+    /// (<see cref="AbortRun"/>: the scan's whole process tree), then waited for at most <see cref="CloseWait"/>. What the
+    /// scan wrote stays in its folder, as a stopped scan's does. Returns what happened, for the log.</summary>
+    internal async Task<string> StopForClose()
+    {
+        if (RunTask is not { IsCompleted: false } t) return "no scan was running";
+        try { AbortRun(); } catch (InvalidOperationException) { return "the scan ended before it was stopped"; }
+        var first = await Task.WhenAny(t, Task.Delay(CloseWait)).ConfigureAwait(false);
+        return first == t ? "the scan and every check it started were stopped"
+            : $"the scan had not ended {CloseWait.TotalSeconds:0} s after it was stopped; what is left ends with SkyWright";
+    }
+
     /// <summary>Stop one probe of the running run and nothing else: its live process now, and any later pass of it in this run.
     /// A probe shared by two checks stops for both, and says so.</summary>
     internal string AbortProbe(string? check)
@@ -742,6 +785,8 @@ internal sealed class Launcher : IAsyncDisposable
                     if (_groupAborted) return;
                     using var p = System.Diagnostics.Process.Start(step.Start)!;
                     _pipeline = p;
+                    // the scan ends with SkyWright, however SkyWright ends (closing the window asks first, ShellClose)
+                    Untied = Tie(p);
                     if (_groupAborted) { try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } return; }
                     p.OutputDataReceived += (_, e) =>
                     {

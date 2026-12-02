@@ -510,6 +510,7 @@ internal static class LauncherView
         // an unfinished search Continue cannot reach in this window (a scene holds it): say so, and what can be done
         if (!running && L.CanContinue && !L.CanContinueHere) said.Add(StartPage.UnfinishedSearchLine);
         if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
+        if (running && L.Untied is { } untied) said.Add(untied);
         if (NotHereLine() is { } nh) said.Add(nh);
         DetailsText.Text = string.Join(Environment.NewLine + Environment.NewLine, said);
         DetailsText.Visibility = _details && details && first is not null && said.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

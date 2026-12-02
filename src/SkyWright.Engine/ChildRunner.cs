@@ -61,6 +61,46 @@ public sealed class ChildRunner
     /// <summary>How long a deadline stop may take to confirm the tree is gone.</summary>
     public const double DeadlineCleanupSeconds = 15.0;
 
+    /// <summary>A kill-on-close job (the one this runner contains each child in) for a process its caller started itself:
+    /// Windows ends every process in it, and every process those start, when the job's last handle closes, which happens
+    /// when the holding process ends, however it ends (a crash, the task manager). The holder keeps it for its whole life;
+    /// disposing it ends what is in it.</summary>
+    public sealed class KillOnCloseJob : IDisposable
+    {
+        IntPtr _job;
+
+        KillOnCloseJob(IntPtr job) => _job = job;
+
+        /// <summary>A new job, or why Windows would not make one (one sentence).</summary>
+        public static KillOnCloseJob Create()
+        {
+            var job = Native.CreateJobObjectW(IntPtr.Zero, null);
+            if (job == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows would not create a job object for the scan");
+            if (!Launched.SetKillOnClose(job))
+            {
+                int err = Marshal.GetLastWin32Error();
+                Native.CloseHandle(job);
+                throw new Win32Exception(err, "Windows would not set the job object to end its processes when SkyWright ends");
+            }
+            return new KillOnCloseJob(job);
+        }
+
+        /// <summary>Put <paramref name="process"/> (already started) in the job; the processes it starts from then on are in
+        /// it too. Throws when Windows refuses.</summary>
+        public void Add(Process process)
+        {
+            if (_job == IntPtr.Zero) throw new ObjectDisposedException(nameof(KillOnCloseJob));
+            if (!Native.AssignProcessToJobObject(_job, process.Handle))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows would not put the scan in SkyWright's job object");
+        }
+
+        public void Dispose()
+        {
+            if (_job != IntPtr.Zero) Native.CloseHandle(_job);
+            _job = IntPtr.Zero;
+        }
+    }
+
     readonly string _op;
     readonly string? _outDir;
     readonly double? _deadline;
@@ -554,7 +594,7 @@ public sealed class ChildRunner
             Refused = why;
         }
 
-        static bool SetKillOnClose(IntPtr job)
+        internal static bool SetKillOnClose(IntPtr job)
         {
             // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, zeroed; LimitFlags sits at offset 16.
             var info = new byte[IntPtr.Size == 8 ? 144 : 112];
