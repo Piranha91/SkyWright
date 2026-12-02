@@ -2336,8 +2336,8 @@ public static class WritePatchBuilder
                 overlays.Add((IDisposable)mov); resolved.Add(mov);
             }
             // P′ is a fresh mod and never flagged localized, so its serialize emits no string tables. Written over the
-            // source, it is a write into the modder's plugin and carries the header note (P′'s header starts empty, so the
-            // source's own description is not in it: the compaction has never carried the header's author or description).
+            // source, it is a write into the modder's plugin, so the header note follows the source's description, which
+            // P′ carries (above), exactly as in the other in-place lanes; a new copy beside the source gets no note.
             bool overSource = string.Equals(Path.GetFullPath(srcPath), Path.GetFullPath(outPath), StringComparison.OrdinalIgnoreCase);
             try { noNote = WriteEngine.WriteInPlace(pPrime, resolved, outPath, dataDir, isFaction: null, editedOn: overSource ? DateTime.Now : null); }
             catch (Exception ex)

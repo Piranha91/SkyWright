@@ -49,7 +49,8 @@ one. The core sets it on the mod it serializes (`WriteEngine.WriteInPlace`, `edi
 read-back hash and the backup's Revert cover it, a dry run (which stops before the serialize) writes none, and nothing goes
 to the mod's `meta.ini` (an `editedInPlace=` line an earlier version left there is neither read nor removed). Nothing the
 game loads by changes: the header's flags, form version, masters and next object id are written as before. A compaction
-builds a fresh header, so the source's author and description were never carried; its note stands alone.
+keeps the source's author and description (`CompactBuild`); over its source the note follows that description exactly as in
+the other lanes, and a compacted copy written beside the source gets no note.
 
 The limit is 512 bytes for the whole description with its terminating zero, counted in the encoding the write uses for that
 plugin's text (`PluginEditNote.MaxDescriptionBytes`). Evidence: Mutagen 0.54.4 writes `SNAM` as a null-terminated subrecord

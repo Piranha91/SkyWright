@@ -22,6 +22,13 @@ public sealed class PluginEditNoteTests : IDisposable
     readonly EditWorld _w = new();
     public void Dispose() => _w.Dispose();
 
+    /// <summary>When the test began: a write that crosses midnight may carry either day, so a note is checked against both.</summary>
+    readonly DateTime _began = DateTime.Now;
+
+    /// <summary><paramref name="kept"/> followed by the line of a day this test ran on.</summary>
+    void AssertNoted(string kept, string? actual) =>
+        Assert.Contains(actual, new[] { _began, DateTime.Now }.Select(d => kept + PluginEditNote.Line(d)));
+
     static readonly EditingSettings On = new(AllowEditing: true, AutoBackups: true);
     const string Authors = "Moves the door in the keep.\r\nRequires the world master.";
     static readonly Regex NoteLine = new(@"^Edited by SkyWright \d{4}-\d{2}-\d{2}\.$");
@@ -74,7 +81,7 @@ public sealed class PluginEditNoteTests : IDisposable
         Assert.StartsWith(Authors + "\r\n", after.Description);                       // the author's text whole, then a line of its own
         var added = after.Description![(Authors.Length + 2)..];
         Assert.Matches(NoteLine, added);                                              // one line, saying SkyWright edited it and when
-        Assert.Equal(PluginEditNote.Line(DateTime.Now), added);
+        AssertNoted("", added);
         // nothing else in the header the game reads changes: author, flags, form version, version, masters
         Assert.Equal((before.Author, before.Flags, before.FormVersion, before.Version, before.Masters),
                      (after.Author, after.Flags, after.FormVersion, after.Version, after.Masters));
@@ -90,7 +97,7 @@ public sealed class PluginEditNoteTests : IDisposable
         await ExistingPluginWriteTests.Into(w, Move(77f), EditWorld.Edit, dryRun: false, On);
         await ExistingPluginWriteTests.Into(w, Move(78f, from: 77f), EditWorld.Edit, dryRun: false, On);
         var d = Header(_w.EditPath).Description!;
-        Assert.Equal(Authors + "\r\n" + PluginEditNote.Line(DateTime.Now), d);
+        AssertNoted(Authors + "\r\n", d);
         Assert.Single(Regex.Matches(d, "Edited by SkyWright"));
     }
 
@@ -100,7 +107,7 @@ public sealed class PluginEditNoteTests : IDisposable
         Describe(null, author: null);
         await using var w = Writer();
         await ExistingPluginWriteTests.Into(w, Move(77f), EditWorld.Edit, dryRun: false, On);
-        Assert.Equal(PluginEditNote.Line(DateTime.Now), Header(_w.EditPath).Description);
+        AssertNoted("", Header(_w.EditPath).Description);
         Assert.Null(Header(_w.EditPath).Author);
     }
 
@@ -150,9 +157,8 @@ public sealed class PluginEditNoteTests : IDisposable
         Describe(Authors);
         var meta = Path.Combine(Path.GetDirectoryName(_w.EditPath)!, "meta.ini");
         Assert.Null(WriteBy(lane, out _));
-        // a compaction writes a fresh header (it has never carried the author's description), so the note stands alone there
-        var want = lane == "compact" ? PluginEditNote.Line(DateTime.Now) : Authors + "\r\n" + PluginEditNote.Line(DateTime.Now);
-        Assert.Equal(want, Header(_w.EditPath).Description);
+        // every lane the same, compaction included: it keeps the author's description (b074003d) and the note follows it
+        AssertNoted(Authors + "\r\n", Header(_w.EditPath).Description);
         Assert.False(File.Exists(meta), $"the {lane} lane made a meta.ini");
     }
 
@@ -208,7 +214,7 @@ public sealed class PluginEditNoteTests : IDisposable
         var before = File.ReadAllBytes(_w.EditPath);
         await using var w = Writer();
         var (_, done) = await ExistingPluginWriteTests.Into(w, Move(77f), EditWorld.Edit, dryRun: false, On);
-        Assert.Equal(Authors + "\r\n" + PluginEditNote.Line(DateTime.Now), Header(_w.EditPath).Description);   // the note in between
+        AssertNoted(Authors + "\r\n", Header(_w.EditPath).Description);   // the note in between
         Assert.StartsWith($"Returned {EditWorld.Edit} to its backup from ", ExistingPlugin.Undo(done!));
         Assert.Equal(before, File.ReadAllBytes(_w.EditPath));
         Assert.Equal(Authors, Header(_w.EditPath).Description);
