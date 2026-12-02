@@ -30,6 +30,7 @@ sys.path.append(str(SW.HARNESS / "tests"))  # SkyWright's own suites and fixture
 HARNESS = HERE.parent
 sys.path.append(str(HARNESS))
 import buildlayout  # noqa: E402  where the build put each program
+import renamed_environment  # noqa: E402  the owner of SkyWright's renamed settings
 REPO = SW.CHECKOUT
 EVALRUN = SW.HARNESS / "evalrun.py"
 from test_evalrun import CONTROLLER  # noqa: E402  (the built-in controller, runcontrol, as test_evalrun starts it)
@@ -65,8 +66,7 @@ def sha(b: bytes) -> str:
 
 
 def clean_env() -> dict:
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("SKYWRIGHT_MO2_INSTANCE", "SKYWRIGHT_MO2_PROFILE", "SKYWRIGHT_GAME_PATH")}
+    env = renamed_environment.suppress(dict(os.environ), "SKYWRIGHT_MO2_INSTANCE", "SKYWRIGHT_MO2_PROFILE", "SKYWRIGHT_GAME_PATH")
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 

@@ -17,6 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import skywright_paths as SW
+import renamed_environment
 from evalrecords import Session, Refusal
 
 FIXTURES = HERE / "fixtures" / "owned_reader"
@@ -32,7 +33,7 @@ class OwnedReaderTests(unittest.TestCase):
         environment = patch.dict(os.environ)
         environment.start()
         self.addCleanup(environment.stop)
-        os.environ.pop("SKYWRIGHT_RECORD_READER_CMD", None)
+        renamed_environment.suppress(os.environ, "SKYWRIGHT_RECORD_READER_CMD")
         self.env = make_world(self.root)
         # Keep the pinned historical fixture environment unchanged; explicitly configure this owned reader.
         self.env["SKYWRIGHT_DATA_DIR"] = self.env["HOUSECARL_DATA_DIR"]

@@ -42,6 +42,17 @@ def refusal(name: str, environment=None) -> str | None:
     return None
 
 
+def suppress(env: dict, *names: str) -> dict:
+    """Take these owned settings out of a child's environment `env` under their new and old names, so a child on a
+    machine that still sets the old name is not refused as old-only. Changes only the mapping given; returns it."""
+    for name in names:
+        if name not in NAMES:
+            raise ValueError(f"{name} is not a renamed SkyWright setting; only those can be suppressed for a child.")
+        env.pop(name, None)
+        env.pop(NAMES[name], None)
+    return env
+
+
 def read(name: str, default=None, *, environment=None):
     env = os.environ if environment is None else environment
     if why := refusal(name, env):

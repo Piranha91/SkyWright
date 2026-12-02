@@ -210,7 +210,7 @@ public static class StageBodies
         string reachFile = PyPath.Join(ctx.Out, "scope", MeshReachStage.FileName);
         if (File.Exists(reachFile)) where = [.. where, "--mesh-reach", PyOrder.Fwd(reachFile)];
         List<string> argv;
-        Dictionary<string, string>? env = null;
+        IReadOnlyDictionary<string, string>? env = null;
         if (ctx.InPlace != null)
         {
             var (select, depth) = InPlaceResolve.Select(ctx);
@@ -220,8 +220,9 @@ public static class StageBodies
                 "--depth", depth, "--budget-minutes", budget, "--max-candidates", PyText.Str((long)scopes.Count), "--out", PyOrder.Fwd(run),
                 "--select", string.Join(",", select), "--review-arm", "candidate-01", .. where]);
             if (Py.Truthy(ev.Get("primitiveSolidity"))) argv.AddRange(["--primitive-solidity", PyText.Str(ev["primitiveSolidity"])]);
-            // never this machine's harness config: a manual run on another machine would get another table or none
-            else env = new() { ["SKYWRIGHT_HARNESS_CONFIG"] = "", ["SKYWRIGHT_PRIMITIVE_SOLIDITY"] = "" };
+            // never this machine's harness config: a manual run on another machine would get another table or none;
+            // the old names are blanked too, or a machine that still sets them would have the child refused as old-only
+            else env = SkyWright.RunLog.RenamedEnvironment.Suppressed("SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_PRIMITIVE_SOLIDITY");
         }
         else
             argv = ChildLaunch.Controller("plan", ["--registry", PyOrder.Fwd(Checkout.Registry), "--scope", Py.S(Py.D(scopes["combined"])["scope"]),
