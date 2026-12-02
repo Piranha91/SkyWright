@@ -1,9 +1,9 @@
 {
   "$comment": [
     "SkyWright's run-coverage manifest: one row per owned automated entry point (probes, the run controller,",
-    "the app, guards, Python tools) and one per supporting script (tests, fixtures). houseCARL's generator checks",
-    "it (run-coverage-guard and tool-index with --root), so the rules have one owner; SkyWright.Guards runs them",
-    "from the pinned submodule. The rows came from houseCARL's manifest when the harness moved (split M3,",
+    "the app, guards, Python tools) and one per supporting script (tests, fixtures). SkyWright.Guards checks it",
+    "(run-coverage, tool-index); their rules, RunCoverageRule and ToolIndexRule, are SkyWright's own, taken from",
+    "houseCARL's generator in decoupling stage 5. The rows came from houseCARL's manifest when the harness moved (split M3,",
     "2026-11-24); stageSource values and the adapters are houseCARL's run-event contract",
     "(external/houseCARL/standards/HOUSECARL_RUN_EVENTS.md).",
     "toolRoots are the folders the tool index's supporting-path sweep reads; skipDirectories adds the",

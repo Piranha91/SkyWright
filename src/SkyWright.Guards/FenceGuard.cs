@@ -180,7 +180,6 @@ internal static class FenceGuard
         new("scripts/build.ps1", ["path:external/houseCARL", "path:integration/housecarl"], "explicit pinned generator and separate integration-module build", "pin input leaves in stage 5"),
         new("docs/run-coverage.json", ["path:external/houseCARL", "path:integration/housecarl"], "pinned standard provenance and named module entry points", "retained"),
         new("src/SkyWright.Guards/HarnessSuitesGuard.cs", ["path:integration/housecarl"], "existing observer of the module's own suites", "retained"),
-        new("src/SkyWright.Guards/RegistryGuards.cs", ["path:houseCARL"], "existing pinned generator path component", "stage 5"),
         new("_geometry-harness/_shared/HousecarlLaunch.cs", ["path:housecarl"], "installed client's external server key, not an owned data folder", "retained"),
         new("_geometry-harness/bundleenrich.py", ["path:houseCARL"], "external Nexus catalogue root", "retained"),
         new("_geometry-harness/runcontrol/NamesEnrichment.cs", ["path:houseCARL"], "external Nexus catalogue root", "retained"),
