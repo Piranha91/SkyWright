@@ -771,9 +771,9 @@ internal static class StartPage
         static string N(long n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
         var each = unjudged.Select(u =>
         {
-            var named = u.Populations.Where(p => ProbeNames.Population(p.Population) is not null).Select(p => $"{N(p.Count)} {ProbeNames.Population(p.Population)}").ToList();
+            var named = u.Populations.Where(p => ProbeNames.Population(p.Population, u.Check) is not null).Select(p => $"{N(p.Count)} {ProbeNames.Population(p.Population, u.Check)}").ToList();
             // a population with no plain name here: its count, without a name the page cannot vouch for
-            long other = u.Populations.Where(p => ProbeNames.Population(p.Population) is null).Sum(p => p.Count);
+            long other = u.Populations.Where(p => ProbeNames.Population(p.Population, u.Check) is null).Sum(p => p.Count);
             if (other > 0) named.Add($"{N(other)} {(named.Count == 0 ? "" : "more ")}item{(other == 1 ? "" : "s")} it does not name");
             return $"{ProbeNames.Of(u.Check)}: {And(named)}";
         });

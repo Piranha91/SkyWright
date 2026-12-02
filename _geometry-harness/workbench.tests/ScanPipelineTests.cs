@@ -686,7 +686,10 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Contains("Overlapping objects: 617 object models it could not read whole (a mesh missing or partly unreadable), 7,670 placed objects whose shape or placement it could not measure and 17 pairs of objects whose exact shapes it could not compare", line);
         Assert.Contains("Quest markers and objects: 9,492 quest roles it could not tie to one place", line);
         Assert.Contains("1,434 switched objects it does not measure for overlaps, such as markers, traps and effect volumes, or ones with no size", line);
-        Assert.Contains("Linked objects moved apart: 2,508 items it does not name", line);
+        // review of round 7, should-fix 4: the two checks whose population runcontrol calls "rows" say what they could not judge
+        Assert.Contains("Linked objects moved apart: 2,508 links between placed objects it could not judge, such as a link whose object is deleted or has no place or state it can read", line);
+        Assert.Contains($"{ProbeNames.Of("geometry.route-cut")}: 2,656 navmesh triangles near objects that were too small for it to test", line);
+        Assert.DoesNotContain("it does not name", line);
         Assert.EndsWith(" C:\\w\\run\\evaluation\\STATUS.md lists each by the check's own reason.", line);
         Assert.DoesNotContain("log", line);
         foreach (var raw in new[] { "candidate refs", "LAND", "alias", "positional", "base records", "rows" })

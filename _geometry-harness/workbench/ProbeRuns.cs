@@ -143,6 +143,21 @@ internal static class ProbeNames
         _ => null,
     };
 
+    /// <summary>The same for one check's population: runcontrol names a population "rows" for every check whose numbers it
+    /// reads from the registry's adapter.result (Validator.cs), so what such a population holds is the check's own (its
+    /// adapter's unjudgeable count, read from its program); null for a check with no plain words here.</summary>
+    internal static string? Population(string key, string check) => key == "rows"
+        ? check switch
+        {
+            // depprobe's verdicts.Unjudgeable (DetectorModel: an end the player, deleted, not placeable, its authoring view
+            // missing, or its enable state unresolved)
+            "geometry.declared-dependencies" => "links between placed objects it could not judge, such as a link whose object is deleted or has no place or state it can read",
+            // blockprobe's "navmesh triangles that could not be judged (inset consumed them)"
+            "geometry.route-cut" => "navmesh triangles near objects that were too small for it to test",
+            _ => null,
+        }
+        : Population(key);
+
     internal static string Of(string id)
     {
         if (Title(id) is { } title) return title;
