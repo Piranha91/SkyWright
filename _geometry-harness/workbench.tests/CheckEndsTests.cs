@@ -16,9 +16,10 @@ public sealed class CheckEndsTests
     /// <summary>The ledger statuses runcontrol's source writes (its self-tests left out): every blocked(...) reason, the
     /// statuses Executor.Account and Ledger.Transition are given as literals, Finish's fallback, and rejected(cause) for
     /// every cause its validators and Finish name.</summary>
-    internal static SortedSet<string> ReasonsRuncontrolWrites()
+    internal static SortedSet<string> ReasonsRuncontrolWrites() => ReasonsIn(Path.Combine(ReviewSpeedPart2Tests.RepoRoot(), "_geometry-harness", "runcontrol"));
+
+    internal static SortedSet<string> ReasonsIn(string dir)
     {
-        var dir = Path.Combine(ReviewSpeedPart2Tests.RepoRoot(), "_geometry-harness", "runcontrol");
         var got = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var f in Directory.EnumerateFiles(dir, "*.cs").Where(f => !Path.GetFileName(f).StartsWith("SelfTest", StringComparison.Ordinal)))
         {
@@ -29,8 +30,71 @@ public sealed class CheckEndsTests
             foreach (Match m in Regex.Matches(s, @"\bTransition\([^\n;]*?part(?:""\))?(?: as string)?, *\$?""([a-z-]+)(\(\{\w+\}\))?""")) got.Add(m.Groups[1].Value + (m.Groups[2].Success ? "(x)" : ""));
             foreach (Match m in Regex.Matches(s, @"execution \?\? ""([a-z-]+)""")) got.Add(m.Groups[1].Value);
             foreach (Match m in Regex.Matches(s, @"\bReject(?:ion)?\(""([a-z-]+)""|\[""cause""\] = ""([a-z-]+)""")) got.Add($"rejected({(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value)})");
+            // any rejected(…) or stopped(…) literal, wherever it is written
+            foreach (Match m in Regex.Matches(s, @"""((?:rejected|stopped)\([a-z-]+\))""")) got.Add(m.Groups[1].Value);
+            // a status passed through a variable: for each local this file hands Account, every literal assigned to it (a value
+            // right after =, ? or :, not one it is compared with) and the first of a (name, cause) tuple (its second is a cause)
+            foreach (var name in Regex.Matches(s, AccountVariable).Select(m => m.Groups[1].Value).Where(n => !n.Contains('.')).Distinct())
+            {
+                foreach (Match m in Regex.Matches(s, $@"(?<![\w.""]){name} *=(?!=) *([^;]+);"))
+                    foreach (Match lit in Regex.Matches(m.Groups[1].Value, @"(?:^|[?:] *)""([a-z-]+(?:\([a-z-]+\))?)""")) got.Add(lit.Groups[1].Value);
+                foreach (Match m in Regex.Matches(s, $@"\({name}, *cause\) *= *\(""([a-z-]+(?:\([a-z-]+\))?)""")) got.Add(m.Groups[1].Value);
+            }
         }
         return got;
+    }
+
+    /// <summary>The places runcontrol's source hands Account a status through a variable or a helper's result (file:name),
+    /// and Reject / Rejection a cause through a variable. Each value those names take is a literal elsewhere in the same
+    /// source, which <see cref="ReasonsIn"/> reads; a new such place is not read, so it is listed here only after someone
+    /// has read where its values come from.</summary>
+    const string AccountVariable = @"\bAccount\([^,;]+,[^,;]+, *(?:\([A-Za-z]+\))?([A-Za-z_][A-Za-z_0-9.]*) *,";
+
+    internal static SortedSet<string> PassedThroughVariables(string dir)
+    {
+        var got = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var f in Directory.EnumerateFiles(dir, "*.cs").Where(f => !Path.GetFileName(f).StartsWith("SelfTest", StringComparison.Ordinal)))
+        {
+            var s = File.ReadAllText(f);
+            foreach (Match m in Regex.Matches(s, AccountVariable)) got.Add($"{Path.GetFileName(f)}:{m.Groups[1].Value}");
+            foreach (Match m in Regex.Matches(s, @"\bReject(?:ion)?\(([A-Za-z_][A-Za-z_0-9.]*) *,")) got.Add($"{Path.GetFileName(f)}:{m.Groups[1].Value}");
+        }
+        return got;
+    }
+
+    // the places today, each read by hand: EvaluateRun hands (string)st only where st is "unsupported"; GenericRows' placeholder and argv rules return ("blocked(…)", why) tuples;
+    // SweepRows' status is $"blocked(prerequisite:{pre})", a literal (status, cause) tuple or a ternary of literals, st a
+    // ternary of blocked(…) literals, and gate a ("blocked(…)", why) tuple
+    static readonly string[] ReadByHand = { "EvaluateRun.cs:st", "GenericRows.cs:refused.status", "GenericRows.cs:unfilled.status", "SweepRows.cs:gate.Value.status", "SweepRows.cs:st", "SweepRows.cs:status" };
+
+    /// <summary>Lane 7, item 10: the completeness test also reads a status passed through a variable (every literal assigned
+    /// to a local named status or st, and the first of a (status, cause) tuple) and any rejected(…) or stopped(…) literal, and
+    /// it goes red on a new place that hands Account or Reject a variable it does not read.</summary>
+    [Fact]
+    public void TheCompletenessTestReadsReasonsPassedThroughAVariable()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hc-wb-reasons-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Made.cs"), """
+                string status = gone ? "blocked(made-up-a)" : "rejected(made-up-b)";
+                (status, cause) = ("skipped-made-up", "budget-exhausted");
+                status = Ev.Eq(st, "not-this") ? "made-up-d" : "made-up-e";
+                string st = "stopped(made-up-c)";
+                ex.Account(check, arm, status, null, "why");
+                ex.Account(check, arm, mystery, null, "why");
+                rej.Add(Rejection(causeVar, "why"));
+                """);
+            var got = ReasonsIn(dir);
+            foreach (var r in new[] { "blocked(made-up-a)", "rejected(made-up-b)", "skipped-made-up", "made-up-d", "made-up-e", "stopped(made-up-c)" }) Assert.Contains(r, got);
+            Assert.DoesNotContain("budget-exhausted", got); Assert.DoesNotContain("not-this", got);
+            Assert.Equal(new[] { "Made.cs:causeVar", "Made.cs:mystery", "Made.cs:status" }, PassedThroughVariables(dir));
+        }
+        finally { Directory.Delete(dir, true); }
+        // runcontrol itself: every place it passes a status through a variable has been read
+        var real = PassedThroughVariables(Path.Combine(ReviewSpeedPart2Tests.RepoRoot(), "_geometry-harness", "runcontrol"));
+        Assert.True(real.SetEquals(ReadByHand), $"places that hand Account or Reject a variable, not yet read by hand: {string.Join(", ", real.Except(ReadByHand))}; listed but gone: {string.Join(", ", ReadByHand.Except(real))}");
     }
 
     // a row that is a result or a setup with nothing to do, not an ending without a result
