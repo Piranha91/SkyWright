@@ -177,7 +177,7 @@ internal static class FenceGuard
         new("_geometry-harness/tests/test_renamed_environment.py", ["HOUSECARL_DATA_DIR", "HOUSECARL_EVALRUN_TEST_HARNESS", "HOUSECARL_HARNESS_CONFIG", "HOUSECARL_MO2_INSTANCE", "HOUSECARL_RUNCONTROL", "HOUSECARL_TEST_OVERLAPPROBE", "HOUSECARL_VERIFY_MASK_CACHE", "houseCARL.user.json"], "real command/selector refusal and untouched legacy settings proof", "retained"),
         new("Directory.Build.props", ["path:integration/housecarl"], "integration-module output layout", "retained"),
         new("scripts/build.ps1", ["path:integration/housecarl"], "separate integration-module build", "retained"),
-        new("docs/run-coverage.json", ["path:external/houseCARL", "path:integration/housecarl"], "pinned standard provenance and named module entry points", "retained"),
+        new("docs/run-coverage.json", ["path:integration/housecarl"], "named module entry points", "retained"),
         new("src/SkyWright.Guards/HarnessSuitesGuard.cs", ["path:integration/housecarl"], "existing observer of the module's own suites", "retained"),
         new("_geometry-harness/_shared/HousecarlLaunch.cs", ["path:housecarl"], "installed client's external server key, not an owned data folder", "retained"),
         new("_geometry-harness/bundleenrich.py", ["path:houseCARL"], "external Nexus catalogue root", "retained"),

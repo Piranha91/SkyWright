@@ -486,7 +486,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 
 Run as part of SkyWright's checks after a change, before a commit that touches probes, tools or their rows.
 
-Inputs: A SkyWright checkout with its build and the houseCARL submodule.
+Inputs: A SkyWright checkout with its build.
 
 Outputs: Per-check PASS/FAIL lines and an exit code.
 
@@ -2093,7 +2093,7 @@ Modifiers (do not select a separate mode):
 
 After any change, build Debug and Release before running the checks or the app.
 
-Inputs: A SkyWright checkout with the houseCARL submodule, the .NET 10 SDK and the .NET 9 runtime (the rulebook generator and houseCARL's generator for the guards run on it).
+Inputs: A SkyWright checkout, the .NET 10 SDK and the .NET 9 runtime (the rulebook generator runs on it).
 
 Outputs: bin/Debug and bin/Release with the app, probes, tools, data and the layout marker.
 
