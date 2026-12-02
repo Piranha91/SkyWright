@@ -992,8 +992,9 @@ internal sealed class Launcher : IAsyncDisposable
     internal string? AfterScanNote { get; private set; }
 
     /// <summary>One program of a scan, once started: wait for it to end and settle what it leaves, never without limit once
-    /// it ended or a stop could not confirm it: its tree has <see cref="CloseWait"/> to empty, a program still running then
-    /// is stopped (<see cref="CloseWait"/> more to confirm it), and its output gets <see cref="CloseWait"/> to close. A
+    /// it ended or a stop could not confirm it: its output gets <see cref="CloseWait"/> to close, then its tree has
+    /// <see cref="CloseWait"/> more to empty (so a program left running is stopped 10 to 20 s after the scan's program
+    /// ended), and the stop has <see cref="CloseWait"/> to confirm it. A
     /// program left running that was stopped and confirmed ended is said in <see cref="AfterScanNote"/>; one whose stop was
     /// not confirmed is said there too, is never replaced there by a later step's, and blocks the scan's next step and a
     /// later scan as an unconfirmed Stop does. Nothing here says a program
