@@ -473,15 +473,6 @@ internal static class ExistingPlugin
         _ => $"A write into {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: SkyWright then puts {plugin} back from its backup if the write had changed it.",
     };
 
-    /// <summary>What a close request does: close (no write runs), wait for the write, abort it and force the close, or
-    /// nothing more (a forced close is already under way and closes the window itself).</summary>
-    internal enum CloseChoice { Close, Wait, Force, Aborting }
-
-    /// <summary>The close request's answer: <see cref="CloseChoice.Close"/> while no write runs, without asking; else
-    /// <paramref name="askForce"/> (the window's question, Wait its default) decides.</summary>
-    internal static CloseChoice OnClose(string? running, Func<string, bool> askForce, Underway kind = Underway.BackedUp) =>
-        running is null ? CloseChoice.Close : askForce(CloseDuringWrite(running, kind)) ? CloseChoice.Force : CloseChoice.Wait;
-
     /// <summary>How long a forced close waits for a write already inside the writer to end: a choice (DESIGN.md), long
     /// enough for an ordinary write on a slow disk, short enough that a stuck writer cannot hold the window.</summary>
     internal static readonly TimeSpan ForceCloseLimit = TimeSpan.FromSeconds(15);

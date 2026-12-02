@@ -541,13 +541,24 @@ public sealed class InPlaceWritesTests : IDisposable
     // ---- round 6, item 5: closing the window during a write ----
 
     [Fact]
-    public void A_close_while_no_write_runs_closes_without_asking_and_one_during_a_write_asks_with_wait_as_the_answer_by_default()
+    public async Task A_close_while_no_write_runs_closes_without_asking_and_one_during_a_write_asks_with_wait_as_the_answer_by_default()
     {
-        Assert.Equal(ExistingPlugin.CloseChoice.Close, ExistingPlugin.OnClose(null, _ => throw new InvalidOperationException("asked while idle")));
-        string? asked = null;
-        Assert.Equal(ExistingPlugin.CloseChoice.Wait, ExistingPlugin.OnClose(EditWorld.Edit, s => { asked = s; return false; }));
-        Assert.Equal(ExistingPlugin.CloseDuringWrite(EditWorld.Edit), asked);
-        Assert.Equal(ExistingPlugin.CloseChoice.Force, ExistingPlugin.OnClose(EditWorld.Edit, _ => true));
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        var win = new Win();
+        var c = win.Closer(ledger, s);
+        Assert.False(c.Closing(), "a close while nothing runs was cancelled");
+        Assert.Empty(win.Asked);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var release = new TaskCompletionSource<string>();
+        var route = RouteInto(c, s, ledger, _ => release.Task);
+        await Noted(c);
+        Assert.True(c.Closing(), "a close during a write was not held");
+        Assert.Equal(ExistingPlugin.CloseDuringWrite(EditWorld.Edit), Assert.Single(win.Asked));
+        Assert.Equal(0, win.Closes);
+        release.SetResult("changed nothing");
+        await route;
+        Assert.Equal(1, win.Closes);
     }
 
     [Fact]
@@ -668,15 +679,18 @@ public sealed class InPlaceWritesTests : IDisposable
     public async Task The_close_prompt_and_the_forced_close_say_only_what_abort_can_do_and_did()
     {
         // the prompt: with Auto backups off it promises no put-back; during a patch write it names no plugin of the modder's
-        var bare = new WriteCloser();
-        bare.Begin(null, dryRun: false, backups: false);
-        string? asked = null;
-        bare.OnClosing(EditWorld.Edit, s => { asked = s; return false; });
+        var win = new Win();
+        var bare = win.Closer(new InPlaceWrites(), Scene());
+        bare.Begin(null, EditWorld.Edit, dryRun: false, backups: false);
+        bare.Closing();
+        var asked = Assert.Single(win.Asked);
         Assert.Equal(ExistingPlugin.CloseDuringWrite(EditWorld.Edit, ExistingPlugin.Underway.NoBackup), asked);
         Assert.DoesNotContain("back from its backup", asked);
         Assert.Contains("SkyWright cannot put it back", asked);
-        asked = null;
-        new WriteCloser().OnClosing("SwAePatch.esp", s => { asked = s; return false; });
+        var win2 = new Win();
+        var patch = win2.Closer(new InPlaceWrites(), Scene());
+        using (patch.BeginPatch(null, "SwAePatch.esp")) patch.Closing();
+        asked = Assert.Single(win2.Asked);
         Assert.Equal(ExistingPlugin.CloseDuringWrite("SwAePatch.esp", ExistingPlugin.Underway.Patch), asked);
         Assert.DoesNotContain("back from its backup", asked);
 
@@ -704,93 +718,311 @@ public sealed class InPlaceWritesTests : IDisposable
         await running;
     }
 
-    [Fact]
-    public async Task A_second_close_request_during_a_forced_close_starts_nothing()
+    // ---- round 8: the close decision is one owner (WriteCloser), driven through the host's own routes and window side ----
+
+    /// <summary>The window as the closer sees it: <see cref="WorkbenchHost.ClosingWindow"/>, the host's own side, with
+    /// only the dialog, the banner, the log and the window's Close stood in for.</summary>
+    sealed class Win
     {
-        var closer = new WriteCloser();
-        var mine = closer.Begin(null, dryRun: false);
-        var write = new TaskCompletionSource<(string Said, PluginEditWrite? Done)>();
-        closer.Track(mine, write.Task);
-        Assert.Equal(ExistingPlugin.CloseChoice.Force, closer.OnClosing(EditWorld.Edit, _ => true));
-        var force = closer.ForceAsync(TimeSpan.FromSeconds(10));
-        // the modder closes again while the forced close waits for the write: no question, no second forced close
-        bool askedAgain = false;
-        Assert.Equal(ExistingPlugin.CloseChoice.Aborting, closer.OnClosing(EditWorld.Edit, _ => { askedAgain = true; return true; }));
-        Assert.False(askedAgain, "a second close request during a forced close asked again");
-        write.SetResult(("", null));
-        closer.Ended(mine);
-        await force;
-        Assert.True(closer.Forced);
+        public readonly List<string> Asked = [], Banners = [], Said = [];
+        public int Closes, Saves;
+        public Func<string, bool> Answer = _ => false;   // Wait, the dialog's default
+        public bool KeepOpen;                             // another Closing handler keeps the window open
+        public WriteCloser Closer(InPlaceWrites ledger, EditSession s, TimeSpan? limit = null) =>
+            new(new WorkbenchHost.ClosingWindow(ledger, () => s, () => { Saves++; return true; }, q => { Asked.Add(q); return Answer(q); },
+                                                 Banners.Add, Said.Add, () => { Closes++; return !KeepOpen; })) { Limit = limit ?? TimeSpan.FromSeconds(15) };
     }
 
-    // ---- round 7, item 1: a forced close acts only on a write still running when the close was asked ----
+    TaskCompletionSource _atNote = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>The window's write route as <see cref="WorkbenchHost.CommitIntoAsync"/> drives <paramref name="closer"/>:
-    /// begun before the write takes its hold, noted before the writer, tracked, and ended with its result.
-    /// <paramref name="gate"/>: the write waits on it once it holds the staged edits (a close asked meanwhile).</summary>
-    async Task<PluginEditWrite?> ThroughCloser(WriteCloser closer, PatchWriter w, EditSession s, InPlaceWrites ledger, bool dryRun, Task? gate = null)
+    /// <summary>The write route has noted its write (backup and record made, the writer about to run).</summary>
+    Task Noted(WriteCloser _) => _atNote.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+    /// <summary>A write into EditMe.esp through the host's own route (<see cref="WorkbenchHost.WriteThroughCloser"/>) with
+    /// <paramref name="writer"/> as the writer: <paramref name="gate"/> holds it before its backup; <paramref name="atNote"/>
+    /// runs once it is noted (a close asked right then).</summary>
+    Task<(string Said, PluginEditWrite? Done)> RouteInto(WriteCloser c, EditSession s, InPlaceWrites ledger, Func<string, Task<string>> writer,
+        bool dryRun = false, EditingSettings? set = null, Task? gate = null, Action? atNote = null)
     {
-        var mine = closer.Begin(s.WriteRunning, dryRun);
-        var t = ledger.WriteAsync(s, EditWorld.Edit, async net =>
+        _atNote = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var settings = set ?? On;
+        return WorkbenchHost.WriteThroughCloser(c, ledger, s, EditWorld.Edit, dryRun, settings.AutoBackups, async (net, noted) =>
         {
             if (gate is not null) await gate;
-            using (EditingSettings.UseForTest(On))
-                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun, beforeWrite: x => closer.Noted(mine, x));
+            return await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, settings, dryRun, [EditWorld.Ref], writer,
+                beforeWrite: x => { noted(x); _atNote.TrySetResult(); atNote?.Invoke(); });
         });
-        closer.Track(mine, t);
-        try { return (await t).Done; }
-        finally { closer.Ended(mine); }
     }
 
+    Task<string> Append(string _) { File.WriteAllBytes(_w.EditPath, [.. File.ReadAllBytes(_w.EditPath), 7]); return Task.FromResult("wrote"); }
+
     [Fact]
-    public async Task A_close_after_a_finished_write_never_puts_that_write_back_and_one_during_a_dry_run_closes_at_once()
+    public async Task A_close_during_a_dry_run_or_after_a_write_ended_asks_nothing_and_acts_on_no_plugin()
     {
         var s = Scene();
         var ledger = new InPlaceWrites();
-        await using var w = Writer();
-        var closer = new WriteCloser();
+        var win = new Win { Answer = _ => true };
+        var c = win.Closer(ledger, s);
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
-        var first = await ThroughCloser(closer, w, s, ledger, dryRun: false);
+        var (_, first) = await RouteInto(c, s, ledger, Append);
         Assert.NotNull(first);
         var h1 = Sha(_w.EditPath);
-
-        // a write to a new patch runs next: Abort and force close during it acts on no plugin, so the finished write stays
-        using (s.HoldStaging("SwAePatch.esp"))
-        {
-            Assert.Equal(ExistingPlugin.CloseChoice.Force, closer.OnClosing(s.WriteRunning, _ => true));
-            var (said, undone) = await closer.ForceAsync(TimeSpan.FromSeconds(1));
-            Assert.Null(undone);
-            Assert.True(h1 == Sha(_w.EditPath), $"a close forced during a later patch write put back the finished write into {EditWorld.Edit}: {said}");
-        }
-        Assert.True(File.Exists(first!.BackupPath), "the finished write's backup was removed");
-
-        // a second window's route: a finished write, then a dry run, and a close asked during the dry run
-        var again = new WriteCloser();
+        // a finished write: nothing asked, the window closes, the write stays
+        Assert.False(c.Closing(), "a close after a finished write was held");
+        Assert.Empty(win.Asked);
+        // a dry run: it changes no file, so a close during it closes at once, unasked
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 95f));
-        Assert.NotNull(await ThroughCloser(again, w, s, ledger, dryRun: false));
-        var h2 = Sha(_w.EditPath);
-        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 99f));
         var gate = new TaskCompletionSource();
-        var dry = ThroughCloser(again, w, s, ledger, dryRun: true, gate.Task);
+        var dry = RouteInto(c, s, ledger, _ => Task.FromResult("dry"), dryRun: true, gate: gate.Task);
         Assert.Equal(EditWorld.Edit, s.WriteRunning);
-        bool asked = false;
-        Assert.Equal(ExistingPlugin.CloseChoice.Close, again.OnClosing(s.WriteRunning, _ => { asked = true; return true; }));
-        Assert.False(asked, "a close during a dry run asked to abort a write");
-        // even a forced close then acts on no plugin
-        var (said2, undone2) = await again.ForceAsync(TimeSpan.FromSeconds(1));
-        Assert.Null(undone2);
-        Assert.True(h2 == Sha(_w.EditPath), $"a close forced during a dry run put back the finished write into {EditWorld.Edit}: {said2}");
+        Assert.False(c.Closing(), "a close during a dry run was held");
+        Assert.Empty(win.Asked);
         gate.SetResult();
         await dry;
-        Assert.Equal(h2, Sha(_w.EditPath));
+        Assert.Equal(h1, Sha(_w.EditPath));
         Assert.NotNull(s.InPlaceOf(EditWorld.Ref));
+        Assert.Null(c.Forcing);
+        // a write that has ended whose end the window has not taken yet: nothing asked either
+        var late = c.Begin(null, EditWorld.Edit, dryRun: false);
+        c.Track(late, Task.FromResult<(string, PluginEditWrite?)>(("wrote", null)));
+        Assert.False(c.Closing(), "a close after a write had ended was held");
+        Assert.Empty(win.Asked);
+    }
 
-        // Wait during a write to a new patch closes the window when that write ends, and only then
-        var waits = new WriteCloser();
-        using (s.HoldStaging("SwAePatch.esp"))
-            Assert.Equal(ExistingPlugin.CloseChoice.Wait, waits.OnClosing(s.WriteRunning, _ => false));
-        Assert.True(waits.PatchEnded(), "the window did not close after the patch write it waited for");
-        Assert.False(waits.PatchEnded(), "a Wait chosen once closed the window again after a later write");
+    [Fact]
+    public async Task A_close_before_the_backup_is_waited_for_or_aborted_and_the_abort_writes_nothing()
+    {
+        var h0 = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        // Wait: the window closes once the write has ended, not before
+        var win = new Win();
+        var c = win.Closer(ledger, s);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var gate = new TaskCompletionSource();
+        var route = RouteInto(c, s, ledger, Append, gate: gate.Task);
+        Assert.True(c.Closing());
+        Assert.Equal($"The window closes once the write into {EditWorld.Edit} has ended.", Assert.Single(win.Banners));
+        Assert.Equal(0, win.Closes);
+        gate.SetResult();
+        await route;
+        Assert.Equal(1, win.Closes);
+        ledger.Revert(s, EditWorld.Ref);
+        Assert.Equal(h0, Sha(_w.EditPath));
+
+        // Abort: the write stops at its note, its backup and record are taken back, and the window closes
+        var win2 = new Win { Answer = _ => true };
+        var c2 = win2.Closer(ledger, s);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 91f));
+        var gate2 = new TaskCompletionSource();
+        var route2 = RouteInto(c2, s, ledger, Append, gate: gate2.Task);
+        Assert.True(c2.Closing());
+        gate2.SetResult();
+        var ex = await Record.ExceptionAsync(() => route2);
+        Assert.Equal(ExistingPlugin.AbortedBeforeWrite(EditWorld.Edit), ex?.Message);
+        await c2.Forcing!;
+        Assert.Equal(h0, Sha(_w.EditPath));
+        Assert.False(File.Exists(RecordPath));
+        Assert.Equal(1, win2.Closes);
+        Assert.StartsWith("forced close: ", Assert.Single(win2.Said));
+        Assert.Empty(SaidAtOpen());
+    }
+
+    [Fact]
+    public async Task A_close_inside_the_writer_waits_for_it_or_puts_the_plugin_back_and_takes_the_write_off_the_session()
+    {
+        var h0 = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        // Wait, asked once the write is noted: the window closes after the write was recorded and saved
+        var win = new Win();
+        var c = win.Closer(ledger, s);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var (_, done) = await RouteInto(c, s, ledger, Append, atNote: () => Assert.True(c.Closing()));
+        Assert.NotNull(done);
+        Assert.Equal(1, win.Closes);
+        Assert.NotNull(ledger.Held(done!));
+        ledger.Revert(s, EditWorld.Ref);
+        Assert.Equal(h0, Sha(_w.EditPath));
+
+        // Abort: the write ends within the limit and is recorded; then it is put back and taken off the session
+        var win2 = new Win { Answer = _ => true };
+        var c2 = win2.Closer(ledger, s);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 91f));
+        var (_, done2) = await RouteInto(c2, s, ledger, Append, atNote: () => Assert.True(c2.Closing()));
+        await c2.Forcing!;
+        Assert.Equal(h0, Sha(_w.EditPath));
+        Assert.True(ledger.Held(done2!) is null, "a write a forced close put back is still on the session");
+        Assert.Null(s.InPlaceOf(EditWorld.Ref));
+        Assert.Equal(1, win2.Saves);
+        Assert.Equal(1, win2.Closes);
+        Assert.Empty(SaidAtOpen());
+
+        // Abort of a write that fails after changing the plugin: its own failure path puts it back; nothing more to undo
+        var win3 = new Win { Answer = _ => true };
+        var c3 = win3.Closer(ledger, s);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 92f));
+        var ex = await Record.ExceptionAsync(() => RouteInto(c3, s, ledger, p => { Append(p); throw new IOException("the disk is full"); },
+                                                             atNote: () => Assert.True(c3.Closing())));
+        Assert.NotNull(ex);
+        await c3.Forcing!;
+        Assert.Equal(h0, Sha(_w.EditPath));
+        Assert.Equal(1, win3.Closes);
+        Assert.Empty(SaidAtOpen());
+    }
+
+    [Fact]
+    public async Task A_close_forced_while_the_writer_runs_past_the_limit_puts_the_plugin_back_and_keeps_the_record()
+    {
+        var h0 = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        var win = new Win { Answer = _ => true };
+        var c = win.Closer(ledger, s, TimeSpan.FromSeconds(1));
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var stuck = new TaskCompletionSource<string>();
+        var route = RouteInto(c, s, ledger, p => { Append(p); return stuck.Task; });
+        await Noted(c);
+        Assert.True(c.Closing());
+        await c.Forcing!;
+        Assert.Equal(h0, Sha(_w.EditPath));
+        Assert.True(File.Exists(RecordPath), "the record of a write that had not ended was removed");
+        Assert.Contains("had not ended", Assert.Single(win.Said));
+        Assert.Equal(1, win.Closes);
+        stuck.SetResult("wrote");
+        await Record.ExceptionAsync(() => route);
+    }
+
+    [Fact]
+    public async Task A_write_that_ends_while_the_close_question_is_open_is_put_back_on_abort_and_closes_at_once_on_wait()
+    {
+        await Task.Run(async () =>
+        {
+            var h0 = Sha(_w.EditPath);
+            var s = Scene();
+            var ledger = new InPlaceWrites();
+            // Abort: the question promised to put the plugin back, so the write that ended meanwhile is put back
+            var win = new Win();
+            var c = win.Closer(ledger, s);
+            s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+            var release = new TaskCompletionSource<string>();
+            var route = RouteInto(c, s, ledger, p => { Append(p); return release.Task; });
+            await Noted(c);
+            win.Answer = _ => { release.SetResult("wrote"); Assert.True(route.Wait(TimeSpan.FromSeconds(60))); return true; };
+            Assert.True(c.Closing());
+            await c.Forcing!;
+            var done = route.Result.Done!;
+            Assert.True(h0 == Sha(_w.EditPath), $"the write that ended while the question was open was kept: {string.Join(" | ", win.Said)}");
+            Assert.True(ledger.Held(done) is null, "the write put back is still on the session");
+            Assert.DoesNotContain(win.Said, l => l.Contains("no write into a plugin was running", StringComparison.Ordinal));
+            Assert.Equal(1, win.Closes);
+            Assert.Empty(SaidAtOpen());
+
+            // Wait: the write it waited for has ended, so the window closes at once; a later write closes nothing
+            var win2 = new Win();
+            var c2 = win2.Closer(ledger, s);
+            s.Stage(EditWorld.Ref, At(EditWorld.Pos, 91f));
+            var release2 = new TaskCompletionSource<string>();
+            var route2 = RouteInto(c2, s, ledger, p => { Append(p); return release2.Task; });
+            await Noted(c2);
+            win2.Answer = _ => { release2.SetResult("wrote"); Assert.True(route2.Wait(TimeSpan.FromSeconds(60))); return false; };
+            Assert.False(c2.Closing(), "Wait for a write that ended while it was asked kept the window open");
+            Assert.Empty(win2.Banners);
+            s.Stage(EditWorld.Ref, At(EditWorld.Pos, 92f));
+            await RouteInto(c2, s, ledger, Append);
+            Assert.Equal(0, win2.Closes);
+        });
+    }
+
+    [Fact]
+    public async Task Wait_during_a_patch_write_closes_the_window_when_that_write_ends_whether_it_succeeds_or_fails()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        var win = new Win();
+        var c = win.Closer(ledger, s);
+        // a successful patch write through the host's own route: Wait, then the window closes at its end
+        var said = await WorkbenchHost.PatchThroughCloser(c, s, "SwAePatch.esp", dryRun: false, () =>
+        {
+            Assert.True(c.Closing());
+            Assert.Equal(0, win.Closes);
+            return Task.FromResult("wrote SwAePatch.esp");
+        });
+        Assert.Equal("wrote SwAePatch.esp", said);
+        Assert.Equal($"The window closes once the write of the new patch SwAePatch.esp has ended.", Assert.Single(win.Banners));
+        Assert.Equal(1, win.Closes);
+        // a later write closes nothing more
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        await RouteInto(c, s, ledger, Append);
+        await WorkbenchHost.PatchThroughCloser(c, s, "SwAePatch.esp", dryRun: false, () => Task.FromResult("wrote"));
+        Assert.Equal(1, win.Closes);
+
+        // a failed one
+        var win2 = new Win();
+        var c2 = win2.Closer(ledger, s);
+        await Record.ExceptionAsync(() => WorkbenchHost.PatchThroughCloser<string>(c2, s, "SwAePatch.esp", dryRun: false, () =>
+        {
+            Assert.True(c2.Closing());
+            throw new InvalidOperationException("refused");
+        }));
+        Assert.Equal(1, win2.Closes);
+
+        // Abort during a patch write: no plugin of the modder's is put back, and the window closes
+        var h = Sha(_w.EditPath);
+        var win3 = new Win { Answer = _ => true };
+        var c3 = win3.Closer(ledger, s);
+        await WorkbenchHost.PatchThroughCloser(c3, s, "SwAePatch.esp", dryRun: false, () => { Assert.True(c3.Closing()); return Task.FromResult("wrote"); });
+        await c3.Forcing!;
+        Assert.Equal(h, Sha(_w.EditPath));
+        Assert.Equal("forced close: " + WriteCloser.PatchAborted("SwAePatch.esp"), Assert.Single(win3.Said));
+        Assert.Equal(1, win3.Closes);
+    }
+
+    [Fact]
+    public async Task A_second_close_request_during_a_question_or_a_forced_close_asks_nothing_and_starts_nothing()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        var win = new Win();
+        var c = win.Closer(ledger, s);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var release = new TaskCompletionSource<string>();
+        var route = RouteInto(c, s, ledger, p => { Append(p); return release.Task; });
+        await Noted(c);
+        // a second request while the question is open: held, not asked again
+        win.Answer = _ => { if (win.Asked.Count == 1) Assert.True(c.Closing()); return true; };
+        Assert.True(c.Closing());
+        Assert.Single(win.Asked);
+        // a second request while the forced close waits for the write: held, nothing asked, no second forced close
+        var forcing = c.Forcing;
+        Assert.True(c.Closing());
+        Assert.Same(forcing, c.Forcing);
+        Assert.Single(win.Asked);
+        release.SetResult("wrote");
+        await route;
+        await c.Forcing!;
+        Assert.True(c.Forced);
+        Assert.Equal(1, win.Closes);
+    }
+
+    [Fact]
+    public async Task A_forced_close_that_another_handler_keeps_open_resets_the_closer_so_later_writes_are_not_refused()
+    {
+        var h0 = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        var win = new Win { Answer = _ => true, KeepOpen = true };
+        var c = win.Closer(ledger, s);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        await RouteInto(c, s, ledger, Append, atNote: () => Assert.True(c.Closing()));
+        await c.Forcing!;
+        Assert.Equal(h0, Sha(_w.EditPath));
+        Assert.False(c.Aborting || c.Forced, "the closer stayed aborting after the window stayed open");
+        // a later write goes ahead
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 91f));
+        var (_, done) = await RouteInto(c, s, ledger, Append);
+        Assert.NotNull(done);
+        Assert.NotEqual(h0, Sha(_w.EditPath));
     }
 
     [Fact]

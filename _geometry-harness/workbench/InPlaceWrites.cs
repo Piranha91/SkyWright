@@ -54,6 +54,14 @@ internal sealed class InPlaceWrites
         _stacks.TryGetValue(KeyOf(w.PluginPath), out var s) && s.Any(x => ReferenceEquals(x, w))
         && w.Refs.Any(k => session.InPlaceOf(k) == MarkOf(w));
 
+    /// <summary>The write as this session's stack holds it: <paramref name="w"/> itself, or the same write noted by another
+    /// object (its plugin, record, hash before and time agree; a write that failed after changing its plugin is held as
+    /// the failure's own object). Null when the session holds no such write.</summary>
+    internal PluginEditWrite? Held(PluginEditWrite w) =>
+        _stacks.TryGetValue(KeyOf(w.PluginPath), out var s)
+            ? s.LastOrDefault(x => ReferenceEquals(x, w) || (x.Record == w.Record && x.HashBefore == w.HashBefore && x.At == w.At))
+            : null;
+
     static string Why(Exception ex) => (ex is AggregateException ae ? ae.GetBaseException() : ex).Message.Trim().TrimEnd('.');
 
     /// <summary>A write into <paramref name="plugin"/> of the staged edits, start to end, as the window's Write and the

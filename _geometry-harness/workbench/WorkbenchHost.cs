@@ -3022,25 +3022,20 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     {
         CommitRefusal = null;
         WriteControls(false);
-        WriteCloser.Write? mine = null;
         try
         {
             var w = await WriterAsync();
             IReadOnlyList<PendingEdit> written = [];
             // the staged edits are held while the write runs, and exactly those it was given are marked written (the
-            // write is recorded for Revert inside, before anything else here can fail)
-            // this write, for a close asked while it runs (none when another write holds the staged edits: that one is refused)
-            mine = _closer.Begin(_session.WriteRunning, dryRun, EditingSettings.Current.AutoBackups);
-            var writing = _inPlace.WriteAsync(_session, plugin, net =>
+            // write is recorded for Revert inside, before anything else here can fail); the closer knows the write from
+            // its start to its end
+            var (said, done) = await WriteThroughCloser(_closer, _inPlace, _session, plugin, dryRun, EditingSettings.Current.AutoBackups, (net, noted) =>
             {
                 written = net;
-                // the write's note: kept for a forced close; a close forced before the writer runs stops the write here
                 // a plugin other active plugins are built on: the write asks first (PatchWriter.CommitIntoAsync, where every
                 // write into a plugin passes); a script must say confirm
-                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf, beforeWrite: x => _closer.Noted(mine, x), confirmed: confirmed, ask: ask);
+                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf, beforeWrite: noted, confirmed: confirmed, ask: ask);
             }, SaveSessionKept, live: () => ReferenceEquals(Shell.Current, this));
-            _closer.Track(mine, writing);
-            var (said, done) = await writing;
             Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
             if (done is not null && (written.FirstOrDefault(e => e.Ref == _session.Selected) ?? written.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
             // the first line, and the plugins whose masters could not be read, which the banner must not drop
@@ -3058,47 +3053,73 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         finally
         {
             if (_session.WriteRunning is null) WriteControls(true);
-            // this write has ended and is forgotten; the modder chose Wait when closing: the window closes now
-            if (_closer.Ended(mine)) _window.Close();
         }
+    }
+
+    /// <summary>The window's write into <paramref name="plugin"/> as its closer sees it, start to end (the window's Write
+    /// and the script's commitinto run it; the tests run it too): begun before the write takes its hold, noted before the
+    /// writer runs (<paramref name="commit"/> passes the note on as its beforeWrite), tracked, and ended on every ending.</summary>
+    internal static async Task<(string Said, PluginEditWrite? Done)> WriteThroughCloser(WriteCloser closer, InPlaceWrites ledger, EditSession session,
+        string plugin, bool dryRun, bool backups, Func<IReadOnlyList<PendingEdit>, Action<PluginEditWrite>, Task<(string Said, PluginEditWrite? Done)>> commit,
+        Func<bool>? save = null, Func<bool>? live = null)
+    {
+        // none when another write holds the staged edits: that one is refused, and the running one stays the closer's
+        var mine = closer.Begin(session.WriteRunning, plugin, dryRun, backups);
+        try
+        {
+            var writing = ledger.WriteAsync(session, plugin, net => commit(net, x => closer.Noted(mine, x)), save, live);
+            closer.Track(mine, writing);
+            return await writing;
+        }
+        // this write has ended and is forgotten; when the modder chose Wait for it, the closer closes the window now
+        finally { closer.Ended(mine); }
+    }
+
+    /// <summary>The window's write to the new patch <paramref name="plugin"/> as its closer sees it: begun before it takes
+    /// its hold and ended on every ending, success or not (a dry run is not a write).</summary>
+    internal static async Task<T> PatchThroughCloser<T>(WriteCloser closer, EditSession session, string plugin, bool dryRun, Func<Task<T>> write)
+    {
+        using (dryRun ? null : closer.BeginPatch(session.WriteRunning, plugin))
+            return await write();
     }
 
     // ---- closing the window during a write (DESIGN.md, "Closing during a write") ----
 
-    readonly WriteCloser _closer = new();
+    WriteCloser? _closerMade;
 
-    /// <summary>A close request: unchanged while no write runs; else asked (<see cref="WriteCloser.OnClosing"/>), Wait
-    /// keeping the window open until the write ends, Abort and force close stopping or putting back the write first.</summary>
-    void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
-    {
-        if (_closer.Forced || !ReferenceEquals(Shell.Current, this)) return;
-        switch (_closer.OnClosing(_session.WriteRunning, AskForceClose))
+    /// <summary>The one owner of what a close does while a write runs; the window answers it through <see cref="ClosingWindow"/>.</summary>
+    WriteCloser _closer => _closerMade ??= new WriteCloser(new ClosingWindow(_inPlace, () => _session, SaveSessionKept, AskForceClose,
+        Shell.SetBanner, Say, () =>
         {
-            case ExistingPlugin.CloseChoice.Close: return;
-            case ExistingPlugin.CloseChoice.Aborting: e.Cancel = true; return;   // the forced close under way closes it
-            case ExistingPlugin.CloseChoice.Wait:
-                e.Cancel = true;
-                Shell.SetBanner($"The window closes once the write into {_session.WriteRunning} has ended.");
-                return;
-            default:
-                e.Cancel = true;
-                _ = ForceCloseAsync();
-                return;
+            bool closed = false;
+            EventHandler mark = (_, _) => closed = true;
+            _window.Closed += mark;
+            try { _window.Close(); } finally { _window.Closed -= mark; }
+            return closed;
+        }));
+
+    /// <summary>The window's side of <see cref="WriteCloser"/>: its question, banner, log and Close, and the session's
+    /// stack of writes (a write a forced close put back is taken off the session, and the session saved).</summary>
+    internal sealed class ClosingWindow(InPlaceWrites ledger, Func<EditSession> session, Func<bool> save, Func<string, bool> ask,
+        Action<string> banner, Action<string> say, Func<bool> close) : WriteCloser.IWindow
+    {
+        public bool AskWrite(string question) => ask(question);
+        public void Banner(string text) => banner(text);
+        public void Say(string text) => say(text);
+        public bool Close() => close();
+        public PluginEditWrite? Held(PluginEditWrite w) => ledger.Held(w);
+        public void Reverted(PluginEditWrite held)
+        {
+            ledger.Reverted(session(), held);
+            if (!save()) throw new IOException("the session file could not be saved");
         }
     }
 
-    /// <summary>Abort and force close: a write not yet inside the writer stops at its note; one inside it is waited on
-    /// for at most <see cref="ExistingPlugin.ForceCloseLimit"/>; then the plugin is put back from its backup when it
-    /// changed (a write that ended and was recorded is reverted in the session too), and the window closes.</summary>
-    async Task ForceCloseAsync()
+    /// <summary>A close request: the closer decides (<see cref="WriteCloser.Closing"/>); this window only cancels when told.</summary>
+    void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        Shell.SetBanner("Aborting the write and closing…");
-        var (said, undone) = await _closer.ForceAsync(ExistingPlugin.ForceCloseLimit);
-        Say("forced close: " + said);
-        if (undone is not null)
-            try { _inPlace.Reverted(_session, undone); SaveSession(); }
-            catch (Exception ex) { Say($"forced close: the session could not be updated after the write was put back ({ex.Message})"); }
-        _window.Close();
+        if (!ReferenceEquals(Shell.Current, this)) return;
+        if (_closer.Closing()) e.Cancel = true;
     }
 
     /// <summary>The window's question on a close during a write: "Wait for the write" is the default (Enter and Esc).</summary>
@@ -3303,7 +3324,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// A real write re-checks the open conflict row; <paramref name="awaitRecheck"/> false starts the re-check and returns
     /// once the patch is written (<see cref="RecheckRunning"/> holds it). Returns the server's text, or null with
     /// <see cref="CommitRefusal"/> saying why.</summary>
-    internal async Task<string?> CommitAsync(bool dryRun, string patchName, bool awaitRecheck = true)
+    internal Task<string?> CommitAsync(bool dryRun, string patchName, bool awaitRecheck = true) =>
+        // the closer knows the patch write from its start to its end, whichever way it ends
+        PatchThroughCloser(_closer, _session, PluginName(patchName), dryRun, () => CommitPatchAsync(dryRun, patchName, awaitRecheck));
+
+    async Task<string?> CommitPatchAsync(bool dryRun, string patchName, bool awaitRecheck)
     {
         CommitRefusal = null;
         ParentGateResult? gate = null;
@@ -3368,8 +3393,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             Shell.SetBanner(CommitRefusal);
             return null;
         }
-        // the modder chose Wait when closing during this patch's write: the window closes now that it has ended
-        finally { if (hold is not null) { hold.Dispose(); WriteControls(true); if (_closer.PatchEnded()) _window.Close(); } }
+        finally { if (hold is not null) { hold.Dispose(); WriteControls(true); } }
     }
 
     /// <summary>Why the last commit was refused, in one sentence; null when it was not.</summary>

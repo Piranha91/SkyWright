@@ -1,40 +1,103 @@
 namespace Workbench;
 
-/// <summary>The window's side of closing during a write (DESIGN.md, "Closing during a write"): which write a close request
-/// is about, and which write a forced close may act on. Only a real write into a plugin that is still running when the
-/// close is asked is ever put back; a write that has ended is forgotten at its end, so a later close never touches it. A
-/// dry run changes no file, so a close during one closes at once, as a close during a patch dry run always has.
-/// <see cref="WorkbenchHost"/> drives it from its write and its Closing event; the tests drive it the same way.</summary>
-internal sealed class WriteCloser
+/// <summary>The one owner of what a close request does while something runs (DESIGN.md, "Closing during a write"). It
+/// knows what runs (a write into a plugin, with its task and its note; a write to a new patch; a dry run; a second kind
+/// of running thing with its own question, such as a scan), asks the window the questions in order (the write's first,
+/// then the second one's), and decides: close now, stay open, close once what the modder waits for has ended, or abort
+/// the write and force the close (putting the plugin back). The window only asks what it is told to ask and does what it
+/// is told, through <see cref="IWindow"/>; <see cref="WorkbenchHost"/> drives it from its write routes and its Closing
+/// event, and the tests drive the same object through the same routes.</summary>
+internal sealed class WriteCloser(WriteCloser.IWindow window)
 {
+    /// <summary>What the owner needs of the window: its two questions' answers, its banner and log, its own Close, and the
+    /// session's stack of writes (a write put back by a forced close is taken off the session too).</summary>
+    internal interface IWindow
+    {
+        /// <summary>The write's question; true for "Abort and force close" (Wait is the default).</summary>
+        bool AskWrite(string question);
+        void Banner(string text);
+        void Say(string text);
+        /// <summary>The window's own Close; true when the window did close (another handler may keep it open).</summary>
+        bool Close();
+        /// <summary>The write as the session's stack holds it (the same write, whichever object noted it), or null.</summary>
+        PluginEditWrite? Held(PluginEditWrite w);
+        /// <summary><paramref name="held"/> was put back: taken off the session, and the session saved.</summary>
+        void Reverted(PluginEditWrite held);
+    }
+
+    /// <summary>A second kind of running thing with its own close question (a scan, Shell's): asked after the write's.</summary>
+    internal sealed class Other(Func<bool> running, Func<bool> askStop, Func<Task<string>> stop)
+    {
+        /// <summary>It runs now.</summary>
+        internal bool Running => running();
+        /// <summary>Its question; true for "stop it and close" (keeping the window open is the default).</summary>
+        internal bool AskStop() => askStop();
+        /// <summary>Stops it; what happened, for the log.</summary>
+        internal Task<string> Stop() => stop();
+    }
+
     /// <summary>One write from the window into a plugin: its task, and the write as noted once its backup and record were
     /// made (before the writer ran).</summary>
     internal sealed class Write
     {
         internal readonly bool DryRun, Backups;
+        internal readonly string Plugin;
         internal Task<(string Said, PluginEditWrite? Done)>? Task;
+        /// <summary>Its task, once the route has it: the route's note can come before (a write whose first await is its writer).</summary>
+        internal readonly TaskCompletionSource<Task<(string Said, PluginEditWrite? Done)>> Tracked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal PluginEditWrite? Noted;
-        internal Write(bool dryRun, bool backups) { DryRun = dryRun; Backups = backups; }
+        internal Write(string plugin, bool dryRun, bool backups) { Plugin = plugin; DryRun = dryRun; Backups = backups; }
+        /// <summary>Its task has not ended (a write not started yet counts as running).</summary>
+        internal bool Running => Task is not { IsCompleted: true };
     }
 
-    Write? _now;   // the write into a plugin from this window that runs now; null once it has ended
+    /// <summary>One write to a new patch from the window.</summary>
+    sealed class Patch(WriteCloser owner, string name) : IDisposable
+    {
+        internal readonly string Name = name;
+        internal bool Running = true;
+        public void Dispose() { if (Running) { Running = false; owner.PatchEnded(this); } }
+    }
+
+    sealed class Nothing : IDisposable { public void Dispose() { } }
+
+    readonly IWindow _win = window;
+    Write? _now;          // the write into a plugin from this window that runs now; null once it has ended
+    Patch? _patch;        // the write to a new patch that runs now
+    object? _waitFor;     // the write the modder chose Wait for (a Write or a Patch); null once it has ended
+    Other? _stopping;     // the second running thing the modder chose to stop and close for
+    bool _closeWhenEnded; // the window closes once both of those have ended
+    bool _asking;         // a close question is open now
+    bool _closing;        // the owner itself closes the window now: its own close request goes through
+
+    /// <summary>The second running thing, with its own question (null: none).</summary>
+    internal Other? Second { get; set; }
 
     /// <summary>The modder chose Abort and force close: a write that has not reached its writer yet stops at its note.</summary>
     internal bool Aborting { get; private set; }
 
-    /// <summary>The modder chose Wait: the window closes once the write has ended.</summary>
-    internal bool CloseAfterWrite { get; private set; }
-
     /// <summary>The forced close has done its part: the window's own Close goes through.</summary>
     internal bool Forced { get; private set; }
 
-    /// <summary>A write into a plugin starts, with no other write held (<paramref name="running"/>: the plugin a write runs
-    /// into now, before this one takes its hold); null when one runs, so a refused second write never replaces the first.
-    /// <paramref name="backups"/>: Auto backups is on, so a forced close can put the plugin back.</summary>
-    internal Write? Begin(string? running, bool dryRun, bool backups = true) => running is not null ? null : _now = new Write(dryRun, backups);
+    /// <summary>The forced close under way (null before one starts): the tests await it.</summary>
+    internal Task? Forcing { get; private set; }
+
+    /// <summary>A write into <paramref name="plugin"/> starts, with no other write held (<paramref name="running"/>: the
+    /// plugin a write runs into now, before this one takes its hold); null when one runs, so a refused second write never
+    /// replaces the first. <paramref name="backups"/>: Auto backups is on, so a forced close can put the plugin back.</summary>
+    internal Write? Begin(string? running, string plugin, bool dryRun, bool backups = true) =>
+        running is not null ? null : _now = new Write(plugin, dryRun, backups);
 
     /// <summary>The task of <paramref name="w"/>, once it is started.</summary>
-    internal void Track(Write? w, Task<(string Said, PluginEditWrite? Done)> task) { if (w is not null) w.Task = task; }
+    internal void Track(Write? w, Task<(string Said, PluginEditWrite? Done)> task)
+    {
+        if (w is null) return;
+        w.Task = task;
+        w.Tracked.TrySetResult(task);
+    }
+
+    /// <summary>How long a forced close waits for a write already inside its writer (the tests shorten it).</summary>
+    internal TimeSpan Limit { get; init; } = ExistingPlugin.ForceCloseLimit;
 
     /// <summary>The host's note of <paramref name="x"/>, before its writer runs; a close forced already stops it here.</summary>
     internal void Noted(Write? w, PluginEditWrite x)
@@ -43,57 +106,153 @@ internal sealed class WriteCloser
         if (Aborting) throw new InvalidOperationException(ExistingPlugin.AbortedBeforeWrite(x.Plugin));
     }
 
-    /// <summary><paramref name="w"/> has ended (its result taken): it is forgotten, so no later close acts on it. True when
-    /// the window should close now (the modder chose Wait).</summary>
-    internal bool Ended(Write? w)
+    /// <summary><paramref name="w"/> has ended (its result taken): it is forgotten, so no later close acts on it; when the
+    /// modder chose Wait for it, the window closes now (once a stopped second thing has ended too).</summary>
+    internal void Ended(Write? w)
     {
-        if (w is null || !ReferenceEquals(_now, w)) return false;
-        _now = null;
-        if (!CloseAfterWrite || Aborting) return false;
-        CloseAfterWrite = false;
-        return true;
+        if (w is null) return;
+        // a route that failed before it had its task: a forced close waiting on it goes on
+        w.Tracked.TrySetResult(w.Task ?? System.Threading.Tasks.Task.FromResult<(string Said, PluginEditWrite? Done)>(("", null)));
+        if (ReferenceEquals(_now, w)) _now = null;
+        if (ReferenceEquals(_waitFor, w)) _waitFor = null;
+        CloseIfEnded();
     }
 
-    /// <summary>A write to a new patch (which this class does not track) has ended: true when the window should close now
-    /// (the modder chose Wait during it), so a Wait never waits on into a later write.</summary>
-    internal bool PatchEnded()
+    /// <summary>A write to the new patch <paramref name="name"/> starts (<paramref name="running"/>: the plugin a write runs
+    /// into now, before this one takes its hold); disposing the result ends it, on every ending, success or not. A refused
+    /// second write gets a token that ends nothing.</summary>
+    internal IDisposable BeginPatch(string? running, string name) =>
+        running is not null || _patch is not null ? new Nothing() : _patch = new Patch(this, name);
+
+    void PatchEnded(Patch p)
     {
-        if (_now is not null || !CloseAfterWrite || Aborting) return false;
-        CloseAfterWrite = false;
-        return true;
+        if (ReferenceEquals(_patch, p)) _patch = null;
+        if (ReferenceEquals(_waitFor, p)) _waitFor = null;
+        CloseIfEnded();
     }
 
-    /// <summary>A close request while <paramref name="running"/> (the plugin a write holds the staged edits for, or null):
-    /// <see cref="ExistingPlugin.OnClose"/> for a real write; a dry run into a plugin closes without asking.</summary>
-    internal ExistingPlugin.CloseChoice OnClosing(string? running, Func<string, bool> askForce)
-    {
-        // a forced close is under way: a second request starts nothing, the first closes the window when it is done
-        if (Aborting && !Forced) return ExistingPlugin.CloseChoice.Aborting;
-        if (_now is { DryRun: true }) return ExistingPlugin.CloseChoice.Close;
-        // what Abort can do: put the plugin back (with a backup), not put it back (without), or a write to a new patch
-        var kind = _now is null ? ExistingPlugin.Underway.Patch : (_now.Noted is { } n ? n.BackupPath is not null : _now.Backups)
-            ? ExistingPlugin.Underway.BackedUp : ExistingPlugin.Underway.NoBackup;
-        var choice = ExistingPlugin.OnClose(running, askForce, kind);
-        if (choice == ExistingPlugin.CloseChoice.Wait) CloseAfterWrite = true;
-        return choice;
-    }
+    /// <summary>The second running thing has ended (its own end, or the stop asked for it).</summary>
+    internal void OtherEnded() => CloseIfEnded();
 
-    /// <summary>Abort and force close: the real write into a plugin that runs now (none when it has ended, or the write is
-    /// a dry run) is waited on for at most <paramref name="limit"/>, then <see cref="ExistingPlugin.ForceEnd"/> puts its
-    /// plugin back. The log's sentence, and the write to take off the session when it had ended, been recorded and was put
-    /// back.</summary>
-    internal async Task<(string Said, PluginEditWrite? Undone)> ForceAsync(TimeSpan limit)
+    /// <summary>The write a close request asks about: a real write into a plugin still running, or a patch write.</summary>
+    object? Asked() => _now is { DryRun: false, Running: true } w ? w : _patch is { Running: true } p ? p : null;
+
+    static bool StillRunning(object? asked) => asked switch { Write w => w.Running, Patch p => p.Running, _ => false };
+
+    /// <summary>A close request: true when the window stays open now (the request is cancelled). The write's question is
+    /// asked first (none for a dry run, which changes no file), then the second running thing's; Wait for a write that has
+    /// ended while it was asked closes at once; Abort starts the forced close, after which nothing asks again.</summary>
+    internal bool Closing()
     {
-        Aborting = true;
+        if (_closing || Forced) return false;    // the owner's own close, or the forced close's: it goes through
+        if (Aborting || _asking) return true;    // a forced close is under way, or a question is open: nothing more
+        _asking = true;
         try
         {
-            if (_now is not { DryRun: false } w) return ("no write into a plugin was running, so no plugin was changed or put back.", null);
-            bool ended = w.Task is not { } t || await Task.WhenAny(t, Task.Delay(limit)) == t;
-            // a write that ended: its own result says whether it was recorded (its continuation may not have run yet)
-            var done = ended && w.Task is { IsCompletedSuccessfully: true } ok ? ok.Result.Done : null;
-            var (said, back) = ExistingPlugin.ForceEnd(done ?? w.Noted, ended, recorded: done is not null);
-            return (said, back && ended && done is not null ? done : null);
+            var asked = Asked();
+            if (asked is not null)
+            {
+                var question = asked is Write w
+                    ? ExistingPlugin.CloseDuringWrite(w.Plugin, (w.Noted is { } n ? n.BackupPath is not null : w.Backups) ? ExistingPlugin.Underway.BackedUp : ExistingPlugin.Underway.NoBackup)
+                    : ExistingPlugin.CloseDuringWrite(((Patch)asked).Name, ExistingPlugin.Underway.Patch);
+                if (_win.AskWrite(question))
+                {
+                    _closeWhenEnded = false; _waitFor = null;
+                    Aborting = true;
+                    Forcing = ForceCloseAsync(asked);
+                    return true;
+                }
+                // Wait: the window closes once that write has ended; at once when it ended while the question was open
+                _waitFor = StillRunning(asked) ? asked : null;
+            }
+            if (Second is { Running: true } other)
+            {
+                // "keep" keeps the window open, and a Wait chosen above with it
+                if (!other.AskStop() && other.Running) { _waitFor = null; _closeWhenEnded = false; return true; }
+                if (other.Running) { _stopping = other; _ = StopAsync(other); }
+            }
+            if (!Waiting()) { _closeWhenEnded = false; return false; }
+            _closeWhenEnded = true;
+            _win.Banner(WaitBanner());
+            return true;
         }
-        finally { Forced = true; }
+        finally { _asking = false; }
+    }
+
+    bool Waiting() => StillRunning(_waitFor) || _stopping is { Running: true };
+
+    string WaitBanner()
+    {
+        var write = _waitFor switch { Write w => $"the write into {w.Plugin}", Patch p => $"the write of the new patch {p.Name}", _ => null };
+        var other = _stopping is { Running: true } ? "the scan has stopped" : null;
+        return "The window closes once " + (write is null ? other : other is null ? write + " has ended" : write + " has ended and " + other) + ".";
+    }
+
+    async Task StopAsync(Other other)
+    {
+        string said;
+        try { said = await other.Stop(); }
+        catch (Exception ex) { said = "stopping it failed: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
+        _win.Say("closing: " + said);
+        OtherEnded();
+    }
+
+    void CloseIfEnded()
+    {
+        if (_asking || !_closeWhenEnded || Waiting()) return;
+        _closeWhenEnded = false; _stopping = null;
+        CloseNow();
+    }
+
+    bool CloseNow()
+    {
+        _closing = true;
+        try { return _win.Close(); }
+        finally { _closing = false; }
+    }
+
+    /// <summary>Abort and force close of <paramref name="asked"/> (the write the question was about, even when it ended
+    /// while it was asked): a write into a plugin is waited on for at most <see cref="ExistingPlugin.ForceCloseLimit"/>,
+    /// then put back (<see cref="ForceWriteAsync"/>); a second running thing is stopped without asking; then the window
+    /// closes. When something else keeps the window open the owner is reset, so later writes are not refused.</summary>
+    async Task ForceCloseAsync(object asked)
+    {
+        _win.Banner("Aborting the write and closing…");
+        string said;
+        try { said = asked is Write w ? await ForceWriteAsync(w, Limit) : PatchAborted(((Patch)asked).Name); }
+        catch (Exception ex) { said = "putting the write back failed: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
+        _win.Say("forced close: " + said);
+        if (Second is { Running: true } other)
+        {
+            try { _win.Say("closing: " + await other.Stop()); }
+            catch (Exception ex) { _win.Say("closing: stopping it failed: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message); }
+        }
+        Forced = true;
+        if (CloseNow()) return;
+        Aborting = Forced = false;
+        _win.Say("forced close: the window stayed open, so SkyWright goes on; close it again to close SkyWright.");
+    }
+
+    /// <summary>The forced close of a patch write: no plugin of the modder's was put back.</summary>
+    internal static string PatchAborted(string patch) =>
+        $"the write of the new patch {patch} was running, so SkyWright put no plugin back; when SkyWright starts again, check {patch} and write the edits again if they are not in it.";
+
+    /// <summary>Abort of <paramref name="w"/>: waited on for at most <paramref name="limit"/>; then
+    /// <see cref="ExistingPlugin.ForceEnd"/> puts its plugin back when it changed, and a write the session's own stack holds
+    /// is taken off the session (whether its task ended well or not). The log's sentence.</summary>
+    internal async Task<string> ForceWriteAsync(Write w, TimeSpan limit)
+    {
+        var t = await w.Tracked.Task;
+        bool ended = await System.Threading.Tasks.Task.WhenAny(t, System.Threading.Tasks.Task.Delay(limit)) == t;
+        var done = ended && t.IsCompletedSuccessfully ? t.Result.Done : null;
+        var x = done ?? w.Noted;
+        var held = x is null ? null : _win.Held(x);
+        var (said, back) = ExistingPlugin.ForceEnd(held ?? x, ended, recorded: held is not null);
+        if (back && ended && held is not null)
+        {
+            try { _win.Reverted(held); }
+            catch (Exception ex) { said += $" The session could not be updated after that ({(ex is AggregateException ae ? ae.GetBaseException() : ex).Message.Trim().TrimEnd('.')}), so the next start may still show its objects as written into {held.Plugin}, although {held.Plugin} is as it was before that write."; }
+        }
+        return said;
     }
 }
