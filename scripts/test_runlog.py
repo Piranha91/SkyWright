@@ -26,6 +26,7 @@ from renamed_environment import read as environment
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runlog                                                    # noqa: E402
+import heldprocess                                               # noqa: E402
 
 FAILURES = []
 
@@ -106,6 +107,109 @@ def process_exit_confirmation_checks():
         runlog._kernel32 = original
 
 
+def real_tree_stop_checks(store: Path):
+    """Real processes, no fake kernel: the stop itself (the Runner's one owner of it) returns "confirmed" only once every
+    process of the tree has exited. Windows empties a job's count a few milliseconds before it signals a dying process,
+    so a stop that judged by the count alone fails here; five rounds make that near certain."""
+    if os.name != "nt":
+        return
+    print("\n-- 9e  a confirmed stop returns only after every process of a real tree has exited")
+    spawner = store / "stop-spawner.py"
+    spawner.write_text(SPAWNER, encoding="utf-8")
+    for round_ in range(1, 6):
+        pidfile = store / f"stop-pids-{round_}.txt"
+        tree = runlog._ProcessTree.launch([sys.executable, str(spawner), str(pidfile)], stdout=subprocess.DEVNULL,
+                                          stderr=subprocess.DEVNULL)
+        holder = PidHolder(pidfile)
+        try:
+            until = time.monotonic() + 15
+            while time.monotonic() < until and not {"parent", "child"} <= set(holder.held):
+                time.sleep(0.02)
+            gone, how = tree.stop(15.0)
+            returned_at = time.time()
+            left, unheld = holder.judge(returned_at)     # judged at once, before the job's handle is closed
+        finally:
+            tree.close()
+        offsets = holder.describe(returned_at, "the stop's return")
+        print(f"   round {round_}: stop said {gone} ({how}); {offsets}")
+        check(not unheld, f"real stop, round {round_}: the launched process and its descendant were held while they ran "
+                          f"(not held: {unheld})")
+        check(gone, f"real stop, round {round_}: the stop says the tree is gone ({how})")
+        check(not left, f"real stop, round {round_}: every process of the tree had exited when the stop returned "
+                        f"(left: {left})")
+
+
+def monitored_tail_checks(store: Path):
+    """An observer that stops a monitored job after it ended by itself: the record says the tree is gone only when every
+    process the tree had was held by its own handle while it ran and that handle is signaled; otherwise it says what it
+    knows (how many were never held). It never rests a "confirmed gone" on the job's count alone."""
+    if os.name != "nt":
+        return
+    print("\n-- 9f  a stop after a natural exit claims only what the processes' own handles confirm")
+    out = store / "tail-out"
+
+    def after_exit(event):
+        return {"stop": "tail-test", "message": "stopped after it ended", "metrics": {}} \
+            if event.get("kind") == "exited" else None
+
+    def ran(op, job_id, descendant, poll):
+        spawn = (f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {descendant!r}], "
+                 "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)")
+        res = runlog.Runner(op, out_dir=out).run([{"id": job_id, "argv": [sys.executable, "-c", spawn]}],
+                                                 echo=False, observer=after_exit, poll_seconds=poll)[0]
+        log = out / f"{job_id}.txt"
+        text = log.read_text(encoding="utf-8") if log.exists() else ""
+        row = next((x for x in reversed(history()) if x.get("op") == job_id), {})
+        return res, (text.splitlines()[1] if text.count("\n") else text), row
+
+    # every process lives long enough to be held at a 20 ms poll: confirmed by their own handles
+    res, trailer, row = ran("py-tail-held", "tail-held", "import time; time.sleep(0.5)", 0.02)
+    check(res.get("stopped") == "observer" and res.get("treeStopped") is True and row.get("treeStopped") is True
+          and "tree confirmed gone" in trailer and "each confirmed by its own handle" in trailer,
+          f"natural exit, every process held: confirmed gone by their own handles (got treeStopped "
+          f"{res.get('treeStopped')!r}, RunLog {row.get('treeStopped')!r}; trailer {trailer!r})")
+    # a descendant that starts and ends between two 2 s polls is never held: not confirmed, and the trailer says why
+    res, trailer, row = ran("py-tail-missed", "tail-missed", "pass", 2.0)
+    check(res.get("stopped") == "observer" and res.get("treeStopped") is False,
+          f"natural exit, a descendant never held: NOT confirmed gone (got treeStopped {res.get('treeStopped')!r})")
+    check("NOT confirmed gone" in trailer and "not confirmed by their own handles" in trailer,
+          f"natural exit, a descendant never held: the trailer says what is known, not 'tree confirmed gone' "
+          f"(got {trailer!r})")
+    check(row.get("treeStopped") is False, f"natural exit, a descendant never held: RunLog records treeStopped False "
+                                          f"(got {row.get('treeStopped')!r})")
+
+
+def held_handles_bounded_checks():
+    """Review of the stop follow-ups, should-fix (d): monitored polling holds each process of the tree by its own handle,
+    but a handle whose process has exited is closed at the next poll and counted, so a long job with many short-lived
+    children holds only the ones still running; a tree that ends by itself is still confirmed only when every process it
+    had was held and seen exited."""
+    if os.name != "nt":
+        return
+    print("\n-- 9g  monitored polling keeps handles only on the processes still running")
+    n = 6
+    code = (f"import subprocess, sys\nfor _ in range({n}):\n"
+            "    subprocess.run([sys.executable, '-c', 'import time; time.sleep(0.4)'])\n")
+    tree = runlog._ProcessTree.launch([sys.executable, "-c", code], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    most = 0
+    try:
+        until = time.monotonic() + 60
+        while tree.proc.poll() is None and time.monotonic() < until:
+            tree.hold_members()
+            most = max(most, len(tree.held))
+            time.sleep(0.05)
+        tree.hold_members()
+        empty = tree.wait_empty(time.perf_counter() + 10)
+        gone, how = tree.ended_confirmed(10.0)
+    finally:
+        tree.close()
+    # held at once: the running child, and a console host Windows may start for a windowless tree (one at most overlap)
+    check(most <= 3, f"held handles stay bounded: at most {most} held at once over {n} short-lived children")
+    total = int(how.split()[1]) if how.startswith("all ") and how.split()[1].isdigit() else 0
+    check(empty and gone and total >= n + 1 and "each confirmed by its own handle" in how,
+          f"the tree that ended by itself is still confirmed by every process's own handle ({empty}, {gone}: {how})")
+
+
 def check(condition, label):
     print(("  PASS  " if condition else "  FAIL  ") + label)
     if not condition:
@@ -140,18 +244,6 @@ def pid_alive(pid: int) -> bool:
         return True
     except OSError:
         return False
-
-
-def kill_pids(pids):
-    """The WATCHDOG's hammer, used only to protect the machine when enforcement failed."""
-    for pid in pids:
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
-        else:
-            try:
-                os.kill(pid, 9)
-            except OSError:
-                pass
 
 
 # How a test child publishes its own PID at argv[1]: write a temp file, then rename it into place,
@@ -559,6 +651,84 @@ time.sleep(600)
 '''
 
 
+class PidHolder:
+    """Holds each process a test pid file names by its own handle as soon as its line appears, while run() is still
+    going, bound by creation time (scripts/heldprocess.py, the one owner): the line existed when it was read, so the
+    process it names was created before that moment; a later process given the same number is never held or ended.
+    `judge` then says which held process had not exited at the instant run() returned. POSIX has no held handles: there
+    it falls back to the process ids, and says so."""
+
+    def __init__(self, pidfile: Path):
+        self.pidfile, self.held, self._stop = pidfile, {}, threading.Event()
+        self._thread = threading.Thread(target=self._bind, daemon=True) if os.name == "nt" else None
+        if self._thread:
+            self._thread.start()
+
+    def _bind(self):
+        while not self._stop.is_set():
+            pids = read_pids(self.pidfile)
+            named_at = time.time()                       # after the read: each line read existed by now
+            for name, pid in pids.items():
+                if name not in self.held:
+                    self.held[name] = heldprocess.hold(pid, named_at, name)
+            self._stop.wait(0.02)
+
+    def _finish(self):
+        self._stop.set()
+        if self._thread:
+            self._thread.join()
+
+    def judge(self, returned_at, wait_until=None):
+        """(left, unheld): the held processes not exited by `returned_at` (Unix seconds; each survivor is then ended
+        through its own handle), and the named processes that were never held. With `wait_until` (time.monotonic()),
+        each held process is first given until then to exit. Closes every handle."""
+        self._finish()
+        self._judged = True
+        names = read_pids(self.pidfile)
+        if os.name != "nt":
+            return [f"{k} pid {v} (by id)" for k, v in names.items() if pid_alive(v)], []
+        unheld = [f"{k} pid {v}: {self.held[k].why if k in self.held else 'its line appeared only after run() returned'}"
+                  for k, v in names.items() if k not in self.held or self.held[k].why]
+        left = heldprocess.survivors_at(list(self.held.values()), time.monotonic() if wait_until is None else wait_until,
+                                        then=2.0, exited_by=returned_at)
+        return [f"{w.label} pid {w.pid} ({w.late(2.0)})" for w in left], unheld
+
+    def describe(self, returned_at, what="run()'s return"):
+        return f"exit offsets from {what}: " + (", ".join(
+            f"{w.label} {w.exited - returned_at:+.4f}s" if w.exited else f"{w.label} {w.why or 'not exited'}"
+            for w in self.held.values()) or "none held")
+
+    def end_all(self):
+        """The watchdog's hammer: end every held process through its own handle."""
+        if getattr(self, "_judged", False):
+            return                                       # the handles are closed: nothing is ended by a stale value
+        k, _ = heldprocess.kernel()
+        for w in list(self.held.values()):
+            if w.handle:
+                k.TerminateProcess(w.handle, 1)
+
+
+class StopClock:
+    """Records the moment each tree stop returns (it wraps `runlog._ProcessTree.stop`). A case that judges the tree at
+    run()'s return cannot tell a stop that waits for each process's own handle from one that does not: the Runner's
+    bookkeeping after the stop (its log, its record) takes longer than the few milliseconds between the job's count
+    reaching zero and a dying process being signaled. Judged at the stop's own return, it can."""
+
+    def __enter__(self):
+        self.at, self._real = [], runlog._ProcessTree.stop
+        real, at = self._real, self.at
+
+        def timed(tree, allowance):
+            got = real(tree, allowance)
+            at.append(time.time())
+            return got
+        runlog._ProcessTree.stop = timed
+        return self
+
+    def __exit__(self, *exc):
+        runlog._ProcessTree.stop = self._real
+
+
 def read_pids(pidfile: Path) -> dict:
     out = {}
     if pidfile.exists():
@@ -567,6 +737,16 @@ def read_pids(pidfile: Path) -> dict:
             if len(parts) == 2 and parts[1].isdigit():
                 out[parts[0]] = int(parts[1])
     return out
+
+
+def none_left(holder, label):
+    """At the end of a case: every process its pid file named, held by its own handle while it ran, must have exited by
+    now. One that has not is ended through that handle, never by a bare process id; one the test could not hold is
+    named here, not ended."""
+    left, unheld = holder.judge(time.time())
+    if unheld:
+        print(f"   {label}: never held, so not ended by the test: {unheld}")
+    check(not left, f"{label}: no process of the tree had to be ended by the test (left {left}; never held {unheld})")
 
 
 def deadline_checks(store: Path):
@@ -619,36 +799,34 @@ def deadline_checks(store: Path):
 
     def watchdog():
         fired.set()
-        kill_pids(read_pids(pidfile).values())
+        holder.end_all()                                 # through the held handles, never a bare pid
 
     dog = threading.Timer(budget + allowance + 20, watchdog)
     dog.daemon = True
     t0 = time.perf_counter()
     r, supported = make_runner("py-deadline-tree", t0 + budget, out_dir=out)
+    holder = PidHolder(pidfile)
     dog.start()
-    res = r.run([{"id": "slow-tree", "argv": [sys.executable, str(spawner), str(pidfile)]}], echo=False)[0]
+    with StopClock() as stops:
+        res = r.run([{"id": "slow-tree", "argv": [sys.executable, str(spawner), str(pidfile)]}], echo=False)[0]
+    returned_at = time.time()
     returned = time.perf_counter() - t0
     pids = read_pids(pidfile)
-    # The descendant is confirmed gone by the Runner before it returns; poll briefly only for the OS
-    # to finish tearing the process objects down, still inside the allowance.
-    gone_at = None
-    while time.perf_counter() - t0 <= budget + allowance:
-        if pids and not any(pid_alive(p) for p in pids.values()):
-            gone_at = time.perf_counter() - t0
-            break
-        time.sleep(0.05)
+    # The stop's promise is zero: each process of the tree, held by its own handle while it ran, has already exited at
+    # the instant the stop returns with treeStopped true (a caller may release its lock then). Judged at the stop's own
+    # return (StopClock), not run()'s, so a stop that did not wait for the processes' handles fails here.
     dog.cancel()
-    alive = {k: pid_alive(v) for k, v in pids.items()}
+    stopped_at = stops.at[-1] if stops.at else returned_at
+    left, unheld = holder.judge(stopped_at)
     line = (f"deadline {budget:.1f}s + allowance {allowance:.1f}s; run() returned at {returned:.2f}s; "
-            f"tree gone at {gone_at if gone_at is None else round(gone_at, 2)}s; pids {pids}; "
-            f"alive after {alive}; watchdog fired {fired.is_set()}; result {res}")
+            f"pids {pids}; {holder.describe(returned_at)}; watchdog fired {fired.is_set()}; result {res}")
     print("   evidence: " + line)
     if evidence:
         Path(evidence).mkdir(parents=True, exist_ok=True)
         (Path(evidence) / "runner-tree-stop.txt").write_text(line + "\n", encoding="utf-8")
     # A failing label carries the evidence itself, so the harness's compact output (FAIL lines only) names the cause.
     brief = (f"recorded {', '.join(k for k in ('parent', 'child') if k in pids) or 'neither'} of parent/child; "
-             f"run() returned at {returned:.2f}s; tree gone at {'never' if gone_at is None else f'{gone_at:.2f}s'}; "
+             f"run() returned at {returned:.2f}s; {holder.describe(returned_at)}; "
              f"watchdog fired {fired.is_set()}; stopped {res.get('stopped')!r}, treeStopped {res.get('treeStopped')!r}")
 
     def tree_check(condition, label):
@@ -656,8 +834,9 @@ def deadline_checks(store: Path):
 
     tree_check(not fired.is_set(), "the watchdog did not have to intervene (enforcement came from the Runner)")
     tree_check("parent" in pids and "child" in pids, "both the launched child and its descendant recorded a PID")
-    tree_check(gone_at is not None and gone_at <= budget + allowance,
-               f"both PIDs are gone within deadline + allowance ({budget + allowance:.1f}s)")
+    tree_check(not unheld, f"both were held by their own handles while they ran (not held: {unheld})")
+    tree_check(len(stops.at) == 1, f"the tree was stopped once ({len(stops.at)} stops)")
+    tree_check(not left, f"no process of the tree is left at the instant the stop returns (left: {left})")
     tree_check(returned <= budget + allowance, f"run() returned within deadline + allowance ({returned:.2f}s)")
     tree_check(res.get("stopped") == "deadline" and res.get("treeStopped") is True,
                "the result names the stop as deadline, with the tree confirmed stopped")
@@ -738,19 +917,6 @@ def deadline_tree_gap_checks(store: Path):
             Path(evidence).mkdir(parents=True, exist_ok=True)
             (Path(evidence) / name).write_text(line + "\n", encoding="utf-8")
 
-    def survivors_killed(pids, label):
-        alive = [p for p in pids.values() if pid_alive(p)]
-        if alive:
-            kill_pids(alive)                             # by recorded PID only
-        check(not alive, f"{label}: no recorded PID had to be killed by the test (killed {alive})")
-
-    def wait_gone(pids, t0, limit):
-        while time.perf_counter() - t0 <= limit:
-            if pids and not any(pid_alive(p) for p in pids.values()):
-                return time.perf_counter() - t0
-            time.sleep(0.05)
-        return None
-
     def row_for(op):
         return next((x for x in reversed(history()) if x.get("op") == op), {})
 
@@ -762,20 +928,22 @@ def deadline_tree_gap_checks(store: Path):
         budget = 10.0
         wrap = _Kernel32Wrap(real_k32(), "delay", delay=1.0, pidfile=pidfile)
         runlog._kernel32 = lambda: wrap
+        holder = PidHolder(pidfile)
         try:
             t0 = time.perf_counter()
             r = runlog.Runner("py-deadline-window", deadline=t0 + budget, out_dir=out)
             res = r.run([{"id": "window-tree", "argv": [sys.executable, str(spawner), str(pidfile), "600", "0",
                                                          "sleep"]}], echo=False)[0]
+            returned_at = time.time()
             returned = time.perf_counter() - t0
         finally:
             runlog._kernel32 = real_k32
         pids = read_pids(pidfile)
-        gone_at = wait_gone(pids, t0, budget + allowance)
+        left, unheld = holder.judge(returned_at)
         line = (f"launch window: assign delayed {[round(c[0], 2) for c in wrap.calls]}s; PIDs written by the "
                 f"launched process before assignment {[c[1] for c in wrap.calls]}; deadline {budget:.1f}s + "
-                f"allowance {allowance:.1f}s; run() returned at {returned:.2f}s; tree gone at "
-                f"{None if gone_at is None else round(gone_at, 2)}s; pids {pids}; result {res}")
+                f"allowance {allowance:.1f}s; run() returned at {returned:.2f}s; {holder.describe(returned_at)}; "
+                f"pids {pids}; result {res}")
         record("runner-launch-window.txt", line)
         check(len(wrap.calls) == 1 and wrap.calls[0][0] >= 0.9,
               "launch window: the wrapped assignment really was delayed ~1 s (the control is not vacuous)")
@@ -783,26 +951,28 @@ def deadline_tree_gap_checks(store: Path):
               "launch window: the launched process ran nothing before it was in the job "
               f"(at assignment it had written {wrap.calls[0][1] if wrap.calls else None})")
         check("parent" in pids and "child" in pids, "launch window: both PIDs recorded")
-        check(gone_at is not None and gone_at <= budget + allowance,
-              f"launch window: both PIDs are gone within deadline + allowance ({budget + allowance:.1f}s)")
+        check(not unheld, f"launch window: both were held by their own handles while they ran (not held: {unheld})")
+        check(not left, f"launch window: no process of the tree is left at the instant run() returns (left: {left})")
         check(returned <= budget + allowance, f"launch window: run() returned within deadline + allowance "
                                               f"({returned:.2f}s)")
         check(res.get("stopped") == "deadline" and res.get("treeStopped") is True,
               "launch window: the result is a deadline stop with the tree confirmed gone")
-        survivors_killed(pids, "launch window")
 
     # (b) early exit: the launched process exits 0 at once, its descendant sleeps on
     pidfile = store / "early-pids.txt"
     budget = 6.0
     t0 = time.perf_counter()
     r = runlog.Runner("py-deadline-early", deadline=t0 + budget, out_dir=out)
-    res = r.run([{"id": "early-exit-tree", "argv": [sys.executable, str(spawner), str(pidfile), "600", "0",
-                                                    "exit"]}], echo=False)[0]
+    holder = PidHolder(pidfile)
+    with StopClock() as stops:
+        res = r.run([{"id": "early-exit-tree", "argv": [sys.executable, str(spawner), str(pidfile), "600", "0",
+                                                        "exit"]}], echo=False)[0]
+    returned_at = time.time()
     returned = time.perf_counter() - t0
     pids = read_pids(pidfile)
-    gone_at = wait_gone(pids, t0, budget + allowance)
+    left, unheld = holder.judge(stops.at[-1] if stops.at else returned_at)   # at the stop's own return (StopClock)
     line = (f"early exit: deadline {budget:.1f}s + allowance {allowance:.1f}s; run() returned at {returned:.2f}s; "
-            f"tree gone at {None if gone_at is None else round(gone_at, 2)}s; pids {pids}; result {res}")
+            f"{holder.describe(returned_at)}; pids {pids}; result {res}")
     record("runner-early-exit.txt", line)
     check("parent" in pids and "child" in pids, "early exit: both PIDs recorded")
     check(res.get("stopped") == "deadline" and res.get("treeStopped") is True,
@@ -810,8 +980,10 @@ def deadline_tree_gap_checks(store: Path):
           f"(got stopped={res.get('stopped')!r}, exitCode={res.get('exitCode')!r})")
     check(budget - 0.1 <= returned <= budget + allowance,
           f"early exit: run() kept watching until the deadline and returned within the allowance ({returned:.2f}s)")
-    check(gone_at is not None and gone_at <= budget + allowance,
-          f"early exit: both PIDs are gone within deadline + allowance ({budget + allowance:.1f}s)")
+    # the launched process exited by itself before the stop: it is held too, and only the descendant is the stop's
+    check(not unheld, f"early exit: both were held by their own handles while they ran (not held: {unheld})")
+    check(len(stops.at) == 1, f"early exit: the tree was stopped once ({len(stops.at)} stops)")
+    check(not left, f"early exit: no process of the tree is left at the instant the stop returns (left: {left})")
     row = row_for("early-exit-tree")
     check(row.get("status") == "Cancelled" and row.get("stoppedBy") == "deadline",
           f"early exit: RunLog records Cancelled / stoppedBy deadline (got {row.get('status')!r}, "
@@ -820,28 +992,29 @@ def deadline_tree_gap_checks(store: Path):
     text = tlog.read_text(encoding="utf-8") if tlog.exists() else ""
     check(tlog.exists() and "(exit " not in text.split("\n\n", 1)[0] and "stopped at the deadline" in text,
           "early exit: the log carries the stop trailer, not the completion trailer")
-    survivors_killed(pids, "early exit")
 
     # (b') companion: the descendant finishes (exit 7) ~1 s later, well before the deadline
     pidfile = store / "early-done-pids.txt"
     budget = 20.0
     t0 = time.perf_counter()
     r = runlog.Runner("py-deadline-early-done", deadline=t0 + budget, out_dir=out)
+    holder = PidHolder(pidfile)
     res = r.run([{"id": "early-exit-descendant-done", "argv": [sys.executable, str(spawner), str(pidfile), "1.0",
                                                                "7", "exit"]}], echo=False)[0]
+    returned_at = time.time()
     returned = time.perf_counter() - t0
     pids = read_pids(pidfile)
-    alive_at_return = {k: pid_alive(v) for k, v in pids.items()}
+    left, unheld = holder.judge(returned_at)        # by held handles; a survivor is ended through its own handle
     line = (f"early exit, descendant done in 1 s: deadline {budget:.1f}s; run() returned at {returned:.2f}s; "
-            f"alive at return {alive_at_return}; pids {pids}; result {res}")
+            f"{holder.describe(returned_at)}; pids {pids}; result {res}")
     record("runner-early-exit-descendant-done.txt", line)
     check("parent" in pids and "child" in pids, "descendant done: both PIDs recorded")
     check(not res.get("stopped") and res.get("exitCode") == 0,
           f"descendant done: a normal completion with the LAUNCHED process's exit code 0, not the descendant's 7 "
           f"(got stopped={res.get('stopped')!r}, exitCode={res.get('exitCode')!r})")
-    check(returned >= 0.9 and pids and not any(alive_at_return.values()),
-          f"descendant done: run() returned only after the descendant ended ({returned:.2f}s, "
-          f"alive at return {alive_at_return})")
+    check(not unheld, f"descendant done: both were held by their own handles while they ran (not held: {unheld})")
+    check(returned >= 0.9 and pids and not left,
+          f"descendant done: run() returned only after the descendant ended ({returned:.2f}s, left at return {left})")
     tlog = out / "early-exit-descendant-done.txt"
     text = tlog.read_text(encoding="utf-8") if tlog.exists() else ""
     check("(exit 0," in text and "descendant-done" in text and "launched-done" in text,
@@ -849,7 +1022,6 @@ def deadline_tree_gap_checks(store: Path):
     row = row_for("early-exit-descendant-done")
     check(row.get("status") == "Completed" and row.get("outcome") == "Ok",
           f"descendant done: RunLog Completed/Ok (got {row.get('status')!r}/{row.get('outcome')!r})")
-    survivors_killed(pids, "descendant done")
 
     # (c) containment cannot be established: the child must not run uncontained under a deadline
     if os.name == "nt":
@@ -938,12 +1110,6 @@ def deadline_review_checks(store: Path):
             Path(evidence).mkdir(parents=True, exist_ok=True)
             (Path(evidence) / name).write_text(line + "\n", encoding="utf-8")
 
-    def survivors_killed(pids, label):
-        alive = [p for p in pids.values() if pid_alive(p)]
-        if alive:
-            kill_pids(alive)                             # by recorded PID only
-        check(not alive, f"{label}: no recorded PID had to be killed by the test (killed {alive})")
-
     def wait_both(pidfile, limit):
         t = time.perf_counter()
         while time.perf_counter() - t < limit:
@@ -958,45 +1124,39 @@ def deadline_review_checks(store: Path):
         cstore = store / "ctl-kill-store"
         pidfile = store / "ctl-kill-pids.txt"
         budget = 8.0
-        t0 = time.perf_counter()
+        holder = PidHolder(pidfile)
+        t0, m0 = time.perf_counter(), time.monotonic()
         ctl = subprocess.Popen([sys.executable, str(controller), scripts, "kill", str(pidfile), str(spawner),
                                 str(cstore), str(budget), "0"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         pids = wait_both(pidfile, budget)
-        killed_at = time.perf_counter() - t0
-        ctl.kill()                                       # the controller, by the PID we launched
+        killed_at, killed_wall = time.perf_counter() - t0, time.time()
+        ctl.kill()                                       # the controller, through the Popen we launched
         ctl.wait(timeout=30)
-        gone_at = None
-        while time.perf_counter() - t0 <= budget + allowance:
-            if pids and not any(pid_alive(p) for p in pids.values()):
-                gone_at = time.perf_counter() - t0
-                break
-            time.sleep(0.05)
+        # by held handles, each given until deadline + allowance; a survivor is ended through its own handle
+        left, unheld = holder.judge(float("inf"), wait_until=m0 + budget + allowance)
         record("runner-controller-killed.txt",
                f"controller killed at {killed_at:.2f}s; deadline {budget:.1f}s + allowance {allowance:.1f}s; "
-               f"tree gone at {None if gone_at is None else round(gone_at, 2)}s; pids {pids}")
+               f"{holder.describe(killed_wall, 'the kill')}; left {left}; pids {pids}")
         check("parent" in pids and "child" in pids, "controller killed: both tree PIDs recorded before the kill")
-        check(gone_at is not None and gone_at <= budget + allowance,
-              f"controller killed: both tree PIDs are gone within deadline + allowance ({budget + allowance:.1f}s)")
-        survivors_killed(pids, "controller killed")
+        check(not unheld, f"controller killed: both were held by their own handles while they ran (not held: {unheld})")
+        check(not left, f"controller killed: both processes of the tree ended within deadline + allowance "
+                        f"({budget + allowance:.1f}s; left {left})")
 
         # F1b: an exception inside the bounded wait; the controller stays alive afterwards
         cstore = store / "ctl-raise-store"
         pidfile = store / "ctl-raise-pids.txt"
         budget, linger = 20.0, 6.0
+        holder = PidHolder(pidfile)
         t0 = time.perf_counter()
         ctl = subprocess.Popen([sys.executable, str(controller), scripts, "raise", str(pidfile), str(spawner),
                                 str(cstore), str(budget), str(linger)], stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True)
         first = ctl.stdout.readline()
-        raised_at = time.perf_counter() - t0
+        raised_at, raised_wall = time.perf_counter() - t0, time.time()
         pids = read_pids(pidfile)
-        gone_at, ctl_alive_then = None, None
-        while time.perf_counter() - t0 <= raised_at + allowance:
-            if pids and not any(pid_alive(p) for p in pids.values()):
-                gone_at = time.perf_counter() - t0
-                ctl_alive_then = ctl.poll() is None
-                break
-            time.sleep(0.05)
+        # by held handles, each given the allowance; then whether the controller was still alive when all had ended
+        left, unheld = holder.judge(float("inf"), wait_until=time.monotonic() + allowance)
+        ctl_alive_then = ctl.poll() is None
         try:
             rest = ctl.communicate(timeout=60)[0]
         except subprocess.TimeoutExpired:
@@ -1005,23 +1165,24 @@ def deadline_review_checks(store: Path):
         rows = runlog.read_history(cstore / "history.jsonl")
         row = next((x for x in reversed(rows) if x.get("op") == "ctl-tree-raise"), {})
         record("runner-exception-in-wait.txt",
-               f"controller said {first.strip()!r} at {raised_at:.2f}s; tree gone at "
-               f"{None if gone_at is None else round(gone_at, 2)}s (controller still alive then: {ctl_alive_then}); "
+               f"controller said {first.strip()!r} at {raised_at:.2f}s; {holder.describe(raised_wall, 'the raise')}; "
+               f"left {left} (controller still alive then: {ctl_alive_then}); "
                f"pids {pids}; RunLog status {row.get('status')!r} treeStopped {row.get('treeStopped')!r} "
                f"error {str(row.get('error'))[:200]!r}")
         check(first.startswith("RAISED RuntimeError"), "exception in wait: the injected failure really propagated")
         check("parent" in pids and "child" in pids, "exception in wait: both tree PIDs recorded")
-        check(gone_at is not None and ctl_alive_then is True,
+        check(not unheld, f"exception in wait: both were held by their own handles while they ran (not held: {unheld})")
+        check(not left and ctl_alive_then is True,
               "exception in wait: the Runner stopped the tree before re-raising (gone while the controller lives)")
         check(row.get("status") not in (None, "Completed") and row.get("treeStopped") is True,
               f"exception in wait: the attempt is not Completed and records the tree as stopped "
               f"(got {row.get('status')!r}, treeStopped {row.get('treeStopped')!r})")
-        survivors_killed(pids, "exception in wait")
 
         # F5: a member that keeps being reported after termination -> NOT confirmed, never a clean stop
         pidfile = store / "unconfirmed-pids.txt"
         real_active = runlog._ProcessTree._job_active
         runlog._ProcessTree._job_active = lambda self: max(1, real_active(self) or 0)
+        holder = PidHolder(pidfile)
         try:
             t0 = time.perf_counter()
             r = runlog.Runner("py-deadline-unconfirmed", deadline=t0 + 2.0, cleanup_seconds=2.0, out_dir=out)
@@ -1044,10 +1205,11 @@ def deadline_review_checks(store: Path):
               "unconfirmed stop: RunLog records treeStopped False with NOT confirmed in the error")
         check(returned <= 2.0 + 2.0 + 1.0, f"unconfirmed stop: gave up after the cleanup allowance ({returned:.2f}s)")
         time.sleep(0.3)
-        survivors_killed(pids, "unconfirmed stop")
+        none_left(holder, "unconfirmed stop")
 
     # F6: a stopped attempt has no exit code of its own; the launched process's own code, if it exited itself
     pidfile = store / "exitcode-slow-pids.txt"
+    holder = PidHolder(pidfile)
     t0 = time.perf_counter()
     res = runlog.Runner("py-deadline-exit-slow", deadline=t0 + 2.0, out_dir=out).run(
         [{"id": "exitcode-slow", "argv": [sys.executable, str(spawner), str(pidfile)]}], echo=False)[0]
@@ -1060,8 +1222,9 @@ def deadline_review_checks(store: Path):
           f"{res.get('launchedExitCode', 'absent')!r})")
     check(row.get("exitCode") is None and "launchedExitCode" in row and row.get("launchedExitCode") is None,
           f"exit code, stopped while running: RunLog exitCode None, launchedExitCode None (got {row.get('exitCode')!r})")
-    survivors_killed(read_pids(pidfile), "exit code, stopped while running")
+    none_left(holder, "exit code, stopped while running")
     pidfile = store / "exitcode-early-pids.txt"
+    holder = PidHolder(pidfile)
     t0 = time.perf_counter()
     res = runlog.Runner("py-deadline-exit-early", deadline=t0 + 2.0, out_dir=out).run(
         [{"id": "exitcode-early", "argv": [sys.executable, str(early), str(pidfile), "600", "0", "exit"]}],
@@ -1075,7 +1238,7 @@ def deadline_review_checks(store: Path):
     check(row.get("exitCode") is None and row.get("launchedExitCode") == 0,
           f"exit code, early exit: RunLog exitCode None, launchedExitCode 0 (got {row.get('exitCode')!r}, "
           f"{row.get('launchedExitCode', 'absent')!r})")
-    survivors_killed(read_pids(pidfile), "exit code, early exit")
+    none_left(holder, "exit code, early exit")
 
 
 def main():
@@ -1255,6 +1418,9 @@ def main():
         deadline_tree_gap_checks(store)
         deadline_review_checks(store)
         process_exit_confirmation_checks()
+        real_tree_stop_checks(store)
+        monitored_tail_checks(store)
+        held_handles_bounded_checks()
 
         # ---- 9c monitored runner RED ------------------------------------------
         monitored_runner_red_checks(store)

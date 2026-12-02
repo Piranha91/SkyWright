@@ -497,6 +497,8 @@ internal static class LauncherView
         if (_started is { } st && _startedFolder == L.RunFolder) said.Add(st);
         if (!running && L.RunState == "refused" && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
         else if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
+        // a program the scan left running when it ended: whether SkyWright could make sure it was stopped (Launcher.WaitAndSettle)
+        if (!running && L.AfterScanNote is { } after && !(L.RunState == "refused" && L.RunRefusal == after)) said.Add(after);
         // a finished scan: what every check did, counted as the finished line counts it, and what checks could not judge
         if (done)
         {
@@ -510,7 +512,7 @@ internal static class LauncherView
         if (L.RunFolder is { } rf && m.Checks.Any(c => c.State == "failed")) said.Add(StartPage.LogsLine(rf));
         // an unfinished search Continue cannot reach in this window (a scene holds it): say so, and what can be done
         if (!running && L.CanContinue && !L.CanContinueHere) said.Add(StartPage.UnfinishedSearchLine);
-        if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
+        if (L.ScanLogLine is { } log) said.Add(log);
         if (running && L.Untied is { } untied) said.Add(untied);
         if (NotHereLine() is { } nh) said.Add(nh);
         DetailsText.Text = string.Join(Environment.NewLine + Environment.NewLine, said);

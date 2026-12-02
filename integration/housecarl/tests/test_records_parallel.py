@@ -8,7 +8,6 @@ the repository's _claude/tools, and say so when it isn't there. No game, no lab,
 RECORDS_PARALLEL_PLANT_11B=survivor plants a real surviving process as one more reader in case 11b, which must go red.
 RECORDS_PARALLEL_PLANT_11=survivor does the same in case 11.
 """
-import ctypes
 import json
 import os
 import shutil
@@ -26,6 +25,23 @@ import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is
 HARNESS = Path(os.environ.get("KEEP_HARNESS") or SW.HARNESS).resolve()   # SkyWright's tools: evalrun.py and its suite
 sys.path[:0] = [str(HERE), str(HARNESS), str(HARNESS.parent / "scripts")]
 import test_records_keep_work as K  # noqa: E402
+
+
+def _held_process_helper():
+    """Processes held by identity: SkyWright's own scripts/heldprocess.py, never a KEEP_HARNESS copy's (an older copy
+    may hold a different one, which would shadow it on sys.path)."""
+    import importlib.util
+    path = SW.SCRIPTS / "heldprocess.py"
+    if not path.is_file():
+        sys.exit(f"test_records_parallel needs SkyWright's scripts/heldprocess.py, which is not at {path}; "
+                 "run it from a SkyWright checkout that has it.")
+    spec = importlib.util.spec_from_file_location("heldprocess", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+HP = _held_process_helper()
 
 T = K.T
 FAKE = K.FAKE
@@ -374,7 +390,7 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
     left = survivors_at(watched, stopped_mono, exited_by=stopped)
     for w in watched:
         if w.handle is not None or w.exited:
-            print(f"   11: {w.arm} pid {w.pid} exit offset from the stop's return: "
+            print(f"   11: {w.label} pid {w.pid} exit offset from the stop's return: "
                   + (f"{w.exited - stopped:+.3f} s" if w.exited and w not in left else "none, alive when stop returned"), flush=True)
     if left or any(w.why for w in watched) or unbound:
         print(f"   11: the stop returned at {stopped:.3f}; each reader by its identity:", flush=True)
@@ -382,7 +398,7 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
             fate = (w.late() if w in left
                     else f"exited at {w.exited:.3f} ({w.exited - stopped:+.3f} s from the stop's return)" if w.exited
                     else f"counted gone: {w.why}" if w.why else "exit time unread")
-            print(f"     {w.arm} pid {w.pid} created {w.created} start event {w.started:.3f}: {fate}", flush=True)
+            print(f"     {w.label} pid {w.pid} created {w.created} start event {w.named_at:.3f}: {fate}", flush=True)
         for r in unbound:
             print(f"     {r.get('arm')} pid {r['pid']} start event {r['t']:.3f}: counted gone, its start appeared only at the stop", flush=True)
     if planted:
@@ -390,11 +406,11 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
         planted[0].wait(timeout=10)
     T.check(bool(watched), f"11: readers were held before the stop, got {len(watched)}")
     # The hung arm is the one reader the stop must end; it may never pass as "counted gone" (fast arms may be unbound).
-    hung = [w for w in watched if w.arm == "candidate-03"]
+    hung = [w for w in watched if w.label == "candidate-03"]
     why = "; ".join(w.why or "held" for w in hung) or "its start event was not seen before the stop"
     T.check(any(w.handle is not None and not w.why for w in hung),
             f"11: the hung arm candidate-03 was held by a live handle before the stop, got: {why}")
-    T.expect([f"{w.arm} pid {w.pid}" for w in left], [], "11: no reader is left when the stop returns")
+    T.expect([f"{w.label} pid {w.pid}" for w in left], [], "11: no reader is left when the stop returns")
     T.check(not (lab.out / "capture-summary.json").is_file(), "11: a stopped capture writes no summary")
     done = [a for a in ARMS if lab.checkpoint(a)]
     T.expect(sorted(done), sorted(ARMS[:3]), "11: finished arms are kept, the hung one not")
@@ -404,98 +420,14 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
     T.expect(sorted(r["arm"] for r in lab.starts()[before:]), ["candidate-03"], "11: the rerun reads only what did not finish")
 
 
-class _Watched:
-    """One reader held by an identity-bound process handle: opened while the reader runs, its creation time read from
-    that handle and checked against the reader's own start event, so a later process given the same number is never
-    mistaken for it."""
-
-    def __init__(self, row):
-        self.pid, self.arm, self.started = row["pid"], row.get("arm"), row["t"]
-        self.handle, self.created, self.exited, self.why, self.bound = None, None, None, "", None
-
-    def late(self, then=5.0):
-        """What became of a reader still running at the bound, from the after-watch."""
-        if self.exited:
-            return f"still running at the bound; exited {self.exited - self.bound:+.3f} s after it"
-        return f"still alive {then:g} s after the bound (ended by the test)"
-
-
-def _k32():
-    from ctypes import wintypes as W
-    k = ctypes.WinDLL("kernel32", use_last_error=True)
-    k.OpenProcess.restype, k.OpenProcess.argtypes = W.HANDLE, [W.DWORD, W.BOOL, W.DWORD]
-    k.GetProcessTimes.restype = W.BOOL
-    k.GetProcessTimes.argtypes = [W.HANDLE] + [ctypes.POINTER(W.FILETIME)] * 4
-    k.WaitForSingleObject.restype, k.WaitForSingleObject.argtypes = W.DWORD, [W.HANDLE, W.DWORD]
-    k.TerminateProcess.restype, k.TerminateProcess.argtypes = W.BOOL, [W.HANDLE, W.UINT]
-    k.CloseHandle.restype, k.CloseHandle.argtypes = W.BOOL, [W.HANDLE]
-    return k, W
-
-
-def _times(k, W, h):
-    """(creation, exit) of the process behind handle h, as Unix seconds; exit is None while it runs."""
-    ft = [W.FILETIME() for _ in range(4)]
-    if not k.GetProcessTimes(h, *[ctypes.byref(f) for f in ft]):
-        return None, None
-    unix = [((f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e7 - 11644473600 for f in ft[:2]]
-    return unix[0], (unix[1] if unix[1] > 0 else None)
-
-
 def watch_readers(rows):
-    """Open a handle on each reader that is running now (SYNCHRONIZE, query, terminate), bound to the reader by its
-    creation time: a process created after the reader wrote its start event is a different process, never held, never
-    ended."""
-    k, W = _k32()
-    watched = []
-    for r in rows:
-        w = _Watched(r)
-        h = k.OpenProcess(0x00100000 | 0x1000 | 0x0001, False, w.pid)
-        if not h:
-            w.why = f"no handle (error {ctypes.get_last_error()})"
-        else:
-            w.handle = h
-            w.created, _ = _times(k, W, h)
-            # Fail-closed, no allowance: a reader is created well before its interpreter writes the start line. Should
-            # that ever reject a real reader, it is reported unbound with this reason and case 11's hung-arm check goes red.
-            if w.created is None or w.created > w.started:
-                w.why = f"pid {w.pid} was created at {w.created}, after its reader's start event at {w.started}: not that reader"
-                k.CloseHandle(h)  # never watched or ended: it is another process
-                w.handle = None
-        watched.append(w)
-    return watched
+    """Hold each reader that is running now by its own process handle, bound by creation time to the reader that wrote
+    the start event (scripts/heldprocess.py, the one owner): a process created after that event is a different process,
+    never held, never ended."""
+    return [HP.hold(r["pid"], r["t"], r.get("arm")) for r in rows]
 
 
-def survivors_at(watched, deadline, then=5.0, exited_by=None):
-    """Wait on every handle up to one fixed monotonic deadline; return the readers still running at it (each one's exit
-    time is recorded on it). A survivor is then watched up to `then` seconds more, for the log only (the verdict stays
-    the one at the deadline), so a reader still ending is told from one that stays; then any survivor is ended, so no
-    stray process outlives the case, and every handle is closed."""
-    k, W = _k32()
-    for w in watched:
-        if w.handle:
-            k.WaitForSingleObject(w.handle, max(0, int((deadline - time.monotonic()) * 1000)))
-    left = []
-    for w in watched:
-        if w.handle:
-            if k.WaitForSingleObject(w.handle, 0) == 0:
-                _, w.exited = _times(k, W, w.handle)
-                # Binding can finish after Stop returns: that delay must not hide an exit that was late.
-                if exited_by is not None and (w.exited is None or w.exited > exited_by):
-                    left.append(w)
-            else:
-                left.append(w)
-    at = time.time()
-    after = time.monotonic() + then
-    for w in left:
-        w.bound = at
-        if k.WaitForSingleObject(w.handle, max(0, int((after - time.monotonic()) * 1000))) == 0:
-            _, w.exited = _times(k, W, w.handle)
-    for w in watched:
-        if w.handle:
-            if w in left and not w.exited:
-                k.TerminateProcess(w.handle, 1)
-            k.CloseHandle(w.handle)
-    return left
+survivors_at = HP.survivors_at
 
 
 def case_11b_killing_the_capture_alone_ends_its_arms(tmp):
@@ -514,7 +446,7 @@ def case_11b_killing_the_capture_alone_ends_its_arms(tmp):
         print(f"   PLANTED: a survivor outside the capture's tree, pid {planted.pid}", flush=True)
     # Each reader's handle is taken while it runs, BEFORE the capture is killed, and bound to it by creation time.
     watched = watch_readers(lab.starts())
-    unbound = [f"{w.arm} pid {w.pid}: {w.why}" for w in watched if w.why]
+    unbound = [f"{w.label} pid {w.pid}: {w.why}" for w in watched if w.why]
     T.expect(unbound, [], "11b: every reader is held by its own process handle before the capture is killed")
     p.kill()
     p.wait()
@@ -525,10 +457,10 @@ def case_11b_killing_the_capture_alone_ends_its_arms(tmp):
         for w in watched:
             fate = (w.late() if w in left
                     else f"exited at {w.exited:.3f} ({w.exited - killed:+.3f} s after the kill)" if w.exited else w.why or "exit time unread")
-            print(f"     {w.arm} pid {w.pid} created {w.created} start event {w.started:.3f}: {fate}", flush=True)
+            print(f"     {w.label} pid {w.pid} created {w.created} start event {w.named_at:.3f}: {fate}", flush=True)
     if planted is not None:
         planted.wait(timeout=10)
-    T.expect([f"{w.arm} pid {w.pid}" for w in left], [], "11b: killing the capture leaves no reader running")
+    T.expect([f"{w.label} pid {w.pid}" for w in left], [], "11b: killing the capture leaves no reader running")
 
 
 def case_11c_a_process_newer_than_the_start_event_is_never_held_or_ended(tmp):
@@ -550,15 +482,15 @@ def case_11c_a_process_newer_than_the_start_event_is_never_held_or_ended(tmp):
         left = survivors_at(watched, time.monotonic() + 0.2, then=0)
         w = watched[0]
         print(f"   11c{tag}: start event {row_t:.7f}, pid {newer.pid} created {w.created}: {w.why or 'held'}", flush=True)
-        T.check(w.handle is None and "not that reader" in w.why, f"11c{tag}: a newer process is not held as the reader, got: {w.why or 'held'}")
+        T.check(w.handle is None and "not that process" in w.why, f"11c{tag}: a newer process is not held as the reader, got: {w.why or 'held'}")
         T.expect([x.pid for x in left], [], f"11c{tag}: a newer process is never counted a surviving reader")
         T.check(still_running(), f"11c{tag}: a newer process is never ended by the reader cleanup, got exit {newer.poll()}")
 
     try:
         refused(t, "")
-        k, W = _k32()
+        k, W = HP.kernel()
         h = k.OpenProcess(0x1000, False, newer.pid)
-        created, _ = _times(k, W, h) if h else (None, None)
+        created, _ = HP.times(k, W, h) if h else (None, None)
         if h:
             k.CloseHandle(h)
         T.check(created is not None, f"11c: the newer process's own creation time is read, got {created}")
