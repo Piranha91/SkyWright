@@ -161,13 +161,39 @@ internal sealed class OutputLocations
                         $"nothing was written. {r.Remedy}");
                 return false;
             }
-            if (comp is null || writes is not { } w) return true;
+            if (writes is not { } w) return true;
             var file = w.PluginFor(s);
+            // Without a readable mod list the sweep cannot tell a loaded copy from a shadow, so any mod folder already
+            // holding the file keeps its name: a second copy is never written beside one whose standing is unknown.
+            if (comp is null)
+            {
+                if (ModFolderHolding(roots.ModsDir, file) is not { } holder) return true;
+                if (stemFromCaller && s == stem)
+                    throw new InvalidOperationException(
+                        $"cannot write '{file}': the mod folder '{holder}' already holds a '{file}', and SkyWright cannot read "
+                        + $"your profile's mod list to tell whether it loads, so it will not write a second one; pass {w.Param}= "
+                        + "a name no plugin on your install uses yet.");
+                return false;
+            }
             if (PatchStemShadow.Find(comp, roots.ModsDir, roots.DataDir, roots.OverwriteDir, file, active) is not { } hit) return true;
             if (stemFromCaller && s == stem)
                 throw new InvalidOperationException(PatchStemShadow.Refusal(file, hit, w.Param));
             return false;
         }
+    }
+
+    /// <summary>The name of the first mod folder (by name) holding <paramref name="file"/> at its root, or null; an
+    /// unreadable mods folder reads as none, the folder test above still standing.</summary>
+    static string? ModFolderHolding(string modsDir, string file)
+    {
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(modsDir).Order(StringComparer.OrdinalIgnoreCase))
+                if (File.Exists(Path.Combine(dir, file))) return Path.GetFileName(dir);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return null;
     }
 
     /// <summary>The profile composition the shadow sweep walks, or null when the profile cannot tell a shadow from a loaded plugin. The test is whether the composition is USABLE, not whether the read threw: a missing modlist.txt returns empty mod lists, under which every folder reads as unlisted and a genuinely loaded plugin would be refused. A PARTIAL modlist.txt is not detectable here and is not claimed to be.</summary>

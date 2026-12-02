@@ -297,4 +297,47 @@ public sealed partial class InProcessStrictTests
         Assert.Equal(new[] { Path.Combine(fresh, "Fresh.esp"), Path.Combine(fresh, "meta.ini") }.Order(StringComparer.Ordinal),
             Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).Except(before.Keys).Order(StringComparer.Ordinal));
     }
+
+    /// <summary>An old-mark folder holding Foo.esp that the load order does NOT load: a new patch named Foo is refused,
+    /// never written as a second Foo.esp. With a readable mod list the shadow sweep says so; without one (no mod named in
+    /// modlist.txt, the plugins in the game's Data) the mods folder's copy keeps the name all the same. Nothing is written.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_disabled_plugin_in_an_old_mark_folder_keeps_its_name_from_a_second_copy(bool readableModList)
+    {
+        using var w = new TiltedRefWorld();
+        var mods = Path.Combine(w.Instance, "mods");
+        var profile = Path.Combine(w.Instance, "profiles", "Default");
+        if (!readableModList)
+        {
+            File.Copy(Path.Combine(mods, "WorldMod", TiltedRefWorld.Master.FileName.String), Path.Combine(w.DataDir, TiltedRefWorld.Master.FileName.String));
+            File.WriteAllText(Path.Combine(profile, "modlist.txt"), "# header\r\n");
+        }
+        var pose = Drawn with { Position = new Vec3(610, -256, 64) };
+        await using (var seed = Open(w, mods))
+            await seed.CommitAsync([new PendingEdit(TiltedRefWorld.Ref, Drawn, pose)], "Foo", dryRun: false);
+        var old = Path.Combine(mods, "houseCARL - Foo");
+        Directory.Move(Path.Combine(mods, "SkyWright - Foo"), old);
+        File.WriteAllText(Path.Combine(old, "meta.ini"), "[houseCARL]\r\ngenerated=true\r\nplugin=Foo.esp\r\n");
+        if (readableModList)
+        {
+            File.AppendAllText(Path.Combine(profile, "modlist.txt"), "+houseCARL - Foo\r\n");
+            File.AppendAllText(Path.Combine(profile, "plugins.txt"), "Foo.esp\r\n");   // listed, not ticked
+            File.AppendAllText(Path.Combine(profile, "loadorder.txt"), "Foo.esp\r\n");
+        }
+        var before = Directory.GetFiles(w.Root, "*", SearchOption.AllDirectories).Where(f => !f.Contains("hcdata", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(f => f, File.ReadAllBytes);
+
+        await using var p = Open(w, mods);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            p.CallAsync("housecarl_apply", new() { ["ops"] = PatchWriter.Ops([new PendingEdit(TiltedRefWorld.Ref, Drawn, pose)]), ["patch"] = "Foo" }));
+        Assert.StartsWith("SkyWright refused the write: cannot write 'Foo.esp': ", ex.Message);
+        Assert.Contains(readableModList ? "which the load order is not loading"
+            : "the mod folder 'houseCARL - Foo' already holds a 'Foo.esp', and SkyWright cannot read your profile's mod list", ex.Message);
+        Assert.DoesNotContain('\n', ex.Message);
+        Assert.False(Directory.Exists(Path.Combine(mods, "SkyWright - Foo")));
+        foreach (var (path, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.Empty(Directory.GetFiles(mods, "Foo.esp", SearchOption.AllDirectories).Where(f => !f.StartsWith(old, StringComparison.OrdinalIgnoreCase)));
+    }
 }
