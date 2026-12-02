@@ -718,6 +718,27 @@ class PidHolder:
                 k.TerminateProcess(w.handle, 1)
 
 
+class StopClock:
+    """Records the moment each tree stop returns (it wraps `runlog._ProcessTree.stop`). A case that judges the tree at
+    run()'s return cannot tell a stop that waits for each process's own handle from one that does not: the Runner's
+    bookkeeping after the stop (its log, its record) takes longer than the few milliseconds between the job's count
+    reaching zero and a dying process being signaled. Judged at the stop's own return, it can."""
+
+    def __enter__(self):
+        self.at, self._real = [], runlog._ProcessTree.stop
+        real, at = self._real, self.at
+
+        def timed(tree, allowance):
+            got = real(tree, allowance)
+            at.append(time.time())
+            return got
+        runlog._ProcessTree.stop = timed
+        return self
+
+    def __exit__(self, *exc):
+        runlog._ProcessTree.stop = self._real
+
+
 def read_pids(pidfile: Path) -> dict:
     out = {}
     if pidfile.exists():
@@ -786,14 +807,17 @@ def deadline_checks(store: Path):
     r, supported = make_runner("py-deadline-tree", t0 + budget, out_dir=out)
     holder = PidHolder(pidfile)
     dog.start()
-    res = r.run([{"id": "slow-tree", "argv": [sys.executable, str(spawner), str(pidfile)]}], echo=False)[0]
+    with StopClock() as stops:
+        res = r.run([{"id": "slow-tree", "argv": [sys.executable, str(spawner), str(pidfile)]}], echo=False)[0]
     returned_at = time.time()
     returned = time.perf_counter() - t0
     pids = read_pids(pidfile)
     # The stop's promise is zero: each process of the tree, held by its own handle while it ran, has already exited at
-    # the instant run() returns with treeStopped true (a caller may release its lock then).
+    # the instant the stop returns with treeStopped true (a caller may release its lock then). Judged at the stop's own
+    # return (StopClock), not run()'s, so a stop that did not wait for the processes' handles fails here.
     dog.cancel()
-    left, unheld = holder.judge(returned_at)
+    stopped_at = stops.at[-1] if stops.at else returned_at
+    left, unheld = holder.judge(stopped_at)
     line = (f"deadline {budget:.1f}s + allowance {allowance:.1f}s; run() returned at {returned:.2f}s; "
             f"pids {pids}; {holder.describe(returned_at)}; watchdog fired {fired.is_set()}; result {res}")
     print("   evidence: " + line)
@@ -811,7 +835,8 @@ def deadline_checks(store: Path):
     tree_check(not fired.is_set(), "the watchdog did not have to intervene (enforcement came from the Runner)")
     tree_check("parent" in pids and "child" in pids, "both the launched child and its descendant recorded a PID")
     tree_check(not unheld, f"both were held by their own handles while they ran (not held: {unheld})")
-    tree_check(not left, f"no process of the tree is left at the instant run() returns (left: {left})")
+    tree_check(len(stops.at) == 1, f"the tree was stopped once ({len(stops.at)} stops)")
+    tree_check(not left, f"no process of the tree is left at the instant the stop returns (left: {left})")
     tree_check(returned <= budget + allowance, f"run() returned within deadline + allowance ({returned:.2f}s)")
     tree_check(res.get("stopped") == "deadline" and res.get("treeStopped") is True,
                "the result names the stop as deadline, with the tree confirmed stopped")
@@ -945,12 +970,13 @@ def deadline_tree_gap_checks(store: Path):
     t0 = time.perf_counter()
     r = runlog.Runner("py-deadline-early", deadline=t0 + budget, out_dir=out)
     holder = PidHolder(pidfile)
-    res = r.run([{"id": "early-exit-tree", "argv": [sys.executable, str(spawner), str(pidfile), "600", "0",
-                                                    "exit"]}], echo=False)[0]
+    with StopClock() as stops:
+        res = r.run([{"id": "early-exit-tree", "argv": [sys.executable, str(spawner), str(pidfile), "600", "0",
+                                                        "exit"]}], echo=False)[0]
     returned_at = time.time()
     returned = time.perf_counter() - t0
     pids = read_pids(pidfile)
-    left, unheld = holder.judge(returned_at)
+    left, unheld = holder.judge(stops.at[-1] if stops.at else returned_at)   # at the stop's own return (StopClock)
     line = (f"early exit: deadline {budget:.1f}s + allowance {allowance:.1f}s; run() returned at {returned:.2f}s; "
             f"{holder.describe(returned_at)}; pids {pids}; result {res}")
     record("runner-early-exit.txt", line)
@@ -962,7 +988,8 @@ def deadline_tree_gap_checks(store: Path):
           f"early exit: run() kept watching until the deadline and returned within the allowance ({returned:.2f}s)")
     # the launched process exited by itself before the stop: it is held too, and only the descendant is the stop's
     check(not unheld, f"early exit: both were held by their own handles while they ran (not held: {unheld})")
-    check(not left, f"early exit: no process of the tree is left at the instant run() returns (left: {left})")
+    check(len(stops.at) == 1, f"early exit: the tree was stopped once ({len(stops.at)} stops)")
+    check(not left, f"early exit: no process of the tree is left at the instant the stop returns (left: {left})")
     row = row_for("early-exit-tree")
     check(row.get("status") == "Cancelled" and row.get("stoppedBy") == "deadline",
           f"early exit: RunLog records Cancelled / stoppedBy deadline (got {row.get('status')!r}, "
