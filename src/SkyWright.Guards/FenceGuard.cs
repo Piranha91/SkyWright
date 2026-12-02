@@ -187,7 +187,6 @@ internal static class FenceGuard
         new("_geometry-harness/tests/fixtures/old-bundles/lab-record-rows/plan.json", ["path:S:/Dev/houseCARL/_claude/runs/2026-10-03-reach-refusals-to-zero/data/primitive-solidity.json", "path:primitiveSolidity in S:/Dev/houseCARL/_claude/harness/harness.local.json"], "exact paths in the hashed historical bundle", "retained"),
         new("_geometry-harness/tests/test_evalrun.py", ["path:houseCARL"], "plants the ignored module settings folder", "retained"),
         new("_geometry-harness/tests/test_extraction_scratch.py", ["HOUSECARL_", "path:houseCARL"], "sanitizes child settings and seeds untouched legacy scratch", "retained"),
-        new("_geometry-harness/tests/test_run_records.py", ["path:houseCARL"], "existing pinned coverage-manifest path component", "stage 5"),
         new("_geometry-harness/workbench.tests/LauncherUiTests.cs", ["path:houseCARL"], "visible external-server mode label", "retained"),
         new("_geometry-harness/workbench.tests/ProbeHelpTests.cs", ["path:houseCARL"], "banned visible word plant, not an output folder", "retained"),
         new("_geometry-harness/workbench.tests/StateToolsTests.cs", ["path:housecarl"], "explicit external-server mode", "retained"),
