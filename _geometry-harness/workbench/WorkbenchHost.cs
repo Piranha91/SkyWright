@@ -3253,16 +3253,18 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     void SaveSession() => SaveSessionKept();
 
     /// <summary><see cref="SaveSession"/>, saying whether the session file was written (a write's record waits on it).</summary>
-    bool SaveSessionKept()
+    bool SaveSessionKept() => SaveKept(_inPlace, live: () => ReferenceEquals(Shell.Current, this), () => SessionFile.Save(new LiveSurface()),
+                                       no => { Say(no); Shell.SetBanner(no); });
+
+    /// <summary>A save of the session file (<paramref name="save"/>, which saves the current scene's session): false when
+    /// it could not be written. Only when this window's scene is still the current one (<paramref name="live"/>) does the
+    /// save keep its writes whose earlier save failed, so only then do their records go.</summary>
+    internal static bool SaveKept(InPlaceWrites ledger, Func<bool> live, Action save, Action<string> say)
     {
-        try
-        {
-            SessionFile.Save(new LiveSurface());
-            // the session file now keeps the writes whose earlier save failed: their records go
-            foreach (var no in _inPlace.Saved()) { Say(no); Shell.SetBanner(no); }
-            return true;
-        }
+        try { save(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Say($"the session file could not be written ({ex.Message})"); return false; }
+        if (live()) foreach (var no in ledger.Saved()) say(no);
+        return true;
     }
 
     /// <summary>Restore this bundle's saved session, once, when its scene opens: written edits are redrawn from the patch file

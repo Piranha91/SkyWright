@@ -1371,7 +1371,13 @@ public sealed class InPlaceWritesTests : IDisposable
                 return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false);
         }, save: () => false);
         Assert.True(File.Exists(done2!.Record));
-        Assert.Empty(ledger.Saved());
+        // a save made after this window's scene stopped being the current one keeps none of its writes: the record stays
+        int saves = 0;
+        Assert.True(WorkbenchHost.SaveKept(ledger, live: () => false, () => saves++, _ => { }));
+        Assert.True(File.Exists(done2.Record), "a save of another scene's session removed the record of this scene's write");
+        // the window's own save (through the host's SaveKept)
+        Assert.True(WorkbenchHost.SaveKept(ledger, live: () => true, () => saves++, _ => { }));
+        Assert.Equal(2, saves);
         Assert.False(File.Exists(done2.Record), "the record stayed after the session file was saved");
     }
 
