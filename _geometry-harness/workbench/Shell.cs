@@ -336,7 +336,7 @@ internal static class Shell
         e.Cancel = true;
         if (_scanAsked) return;
         _scanAsked = true;
-        Window!.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(async () =>
+        Window!.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(async () =>
         {
             try
             {
