@@ -260,6 +260,47 @@ public sealed class PluginEditNoteTests : IDisposable
         Assert.False(PluginEditNote.SaysNoRoom(PluginEditNote.NoRoom("Other.esp"), "EditMe.esp"));
     }
 
+    /// <summary>The raw bytes of a plugin's header description (TES4 SNAM, its zero included), or null when it has none.</summary>
+    static byte[]? SnamBytes(string path)
+    {
+        var b = File.ReadAllBytes(path);
+        int size = BitConverter.ToInt32(b, 4), i = 24, end = 24 + size;
+        while (i + 6 <= end)
+        {
+            var type = System.Text.Encoding.ASCII.GetString(b, i, 4);
+            int n = BitConverter.ToUInt16(b, i + 4);
+            if (type == "SNAM") return b[(i + 6)..(i + 6 + n)];
+            i += 6 + n;
+        }
+        return null;
+    }
+
+    [Fact]
+    public void A_description_already_past_the_size_is_left_byte_for_byte_and_the_write_stands()
+    {
+        var over = string.Concat(Enumerable.Repeat("An author's long description. ", 20));   // 600 bytes before the note
+        Describe(over);
+        var before = SnamBytes(_w.EditPath);
+        Assert.Equal(601, before!.Length);
+        Assert.Null(WriteBy("apply", out var note));
+        Assert.Equal(before, SnamBytes(_w.EditPath));
+        Assert.Contains(PluginEditNote.NoRoom(EditWorld.Edit), note);
+        using var mod = SkyrimMod.CreateFromBinaryOverlay(_w.EditPath, SkyrimRelease.SkyrimSE);
+        Assert.Equal(3f, mod.EnumerateMajorRecords<IPlacedObjectGetter>().Single(r => r.FormKey == EditWorld.Ref).Placement!.Position.Z);
+    }
+
+    [Fact]
+    public void The_room_is_counted_in_bytes_of_the_plugins_own_encoding()
+    {
+        var line = PluginEditNote.Line(new DateTime(2026, 12, 2));
+        var utf8 = System.Text.Encoding.UTF8;
+        // 239 two-byte letters are 478 bytes in UTF-8: they fit; 240 (480 bytes) do not, though 240 characters would
+        Assert.NotNull(PluginEditNote.With(new string('é', 239), line, s => utf8.GetByteCount(s)));
+        Assert.Null(PluginEditNote.With(new string('é', 240), line, s => utf8.GetByteCount(s)));
+        // the same 240 letters in a one-byte encoding (the language default) take the note
+        Assert.NotNull(PluginEditNote.With(new string('é', 240), line, s => System.Text.Encoding.Latin1.GetByteCount(s)));
+    }
+
     [Fact]
     public async Task The_dry_run_writes_no_note()
     {
