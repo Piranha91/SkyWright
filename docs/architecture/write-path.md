@@ -38,3 +38,25 @@ A conflict or undecided change is never settled by the code: the write refuses w
 The navmesh repair's read-back (`NavRepairReadBack.Carried`, used by `navedit write` and `navownprobe --repair-readback`) holds each carried parent to the rule through `ParentDelta.ReadBack`: the plan of the patch as written must be settled, each element the plan's result, and no element a value no plugin below holds; a failing element's fix names the take. `navedit write --parent-takes` takes the tool's rows and prints open choices as data.
 
 The master preflight counts link-derived, defining, baseline and explicitly carried masters together. This Mutagen Skyrim writer permits 253 masters and refuses 254 or more; the public batch test confirms 253 succeeds, while 254 and 256 fail. Dry runs and real writes use the same plain refusal and suggest smaller patches. The real check runs before the output or staging directory is created. This is the selected writer's verified limit, not a claim about other serializers or runtimes.
+
+# The note in a plugin written in place
+
+A write into an existing plugin (Write to with Allow editing, and every in-place lane: apply, forward, remove, create, and a
+compaction over its source and the referencers it repoints) leaves one line at the end of that plugin's own header
+description (TES4 `SNAM`): `Edited by SkyWright <yyyy-MM-dd>.`, the local date of the write. The author's description is
+kept whole, the line goes on a line of its own after it (CRLF), and a later write replaces that last line rather than adding
+one. The core sets it on the mod it serializes (`WriteEngine.WriteInPlace`, `editedOn`), so it is part of the one write: the
+read-back hash and the backup's Revert cover it, a dry run (which stops before the serialize) writes none, and nothing goes
+to the mod's `meta.ini` (an `editedInPlace=` line an earlier version left there is neither read nor removed). Nothing the
+game loads by changes: the header's flags, form version, masters and next object id are written as before. A compaction
+builds a fresh header, so the source's author and description were never carried; its note stands alone.
+
+The limit is 512 bytes for the whole description with its terminating zero, counted in the encoding the write uses for that
+plugin's text (`PluginEditNote.MaxDescriptionBytes`). Evidence: Mutagen 0.54.4 writes `SNAM` as a null-terminated subrecord
+in the plugin's non-translated encoding and refuses past 65,535 bytes (`StringBinaryTranslation.WriteNullable`,
+`HeaderExport.Dispose`'s `checked((ushort)...)`, no `XXXX` for this field); xEdit defines `SNAM` as
+`wbString(SNAM, 'Description', 0, cpTranslate)`, with no size (`Core/wbDefinitionsTES5.pas`); no published Creation Kit or
+game limit was found. Of 711 plugins in the lab instance, 251 have a description, the longest is exactly 512 bytes and the
+next 256, and none is longer, so 512 is a size the tools in use have written and read. When the line does not fit, the
+description is left as it was, the write stands, and the result says so in one sentence (`PluginEditNote.NoRoom`), which
+Write to passes on to the modder.

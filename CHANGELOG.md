@@ -5,6 +5,7 @@ most one more saying how to check it.
 
 ## Unreleased
 
+- **A plugin SkyWright writes into now carries the note in its own header, as the last line of its description ("Edited by SkyWright <date>.", updated by the next write, the author's text kept whole), and nothing is written to the mod's meta.ini any more; when the description has no room for the line (512 bytes in all), the write still happens, the description stays as it was, and SkyWright says so.** Open the plugin in xEdit and read File Header, Description; Revert takes the note away with the rest of the write.
 - **SkyWright's owned tool settings use `SKYWRIGHT_*`, and an old-only override names its replacement instead of selecting a different build or skipping a check.** Explicitly selected run-log stores keep their existing precedence; installed houseCARL server and catalogue settings keep their own names.
 - **New patches use `SkyWright - <name>` folders and the `[SkyWright]` generated marker; the old `[houseCARL]` marker cannot authorize extending or undoing a patch.**
 

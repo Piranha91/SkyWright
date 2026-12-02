@@ -24,7 +24,10 @@ banner names that plugin. If a write fails after the plugin has changed, SkyWrig
 once and says so. Revert on a written object takes back that whole write by returning the plugin to the backup, newest
 write first (an older write waits until the later ones are reverted); without a backup, once the plugin changed again, or
 after SkyWright was restarted, Revert says where the backup is so you can copy it back by hand, or to restore the mod from
-MO2.
+MO2. A plugin SkyWright wrote into says so in its own header: the last line of its description (xEdit's File Header,
+`SNAM`) reads `Edited by SkyWright <date>.`, after the author's text, which is kept whole, and the next write updates that
+line. Revert takes it away with the rest. SkyWright writes nothing to the mod's `meta.ini`. When the description has no room
+for the line (512 bytes in all), the write still happens, the description stays as it was, and SkyWright says so.
 
 SkyWright is in development. It is not released, and this repository is not yet public.
 
