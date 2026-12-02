@@ -3038,7 +3038,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             // the staged edits are held while the write runs, and exactly those it was given are marked written (the
             // write is recorded for Revert inside, before anything else here can fail)
             // this write, for a close asked while it runs (none when another write holds the staged edits: that one is refused)
-            mine = _closer.Begin(_session.WriteRunning, dryRun);
+            mine = _closer.Begin(_session.WriteRunning, dryRun, EditingSettings.Current.AutoBackups);
             var writing = _inPlace.WriteAsync(_session, plugin, net =>
             {
                 written = net;
@@ -3081,6 +3081,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         switch (_closer.OnClosing(_session.WriteRunning, AskForceClose))
         {
             case ExistingPlugin.CloseChoice.Close: return;
+            case ExistingPlugin.CloseChoice.Aborting: e.Cancel = true; return;   // the forced close under way closes it
             case ExistingPlugin.CloseChoice.Wait:
                 e.Cancel = true;
                 Shell.SetBanner($"The window closes once the write into {_session.WriteRunning} has ended.");

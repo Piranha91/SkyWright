@@ -11,10 +11,10 @@ internal sealed class WriteCloser
     /// made (before the writer ran).</summary>
     internal sealed class Write
     {
-        internal readonly bool DryRun;
+        internal readonly bool DryRun, Backups;
         internal Task<(string Said, PluginEditWrite? Done)>? Task;
         internal PluginEditWrite? Noted;
-        internal Write(bool dryRun) => DryRun = dryRun;
+        internal Write(bool dryRun, bool backups) { DryRun = dryRun; Backups = backups; }
     }
 
     Write? _now;   // the write into a plugin from this window that runs now; null once it has ended
@@ -29,8 +29,9 @@ internal sealed class WriteCloser
     internal bool Forced { get; private set; }
 
     /// <summary>A write into a plugin starts, with no other write held (<paramref name="running"/>: the plugin a write runs
-    /// into now, before this one takes its hold); null when one runs, so a refused second write never replaces the first.</summary>
-    internal Write? Begin(string? running, bool dryRun) => running is not null ? null : _now = new Write(dryRun);
+    /// into now, before this one takes its hold); null when one runs, so a refused second write never replaces the first.
+    /// <paramref name="backups"/>: Auto backups is on, so a forced close can put the plugin back.</summary>
+    internal Write? Begin(string? running, bool dryRun, bool backups = true) => running is not null ? null : _now = new Write(dryRun, backups);
 
     /// <summary>The task of <paramref name="w"/>, once it is started.</summary>
     internal void Track(Write? w, Task<(string Said, PluginEditWrite? Done)> task) { if (w is not null) w.Task = task; }
@@ -66,8 +67,13 @@ internal sealed class WriteCloser
     /// <see cref="ExistingPlugin.OnClose"/> for a real write; a dry run into a plugin closes without asking.</summary>
     internal ExistingPlugin.CloseChoice OnClosing(string? running, Func<string, bool> askForce)
     {
+        // a forced close is under way: a second request starts nothing, the first closes the window when it is done
+        if (Aborting && !Forced) return ExistingPlugin.CloseChoice.Aborting;
         if (_now is { DryRun: true }) return ExistingPlugin.CloseChoice.Close;
-        var choice = ExistingPlugin.OnClose(running, askForce);
+        // what Abort can do: put the plugin back (with a backup), not put it back (without), or a write to a new patch
+        var kind = _now is null ? ExistingPlugin.Underway.Patch : (_now.Noted is { } n ? n.BackupPath is not null : _now.Backups)
+            ? ExistingPlugin.Underway.BackedUp : ExistingPlugin.Underway.NoBackup;
+        var choice = ExistingPlugin.OnClose(running, askForce, kind);
         if (choice == ExistingPlugin.CloseChoice.Wait) CloseAfterWrite = true;
         return choice;
     }
@@ -85,7 +91,7 @@ internal sealed class WriteCloser
             bool ended = w.Task is not { } t || await Task.WhenAny(t, Task.Delay(limit)) == t;
             // a write that ended: its own result says whether it was recorded (its continuation may not have run yet)
             var done = ended && w.Task is { IsCompletedSuccessfully: true } ok ? ok.Result.Done : null;
-            var (said, back) = ExistingPlugin.ForceEnd(done ?? w.Noted, ended);
+            var (said, back) = ExistingPlugin.ForceEnd(done ?? w.Noted, ended, recorded: done is not null);
             return (said, back && ended && done is not null ? done : null);
         }
         finally { Forced = true; }

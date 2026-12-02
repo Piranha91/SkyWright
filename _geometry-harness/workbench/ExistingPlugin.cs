@@ -443,17 +443,27 @@ internal static class ExistingPlugin
 
     // ---- closing the window during a write (DESIGN.md, "Closing during a write") ----
 
-    /// <summary>The window's question when it is closed while a write into <paramref name="plugin"/> runs.</summary>
-    internal static string CloseDuringWrite(string plugin) =>
-        $"A write into {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: SkyWright then puts {plugin} back from its backup if the write had changed it.";
+    /// <summary>The write a close is asked during: into a plugin with a backup (Abort can put it back), into a plugin
+    /// without one (Auto backups off: it cannot), or to a new patch (no plugin of the modder's is touched).</summary>
+    internal enum Underway { BackedUp, NoBackup, Patch }
 
-    /// <summary>What a close request does: close (no write runs), wait for the write, or abort it and force the close.</summary>
-    internal enum CloseChoice { Close, Wait, Force }
+    /// <summary>The window's question when it is closed while a write into <paramref name="plugin"/> runs: what Abort does
+    /// for that kind of write, and nothing it cannot do.</summary>
+    internal static string CloseDuringWrite(string plugin, Underway kind = Underway.BackedUp) => kind switch
+    {
+        Underway.NoBackup => $"A write into {plugin} is running, with no backup of it because Auto backups is off. Wait for it to end (the window then closes by itself), or abort it and close now: if the write had already changed {plugin}, SkyWright cannot put it back, and the next scene says what to do.",
+        Underway.Patch => $"A write of the new patch {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: no plugin of yours is put back or changed by that, so when SkyWright starts again check {plugin} and write the edits again if they are not in it.",
+        _ => $"A write into {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: SkyWright then puts {plugin} back from its backup if the write had changed it.",
+    };
+
+    /// <summary>What a close request does: close (no write runs), wait for the write, abort it and force the close, or
+    /// nothing more (a forced close is already under way and closes the window itself).</summary>
+    internal enum CloseChoice { Close, Wait, Force, Aborting }
 
     /// <summary>The close request's answer: <see cref="CloseChoice.Close"/> while no write runs, without asking; else
     /// <paramref name="askForce"/> (the window's question, Wait its default) decides.</summary>
-    internal static CloseChoice OnClose(string? running, Func<string, bool> askForce) =>
-        running is null ? CloseChoice.Close : askForce(CloseDuringWrite(running)) ? CloseChoice.Force : CloseChoice.Wait;
+    internal static CloseChoice OnClose(string? running, Func<string, bool> askForce, Underway kind = Underway.BackedUp) =>
+        running is null ? CloseChoice.Close : askForce(CloseDuringWrite(running, kind)) ? CloseChoice.Force : CloseChoice.Wait;
 
     /// <summary>How long a forced close waits for a write already inside the writer to end: a choice (DESIGN.md), long
     /// enough for an ordinary write on a slow disk, short enough that a stuck writer cannot hold the window.</summary>
@@ -466,21 +476,31 @@ internal static class ExistingPlugin
     /// <summary>After a forced close waited for <paramref name="w"/> (<paramref name="ended"/>: its task ended within the
     /// limit): the plugin put back from its backup when its bytes differ from before, and checked; the record removed only
     /// when the write ended and the plugin is verified as before, else kept, so the next scene says it. What happened, as
-    /// the log's sentence, and whether the plugin is as it was.</summary>
-    internal static (string Said, bool Back) ForceEnd(PluginEditWrite? w, bool ended)
+    /// the log's sentence, and whether the plugin is as it was. <paramref name="recorded"/>: the write ended whole and was
+    /// recorded in the session (its record already removed).</summary>
+    internal static (string Said, bool Back) ForceEnd(PluginEditWrite? w, bool ended, bool recorded = false)
     {
         if (w is null) return ("the write had not made its backup, so nothing was written.", true);
-        bool back = ShaOrNone(w.PluginPath) == w.HashBefore;
+        bool unchanged = ShaOrNone(w.PluginPath) == w.HashBefore, back = unchanged;
         string? why = null;
         if (!back && w.BackupPath is { } b)
         {
             try { PutBackFrom(b, w.PluginPath, w.HashBefore); back = true; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { why = Reason(ex); }
         }
+        var limit = $"{ForceCloseLimit.TotalSeconds:0} s";
         if (back && ended) WriteRecord.End(w);
-        if (back && ended) return ($"{w.Plugin} is as it was before the aborted write.", true);
-        if (back) return ($"{w.Plugin} was put back as it was before the write, but the write had not ended after {ForceCloseLimit.TotalSeconds:0} s, so its record {w.Record} stays and the next scene checks it again.", true);
-        return ($"{w.Plugin} may hold part of the aborted write and could not be put back ({why ?? "no backup was made"}), so its record {w.Record} stays and the next scene says what to do.", false);
+        if (back && ended) return (unchanged ? $"{w.Plugin} is as it was before the aborted write, which had not changed it."
+                                             : $"{w.Plugin} was put back from its backup {w.BackupPath} and is as it was before the aborted write.", true);
+        if (unchanged) return ($"{w.Plugin} had not been changed when the write was aborted (it had not ended after {limit}), so nothing was put back; its record {w.Record} stays and the next scene checks {w.Plugin} again.", true);
+        if (back) return ($"{w.Plugin} was put back from its backup {w.BackupPath}, but the write had not ended after {limit}, so its record {w.Record} stays and the next scene checks it again.", true);
+        // not put back: say only what is known of the plugin and of its record
+        var reason = why ?? "no backup was made, because Auto backups is off";
+        var byHand = w.BackupPath is { } bk ? $"copy {bk} over {w.PluginPath} yourself" : $"restore {w.Plugin} from your mod manager (reinstall the mod)";
+        if (ended && recorded)
+            return ($"{w.Plugin} keeps the whole write, which had ended and been recorded before it could be aborted, and it could not be put back ({reason}); to undo it, {byHand}.", false);
+        var left = w.Record is { } r && File.Exists(r) ? $"its record {r} stays and the next scene says what to do" : $"to undo it, {byHand}";
+        return ($"{w.Plugin} is no longer as it was before the aborted write and could not be put back ({reason}), so {left}.", false);
     }
 
     /// <summary>The record of the write under way could not be written: the write is not started.</summary>

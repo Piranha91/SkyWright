@@ -662,6 +662,67 @@ public sealed class InPlaceWritesTests : IDisposable
                 Assert.False(s.Contains(never, StringComparison.OrdinalIgnoreCase), $"a record's sentence says \"{never}\": {s}");
     }
 
+    // ---- round 7, item 7: the forced close's own sentences are true; a second close request starts nothing ----
+
+    [Fact]
+    public async Task The_close_prompt_and_the_forced_close_say_only_what_abort_can_do_and_did()
+    {
+        // the prompt: with Auto backups off it promises no put-back; during a patch write it names no plugin of the modder's
+        var bare = new WriteCloser();
+        bare.Begin(null, dryRun: false, backups: false);
+        string? asked = null;
+        bare.OnClosing(EditWorld.Edit, s => { asked = s; return false; });
+        Assert.Equal(ExistingPlugin.CloseDuringWrite(EditWorld.Edit, ExistingPlugin.Underway.NoBackup), asked);
+        Assert.DoesNotContain("back from its backup", asked);
+        Assert.Contains("SkyWright cannot put it back", asked);
+        asked = null;
+        new WriteCloser().OnClosing("SwAePatch.esp", s => { asked = s; return false; });
+        Assert.Equal(ExistingPlugin.CloseDuringWrite("SwAePatch.esp", ExistingPlugin.Underway.Patch), asked);
+        Assert.DoesNotContain("back from its backup", asked);
+
+        // a write that ended and was recorded with Auto backups off: the whole write is there, and its record is gone
+        var plugin = _w.Path_("LaterMod", EditWorld.Later);
+        var (_, done) = await ExistingPlugin.WriteAsync(Target(), EditWorld.Later, OnNoBackups(), false, [EditWorld.Ref2],
+            _ => { File.WriteAllBytes(plugin, [.. File.ReadAllBytes(plugin), 7]); return Task.FromResult("wrote"); });
+        Assert.Null(WriteRecord.End(done!));   // as the session's recording does
+        var (said, back) = ExistingPlugin.ForceEnd(done, ended: true, recorded: true);
+        Assert.False(back, said);
+        Assert.StartsWith($"{EditWorld.Later} keeps the whole write, which had ended and been recorded before it could be aborted", said);
+        Assert.DoesNotContain("part of", said);
+        Assert.DoesNotContain("stays", said);
+
+        // a write whose writer had not changed the plugin at the limit: nothing was put back, and the sentence says so
+        var h0 = Sha(_w.EditPath);
+        var stuck = new TaskCompletionSource<string>();
+        PluginEditWrite? noted = null;
+        var running = ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => stuck.Task, beforeWrite: x => noted = x);
+        var (said2, back2) = ExistingPlugin.ForceEnd(noted, ended: false);
+        Assert.True(back2, said2);
+        Assert.Equal($"{EditWorld.Edit} had not been changed when the write was aborted (it had not ended after 15 s), so nothing was put back; its record {RecordPath} stays and the next scene checks {EditWorld.Edit} again.", said2);
+        Assert.Equal(h0, Sha(_w.EditPath));
+        stuck.SetResult("changed nothing");
+        await running;
+    }
+
+    [Fact]
+    public async Task A_second_close_request_during_a_forced_close_starts_nothing()
+    {
+        var closer = new WriteCloser();
+        var mine = closer.Begin(null, dryRun: false);
+        var write = new TaskCompletionSource<(string Said, PluginEditWrite? Done)>();
+        closer.Track(mine, write.Task);
+        Assert.Equal(ExistingPlugin.CloseChoice.Force, closer.OnClosing(EditWorld.Edit, _ => true));
+        var force = closer.ForceAsync(TimeSpan.FromSeconds(10));
+        // the modder closes again while the forced close waits for the write: no question, no second forced close
+        bool askedAgain = false;
+        Assert.Equal(ExistingPlugin.CloseChoice.Aborting, closer.OnClosing(EditWorld.Edit, _ => { askedAgain = true; return true; }));
+        Assert.False(askedAgain, "a second close request during a forced close asked again");
+        write.SetResult(("", null));
+        closer.Ended(mine);
+        await force;
+        Assert.True(closer.Forced);
+    }
+
     // ---- round 7, item 1: a forced close acts only on a write still running when the close was asked ----
 
     /// <summary>The window's write route as <see cref="WorkbenchHost.CommitIntoAsync"/> drives <paramref name="closer"/>:
