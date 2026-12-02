@@ -445,12 +445,6 @@ def _times(k, W, h):
     return unix[0], (unix[1] if unix[1] > 0 else None)
 
 
-#: How far a reader's creation time may read after its own start event and still be that reader. The reader exists
-#: before it writes its start line, so its creation time is never later; this only covers the two clocks' resolution and
-#: the float conversion (GetProcessTimes in 100 ns units, the start line's time.time()), a few milliseconds.
-CREATED_AFTER_START_ALLOWANCE = 0.005
-
-
 def watch_readers(rows):
     """Open a handle on each reader that is running now (SYNCHRONIZE, query, terminate), bound to the reader by its
     creation time: a process created after the reader wrote its start event is a different process, never held, never
@@ -465,7 +459,9 @@ def watch_readers(rows):
         else:
             w.handle = h
             w.created, _ = _times(k, W, h)
-            if w.created is None or w.created > w.started + CREATED_AFTER_START_ALLOWANCE:
+            # Fail-closed, no allowance: a reader is created well before its interpreter writes the start line. Should
+            # that ever reject a real reader, it is reported unbound with this reason and case 11's hung-arm check goes red.
+            if w.created is None or w.created > w.started:
                 w.why = f"pid {w.pid} was created at {w.created}, after its reader's start event at {w.started}: not that reader"
                 k.CloseHandle(h)  # never watched or ended: it is another process
                 w.handle = None
@@ -538,22 +534,46 @@ def case_11b_killing_the_capture_alone_ends_its_arms(tmp):
 
 def case_11c_a_process_newer_than_the_start_event_is_never_held_or_ended(tmp):
     """The control for the identity binding of 11, 11b and 16b: a start row naming a process created AFTER the row's
-    time (as a reused number would be) comes back unbound with its reason, is not a survivor, and is left running."""
+    time (as a reused number would be) comes back unbound with its reason, is not a survivor, and is left running; at
+    the boundary, a row 1 ms before the process's own creation time is refused and one equal to it is held."""
     t = time.time()
     time.sleep(0.05)
     newer = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    try:
-        watched = watch_readers([{"event": "start", "t": t, "arm": "reused-number", "pid": newer.pid}])
+
+    def still_running():
+        try:  # an ending process is signaled a few ms after TerminateProcess, so give it half a second to show
+            return newer.wait(timeout=0.5) is None
+        except subprocess.TimeoutExpired:
+            return True
+
+    def refused(row_t, tag):
+        watched = watch_readers([{"event": "start", "t": row_t, "arm": "reused-number", "pid": newer.pid}])
         left = survivors_at(watched, time.monotonic() + 0.2, then=0)
         w = watched[0]
-        print(f"   11c: start event {t:.3f}, pid {newer.pid} created {w.created}: {w.why or 'held'}", flush=True)
-        T.check(w.handle is None and "not that reader" in w.why, f"11c: a newer process is not held as the reader, got: {w.why or 'held'}")
-        T.expect([x.pid for x in left], [], "11c: a newer process is never counted a surviving reader")
-        try:  # an ending process is signaled a few ms after TerminateProcess, so give it half a second to show
-            ended = newer.wait(timeout=0.5)
-        except subprocess.TimeoutExpired:
-            ended = None
-        T.check(ended is None, f"11c: a newer process is never ended by the reader cleanup, got exit {ended}")
+        print(f"   11c{tag}: start event {row_t:.7f}, pid {newer.pid} created {w.created}: {w.why or 'held'}", flush=True)
+        T.check(w.handle is None and "not that reader" in w.why, f"11c{tag}: a newer process is not held as the reader, got: {w.why or 'held'}")
+        T.expect([x.pid for x in left], [], f"11c{tag}: a newer process is never counted a surviving reader")
+        T.check(still_running(), f"11c{tag}: a newer process is never ended by the reader cleanup, got exit {newer.poll()}")
+
+    try:
+        refused(t, "")
+        k, W = _k32()
+        h = k.OpenProcess(0x1000, False, newer.pid)
+        created, _ = _times(k, W, h) if h else (None, None)
+        if h:
+            k.CloseHandle(h)
+        T.check(created is not None, f"11c: the newer process's own creation time is read, got {created}")
+        if created is not None:
+            # (a) the refused side of the boundary: a start row 1 ms before the process's creation
+            refused(created - 0.001, "a")
+            # (b) the accepted side: a row at exactly the creation time is held; released without being ended
+            w = watch_readers([{"event": "start", "t": created, "arm": "boundary", "pid": newer.pid}])[0]
+            print(f"   11cb: start event {created:.7f}, pid {newer.pid} created {w.created}: {w.why or 'held'}", flush=True)
+            T.check(w.handle is not None and not w.why, f"11cb: a row at exactly the creation time is held, got: {w.why or 'held'}")
+            if w.handle is not None:
+                k.CloseHandle(w.handle)
+                w.handle = None
+            T.check(still_running(), f"11cb: releasing a held handle ends nothing, got exit {newer.poll()}")
     finally:
         newer.kill()
         newer.wait(timeout=10)
