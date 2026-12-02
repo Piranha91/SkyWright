@@ -257,9 +257,8 @@ public static class PerkEffectDecode
                  + (condGaps.Count > 0 ? "; except " + string.Join("; ", condGaps) : "")
                  + (unreadFields.Count > 0 ? $"; these field(s) could not be read at all, so their links are missing: {string.Join(", ", unreadFields)}" : "")
                  + (ModeledFieldIndex.Unavailable is { } cause
-                     ? $"; {cause}, so the fields outside Effects were found by reflection, not the schema; reinstall the "
-                       + "houseCARL plugin (in a dev build, put the generated corpus.json beside the server or set "
-                       + "HouseCarl:CorpusPath) and restart the server"
+                     ? $"; {cause}, so the fields outside Effects were found by reflection, not the schema; reinstall "
+                       + "SkyWright (or run scripts/build.ps1 -Rulebook for a development build) and restart SkyWright"
                      : "");
         return new LenientRead(keys, refused, note);
     }

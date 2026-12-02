@@ -676,9 +676,9 @@ wrong. Nothing in the console said so.
 (`ExtractionScratch.cs`). Where that folder lives, first hit wins — the same order the run store
 uses, and never inside the installed binaries:
 
-1. `HOUSECARL_DATA_DIR\viewprobe-extract`
-2. `%LOCALAPPDATA%\houseCARL\viewprobe-extract` (Windows)
-3. `$XDG_STATE_HOME/housecarl/viewprobe-extract`, else `~/.local/state/housecarl/viewprobe-extract`
+1. `SKYWRIGHT_DATA_DIR\viewprobe-extract`
+2. `%LOCALAPPDATA%\SkyWright\viewprobe-extract` (Windows)
+3. `$XDG_STATE_HOME/skywright/viewprobe-extract`, else `~/.local/state/skywright/viewprobe-extract`
 
 **Nothing is held between runs.** The folder belongs to one process; no other process may use it,
 and it is gone when that process exits. It is a scratch, not a cache, so a run's cost is what it
@@ -705,8 +705,8 @@ The path the limit applies to is the extracted one, and it is built like this:
 
 So the budget for an asset's own path is `259 − len(scratch root) − 31`. At the default location on
 a normal Windows profile that leaves comfortably over a hundred characters, and an ordinary game
-asset path is well under that. **`HOUSECARL_DATA_DIR` is what can spend it**: point it somewhere
-deep and ordinary assets stop being read. To shorten it, set `HOUSECARL_DATA_DIR` to a short
+asset path is well under that. **`SKYWRIGHT_DATA_DIR` is what can spend it**: point it somewhere
+deep and ordinary assets stop being read. To shorten it, set `SKYWRIGHT_DATA_DIR` to a short
 directory — near the root of a drive, for instance — or unset it and take the default.
 
 `viewprobe --asset-path-budget <path>…` prints what the tool thinks of a path: its length, whether

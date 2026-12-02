@@ -73,8 +73,8 @@ internal sealed partial class RecordReads
                          "DID land — do not re-issue them (re-running list Adds would duplicate entries).";
             var tail = (cause is not null
                 ? ""
-                : " houseCARL reads load-order truth only and does not open disabled " +
-                  "plugins off disk. If this is a freshly written houseCARL patch, it isn't enabled yet: enable it in " +
+                : " SkyWright reads load-order truth only and does not open disabled " +
+                  "plugins off disk. If this is a freshly written SkyWright patch, it isn't enabled yet: enable it in " +
                   "MO2, then re-read.") + verify;
             return ReadOutcome.Fail(fk,
                 $"Plugin '{plugin}' is not in the load order ({view.PluginCount} plugins; names match the plugin FILENAME " +
@@ -385,7 +385,7 @@ internal sealed partial class RecordReads
         $"artifact '{d.Path}' was captured at epoch={d.Epoch}, but the CURRENT load-order build is epoch={current} — " +
         (LoadOrderResolver.IsCurrentEpochFormat(d.Epoch)
             ? "the load order changed since the artifact was written, so its rows may resolve differently now. "
-            : "that epoch was written by an OLDER houseCARL, before the fingerprint formula changed, so the two " +
+            : "that epoch was written by an OLDER SkyWright, before the fingerprint formula changed, so the two " +
               "cannot be compared: your load order may be untouched, and this build still cannot tell. ") +
         "Re-run the producing query (with to_file= to re-materialize) against the current build; the old file stays " +
         "readable with your own tools as an honest snapshot of ITS build. There is deliberately no stale-override switch.";

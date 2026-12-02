@@ -43,13 +43,13 @@ public sealed class HousecarlAnswerTests : IClassFixture<TiltedRefWorld>
         {
             var raw = await lib.CallAsync(tool, args);
             bool isShape = shape == "text" ? raw.TrimStart().StartsWith("error:") : raw.TrimStart().StartsWith('{') && raw.Contains("\"ok\": false");
-            if (!isShape) { problems.Add($"{tool} {shape}: houseCARL's answer is not a refusal of that shape: {raw[..Math.Min(200, raw.Length)]}"); continue; }
+            if (!isShape) { problems.Add($"{tool} {shape}: SkyWright's answer is not a refusal of that shape: {raw[..Math.Min(200, raw.Length)]}"); continue; }
             try { HousecarlAnswer.Checked(tool, raw); problems.Add($"{tool} {shape}: a refusal passed as an answer"); }
             catch (InvalidOperationException ex)
             {
                 var reason = HousecarlAnswer.Refusal(raw)!;
-                if (!ex.Message.StartsWith("houseCARL refused ") || !ex.Message.EndsWith(reason) || ex.Message.Contains('\n'))
-                    problems.Add($"{tool} {shape}: not one sentence with houseCARL's reason: {ex.Message}");
+                if (!ex.Message.StartsWith("SkyWright refused ") || !ex.Message.EndsWith(reason) || ex.Message.Contains('\n'))
+                    problems.Add($"{tool} {shape}: not one sentence with SkyWright's reason: {ex.Message}");
                 if (reason.Trim('.').Length < 10) problems.Add($"{tool} {shape}: the reason is empty: {ex.Message}");
             }
         }
@@ -70,7 +70,7 @@ public sealed class HousecarlAnswerTests : IClassFixture<TiltedRefWorld>
         var foreign = Path.Combine(_w.Root, "foreign2-" + Guid.NewGuid().ToString("N")[..6]); Directory.CreateDirectory(foreign);
         await using var p = PatchWriter.OpenInProcess(new WriteTarget(_w.Instance, "Default", _w.DataDir, o), Path.Combine(_w.Root, "hc-ans2"), TestCorpus.Path, _ => { });
         var undo = await Assert.ThrowsAsync<InvalidOperationException>(() => p.RevertWrittenAsync(TiltedRefWorld.Ref, foreign));
-        Assert.StartsWith("houseCARL refused the undo: ", undo.Message);
+        Assert.StartsWith("SkyWright refused the undo: ", undo.Message);
     }
 
     /// <summary>The equivalence fixture's "undo again" (Gate B): the second undo of the same written edit is houseCARL's
@@ -83,10 +83,10 @@ public sealed class HousecarlAnswerTests : IClassFixture<TiltedRefWorld>
         await using var p = PatchWriter.OpenInProcess(new WriteTarget(_w.Instance, "Default", _w.DataDir, o), Path.Combine(_w.Root, "hc-ans3"), TestCorpus.Path, _ => { });
         var drawn = new ViewProbe.RefPlacementEdit.Pose(TiltedRefWorld.Pos, TiltedRefWorld.Rot, 1f);
         await p.CommitAsync(new[] { new PendingEdit(TiltedRefWorld.Ref, drawn, drawn with { Position = new SkyWright.Engine.Vec3(640, -256, 64) }) }, "WbTwiceUndo", dryRun: false);
-        var folder = Path.Combine(o, "houseCARL - WbTwiceUndo");
+        var folder = Path.Combine(o, "SkyWright - WbTwiceUndo");
         Assert.StartsWith("removed ", await p.RevertWrittenAsync(TiltedRefWorld.Ref, folder));
         var again = await Assert.ThrowsAsync<InvalidOperationException>(() => p.RevertWrittenAsync(TiltedRefWorld.Ref, folder));
-        Assert.StartsWith("houseCARL refused the undo: ", again.Message);
+        Assert.StartsWith("SkyWright refused the undo: ", again.Message);
         Assert.Contains("not carried by the patch", again.Message);
     }
 }

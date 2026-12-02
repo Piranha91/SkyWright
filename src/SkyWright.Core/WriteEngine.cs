@@ -334,7 +334,7 @@ public static class WriteEngine
         // New target: --target, else the first differing record of the linked type, else the Player ref.
         var newTarget = f.GetValueOrDefault("target") ?? PickSameTypeTarget(sourceMod, linkedT, oldTarget) ?? "000014:Skyrim.esm";
 
-        var name = f.GetValueOrDefault("name") ?? "houseCARL_ConditionPatch";
+        var name = f.GetValueOrDefault("name") ?? "SkyWright_ConditionPatch";
         var outPath = f.GetValueOrDefault("out");
         if (outPath is null)
         {
@@ -511,9 +511,9 @@ public static class WriteEngine
                 return $"cannot forward {FormIdToken.Of(fresh.FormKey)}: the forwarded copy arrived carrying {arrived} child record(s) "
                      + $"of its own ({sample}), " + (carry.IsEmpty
                          ? "which a forward does not mean — it asserts the source's FIELDS and leaves the source's own "
-                           + "children in the source's plugin, so houseCARL refuses rather than silently import them (Q3). "
+                           + "children in the source's plugin, so SkyWright refuses rather than silently import them (Q3). "
                          : $"while the destination held {carry.Count} of its own; re-attaching would discard one of the two "
-                           + "sets and there is no defensible way to guess which, so houseCARL refuses (Q3). ")
+                           + "sets and there is no defensible way to guess which, so SkyWright refuses (Q3). ")
                      + untouchedClause + " This is an engine-level change in Mutagen's override-copy semantics, not "
                      + "something the call did wrong; please report it.";
             }
@@ -527,7 +527,7 @@ public static class WriteEngine
             if (after != carry.Count)
                 return $"cannot forward {FormIdToken.Of(fresh.FormKey)}: it carries {carry.Count} child record(s) " +
                        $"({string.Join(", ", carry.Names)}{(carry.Count > carry.Names.Count ? ", …" : "")}) and {after} " +
-                       "are on the record after the replace — houseCARL will not write a plugin whose child records it " +
+                       "are on the record after the replace — SkyWright will not write a plugin whose child records it " +
                        $"cannot account for (Q3). {untouchedClause} Please report this with the record type.";
             return null;
         }
@@ -840,7 +840,7 @@ public static class WriteEngine
                 if (matches.Count > 1)
                     throw new InvalidOperationException(
                         $"create refused: this patch carries {matches.Count} records with editorid '{editorId}' " +
-                        $"({string.Join(", ", matches.Select(m => FormIdToken.Of(m.FormKey)))}) — duplicate residue from re-running creates on a pre-fix houseCARL. " +
+                        $"({string.Join(", ", matches.Select(m => FormIdToken.Of(m.FormKey)))}) — duplicate residue from re-running creates on a pre-fix SkyWright. " +
                         "External references may point at either copy, so which survives is your call: remove the extra(s) with " + ToolNames.Remove + ", then re-run.");
                 var existing = matches[0];
                 if (!CanCreateType(typeName, out var reason)) throw new InvalidOperationException(reason);
@@ -1293,8 +1293,8 @@ public static class WriteEngine
         // before the staging directory exists, the way the in-place lane refuses every localized target.
         if (patchMod.UsingLocalization)
             throw LocalizedTargetUnsupportedException.FromSentence(
-                $"houseCARL did not write '{expected}' — the file is unchanged and nothing was staged. It is flagged "
-                + "LOCALIZED, so its text lives in separate .STRINGS files that houseCARL cannot write as one set with "
+                $"SkyWright did not write '{expected}' — the file is unchanged and nothing was staged. It is flagged "
+                + "LOCALIZED, so its text lives in separate .STRINGS files that SkyWright cannot write as one set with "
                 + "the plugin. Write these edits into a fresh patch instead (drop into=), which carries its text inside "
                 + "the plugin.");
 
@@ -2355,7 +2355,7 @@ public static class WriteEngine
         if (typeof(IMajorRecordGetter).IsAssignableFrom(prop.PropertyType))
             throw new ExpectedApplyRejectionException(
                 $"'{segment}' holds an owned child RECORD ({Pretty(prop.PropertyType)}) and the record being written " +
-                "carries none, so there is nothing to write into. houseCARL will not synthesize a record as a " +
+                "carries none, so there is nothing to write into. SkyWright will not synthesize a record as a " +
                 "sub-object — a record exists only with its own FormKey. To give the parent a child it lacks, create " +
                 "one on the record axis: " + ToolNames.Create + $" with parent= the parent's FormID and " +
                 $"collection='{segment}' in its records= element. Address an existing child by its own FormID " +
@@ -2950,7 +2950,7 @@ public sealed class LocalizedTargetUnsupportedException : InvalidOperationExcept
     /// <summary>The refusal for a localized plugin — one sentence per SHAPE, and a remedy only where one was walked on a fixture.</summary>
     public static string Shaped(string pluginFileName, LocalizedAssessment a, string? laneClause = null)
     {
-        var head = $"houseCARL did not write '{pluginFileName}' — the file is unchanged and nothing was staged. ";
+        var head = $"SkyWright did not write '{pluginFileName}' — the file is unchanged and nothing was staged. ";
         var remedy = RemedyFor(a, laneClause);
         return head + ShapeBody(a) + (remedy is null ? "" : " " + remedy);
     }
@@ -2968,7 +2968,7 @@ public sealed class LocalizedTargetUnsupportedException : InvalidOperationExcept
             => WhereTheTextIs(a) + " " + WhyNotInPlace(a),
 
         // Enumerated above one by one, so a shape added later lands HERE and says nothing rather than inheriting.
-        _ => "houseCARL has no wording for the arrangement this plugin classified into, so it will not describe it — "
+        _ => "SkyWright has no wording for the arrangement this plugin classified into, so it will not describe it — "
              + "and it does not write in place against a destination it cannot describe.",
     };
 
@@ -2984,11 +2984,11 @@ public sealed class LocalizedTargetUnsupportedException : InvalidOperationExcept
 
     /// <summary>The close for a destination houseCARL could not open — <see cref="Settled"/> would claim it IS localized.</summary>
     const string SettledUnreadable =
-        " houseCARL does not write to a destination it cannot classify. Nothing here says the file is or is not "
+        " SkyWright does not write to a destination it cannot classify. Nothing here says the file is or is not "
         + "localized — it was never opened, so neither was established.";
 
     /// <summary>What houseCARL can say about a file it could not open, and the only thing it can say; one home.</summary>
-    const string UnreadableText = "houseCARL could not read the file at that path to see where its text lives.";
+    const string UnreadableText = "SkyWright could not read the file at that path to see where its text lives.";
 
     /// <summary>The remedy for an unreadable destination, measured against the open that failed. Names no lane.</summary>
     public const string RemedyUnreadable =
@@ -3002,59 +3002,59 @@ public sealed class LocalizedTargetUnsupportedException : InvalidOperationExcept
         LocalizedShape.LooseComplete or LocalizedShape.LoosePartial or LocalizedShape.LooseWithGameDataDuplicate =>
             "A localized plugin's text is not in the plugin, so rewriting the plugin renumbers the indices its text is "
             + "looked up by and those .STRINGS files beside it would have to be replaced in the same breath — and "
-            + "houseCARL cannot swap a plugin and its tables as one operation, so an interruption would leave records "
+            + "SkyWright cannot swap a plugin and its tables as one operation, so an interruption would leave records "
             + "reading text that belongs to other records." + Settled,
 
         // The files the indices point at are out of a plugin write's reach, so a new set beside it only shadows them.
         LocalizedShape.BsaEmbedded when a.BsaUnreadable =>
-            "A localized plugin's text is not in the plugin, and until that archive can be read houseCARL cannot tell "
+            "A localized plugin's text is not in the plugin, and until that archive can be read SkyWright cannot tell "
             + "what rewriting the plugin would leave its text resolving against — nor whether a set written beside the "
             + "plugin would replace that text or merely shadow it." + Settled,
 
         LocalizedShape.BsaEmbedded =>
             "A localized plugin's text is not in the plugin, and a plugin write cannot rewrite the inside of an "
             + "archive. Rewriting the plugin renumbers the indices its text is looked up by, and the only place "
-            + "houseCARL could put matching files is beside the plugin — where they would SHADOW the archive's rather "
+            + "SkyWright could put matching files is beside the plugin — where they would SHADOW the archive's rather "
             + "than replace them, leaving the archive carrying a table that no longer describes the plugin." + Settled,
 
         LocalizedShape.GameDataOnly =>
             "A localized plugin's text is not in the plugin, and a plugin write does not reach your game's Data folder. "
-            + "Rewriting the plugin renumbers the indices its text is looked up by, and the only place houseCARL could "
+            + "Rewriting the plugin renumbers the indices its text is looked up by, and the only place SkyWright could "
             + "put matching files is beside the plugin — where they would SHADOW the set in Data\\Strings rather than "
             + "replace it, leaving that set on disk describing a plugin that has changed underneath it." + Settled,
 
         // The folder is there and could not be listed, so the ONE thing this shape cannot say is what is in it.
         LocalizedShape.StringsFolderUnreadable =>
-            "A localized plugin's text is not in the plugin, and houseCARL could not read the Strings folder beside it "
+            "A localized plugin's text is not in the plugin, and SkyWright could not read the Strings folder beside it "
             + "to see what is in there. Rewriting the plugin renumbers the indices its text is looked up by, and "
-            + "houseCARL cannot tell whether the files written beside it would replace a set that is already there or "
+            + "SkyWright cannot tell whether the files written beside it would replace a set that is already there or "
             + "land next to one it never saw." + Settled,
 
         // The same, one level up: the folder holding the plugin would not list, so nothing beside it was established.
         LocalizedShape.ModFolderUnreadable =>
-            "A localized plugin's text is not in the plugin, and houseCARL could not read the folder the plugin sits "
+            "A localized plugin's text is not in the plugin, and SkyWright could not read the folder the plugin sits "
             + "in to see what is beside it. Rewriting the plugin renumbers the indices its text is looked up by, and "
-            + "houseCARL cannot tell whether the files written beside it would replace a set that is already there, "
+            + "SkyWright cannot tell whether the files written beside it would replace a set that is already there, "
             + "shadow one it never saw, or sit next to an archive it could not look in." + Settled,
 
         // houseCARL cannot see the source, so it names the hazard it cannot rule out rather than one it verified.
         LocalizedShape.Nowhere =>
-            "A localized plugin's text is not in the plugin, and houseCARL cannot see the files its indices point at. "
-            + "Rewriting the plugin renumbers those indices, and houseCARL cannot tell whether a set written beside it "
+            "A localized plugin's text is not in the plugin, and SkyWright cannot see the files its indices point at. "
+            + "Rewriting the plugin renumbers those indices, and SkyWright cannot tell whether a set written beside it "
             + "would replace what the game reads or shadow it, nor what would be left stale either way." + Settled,
 
         // The mod being written IS localized and the file already at that path is not; no arrangement is claimed.
         LocalizedShape.NotLocalized =>
-            "A localized plugin's text is not in the plugin, and houseCARL could not establish where this one's is, so "
+            "A localized plugin's text is not in the plugin, and SkyWright could not establish where this one's is, so "
             + "it cannot tell what rewriting the plugin would do to that text." + Settled,
 
         // ShapeBody has its own arm; this one exists so a DIRECT caller gets no localized reasoning for an unread file.
         LocalizedShape.Unreadable =>
-            "houseCARL could not open the file at that path, so it cannot tell what rewriting it would do to any text "
+            "SkyWright could not open the file at that path, so it cannot tell what rewriting it would do to any text "
             + "it carries." + SettledUnreadable,
 
         // Enumerated above; a shape added later fails LOUD and generic, claiming no localization state of its own.
-        _ => "houseCARL has no account of this plugin's arrangement, so it cannot say what rewriting it in place "
+        _ => "SkyWright has no account of this plugin's arrangement, so it cannot say what rewriting it in place "
              + "would do to its text.",
     };
 
@@ -3072,7 +3072,7 @@ public sealed class LocalizedTargetUnsupportedException : InvalidOperationExcept
         return "the Strings folder beside it holds " + u.Total + " .STRINGS file(s) — "
              + string.Join(", ", u.Names)
              + (u.Unnamed > 0 ? ", and " + u.Unnamed + " more" : "")
-             + " — but houseCARL matched none of them to this plugin in a language it recognises";
+             + " — but SkyWright matched none of them to this plugin in a language it recognises";
     }
 
     /// <summary>The SECOND location, when the archive shape carries one — naming one while two are on disk misleads.</summary>
@@ -3108,7 +3108,7 @@ public sealed class LocalizedTargetUnsupportedException : InvalidOperationExcept
             // WHERE the archive is, not merely its name; AlsoLoose names the OTHER location when one exists.
             LocalizedShape.BsaEmbedded when a.BsaUnreadable =>
                 "It is flagged LOCALIZED and the archive " + Path.GetFileName(a.BsaPath) + " " + BsaWhere(a)
-                + " could not be read, so houseCARL cannot tell whether this plugin's text is inside it"
+                + " could not be read, so SkyWright cannot tell whether this plugin's text is inside it"
                 + AlsoLoose(a) + ".",
 
             LocalizedShape.BsaEmbedded =>
@@ -3121,24 +3121,24 @@ public sealed class LocalizedTargetUnsupportedException : InvalidOperationExcept
 
             // The folder is THERE, and nothing is claimed about its contents, so it is not described as empty.
             LocalizedShape.StringsFolderUnreadable =>
-                "It is flagged LOCALIZED and there is a Strings folder beside it that houseCARL could not read, so "
+                "It is flagged LOCALIZED and there is a Strings folder beside it that SkyWright could not read, so "
                 + "whether its text is in there — and in which languages — is unknown" + AlsoLoose(a) + ".",
 
             // The MOD folder is the one that would not list, so it asserts no absence — the reason it is not Nowhere.
             LocalizedShape.ModFolderUnreadable =>
-                "It is flagged LOCALIZED and houseCARL could not read the folder the plugin sits in, so whether its "
+                "It is flagged LOCALIZED and SkyWright could not read the folder the plugin sits in, so whether its "
                 + "text is beside it — loose, or inside an archive there — is unknown" + AlsoLoose(a) + ".",
 
             // Says what was SEARCHED and what was FOUND, never what exists: a Strings folder may hold a neighbour's
             // tables, or this plugin's in a language Mutagen does not model, and neither is "nothing is there".
             LocalizedShape.Nowhere =>
-                "It is flagged LOCALIZED and houseCARL cannot find its text: " + NothingMatched(a)
+                "It is flagged LOCALIZED and SkyWright cannot find its text: " + NothingMatched(a)
                 + ", and no archive beside it"
                 + (a.GameDataUnknown ? "" : " or in your game folder")
                 + " carrying its tables"
                 + (a.GameDataUnknown ? ", and your game's Data folder could not be determined, so it was not searched" : "")
                 + ". Mod Organizer merges mod folders when the game runs, so the text may well exist in a different "
-                + "mod folder than the plugin — houseCARL reads the folders as they sit on disk and does not see that "
+                + "mod folder than the plugin — SkyWright reads the folders as they sit on disk and does not see that "
                 + "merge.",
 
             // The plugin could not be read at all, so nothing is claimed — and it REFUSES rather than proceed.
@@ -3147,16 +3147,16 @@ public sealed class LocalizedTargetUnsupportedException : InvalidOperationExcept
             // The mod being written is flagged LOCALIZED and the file already at that path does not read as one.
             LocalizedShape.NotLocalized =>
                 "It is flagged LOCALIZED, but the file already at that path does not read as a localized plugin, so "
-                + "houseCARL could not establish where the text being written would resolve from.",
+                + "SkyWright could not establish where the text being written would resolve from.",
 
             // Enumerated above; a shape added later fails LOUD and generic, asserting NO localization state.
-            _ => "houseCARL has no account of where this plugin's text lives.",
+            _ => "SkyWright has no account of where this plugin's text lives.",
         };
     }
 
     /// <summary>What the three lanes with a new-plugin equivalent append; "a NEW plugin", because create shares it.</summary>
     public const string RemedyDefaultLane =
-        "This is the in-place lane only: drop in_place= and houseCARL writes the same change into a NEW plugin instead, " +
+        "This is the in-place lane only: drop in_place= and SkyWright writes the same change into a NEW plugin instead, " +
         "leaving this file untouched.";
 
     /// <summary>Remove's clause. It names NO remedy, because a new plugin cannot un-define a record.</summary>
@@ -3166,7 +3166,7 @@ public sealed class LocalizedTargetUnsupportedException : InvalidOperationExcept
 
     /// <summary>Remove's clause for a plugin refused in place for its own sub-0x800 records: remove's default lane cannot reach it, so it names what can.</summary>
     public const string RemoveReservedRemedy =
-        "Remove's default lane only drops records from a patch houseCARL made, so houseCARL cannot remove anything from this " +
+        "Remove's default lane only drops records from a patch SkyWright made, so SkyWright cannot remove anything from this " +
         "plugin: to undo one of its overrides, forward the master's version into a new plugin with housecarl_forward " +
         "(no in_place=), and to delete a record it defines, use xEdit or the Creation Kit.";
 
@@ -3185,7 +3185,7 @@ public sealed class LocalizedTargetUnsupportedException : InvalidOperationExcept
             + "in your game's Data\\Strings folder.",
         LocalizedShape.BsaEmbedded when a.BsaUnreadable =>
             "It is flagged LOCALIZED and the archive " + Path.GetFileName(a.BsaPath) + " " + BsaWhere(a)
-            + " could not be read, so houseCARL cannot tell where its text is" + AlsoLoose(a) + ".",
+            + " could not be read, so SkyWright cannot tell where its text is" + AlsoLoose(a) + ".",
         LocalizedShape.BsaEmbedded =>
             "It is flagged LOCALIZED and its text lives inside " + Path.GetFileName(a.BsaPath) + AlsoLoose(a) + ".",
         LocalizedShape.GameDataOnly =>
@@ -3193,18 +3193,18 @@ public sealed class LocalizedTargetUnsupportedException : InvalidOperationExcept
             + "not beside the plugin.",
         // The same absence discipline as WhereTheTextIs's arm: it says it could not FIND them, never that none exist.
         LocalizedShape.Nowhere =>
-            "It is flagged LOCALIZED and houseCARL cannot find its .STRINGS files: " + NothingMatched(a) + ".",
+            "It is flagged LOCALIZED and SkyWright cannot find its .STRINGS files: " + NothingMatched(a) + ".",
         LocalizedShape.StringsFolderUnreadable =>
-            "It is flagged LOCALIZED and houseCARL could not read the Strings folder beside it, so where its text "
+            "It is flagged LOCALIZED and SkyWright could not read the Strings folder beside it, so where its text "
             + "lives is unknown.",
         LocalizedShape.ModFolderUnreadable =>
-            "It is flagged LOCALIZED and houseCARL could not read the folder the plugin sits in, so where its text "
+            "It is flagged LOCALIZED and SkyWright could not read the folder the plugin sits in, so where its text "
             + "lives is unknown.",
         LocalizedShape.Unreadable =>
-            "houseCARL could not read it to see whether it is localized or where its text lives.",
+            "SkyWright could not read it to see whether it is localized or where its text lives.",
         // Asserts no localization state, for the same reason WhereTheTextIs' arm does not — the render seam.
         _ =>
-            "houseCARL has no account of where its text lives.",
+            "SkyWright has no account of where its text lives.",
     };
 
     /// <summary>Throw a sentence that is already whole — <see cref="Shaped"/>'s. The ONLY way to build this exception.</summary>

@@ -65,8 +65,8 @@ public static class ModeledFieldIndex
 
     /// <summary>The refusal a read that needs the schema gives when the corpus did not load.</summary>
     internal static CorpusUnavailableException Refusal(string cause) => new(
-        $"{cause}, so it cannot list a whole record's fields; reinstall the houseCARL plugin (in a dev build, put the " +
-        "generated corpus.json beside the server or set HouseCarl:CorpusPath) and restart the server, or name the " +
+        $"{cause}, so it cannot list a whole record's fields; reinstall SkyWright (or run scripts/build.ps1 -Rulebook " +
+        "for a development build) and restart SkyWright, or name the " +
         "fields in project.fields (form 'fields' reads them; delta and tree narrow to them).");
 
     static Snapshot? Index()
@@ -87,8 +87,8 @@ public static class ModeledFieldIndex
                 // Kept until the path changes: a restored file is read on the next start.
                 var full = System.IO.Path.GetFullPath(path);
                 _failed = new Failure(path, File.Exists(path)
-                    ? $"houseCARL's field schema '{full}' could not be read ({OneLine(ex.Message)})"
-                    : $"houseCARL's field schema '{full}' is missing");
+                    ? $"SkyWright's field schema '{full}' could not be read ({OneLine(ex.Message)})"
+                    : $"SkyWright's field schema '{full}' is missing");
                 return null;
             }
             var byField = new Dictionary<string, List<string>>(StringComparer.Ordinal);

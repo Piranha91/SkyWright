@@ -41,7 +41,7 @@ internal sealed partial class RecordWrites
                 //     sharing the name) and don't auto-rename (would break the basename trigger): refuse and point at it.
                 if (Directory.Exists(folder))
                     return WritePatchBuilder.CreatePluginOutcome.Fail(
-                        $"a houseCARL output folder '{OutputLocations.ModFolderName(stem)}' already exists — houseCARL won't auto-rename a header-only plugin (its exact basename is what makes the trigger resolve). Remove that folder in MO2, or choose a different name.");
+                        $"a SkyWright output folder '{OutputLocations.ModFolderName(stem)}' already exists — SkyWright won't auto-rename a header-only plugin (its exact basename is what makes the trigger resolve). Remove that folder in MO2, or choose a different name.");
                 // (c) a plugin of this BASENAME sits somewhere the order is NOT loading — the shadow the fresh patch lanes take (#561).
                 if (active.Count > 0 && OutputLocations.ReadCompositionForShadow(roots) is { } comp)
                     foreach (var ext in OutputLocations.PluginExts)       // .esp / .esm / .esl — the basename is what binds
@@ -87,7 +87,7 @@ internal sealed partial class RecordWrites
             {
                 if (view.ExcludedPlugins.TryGetValue(name, out var excluded))
                     return WritePatchBuilder.CompactOutcome.Fail(
-                        $"cannot compact '{name}': it was EXCLUDED from this session ({excluded}) — houseCARL won't renumber a plugin it can't fully parse. The file is untouched.");
+                        $"cannot compact '{name}': it was EXCLUDED from this session ({excluded}) — SkyWright won't renumber a plugin it can't fully parse. The file is untouched.");
                 srcPath = view.PluginPath(name);
                 if (srcPath is null || !File.Exists(srcPath))
                     return WritePatchBuilder.CompactOutcome.Fail($"'{name}' not found on disk at {srcPath ?? "<unresolved>"} — nothing to compact.");
@@ -172,7 +172,7 @@ internal sealed partial class RecordWrites
                           + "the renumber, or handle them yourself first."
                         // Split by class: LocalizedAmong fails closed on a referencer it could not read.
                         : $"Re-running with repoint_externals=true will NOT work here: {BlockedReferencerCensus(blocked)}. "
-                          + "houseCARL rewrites neither a localized plugin nor one it cannot read in place, so the "
+                          + "SkyWright rewrites neither a localized plugin nor one it cannot read in place, so the "
                           + "repoint would refuse before touching anything. "
                           // Reasons are attributed once per class.
                           + BlockedReferencerReasons(blocked)
@@ -200,9 +200,9 @@ internal sealed partial class RecordWrites
             if ((willOverwriteTarget || willRepoint) && id.UnscannablePlugins is { Count: > 0 } unread)
             {
                 var c = new System.Text.StringBuilder();
-                c.Append($"refused — this is an IN-PLACE rewrite (no houseCARL backup or undo) and the external-reference pass could not read ")
-                 .Append(unread.Count).Append(unread.Count == 1 ? " plugin, so houseCARL cannot tell whether it references records "
-                                                               : " plugins, so houseCARL cannot tell whether they reference records ")
+                c.Append($"refused — this is an IN-PLACE rewrite (no SkyWright backup or undo) and the external-reference pass could not read ")
+                 .Append(unread.Count).Append(unread.Count == 1 ? " plugin, so SkyWright cannot tell whether it references records "
+                                                               : " plugins, so SkyWright cannot tell whether they reference records ")
                  .Append($"'{name}' is about to renumber: ");
                 c.Append(string.Join("; ", unread.Take(25).Select(WriteSentences.UnscannablePlugin)));
                 if (unread.Count > 25) c.Append($"; … (+{unread.Count - 25} more)");
@@ -219,19 +219,19 @@ internal sealed partial class RecordWrites
                 var localized = RemapEngine.LocalizedAmong(resolver, id.ExternalPlugins);
                 if (localized.Count > 0)
                     return WritePatchBuilder.CompactOutcome.Fail(
-                        $"refused — compacting '{name}' means rewriting the plugins that reference it, and houseCARL " +
+                        $"refused — compacting '{name}' means rewriting the plugins that reference it, and SkyWright " +
                         // Split by class, count and label both.
                         $"cannot rewrite all of them: {BlockedReferencerCensus(localized)}. " +
                         // The referencer's own reason, verbatim from the same decision the write would have made, once per class.
                         $"{BlockedReferencerReasons(localized)} " +
                         "NOTHING was written and nothing was staged — " +
                         $"'{name}' is untouched. Following the renumber means rewriting those referencers in place, and " +
-                        "houseCARL rewrites neither a localized plugin nor one it cannot read in place.");
+                        "SkyWright rewrites neither a localized plugin nor one it cannot read in place.");
             }
             if ((willOverwriteTarget || willRepoint) && !acknowledge)
             {
                 var c = new System.Text.StringBuilder();
-                c.Append("CONFIRM in-place rewrite (your ORIGINAL file(s) will be rewritten — no houseCARL backup or undo; keep your own):\n");
+                c.Append("CONFIRM in-place rewrite (your ORIGINAL file(s) will be rewritten — no SkyWright backup or undo; keep your own):\n");
                 if (willOverwriteTarget) c.Append($"  - '{name}' will be OVERWRITTEN in place with its compacted form.\n");
                 if (willRepoint)
                 {
@@ -327,7 +327,7 @@ internal sealed partial class RecordWrites
                     $"'{name}' is flagged LOCALIZED — its text lives in separate .STRINGS files rather than in the "
                     + "plugin"
                     + (srcShape.Languages.Count > 0 ? " (" + string.Join(", ", srcShape.Languages) + ")" : "")
-                    + ". The compacted plugin houseCARL wrote is NOT localized: it carries whatever this read of the "
+                    + ". The compacted plugin SkyWright wrote is NOT localized: it carries whatever this read of the "
                     + "source produced, written into the plugin itself, with no .STRINGS files of its own — so the "
                     + "source's .STRINGS files do not describe it, and any language it shipped that this read did not "
                     + "resolve is not in the output. Read the output before you enable it in place of the original.");
@@ -360,7 +360,7 @@ internal sealed partial class RecordWrites
         var (localized, unread) = SplitBlockedReferencers(blocked);
         var parts = new List<string>();
         if (localized.Count > 0) parts.Add($"{localized.Count} flagged LOCALIZED ({NameList(localized)})");
-        if (unread.Count > 0) parts.Add($"{unread.Count} houseCARL could not read ({NameList(unread)})");
+        if (unread.Count > 0) parts.Add($"{unread.Count} SkyWright could not read ({NameList(unread)})");
         return string.Join(", and ", parts);
 
         static string NameList(IReadOnlyList<(string Plugin, LocalizedShape Shape, string Why)> l)
@@ -396,7 +396,7 @@ internal sealed partial class RecordWrites
         // What the READ will be is per shape: nowhere resolves reads empty, an unlistable folder reads unknown.
         var unlistable = a.Shape is LocalizedShape.StringsFolderUnreadable or LocalizedShape.ModFolderUnreadable;
         var consequence = unlistable
-            ? "houseCARL cannot tell what its text reads as, or an empty value from a real one"
+            ? "SkyWright cannot tell what its text reads as, or an empty value from a real one"
             : "every name, description and message it carries reads back EMPTY";
 
         // And so is the REMEDY: an unlistable folder needs freeing rather than populating, and the sentence names which folder.
@@ -404,11 +404,11 @@ internal sealed partial class RecordWrites
             ? $"the Strings folder beside '{name}'"
             : $"the folder '{name}' sits in";
         var remedy = unlistable
-            ? $"Let houseCARL read {folder} — close whatever is holding it open, or fix its permissions — and run "
+            ? $"Let SkyWright read {folder} — close whatever is holding it open, or fix its permissions — and run "
               + "this again."
-            : "Put this plugin's .STRINGS where houseCARL can see them — enable the mod that provides them, or place "
+            : "Put this plugin's .STRINGS where SkyWright can see them — enable the mod that provides them, or place "
               + "them in a Strings folder beside the plugin — and run this again.";
-        return $"refused — houseCARL did not {verb} '{name}'. "
+        return $"refused — SkyWright did not {verb} '{name}'. "
              + LocalizedTargetUnsupportedException.WhereTheTextIs(a) + " "
              + $"So {consequence}, and a {verb} writes whatever this read produced into a NEW plugin you keep, with "
              + "nothing left in it to tell that text from a plugin that never had any. "
@@ -418,13 +418,13 @@ internal sealed partial class RecordWrites
     /// <summary>The in-place compaction's refusal, rendered per shape: one fail-closed boolean decides it, but its words cannot be shared.</summary>
     static string CompactInPlaceRefusal(string name, LocalizedAssessment a)
     {
-        var head = $"houseCARL did not compact '{name}' in place — the file is unchanged and nothing was staged. "
+        var head = $"SkyWright did not compact '{name}' in place — the file is unchanged and nothing was staged. "
                  + LocalizedTargetUnsupportedException.ShapeClause(a) + " ";
         return a.Shape switch
         {
             // Never opened: no claim about tables, and no lane to switch to.
             LocalizedShape.Unreadable =>
-                head + "houseCARL does not rewrite a destination it cannot classify. Compacting into a NEW plugin is "
+                head + "SkyWright does not rewrite a destination it cannot classify. Compacting into a NEW plugin is "
                      + "not the lane to switch to either — it reads the same file and fails the same way. "
                      + LocalizedTargetUnsupportedException.RemedyUnreadable,
 
@@ -433,16 +433,16 @@ internal sealed partial class RecordWrites
                 or LocalizedShape.StringsFolderUnreadable or LocalizedShape.ModFolderUnreadable
                 or LocalizedShape.Nowhere =>
                 head + "A compaction does not re-serialize your plugin, it builds a NEW one and writes that over the "
-                     + "original, and houseCARL will not replace a translated plugin's .STRINGS files on your own copy: "
+                     + "original, and SkyWright will not replace a translated plugin's .STRINGS files on your own copy: "
                      + "it cannot swap the plugin and its tables as one operation, and the file the game loads would "
                      + "stop being the translated plugin you have, with no backup and nothing to undo it. "
                      + $"Re-run without in_place to compact '{name}' into a NEW plugin instead: the same renumber, left "
                      + "in its own mod folder for you to check and enable yourself. That output is NOT localized — it "
-                     + "carries the text that resolved when houseCARL read the source, written into the plugin itself, "
+                     + "carries the text that resolved when SkyWright read the source, written into the plugin itself, "
                      + "and the source's .STRINGS files do not describe it. Read it before you swap it in.",
 
             // NotLocalized cannot reach here, and a new shape has no wording, so this arm says only what is certain.
-            _ => head + "houseCARL will not compact this plugin in place.",
+            _ => head + "SkyWright will not compact this plugin in place.",
         };
     }
 
@@ -515,7 +515,7 @@ internal sealed partial class RecordWrites
                 }
                 if (view.ExcludedPlugins.TryGetValue(d, out var excluded))
                     return WritePatchBuilder.MergeOutcome.Fail(
-                        $"cannot merge '{d}': it was EXCLUDED from this session ({excluded}) — houseCARL won't merge a plugin it " +
+                        $"cannot merge '{d}': it was EXCLUDED from this session ({excluded}) — SkyWright won't merge a plugin it " +
                         "can't fully parse (it would risk dropping records it couldn't read, Q3). Nothing was written.");
                 var p = view.PluginPath(d);
                 if (p is null || !File.Exists(p))

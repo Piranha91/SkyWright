@@ -94,7 +94,7 @@ public sealed partial class DeltaParentTests : IDisposable
         File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), names.Reverse().Select(n => "+" + Path.GetFileNameWithoutExtension(n)));
     }
 
-    string PatchPath => Path.Combine(Output, "houseCARL - DeltaPatch", "DeltaPatch.esp");
+    string PatchPath => Path.Combine(Output, "SkyWright - DeltaPatch", "DeltaPatch.esp");
 
     string BinderApply(bool dryRun = false)
     {

@@ -212,7 +212,7 @@ internal sealed partial class AssetLayers
         if (rel.Length == 0) return NifSetResult.Fail("no mesh path given. Pass a Data-relative path, e.g. 'meshes\\armor\\iron\\cuirass_1.nif'.");
         if (ops is null || ops.Count == 0) return NifSetResult.Fail("no write op given — pass at least one op (e.g. set_flags, rename_shape).");
         if (inPlace && !string.IsNullOrWhiteSpace(into))
-            return NifSetResult.Fail("in_place and into are mutually exclusive — in_place overwrites the winning file where it sits; into= names a NEW houseCARL folder.");
+            return NifSetResult.Fail("in_place and into are mutually exclusive — in_place overwrites the winning file where it sits; into= names a NEW SkyWright folder.");
 
         // Lock order is the write gate, then the capture's hold; contract in docs/architecture/load-order-service.md.
         lock (_host.WriteGate)
@@ -281,12 +281,12 @@ internal sealed partial class AssetLayers
             if (chosen.OffOrder)
                 return NifSetResult.Fail(
                     $"in-place edits the copy the game loads, but '{chosen.ProviderName}' supplied one it does not "
-                    + "(see the provenance note on a read). Drop in_place to write the edited mesh into a new houseCARL "
+                    + "(see the provenance note on a read). Drop in_place to write the edited mesh into a new SkyWright "
                     + "folder instead (the default lane).", providers, profileName);
             if (chosen.Kind != AssetKind.Loose || string.IsNullOrEmpty(chosen.LooseFilePath))
                 return NifSetResult.Fail(
                     $"in-place needs a LOOSE copy to overwrite, but '{rel}' resolves to {chosen.ProviderName} ({KindLabel(chosen.Kind)}). " +
-                    "Drop in_place to write a loose winning override into a new houseCARL folder instead (the default lane).", providers, profileName);
+                    "Drop in_place to write a loose winning override into a new SkyWright folder instead (the default lane).", providers, profileName);
             var targetPath = chosen.LooseFilePath!;
             var meshName = Path.GetFileName(targetPath);
 
@@ -310,7 +310,7 @@ internal sealed partial class AssetLayers
 
         // ---- DEFAULT (new-folder) lane ----
         OutputLocations.RiderFolder rf;
-        try { rf = _output.ResolvePatchModFolder(patchName, into, "houseCARL_NifEdit", new OutputLocations.RiderNaming("patch", Noun: "edited mesh")); }
+        try { rf = _output.ResolvePatchModFolder(patchName, into, "SkyWright_NifEdit", new OutputLocations.RiderNaming("patch", Noun: "edited mesh")); }
         catch (InvalidOperationException ex) { return NifSetResult.Fail(ex.Message, providers, profileName); }
 
         var dest = Path.Combine(rf.OutputDir, rel);
@@ -377,7 +377,7 @@ internal sealed partial class AssetLayers
         {
             // Precondition: the write gate is held for the WHOLE method, which straddles two gate holds. Do not call PlaceOne or capture assets outside that hold.
             OutputLocations.RiderFolder rf;
-            try { rf = _output.ResolvePatchModFolder(patchName, into, "houseCARL_Assets", new OutputLocations.RiderNaming("patch", Noun: "placed files")); }   // neutral default stem; a caller with a better name passes patch
+            try { rf = _output.ResolvePatchModFolder(patchName, into, "SkyWright_Assets", new OutputLocations.RiderNaming("patch", Noun: "placed files")); }   // neutral default stem; a caller with a better name passes patch
             catch (InvalidOperationException ex) { return PlaceOutcome.Fail(ex.Message); }
 
             // One asset build for the whole batch, captured rather than live, so no two placements describe two builds.

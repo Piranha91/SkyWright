@@ -14,12 +14,12 @@ internal static class LaneSentences
 
     /// <summary>into=: what it is, on the lanes that add to a patch.</summary>
     internal const string IntoLead =
-        "Filename of an existing houseCARL patch to extend instead of writing a new one, to build one patch across calls. ";
+        "Filename of an existing SkyWright patch to extend instead of writing a new one, to build one patch across calls. ";
 
     /// <summary>into=: how the patch is found.</summary>
     internal const string RecordOutPath =
-        "Where a NEW patch goes instead of the instance's mods folder: an absolute folder in which houseCARL creates the patch's own " +
-        "'houseCARL - <name>' folder. The mods folder itself is allowed (as without out_path); a folder inside it, the overwrite " +
+        "Where a NEW patch goes instead of the instance's mods folder: an absolute folder in which SkyWright creates the patch's own " +
+        "'SkyWright - <name>' folder. The mods folder itself is allowed (as without out_path); a folder inside it, the overwrite " +
         "folder, the profile folder and the game's Data are refused. A patch outside the mods folder does not load until you install " +
         "it as a mod. Extend it later with into=<that folder's full path>. ";
 
@@ -36,11 +36,11 @@ internal static class LaneSentences
     /// <summary>The refusal for patch= beside into= on a lane that writes <paramref name="noun"/> into a mod folder, or null unless both are named.</summary>
     internal static string? PatchIntoFolderRefusal(string? patch, string? into, string noun) =>
         string.IsNullOrWhiteSpace(patch) || string.IsNullOrWhiteSpace(into) ? null
-        : $"patch='{patch}' names a NEW mod folder for the {noun}, but into='{into}' names an existing houseCARL patch " +
+        : $"patch='{patch}' names a NEW mod folder for the {noun}, but into='{into}' names an existing SkyWright patch " +
           "to write into — the two lanes are exclusive. Drop patch= to write into that patch, or drop into= to make a new folder.";
 
     /// <summary>in_place=: follows the tool's own "the filename of an active plugin to ..." lead.</summary>
-    internal const string InPlaceAnyPlugin = ", e.g. \"CoolWeapons.esp\", including one houseCARL did not author. ";
+    internal const string InPlaceAnyPlugin = ", e.g. \"CoolWeapons.esp\", including one SkyWright did not author. ";
 
     /// <summary>in_place=: what an in-place write does to the file.</summary>
     internal const string InPlaceRewrite =

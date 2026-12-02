@@ -42,14 +42,14 @@ public static class OutputFolderPolicy
         catch (Exception ex) { return $"'{output}' is not a usable path ({ex.Message}); choose another Output Folder."; }
         if (File.Exists(o)) return $"'{o}' is a file, not a folder; choose a folder as the Output Folder.";
         if (AtOrUnder(o, l.Data))
-            return $"'{o}' is the game's Data folder or inside it; houseCARL never writes a patch into Data, so choose another Output Folder.";
+            return $"'{o}' is the game's Data folder or inside it; SkyWright never writes a patch into Data, so choose another Output Folder.";
         var mods = Full(l.Mods);
         if (string.Equals(o, mods, StringComparison.OrdinalIgnoreCase)) return null;
         if (AtOrUnder(o, mods))
         {
             var first = Path.GetRelativePath(mods, o).Split(Path.DirectorySeparatorChar)[0];
             return Directory.Exists(Path.Combine(mods, first))
-                ? $"'{o}' is an existing mod folder or inside one; choose the mods folder itself, where each patch gets a new houseCARL folder, or a folder outside the instance."
+                ? $"'{o}' is an existing mod folder or inside one; choose the mods folder itself, where each patch gets a new SkyWright folder, or a folder outside the instance."
                 : $"'{o}' is a new folder inside the mods folder, where MO2 would list it as a mod with the patch a level down that never loads; choose the mods folder itself.";
         }
         if (AtOrUnder(o, l.ProfileDir))
@@ -61,7 +61,7 @@ public static class OutputFolderPolicy
         if (l.InstanceRoots.Any(r => AtOrUnder(o, r)))
             return $"'{o}' is inside the MO2 instance but is not its mods folder; choose the mods folder itself or a folder outside the instance.";
         if (AtOrUnder(o, l.Game))
-            return $"'{o}' is inside the game folder, where houseCARL writes no patch; choose a folder outside the game folder.";
+            return $"'{o}' is inside the game folder, where SkyWright writes no patch; choose a folder outside the game folder.";
         return null;
     }
 }

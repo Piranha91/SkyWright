@@ -2539,7 +2539,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var text = await w.CommitAsync(edits.Select(e => e with { Nudge = null, Batch = null }).ToList(), "WbNudgeMasters", dryRun: true, ct: ct);
         var line = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("expected masters:", StringComparison.Ordinal))
-                   ?? throw new InvalidOperationException("houseCARL's dry run did not say which masters the patch would have");
+                   ?? throw new InvalidOperationException("SkyWright's dry run did not say which masters the patch would have");
         var list = line["expected masters:".Length..].Split("  [", 2)[0].Trim();
         var masters = list == "(none)" ? new List<string>() : list.Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
         _batchDryMasters = masters;

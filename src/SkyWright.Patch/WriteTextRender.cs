@@ -438,7 +438,7 @@ static partial class WriteTools
         if (o.ExternalOverriders is { Count: > 0 } overriders)
         {
             sb.Append("external OVERRIDERS (").Append(overriders.Count).Append("): these plugins OVERRIDE a renumbered record and will ")
-              .Append("ORPHAN after the renumber — houseCARL can't auto-repoint an override (identity change, not a link). ")
+              .Append("ORPHAN after the renumber — SkyWright can't auto-repoint an override (identity change, not a link). ")
               .Append("Re-point or rebuild them against the new FormIDs, or don't enable the compacted plugin over them:\n");
             foreach (var pl in overriders.Take(25)) sb.Append("  ! ").Append(pl).Append('\n');
             if (overriders.Count > 25) sb.Append("  ! … (+").Append(overriders.Count - 25).Append(" more)\n");

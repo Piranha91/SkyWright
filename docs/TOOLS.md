@@ -7390,6 +7390,7 @@ Modifiers (do not select a separate mode):
 
 - `--allow` — the allow-list file (default tier2/allow.json)
 - `--baseline-head` — the head baseline A was recorded at, for a recording that does not name it (allow entries apply only to their baseline head)
+- `--map-owned-names-from` — map only the recorder's two generated output folder components, exact metadata comment/section and reply labels from A at this exact recorded head; report every mapping and keep all other bytes strict
 - `--self-test` — the comparer's own checks, synthetic and on RECORDING when given
 
 <a id="tool-tier2-record"></a>

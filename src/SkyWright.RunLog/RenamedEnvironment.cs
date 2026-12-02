@@ -37,7 +37,9 @@ public static class RenamedEnvironment
         environment ??= Environment.GetEnvironmentVariable;
         return Names.TryGetValue(name, out var old) && !string.IsNullOrWhiteSpace(environment(old))
             && string.IsNullOrWhiteSpace(environment(name))
-            ? $"{old} is set but SkyWright now reads {name}; rename the setting and try again."
+            ? name == "SKYWRIGHT_DATA_DIR"
+                ? $"{old} is set but SkyWright now reads {name}; set {name} as well and keep {old} for houseCARL."
+                : $"{old} is set but SkyWright now reads {name}; rename the setting and try again."
             : null;
     }
 

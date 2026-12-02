@@ -139,6 +139,9 @@ internal static class FenceGuard
     // is exempt: a new old-name read in a different file fails, and removing the last use makes an entry stale.
     static readonly Crossing[] RetainedNames =
     [
+        new("_geometry-harness/differential-sweep.ps1", ["HOUSECARL_MO2_INSTANCE"], "old-only instance refusal before starting a sweep", "retained"),
+        new("src/SkyWright.RunLog/RunStore.cs", [".houseCARL-tmp"], "sweeps abandoned legacy snapshot temps only in the selected active store", "retained"),
+        new("src/SkyWright.Engine.Tests/RunStoreBoundTests.cs", [".houseCARL-tmp"], "old snapshot temps are swept and recent temps remain", "retained"),
         new("SkyWright.sln", ["path:external/houseCARL"], "three existing pinned projects needed by external-server tests/generator", "stage 5"),
         new("_geometry-harness/workbench.tests/ExistingPluginWriteTests.cs", ["path:houseCARL"], "banned-word assertion proves owned replies never expose the old tool label", "retained"),
         new("_geometry-harness/_shared/HousecarlLaunch.cs", ["WB_HOUSECARL_LAUNCH"], "installed external server launch contract", "retained"),
@@ -172,7 +175,7 @@ internal static class FenceGuard
         new("src/SkyWright.RunLog/RenamedEnvironment.cs", global::SkyWright.RunLog.RenamedEnvironment.Names.Values.ToArray(), "one C# old-name refusal table", "retained"),
         new("_geometry-harness/renamed_environment.py", global::SkyWright.RunLog.RenamedEnvironment.Names.Values.ToArray(), "one Python old-name refusal table", "retained"),
         new("src/SkyWright.Engine.Tests/RenamedEnvironmentTests.cs", ["HOUSECARL_RECORD_READER_CMD", "HOUSECARL_RUNLOG_DIR", "HOUSECARL_SESSION_ID", "WB_HOUSECARL_LAUNCH"], "refusal and external/selected-store boundary tests", "retained"),
-        new("_geometry-harness/tests/test_renamed_environment.py", ["HOUSECARL_DATA_DIR", "HOUSECARL_EVALRUN_TEST_HARNESS", "HOUSECARL_HARNESS_CONFIG", "HOUSECARL_RUNCONTROL", "HOUSECARL_TEST_OVERLAPPROBE", "HOUSECARL_VERIFY_MASK_CACHE", "houseCARL.user.json"], "real command/selector refusal and untouched legacy settings proof", "retained"),
+        new("_geometry-harness/tests/test_renamed_environment.py", ["HOUSECARL_DATA_DIR", "HOUSECARL_EVALRUN_TEST_HARNESS", "HOUSECARL_HARNESS_CONFIG", "HOUSECARL_MO2_INSTANCE", "HOUSECARL_RUNCONTROL", "HOUSECARL_TEST_OVERLAPPROBE", "HOUSECARL_VERIFY_MASK_CACHE", "houseCARL.user.json"], "real command/selector refusal and untouched legacy settings proof", "retained"),
         new("Directory.Build.props", ["path:external/houseCARL", "path:integration/housecarl"], "explicit pinned build input and integration-module output layout", "pin input leaves in stage 5"),
         new("scripts/build.ps1", ["path:external/houseCARL", "path:integration/housecarl"], "explicit pinned generator and separate integration-module build", "pin input leaves in stage 5"),
         new("docs/run-coverage.json", ["path:external/houseCARL", "path:integration/housecarl"], "pinned standard provenance and named module entry points", "retained"),
@@ -228,6 +231,7 @@ internal static class FenceGuard
         }
     }
 
+    // Scope: executable/config inputs outside the integration module; Markdown and module settings require review.
     internal static (List<Finding> Findings, List<string> Problems) ScanNames(string root, string module, Crossing[] retained)
     {
         var found = new List<Finding>();
@@ -289,6 +293,7 @@ internal static class FenceGuard
         foreach (var f in inside.Except(insideListed)) Check(false, SkillSentence(f, inside: true));
         var plantLines = outside.Where(f => ListedIn(SkyWright.TestPlants, f)).ToList();
         int skillNamed = outsideListed.Count - plantLines.Count + insideListed.Count;
+        Console.WriteLine("  name scope executable/config inputs outside integration/housecarl; Markdown and module settings require separate review");
         Console.WriteLine("  name observer src/SkyWright.Guards/FenceGuard.cs — defines the forbidden spellings and exact exceptions");
         foreach (var retained in RetainedNames)
             Console.WriteLine($"  retained  {retained.File} [{string.Join(", ", retained.Names)}] — {retained.Why}; {retained.Step}");

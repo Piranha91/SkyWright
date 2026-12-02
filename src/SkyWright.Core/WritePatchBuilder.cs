@@ -733,7 +733,7 @@ public static class WritePatchBuilder
             return PatchOutcome.Fail($"in-place target '{targetName}' is not an active plugin in the load order.{view.AbsenceClause(targetName)}");
         if (view.ExcludedPlugins.TryGetValue(targetName, out var excluded))
             return PatchOutcome.Fail(
-                $"cannot edit '{targetName}' in place: it was EXCLUDED from this session ({excluded}) — houseCARL won't " +
+                $"cannot edit '{targetName}' in place: it was EXCLUDED from this session ({excluded}) — SkyWright won't " +
                 "re-serialize a plugin it can't fully parse (that would risk dropping the record it couldn't read, Q3). The file is UNTOUCHED.");
 
         // Two passes, exactly as the patch lane: the rulebook's walk harvests, then one lookup answers every pre-flight.
@@ -1060,7 +1060,7 @@ public static class WritePatchBuilder
         if (unopenable.Count > 0 && set.Count > 1)
             return $"dry run caught what the real write would fail on: the would-be content references " +
                    $"{string.Join(", ", unopenable.Select(n => $"'{n}'"))}, which {(unopenable.Count == 1 ? "is" : "are")} " +
-                   "ACTIVE in your load order but cannot be opened by houseCARL (see load_order_status for the reason), " +
+                   "ACTIVE in your load order but cannot be opened by SkyWright (see load_order_status for the reason), " +
                    "so the master header this write needs cannot be sorted against " +
                    $"{(unopenable.Count == 1 ? "it" : "them")}. Repair or remove " +
                    $"{(unopenable.Count == 1 ? "that plugin" : "those plugins")} in MO2 and retry — writes that do NOT " +
@@ -1091,7 +1091,7 @@ public static class WritePatchBuilder
             if (view.IsUnopenable(mfn))
             {
                 missing = $"cannot re-serialize '{targetMod.ModKey.FileName}' in place: its declared master '{mfn}' is ACTIVE " +
-                          "but cannot be opened by houseCARL (see load_order_status for the reason), so a faithful " +
+                          "but cannot be opened by SkyWright (see load_order_status for the reason), so a faithful " +
                           "re-serialize can't resolve the references into it. Repair or remove that plugin in MO2 and " +
                           "retry. The file is UNTOUCHED.";
                 return Array.Empty<ISkyrimModGetter>();
@@ -1134,7 +1134,7 @@ public static class WritePatchBuilder
 
         var fileName = Path.GetFileName(outPath);
         if (!File.Exists(outPath))
-            return RemovalOutcome.Fail($"cannot remove: no existing patch at {outPath}. Removal targets a patch houseCARL already created.");
+            return RemovalOutcome.Fail($"cannot remove: no existing patch at {outPath}. Removal targets a patch SkyWright already created.");
 
         SkyrimMod patchMod;
         try { patchMod = SkyrimMod.CreateFromBinary(outPath, SkyrimRelease.SkyrimSE, PluginTextEncoding.ReadFor(outPath)); }
@@ -1280,7 +1280,7 @@ public static class WritePatchBuilder
             return RemovalOutcome.Fail($"in-place target '{targetName}' is not an active plugin in the load order.{view.AbsenceClause(targetName)}");
         if (view.ExcludedPlugins.TryGetValue(targetName, out var excluded))
             return RemovalOutcome.Fail(
-                $"cannot remove from '{targetName}' in place: it was EXCLUDED from this session ({excluded}) — houseCARL won't " +
+                $"cannot remove from '{targetName}' in place: it was EXCLUDED from this session ({excluded}) — SkyWright won't " +
                 "re-serialize a plugin it can't fully parse (that would risk dropping a record it couldn't read, Q3). The file is UNTOUCHED.");
 
         // --- Phase 2: open the TARGET mutably. EAGER, the SINGLE plugin only; an unparseable plugin is REFUSED here. ---
@@ -1525,7 +1525,7 @@ public static class WritePatchBuilder
             return ForwardOutcome.Fail($"in-place target '{targetName}' is not an active plugin in the load order.{view.AbsenceClause(targetName)}");
         if (view.ExcludedPlugins.TryGetValue(targetName, out var excluded))
             return ForwardOutcome.Fail(
-                $"cannot forward into '{targetName}' in place: it was EXCLUDED from this session ({excluded}) — houseCARL won't " +
+                $"cannot forward into '{targetName}' in place: it was EXCLUDED from this session ({excluded}) — SkyWright won't " +
                 "re-serialize a plugin it can't fully parse (that would risk dropping the record it couldn't read, Q3). The file is UNTOUCHED.");
         var resolved = ResolveForwardSources(session, view, specs, targetPath, selfIsTarget: true, sourceParam, out var refusal, offOrder);
         if (refusal is not null) return ForwardOutcome.Fail(refusal);
@@ -1669,7 +1669,7 @@ public static class WritePatchBuilder
         var names = string.Join(", ", hit.Select(n => $"'{n}'"));
         bool one = hit.Count == 1;
         return $" CAUSE: {names} {(one ? "is" : "are")} ACTIVE in your load order but cannot be opened by " +
-               "houseCARL (see load_order_status for the reason), so the header this write needs cannot be sorted against " +
+               "SkyWright (see load_order_status for the reason), so the header this write needs cannot be sorted against " +
                $"{(one ? "it" : "them")}. Repair or remove {(one ? "that plugin" : "those plugins")} " +
                "in MO2 and retry — writes that do NOT reference their records are unaffected.";
     }
@@ -2189,7 +2189,7 @@ public static class WritePatchBuilder
         }
         catch (Exception ex)
         {
-            error = $"cannot parse '{modKey.FileName}' to renumber it ({WriteEngine.Describe(ex)}) — houseCARL won't renumber a " +
+            error = $"cannot parse '{modKey.FileName}' to renumber it ({WriteEngine.Describe(ex)}) — SkyWright won't renumber a " +
                     "plugin it can't fully read (it would risk dropping a record it couldn't parse, Q3).";
             return false;
         }
@@ -2214,7 +2214,7 @@ public static class WritePatchBuilder
         }
         catch (Exception ex)
         {
-            error = $"cannot parse '{modKey.FileName}' to renumber it ({WriteEngine.Describe(ex)}) — houseCARL won't renumber a " +
+            error = $"cannot parse '{modKey.FileName}' to renumber it ({WriteEngine.Describe(ex)}) — SkyWright won't renumber a " +
                     "plugin it can't fully read (it would risk dropping a record it couldn't parse, Q3).";   // op-neutral: compact AND merge surface this verbatim
             return false;
         }
@@ -2515,7 +2515,7 @@ public static class WritePatchBuilder
                 return CreateOutcome.Fail($"in-place target '{inPlaceTarget}' is not an active plugin in the load order.{view.AbsenceClause(inPlaceTarget!)}");
             if (view.ExcludedPlugins.TryGetValue(inPlaceTarget!, out var excluded))
                 return CreateOutcome.Fail(
-                    $"cannot create into '{inPlaceTarget}' in place: it was EXCLUDED from this session ({excluded}) — houseCARL won't " +
+                    $"cannot create into '{inPlaceTarget}' in place: it was EXCLUDED from this session ({excluded}) — SkyWright won't " +
                     "re-serialize a plugin it can't fully parse (that would risk dropping a record it couldn't read, Q3). The file is UNTOUCHED.");
             if (!File.Exists(outPath))
                 return CreateOutcome.Fail($"in-place target '{fileName}' not found on disk at {outPath} — the file is untouched.");
@@ -3045,8 +3045,8 @@ public static class WritePatchBuilder
         catch (CorpusUnavailableException)
         {
             walkError = $"the full read-back was skipped: {ModeledFieldIndex.Unavailable}, so it cannot list a whole record's fields; " +
-                        "reinstall the houseCARL plugin (in a dev build, put the generated corpus.json beside the server or set " +
-                        $"HouseCarl:CorpusPath) and restart the server, or read named fields back with {ToolNames.Records}";
+                        "reinstall SkyWright (or run scripts/build.ps1 -Rulebook for a development build) and restart SkyWright, " +
+                        $"or read named fields back with {ToolNames.Records}";
         }
         catch (Exception ex) { walkError = $"the full read-back walk failed: {ex.GetType().Name}: {ex.Message}"; }
 

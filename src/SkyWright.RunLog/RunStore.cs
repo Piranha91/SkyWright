@@ -581,7 +581,9 @@ public static class RunStore
         RepairAbandoned(now, sw);
         // a live snapshot's staged copy left by a crash mid-write (AtomicFile's sibling temp)
         if (Directory.Exists(RunPaths.ActiveDir))
-            foreach (var f in new DirectoryInfo(RunPaths.ActiveDir).EnumerateFiles("*.json.skywright-tmp"))
+            foreach (var f in new DirectoryInfo(RunPaths.ActiveDir).EnumerateFiles()
+                         .Where(f => f.Name.EndsWith(".json.skywright-tmp", StringComparison.OrdinalIgnoreCase)
+                                  || f.Name.EndsWith(".json.houseCARL-tmp", StringComparison.OrdinalIgnoreCase)))
                 if (!f.Attributes.HasFlag(FileAttributes.ReparsePoint) && f.LastWriteTimeUtc < now.UtcDateTime.AddDays(-1))
                     try { f.Delete(); } catch { /* in use: left for next time */ }
         var eventsDir = new DirectoryInfo(RunPaths.EventsDir);

@@ -13,7 +13,7 @@ public static class RemoveTools
          "only this file's override of it is dropped, and the record falls back to the next plugin's version only " +
          "when this file was its winner. A master " +
          "the file no longer references drops from its header.\n\n" +
-         "What to drop: formids=. Where from: an existing houseCARL patch (into=) or a plugin's own file (in_place= " +
+         "What to drop: formids=. Where from: an existing SkyWright patch (into=) or a plugin's own file (in_place= " +
          "with acknowledge=); name exactly one, since a removal edits a file that exists. How it reads back: " +
          "format=, max_chars=.\n\n" +
          "All or nothing: if any record is rejected, the whole call is refused with a reason per record and nothing " +
@@ -24,7 +24,7 @@ public static class RemoveTools
         LoadOrderService svc,
         [Description("The records to drop, each 'XXXXXX:Plugin.esp'. Only a record the lane's file itself defines or overrides can be named, in any group (cells, placed references, dialogue, navmesh). Removing a record also drops every record nested under it (a cell's placed references, a topic's lines), which the reply does not list; a carried parent (a cell, worldspace or dialogue topic) left holding nothing else of the file is removed too, and listed in the reply, only when it is identical to the copy the game uses without it; one that differs stays, and the reply says which values it still carries and whose. A record in a parent's single-child slot (a cell's Landscape, a worldspace's TopCell) is refused unless the records under it are named too. Also takes [\"@<absolute path>\"], a plain list file with one FormID per line, not a result artifact.")]
             string[]? formids = null,
-        [Description("Filename of the houseCARL patch to remove the records from, e.g. 'MyMerge.esp'; it must be a patch houseCARL created, and carry them. " + LaneSentences.IntoFound)]
+        [Description("Filename of the SkyWright patch to remove the records from, e.g. 'MyMerge.esp'; it must be a patch SkyWright created, and carry them. " + LaneSentences.IntoFound)]
             string? into = null,
         [Description("Opt-in: the filename of an active plugin to drop the records straight out of" + LaneSentences.InPlaceAnyPlugin + LaneSentences.InPlaceRewrite + "Every record you drop is checked gone on the re-opened file.")]
             string? in_place = null,
@@ -46,9 +46,9 @@ public static class RemoveTools
         bool hasInto = !string.IsNullOrWhiteSpace(into);
         bool hasInPlace = !string.IsNullOrWhiteSpace(in_place);
         if (hasInto && hasInPlace)
-            return Refuse($"into='{into}' and in_place='{in_place}' are different lanes — into= drops the records from a houseCARL patch, in_place= rewrites an existing plugin's own file. Name one.");
+            return Refuse($"into='{into}' and in_place='{in_place}' are different lanes — into= drops the records from a SkyWright patch, in_place= rewrites an existing plugin's own file. Name one.");
         if (!hasInto && !hasInPlace)
-            return Refuse("no lane named. Removal never creates a new artifact — it edits one that exists: pass into=<a houseCARL patch's filename> to drop the records from that patch, or in_place=<plugin filename> to drop them straight out of an existing plugin (opt-in, rewrites your original).");
+            return Refuse("no lane named. Removal never creates a new artifact — it edits one that exists: pass into=<a SkyWright patch's filename> to drop the records from that patch, or in_place=<plugin filename> to drop them straight out of an existing plugin (opt-in, rewrites your original).");
         if (acknowledge && !hasInPlace)
             return Refuse("acknowledge= confirms the in-place trade-off and is meaningless without in_place=<plugin filename>. Drop it, or name the file to rewrite.");
 

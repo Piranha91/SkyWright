@@ -36,6 +36,8 @@ def refusal(name: str, environment=None) -> str | None:
     env = os.environ if environment is None else environment
     old = NAMES.get(name)
     if old and (env.get(old) or "").strip() and not (env.get(name) or "").strip():
+        if name == "SKYWRIGHT_DATA_DIR":
+            return f"{old} is set but SkyWright now reads {name}; set {name} as well and keep {old} for houseCARL."
         return f"{old} is set but SkyWright now reads {name}; rename the setting and try again."
     return None
 

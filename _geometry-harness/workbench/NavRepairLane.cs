@@ -385,7 +385,7 @@ internal static class NavRepairLane
     {
         var stem = Path.GetFileNameWithoutExtension(plugin);
         bool Named(string name) => route == "navedit" ? string.Equals(name, "SkyWright - " + stem, StringComparison.OrdinalIgnoreCase)
-            : string.Equals(name, "houseCARL - " + stem, StringComparison.OrdinalIgnoreCase) || name.StartsWith("houseCARL - " + stem + "_", StringComparison.OrdinalIgnoreCase);
+            : string.Equals(name, "SkyWright - " + stem, StringComparison.OrdinalIgnoreCase) || name.StartsWith("SkyWright - " + stem + "_", StringComparison.OrdinalIgnoreCase);
         var left = FoldersOf(t).Where(f => !before.Contains(f) && Named(Path.GetFileName(f))).ToList();
         return left.Count == 1 ? left[0] : null;
     }

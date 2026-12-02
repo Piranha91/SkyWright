@@ -16,7 +16,7 @@ public static class ApplyTools
          "Edit fields on one or many existing records and write the result to a new patch plugin; originals are " +
          "untouched by default.\n\n" +
          "What to change: ops=, or a copy with bundle= and assignments=; both can go in one call. Where it lands: " +
-         "a new patch (patch=), an existing houseCARL patch (into=), or a plugin's own file (in_place= with " +
+         "a new patch (patch=), an existing SkyWright patch (into=), or a plugin's own file (in_place= with " +
          "acknowledge=). How it reads back: readback=, format=, max_chars=.\n\n" +
          "Every FormID this tool takes (formid, from, target, a field value) is 'XXXXXX:Plugin.esp': 6 hex digits, a " +
          "colon, the defining master's filename. The 8-digit runtime form the game and console print is refused " +
@@ -73,7 +73,7 @@ public static class ApplyTools
         bool hasInto = !string.IsNullOrWhiteSpace(into);
         bool hasInPlace = !string.IsNullOrWhiteSpace(in_place);
         if (hasInto && hasInPlace)
-            return Refuse("into= and in_place= are different lanes — into= EXTENDS a houseCARL patch, in_place= rewrites an existing plugin's own file. Name one.");
+            return Refuse("into= and in_place= are different lanes — into= EXTENDS a SkyWright patch, in_place= rewrites an existing plugin's own file. Name one.");
         if (LaneSentences.PatchIntoRefusal(patchName, into) is { } patchInto)
             return Refuse(patchInto);
         if (hasPatch && hasInPlace)

@@ -35,6 +35,8 @@ class RenamedConsumers(unittest.TestCase):
         lines = [line for line in result.stderr.splitlines() if line.strip()]
         self.assertEqual(len(lines), 1, result.stderr)
         self.assertIn(f"{old} is set but SkyWright now reads {new}", lines[0])
+        if new == "SKYWRIGHT_DATA_DIR":
+            self.assertEqual(lines[0], f"{old} is set but SkyWright now reads {new}; set {new} as well and keep {old} for houseCARL.")
         self.assertNotIn("Traceback", result.stderr)
         self.assertNotIn("Unhandled exception", result.stderr)
 
@@ -56,6 +58,14 @@ class RenamedConsumers(unittest.TestCase):
                     result = self.run_command([sys.executable, "-c", code], extra)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(Path(result.stdout.strip()), alternate)
+
+    def test_sweep_old_instance_refuses_before_output(self):
+        old, new = "HOUSECARL_MO2_INSTANCE", "SKYWRIGHT_MO2_INSTANCE"
+        out = self.root / "sweep"
+        result = self.run_command(["powershell", "-NoProfile", "-File", HARNESS / "differential-sweep.ps1",
+                                   "-OutDir", out, "Synthetic.esp"], {old: "old-instance"})
+        self.refusal(result, old, new, 2)
+        self.assertFalse(out.exists())
 
     def test_mask_setting_reaches_real_cache_command_before_output(self):
         argv = [buildlayout.program("viewprobe"), "--mask-evidence-selftest", self.root / "masks"]

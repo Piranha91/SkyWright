@@ -55,6 +55,10 @@ if (-not $Candidates -or $Candidates.Count -eq 0) {
 }
 
 if (-not $Instance -and -not $env:SKYWRIGHT_MO2_INSTANCE) {
+    if (-not [string]::IsNullOrWhiteSpace($env:HOUSECARL_MO2_INSTANCE)) {
+        [Console]::Error.WriteLine('HOUSECARL_MO2_INSTANCE is set but SkyWright now reads SKYWRIGHT_MO2_INSTANCE; rename the setting and try again.')
+        exit 2
+    }
     Write-Error 'refused: instance-not-explicit - pass -Instance <MO2 instance dir> (or set SKYWRIGHT_MO2_INSTANCE for this run); the harness config''s instance is never a default'
     exit 2
 }

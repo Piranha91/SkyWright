@@ -110,6 +110,34 @@ def case_15_signed_flag_values_read_as_unsigned():
     assert f and f[0]["after"] == "0x80000000", f"a signed flag word reads as its unsigned bits, got {f}"
 
 
+def case_17_reader_store_overrides_an_inherited_owned_decoy():
+    import tempfile
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+    import evalrecords
+    with tempfile.TemporaryDirectory() as t:
+        root = Path(t)
+        candidates = root / "candidates.json"
+        candidates.write_text("[]")
+        out, instance, game = root / "census", root / "instance", root / "game"
+        folders = {name: instance / name for name in ("mods", "profiles", "overwrite")}
+        folders["instance"] = instance
+        selected = {}
+        def session(command, env, label):
+            selected.update(os.environ | env)  # evalrecords.Session's child merge order
+            assert env["HOUSECARL_DATA_DIR"] == env["SKYWRIGHT_DATA_DIR"], env
+            return MagicMock()
+        with patch.dict(os.environ, {"SKYWRIGHT_DATA_DIR": str(root / "decoy")}), \
+             patch.object(MC, "Run"), patch.object(MC, "source_plugins", return_value={}), \
+             patch.object(MC.mo2folders, "folders", return_value=folders), \
+             patch.object(evalrecords, "Session", side_effect=session):
+            result = MC.run_census(SimpleNamespace(out=str(out), candidates=str(candidates),
+                instance=str(instance), game=str(game), profile="Default", batch=1, reader_cmd="synthetic-reader"))
+        assert result == 0, result
+        assert Path(selected["SKYWRIGHT_DATA_DIR"]) == out / "reader-data", selected
+        assert not (root / "decoy").exists()
+
+
 def main():
     for name, fn in sorted(((k, v) for k, v in globals().items() if k.startswith("case_")),
                            key=lambda kv: int(kv[0].split("_")[1])):

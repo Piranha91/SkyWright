@@ -79,12 +79,12 @@ internal static class Decisions
         }
         if (why.Count > 0)
         {
-            if (stored.ServerBuild != serverBuild) why.Add("the houseCARL reader changed too, so part of this may be how it reads");
+            if (stored.ServerBuild != serverBuild) why.Add("the SkyWright reader changed too, so part of this may be how it reads");
             return new(Standing.Reconsider, "reconsider: " + string.Join("; ", why) + ".");
         }
         if (resaved) notes.Add("a record was re-saved with nothing a player meets changed");
         if (stored.Row.ProbeBuild != row.ProbeBuild) notes.Add("the probe build changed and nothing else did");
-        if (stored.ServerBuild != serverBuild) notes.Add("the houseCARL reader changed and nothing else did");
+        if (stored.ServerBuild != serverBuild) notes.Add("the SkyWright reader changed and nothing else did");
         if (meshUnknown) notes.Add("mesh not compared: its content hash was not read");
         return new(Standing.Applies, "applies" + (notes.Count > 0 ? ": " + string.Join("; ", notes) : ", unchanged since " + stored.When.ToString("yyyy-MM-dd")) + ".");
     }

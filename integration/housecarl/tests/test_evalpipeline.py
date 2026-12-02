@@ -1003,6 +1003,23 @@ def case_2340_a_lab_entry_with_no_lab_block_is_refused_in_one_sentence():
             raise AssertionError(f"{name}: accepted")
 
 
+def case_9001_controller_identity_uses_the_same_renamed_setting_as_its_child():
+    from unittest.mock import patch
+    old, new = "HOUSECARL_RUNCONTROL", "SKYWRIGHT_RUNCONTROL"
+    with patch.object(EP, "program_identity", side_effect=lambda name, path: {"path": str(path)}), \
+         patch.object(EP, "build_data_identity", return_value={}):
+        with patch.dict(os.environ, {old: "old-controller.exe", new: ""}):
+            try:
+                EP.controller_identities({})
+                raise AssertionError("old-only identity selection was accepted")
+            except SystemExit as ex:
+                assert str(ex) == f"{old} is set but SkyWright now reads {new}; rename the setting and try again.", ex
+        for legacy in ("", "old-controller.exe"):
+            with patch.dict(os.environ, {old: legacy, new: "selected-controller.exe"}):
+                got = EP.controller_identities({})
+                assert Path(got["runcontrol"]["path"]) == Path("selected-controller.exe"), got
+
+
 def main():
     for name, fn in sorted(((k, v) for k, v in globals().items() if k.startswith("case_")),
                            key=lambda kv: int(kv[0].split("_")[1])):

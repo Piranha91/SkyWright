@@ -57,7 +57,7 @@ internal sealed class OutputLocations
                                      !string.IsNullOrWhiteSpace(patchName), writes: null, naming?.RefuseTaken);
             var newFolder = Path.Combine(roots.ModsDir, ModFolderName(newStem));
             Directory.CreateDirectory(newFolder);
-            WriteOwnerMeta(newFolder, "(houseCARL output)");   // ownership marker; this folder may hold scripts / a .bsa / loose files, not an .esp
+            WriteOwnerMeta(newFolder, "(SkyWright output)");   // ownership marker; this folder may hold scripts / a .bsa / loose files, not an .esp
             return new RiderFolder(newFolder, newFolder, CreatedFresh: true, newStem);
         }
     }
@@ -80,7 +80,7 @@ internal sealed class OutputLocations
     }
 
     /// <summary>The MO2 mod-folder name for a patch stem; the prefix is the human-visible ownership signal, while the meta.ini marker is the structural one.</summary>
-    internal static string ModFolderName(string stem) => "houseCARL - " + stem;
+    internal static string ModFolderName(string stem) => "SkyWright - " + stem;
 
     /// <summary>The record lane's out_path=: the folder a new patch's own houseCARL folder is created in. The rule is
     /// housecarl-core's <see cref="OutputFolderPolicy"/>, the same one the workbench's Output Folder calls: the mods folder
@@ -118,7 +118,7 @@ internal sealed class OutputLocations
     static string FolderStem(string folderPath)
     {
         var name = Path.GetFileName(folderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        const string prefix = "houseCARL - ";
+        const string prefix = "SkyWright - ";
         return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name[prefix.Length..] : name;
     }
 
@@ -157,7 +157,7 @@ internal sealed class OutputLocations
             {
                 if (refuseTaken is { } r && stemFromCaller && s == stem)
                     throw new InvalidOperationException(
-                        $"{taken} — houseCARL won't auto-rename {r.Artifact}, whose exact basename is load-bearing, so " +
+                        $"{taken} — SkyWright won't auto-rename {r.Artifact}, whose exact basename is load-bearing, so " +
                         $"nothing was written. {r.Remedy}");
                 return false;
             }
@@ -230,7 +230,7 @@ internal sealed class OutputLocations
         // Ambiguous: refuse and name every candidate folder as a ready-to-paste into= value.
         if (byEsp.Count > 1)
             throw new InvalidOperationException(
-                $"cannot extend: {byEsp.Count} houseCARL folders carry '{espName}' — ambiguous, refusing to guess. " +
+                $"cannot extend: {byEsp.Count} SkyWright folders carry '{espName}' — ambiguous, refusing to guess. " +
                 "Pass the CONTAINING mod-folder name as into= to pick one (folder & plugin names need not match): " +
                 string.Join("  |  ", byEsp.Select(d => $"into=\"{Path.GetFileName(d)}\"")) + ".");
 
@@ -247,8 +247,8 @@ internal sealed class OutputLocations
                 // No fresh stem is handed back — two same-named plugins cannot both be active (#359) — and the
                 // in-place lane is not offered here, staying on the tool that declares it (Aaron, 2026-09-05).
                 throw new InvalidOperationException(ExtendRefusal(
-                    $"mod folder '{cand}' exists but was NOT created by houseCARL (no marker), so writing into it "
-                    + "would touch a mod houseCARL doesn't own (originals untouched, Q3)",
+                    $"mod folder '{cand}' exists but was NOT created by SkyWright (no marker), so writing into it "
+                    + "would touch a mod SkyWright doesn't own (originals untouched, Q3)",
                     noFreshRule,
                     OwnedPatchCandidates(roots, needEsp, stem),
                     riderNaming is { } fr
@@ -262,7 +262,7 @@ internal sealed class OutputLocations
         }
         // The fresh clause is the caller's own, and says to DROP into=, which every lane extends on (#357).
         throw new InvalidOperationException(ExtendRefusal(
-            $"no houseCARL patch named '{stem}' — no owned folder holds '{espName}' and none is named "
+            $"no SkyWright patch named '{stem}' — no owned folder holds '{espName}' and none is named "
             + $"'{ModFolderName(stem)}'"
             + (string.Equals(bareName, ModFolderName(stem), StringComparison.OrdinalIgnoreCase) ? "" : $" or '{bareName}'"),
             noFreshRule,
@@ -295,11 +295,11 @@ internal sealed class OutputLocations
                     + (candidates.BeyondCap > 0 ? $" (+{candidates.BeyondCap} more)" : ""));
         }
         else if (candidates.Unreachable > 0)
-            tries.Add($"renaming one of the {candidates.Unreachable} patch{(candidates.Unreachable == 1 ? "" : "es")} houseCARL owns "
+            tries.Add($"renaming one of the {candidates.Unreachable} patch{(candidates.Unreachable == 1 ? "" : "es")} SkyWright owns "
                     + "in MO2, since no single into= spelling reaches any of them (their folder and plugin names collide)");
         // A scan that threw must NOT say houseCARL owns nothing.
         else if (candidates.ScanFailed)
-            tries.Add("again once the mods folder can be read, since houseCARL could not scan it just now and so cannot "
+            tries.Add("again once the mods folder can be read, since SkyWright could not scan it just now and so cannot "
                     + "name a patch or tell whether it owns any");
         if (fresh is not null) tries.Add(fresh);
         // A lane with no fresh route, on an install owning nothing, otherwise stops dead (#359, #380).
@@ -310,7 +310,7 @@ internal sealed class OutputLocations
         // Each fact is its own clause and only the LAST takes "and", so two of them cannot stack into ", and … , and …".
         var facts = new List<string> { wentWrong };
         if (noFreshRule is not null) facts.Add(noFreshRule);
-        if (nothingOwned) facts.Add("houseCARL owns no patch " + (candidates.NeedEsp ? "holding a plugin yet" : "folder yet"));
+        if (nothingOwned) facts.Add("SkyWright owns no patch " + (candidates.NeedEsp ? "holding a plugin yet" : "folder yet"));
         var said = facts.Count == 1 ? facts[0]
                  : string.Join(", ", facts.Take(facts.Count - 1)) + ", and " + facts[^1];
         return "cannot extend: " + said + (tries.Count == 0 ? "." : "; try " + string.Join(", or ", tries) + ".");
@@ -444,7 +444,7 @@ internal sealed class OutputLocations
             "modid=0\r\n" +
             "version=1.0\r\n" +
             "category=0\r\n" +
-            "comments=Generated by houseCARL - load-order patch\r\n" +
+            "comments=Generated by SkyWright - load-order patch\r\n" +
             "\r\n" +
             HousecarlOwnerMeta.Section + "\r\n" +
             "generated=true\r\n" +

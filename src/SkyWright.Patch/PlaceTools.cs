@@ -15,14 +15,14 @@ public static class PlaceTools
 {
     [Description(
          "Place chosen copies of any Data-relative files (meshes, textures, scripts, sounds, interface files) into " +
-         "one new houseCARL-owned MO2 mod folder, so the copy you pick wins the virtual file system. The write " +
+         "one new SkyWright-owned MO2 mod folder, so the copy you pick wins the virtual file system. The write " +
          "counterpart to " + ToolNames.AssetStatus + ", which reports which copy wins now. One file is a set of " +
          "one; the same call shape places forty.\n\n" +
          "Destination — assets=, the set of destinations; kind= sets the FaceGen slot for every formid= member that " +
          "does not name its own.\n" +
          "Source — source_provider= names whose copy to read, once for the whole set or per member; a member's own " +
          "source= names one exact file.\n" +
-         "Lane — patch= names the new mod folder | into= adds to an existing houseCARL patch folder.\n" +
+         "Lane — patch= names the new mod folder | into= adds to an existing SkyWright patch folder.\n" +
          "Transport — format= | max_chars=.\n\n" +
          "The write is atomic and originals are never touched. The placed copies do not win until you enable the " +
          "mod in MO2, and the response says so. A new folder registers at MO2's highest priority, so enabling it is " +
@@ -43,9 +43,9 @@ public static class PlaceTools
             string? source_provider = null,
         [Description("Optional. Which FaceGen file every formid member places when the member does not say: 'mesh' (the head .nif) or 'tint' (the face .dds). Omit to place both. Ignored by path members. A member's own kind overrides this, but once this is set no member can get back to both, so for a mixed set leave it omitted and set kind per member.")]
             string? kind = null,
-        [Description("Optional. Base name for the new houseCARL mod folder the files land in (default 'houseCARL_Assets'); auto-suffixed if taken, so a prior folder is never overwritten. Refused with into=.")]
+        [Description("Optional. Base name for the new SkyWright mod folder the files land in (default 'SkyWright_Assets'); auto-suffixed if taken, so a prior folder is never overwritten. Refused with into=.")]
             string? patch = null,
-        [Description("Optional. Filename of an existing houseCARL patch mod to place into instead of a fresh folder, to add to it across calls. Found by the plugin's filename even if its MO2 mod folder was renamed; when two patches share a filename, pass the mod-folder name instead (folder and plugin names need not match).")]
+        [Description("Optional. Filename of an existing SkyWright patch mod to place into instead of a fresh folder, to add to it across calls. Found by the plugin's filename even if its MO2 mod folder was renamed; when two patches share a filename, pass the mod-folder name instead (folder and plugin names need not match).")]
             string? into = null,
         [Description("Optional. 'text' (default) | 'json' (the same data, machine-readable, with the accounting and the enable-and-sort instruction in the document).")]
             string? format = null,
@@ -373,7 +373,7 @@ static class PlaceWire
 /// <summary>One destination off the wire: a FormID (+ optional slot) or a Data-relative path, plus the optional per-member source and pole; either pole may be given once for the whole set.</summary>
 public sealed record PlaceTarget
 {
-    [JsonPropertyName("formid"), Description("The NPC's FormID 'XXXXXX:Plugin.esp'; houseCARL computes the FaceGen path. Provide this or path.")]
+    [JsonPropertyName("formid"), Description("The NPC's FormID 'XXXXXX:Plugin.esp'; SkyWright computes the FaceGen path. Provide this or path.")]
     public string? Formid { get; init; }
 
     [JsonPropertyName("kind"), Description("With formid: 'mesh' (head .nif) or 'tint' (face .dds). Omit to take the call's kind=, or both if that is omitted too. Ignored with path.")]

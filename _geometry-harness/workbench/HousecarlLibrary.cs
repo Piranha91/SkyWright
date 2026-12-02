@@ -35,12 +35,12 @@ internal sealed class HousecarlLibrary : IDisposable
     internal string Invoke(string tool, IReadOnlyDictionary<string, object?> args, CancellationToken ct = default)
     {
         if (OnWindowThread())
-            throw new InvalidOperationException($"houseCARL's {tool} was called on a window's thread, where it would freeze the window; this is a fault in SkyWright, not in your load order.");
+            throw new InvalidOperationException($"SkyWright's {tool} was called on a window's thread, where it would freeze the window; this is a fault in SkyWright, not in your load order.");
         _use.EnterReadLock();
         try
         {
             if (_disposed != 0)
-                throw new InvalidOperationException($"houseCARL's {tool} was called after its profile was closed; open the profile again.");
+                throw new InvalidOperationException($"SkyWright's {tool} was called after its profile was closed; open the profile again.");
             return HousecarlCalls.Invoke(_svc, tool, args, ct);
         }
         finally { _use.ExitReadLock(); }
@@ -97,7 +97,7 @@ internal sealed class HousecarlLibrary : IDisposable
     public void Dispose()
     {
         if (OnWindowThread())
-            throw new InvalidOperationException("houseCARL's service was closed on a window's thread, where it would freeze the window until its calls end; this is a fault in SkyWright.");
+            throw new InvalidOperationException("SkyWright's service was closed on a window's thread, where it would freeze the window until its calls end; this is a fault in SkyWright.");
         _use.EnterWriteLock();
         try { if (_disposed != 0) return; _disposed = 1; _svc.Dispose(); }
         finally { _use.ExitWriteLock(); }

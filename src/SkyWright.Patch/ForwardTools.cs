@@ -18,7 +18,7 @@ public static class ForwardTools
          "that plugin's version, not the winner's, becomes the patch's content. Use it to re-assert an earlier mod's " +
          "version over a later override, or to revert a record to vanilla by naming a master (Skyrim.esm, " +
          "Update.esm, …) as source=. It does not edit fields; that is " + ToolNames.Apply + ".\n\n" +
-         "What to copy: formids=, all from one source=. Where it lands: a new patch (patch=), an existing houseCARL " +
+         "What to copy: formids=, all from one source=. Where it lands: a new patch (patch=), an existing SkyWright " +
          "patch (into=), or a plugin's own file (in_place= with acknowledge=); naming two lanes is refused. dry_run= " +
          "previews. How it reads back: readback=, format=, max_chars=.\n\n" +
          "All or nothing: if any record is rejected, the whole call is refused with a reason per record and nothing " +
@@ -65,7 +65,7 @@ public static class ForwardTools
         bool hasInto = !string.IsNullOrWhiteSpace(into);
         bool hasInPlace = !string.IsNullOrWhiteSpace(in_place);
         if (hasInto && hasInPlace)
-            return Refuse("into= and in_place= are different lanes — into= EXTENDS a houseCARL patch, in_place= rewrites an existing plugin's own file. Name one.");
+            return Refuse("into= and in_place= are different lanes — into= EXTENDS a SkyWright patch, in_place= rewrites an existing plugin's own file. Name one.");
         if (LaneSentences.PatchIntoRefusal(patchName, into) is { } patchInto)
             return Refuse(patchInto);
         if (hasPatch && hasInPlace)

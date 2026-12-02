@@ -17,7 +17,7 @@ public static class HousecarlRulebook
         lock (Gate)
         {
             if (_path is not null && !string.Equals(_path, full, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"houseCARL's rulebook in this program is '{_path}', and a read or write asked for '{full}'; start the program again to use another rulebook.");
+                throw new InvalidOperationException($"SkyWright's rulebook in this program is '{_path}', and a read or write asked for '{full}'; start the program again to use another rulebook.");
             CorpusRulebook.CorpusPath = _path = full;
         }
     }

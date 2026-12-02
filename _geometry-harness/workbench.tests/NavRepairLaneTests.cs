@@ -177,10 +177,10 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         // CORRECTED (r13, wording 1): the outcome first (the re-check's verdicts, whether anything is new), then the plugin and
         // its mod folder, not a path; the read-back detail is in the Log and the state's readBack, not here
         var wsaid = P(wr, "said").GetString()!;
-        Assert.Matches(@"^repair written: \d+ findings? repaired(; [^.]+)?; nothing is new with the patch\. Wrote WbNavRepair\.esp in the mod folder 'houseCARL - WbNavRepair' in the Output Folder\. It reads back as planned \(the details are in the Log\)\. Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2\.$", wsaid);
+        Assert.Matches(@"^repair written: \d+ findings? repaired(; [^.]+)?; nothing is new with the patch\. Wrote WbNavRepair\.esp in the mod folder 'SkyWright - WbNavRepair' in the Output Folder\. It reads back as planned \(the details are in the Log\)\. Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2\.$", wsaid);
         foreach (var word in new[] { _w.Output, "(s)", "winner", "forwarded" }) Assert.DoesNotContain(word, wsaid);
         var w = P(P(await Ok("workbench_state", A(("project", new[] { "repair" }))), "repair"), "written");
-        var esp = Path.GetFullPath(Path.Combine(_w.Output, "houseCARL - WbNavRepair", "WbNavRepair.esp"));
+        var esp = Path.GetFullPath(Path.Combine(_w.Output, "SkyWright - WbNavRepair", "WbNavRepair.esp"));
         Assert.Equal(esp, Path.GetFullPath(P(w, "patch").GetString()!), ignoreCase: true);
         Assert.True(File.Exists(esp), $"no patch at {esp}");
         Assert.Equal(NavRepairWorld.Plugins.Length, Directory.GetDirectories(Path.Combine(_w.Instance, "mods")).Length);
@@ -197,7 +197,7 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         // extended (r12, defect 2): the houseCARL writer's patch is taken back too; what the write made in its own new folder
         // goes, and the Output Folder is byte for byte as before the write
         var tb = await Ok("workbench_act", A(("verb", "repair_take_back")));
-        Assert.StartsWith("took back the repair: removed WbNavRepair.esp and its mod folder 'houseCARL - WbNavRepair'", P(tb, "said").GetString());
+        Assert.StartsWith("took back the repair: removed WbNavRepair.esp and its mod folder 'SkyWright - WbNavRepair'", P(tb, "said").GetString());
         Assert.Equal(outputBefore, Listing(_w.Output));
     }
 
@@ -223,13 +223,13 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         Assert.True(changed >= 1, "the desk did not raise Changed, so the window's Take back button stays off");
         Assert.False(err, $"the write of a patch now in the Output Folder was answered as a refusal: {text}");
         var said = P(JsonDocument.Parse(text).RootElement, "said").GetString()!;
-        Assert.Equal($"repair written, not checked: WbNavRbFail.esp was written in the mod folder 'houseCARL - WbNavRbFail' in the Output Folder, but its check could not finish (navownprobe is not built at '{_probeAt}'; build _geometry-harness/navownprobe in Release first); use Take back repair to remove it.", said);
+        Assert.Equal($"repair written, not checked: WbNavRbFail.esp was written in the mod folder 'SkyWright - WbNavRbFail' in the Output Folder, but its check could not finish (navownprobe is not built at '{_probeAt}'; build _geometry-harness/navownprobe in Release first); use Take back repair to remove it.", said);
         var w = P(P(await Ok("workbench_state", A(("project", new[] { "repair" }))), "repair"), "written");
-        Assert.Equal(Path.GetFullPath(Path.Combine(_w.Output, "houseCARL - WbNavRbFail", "WbNavRbFail.esp")), Path.GetFullPath(P(w, "patch").GetString()!), ignoreCase: true);
+        Assert.Equal(Path.GetFullPath(Path.Combine(_w.Output, "SkyWright - WbNavRbFail", "WbNavRbFail.esp")), Path.GetFullPath(P(w, "patch").GetString()!), ignoreCase: true);
         Assert.False(P(w, "checkFinished").GetBoolean());
         Assert.StartsWith("navownprobe is not built at", P(w, "checkNotFinished").GetString());
         var tb = P(await Ok("workbench_act", A(("verb", "repair_take_back"))), "said").GetString()!;
-        Assert.StartsWith("took back the repair: removed WbNavRbFail.esp and its mod folder 'houseCARL - WbNavRbFail'", tb);
+        Assert.StartsWith("took back the repair: removed WbNavRbFail.esp and its mod folder 'SkyWright - WbNavRbFail'", tb);
         Assert.Equal(before, Listing(_w.Output));
     }
 
@@ -250,17 +250,17 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         Assert.True(changed >= 1, "the desk did not raise Changed");
         Assert.False(err, $"answered as a refusal: {text}");
         var said = P(JsonDocument.Parse(text).RootElement, "said").GetString()!;
-        Assert.StartsWith("repair written, not checked: WbNavRcFail.esp was written in the mod folder 'houseCARL - WbNavRcFail' in the Output Folder, but its check could not finish (the re-check could not run (exit 3); its log is ", said);
+        Assert.StartsWith("repair written, not checked: WbNavRcFail.esp was written in the mod folder 'SkyWright - WbNavRcFail' in the Output Folder, but its check could not finish (the re-check could not run (exit 3); its log is ", said);
         Assert.EndsWith(": stand-in navownprobe: no re-check here); use Take back repair to remove it.", said);
         // The first write already has the right parent; no second write or corrective read-back is made.
         var dir = Directory.GetDirectories(Path.Combine(_w.Root, "work"), "repair-write-*").OrderBy(d => d, StringComparer.Ordinal).Last();
         Assert.True(File.Exists(Path.Combine(dir, "readback-applied.json")), $"no read-back in {dir}");
         Assert.False(File.Exists(Path.Combine(dir, "readback.json")));
-        var esp = Path.Combine(_w.Output, "houseCARL - WbNavRcFail", "WbNavRcFail.esp");
+        var esp = Path.Combine(_w.Output, "SkyWright - WbNavRcFail", "WbNavRcFail.esp");
         var recorded = desk.Made!.Files.Single(f => string.Equals(Path.GetFullPath(f.Path), Path.GetFullPath(esp), StringComparison.OrdinalIgnoreCase)).Sha256;
         Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(esp))), recorded, ignoreCase: true);
         var tb = P(await Ok("workbench_act", A(("verb", "repair_take_back"))), "said").GetString()!;
-        Assert.StartsWith("took back the repair: removed WbNavRcFail.esp and its mod folder 'houseCARL - WbNavRcFail'", tb);
+        Assert.StartsWith("took back the repair: removed WbNavRcFail.esp and its mod folder 'SkyWright - WbNavRcFail'", tb);
         Assert.Equal(before, Listing(_w.Output));
     }
 

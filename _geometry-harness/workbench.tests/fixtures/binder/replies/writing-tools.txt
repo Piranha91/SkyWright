@@ -10,7 +10,7 @@ epoch=<epoch>
 == apply
 reply:
 wrote WbBinder.esp (new patch; 331 bytes)
-mod folder: houseCARL - WbBinder  — enable it in MO2 to use the patch; MO2 adds a newly activated plugin at the END of the load order, so it overrides what is already there
+mod folder: SkyWright - WbBinder  — enable it in MO2 to use the patch; MO2 adds a newly activated plugin at the END of the load order, so it overrides what is already there
 masters: HcWbWorld.esm
 1 edit:
   PlacedObject 000810:HcWbWorld.esm  Set Placement.Position = 512,-256,71  -> 512,-256,71
@@ -22,7 +22,7 @@ meta.ini 234 8a14d84021f63d0da9c0cd7c75768fcb036d8c59784a62ac62d7f8d31b2bbe2b
 == apply into
 reply:
 extended WbBinder.esp (existing patch grown; 331 bytes)
-mod folder: houseCARL - WbBinder
+mod folder: SkyWright - WbBinder
 masters: HcWbWorld.esm
 1 edit:
   PlacedObject 000810:HcWbWorld.esm  Set Placement.Position = 512,-256,72  -> 512,-256,72
@@ -43,7 +43,7 @@ epoch=<epoch>
 == remove
 reply:
 removed 2 records from WbBinder.esp (42 bytes; 0 records remain)
-mod folder: houseCARL - WbBinder
+mod folder: SkyWright - WbBinder
   - PlacedObject 000810:HcWbWorld.esm  HcWbRef
   - Cell 000802:HcWbWorld.esm  HcWbCell
 masters: (none)

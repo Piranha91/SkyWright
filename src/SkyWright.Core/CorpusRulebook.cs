@@ -564,7 +564,7 @@ public sealed class CorpusRulebook
             return $"'{leaf.Name}' is a discriminator on '{owner.Name}' — its value is fixed by which arm is selected. " +
                    "To change it, Set the parent polymorphic field to a different arm (P-DISC).";
         return $"'{leaf.Name}' on '{owner.Name}' is not writable — Mutagen exposes no setter (computed / discriminator / " +
-               "no-mutable-interface). houseCARL faithfully reports Mutagen's writability; this is not a houseCARL gap.";
+               "no-mutable-interface). SkyWright faithfully reports Mutagen's writability; this is not a SkyWright gap.";
     }
 
     // ---- value / key legality ----
@@ -579,7 +579,7 @@ public sealed class CorpusRulebook
                 return $"'{req.Value}' for '{leaf.Name}': a '@editorid' reference names a record being created in the " +
                        "SAME " + ToolNames.Create + " call — when editing an existing record " +
                        "there are no same-call creations to point at. Use the target's FormID (a record already " +
-                       "written into a houseCARL patch is addressable by FormID with into= that patch).";
+                       "written into a SkyWright patch is addressable by FormID with into= that patch).";
             // The singular value must land on a FormLink TARGET — a singular formlink leaf or a formlink-element list.
             var onFormLink = leaf.Cardinality == "formlink"
                           || (leaf.Cardinality == "list" && leaf.FormLinkTarget is not null);
@@ -611,7 +611,7 @@ public sealed class CorpusRulebook
                 return $"a '@editorid' reference for '{leaf.Name}' names a record being created in the SAME " +
                        ToolNames.Create + " call — when editing an existing record there " +
                        "are no same-call creations to point at. Use the target's FormID (a record already written " +
-                       "into a houseCARL patch is addressable by FormID with into= that patch).";
+                       "into a SkyWright patch is addressable by FormID with into= that patch).";
             if (!(req.Verb == "ReplaceAll" && leaf.Cardinality == "list" && leaf.FormLinkTarget is not null))
                 return $"a '@editorid' same-call reference for '{leaf.Name}' is only supported as an Add value or a " +
                        $"ReplaceAll value on a FormLink list (the verb was '{req.Verb}', '{leaf.Name}' is a {leaf.Cardinality}).";

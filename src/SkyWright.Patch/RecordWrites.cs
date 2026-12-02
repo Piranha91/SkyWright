@@ -76,10 +76,10 @@ internal sealed partial class RecordWrites
                 "in_place=true requires target=<plugin filename> — name the existing plugin to edit in place. (Omit in_place to write a new patch instead — the default, originals untouched.)");
         if (inPlace && !string.IsNullOrWhiteSpace(into))
             return WritePatchBuilder.PatchOutcome.Fail(
-                "in_place=true and into= are mutually exclusive: into= EXTENDS a houseCARL patch, while in_place edits an existing plugin in place. Use one lane or the other.");
+                "in_place=true and into= are mutually exclusive: into= EXTENDS a SkyWright patch, while in_place edits an existing plugin in place. Use one lane or the other.");
         if (!inPlace && !string.IsNullOrWhiteSpace(target))
             return WritePatchBuilder.PatchOutcome.Fail(
-                "target= is only meaningful with in_place=true (it names the plugin to edit in place). For the default patch lane omit target=; use into= to extend an existing houseCARL patch.");
+                "target= is only meaningful with in_place=true (it names the plugin to edit in place). For the default patch lane omit target=; use into= to extend an existing SkyWright patch.");
 
         // Map every op to a core PatchEdit, collecting ALL parse problems first; outside the write gate.
         var edits = new List<WritePatchBuilder.PatchEdit>(ops.Count);
@@ -439,7 +439,7 @@ internal sealed partial class RecordWrites
     /// <summary>The first-touch in-place consent prompt for a PLUGIN: the shared lead plus the plugin-specific trade-off, waiving the CONSENT axis only.</summary>
     static string InPlaceHandshakeText(string pluginName, string path) =>
         InPlaceConsent.HandshakeLead(pluginName, path, "plugin", "writes to") +
-        "  • houseCARL re-lays-out the WHOLE plugin the way xEdit/CK do on save (every record re-serialized), VERIFIES the records you edit, and trusts Mutagen for the rest.\n" +
+        "  • SkyWright re-lays-out the WHOLE plugin the way xEdit/CK do on save (every record re-serialized), VERIFIES the records you edit, and trusts Mutagen for the rest.\n" +
         "  • It still refuses, before writing, a file it can't parse, a localized plugin, a write that would drop or resize a subrecord, and a plugin with a header version below 1.71 that defines records of its own below 0x800 (vanilla / Creation Club: you override those, you don't edit them).\n" +
         "  • The default lane (a NEW patch, originals untouched) stays the recommended way — this is the explicit opt-in.\n" +
         "Re-call the SAME edit with acknowledge=true to proceed.";
@@ -539,17 +539,17 @@ internal sealed partial class RecordWrites
         // In-place is the explicit, named-file opt-in, with the same contract as ApplyEdits.
         if (inPlace && string.IsNullOrWhiteSpace(target))
             return WritePatchBuilder.RemovalOutcome.Fail(
-                "in_place=true requires target=<plugin filename> — name the existing plugin to remove the record from in place. (Omit in_place to drop the record from a houseCARL patch instead — the default.)");
+                "in_place=true requires target=<plugin filename> — name the existing plugin to remove the record from in place. (Omit in_place to drop the record from a SkyWright patch instead — the default.)");
         if (inPlace && !string.IsNullOrWhiteSpace(patch))
             return WritePatchBuilder.RemovalOutcome.Fail(
-                "in_place=true and patch= are mutually exclusive: patch= drops a record from a houseCARL patch, while in_place removes it from an existing plugin in place. Use one lane or the other.");
+                "in_place=true and patch= are mutually exclusive: patch= drops a record from a SkyWright patch, while in_place removes it from an existing plugin in place. Use one lane or the other.");
         if (!inPlace && !string.IsNullOrWhiteSpace(target))
             return WritePatchBuilder.RemovalOutcome.Fail(
-                "target= is only meaningful with in_place=true (it names the plugin to remove from in place). For the default lane omit target=; use patch= to name the houseCARL patch.");
+                "target= is only meaningful with in_place=true (it names the plugin to remove from in place). For the default lane omit target=; use patch= to name the SkyWright patch.");
         if (!inPlace && string.IsNullOrWhiteSpace(patch))
             // housecarl_remove answers a lane-less call in its own words before reaching here.
             return WritePatchBuilder.RemovalOutcome.Fail(
-                "patch is required — name the houseCARL patch to remove the record from (removal only targets a patch that already carries it).");
+                "patch is required — name the SkyWright patch to remove the record from (removal only targets a patch that already carries it).");
 
         // Parse every formid first, collecting ALL problems (all-or-nothing, like the edit path). Pure — outside the gate.
         var keys = new List<FormKey>(formids.Count);
@@ -652,10 +652,10 @@ internal sealed partial class RecordWrites
                 "in_place=true requires target=<plugin filename> — name the existing plugin to forward into in place. (Omit in_place to write a new patch instead — the default, originals untouched.)");
         if (inPlace && !string.IsNullOrWhiteSpace(into))
             return WritePatchBuilder.ForwardOutcome.Fail(
-                "in_place=true and into= are mutually exclusive: into= EXTENDS a houseCARL patch, while in_place forwards into an existing plugin in place. Use one lane or the other.");
+                "in_place=true and into= are mutually exclusive: into= EXTENDS a SkyWright patch, while in_place forwards into an existing plugin in place. Use one lane or the other.");
         if (!inPlace && !string.IsNullOrWhiteSpace(target))
             return WritePatchBuilder.ForwardOutcome.Fail(
-                "target= is only meaningful with in_place=true (it names the plugin to forward into in place). For the default patch lane omit target=; use into= to extend an existing houseCARL patch.");
+                "target= is only meaningful with in_place=true (it names the plugin to forward into in place). For the default patch lane omit target=; use into= to extend an existing SkyWright patch.");
 
         // Parse every formid first, collecting all problems, like the edit and remove paths. Pure, so outside the gate.
         var fp = fromPlugin.Trim();
@@ -791,10 +791,10 @@ internal sealed partial class RecordWrites
             if (!Directory.Exists(folder))
                 throw new InvalidOperationException($"cannot extend: the folder '{folder}' does not exist; write the patch first with patch= and out_path=.");
             if (!HousecarlOwnerMeta.MarksOwned(folder))
-                throw new InvalidOperationException($"cannot extend: '{folder}' carries no houseCARL ownership marker (meta.ini [houseCARL] generated=true), so houseCARL will not write into it; give the folder of a patch houseCARL wrote.");
+                throw new InvalidOperationException($"cannot extend: '{folder}' carries no SkyWright ownership marker (meta.ini [SkyWright] generated=true), so SkyWright will not write into it; give the folder of a patch SkyWright wrote.");
             var sole = SoleEspInFolder(folder, out var why);
             if (sole is not null) return sole;
-            throw new InvalidOperationException($"cannot extend: houseCARL folder '{folder}' {why}.");
+            throw new InvalidOperationException($"cannot extend: SkyWright folder '{folder}' {why}.");
         }
 
         // out_path=: the folder a NEW patch's own houseCARL folder is created in, instead of ModsDir
@@ -813,7 +813,7 @@ internal sealed partial class RecordWrites
             if (File.Exists(direct)) return direct;
             var sole = SoleEspInFolder(folder, out var why);
             if (sole is not null) return sole;
-            throw new InvalidOperationException($"cannot extend: houseCARL folder '{Path.GetFileName(folder)}' {why}.");
+            throw new InvalidOperationException($"cannot extend: SkyWright folder '{Path.GetFileName(folder)}' {why}.");
         }
 
         extend = false;

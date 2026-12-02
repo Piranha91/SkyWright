@@ -42,7 +42,7 @@ internal sealed class InPlaceConsent(UserConfigStore store)
         }
         catch (Exception ex)
         {
-            why = $"in-place refused: the target's folder '{dir}' is not writable ({ex.GetType().Name}: {ex.Message}) — houseCARL " +
+            why = $"in-place refused: the target's folder '{dir}' is not writable ({ex.GetType().Name}: {ex.Message}) — SkyWright " +
                   "won't degrade to a non-atomic write. Make the mod folder writable (or move the plugin somewhere writable) and retry. Nothing written.";
             return true;
         }
@@ -53,6 +53,6 @@ internal sealed class InPlaceConsent(UserConfigStore store)
     internal static string HandshakeLead(string name, string path, string subject, string verb) =>
         $"in-place edit of '{name}' — first-time confirmation (shown until an in-place write to this {subject} LANDS; " +
         "a call that is refused records nothing, so you may see this again):\n" +
-        $"  • This {verb} your ORIGINAL file ({path}) — not a copy. houseCARL keeps NO backup or undo and cannot " +
+        $"  • This {verb} your ORIGINAL file ({path}) — not a copy. SkyWright keeps NO backup or undo and cannot " +
         "restore what it overwrites, so keep your own.\n";
 }
