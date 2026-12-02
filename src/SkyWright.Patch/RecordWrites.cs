@@ -794,7 +794,8 @@ internal sealed partial class RecordWrites
             if (!Directory.Exists(folder))
                 throw new InvalidOperationException($"cannot extend: the folder '{folder}' does not exist; write the patch first with patch= and out_path=.");
             if (!HousecarlOwnerMeta.MarksOwned(folder))
-                throw new InvalidOperationException($"cannot extend: '{folder}' carries no SkyWright ownership marker (meta.ini [SkyWright] generated=true), so SkyWright will not write into it; give the folder of a patch SkyWright wrote.");
+                // One sentence for both routes here, extending and undoing: an old [houseCARL] mark is another tool's.
+                throw new InvalidOperationException($"'{folder}' was not written by SkyWright (it has no SkyWright patch mark), so SkyWright will not change or undo it; write a new patch instead, or disable or remove that folder in MO2 yourself.");
             var sole = SoleEspInFolder(folder, out var why);
             if (sole is not null) return sole;
             throw new InvalidOperationException($"cannot extend: SkyWright folder '{folder}' {why}.");

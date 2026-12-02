@@ -270,13 +270,16 @@ public sealed partial class InProcessStrictTests
         foreach (var into in new[] { Path.GetFileName(legacy), legacy })
         {
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CommitAsync(edit, "unused", dryRun: false, into: into));
-            Assert.Contains("cannot extend", ex.Message);
+            Assert.Contains(into == legacy ? "was not written by SkyWright" : "cannot extend", ex.Message);
             Assert.Contains("SkyWright", ex.Message);
+            Assert.DoesNotContain("generated=true", ex.Message);
             Assert.DoesNotContain('\n', ex.Message);
             NothingWritten();
         }
+        // the undo says it will not undo a folder it did not write, and what the modder can do instead
         var undo = await Assert.ThrowsAsync<InvalidOperationException>(() => p.RevertWrittenAsync(TiltedRefWorld.Ref, legacy));
-        Assert.Contains("cannot extend", undo.Message);
+        Assert.Contains($"'{legacy}' was not written by SkyWright (it has no SkyWright patch mark), so SkyWright will not change or undo it; write a new patch instead, or disable or remove that folder in MO2 yourself.", undo.Message);
+        Assert.DoesNotContain("cannot extend", undo.Message);
         Assert.DoesNotContain('\n', undo.Message);
         NothingWritten();
         foreach (var name in new[] { "Legacy", "Taken" })
