@@ -202,6 +202,19 @@ public sealed class PluginEditNoteTests : IDisposable
     }
 
     [Fact]
+    public async Task Revert_returns_the_header_with_everything_else()
+    {
+        Describe(Authors);
+        var before = File.ReadAllBytes(_w.EditPath);
+        await using var w = Writer();
+        var (_, done) = await ExistingPluginWriteTests.Into(w, Move(77f), EditWorld.Edit, dryRun: false, On);
+        Assert.Equal(Authors + "\r\n" + PluginEditNote.Line(DateTime.Now), Header(_w.EditPath).Description);   // the note in between
+        Assert.StartsWith($"Returned {EditWorld.Edit} to its backup from ", ExistingPlugin.Undo(done!));
+        Assert.Equal(before, File.ReadAllBytes(_w.EditPath));
+        Assert.Equal(Authors, Header(_w.EditPath).Description);
+    }
+
+    [Fact]
     public async Task The_dry_run_writes_no_note()
     {
         Describe(Authors);
