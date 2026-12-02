@@ -319,6 +319,14 @@ internal static class Shell
 
     /// <summary>The rule, apart from the window: no scan, unchanged; else the modder is asked (<paramref name="ask"/>: true
     /// for "Stop the scan and close").</summary>
+    /// <summary>After the deferred scan question (outside the Closing event): Close closes the window now, Keep leaves
+    /// it open, Stop goes on to stop the scan (true).</summary>
+    internal static bool StopAfterAsk(ScanCloseChoice choice, Action close)
+    {
+        if (choice == ScanCloseChoice.Close) close();
+        return choice == ScanCloseChoice.Stop;
+    }
+
     internal static ScanCloseChoice ScanClose(bool scanRunning, Func<bool> ask) =>
         !scanRunning ? ScanCloseChoice.Close : ask() ? ScanCloseChoice.Stop : ScanCloseChoice.Keep;
 
@@ -341,8 +349,9 @@ internal static class Shell
             try
             {
                 if (OtherCloseQuestion?.Invoke() == true) return;
-                // Keep scanning keeps the window open, even when the scan ended while it was asked (as WriteCloser decides)
-                if (ScanClose(Launcher.RunTask is { IsCompleted: false }, AskStopScan) != ScanCloseChoice.Stop) return;
+                // Keep scanning keeps the window open, even when the scan ended while it was asked (as WriteCloser decides);
+                // a scan that ended before this deferred question: nothing to ask, the close the modder asked for goes on
+                if (!StopAfterAsk(ScanClose(Launcher.RunTask is { IsCompleted: false }, AskStopScan), () => Window.Close())) return;
                 _scanStopping = true;
                 SetBanner("Stopping the scan and every check it started, then closing…");
                 WorkbenchHost.Say("closing: " + await Launcher.StopForClose());

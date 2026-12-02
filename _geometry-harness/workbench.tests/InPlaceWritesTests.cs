@@ -803,6 +803,17 @@ public sealed class InPlaceWritesTests : IDisposable
     static bool Ask(WriteCloser c) => Of.TryGetValue(c, out var w) ? w.Request(c) : c.Closing();
 
     [Fact]
+    public void With_no_scene_the_deferred_scan_question_closes_when_the_scan_had_ended_keeps_on_keep_and_stops_on_stop()
+    {
+        int closes = 0;
+        Assert.False(Shell.StopAfterAsk(Shell.ScanClose(false, () => throw new InvalidOperationException("asked with no scan")), () => closes++));
+        Assert.True(closes == 1, "the window stayed open with no question after the scan had ended");
+        Assert.False(Shell.StopAfterAsk(Shell.ScanClose(true, () => false), () => closes++));
+        Assert.True(Shell.StopAfterAsk(Shell.ScanClose(true, () => true), () => closes++));
+        Assert.Equal(1, closes);
+    }
+
+    [Fact]
     public void The_hosts_closing_handler_leaves_a_close_alone_unless_its_scene_is_current_and_cancels_only_when_told()
     {
         var s = Scene();
