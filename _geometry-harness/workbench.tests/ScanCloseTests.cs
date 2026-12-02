@@ -322,6 +322,50 @@ public sealed class ScanCloseTests
             + Path.Combine(l.RunFolder!, "pipeline.log") + ".", l.ScanLogLine);
     });
 
+    /// <summary>Review of the stop follow-ups, must-fix 2: a Continue whose first step leaves a program whose stop SkyWright
+    /// cannot confirm goes no further (that program may still be writing the evaluation folder the next step would use):
+    /// the scan is refused with the unconfirmed sentence, and nothing after resume starts. The stop here is real; only its
+    /// answer is made unconfirmed (<see cref="Launcher.LaunchStep"/>).</summary>
+    [Fact]
+    public Task A_continue_goes_no_further_after_a_program_whose_stop_is_not_confirmed() => WithContinueOffered(async (l, root) =>
+    {
+        File.WriteAllText(Path.Combine(root, "resume-leaves"), "");
+        const string how = "test: the stop's answer is made unconfirmed";
+        l.LaunchStep = psi =>
+        {
+            var r = Launcher.Launch(psi);
+            return new Launcher.Launched { Process = r.Process, Out = r.Out, Err = r.Err, Wait = r.Wait, TreeEmpty = r.TreeEmpty, Untied = r.Untied, Hold = r,
+                StopTree = s => { var got = r.StopTree(s); return (false, $"{how} ({got.How})"); } };
+        };
+        l.Continue();
+        await l.RunTask!.WaitAsync(SettleBound + TimeSpan.FromSeconds(20));
+        Assert.Equal(new[] { "run", "resume" }, Verbs(root));
+        Assert.Equal("refused", l.RunState);
+        Assert.Equal(Launcher.LeftoverUnconfirmedLine, l.RunRefusal);
+        Assert.Equal(Launcher.LeftoverUnconfirmedLine, l.AfterScanNote);
+        Assert.Equal(Launcher.LeftoverUnconfirmedLine, Assert.Throws<InvalidOperationException>(() => l.Run()).Message);
+        Assert.Contains(how, File.ReadAllText(l.ScanLog!));
+    });
+
+    /// <summary>Review of the stop follow-ups, must-fix 2: once SkyWright could not make sure a program a scan left running
+    /// has ended, a later step's leftover that it did stop never replaces that sentence under Details.</summary>
+    [Fact]
+    public void An_unconfirmed_leftover_note_is_not_replaced_by_a_later_confirmed_one()
+    {
+        var l = new Launcher();
+        using var ended = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!;
+        ended.WaitForExit();
+        using (var first = new Launcher.Launched { Process = ended, Out = TextReader.Null, Err = TextReader.Null, Wait = () => 0, TreeEmpty = _ => false, StopTree = _ => (false, "test: not confirmed") })
+            l.WaitAndSettle(first, Array.Empty<Task>());
+        Assert.Equal(Launcher.LeftoverUnconfirmedLine, l.AfterScanNote);
+        using var ended2 = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!;
+        ended2.WaitForExit();
+        using (var second = new Launcher.Launched { Process = ended2, Out = TextReader.Null, Err = TextReader.Null, Wait = () => 0, TreeEmpty = _ => false, StopTree = _ => (true, "test: confirmed") })
+            l.WaitAndSettle(second, Array.Empty<Task>());
+        Assert.Equal(Launcher.LeftoverUnconfirmedLine, l.AfterScanNote);
+        Assert.Equal(Launcher.LeftoverUnconfirmedLine, Assert.Throws<InvalidOperationException>(() => l.Run()).Message);
+    }
+
     /// <summary>SkyWright's process ending (a crash, the task manager): Windows closes the job's last handle, which ends
     /// every process in it. Closing the handle here is that same event; the guard child-runner ends a real holder process.</summary>
     [Fact]
