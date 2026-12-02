@@ -928,6 +928,35 @@ public sealed class ExistingPluginWriteTests : IDisposable
     }
 
     [Fact]
+    public async Task The_master_gate_sits_on_the_write_itself_so_no_route_into_a_plugin_skips_it()
+    {
+        // one active plugin built on EditMe.esp
+        var edit = ModKey.FromFileName(EditWorld.Edit);
+        var c = new SkyrimMod(ModKey.FromFileName("Child1.esp"), SkyrimRelease.SkyrimSE);
+        c.Statics.Add(new Static(new FormKey(edit, 0x800), SkyrimRelease.SkyrimSE) { EditorID = "EditMeOwn" });
+        var dir = Path.Combine(_w.Mods, "Child1");
+        Directory.CreateDirectory(dir);
+        c.BeginWrite.ToPath(Path.Combine(dir, "Child1.esp")).WithLoadOrder(EditWorld.Master, edit)
+            .WithKnownMasters(new KeyedMasterStyle(EditWorld.Master, MasterStyle.Full), new KeyedMasterStyle(edit, MasterStyle.Full)).Write();
+        _w.Enable("Child1", "Child1.esp");
+        var before = Sha(_w.EditPath);
+        await using var w = Writer();
+        // the write route itself, with neither a question nor a confirm (a route that would skip the window's gate)
+        var refused = await Record.ExceptionAsync(() => Into(w, Move(84f), EditWorld.Edit, dryRun: false, On));
+        Assert.StartsWith(ExistingPlugin.MasterOf(EditWorld.Edit, ["Child1.esp"]) + ", so nothing was written; confirm the write", refused?.Message);
+        Assert.Equal(before, Sha(_w.EditPath));
+        Assert.False(Directory.Exists(BackupDir) && Backups().Length > 0, "a refused write into a master left a backup");
+        // a dry run is not gated; the question answered OK, the write goes on
+        Assert.Null(await Record.ExceptionAsync(() => Into(w, Move(84f), EditWorld.Edit, dryRun: true, On)));
+        string? asked = null;
+        (string Said, PluginEditWrite? Done) r;
+        using (EditingSettings.UseForTest(On)) r = await w.CommitIntoAsync(Move(84f), EditWorld.Edit, dryRun: false, ask: s => { asked = s; return true; });
+        WriteRecord.End(r.Done!);
+        Assert.StartsWith(ExistingPlugin.MasterOf(EditWorld.Edit, ["Child1.esp"]), asked);
+        Assert.NotEqual(before, Sha(_w.EditPath));
+    }
+
+    [Fact]
     public void The_backup_folder_row_refuses_the_games_Data_and_a_new_folder_under_a_junction_into_mods_and_says_what_it_could_not_check()
     {
         // the game's Data folder: refused on the row too, not only at the write

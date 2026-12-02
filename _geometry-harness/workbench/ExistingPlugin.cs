@@ -114,7 +114,10 @@ internal static class ExistingPlugin
     /// <summary>The active plugins whose masters could not be read, so whether they are built on <paramref name="plugin"/>
     /// is not known; null when there are none.</summary>
     internal static string? MastersNotRead(string plugin, IReadOnlyList<string> unread) => unread.Count == 0 ? null
-        : $"The masters of {unread.Count} active plugin(s) ({UpToThree(unread)}) could not be read, so SkyWright cannot tell whether they are built on {plugin}.";
+        : $"{MastersNotReadStart}{unread.Count} active plugin(s) ({UpToThree(unread)}) could not be read, so SkyWright cannot tell whether they are built on {plugin}.";
+
+    /// <summary>How <see cref="MastersNotRead"/> begins, so a line of a write's answer can be known as it.</summary>
+    internal const string MastersNotReadStart = "The masters of ";
 
     /// <summary>The gate before a real write into <paramref name="spelled"/>: null to go on; else the sentence the write
     /// stops with. When other active plugins are built on it, <paramref name="ask"/> (the window's question, Cancel its

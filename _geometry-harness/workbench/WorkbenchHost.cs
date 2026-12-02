@@ -3026,14 +3026,6 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         try
         {
             var w = await WriterAsync();
-            // a plugin other active plugins are built on: the modder confirms or cancels first (a script must say confirm)
-            string? notRead = null;
-            if (!dryRun)
-            {
-                var found = await Task.Run(() => ExistingPlugin.ReadBuiltOn(w.Target, plugin));
-                if (ExistingPlugin.MasterGate(ExistingPlugin.NameOf(plugin), found, confirmed, ask) is { } stop) throw new InvalidOperationException(stop);
-                notRead = found.On is { } d ? ExistingPlugin.MastersNotRead(ExistingPlugin.NameOf(plugin), d.Unread) : null;
-            }
             IReadOnlyList<PendingEdit> written = [];
             // the staged edits are held while the write runs, and exactly those it was given are marked written (the
             // write is recorded for Revert inside, before anything else here can fail)
@@ -3043,14 +3035,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             {
                 written = net;
                 // the write's note: kept for a forced close; a close forced before the writer runs stops the write here
-                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf, beforeWrite: x => _closer.Noted(mine, x));
+                // a plugin other active plugins are built on: the write asks first (PatchWriter.CommitIntoAsync, where every
+                // write into a plugin passes); a script must say confirm
+                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf, beforeWrite: x => _closer.Noted(mine, x), confirmed: confirmed, ask: ask);
             }, SaveSessionKept, live: () => ReferenceEquals(Shell.Current, this));
             _closer.Track(mine, writing);
             var (said, done) = await writing;
-            if (notRead is not null) said += "\n" + notRead;
             Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
             if (done is not null && (written.FirstOrDefault(e => e.Ref == _session.Selected) ?? written.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
-            Shell.SetBanner(said.Split('\n')[0] + (notRead is null ? "" : " " + notRead));
+            // the first line, and the plugins whose masters could not be read, which the banner must not drop
+            Shell.SetBanner(string.Join(" ", said.Split('\n').Where((l, i) => i == 0 || l.StartsWith(ExistingPlugin.MastersNotReadStart, StringComparison.Ordinal))));
             return said;
         }
         catch (Exception ex)
@@ -3127,9 +3121,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         return forced;
     }
 
-    /// <summary>The window's question before a write into a plugin other active plugins are built on: Cancel is the default.</summary>
-    bool AskMaster(string warning) => MessageBox.Show(_window, warning + "\n\nWrite into it anyway?", "Write into a master of other plugins",
-                                                      MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+    /// <summary>The window's question before a write into a plugin other active plugins are built on: Cancel is the default.
+    /// It is asked on the window's thread whichever thread the write reaches its gate on.</summary>
+    bool AskMaster(string warning)
+    {
+        bool Show() => MessageBox.Show(_window, warning + "\n\nWrite into it anyway?", "Write into a master of other plugins",
+                                       MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+        return _window.Dispatcher.CheckAccess() ? Show() : _window.Dispatcher.Invoke(Show);
+    }
 
     /// <summary>The one sentence a Revert that failed says: a refusal's own, else what stopped it.</summary>
     internal string RevertFailed(FormKey key, Exception ex)
