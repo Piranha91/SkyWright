@@ -198,7 +198,7 @@ public sealed class InPlaceWritesTests : IDisposable
 
     // ---- round 6: the record of a write under way lives beside its backup ----
 
-    string Roots => Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder);
+    string Roots => Path.Combine(_w.Instance, ExistingPlugin.BackupFolder);
     IReadOnlyList<string> SaidAtOpen() => WriteRecord.Said([Roots]);
     string RecordPath => WriteRecord.PathFor(Path.Combine(Roots, "EditMod"), EditWorld.Edit);
 

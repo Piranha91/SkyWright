@@ -168,7 +168,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
     static readonly EditingSettings Off = new();
 
     WriteTarget Target() => new(_w.Instance, "SW-AllowEdit", _w.DataDir, Path.Combine(_w.Root, "out"));
-    string BackupDir => Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder, "EditMod");
+    string BackupDir => Path.Combine(_w.Instance, ExistingPlugin.BackupFolder, "EditMod");
 
     /// <summary>The backups in <see cref="BackupDir"/>, without the record of a write under way that stands beside them.</summary>
     string[] Backups() => Directory.GetFiles(BackupDir, "*.backup.*");
@@ -358,7 +358,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
         Assert.Equal(ExistingPlugin.NotWinner(EditWorld.Ref.ToString(), EditWorld.Later, EditWorld.Edit), ex?.Message);
         Assert.DoesNotContain("default patch lane", ex?.Message ?? "");
         Assert.Equal((e0, l0), (Sha(_w.EditPath), Sha(later)));
-        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)), "a refused write made a backup");
+        Assert.False(Directory.Exists(Path.Combine(_w.Instance, ExistingPlugin.BackupFolder)), "a refused write made a backup");
         // the winner itself takes the write
         var (_, done) = await Into(w, [Move2(41f)], EditWorld.Later, dryRun: false, On);
         Assert.NotNull(done);
@@ -412,7 +412,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
             Assert.Contains("Advanced on the Start page", ex.Message);
         }
         Assert.Equal(before, Sha(_w.EditPath));
-        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)), "a refused write made a backup");
+        Assert.False(Directory.Exists(Path.Combine(_w.Instance, ExistingPlugin.BackupFolder)), "a refused write made a backup");
     }
 
     [Fact]
@@ -594,7 +594,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
         foreach (var f in new[] { a.BackupPath!, b.BackupPath! })
         {
             Assert.DoesNotContain(Path.GetExtension(f).ToLowerInvariant(), new[] { ".esp", ".esm", ".esl" });
-            Assert.StartsWith(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder) + "\\", f);    // in a subfolder, never Data's root
+            Assert.StartsWith(Path.Combine(_w.Instance, ExistingPlugin.BackupFolder) + "\\", f);    // in a subfolder, never Data's root
         }
         Assert.EndsWith("_2", b.BackupPath);
     }
@@ -603,7 +603,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
     public async Task A_backup_that_cannot_be_written_stops_the_write_and_leaves_the_plugin_untouched()
     {
         var before = Sha(_w.EditPath);
-        Directory.CreateDirectory(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder));
+        Directory.CreateDirectory(Path.Combine(_w.Instance, ExistingPlugin.BackupFolder));
         File.WriteAllText(BackupDir, "a file where the backup folder goes");
         bool wrote = false;
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
@@ -624,7 +624,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(said, "Auto backups is off").Count);
         Assert.Null(done!.BackupPath);
         // no backup; the folder holds the write's record only while it runs (the record of item 1, round 6)
-        Assert.Empty(Directory.EnumerateFiles(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder), "*", SearchOption.AllDirectories));
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(_w.Instance, ExistingPlugin.BackupFolder), "*", SearchOption.AllDirectories));
         Assert.NotEqual(done.HashBefore, Sha(_w.EditPath));
     }
 
@@ -650,7 +650,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
         Assert.Equal(sentence, ex.Message);
         held?.Dispose();
         Assert.Equal(before, Sha(path));
-        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)));
+        Assert.False(Directory.Exists(Path.Combine(_w.Instance, ExistingPlugin.BackupFolder)));
     }
 
     [Fact]
@@ -745,7 +745,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
         var ex = await Record.ExceptionAsync(() => Into(w, Move(77f), EditWorld.Edit, dryRun: false, On));
         Assert.Equal(ExistingPlugin.TwoFiles(EditWorld.Edit, copy, _w.EditPath), ex?.Message);
         Assert.Equal((mine, theirs), (Sha(copy), Sha(_w.EditPath)));
-        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)), "a refused write left a backup");
+        Assert.False(Directory.Exists(Path.Combine(_w.Instance, ExistingPlugin.BackupFolder)), "a refused write left a backup");
     }
 
     [Fact]
@@ -784,6 +784,89 @@ public sealed class ExistingPluginWriteTests : IDisposable
         Assert.Empty(s.Written);
     }
 
+    // ---- round 6, item 3: backups in <instance>\SkyWright Backups, or the folder chosen under Advanced ----
+
+    [Fact]
+    public async Task Backups_and_records_go_to_the_instances_own_folder_by_default_and_to_the_folder_chosen_under_Advanced()
+    {
+        var (_, a) = await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], ChangesThen(null));
+        Assert.Equal(Path.Combine(_w.Instance, "SkyWright Backups", "EditMod"), Path.GetDirectoryName(a!.BackupPath));
+        Assert.Equal(Path.Combine(_w.Instance, "SkyWright Backups", "EditMod", EditWorld.Edit + WriteRecord.Suffix), a.Record);
+        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)), "a backup went into MO2's overwrite folder");
+        WriteRecord.End(a);
+        var chosen = Path.Combine(_w.Root, "my backups");
+        var (_, b) = await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On with { BackupFolder = chosen }, false, [EditWorld.Ref], ChangesThen(null));
+        Assert.Equal(Path.Combine(chosen, "EditMod"), Path.GetDirectoryName(b!.BackupPath));
+        Assert.Equal(Path.Combine(chosen, "EditMod", EditWorld.Edit + WriteRecord.Suffix), b.Record);
+        Assert.True(File.Exists(a.BackupPath), "an earlier backup was moved or deleted");   // never pruned, never moved
+    }
+
+    [Fact]
+    public async Task A_backup_folder_inside_MO2s_folders_or_the_games_Data_or_unwritable_is_refused_before_anything_changes()
+    {
+        var before = Sha(_w.EditPath);
+        var blocked = Path.Combine(_w.Root, "a file");
+        File.WriteAllText(blocked, "a file where the backup folder goes");
+        var cases = new (string Folder, string Says)[]
+        {
+            (Path.Combine(_w.Mods, "SkyWright Backups"), "is inside MO2's mods folder"),
+            (Path.Combine(_w.Overwrite, "SkyWright Backups"), "is inside MO2's overwrite folder"),
+            (Path.Combine(_w.Profile, "..", "Backups"), "is inside MO2's profiles folder"),
+            (Path.Combine(_w.DataDir, "Backups"), "is inside the game's Data folder"),
+            (blocked, "cannot be written to ("),
+            ("relative\\Backups", "is not a full path"),
+        };
+        foreach (var (folder, says) in cases)
+        {
+            bool wrote = false;
+            var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On with { BackupFolder = folder }, false, [EditWorld.Ref],
+                _ => { wrote = true; return Task.FromResult("wrote"); }));
+            Assert.Equal(ExistingPlugin.BackupFolderRefusal(folder, Target().Folders, _w.DataDir, EditWorld.Edit), ex?.Message);
+            Assert.Contains(says, ex!.Message);
+            Assert.Contains($"so nothing was written into {EditWorld.Edit}; choose another backup folder under Advanced on the Start page", ex.Message);
+            Assert.False(wrote, $"a write ran with the backup folder {folder}");
+            Assert.Equal(before, Sha(_w.EditPath));
+            Assert.Empty(Directory.GetFiles(_w.Root, "*.backup.*", SearchOption.AllDirectories));
+            Assert.Empty(Directory.GetFiles(_w.Root, "*" + WriteRecord.Suffix, SearchOption.AllDirectories));
+        }
+        // the Start page's row refuses a folder inside the instance's mods folder before saving it
+        Assert.Contains("is inside MO2's mods folder", EditingSwitches.Choose(Path.Combine(_w.Mods, "B"), _w.Instance));
+    }
+
+    [Fact]
+    public void A_record_left_in_the_overwrite_folder_or_in_an_earlier_chosen_folder_is_still_said()
+    {
+        var earlier = Path.Combine(_w.Root, "earlier backups");
+        var s = On with { BackupFolder = Path.Combine(_w.Root, "now"), EarlierBackupFolders = [earlier] };
+        var roots = ExistingPlugin.RecordRoots(Target(), s);
+        foreach (var root in new[] { Path.Combine(_w.Root, "now"), Path.Combine(_w.Instance, "SkyWright Backups"), Path.Combine(_w.Overwrite, "SkyWright Backups"), earlier })
+            Assert.Contains(root, roots);
+        var w = new PluginEditWrite(EditWorld.Edit, _w.EditPath, Path.Combine(earlier, "EditMod", "EditMe.esp.backup.x"), "0", "", new DateTime(2026, 12, 1, 9, 0, 0), [EditWorld.Ref]);
+        WriteRecord.Begin(WriteRecord.PathFor(Path.Combine(_w.Overwrite, "SkyWright Backups", "EditMod"), EditWorld.Edit), w);
+        WriteRecord.Begin(WriteRecord.PathFor(Path.Combine(earlier, "Other"), "Other.esp"), w with { Plugin = "Other.esp" });
+        var said = WriteRecord.Said(roots);
+        Assert.Equal(2, said.Count);
+        Assert.Contains(said, x => x.Contains(Path.Combine(_w.Overwrite, "SkyWright Backups")));
+        Assert.Contains(said, x => x.Contains("Other.esp"));
+    }
+
+    [Fact]
+    public void The_backup_folder_setting_is_kept_and_the_folder_left_is_remembered()
+    {
+        var path = Path.Combine(_w.Root, EditingSettings.FileName);
+        var store = new EditingSettingsStore(path);
+        Assert.Null(store.Current.BackupFolder);                       // the instance's own folder by default
+        var a = Path.Combine(_w.Root, "A"); var b = Path.Combine(_w.Root, "B");
+        Assert.Null(store.Set(null, null, a));
+        Assert.Null(store.Set(null, null, b));
+        Assert.Null(store.Set(null, null, ""));                         // Default
+        var again = new EditingSettingsStore(path).Current;             // a restart
+        Assert.Null(again.BackupFolder);
+        Assert.Equal(new[] { a, b }, again.EarlierBackupFolders);
+        Assert.False(again.AllowEditing);
+        Assert.True(again.AutoBackups);
+    }
+
     [Fact]
     public void The_refusals_a_modder_reads_carry_no_internal_terms()
     {
@@ -819,7 +902,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
             Assert.False(wrote);
         }
         Assert.Equal(before, Sha(_w.EditPath));
-        Assert.False(Directory.Exists(Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder)), "a refused write left a backup");
+        Assert.False(Directory.Exists(Path.Combine(_w.Instance, ExistingPlugin.BackupFolder)), "a refused write left a backup");
 
         // a refusal the writer raises at the write itself, before changing anything: SkyWright's sentence, the backup taken back
         var late = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],

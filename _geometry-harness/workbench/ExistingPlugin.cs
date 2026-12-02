@@ -186,19 +186,60 @@ internal static class ExistingPlugin
 
     /// <summary>Where the backups of <paramref name="pluginPath"/> go: &lt;backup folder&gt;\&lt;mod folder&gt;
     /// (Overwrite for a plugin in the overwrite folder).</summary>
-    internal static string BackupDir(WriteTarget t, string pluginPath)
+    internal static string BackupDir(WriteTarget t, EditingSettings s, string pluginPath)
     {
         var full = Full(pluginPath);
         var over = Full(t.Folders.OverwriteDir);
         var mod = full.StartsWith(over + "\\", StringComparison.OrdinalIgnoreCase) ? "Overwrite" : Path.GetFileName(Path.GetDirectoryName(full)!);
-        return Path.Combine(BackupRoot(t), mod);
+        return Path.Combine(BackupRoot(t, s), mod);
     }
 
-    /// <summary>The folder that holds the backups and the records of writes under way, one subfolder per mod folder.</summary>
-    internal static string BackupRoot(WriteTarget t) => Path.Combine(t.Folders.OverwriteDir, BackupFolder);
+    /// <summary>The folder that holds the backups and the records of writes under way, one subfolder per mod folder: the
+    /// one chosen under Advanced, else &lt;instance&gt;\SkyWright Backups (decisions row 193). Backups are never pruned.</summary>
+    internal static string BackupRoot(WriteTarget t, EditingSettings s) => s.BackupFolder is { Length: > 0 } f ? f : Path.Combine(t.Folders.InstanceDir, BackupFolder);
 
-    /// <summary>Every folder a record of a write under way may stand in for <paramref name="t"/>'s instance.</summary>
-    internal static IReadOnlyList<string> RecordRoots(WriteTarget t) => [BackupRoot(t)];
+    /// <summary>Where backups went before round 6: MO2's overwrite folder. Nothing there is moved or deleted.</summary>
+    internal static string EarlierBackupRoot(WriteTarget t) => Path.Combine(t.Folders.OverwriteDir, BackupFolder);
+
+    /// <summary>Every folder a record of a write under way may stand in for <paramref name="t"/>'s instance: the backup folder
+    /// now, the instance's own, the overwrite folder's of before round 6, and each folder chosen earlier under Advanced.</summary>
+    internal static IReadOnlyList<string> RecordRoots(WriteTarget t, EditingSettings s) =>
+        new[] { BackupRoot(t, s), Path.Combine(t.Folders.InstanceDir, BackupFolder), EarlierBackupRoot(t) }.Concat(s.EarlierBackupFolders ?? [])
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The one sentence refusing <paramref name="folder"/> as the backup folder, else null: not a full path, inside
+    /// MO2's mods, overwrite or profiles folder or the game's Data folder (a backup there would be loaded, or shown to the
+    /// game, beside the plugins), or a folder that cannot be written to. <paramref name="mo2"/> and <paramref name="dataDir"/>
+    /// may be unknown (the Start page before an instance is chosen); the write checks again with all of them.
+    /// <paramref name="plugin"/>: said at a write, which is then not started.</summary>
+    internal static string? BackupFolderRefusal(string folder, SkyWright.Core.Mo2FolderPaths? mo2, string? dataDir, string? plugin = null)
+    {
+        var tail = plugin is null ? "" : $", so nothing was written into {plugin}";
+        const string Fix = "choose another backup folder under Advanced on the Start page";
+        if (!Path.IsPathFullyQualified(folder.Trim())) return $"The backup folder {folder} is not a full path{tail}; {Fix}, such as D:\\SkyWright Backups.";
+        var real = RealPath(folder);
+        var inside = new (string? Dir, string What)[] { (mo2?.ModsDir, "MO2's mods folder"), (mo2?.OverwriteDir, "MO2's overwrite folder"),
+                                                       (mo2?.ProfilesDir, "MO2's profiles folder"), (dataDir, "the game's Data folder") };
+        foreach (var (dir, what) in inside)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) continue;
+            var d = RealPath(dir);
+            if (real.Equals(d, StringComparison.OrdinalIgnoreCase) || real.StartsWith(d + "\\", StringComparison.OrdinalIgnoreCase))
+                return $"The backup folder {folder} is inside {what}, where the game or MO2 would load or show the backups{tail}; {Fix}, outside MO2's mods, overwrite and profiles folders and the game's Data folder.";
+        }
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var probe = Path.Combine(folder, ".skywright-probe-" + Guid.NewGuid().ToString("N"));
+            File.WriteAllBytes(probe, []);
+            File.Delete(probe);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"The backup folder {folder} cannot be written to ({Reason(ex)}){tail}; {Fix}.";
+        }
+        return null;
+    }
 
     /// <summary>The SHA-256 of a file's bytes, read shared.</summary>
     internal static string Sha(string path)
@@ -285,7 +326,9 @@ internal static class ExistingPlugin
         // another program holding the plugin is checked at the write itself, not when the destination was chosen
         if (OpenNow(path, name) is { } open) throw new InvalidOperationException(open);
         var at = now ?? DateTime.Now;
-        var dir = BackupDir(t, path);
+        // the backup folder is checked with the instance's own folders at every write (the Start page may not have known them)
+        if (BackupFolderRefusal(BackupRoot(t, s), t.Folders, t.DataDir, name) is { } badFolder) throw new InvalidOperationException(badFolder);
+        var dir = BackupDir(t, s, path);
         // an earlier write into this plugin that did not finish is dealt with first: its backup is the plugin before it
         if (WriteRecord.Standing(dir, name) is { } standing) throw new InvalidOperationException(standing);
         var before = Sha(path);

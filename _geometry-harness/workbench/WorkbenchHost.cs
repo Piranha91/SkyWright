@@ -3161,7 +3161,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     void SayWriteRecords()
     {
         if (TargetFromEnv() is not { } t) return;
-        var said = WriteRecord.Said(ExistingPlugin.RecordRoots(t));
+        var said = WriteRecord.Said(ExistingPlugin.RecordRoots(t, EditingSettings.Current));
         if (said.Count == 0) return;
         foreach (var s in said) Say(s);
         Shell.SetBanner(string.Join(" ", said));

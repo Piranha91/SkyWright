@@ -6,8 +6,11 @@ namespace Workbench;
 /// 180): <see cref="AllowEditing"/>, off by default, lets a write go into a mod's own plugin instead of a new patch;
 /// <see cref="AutoBackups"/>, on by default, saves a verified copy of that plugin before one byte of it changes. Kept in
 /// their own file, <see cref="FileName"/>, beside the workbench's settings file; a missing file or a missing value is the
-/// ruled default, and a file that cannot be read is said once (<see cref="TakeNote"/>).</summary>
-internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBackups = true)
+/// ruled default, and a file that cannot be read is said once (<see cref="TakeNote"/>). <see cref="BackupFolder"/>: where the
+/// backups go, null for the instance's own <c>SkyWright Backups</c> folder (decisions row 193); <see cref="EarlierBackupFolders"/>
+/// the folders chosen before it, still searched for the record of a write under way (<see cref="ExistingPlugin.RecordRoots"/>).</summary>
+internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBackups = true, string? BackupFolder = null,
+                                       IReadOnlyList<string>? EarlierBackupFolders = null)
 {
     internal const string FileName = "workbench-editing.json";
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -68,8 +71,9 @@ internal sealed record EditingSettings(bool AllowEditing = false, bool AutoBacku
         { return $"the editing settings could not be saved to '{path}' ({ex.Message.TrimEnd('.')}), so this choice lasts only until SkyWright closes."; }
     }
 
-    /// <summary>Change one or both switches for this session and save them; the sentence <see cref="Save"/> returns.</summary>
-    internal static string? Set(bool? allowEditing = null, bool? autoBackups = null) => Store.Set(allowEditing, autoBackups);
+    /// <summary>Change one or more settings for this session and save them; the sentence <see cref="Save"/> returns.
+    /// <paramref name="backupFolder"/> "" goes back to the instance's own folder.</summary>
+    internal static string? Set(bool? allowEditing = null, bool? autoBackups = null, string? backupFolder = null) => Store.Set(allowEditing, autoBackups, backupFolder);
 
     /// <summary>Forget the session's switches, so the next read is from the file (a test's restart).</summary>
     internal static void ForgetForTest() => Store.Forget();
@@ -107,12 +111,21 @@ internal sealed class EditingSettingsStore(string path)
         }
     }
 
-    internal string? Set(bool? allowEditing, bool? autoBackups)
+    internal string? Set(bool? allowEditing, bool? autoBackups, string? backupFolder = null)
     {
         lock (_gate)
         {
             var now = Current;
             _current = now with { AllowEditing = allowEditing ?? now.AllowEditing, AutoBackups = autoBackups ?? now.AutoBackups };
+            if (backupFolder is not null)
+            {
+                var chosen = backupFolder.Trim() is { Length: > 0 } f ? f : null;
+                // the folder left keeps its records findable: a write under way there is still said when a scene opens
+                var earlier = (now.EarlierBackupFolders ?? []).ToList();
+                if (now.BackupFolder is { } was && !string.Equals(was, chosen, StringComparison.OrdinalIgnoreCase)
+                    && !earlier.Contains(was, StringComparer.OrdinalIgnoreCase)) earlier.Add(was);
+                _current = _current with { BackupFolder = chosen, EarlierBackupFolders = earlier.Count > 0 ? earlier : null };
+            }
             return EditingSettings.Save(path, _current);
         }
     }

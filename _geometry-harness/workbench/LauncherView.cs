@@ -214,6 +214,7 @@ internal static class LauncherView
         advanced.Children.Add(Row("Work folder", Work, Browse(Work, () => Try(() => L.SetWorkFolder(Work.Text))), setWork));
         advanced.Children.Add(EditingSwitches.AllowEditing());
         advanced.Children.Add(EditingSwitches.AutoBackups());
+        advanced.Children.Add(EditingSwitches.BackupFolder(() => Instance.Text));
         advanced.Children.Add(DiskLine);
         // the settings only: each check's jobs are on the page (its tube's switch, right-click and tooltip; Details)
         panel.Children.Add(new Expander { Header = "Advanced", Content = advanced, IsExpanded = false, Margin = new Thickness(0, 16, 0, 0),
