@@ -486,8 +486,10 @@ internal static class ExistingPlugin
     /// when the write ended and the plugin is verified as before, else kept, so the next scene says it. What happened, as
     /// the log's sentence, and whether the plugin is as it was. <paramref name="recorded"/>: the write ended whole and was
     /// recorded in the session (its record already removed).</summary>
-    internal static (string Said, bool Back) ForceEnd(PluginEditWrite? w, bool ended, bool recorded = false)
+    internal static (string Said, bool Back) ForceEnd(PluginEditWrite? w, bool ended, bool recorded = false, bool whileAsked = false)
     {
+        // a write that ended while the close question was open: the question promised to put it back (when it could)
+        if (whileAsked && w is not null) return EndedWhileAsked(w, recorded);
         if (w is null) return ("the write had not made its backup, so nothing was written.", true);
         bool unchanged = ShaOrNone(w.PluginPath) == w.HashBefore, back = unchanged;
         string? why = null;
@@ -509,6 +511,30 @@ internal static class ExistingPlugin
             return ($"{w.Plugin} keeps the whole write, which had ended and been recorded before it could be aborted, and it could not be put back ({reason}); to undo it, {byHand}.", false);
         var left = w.Record is { } r && File.Exists(r) ? $"its record {r} stays and the next scene says what to do" : $"to undo it, {byHand}";
         return ($"{w.Plugin} is no longer as it was before the aborted write and could not be put back ({reason}), so {left}.", false);
+    }
+
+    /// <summary><see cref="ForceEnd"/> of a write that had ended (<paramref name="recorded"/>: the session holds it) while
+    /// the modder was asked whether to close, and Abort was chosen: put back from its backup as the question promised, its
+    /// record removed; with no backup (the question promised nothing) the plugin keeps the write, and the sentence says so.</summary>
+    static (string Said, bool Back) EndedWhileAsked(PluginEditWrite w, bool recorded)
+    {
+        const string asked = "ended while you were asked whether to close";
+        if (ShaOrNone(w.PluginPath) == w.HashBefore)
+        {
+            WriteRecord.End(w);
+            return ($"{w.Plugin} is as it was before the write into it, which {asked} and had not changed it.", true);
+        }
+        if (w.BackupPath is not { } b)
+            return ($"{w.Plugin} keeps the write into it, which {asked}: no backup was made, because Auto backups is off, so it cannot be put back; " +
+                    (!recorded && w.Record is { } r && File.Exists(r) ? $"its record {r} stays and the next scene says what to do."
+                                                                     : $"to undo it, restore {w.Plugin} from your mod manager (reinstall the mod)."), false);
+        try { PutBackFrom(b, w.PluginPath, w.HashBefore); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ($"{w.Plugin} keeps the write into it, which {asked}, because putting it back from its backup failed ({Reason(ex)}); to undo it, copy {b} over {w.PluginPath} yourself.", false);
+        }
+        WriteRecord.End(w);
+        return ($"{w.Plugin} was put back from its backup {b}: the write into it {asked}, and {w.Plugin} is as it was before that write.", true);
     }
 
     /// <summary>The record of the write under way could not be written: the write is not started.</summary>

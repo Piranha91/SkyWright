@@ -915,8 +915,28 @@ public sealed class InPlaceWritesTests : IDisposable
             Assert.True(h0 == Sha(_w.EditPath), $"the write that ended while the question was open was kept: {string.Join(" | ", win.Said)}");
             Assert.True(ledger.Held(done) is null, "the write put back is still on the session");
             Assert.DoesNotContain(win.Said, l => l.Contains("no write into a plugin was running", StringComparison.Ordinal));
+            Assert.Equal($"forced close: {EditWorld.Edit} was put back from its backup {done.BackupPath}: the write into it ended while you were asked whether to close, and {EditWorld.Edit} is as it was before that write.",
+                         Assert.Single(win.Said));
             Assert.Equal(1, win.Closes);
             Assert.Empty(SaidAtOpen());
+
+            // Abort with Auto backups off: the question promised nothing, so the plugin keeps the write, and the log says so
+            var winB = new Win();
+            var cB = winB.Closer(ledger, s);
+            s.Stage(EditWorld.Ref, At(EditWorld.Pos, 93f));
+            var releaseB = new TaskCompletionSource<string>();
+            var routeB = RouteInto(cB, s, ledger, p => { Append(p); return releaseB.Task; }, set: OnNoBackups());
+            await Noted(cB);
+            winB.Answer = _ => { releaseB.SetResult("wrote"); Assert.True(routeB.Wait(TimeSpan.FromSeconds(60))); return true; };
+            Assert.True(cB.Closing());
+            await cB.Forcing!;
+            var kept = routeB.Result.Done!;
+            Assert.Equal(ExistingPlugin.CloseDuringWrite(EditWorld.Edit, ExistingPlugin.Underway.NoBackup), Assert.Single(winB.Asked));
+            Assert.NotEqual(h0, Sha(_w.EditPath));
+            Assert.NotNull(ledger.Held(kept));
+            Assert.Equal($"forced close: {EditWorld.Edit} keeps the write into it, which ended while you were asked whether to close: no backup was made, because Auto backups is off, so it cannot be put back; to undo it, restore {EditWorld.Edit} from your mod manager (reinstall the mod).",
+                         Assert.Single(winB.Said));
+            Assert.Equal(1, winB.Closes);
 
             // Wait: the write it waited for has ended, so the window closes at once; a later write closes nothing
             var win2 = new Win();

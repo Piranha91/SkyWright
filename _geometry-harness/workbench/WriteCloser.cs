@@ -159,7 +159,8 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
                 {
                     _closeWhenEnded = false; _waitFor = null;
                     Aborting = true;
-                    Forcing = ForceCloseAsync(asked);
+                    // a write that ended while the question was open: the question's promise stands for it
+                    Forcing = ForceCloseAsync(asked, whileAsked: !StillRunning(asked));
                     return true;
                 }
                 // Wait: the window closes once that write has ended; at once when it ended while the question was open
@@ -215,11 +216,11 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
     /// while it was asked): a write into a plugin is waited on for at most <see cref="ExistingPlugin.ForceCloseLimit"/>,
     /// then put back (<see cref="ForceWriteAsync"/>); a second running thing is stopped without asking; then the window
     /// closes. When something else keeps the window open the owner is reset, so later writes are not refused.</summary>
-    async Task ForceCloseAsync(object asked)
+    async Task ForceCloseAsync(object asked, bool whileAsked)
     {
         _win.Banner("Aborting the write and closing…");
         string said;
-        try { said = asked is Write w ? await ForceWriteAsync(w, Limit) : PatchAborted(((Patch)asked).Name); }
+        try { said = asked is Write w ? await ForceWriteAsync(w, Limit, whileAsked) : PatchAborted(((Patch)asked).Name); }
         catch (Exception ex) { said = "putting the write back failed: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
         _win.Say("forced close: " + said);
         if (Second is { Running: true } other)
@@ -240,14 +241,14 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
     /// <summary>Abort of <paramref name="w"/>: waited on for at most <paramref name="limit"/>; then
     /// <see cref="ExistingPlugin.ForceEnd"/> puts its plugin back when it changed, and a write the session's own stack holds
     /// is taken off the session (whether its task ended well or not). The log's sentence.</summary>
-    internal async Task<string> ForceWriteAsync(Write w, TimeSpan limit)
+    internal async Task<string> ForceWriteAsync(Write w, TimeSpan limit, bool whileAsked = false)
     {
         var t = await w.Tracked.Task;
         bool ended = await System.Threading.Tasks.Task.WhenAny(t, System.Threading.Tasks.Task.Delay(limit)) == t;
         var done = ended && t.IsCompletedSuccessfully ? t.Result.Done : null;
         var x = done ?? w.Noted;
         var held = x is null ? null : _win.Held(x);
-        var (said, back) = ExistingPlugin.ForceEnd(held ?? x, ended, recorded: held is not null);
+        var (said, back) = ExistingPlugin.ForceEnd(held ?? x, ended, recorded: held is not null, whileAsked: whileAsked);
         if (back && ended && held is not null)
         {
             try { _win.Reverted(held); }
