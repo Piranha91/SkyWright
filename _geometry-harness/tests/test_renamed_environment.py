@@ -40,6 +40,18 @@ class RenamedConsumers(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         self.assertNotIn("Unhandled exception", result.stderr)
 
+    def test_suppressed_for_a_child_under_both_names_and_old_only_still_refused(self):
+        import renamed_environment as RE
+        old = RE.NAMES["SKYWRIGHT_MO2_INSTANCE"]
+        child = {"SKYWRIGHT_MO2_INSTANCE": "inst", old: "inst", "OTHER": "kept"}
+        self.assertIs(RE.suppress(child, "SKYWRIGHT_MO2_INSTANCE"), child)
+        self.assertEqual(child, {"OTHER": "kept"})
+        self.assertIsNone(RE.refusal("SKYWRIGHT_MO2_INSTANCE", child))
+        self.assertEqual(RE.refusal("SKYWRIGHT_MO2_INSTANCE", {old: "inst"}),
+                         f"{old} is set but SkyWright now reads SKYWRIGHT_MO2_INSTANCE; rename the setting and try again.")
+        with self.assertRaises(ValueError):
+            RE.suppress({}, "SKYWRIGHT_RUNLOG_DIR")
+
     def test_python_selectors_refuse_old_and_choose_explicit_new_build(self):
         alternate = self.root / "alternate.exe"
         alternate.touch()

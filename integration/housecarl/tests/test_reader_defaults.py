@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import skywright_paths as SW
 import buildlayout
+import renamed_environment
 import evalrecords as ER
 import evalpipeline as EP
 import modcensus as MC
@@ -24,7 +25,7 @@ class ReaderDefaultsTests(unittest.TestCase):
         env = patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("SKYWRIGHT_RECORD_READER_CMD", None)
+        renamed_environment.suppress(os.environ, "SKYWRIGHT_RECORD_READER_CMD")
 
     def test_owned_program_and_verb_including_a_path_with_spaces(self):
         path = Path("C:/a build/Tools/runcontrol/runcontrol.exe")
