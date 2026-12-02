@@ -268,7 +268,8 @@ internal static class ScanPipeline
                 endReason ??= new[] { without.End, with.End }.OfType<string>().OrderBy(CheckEnds.Rank).FirstOrDefault() ?? "failed";
                 end = CheckEnds.For(endReason, p.Name, unreadable);
             }
-            string? result = state == "failed" ? end!.Word : state is "done" or "blocked" ? Result(rows) : null;
+            // the result says what the tube says: a refusal reads "could not run here" also beside a setup that completed
+            string? result = state switch { "failed" => end!.Word, "blocked" => "could not run here", "done" => Result(rows), _ => null };
             checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, state, without, with, null, result, state == "done" && found is not null && found.TryGetValue(p.Id, out var n) ? n : null, why, end));
         }
         int doneCount = checks.Count(c => c.State is "done" or "failed" or "blocked" || c.State == "stopped" && stoppedChecks?.Contains(c.Id, StringComparer.OrdinalIgnoreCase) == true);
@@ -285,15 +286,10 @@ internal static class ScanPipeline
     }
 
     /// <summary>The run's word on a finished check, from its ledger rows with the selected mods: "found something" when a
-    /// row found something, else "nothing found".</summary>
-    static string? Result(IReadOnlyList<Row> rows)
-    {
-        if (rows.Count == 0) return null;
-        var other = rows.Where(r => r.Status is not ("completed" or "reused" or "not-applicable" or "skipped-user" or "not-opted-in" or "running")).ToList();
-        if (other.Count > 0 && other.All(r => RefusedByDesign(r.Status)) && !rows.Any(r => r.Status is "completed" or "reused")) return "could not run here";
-        if (other.Count > 0) return "did not finish";
-        return rows.Any(r => r.Arm != "baseline" && r.Detector == "finding") ? "found something" : "nothing found";
-    }
+    /// row found something, else "nothing found". Read only for a check whose state is done (a refused or failed check's
+    /// result follows its state).</summary>
+    static string? Result(IReadOnlyList<Row> rows) =>
+        rows.Count == 0 ? null : rows.Any(r => r.Arm != "baseline" && r.Detector == "finding") ? "found something" : "nothing found";
 
     /// <summary>A ledger status runcontrol gives a check it refused to start (<c>blocked(…)</c>).</summary>
     static bool Blocked(string status) => status.StartsWith("blocked(", StringComparison.Ordinal);

@@ -687,6 +687,22 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.True(StartPageWordsTests.Banned.All(b => !System.Text.RegularExpressions.Regex.IsMatch(line, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase)), line);
     }
 
+    /// <summary>Review of round 5, should-fix 5: one setup refused by design and the other completed reads "could not run
+    /// here" on its tube (state blocked), and its result, which the state tools report, says the same.</summary>
+    [Fact]
+    public void ARefusalBesideACompletedSetupHasTheSameResultAsItsTube()
+    {
+        const string Light = "Without the selected mods the profile loads only what the selection itself needs, so nothing can clash with it.";
+        Pipe("bundle", ended: true);
+        foreach (var id in RecordedOrder.Where(i => i is not "geometry.bos-overlay" and not "environment.lighting"))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
+        Row("environment.lighting", "baseline", "completed", "no-finding");
+        BlockedRow("environment.lighting", "candidate-01", "blocked(lighting-arrangements)", Light);
+        var light = Read(1500, ended: true).Checks.Single(c => c.Id == "environment.lighting");
+        Assert.Equal("blocked", light.State);
+        Assert.Equal("could not run here", light.Result);
+    }
+
     [Fact]
     public void AFinishedScanCarriesEachChecksClashesToReview()
     {
