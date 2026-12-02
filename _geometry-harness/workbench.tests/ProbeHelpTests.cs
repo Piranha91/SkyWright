@@ -63,7 +63,7 @@ public sealed class ProbeHelpTests
     {
         var banned = new[] { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP", "workbench" };
         var tails = Launcher.Registry().Select(c => c.Id[(c.Id.IndexOf('.') + 1)..]).Where(t => t.Contains('-')).ToList();
-        var old = new[] { "floating-objects", "masters check", "check for changed fields", "registration and dialogue check", "switch probe", "Run all" };
+        var old = new[] { "floating-objects", "masters check", "check for changed fields", "registration and dialogue check", "switch probe", "Run all", "selected mod" };   // the page says "ticked" (review of round 5, should-fix 6)
         var bad = new List<string>();
         foreach (var (id, h) in ProbeHelp.All)
         {
