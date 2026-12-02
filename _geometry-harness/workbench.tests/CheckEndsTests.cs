@@ -57,7 +57,7 @@ public sealed class CheckEndsTests
             Assert.True(StartPageWordsTests.Banned.All(b => !Regex.IsMatch(e.Sentence + " " + e.Word, $@"\b{b}", RegexOptions.IgnoreCase)), $"{r}: {e.Sentence}");
         }
         // a prerequisite is named by its title, and what to fix is that check's report
-        Assert.Equal("\"Reverted cell settings\" needs \"Missing masters and load order\" to pass first, and it did not pass on this load order. Fix what \"Missing masters and load order\" reports, then check again.",
+        Assert.Equal("\"Reverted cell settings\" needs \"Missing masters and load order\" to have a passing result on this load order first, and it has none, so \"Reverted cell settings\" did not run. Check again; if it happens again, send the scan's log (named under Details).",
             CheckEnds.For("blocked(prerequisite:loadability.masters-and-order)", "Reverted cell settings").Sentence);
         // a reason nobody wrote a sentence for still says what the scan said, after a plain lead-in
         Assert.Equal("\"Lost navmesh edits\" ended without a result; the scan's own reason: blocked(something-new).", CheckEnds.For("blocked(something-new)", "Lost navmesh edits").Sentence);

@@ -506,12 +506,13 @@ internal static class LauncherView
         if (done)
         {
             said.Add(StartPage.TallyLine(m, withClashes));
-            if (StartPage.UnjudgedLine(L.RunUnjudged) is { } uj) said.Add(uj);
+            if (StartPage.UnjudgedLine(L.RunUnjudged, L.RunFolder is { } f ? Path.Combine(f, "run", "evaluation", "STATUS.md") : null) is { } uj) said.Add(uj);
         }
         // a check runcontrol refused by design: runcontrol's own sentence, read from its receipt; a check that ended without a
         // result: what happened and what to try, in the page's own sentence for the scan's reason (CheckEnds)
         foreach (var c in m.Checks.Where(c => c.State == "blocked")) said.Add(StartPage.BlockedLine(c.Name, c.Why));
         foreach (var c in m.Checks.Where(c => c.State == "failed")) said.Add(StartPage.EndedLine(c));
+        if (L.RunFolder is { } rf && m.Checks.Any(c => c.State == "failed")) said.Add(StartPage.LogsLine(rf));
         // an unfinished search Continue cannot reach in this window (a scene holds it): say so, and what can be done
         if (!running && L.CanContinue && !L.CanContinueHere) said.Add(StartPage.UnfinishedSearchLine);
         if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
@@ -697,6 +698,15 @@ internal static class StartPage
     /// <summary>Details' line on a check that ended without a result (a crash, an error, or a blocked(...) that is a
     /// failure): what happened and what to try, the page's own sentence for the scan's reason (<see cref="CheckEnds"/>);
     /// runcontrol's own sentence stays in the scan's log.</summary>
+    /// <summary>Details' line on where each check's own log is (the check sentences' "its log (Details says where)"):
+    /// runcontrol writes each check's output under the scan's evaluation folder, the side-by-side checks' in each pass of its
+    /// sweep folder, and its reason for every check in the ledger. The scan's own log (pipeline.log) lists its stages only.</summary>
+    internal static string LogsLine(string runFolder)
+    {
+        var eval = Path.Combine(runFolder, "run", "evaluation");
+        return $"Each check's own log is in {Path.Combine(eval, "logs")} (for the checks run side by side with and without the ticked mods, in {Path.Combine(eval, "sweep")}, in each pass's logs folder); the scan's reason for every check is in {Path.Combine(eval, "ledger.json")}.";
+    }
+
     internal static string EndedLine(PipeCheck c) => (c.End ?? CheckEnds.For("failed", c.Name)).Sentence;
 
     /// <summary>The line under the buttons once a scan has finished (<paramref name="clashes"/>: the clashes to review when
@@ -747,17 +757,21 @@ internal static class StartPage
     /// <summary>Details' line on what the checks of a finished scan could not judge, in the modder's words
     /// (<see cref="ProbeNames.Population"/>); what has no plain name here is left to the scan's log. Null when every check
     /// judged everything it read.</summary>
-    internal static string? UnjudgedLine(IReadOnlyList<(string Check, List<(string Population, long Count)> Populations)> unjudged)
+    internal static string? UnjudgedLine(IReadOnlyList<(string Check, List<(string Population, long Count)> Populations)> unjudged, string? status = null)
     {
         if (unjudged.Count == 0) return null;
+        static string N(long n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
         var each = unjudged.Select(u =>
         {
-            var named = u.Populations.Where(p => ProbeNames.Population(p.Population) is not null)
-                         .Select(p => $"{p.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} {ProbeNames.Population(p.Population)}").ToList();
-            if (named.Count < u.Populations.Count) named.Add(named.Count == 0 ? "some of what it read, which the scan's log lists" : "more that the scan's log lists");
+            var named = u.Populations.Where(p => ProbeNames.Population(p.Population) is not null).Select(p => $"{N(p.Count)} {ProbeNames.Population(p.Population)}").ToList();
+            // a population with no plain name here: its count, without a name the page cannot vouch for
+            long other = u.Populations.Where(p => ProbeNames.Population(p.Population) is null).Sum(p => p.Count);
+            if (other > 0) named.Add($"{N(other)} {(named.Count == 0 ? "" : "more ")}item{(other == 1 ? "" : "s")} it does not name");
             return $"{ProbeNames.Of(u.Check)}: {And(named)}";
         });
-        return "What some checks could not judge (the scan's log says why): " + string.Join("; ", each) + ".";
+        // the scan's STATUS.md lists every population by the check's own reason (pipeline.log does not)
+        return "What some checks could not judge, so those were not checked for clashes: " + string.Join("; ", each) + "."
+               + (status is null ? "" : $" {status} lists each by the check's own reason.");
     }
 
     internal const string BlockedTip ="This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";
