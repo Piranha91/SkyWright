@@ -161,14 +161,14 @@ public sealed class Round8EndsTests
         var with = CheckEnds.For("rejected(extraction-failed)", T, detail: Unjudged, side: CheckEnds.With);
         Assert.Equal("judged-nothing", with.Kind);
         Assert.Equal("could judge nothing", with.Word);
-        Assert.Equal("On your load order with the ticked mods, \"Overlapping objects\" found 5,896 placed objects whose shape or placement it could not measure, and judged none of them, so it has no result. Details lists what it could not judge." + Advice, with.Sentence);
-        Assert.Equal("On your load order without the ticked mods, \"Overlapping objects\" found 5,896 placed objects whose shape or placement it could not measure, and judged none of them, so it has no result. Details lists what it could not judge.",
+        Assert.Equal("On your load order with the ticked mods, \"Overlapping objects\" found 5,896 placed objects whose shape or placement it could not measure, and judged none of them, so it has no result." + Advice, with.Sentence);
+        Assert.Equal("On your load order without the ticked mods, \"Overlapping objects\" found 5,896 placed objects whose shape or placement it could not measure, and judged none of them, so it has no result.",
             CheckEnds.For("rejected(extraction-failed)", T, detail: Unjudged, side: CheckEnds.Without).Sentence);
         // object models it could not read whole: no claim that nothing needs repairing
         var models = CheckEnds.For("rejected(extraction-failed)", T, detail: "population 'base records (strict render geometry)' judged 0 with 3 unjudgeable: zero findings here is zero assessed subjects", side: CheckEnds.With);
-        Assert.Equal("On your load order with the ticked mods, \"Overlapping objects\" found 3 object models it could not read whole (a mesh missing or partly unreadable), and judged none of them, so it has no result. Details lists what it could not judge." + Advice, models.Sentence);
+        Assert.Equal("On your load order with the ticked mods, \"Overlapping objects\" found 3 object models it could not read whole (a mesh missing or partly unreadable), and judged none of them, so it has no result." + Advice, models.Sentence);
         // the adapter's own form, a count with no plain name
-        Assert.Equal("On your load order with the ticked mods, \"Overlapping objects\" found 12 things it could not judge, and judged none of them, so it has no result. Details lists what it could not judge." + Advice,
+        Assert.Equal("On your load order with the ticked mods, \"Overlapping objects\" found 12 things it could not judge, and judged none of them, so it has no result." + Advice,
             CheckEnds.For("rejected(extraction-failed)", T, detail: "adapter.result judged 0 with 12 unjudgeable: zero rows here is zero assessed subjects", side: CheckEnds.With).Sentence);
         // every population judged none, the first with none unjudgeable; and no detail at all
         foreach (var d in new[] { "population 'rows' judged 0 with 0 unjudgeable: zero findings here is zero assessed subjects", null })

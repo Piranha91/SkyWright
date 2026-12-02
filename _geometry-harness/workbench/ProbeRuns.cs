@@ -310,10 +310,12 @@ internal static class CheckEnds
             "refused" => new("refused", "refused what it was given", $"{t} refused what it was given (its log names why, for example a missing master or a plugin it cannot enable), so it has no result. Read the refusal in its log (Details says where), fix what it names, then check again."),
             // on the load order the row is on; what it could not judge may need repairing (a mesh missing, an object placed
             // with invalid numbers), so nothing is said about that; ticking another mod changes what it reads only on the
-            // load order with the ticked mods
+            // load order with the ticked mods. Nothing is said of Details: its list (Launcher.Unjudged) is the review arm's
+            // alone (the load order with the ticked mods) and is made only once the scan has its bundle, which this row
+            // cannot tell (review of round 8, must-fix 1)
             "judged-nothing" => new("judged-nothing", "could judge nothing", (Unjudged(d) is { } u
                 ? u.Count > 0
-                    ? $"On {Setup(side)}, {t} found {u.Count.ToString("N0", CultureInfo.InvariantCulture)} {(u.Population is { } p && ProbeNames.Population(p) is { } words ? words : "things it could not judge")}, and judged none of them, so it has no result. Details lists what it could not judge."
+                    ? $"On {Setup(side)}, {t} found {u.Count.ToString("N0", CultureInfo.InvariantCulture)} {(u.Population is { } p && ProbeNames.Population(p) is { } words ? words : "things it could not judge")}, and judged none of them, so it has no result."
                     : $"On {Setup(side)}, {t} judged nothing of what it read, so it has no result."
                 : $"On {Setup(side)}, {t} judged nothing of what it read, so it has no result.{own}")
                 + (side == With ? " Tick a mod with more for this check to judge, or switch this check off." : "")),

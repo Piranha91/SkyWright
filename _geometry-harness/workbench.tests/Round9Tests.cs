@@ -58,4 +58,28 @@ public sealed class Round9Tests : IDisposable
         Assert.StartsWith("1 of 3 runs ended with exit code 1 and 1 was stopped (its own words: deadline-exceeded: 600 s);", mixed);
         Assert.DoesNotContain("error", mixed);
     }
+
+    /// <summary>Must-fix 1. A check that judged nothing only on the load order without the ticked mods: Details' list
+    /// (Launcher.Unjudged) keeps only the review arm's rows, the load order with the ticked mods, whenever any check has one
+    /// there, so this check is not in it; and Details has no list at all while the scan runs or when it made no result
+    /// bundle. The check's sentence, made from its ledger row alone, cannot know either, so it says nothing of Details on
+    /// either side.</summary>
+    [Fact]
+    public void ACheckThatJudgedNothingWithoutTheTickedModsDoesNotSayDetailsListsIt()
+    {
+        var disposition = Path.Combine(_root, "disposition.json");
+        File.WriteAllText(disposition, """
+            {"reviewArm": "candidate-01", "unassessed": {"unjudgeablePopulations": [
+              {"checkId": "records.cell-attributes", "armId": "baseline", "population": "candidate refs", "judged": 0, "unjudgeable": {"no-mesh": 5896}},
+              {"checkId": "geometry.object-overlap", "armId": "candidate-01", "population": "candidate refs", "judged": 10, "unjudgeable": {"no-mesh": 3}}]}}
+            """);
+        var listed = Launcher.Unjudged(disposition, new[] { "records.cell-attributes", "geometry.object-overlap" });
+        Assert.DoesNotContain(listed, u => u.Check == "records.cell-attributes");   // what Details lists: not this check
+
+        string t = ProbeNames.Of("records.cell-attributes");
+        var without = CheckEnds.For("rejected(extraction-failed)", t, detail: Round8EndsTests.Unjudged, side: CheckEnds.Without).Sentence;
+        Assert.Equal($"On your load order without the ticked mods, \"{t}\" found 5,896 placed objects whose shape or placement it could not measure, and judged none of them, so it has no result.", without);
+        foreach (var side in new[] { CheckEnds.With, CheckEnds.Without, null })
+            Assert.DoesNotContain("Details", CheckEnds.For("rejected(extraction-failed)", t, detail: Round8EndsTests.Unjudged, side: side).Sentence);
+    }
 }

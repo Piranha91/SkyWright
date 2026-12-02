@@ -21,7 +21,7 @@ public sealed class CheckEndsTruthTests
         Assert.Equal("judged-nothing", named.Kind);
         Assert.Equal("could judge nothing", named.Word);
         // which load order, and the advice only where it helps: Round8EndsTests.ACheckThatJudgedNothingSaysOnWhichLoadOrder
-        Assert.Equal("On this load order, \"Overlapping objects\" found 5,896 placed objects whose shape or placement it could not measure, and judged none of them, so it has no result. Details lists what it could not judge.", named.Sentence);
+        Assert.Equal("On this load order, \"Overlapping objects\" found 5,896 placed objects whose shape or placement it could not measure, and judged none of them, so it has no result.", named.Sentence);
         foreach (var d in new[] { "population 'candidate refs' judged 0 with 5896 unjudgeable", null })
         {
             var s = CheckEnds.For("rejected(extraction-failed)", T, detail: d).Sentence;
