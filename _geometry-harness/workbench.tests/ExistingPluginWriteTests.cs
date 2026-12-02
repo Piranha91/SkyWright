@@ -842,8 +842,8 @@ public sealed class ExistingPluginWriteTests : IDisposable
         foreach (var root in new[] { Path.Combine(_w.Root, "now"), Path.Combine(_w.Instance, "SkyWright Backups"), Path.Combine(_w.Overwrite, "SkyWright Backups"), earlier })
             Assert.Contains(root, roots);
         var w = new PluginEditWrite(EditWorld.Edit, _w.EditPath, Path.Combine(earlier, "EditMod", "EditMe.esp.backup.x"), "0", "", new DateTime(2026, 12, 1, 9, 0, 0), [EditWorld.Ref]);
-        WriteRecord.Begin(WriteRecord.PathFor(Path.Combine(_w.Overwrite, "SkyWright Backups", "EditMod"), EditWorld.Edit), w);
-        WriteRecord.Begin(WriteRecord.PathFor(Path.Combine(earlier, "Other"), "Other.esp"), w with { Plugin = "Other.esp" });
+        WriteRecord.Begin(WriteRecord.PathFor(Path.Combine(_w.Overwrite, "SkyWright Backups", "EditMod"), EditWorld.Edit), w).Dispose();
+        WriteRecord.Begin(WriteRecord.PathFor(Path.Combine(earlier, "Other"), "Other.esp"), w with { Plugin = "Other.esp" }).Dispose();
         var said = WriteRecord.Said(roots);
         Assert.Equal(2, said.Count);
         Assert.Contains(said, x => x.Contains(Path.Combine(_w.Overwrite, "SkyWright Backups")));
@@ -861,7 +861,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
         {
             var record = WriteRecord.PathFor(Path.Combine(root, "EditMod"), EditWorld.Edit);
             var w = new PluginEditWrite(EditWorld.Edit, _w.EditPath, Path.Combine(root, "EditMod", "EditMe.esp.backup.x"), "0", "", new DateTime(2026, 12, 1, 9, 0, 0), [EditWorld.Ref], record);
-            WriteRecord.Begin(record, w);
+            WriteRecord.Begin(record, w).Dispose();
             bool wrote = false;
             var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, now, false, [EditWorld.Ref],
                 _ => { wrote = true; return Task.FromResult("wrote"); }));

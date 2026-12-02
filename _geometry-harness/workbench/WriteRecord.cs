@@ -24,27 +24,51 @@ internal static class WriteRecord
     internal static string PathFor(string backupDir, string plugin) => Path.Combine(backupDir, plugin + Suffix);
 
     /// <summary>Write the record of <paramref name="w"/> at <paramref name="path"/>, never replacing a file; an
-    /// <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when it cannot be written whole.</summary>
-    internal static void Begin(string path, PluginEditWrite w)
+    /// <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/> when it cannot be written whole. The record is
+    /// held open until the returned handle is disposed, which the write does when it ends: anyone may read it meanwhile,
+    /// but no one can delete it, so another SkyWright that opens a scene while the plugin is still as before cannot take
+    /// it for a record of a write that changed nothing (<see cref="Said"/> says it is in use).</summary>
+    internal static IDisposable Begin(string path, PluginEditWrite w)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var data = JsonSerializer.SerializeToUtf8Bytes(new WriteRecordData(w.Plugin, w.PluginPath, w.BackupPath, w.HashBefore, w.At,
                                                                            w.Refs.Select(r => r.ToString()).ToList()), Json);
-        bool made = false;
+        FileStream? f = null;
         try
         {
-            using (var f = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                made = true;
-                f.Write(data); f.Flush(flushToDisk: true);
-            }
+            f = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            f.Write(data); f.Flush(flushToDisk: true);
+            // the hold, opened before the writing handle closes so there is no moment it could be deleted: read only,
+            // shared for reading (and the closing writer), never for deleting
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         }
-        catch (Exception ex) when (made && ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (f is not null && ex is IOException or UnauthorizedAccessException)
         {
+            f.Dispose(); f = null;
             try { File.Delete(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             throw;
         }
+        finally { f?.Dispose(); }
     }
+
+    /// <summary>The record is held open by a program that does not let it be deleted: a write into its plugin is under way
+    /// (in this SkyWright or another), as <see cref="Begin"/> holds it.</summary>
+    static bool InUse(string path)
+    {
+        using var h = CreateFileW(path, DeleteAccess, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, 0, IntPtr.Zero);
+        return h.IsInvalid && System.Runtime.InteropServices.Marshal.GetLastPInvokeError() == SharingViolation;
+    }
+
+    const uint DeleteAccess = 0x00010000;   // DELETE: refused while a handle that does not share deleting is open
+    const int SharingViolation = 32;        // ERROR_SHARING_VIOLATION
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, FileShare share, IntPtr security, FileMode mode, uint flags, IntPtr template);
+
+    /// <summary>A record held open by a running write: what is known, and that it is left alone.</summary>
+    static string Held(WriteRecordData? r, string path) => r is null
+        ? $"A record of a write into a plugin stands at {path} and is held open by a running program (a write may be under way in another SkyWright)"
+        : $"A record of a write into {r.Plugin} at {r.At:yyyy-MM-dd HH:mm:ss} stands at {path} and is held open by a running program (a write into {r.Plugin} may be under way in another SkyWright)";
 
     /// <summary>Remove the record of <paramref name="w"/>, if it has one on disk; the one sentence saying it could not be
     /// removed, else null.</summary>
@@ -103,6 +127,7 @@ internal static class WriteRecord
         var path = PathFor(backupDir, plugin);
         if (!File.Exists(path)) return null;
         var (r, why) = Read(path);
+        if (InUse(path)) return $"{Held(r, path)}, so this write into {plugin} was not started; wait for that write to end, then try again.";
         return r is null
             ? $"{Unreadable(path, why)}, so this write into {plugin} was not started; check {plugin} against its newest backup in {backupDir}, then delete {path} and try again."
             : $"{Known(r, path, AsBefore(r))}, so this write was not started: {Advice(r, path)}, and try again.";
@@ -119,6 +144,12 @@ internal static class WriteRecord
         foreach (var path in files)
         {
             var (r, why) = Read(path);
+            // a write under way holds its record: its plugin may still be as before, so nothing is judged or removed
+            if (InUse(path))
+            {
+                said.Add($"{Held(r, path)}, so SkyWright left it as it is and checks it again when a scene opens after that write.");
+                continue;
+            }
             if (r is null)
             {
                 said.Add($"{Unreadable(path, why)}; check the plugin it names against its newest backup in that folder, then delete {path}.");

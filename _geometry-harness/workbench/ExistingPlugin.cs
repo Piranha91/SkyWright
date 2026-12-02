@@ -386,7 +386,8 @@ internal static class ExistingPlugin
         // the record of the write under way, beside its backup, before the first byte can change: without it a stop could
         // not be said, so a write whose record cannot be written is not started
         var record = WriteRecord.PathFor(dir, name);
-        try { WriteRecord.Begin(record, new PluginEditWrite(name, path, backup, before, "", at, refs)); }
+        IDisposable held;   // the record stays open, undeletable, until this write ends (WriteRecord.Begin)
+        try { held = WriteRecord.Begin(record, new PluginEditWrite(name, path, backup, before, "", at, refs)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             if (backup is not null) try { File.Delete(backup); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -406,6 +407,7 @@ internal static class ExistingPlugin
         }
         catch (Exception ex)
         {
+            held.Dispose();   // the failure path below may remove the record
             // nothing changed: the backup of an untouched plugin is taken back, so the folder holds only real ones
             if (Untouched(path, before))
             {
@@ -416,6 +418,7 @@ internal static class ExistingPlugin
             }
             throw AfterChange(name, path, backup, before, at, refs, Reason(ex), record);
         }
+        finally { held.Dispose(); }
     }
 
     // ---- closing the window during a write (DESIGN.md, "Closing during a write") ----

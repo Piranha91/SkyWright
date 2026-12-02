@@ -328,36 +328,59 @@ public sealed class InPlaceWritesTests : IDisposable
     public async Task A_stop_between_the_backup_and_the_write_is_said_at_the_next_open_as_nothing_written()
     {
         var h0 = Sha(_w.EditPath);
-        var stuck = new TaskCompletionSource<string>();
-        // SkyWright stops once the backup and the record are made and before the writer changes a byte
-        var running = ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => stuck.Task);
+        // a stop once the backup and the record are made and before the writer changes a byte: the write ends with its
+        // record left and never recorded in a session, as the next start finds it (the record is no longer held then)
+        var (_, done) = await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => Task.FromResult("changed nothing"));
         Assert.True(File.Exists(RecordPath), "no record stood once the backup was made");
         var said = Assert.Single(SaidAtOpen());
         Assert.Contains($"{EditWorld.Edit} is byte for byte as it was before that write, so that write changed nothing in it and its 1 object(s) are as they were; the record was removed.", said);
         Assert.DoesNotContain("stopped", said);
         Assert.False(File.Exists(RecordPath), "the record of a write that changed nothing was kept after it was said");
         Assert.Equal(h0, Sha(_w.EditPath));
-        stuck.SetResult("wrote");
-        await running;
+        Assert.NotNull(done);
     }
 
     [Fact]
     public async Task A_stop_after_the_plugin_changed_is_said_at_the_next_open_with_its_backup_until_dealt_with()
     {
-        var stuck = new TaskCompletionSource<string>();
         PluginEditWrite? noted = null;
-        // SkyWright stops after the writer changed the plugin, before anything recorded the write
-        var running = ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ =>
+        // a stop after the writer changed the plugin, before anything recorded the write (the record left, no longer held)
+        await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ =>
         {
             File.WriteAllBytes(_w.EditPath, [.. File.ReadAllBytes(_w.EditPath), 7]);
-            return stuck.Task;
+            return Task.FromResult("wrote");
         }, beforeWrite: x => noted = x);
         var first = Assert.Single(SaidAtOpen());
         Assert.Contains($"copy {noted!.BackupPath} over {_w.EditPath}", first);
         Assert.Equal(first, Assert.Single(SaidAtOpen()));      // said again: it stays until the modder deals with it
         Assert.True(File.Exists(RecordPath));
-        stuck.SetResult("wrote");
+    }
+
+    // ---- round 7, item 4: a write under way holds its record ----
+
+    [Fact]
+    public async Task A_record_held_by_a_running_write_is_neither_judged_nor_removed_by_a_scene_that_opens_meanwhile()
+    {
+        var h0 = Sha(_w.EditPath);
+        var stuck = new TaskCompletionSource<string>();
+        // a write between its record and the writer's swap: the plugin is still as before
+        var running = ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => stuck.Task);
+        Assert.Equal(h0, Sha(_w.EditPath));
+        // another SkyWright opens a scene now: it cannot take the record for a write that changed nothing
+        var said = Assert.Single(SaidAtOpen());
+        Assert.True(File.Exists(RecordPath), $"a scene that opened during a write removed that write's record: {said}");
+        Assert.StartsWith($"A record of a write into {EditWorld.Edit} at ", said);
+        Assert.Contains("is held open by a running program", said);
+        Assert.DoesNotContain("changed nothing", said);
+        // and a write into that plugin from it is not started
+        var other = WriteRecord.Standing(Path.GetDirectoryName(RecordPath)!, EditWorld.Edit);
+        Assert.Contains("is held open by a running program", other);
+        Assert.EndsWith($"so this write into {EditWorld.Edit} was not started; wait for that write to end, then try again.", other);
+        // the write ends: its record is no longer held, and is judged as usual
+        stuck.SetResult("changed nothing");
         await running;
+        Assert.Contains("so that write changed nothing in it", Assert.Single(SaidAtOpen()));
+        Assert.False(File.Exists(RecordPath));
     }
 
     [Fact]
@@ -525,7 +548,13 @@ public sealed class InPlaceWritesTests : IDisposable
         Assert.Equal(h0, Sha(_w.EditPath));
         Assert.True(File.Exists(RecordPath), "the record of a write that had not ended was removed");
         Assert.Contains("had not ended", said);
-        // the next start finds the plugin as it was before: says so once and removes the record
+        // while the stuck writer runs, its record is held: a scene that opens leaves it alone
+        Assert.Contains("is held open by a running program", Assert.Single(SaidAtOpen()));
+        Assert.True(File.Exists(RecordPath));
+        // once the writer has gone (here: it returns; at a real close, the process ends), the next start finds the plugin
+        // as it was before: says so once and removes the record
+        never.SetResult("wrote");
+        await Record.ExceptionAsync(() => running);
         Assert.Contains("so that write changed nothing in it", Assert.Single(SaidAtOpen()));
         Assert.False(File.Exists(RecordPath));
 
@@ -539,9 +568,9 @@ public sealed class InPlaceWritesTests : IDisposable
         }, beforeWrite: x => bare = x);
         var (said2, back2) = ExistingPlugin.ForceEnd(bare, ended: false);
         Assert.False(back2, said2);
+        stuck.SetResult("wrote");
+        await Record.ExceptionAsync(() => running2);
         Assert.Contains("restore it from your mod manager", Assert.Single(SaidAtOpen()));
-        never.SetResult("wrote"); stuck.SetResult("wrote");
-        await Record.ExceptionAsync(() => running); await Record.ExceptionAsync(() => running2);
     }
 
     static EditingSettings OnNoBackups() => new(AllowEditing: true, AutoBackups: false);
@@ -556,7 +585,7 @@ public sealed class InPlaceWritesTests : IDisposable
                                     new DateTime(2026, 12, 1, 9, 0, 0), [EditWorld.Ref], RecordPath);
         var all = new List<string>();
         // the plugin it names is not there: whether it is as before is not known, and the sentence says so
-        WriteRecord.Begin(RecordPath, w);
+        WriteRecord.Begin(RecordPath, w).Dispose();
         var gone = Assert.Single(SaidAtOpen());
         Assert.StartsWith($"A record of a write into {EditWorld.Edit} at 2026-12-01 09:00:00 stands at {RecordPath}, and {EditWorld.Edit} could not be read to compare it with before that write (", gone);
         all.Add(gone);
