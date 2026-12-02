@@ -57,6 +57,9 @@ internal static class PipelineView
     /// argument says whether the channel drawn last shows the check running at the moment of the click (the menu may have
     /// opened while it ran and been clicked after it ended).</summary>
     internal static Action<string, bool>? StopAlone;
+    /// <summary>The titles of the other checks the same program does in the scan going now, which stop with <c>id</c>; set by
+    /// the page.</summary>
+    internal static Func<string, IReadOnlyList<string>>? SharesWith;
     // the checks running now, from the model drawn last: only their tubes offer Stop this check
     static readonly HashSet<string> RunningNow = new(StringComparer.Ordinal);
     static readonly Dictionary<string, ContextMenu> Menus = new(StringComparer.Ordinal);
@@ -88,7 +91,16 @@ internal static class PipelineView
         run.IsEnabled = why is null;
         run.ToolTip = why ?? $"scan your load order with \"{ScanPipeline.ShortName(id)}\" alone";
         help.IsEnabled = ProbeHelp.Of(id) is not null;
-        if (m.Items.Count > 2 && m.Items[2] is MenuItem stop) stop.Visibility = StopAlone is not null && RunningNow.Contains(id) ? Visibility.Visible : Visibility.Collapsed;
+        if (m.Items.Count > 2 && m.Items[2] is MenuItem stop)
+        {
+            stop.Visibility = StopAlone is not null && RunningNow.Contains(id) ? Visibility.Visible : Visibility.Collapsed;
+            // a check whose program also does another check stops that one too: said before the press (review round 5, 2)
+            var also = stop.Visibility == Visibility.Visible ? SharesWith?.Invoke(id) ?? Array.Empty<string>() : Array.Empty<string>();
+            string named = string.Join(" and ", also.Select(t => $"\"{t}\""));
+            stop.Header = also.Count == 0 ? "Stop this check" : $"Stop this check and {named}";
+            stop.ToolTip = also.Count == 0 ? "stop this check now; the rest of the scan goes on"
+                : $"stop this check now, and {named} with it (the same program does both); the rest of the scan goes on";
+        }
     }
 
     /// <summary>A tube's tooltip: what its check looks for (<see cref="ProbeNames.Says"/>); none for the steps around them.</summary>

@@ -137,8 +137,13 @@ internal static class LauncherView
         PipelineView.WhyNotAlone = WhyNotAlone;
         // while a check runs, its tube's right-click stops it alone (what each Advanced tile's Abort did)
         // a stale press (the check ended after the menu opened) or a second one says what is true, and stops nothing
-        PipelineView.StopAlone = (id, running) => Try(() => L.AbortedChecks.Contains(id) ? StartPage.AlreadyStoppedLine(ProbeNames.Of(id))
-            : !running || L.RunTask is not { IsCompleted: false } ? StartPage.NotRunningLine(ProbeNames.Of(id)) : L.AbortProbe(id));
+        PipelineView.StopAlone = (id, running) =>
+        {
+            Try(() => L.AbortedChecks.Contains(id) ? StartPage.AlreadyStoppedLine(ProbeNames.Of(id))
+                : !running || L.RunTask is not { IsCompleted: false } ? StartPage.NotRunningLine(ProbeNames.Of(id)) : L.AbortProbe(id));
+            _stopSaid = Status.Text;                       // said while the scan runs; cleared once it has ended (Refresh)
+        };
+        PipelineView.SharesWith = id => L.SharingProgram(id).Select(ProbeNames.Of).ToList();
         Grid Row(string label, params UIElement[] els)
         {
             var r = new Grid { Margin = new Thickness(4, 2, 4, 2) };
@@ -378,6 +383,8 @@ internal static class LauncherView
     }
 
     static string? _startedFolder, _followFolder;
+    // the status line's sentence from the last "Stop this check", while the scan it speaks of runs
+    static string? _stopSaid;
     // the channel follows the scan (into view at the start, then the running check) until the modder scrolls by hand
     static bool _follow;
     static DateTime _autoScrollAt;
@@ -551,6 +558,8 @@ internal static class LauncherView
             Settings.Text = L.SettingsNote ?? "";
             Settings.Visibility = L.SettingsNote is null ? Visibility.Collapsed : Visibility.Visible;
             bool running = L.RunTask is { IsCompleted: false };
+            // "Stop this check"'s sentence ("…; the rest of the scan goes on") is about a scan going on: gone once it has ended
+            if (!running && _stopSaid is { } ss) { if (Status.Text == ss) Status.Text = ""; _stopSaid = null; }
             var ticked = L.Mods.Where(m => m.Selected).ToList();
             // every ticked mod, enabled or disabled, is checked together (the owner's option A for Include some)
             bool one = StartPage.CanStart(ticked.Count, L.Instance is not null);

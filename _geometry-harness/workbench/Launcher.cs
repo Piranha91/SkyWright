@@ -616,7 +616,7 @@ internal sealed class Launcher : IAsyncDisposable
         var id = RunChecks.FirstOrDefault(c => string.Equals(c, check?.Trim(), StringComparison.OrdinalIgnoreCase))
                  ?? throw new InvalidOperationException($"'{check}' is not a check of the running scan; abort takes one of {string.Join(", ", RunChecks)}.");
         var exe = ExeOf(id) ?? throw new InvalidOperationException($"{ProbeNames.Of(id)} names no program in the registry.");
-        var sharing = RunChecks.Where(c => c != id && string.Equals(ExeOf(c), exe, StringComparison.OrdinalIgnoreCase)).ToList();
+        var sharing = SharingProgram(id);
         lock (_gate) { AbortedChecks.Add(id); foreach (var c in sharing) AbortedChecks.Add(c); }
         var stopped = ProbeRuns.Abort(store, exe);
         // one sentence on the page's status line: what stopped, and that the rest of the scan goes on
@@ -624,6 +624,11 @@ internal sealed class Launcher : IAsyncDisposable
                + (sharing.Count > 0 ? $", and {string.Join(", ", sharing.Select(c => $"\"{ProbeNames.Of(c)}\""))} with it (the same program does both)" : "")
                + "; the rest of the scan goes on.";
     }
+
+    /// <summary>The other checks of the scan going now that the same program does, so stopping <paramref name="id"/> stops
+    /// them too (said before the press, on its tube's menu, and after it).</summary>
+    internal List<string> SharingProgram(string id) => ExeOf(id) is not { } exe ? new()
+        : RunChecks.Where(c => !string.Equals(c, id, StringComparison.OrdinalIgnoreCase) && string.Equals(ExeOf(c), exe, StringComparison.OrdinalIgnoreCase)).ToList();
 
     /// <summary>What a probe's tile shows now.</summary>
     internal ProbeProgress ProgressOf(string check)

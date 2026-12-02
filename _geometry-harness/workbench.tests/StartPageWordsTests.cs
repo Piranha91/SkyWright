@@ -643,6 +643,57 @@ public sealed class StartPageWordsTests
         Assert.False(staleAborted, "a stale press stopped a check that had ended");
     }
 
+    /// <summary>Review of round 5, should-fixes 2 and 3: in the real scan, stopping "Floating or sunken objects" also stopped
+    /// "Orphaned objects" (one program does both), and the menu did not say so before the press; and the Stop sentence ("…;
+    /// the rest of the scan goes on") stayed on the status line under the finished scan.</summary>
+    [Fact]
+    public void StopThisCheckNamesWhatElseStopsAndItsSentenceGoesWhenTheScanEnds()
+    {
+        var inst = Instance("stop-shared");
+        Exception? failed = null; string? header = null, tip = null; List<string>? during = null, after = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var l = Shell.Launcher;
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, AnyMember)!.SetValue(l, v);
+            try
+            {
+                l.SettingsPath = Path.Combine(inst, "settings.json");
+                l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+                l.SelectMods(new[] { "OnMod" }, "set");
+                var ui = (FrameworkElement)LauncherView.Build(); LauncherView.Fill();
+                Set(nameof(Launcher.RunFolder), inst + "-work");
+                l.RunChecks.Clear(); l.RunChecks.AddRange(new[] { "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.route-cut" });
+                var running = new TaskCompletionSource();
+                Set(nameof(Launcher.RunTask), running.Task); Set(nameof(Launcher.RunState), "running");
+                var ready = ScanPipeline.Ready(l.Planned());
+                var m = ready with { Phase = "checking", PrepPart = 4, Checks = ready.Checks.Select(c => c.Id == "geometry.placement-contact"
+                    ? c with { State = "running", Without = new PipeRun("running", 12, Exe: "contactprobe"), With = PipeRun.Waiting } : c).ToList() };
+                PipelineView.Show(m, "OnMod", _ => null);
+                var menu = PipelineView.MenuOf("geometry.placement-contact")!;
+                PipelineView.Prepare(menu);
+                var stop = (MenuItem)menu.Items[2];
+                header = stop.Header as string; tip = stop.ToolTip as string;
+                stop.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                during = Words(ui);
+                // the scan ends on its own
+                running.SetResult(); Set(nameof(Launcher.RunState), "done");
+                LauncherView.Fill();
+                after = Words(ui);
+            }
+            catch (Exception ex) { failed = ex; }
+            finally
+            {
+                Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunState), "idle"); l.RunChecks.Clear(); l.AbortedChecks.Clear();
+                try { LauncherView.Fill(); } catch (InvalidOperationException) { }
+            }
+        });
+        Assert.True(failed is null, "the Start tab did not build: " + failed);
+        Assert.Equal("Stop this check and \"Orphaned objects\"", header);
+        Assert.Equal("stop this check now, and \"Orphaned objects\" with it (the same program does both); the rest of the scan goes on", tip);
+        Assert.Contains(during!, w => w.Contains("\"Orphaned objects\" with it", StringComparison.Ordinal) && w.EndsWith("the rest of the scan goes on.", StringComparison.Ordinal));
+        Assert.DoesNotContain(after!, w => w.Contains("the rest of the scan goes on", StringComparison.Ordinal));
+    }
+
     /// <summary>Review of round 3, should-fix 6: "Include some" says to tick disabled mods and press the main button, so it
     /// shows only when the modder can do that: no scan running and no results holding the window, with the count of disabled
     /// mods known from the last scan. While a scan runs the page says only the count, which is what is true then.</summary>
