@@ -116,7 +116,7 @@ internal static class PipelineView
         // a scan stopped or failed while getting ready: that step says so and its stripes stop
         bool halted = m.Phase is "stopped" or "failed";
         Set(prep, ready ? 0 : prepDone ? 1 : m.PrepPart / 4.0, !ready && !prepDone && !halted ? 0.25 : 0, ready ? "ready" : prepDone || halted ? "done" : "active", ready,
-            ready ? "" : prepDone ? "done" : halted ? (m.Phase == "stopped" ? "stopped" : "did not finish") : PipeModel.PrepWords[m.PrepPart], null);
+            ready ? "" : prepDone ? "done" : halted ? (m.Phase == "stopped" ? "stopped" : "ended with an error") : PipeModel.PrepWords[m.PrepPart], null);
         row++;
         foreach (var c in m.Checks)
         {
@@ -129,7 +129,7 @@ internal static class PipelineView
                     "running" => ScanPipeline.RunWords(mod, run.Item2, run.Item1, usual(run.Item1.Exe), run.Item2 ? m.WithSetup : m.WithoutSetup),
                     "done" when m.Phase == "done" => c.Found is { } n ? (n > 0 ? $"{n} to review" : "nothing found") : c.Result ?? "done",
                     "done" => "done",
-                    "failed" => "did not finish",
+                    "failed" => c.End?.Word ?? "ended without a result",
                     "blocked" => "could not run here",
                     "stopped" => "stopped",
                     _ => "",
@@ -139,8 +139,10 @@ internal static class PipelineView
                 Set(t, off ? 0 : k, w,ready ? "ready" : c.State switch { "done" => "done", "running" => "active", "failed" or "stopped" or "blocked" => "done", _ => "wait" },
                     ready, status, pill ? status : null, failed: c.State == "failed");
                 if (t.Switch is { } sw) sw.IsChecked = c.Bypass is null;
-                // a check runcontrol refused to start says why in its tooltip, in runcontrol's own sentence
-                if (t.Shell.Parent is FrameworkElement holder) holder.ToolTip = c.Why is { } why ? (Says(c.Id) is { } says ? says + Environment.NewLine + Environment.NewLine : "") + why : Says(c.Id);
+                // a check runcontrol refused to start says why in its tooltip, in runcontrol's own sentence; one that ended
+                // without a result says what happened and what to try, in the page's own (CheckEnds)
+                if (t.Shell.Parent is FrameworkElement holder)
+                    holder.ToolTip = (c.Why ?? c.End?.Sentence) is { } why ? (Says(c.Id) is { } says ? says + Environment.NewLine + Environment.NewLine : "") + why : Says(c.Id);
             }
             else if (Lines.TryGetValue(c.Id, out var line)) line.Background = B(Passed(m, c.Id) ? Blue : Grey);
         }

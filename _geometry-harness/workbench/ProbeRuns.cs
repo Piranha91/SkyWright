@@ -125,6 +125,122 @@ internal static class ProbeNames
     }
 }
 
+/// <summary>How a check ended without a result, said to the modder: its kind, the few words its tube shows (they also
+/// follow a count on the finished line: "2 checks ended with an error"), and one sentence on what happened and what to try
+/// (its tooltip and Details).</summary>
+internal sealed record CheckEnd(string Kind, string Word, string Sentence);
+
+/// <summary>The one home of what the page says about a check that ended without a result, keyed by the scan's own reason:
+/// the ledger status runcontrol writes for the check (<c>failed</c>, <c>rejected(cause)</c>, <c>blocked(reason)</c>, …) or
+/// the page's own two (<see cref="Crashed"/>: its program's process is gone with its record open; <see cref="NotReached"/>:
+/// the scan ended with no row for it). runcontrol's own sentence is never shown; a reason with no kind here shows the
+/// scan's raw reason after a plain lead-in, and a test reads every reason runcontrol's source writes, so none falls to it.</summary>
+internal static class CheckEnds
+{
+    internal const string Crashed = "crashed", NotReached = "not-reached", ScanEnded = "scan-ended";
+
+    /// <summary>Each reason the scan writes, by its kind. <c>blocked(prerequisite:ID)</c> is keyed without its ID.</summary>
+    internal static readonly IReadOnlyDictionary<string, string> Kinds = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        // the check's program ended badly, or what it wrote could not be taken as a result
+        ["failed"] = "error", ["rejected(exit-nonzero)"] = "error", ["rejected(output-missing)"] = "error", ["rejected(completion-missing)"] = "error",
+        ["rejected(coverage-missing)"] = "error", ["rejected(refused)"] = "error", ["rejected(illegal-configuration)"] = "error",
+        ["rejected(wrong-targets)"] = "error", ["rejected(wrong-check)"] = "error", ["rejected(duplicate-receipt)"] = "error",
+        ["rejected(occlusion-contract)"] = "error", ["rejected(occlusion-exit)"] = "error",
+        [Crashed] = Crashed,
+        // the scan itself ended around it
+        ["interrupted"] = ScanEnded, ["running"] = ScanEnded, [ScanEnded] = ScanEnded, ["planned"] = NotReached, [NotReached] = NotReached,
+        // an earlier check must pass first
+        ["blocked(prerequisite)"] = "prerequisite", ["blocked(no-switch-map)"] = "prerequisite", ["blocked(census-unreadable)"] = "census-unreadable",
+        // one of the two runs it compares has no result
+        ["blocked(no-baseline-measurement)"] = "other-side", ["blocked(no-reverse-measurement)"] = "other-side", ["blocked(baseline-not-accepted)"] = "other-side",
+        ["blocked(arm-not-accepted)"] = "other-side", ["blocked(reverse-not-accepted)"] = "other-side",
+        // SkyWright's own folder
+        ["blocked(tool-missing)"] = "missing-program", ["blocked(no-states-file-flag)"] = "setup-fault",
+        ["rejected(schema-unsupported)"] = "version", ["rejected(identity-missing)"] = "version",
+        // the mods' files
+        ["blocked(payload-missing)"] = "input-missing", ["rejected(extraction-failed)"] = "unreadable-file", ["blocked(no-target)"] = "no-plugin",
+        // the load order or an input changed while the scan ran
+        ["blocked(candidate-missing)"] = "input-changed", ["blocked(candidate-changed)"] = "input-changed", ["blocked(population-changed)"] = "input-changed",
+        ["blocked(primitive-table-changed)"] = "input-changed", ["rejected(tool-changed)"] = "input-changed", ["rejected(output-stale)"] = "input-changed",
+        ["rejected(pair-results-changed)"] = "input-changed", ["rejected(population-mismatch)"] = "input-changed", ["rejected(mixed-snapshot)"] = "input-changed",
+        ["rejected(identity-mismatch)"] = "input-changed", ["refused-reuse"] = "input-changed", ["invalidated"] = "input-changed",
+        // the process could not be watched
+        ["blocked(uncontained)"] = "could-not-start",
+        // the time limit
+        ["stopped(deadline)"] = "time", ["skipped-budget"] = "time-before",
+        // a check this SkyWright cannot run in a scan
+        ["unsupported"] = "not-built", ["manual"] = "manual",
+        // continuing the search for wrongly hidden objects
+        ["blocked(occlusion-finished)"] = "occlusion-finished", ["blocked(occlusion-selection)"] = "occlusion-selection",
+        ["blocked(occlusion-options)"] = "occlusion-continue", ["blocked(occlusion-continuation)"] = "occlusion-continue",
+    };
+
+    /// <summary>The key a reason is found under: <c>blocked(prerequisite:ID)</c> without its ID, <c>refused-reuse(…)</c> and
+    /// <c>invalidated(…)</c> by their family.</summary>
+    internal static string Key(string reason) =>
+        reason.StartsWith("blocked(prerequisite:", StringComparison.Ordinal) ? "blocked(prerequisite)"
+        : reason.StartsWith("refused-reuse(", StringComparison.Ordinal) ? "refused-reuse"
+        : reason.StartsWith("invalidated(", StringComparison.Ordinal) ? "invalidated"
+        : reason;
+
+    /// <summary>Whether the page has its own sentence for <paramref name="reason"/>.</summary>
+    internal static bool Knows(string reason) => Kinds.ContainsKey(Key(reason));
+
+    /// <summary>The check a reason names as the one that must pass first: <c>blocked(prerequisite:ID)</c>'s ID, the switch
+    /// census for the reasons that need its map; null for any other reason.</summary>
+    internal static string? First(string reason) =>
+        reason.StartsWith("blocked(prerequisite:", StringComparison.Ordinal) && reason.EndsWith(')') ? reason["blocked(prerequisite:".Length..^1]
+        : reason is "blocked(no-switch-map)" or "blocked(census-unreadable)" ? "state.switch-census" : null;
+
+    /// <summary>How sure the page is that this reason is where the trouble began: a run with no result because its other
+    /// half has none says less than the other half's own reason.</summary>
+    internal static int Rank(string reason) => Kinds.GetValueOrDefault(Key(reason)) == "other-side" ? 1 : 0;
+
+    /// <summary>The plugin named by lighting's refusal that its header could not be read (runcontrol's sentence,
+    /// LightingArrangements.Lists, read only to tell this failure from a refusal by design); null for any other note.</summary>
+    internal static string? UnreadableHeader(string? note) =>
+        note is not null && System.Text.RegularExpressions.Regex.Match(note, @"^The header of (.+?) could not be read") is { Success: true } m ? m.Groups[1].Value : null;
+
+    /// <summary>The page's words on check <paramref name="title"/> ending with <paramref name="reason"/>. <paramref name="plugin"/>:
+    /// the plugin whose header could not be read (<see cref="UnreadableHeader"/>), which makes it that failure.</summary>
+    internal static CheckEnd For(string reason, string title, string? plugin = null)
+    {
+        string t = $"\"{title}\"";
+        const string Log = "the scan's log (named under Details)";
+        string? first = First(reason) is { } f ? $"\"{ProbeNames.Of(f)}\"" : null;
+        if (plugin is not null)
+            return new("unreadable-plugin", "could not read a plugin",
+                $"{t} could not read the header of {plugin}, so it does not know which plugins {plugin} needs. Check that {plugin} is a working plugin (it opens in xEdit), then check again.");
+        return Kinds.GetValueOrDefault(Key(reason)) switch
+        {
+            "error" => new("error", "ended with an error", $"{t} ended with an error, so it has no result. {char.ToUpperInvariant(Log[0])}{Log[1..]} says what went wrong: try \"Run only this check\", and if it fails again, send that log."),
+            Crashed => new(Crashed, "closed unexpectedly", $"{t} closed unexpectedly while it was running (a crash), so it has no result. Try \"Run only this check\"; if it closes again, send {Log}."),
+            ScanEnded => new(ScanEnded, "stopped with the scan", $"The scan ended while {t} was running, so it has no result. Check again; if the scan ends early again, send {Log}."),
+            NotReached => new(NotReached, "never started", $"The scan ended before it started {t}, so it has no result. Check again; if it happens again, send {Log}."),
+            "prerequisite" => new("prerequisite", "needed another check to pass", $"{t} needs {first ?? "another check"} to pass first, and it did not pass on this load order. Fix what {first ?? "that check"} reports, then check again."),
+            "census-unreadable" => new("census-unreadable", "could not read another check", $"{t} could not read what {first} found, so it has no result. Check again; if it happens again, send {Log}."),
+            "other-side" => new("other-side", "had nothing to compare", $"{t} compares your load order with and without the ticked mods, and one of those two runs has no result, so there is nothing to compare. Try \"Run only this check\"; if it fails again, send {Log}."),
+            "missing-program" => new("missing-program", "found no program to run", $"{t} could not run because its program is missing from this SkyWright folder. Reinstall SkyWright (or rebuild it, if you built it yourself), then check again."),
+            "setup-fault" => new("setup-fault", "missed a setting", $"{t} could not run because SkyWright's list of checks lacks a setting it needs. Reinstall or update SkyWright, then check again."),
+            "version" => new("version", "gave an unreadable result", $"{t} gave a result this SkyWright cannot read: its program and SkyWright come from different builds. Reinstall SkyWright (or rebuild all of it), then check again."),
+            "input-missing" => new("input-missing", "found a file missing", $"{t} could not run because a file the load order lists is missing from the mod folders. Check that the ticked mods are fully installed, then check again."),
+            "unreadable-file" => new("unreadable-file", "could not read a file", $"{t} could not read a file it needs from one of the mods (a damaged archive or file), so it has no result. {char.ToUpperInvariant(Log[0])}{Log[1..]} names the file: repair or reinstall that mod, then check again."),
+            "no-plugin" => new("no-plugin", "found no plugin to read", $"{t} could not run because the ticked mods add no plugin for it to read. Tick a mod with a plugin, or switch this check off."),
+            "input-changed" => new("input-changed", "ran while files changed", $"{t} has no result because the load order or a file it reads changed while the scan ran. Check again once no mod is being installed or changed."),
+            "could-not-start" => new("could-not-start", "could not be started", $"{t} could not be started, because Windows would not let SkyWright watch over its program. Check again; if it happens again, send {Log}."),
+            "time" => new("time", "ran out of time", $"{t} was stopped when the scan reached its time limit, so it has no result. Try \"Run only this check\", so it has the scan's whole time to itself."),
+            "time-before" => new("time-before", "ran out of time", $"The scan reached its time limit before {t} could start, so it has no result. Try \"Run only this check\"."),
+            "not-built" => new("not-built", "cannot run here yet", $"{t} cannot run in this version of SkyWright yet, so it has no result. Switch it off, or update SkyWright."),
+            "manual" => new("manual", "left to be done by hand", $"{t} is a step done by hand, so a scan gives it no result."),
+            "occlusion-finished" => new("occlusion-finished", "had already finished", $"{t} had already finished its search in this scan, so there was nothing to continue. To search again, start a new search from Details."),
+            "occlusion-selection" => new("occlusion-selection", "had other mods ticked", $"{t} cannot continue this search with other mods ticked than the ones it started with. Tick the same mods, or start a new search from Details."),
+            "occlusion-continue" => new("occlusion-continue", "could not continue", $"{t} could not continue its saved search. Start a new search from Details."),
+            _ => new("unknown", "ended without a result", $"{t} ended without a result; the scan's own reason: {reason}."),
+        };
+    }
+}
+
 /// <summary>One probe's state in the current run, as its own run records report it.</summary>
 internal sealed record ProbeProgress(string State, double? Fraction, string Line, string? Eta);
 
@@ -301,7 +417,7 @@ internal static class ProbeRuns
             var bad = done.Where(r => r.Outcome != RunOutcome.Ok).OrderBy(r => r.StartedUtc).ToList();
             string time = $"{Runs(done.Count)}, {Clock(done.Sum(r => r.WallSeconds))}";
             return bad.Count == 0 ? new("done", 1, $"done: {time}", null)
-                : new("failed", 1, $"failed: {bad.Count} of {Runs(done.Count)} did not finish ({bad[^1].Error ?? bad[^1].Outcome.ToString()}); {Clock(done.Sum(r => r.WallSeconds))}", null);
+                : new("failed", 1, $"failed: {bad.Count} of {Runs(done.Count)} ended with an error ({bad[^1].Error ?? bad[^1].Outcome.ToString()}); {Clock(done.Sum(r => r.WallSeconds))}", null);
         }
         if (runEnded) return new("not run", null, "did not run this time", null);
         // "waiting its turn" only when another probe really is running ahead of it

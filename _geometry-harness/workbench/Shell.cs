@@ -495,18 +495,27 @@ internal static class Shell
 
     /// <summary>A check state in plain words, and whether it is something the modder must act on: a check that was asked for
     /// and did not give its result (refused, blocked, no result, failed). A check that does not apply, is not built yet or is
-    /// a step done by hand is not, any more than one that ran. Red (salmon) is the window's colour for something to act on.</summary>
-    internal static (string Words, bool ActOn) CheckStateWords(CheckStatus c) => c.State switch
+    /// a step done by hand is not, any more than one that ran. Red (salmon) is the window's colour for something to act on.
+    /// A check that ended without a result says what happened and what to try in the page's own sentence for the scan's
+    /// reason (<see cref="CheckEnds"/>), as the Start page does; only a refusal by design keeps runcontrol's sentence.</summary>
+    internal static (string Words, bool ActOn) CheckStateWords(CheckStatus c)
     {
-        "ran" => ($"ran, {CheckStatusWords.Rows(c)}", false),
-        "not-applicable" => ($"does not apply here: {c.Why}", false),
-        "unsupported" => ($"cannot be checked yet: {c.Why}", false),
-        "manual" => ($"a step done by hand: {c.Why}", false),
-        "blocked" => ($"could not run: {c.Why}", true),
-        "rejected" => ($"its result was refused: {c.Why}", true),
-        "no result" => ($"gave no result: {c.Why}", true),
-        _ => ($"{c.State}: {c.Why}", true),
-    };
+        (string, bool) Ended(bool actOn)
+        {
+            var e = CheckEnds.For(c.Execution.Length == 0 ? "failed" : c.Execution, ProbeNames.Of(c.CheckId));
+            return ($"{e.Word}: {e.Sentence}", actOn);
+        }
+        return c.State switch
+        {
+            "ran" => ($"ran, {CheckStatusWords.Rows(c)}", false),
+            "not-applicable" => ($"does not apply here: {c.Why}", false),
+            "unsupported" or "manual" => Ended(false),
+            "blocked" when ScanPipeline.RefusedByDesign(c.Execution) && CheckEnds.UnreadableHeader(c.Why) is null => ($"could not run here: {c.Why}", true),
+            "blocked" when CheckEnds.UnreadableHeader(c.Why) is { } plugin
+                => ($"could not read a plugin: {CheckEnds.For(c.Execution, ProbeNames.Of(c.CheckId), plugin).Sentence}", true),
+            _ => Ended(true),
+        };
+    }
 
     /// <summary>A ticked check's line on the Findings tab: the check in words (<see cref="ProbeNames"/>), with the probe's
     /// "?" help after its name when the check is a probe, then its state in plain words; it wraps at the list's width.</summary>

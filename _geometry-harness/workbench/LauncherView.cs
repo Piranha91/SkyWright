@@ -497,10 +497,10 @@ internal static class LauncherView
         if (_started is { } st && _startedFolder == L.RunFolder) said.Add(st);
         if (!running && L.RunState == "refused" && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
         else if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
-        // a check runcontrol refused by design: runcontrol's own sentence, read from its receipt; a check that did not
-        // finish: the page's own sentence (the reason is in the log)
+        // a check runcontrol refused by design: runcontrol's own sentence, read from its receipt; a check that ended without a
+        // result: what happened and what to try, in the page's own sentence for the scan's reason (CheckEnds)
         foreach (var c in m.Checks.Where(c => c.State == "blocked")) said.Add(StartPage.BlockedLine(c.Name, c.Why));
-        foreach (var c in m.Checks.Where(c => c.State == "failed")) said.Add(StartPage.UnfinishedLine(c.Name));
+        foreach (var c in m.Checks.Where(c => c.State == "failed")) said.Add(StartPage.EndedLine(c));
         // an unfinished search Continue cannot reach in this window (a scene holds it): say so, and what can be done
         if (!running && L.CanContinue && !L.CanContinueHere) said.Add(StartPage.UnfinishedSearchLine);
         if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
@@ -629,7 +629,7 @@ internal static class StartPage
     internal const string AgainNote = "To check again, close SkyWright and open it again; this window keeps this scan's results open.";
     internal const string ScanNote = "To start a scan, close SkyWright and open it again; this window has results open.";
     /// <summary>The failed state's one sentence; what the scan itself said is behind Details with its log.</summary>
-    internal const string FailedLine = "The scan stopped before it finished; Details has what it said and its log, and the button starts a new scan.";
+    internal const string FailedLine = "The scan ended with an error; Details has what it said and its log, and the button starts a new scan.";
 
     /// <summary>What Include some says: tick the disabled mods to check together with the scan's mod, and the main button
     /// checks every ticked mod together; the disabled mods the scan named are listed. <paramref name="review"/>: the main
@@ -664,7 +664,7 @@ internal static class StartPage
     /// window: Continue cannot act here, and a SkyWright opened again does not know this scan (its run folder is set only by
     /// the scan it starts), so the only way on is a new search.</summary>
     internal static readonly string UnfinishedSearchLine =
-        $"\"{ProbeNames.Of("environment.occlusion")}\" did not finish its search; it cannot be continued while these results are open, nor after SkyWright is opened again, so to search further close SkyWright, open it again and try it again from Details.";
+        $"\"{ProbeNames.Of("environment.occlusion")}\" used up its search allowance before it had searched everywhere; it cannot be continued while these results are open, nor after SkyWright is opened again, so to search further close SkyWright, open it again and try it again from Details.";
 
     /// <summary>Details' sentence on the scan the main button started.</summary>
     internal static string StartedLine(int checks, string mod, string folder) =>
@@ -679,14 +679,15 @@ internal static class StartPage
     /// <summary>"Stop this check" pressed again on a check already stopped.</summary>
     internal static string AlreadyStoppedLine(string title) => $"\"{title}\" is already stopped.";
 
-    /// <summary>Details' line on a check that did not finish (a crash, or a blocked(...) that is a failure): the page's own
-    /// sentence; runcontrol's reason stays in the scan's log.</summary>
-    internal static string UnfinishedLine(string title) => $"\"{title}\" did not finish; the scan's log has the reason.";
+    /// <summary>Details' line on a check that ended without a result (a crash, an error, or a blocked(...) that is a
+    /// failure): what happened and what to try, the page's own sentence for the scan's reason (<see cref="CheckEnds"/>);
+    /// runcontrol's own sentence stays in the scan's log.</summary>
+    internal static string EndedLine(PipeCheck c) => (c.End ?? CheckEnds.For("failed", c.Name)).Sentence;
 
     /// <summary>The line under the buttons once a scan has finished (<paramref name="clashes"/>: the clashes to review when
     /// the results are open, else null and <paramref name="withClashes"/> counts the checks that found something). Whenever a
-    /// check could not run here or did not finish, the same sentence says how many; when none finished, it says only that
-    /// (never "No check found a clash" for a scan in which nothing was measured).</summary>
+    /// check could not run here or ended without a result, the same sentence says how many and how each ended (in its tube's
+    /// words); when none finished, it says only that (never "No check found a clash" for a scan in which nothing was measured).</summary>
     internal static string FinishedLine(string mod, PipeModel m, int withClashes, int? clashes)
     {
         int refused = m.Checks.Count(c => c.State == "blocked"), unfinished = m.Checks.Count(c => c.State == "failed"), stopped = m.Checks.Count(c => c.State == "stopped");
@@ -694,11 +695,12 @@ internal static class StartPage
             : withClashes == 0 ? $"No check found anything between {mod} and your load order." : $"{withClashes} check{(withClashes == 1 ? "" : "s")} found something between {mod} and your load order.";
         int not = refused + unfinished + stopped;
         if (not == 0) return found;
-        var parts = new[] { (refused, "could not run here"), (unfinished, "did not finish"), (stopped, stopped == 1 ? "was stopped" : "were stopped") }
+        var ended = m.Checks.Where(c => c.State == "failed").GroupBy(c => c.End?.Word ?? "ended without a result").Select(g => (g.Count(), g.Key));
+        var parts = new[] { (refused, "could not run here") }.Concat(ended).Append((stopped, stopped == 1 ? "was stopped" : "were stopped"))
             .Where(p => p.Item1 > 0).Select(p => $"{p.Item1} {p.Item2}").ToList();
         string list = parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
         if (not >= m.Planned) return $"None of the {m.Planned} checks finished on {mod}: {list}.";
-        // the first count names what it counts: "1 check could not run here and 2 did not finish"
+        // the first count names what it counts: "1 check could not run here and 2 ended with an error"
         int sp = list.IndexOf(' ');
         return found.TrimEnd('.') + "; " + list[..sp] + (list.StartsWith("1 ", StringComparison.Ordinal) ? " check" : " checks") + list[sp..] + ".";
     }

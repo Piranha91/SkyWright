@@ -48,6 +48,8 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
 {
     /// <summary>Lines the check adds to its status (the lighting check: each held class's count and what it waits on, the over-limit count).</summary>
     internal IReadOnlyList<string> Lines { get; init; } = Array.Empty<string>();
+    /// <summary>The receipt's own execution status (the scan's reason, as the ledger writes it); "" when it states none.</summary>
+    internal string Execution { get; init; } = "";
 }
 
 /// <summary>A check's rows in words: in a manual run, how many are new with the selected mods and how many were there before.</summary>
@@ -403,7 +405,7 @@ internal sealed class BundleConflicts
             // "new with the selected mods" only when every row of the check was compared with the setup without them
             bool compared = !rows.Any(x => x.CheckId == check && x.NewOnArm is null) && !findings.Any(x => x.CheckId == check && x.NewOnArm is null && x.Role != "counted, not a clash");
             checks.Add(new CheckStatus(check, state, state == "ran" ? count : null, state == "ran" ? null : why, state == "ran" && manual && compared && !checkLines.ContainsKey(check) ? before : null)
-                       { Lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? new List<string>() : new List<string>() });
+                       { Lines = state == "ran" ? checkLines.GetValueOrDefault(check) ?? new List<string>() : new List<string>(), Execution = exec });
         }
         // a reference filed in its worldspace's persistent cell has no cell of its own to build; a Findings row names one
         // reference, so it says so instead of handing the viewer a cell it cannot open

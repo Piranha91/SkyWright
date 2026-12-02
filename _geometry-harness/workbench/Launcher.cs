@@ -784,13 +784,13 @@ internal sealed class Launcher : IAsyncDisposable
                 foreach (var (pop, k) in mine) unjudged[pop] = unjudged.GetValueOrDefault(pop) + k;
             }
             string Of(int k) => k == 1 ? "1 check" : $"{k} checks";
-            string Inc(int k) => k > 0 ? $" ({k} not complete)" : "";
-            var line = $"{Of(f)} found something{Inc(fInc)}, {Of(n)} found nothing{Inc(nInc)}, {Of(m)} did not complete";
+            string Inc(int k) => k > 0 ? $" ({k} with a part missing)" : "";
+            var line = $"{Of(f)} found something{Inc(fInc)}, {Of(n)} found nothing{Inc(nInc)}, {Of(m)} ended without a result";
             if (m > 0 || fInc + nInc > 0) line += f + n == 0 ? ", so nothing was measured" : ", so this is not a full result";
             if (judgedShort > 0)
                 line += $"; {judgedShort} could not judge every object ({string.Join(", ", unjudged.Select(kv => $"{kv.Key} {kv.Value}"))})";
             if (onlyUnknown > 0)
-                line += $"; {onlyUnknown} {(onlyUnknown == 1 ? "is" : "are")} not complete only because whether {(onlyUnknown == 1 ? "it applies" : "they apply")} "
+                line += $"; {onlyUnknown} {(onlyUnknown == 1 ? "has a part" : "have parts")} missing only because whether {(onlyUnknown == 1 ? "it applies" : "they apply")} "
                         + "to this mod could not be measured, which is not a fault in the mod";
             return line;
         }

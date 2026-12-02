@@ -64,6 +64,6 @@ public sealed class LauncherDoneLineTests
             }
         });
         Assert.True(failed is null, "the Start tab did not draw: " + failed);
-        Assert.StartsWith("done: 1 check found something (1 not complete), 0 checks found nothing, 0 checks did not complete, so this is not a full result;", text);
+        Assert.StartsWith("done: 1 check found something (1 with a part missing), 0 checks found nothing, 0 checks ended without a result, so this is not a full result;", text);
     }
 }

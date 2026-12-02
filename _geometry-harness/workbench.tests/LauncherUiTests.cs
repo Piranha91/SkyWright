@@ -88,7 +88,7 @@ public sealed class LauncherUiTests : IDisposable
         File.AppendAllLines(Path.Combine(store, "history.jsonl"), new[] { JsonSerializer.Serialize(bad, RunContract.Json), JsonSerializer.Serialize(good, RunContract.Json) });
         var mixed = ProbeRuns.Of(store, "aprobe", aborted: false, runEnded: true, DateTimeOffset.UtcNow, first: null);
         Assert.Equal("failed", mixed.State);
-        Assert.Contains("1 of 3 runs did not finish (exit code 1)", mixed.Line);
+        Assert.Contains("1 of 3 runs ended with an error (exit code 1)", mixed.Line);
     }
 
     [Fact]

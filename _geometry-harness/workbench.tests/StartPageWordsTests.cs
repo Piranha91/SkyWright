@@ -230,7 +230,8 @@ public sealed class StartPageWordsTests
 
     /// <summary>The words no modder should meet anywhere on the Start page: "probe" and the tool's own terms (the list the
     /// titles test bans), matched at the start of a word.</summary>
-    internal static readonly string[] Banned = { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP" };
+    // the owner's rule (2026-12-01): a check's ending is said in what happened, never "did not finish/complete"
+    internal static readonly string[] Banned = { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP", "did not finish", "did not complete", "not complete" };
 
     const System.Reflection.BindingFlags AnyMember = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
 
@@ -401,7 +402,10 @@ public sealed class StartPageWordsTests
                 var checks = ready.Checks.Select(c => c.Bypass is not null ? c : c.Id switch
                 {
                     "environment.lighting" => c with { State = "blocked", Without = new PipeRun("na"), With = new PipeRun("blocked"), Result = "could not run here", Why = LightNote },
-                    "geometry.route-cut" => c with { State = "failed", Without = new PipeRun("na"), With = new PipeRun("failed", 3), Result = "did not finish" },
+                    "geometry.route-cut" => c with { State = "failed", Without = new PipeRun("na"), With = new PipeRun("failed", 3), Result = "found no program to run",
+                        End = CheckEnds.For("blocked(tool-missing)", c.Name) },
+                    "records.contested-fields" => c with { State = "failed", Without = done, With = new PipeRun("failed", 3), Result = "closed unexpectedly",
+                        End = CheckEnds.For(CheckEnds.Crashed, c.Name) },
                     "records.cell-attributes" => c with { State = "stopped", Without = done, With = new PipeRun("stopped", 3) },
                     _ => c with { State = "done", Without = done, With = done, Result = "nothing found", Found = 0 },
                 }).ToList();
@@ -409,10 +413,15 @@ public sealed class StartPageWordsTests
                 var finished = new PipeModel("done", 4, "done", checks, planned, planned, null, 900);
                 PipelineView.Show(finished, Mod, _ => null);
                 Add("channel, refused and failed", Words(PipelineView.Element));
-                Add("tooltips", new[] { PipelineView.TipOf("environment.lighting"), PipelineView.TipOf("geometry.route-cut") });
+                Add("tooltips", new[] { PipelineView.TipOf("environment.lighting"), PipelineView.TipOf("geometry.route-cut"), PipelineView.TipOf("records.contested-fields") });
                 Add("finished lines", new[] { StartPage.FinishedLine(Mod, finished, 0, 0), StartPage.FinishedLine(Mod, finished, 2, 9), StartPage.FinishedLine(Mod, finished, 0, null),
                     StartPage.FinishedLine(Mod, finished with { Checks = checks.Select(c => c.Bypass is null ? c with { State = "failed" } : c).ToList() }, 0, 0) });
-                Add("Details lines", new[] { StartPage.BlockedLine(ProbeNames.Of("environment.lighting"), LightNote), StartPage.UnfinishedLine(ProbeNames.Of("geometry.route-cut")) });
+                Add("Details lines", new[] { StartPage.BlockedLine(ProbeNames.Of("environment.lighting"), LightNote) }
+                    .Concat(checks.Where(c => c.State == "failed").Select(StartPage.EndedLine)));
+                // the top strip and the Getting ready step of a scan whose own program ended badly
+                var broke = finished with { Phase = "failed", PrepPart = 2 };
+                PipelineView.Show(broke, Mod, _ => null);
+                Add("scan failed", Words(PipelineView.Element).Append(ScanPipeline.TopLine(broke)));
             }
             catch (Exception ex) { failed = ex; }
             finally
@@ -430,7 +439,9 @@ public sealed class StartPageWordsTests
         Assert.Contains(said, s => s.Where == "stopped" && s.Text.StartsWith("You stopped the scan after", StringComparison.Ordinal));
         Assert.Contains(said, s => s.Where == "failed" && s.Text == StartPage.FailedLine);
         Assert.Contains(said, s => s.Where == "channel, refused and failed" && s.Text == "could not run here");
-        Assert.Contains(said, s => s.Where == "channel, refused and failed" && s.Text == "did not finish");
+        Assert.Contains(said, s => s.Where == "channel, refused and failed" && s.Text == "found no program to run");
+        Assert.Contains(said, s => s.Where == "Details lines" && s.Text.StartsWith("\"Blocked NPC paths\" could not run because its program is missing", StringComparison.Ordinal));
+        Assert.Contains(said, s => s.Where == "scan failed" && s.Text.StartsWith("The scan ended with an error", StringComparison.Ordinal));
         var bad = said.Where(s => Banned.Any(b => System.Text.RegularExpressions.Regex.IsMatch(s.Text, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
                       .Select(s => $"[{s.Where}] {s.Text}").Distinct().ToList();
         Assert.True(bad.Count == 0, $"{bad.Count} thing(s) the page shows use a word a modder would not: " + string.Join(" || ", bad));
@@ -446,7 +457,7 @@ public sealed class StartPageWordsTests
         var src = File.ReadAllText(Path.Combine(ReviewSpeedPart2Tests.RepoRoot(), "_geometry-harness", "runcontrol", "LightingArrangements.cs"));
         var notes = System.Text.RegularExpressions.Regex.Matches(src, @"(?:refusal = |return )\$?""([^""]+\.)""").Select(m => m.Groups[1].Value).ToList();
         Assert.True(notes.Count >= 6, $"read {notes.Count} of lighting's refusal sentences");
-        var said = notes.Select(n => StartPage.BlockedLine("Orphaned or blocked lights", n)).Append(StartPage.UnfinishedLine("Orphaned or blocked lights")).ToList();
+        var said = notes.Select(n => StartPage.BlockedLine("Orphaned or blocked lights", n)).Append(CheckEnds.For("failed", "Orphaned or blocked lights").Sentence).ToList();
         var bad = said.Where(s => Banned.Any(b => System.Text.RegularExpressions.Regex.IsMatch(s, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase))).ToList();
         Assert.True(bad.Count == 0, string.Join(" || ", bad));
     }
