@@ -98,4 +98,18 @@ public sealed class Round9Tests : IDisposable
             Assert.DoesNotContain("built on another", s);
         }
     }
+
+    /// <summary>Should-fix 4(e). The write's close question with a scan running (WriteCloser.cs: CloseDuringWrite with
+    /// scan, for a write into a plugin with or without a backup and for a new patch) is asked whether or not the scan is
+    /// tied to SkyWright; it promises only what holds when it is not, as Shell.ScanCloseQuestion's untied words do.</summary>
+    [Fact]
+    public void TheWritesCloseQuestionPromisesOnlyWhatHoldsForAnUntiedScan()
+    {
+        foreach (var kind in new[] { ExistingPlugin.Underway.BackedUp, ExistingPlugin.Underway.NoBackup, ExistingPlugin.Underway.Patch })
+        {
+            var q = ExistingPlugin.CloseDuringWrite("Mod.esp", kind, scan: true);
+            Assert.EndsWith(" A scan is running too: aborting also tells the scan and every check it started to stop.", q);
+            Assert.DoesNotContain("stops the scan", q);
+        }
+    }
 }

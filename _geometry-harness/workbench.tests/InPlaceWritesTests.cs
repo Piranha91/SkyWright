@@ -1274,7 +1274,7 @@ public sealed class InPlaceWritesTests : IDisposable
         await Settled(cA);
         Assert.Equal(0, scanA.Asked);
         Assert.Equal(1, scanA.Stops);
-        Assert.Equal(ExistingPlugin.CloseDuringWrite(EditWorld.Edit) + " A scan is running too: aborting also stops the scan and every check it started.", Assert.Single(winA.Asked));
+        Assert.Equal(ExistingPlugin.CloseDuringWrite(EditWorld.Edit) + " A scan is running too: aborting also tells the scan and every check it started to stop.", Assert.Single(winA.Asked));
         Assert.Equal(1, winA.Closes);
         Assert.False(cA.Busy);
     }
