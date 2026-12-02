@@ -302,7 +302,10 @@ public sealed class InPlaceWritesTests : IDisposable
         foreach (var round in new[] { 1, 2 })
         {
             var said = Assert.Single(SaidAtOpen());
-            Assert.Contains($"SkyWright stopped during a write into {EditWorld.Edit} at ", said);
+            // what is known, never why it stands: SkyWright did not stop here, the recording failed while it ran on
+            Assert.StartsWith($"A record of a write into {EditWorld.Edit} at {noted!.At:yyyy-MM-dd HH:mm:ss} stands at {RecordPath}, and {EditWorld.Edit} is no longer as it was before that write: ", said);
+            Assert.DoesNotContain("stopped", said);
+            Assert.DoesNotContain("did not finish", said);
             Assert.Contains($"copy {noted!.BackupPath} over {_w.EditPath}", said);
             Assert.Contains($"delete {RecordPath}", said);
         }
@@ -312,8 +315,9 @@ public sealed class InPlaceWritesTests : IDisposable
         var refused = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
             _ => { wrote = true; return Task.FromResult("wrote"); }));
         Assert.False(wrote, "a write ran while the record of an unfinished one stood");
-        Assert.StartsWith($"A write into {EditWorld.Edit} at ", refused?.Message);
-        Assert.Contains("did not finish, so this write was not started", refused!.Message);
+        Assert.StartsWith($"A record of a write into {EditWorld.Edit} at ", refused?.Message);
+        Assert.Contains($"{EditWorld.Edit} is no longer as it was before that write, so this write was not started: ", refused!.Message);
+        Assert.DoesNotContain("did not finish", refused.Message);
         Assert.Equal(now, Sha(_w.EditPath));
         // the modder keeps the plugin and deletes the record: nothing more is said
         File.Delete(RecordPath);
@@ -329,7 +333,8 @@ public sealed class InPlaceWritesTests : IDisposable
         var running = ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => stuck.Task);
         Assert.True(File.Exists(RecordPath), "no record stood once the backup was made");
         var said = Assert.Single(SaidAtOpen());
-        Assert.Contains($"before it changed {EditWorld.Edit}, so nothing was written", said);
+        Assert.Contains($"{EditWorld.Edit} is byte for byte as it was before that write, so that write changed nothing in it and its 1 object(s) are as they were; the record was removed.", said);
+        Assert.DoesNotContain("stopped", said);
         Assert.False(File.Exists(RecordPath), "the record of a write that changed nothing was kept after it was said");
         Assert.Equal(h0, Sha(_w.EditPath));
         stuck.SetResult("wrote");
@@ -521,7 +526,7 @@ public sealed class InPlaceWritesTests : IDisposable
         Assert.True(File.Exists(RecordPath), "the record of a write that had not ended was removed");
         Assert.Contains("had not ended", said);
         // the next start finds the plugin as it was before: says so once and removes the record
-        Assert.Contains("so nothing was written", Assert.Single(SaidAtOpen()));
+        Assert.Contains("so that write changed nothing in it", Assert.Single(SaidAtOpen()));
         Assert.False(File.Exists(RecordPath));
 
         // with Auto backups off there is nothing to put back: the record stays and the next start says what to do
@@ -540,6 +545,40 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     static EditingSettings OnNoBackups() => new(AllowEditing: true, AutoBackups: false);
+
+    // ---- round 7, item 2: the record's sentences say what is known ----
+
+    [Fact]
+    public void Every_record_sentence_says_what_is_known_and_never_that_a_write_did_not_finish()
+    {
+        var dir = Path.Combine(Roots, "EditMod");
+        var w = new PluginEditWrite(EditWorld.Edit, Path.Combine(_w.Root, "gone", EditWorld.Edit), Path.Combine(dir, "EditMe.esp.backup.x"), "0", "",
+                                    new DateTime(2026, 12, 1, 9, 0, 0), [EditWorld.Ref], RecordPath);
+        var all = new List<string>();
+        // the plugin it names is not there: whether it is as before is not known, and the sentence says so
+        WriteRecord.Begin(RecordPath, w);
+        var gone = Assert.Single(SaidAtOpen());
+        Assert.StartsWith($"A record of a write into {EditWorld.Edit} at 2026-12-01 09:00:00 stands at {RecordPath}, and {EditWorld.Edit} could not be read to compare it with before that write (", gone);
+        all.Add(gone);
+        all.Add(WriteRecord.Standing(dir, EditWorld.Edit)!);
+        // a record that cannot be removed: the write is done, the modder deletes it
+        using (new FileStream(RecordPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var left = WriteRecord.End(w);
+            Assert.StartsWith($"The record {RecordPath} of that write could not be removed (", left);
+            Assert.EndsWith($"; the write itself is done, so delete {RecordPath} yourself, or every scene that opens will name it.", left);
+            all.Add(left!);
+        }
+        // a record that cannot be read
+        File.WriteAllText(RecordPath, "not a record");
+        var unread = Assert.Single(SaidAtOpen());
+        Assert.StartsWith($"A record of a write into a plugin is at {RecordPath} but could not be read (", unread);
+        all.Add(unread);
+        all.Add(WriteRecord.Standing(dir, EditWorld.Edit)!);
+        foreach (var s in all)
+            foreach (var never in new[] { "did not finish", "did not complete", "not complete", "stopped" })
+                Assert.False(s.Contains(never, StringComparison.OrdinalIgnoreCase), $"a record's sentence says \"{never}\": {s}");
+    }
 
     // ---- round 7, item 1: a forced close acts only on a write still running when the close was asked ----
 
