@@ -317,8 +317,6 @@ internal static class Shell
     /// default, "Keep scanning"), or stop the scan and close once it has ended.</summary>
     internal enum ScanCloseChoice { Close, Keep, Stop }
 
-    /// <summary>The rule, apart from the window: no scan, unchanged; else the modder is asked (<paramref name="ask"/>: true
-    /// for "Stop the scan and close").</summary>
     /// <summary>After the deferred scan question (outside the Closing event): Close closes the window now, Keep leaves
     /// it open, Stop goes on to stop the scan (true).</summary>
     internal static bool StopAfterAsk(ScanCloseChoice choice, Action close)
@@ -327,6 +325,8 @@ internal static class Shell
         return choice == ScanCloseChoice.Stop;
     }
 
+    /// <summary>The rule, apart from the window: no scan, unchanged; else the modder is asked (<paramref name="ask"/>: true
+    /// for "Stop the scan and close").</summary>
     internal static ScanCloseChoice ScanClose(bool scanRunning, Func<bool> ask) =>
         !scanRunning ? ScanCloseChoice.Close : ask() ? ScanCloseChoice.Stop : ScanCloseChoice.Keep;
 
