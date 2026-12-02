@@ -103,7 +103,7 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
     }
 
     /// <summary>How long a forced close waits for a write already inside its writer (the tests shorten it).</summary>
-    internal TimeSpan Limit { get; init; } = ExistingPlugin.ForceCloseLimit;
+    internal TimeSpan Limit { get; set; } = ExistingPlugin.ForceCloseLimit;
 
     /// <summary>The host's note of <paramref name="x"/>, before its writer runs; a close forced already stops it here.</summary>
     internal void Noted(Write? w, PluginEditWrite x)

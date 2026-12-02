@@ -759,14 +759,17 @@ public sealed class InPlaceWritesTests : IDisposable
         readonly List<TaskCompletionSource> _after = [];
         public WriteCloser Closer(InPlaceWrites ledger, EditSession s, TimeSpan? limit = null)
         {
-            var c = new WriteCloser(new WorkbenchHost.ClosingWindow(ledger, () => s, () => { Saves++; return true; }, q => { Asked.Add(q); return Answer(q); },
+            // the host's own construction (MakeCloser), with no scan running unless a test gives one
+            var c = WorkbenchHost.MakeCloser(ledger, () => s, () => { Saves++; return true; }, q => { Asked.Add(q); return Answer(q); },
                 Banners.Add, Said.Add, () =>
                 {
                     // as WPF's Window.Close: refused while the window is inside its Closing event
                     if (Refuse) throw new InvalidOperationException("the window refused to close");
                     if (Volatile.Read(ref _inClosing) > 0) throw new InvalidOperationException("Cannot set Visibility to Visible or call Show, ShowDialog, Close, or WindowInteropHelper.EnsureHandle while a Window is closing.");
                     Closes++; return !KeepOpen;
-                }, AfterEvent)) { Limit = limit ?? TimeSpan.FromSeconds(15) };
+                }, AfterEvent, () => null, () => throw new InvalidOperationException("the scan's question was asked with no scan running"),
+                () => Task.FromResult("no scan")) ;
+            c.Limit = limit ?? TimeSpan.FromSeconds(15);
             Of.AddOrUpdate(c, this);
             return c;
         }
@@ -796,8 +799,37 @@ public sealed class InPlaceWritesTests : IDisposable
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<WriteCloser, Win> Of = new();
 
-    /// <summary>A close request to <paramref name="c"/>'s window.</summary>
+    /// <summary>A close request to <paramref name="c"/>'s window, through the host's own Closing handler.</summary>
     static bool Ask(WriteCloser c) => Of.TryGetValue(c, out var w) ? w.Request(c) : c.Closing();
+
+    [Fact]
+    public void The_hosts_closing_handler_leaves_a_close_alone_unless_its_scene_is_current_and_cancels_only_when_told()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        var win = new Win();
+        var c = win.Closer(ledger, s);
+        using var patch = c.BeginPatch(null, "SwAePatch.esp");   // a write runs: the closer holds the close (Wait)
+        var e = new System.ComponentModel.CancelEventArgs();
+        WorkbenchHost.HandleClosing(c, current: false, e);
+        Assert.False(e.Cancel, "a scene that is not the current one cancelled the close");
+        Assert.Empty(win.Asked);
+        WorkbenchHost.HandleClosing(c, current: true, e);
+        Assert.True(e.Cancel, "the current scene's closer held the close but the handler let it go");
+        Assert.Single(win.Asked);
+        var idle = new Win().Closer(ledger, s);
+        var e2 = new System.ComponentModel.CancelEventArgs();
+        WorkbenchHost.HandleClosing(idle, current: true, e2);
+        Assert.False(e2.Cancel, "a close with nothing running was cancelled");
+        // the host's construction gives the closer the running scan as its second question
+        int scanAsked = 0;
+        var running = new TaskCompletionSource();
+        var withScan = WorkbenchHost.MakeCloser(ledger, () => s, () => true, _ => false, _ => { }, _ => { }, () => true, () => Task.CompletedTask,
+                                                () => running.Task, () => { scanAsked++; return false; }, () => Task.FromResult("stopped"));
+        var e3 = new System.ComponentModel.CancelEventArgs();
+        WorkbenchHost.HandleClosing(withScan, current: true, e3);
+        Assert.True(scanAsked == 1 && e3.Cancel, $"the host's closer did not ask about the running scan (asked {scanAsked}, cancelled {e3.Cancel})");
+    }
 
     /// <summary>The forced close has run to its end (a throw out of it is the window's, and the asserts after it judge that).</summary>
     static async Task Settled(WriteCloser c)

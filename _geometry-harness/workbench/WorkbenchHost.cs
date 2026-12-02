@@ -3090,7 +3090,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     WriteCloser? _closerMade;
 
     /// <summary>The one owner of what a close does while a write runs; the window answers it through <see cref="ClosingWindow"/>.</summary>
-    WriteCloser _closer => _closerMade ??= new WriteCloser(new ClosingWindow(_inPlace, () => _session, SaveSessionKept, AskForceClose,
+    WriteCloser _closer => _closerMade ??= MakeCloser(_inPlace, () => _session, SaveSessionKept, AskForceClose,
         Shell.SetBanner, Say, () =>
         {
             bool closed = false;
@@ -3098,7 +3098,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _window.Closed += mark;
             try { _window.Close(); } finally { _window.Closed -= mark; }
             return closed;
-        }, () => _window.Dispatcher.InvokeAsync(() => { }).Task)) { Second = ScanSide(() => Shell.Launcher.RunTask, Shell.AskStopScan, Shell.Launcher.StopForClose) };
+        }, () => _window.Dispatcher.InvokeAsync(() => { }).Task, () => Shell.Launcher.RunTask, Shell.AskStopScan, Shell.Launcher.StopForClose);
+
+    /// <summary>The closer of a window: its side (<see cref="ClosingWindow"/>) and the running scan as its second question.</summary>
+    internal static WriteCloser MakeCloser(InPlaceWrites ledger, Func<EditSession> session, Func<bool> save, Func<string, bool> ask,
+        Action<string> banner, Action<string> say, Func<bool> close, Func<Task> afterEvent,
+        Func<Task?> scanRun, Func<bool> askScan, Func<Task<string>> stopScan) =>
+        new(new ClosingWindow(ledger, session, save, ask, banner, say, close, afterEvent)) { Second = ScanSide(scanRun, askScan, stopScan) };
 
     /// <summary>A running scan as the closer's second question (Shell's question and Stop, the Start page lane's): running
     /// while <paramref name="run"/>'s task has not ended.</summary>
@@ -3127,10 +3133,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>A close request: the closer decides (<see cref="WriteCloser.Closing"/>); this window only cancels when told.</summary>
-    void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e) => HandleClosing(_closer, OwnsClose(), e);
+
+    /// <summary>The window's Closing event as this host handles it: a scene that is not the current one leaves the close
+    /// alone; the current scene's closer decides, and the close is cancelled only when it says so.</summary>
+    internal static void HandleClosing(WriteCloser closer, bool current, System.ComponentModel.CancelEventArgs e)
     {
-        if (!ReferenceEquals(Shell.Current, this)) return;
-        if (_closer.Closing()) e.Cancel = true;
+        if (!current) return;
+        if (closer.Closing()) e.Cancel = true;
     }
 
     /// <summary>The window's question on a close during a write: "Wait for the write" is the default (Enter and Esc).</summary>
