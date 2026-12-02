@@ -198,7 +198,7 @@ internal static class ChildRunnerGuard
                 .Run(new ChildJob("crg-stop-job", new[] { "cmd.exe", "/c", "ping -n 40 127.0.0.1" }));
             Check(stop is { Stopped: "deadline", TreeStopped: true, ExitCode: null, LaunchedExitCode: null } && stop.Seconds is > 0.9 and < 10,
                   "a child still running at the deadline is stopped: deadline, tree confirmed gone, no exit code");
-            Check(Regex.IsMatch(Log("crg-stop-job"), @"\A\$ cmd\.exe /c ping -n 40 127\.0\.0\.1\r\n\(stopped at the deadline after \d+\.\ds: launched process tree terminated and confirmed gone \(job object terminated; 0 active processes\); no completion\)\r\n\r\n"),
+            Check(Regex.IsMatch(Log("crg-stop-job"), @"\A\$ cmd\.exe /c ping -n 40 127\.0\.0\.1\r\n\(stopped at the deadline after \d+\.\ds: launched process tree terminated and confirmed gone \(job object terminated; process handles confirmed exited and 0 active processes\); no completion\)\r\n\r\n"),
                   "its log carries the stop trailer, never an exit trailer");
             var stopRow = Row("crg-stop-job");
             Check(stopRow is { Status: RunStatus.Cancelled, Outcome: RunOutcome.Unknown, ExitCode: null, StoppedBy: "deadline",
@@ -218,7 +218,7 @@ internal static class ChildRunnerGuard
             var orphan = new ChildRunner("crg-orphan", logs, ChildRunner.Now() + 1.0)
                 .Run(new ChildJob("crg-orphan-job", new[] { "cmd.exe", "/c", "start /b ping -n 40 127.0.0.1 >nul & exit /b 7" }));
             Check(orphan is { Stopped: "deadline", TreeStopped: true, ExitCode: null, LaunchedExitCode: 7 }
-                  && Log("crg-orphan-job").Contains("(the launched process had exited 7, but its descendants were still running at the deadline; job object terminated; 0 active processes)")
+                  && Log("crg-orphan-job").Contains("(the launched process had exited 7, but its descendants were still running at the deadline; job object terminated; process handles confirmed exited and 0 active processes)")
                   && Row("crg-orphan-job") is { StoppedBy: "deadline", LaunchedExitCode: 7, TreeStopped: true },
                   "a descendant that outlives the launched process is still stopped at the deadline, and the launched code is kept apart");
             Thread.Sleep(200);

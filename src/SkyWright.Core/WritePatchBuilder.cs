@@ -2292,6 +2292,10 @@ public static class WritePatchBuilder
             declaredMasters = srcOv.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
             // A compaction builds a FRESH mod with no header flags, so a compacted localized plugin comes out DE-LOCALIZED.
             pPrime = new SkyrimMod(modKey, SkyrimRelease.SkyrimSE) { IsSmallMaster = esl };
+            // Rebuilding the header must not discard the author's text (nor trim its spacing or line breaks).
+            // Other header fields describe the new record numbering, flags and master list and are rebuilt below.
+            pPrime.ModHeader.Author = srcOv.ModHeader.Author;
+            pPrime.ModHeader.Description = srcOv.ModHeader.Description;
             ren = RemapEngine.RenumberModInto(pPrime, srcOv, dict, isFaction);
         }
         catch (Exception ex)

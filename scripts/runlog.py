@@ -1435,6 +1435,10 @@ class _ProcessTree:
         return bool(self.job and self._job_active() == 0)
 
     def _job_active(self):
+        counts = self._job_counts()
+        return None if counts is None else counts[1]
+
+    def _job_counts(self):
         import ctypes
         k32 = _kernel32()
         info = (ctypes.c_ubyte * 48)()
@@ -1442,7 +1446,48 @@ class _ProcessTree:
             return None
         # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: 4 LARGE_INTEGER, then TotalPageFaultCount,
         # TotalProcesses, ActiveProcesses, TotalTerminatedProcesses (DWORDs)
-        return int.from_bytes(bytes(info[40:44]), "little")
+        return (int.from_bytes(bytes(info[36:40]), "little"), int.from_bytes(bytes(info[40:44]), "little"))
+
+    def _hold_job_members(self, held, until):
+        """Hold identities before termination removes them from the job's active list.
+        The total-created counter fences a child starting during the snapshot/stop. Failure to
+        observe membership is NOT proof of exit; no handle is ever used to kill by a reused PID.
+        https://learn.microsoft.com/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list
+        """
+        import ctypes
+        from ctypes import wintypes
+        k = _kernel32()
+        counts = self._job_counts()
+        if counts is None:
+            return None, "could not read the job's process counts"
+        capacity = max(16, counts[1])
+        while True:
+            size = 8 + capacity * ctypes.sizeof(ctypes.c_size_t)
+            buf = (ctypes.c_ubyte * size)()
+            ok = k.QueryInformationJobObject(self.job, 3, ctypes.byref(buf), size, None)
+            assigned = int.from_bytes(bytes(buf[:4]), "little")
+            listed = int.from_bytes(bytes(buf[4:8]), "little")
+            if ok and listed == assigned and listed <= capacity:
+                break
+            if (ok or ctypes.get_last_error() == 234) and time.perf_counter() < until and capacity < 1_048_576:
+                capacity = max(capacity * 2, assigned)
+                continue
+            return counts[0], "could not read the whole job's process list"
+        if listed < counts[1]:
+            return counts[0], "a process left the job before its exit handle could be held"
+        for i in range(listed):
+            width = ctypes.sizeof(ctypes.c_size_t)
+            pid = int.from_bytes(bytes(buf[8 + i * width:8 + (i + 1) * width]), "little")
+            if pid == self.proc.pid:   # Popen already owns this identity, including after its exit
+                continue
+            h = k.OpenProcess(0x100000 | 0x1000, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
+            if not h:
+                return counts[0], f"could not hold process {pid} to confirm its exit (Windows error {ctypes.get_last_error()})"
+            held.append(h)
+            member = wintypes.BOOL()
+            if not k.IsProcessInJob(h, self.job, ctypes.byref(member)) or not member.value:
+                return counts[0], f"could not confirm process {pid} still belongs to this job"
+        return counts[0], None
 
     def stop(self, allowance):
         """Stop the whole tree and confirm it is gone within `allowance` seconds.
@@ -1466,14 +1511,37 @@ class _ProcessTree:
                 time.sleep(0.05)
             return False, "killpg sent; the process group is still populated"
         if self.job:
+            import ctypes
             k32 = _kernel32()
-            k32.TerminateJobObject(self.job, 124)
-            while time.perf_counter() < until:
-                active = self._job_active()
-                if active == 0:
-                    return True, "job object terminated; 0 active processes"
-                time.sleep(0.05)
-            return False, f"job object terminated; {self._job_active()} process(es) still active"
+            held = []
+            try:
+                total, problem = self._hold_job_members(held, until)
+                # A failed snapshot still stops the owned job, but cannot release a caller's lock.
+                if not k32.TerminateJobObject(self.job, 124):
+                    return False, f"TerminateJobObject failed (Windows error {ctypes.get_last_error()})"
+                if problem:
+                    return False, f"job object terminated; {problem}; exits NOT confirmed"
+                for h in [int(self.proc._handle), *held]:
+                    ms = max(0, min(2_147_483_647, math.ceil((until - time.perf_counter()) * 1000)))
+                    if k32.WaitForSingleObject(h, ms) != 0:
+                        return False, "job object terminated; a process's exit was NOT confirmed within the cleanup allowance"
+                while True:
+                    counts = self._job_counts()
+                    if counts is None or counts[0] != total:
+                        return False, "job object terminated; its membership changed or could not be read; all exits NOT confirmed"
+                    # Keep the active-count observation too: a new member or a failed query is never a clean stop.
+                    if self._job_active() == 0:
+                        return True, "job object terminated; process handles confirmed exited and 0 active processes"
+                    left = until - time.perf_counter()
+                    if left <= 0:
+                        return False, "job object terminated; process count did not reach zero within the cleanup allowance"
+                    time.sleep(min(0.05, left))
+            except BaseException:
+                k32.TerminateJobObject(self.job, 124)
+                raise
+            finally:
+                for h in held:
+                    k32.CloseHandle(h)
         # No job means launch refused the process (it was terminated before it ran), so there is
         # nothing this object can confirm; never claim a clean stop without the job.
         return False, "no job object: the launch was refused, so no tree was contained"
@@ -1500,6 +1568,10 @@ def _kernel32():
         k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
         k.OpenProcess.restype = wintypes.HANDLE
         k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.IsProcessInJob.restype = wintypes.BOOL
+        k.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+        k.WaitForSingleObject.restype = wintypes.DWORD
+        k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
         k.AssignProcessToJobObject.restype = wintypes.BOOL
         k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
         k.TerminateJobObject.restype = wintypes.BOOL

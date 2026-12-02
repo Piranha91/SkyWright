@@ -120,7 +120,7 @@ public sealed class ChildRunner
         public sealed class NotContained(string sentence) : Exception(sentence);
 
         /// <summary>A program started in the job: its process, its output and error as text, and its exit. Disposing it
-        /// lets go of the process's handle and the pipes, never of the job.</summary>
+        /// lets go of the process's handle, pipes and its private nested job, never of the app's job.</summary>
         public sealed class Started : IDisposable
         {
             readonly Launched _launched;
@@ -140,6 +140,17 @@ public sealed class ChildRunner
 
             /// <summary>Wait for the process to end; its exit code (unsigned codes as Windows gives them, as an int).</summary>
             public int? WaitForExit() => _launched.WaitForExit(null) is { } code ? unchecked((int)code) : null;
+
+            /// <summary>Wait for this launch and all descendants, including a child whose parent exited first.</summary>
+            public int? WaitForTreeExit()
+            {
+                var code = WaitForExit();
+                _launched.WaitEmpty(double.PositiveInfinity);
+                return code;
+            }
+
+            /// <summary>Stop this launch and its descendants, confirming their process handles before returning success.</summary>
+            public (bool Gone, string How) Stop(double allowance) => _launched.Stop(allowance);
 
             public void Dispose()
             {
@@ -533,6 +544,9 @@ public sealed class ChildRunner
     internal sealed class Launched : IDisposable
     {
         IntPtr _process, _job;
+        int _processId;
+        // A per-launch seam for the strict exit-confirmation test; other launches keep the real Windows wait.
+        internal Func<IntPtr, uint, uint>? StopWaitForTest;
         public FileStream? StdoutRead, StderrRead;
         public string? Refused;
         public bool RefusedGone;
@@ -540,7 +554,7 @@ public sealed class ChildRunner
         public Process? Process;
 
         // Starts the job's process with stdin inherited and stdout/stderr on pipes or on the given files. A suspended start
-        // goes into a kill-on-close job of its own, or into the caller's (into), which this never closes.
+        // goes into a private kill-on-close job, nested in the caller's (into) when given; this never closes the caller's job.
         public static Launched Start(ChildJob job, bool pipes, bool suspended, SafeFileHandle? outFile, SafeFileHandle? errFile, IntPtr into = default)
         {
             // checked before anything is opened: Windows' own refusal (error 206) names a file, not the command line
@@ -598,14 +612,17 @@ public sealed class ChildRunner
                                            string.IsNullOrEmpty(job.Cwd) ? null : job.Cwd, ref si, out var pi))
                     throw new Win32Exception(Marshal.GetLastWin32Error());
                 me._process = pi.hProcess;
+                me._processId = pi.dwProcessId;
                 if (into != IntPtr.Zero)
                 {
                     // still suspended, so this pid is this process; a Process object for the caller's waits and stops
-                    try { me.Process = Process.GetProcessById(pi.dwProcessId); }
-                    catch (ArgumentException) { me.Process = null; }
+                    try { me.Process = Process.GetProcessById(pi.dwProcessId); _ = me.Process.Handle; }
+                    catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+                    { me.Process?.Dispose(); me.Process = null; }
                     if (me.Process is null)
                     {
                         Native.TerminateProcess(pi.hProcess, 1);
+                        me.RefusedGone = Native.WaitForSingleObject(pi.hProcess, 10_000) == 0;
                         Native.CloseHandle(pi.hThread);
                         me.Refused = "the started process could not be opened by its process id";
                         return me;
@@ -629,19 +646,20 @@ public sealed class ChildRunner
             }
         }
 
-        // Puts the suspended process in a kill-on-close job (its own, or the caller's: into) and resumes it; on any failure
+        // Puts the suspended process in its own kill-on-close job, nested in the caller's when given, then resumes it; on any failure
         // ends it unrun.
         void Contain(IntPtr thread, IntPtr into = default)
         {
             string? why = null;
             var fault = FailContainmentForGuard;
-            bool own = into == IntPtr.Zero;
-            var job = !own ? into : fault == "create" ? IntPtr.Zero : Native.CreateJobObjectW(IntPtr.Zero, null);
+            var job = fault == "create" ? IntPtr.Zero : Native.CreateJobObjectW(IntPtr.Zero, null);
             if (job == IntPtr.Zero)
                 why = $"CreateJobObject failed (Windows error {Marshal.GetLastWin32Error()})";
-            else if (own && (fault == "limit" || !SetKillOnClose(job)))
+            else if (fault == "limit" || !SetKillOnClose(job))
                 why = "SetInformationJobObject could not set JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE "
                     + $"(Windows error {Marshal.GetLastWin32Error()})";
+            else if (into != IntPtr.Zero && !Native.AssignProcessToJobObject(into, _process))
+                why = $"AssignProcessToJobObject refused the app's job (Windows error {Marshal.GetLastWin32Error()})";
             else if (fault == "assign" || !Native.AssignProcessToJobObject(job, _process))
                 why = $"AssignProcessToJobObject refused the launched process (Windows error {Marshal.GetLastWin32Error()})";
             else
@@ -652,11 +670,11 @@ public sealed class ChildRunner
                 else if (previous != 1)
                     why = $"the launched thread's suspend count was {previous}, not 1; it was not left running as expected";
             }
-            if (why is null) { if (own) _job = job; return; }
+            if (why is null) { _job = job; return; }
 
             Native.TerminateProcess(_process, 1);
             RefusedGone = Native.WaitForSingleObject(_process, 10_000) == 0;
-            if (own && job != IntPtr.Zero) Native.CloseHandle(job);
+            if (job != IntPtr.Zero) Native.CloseHandle(job);
             Refused = why;
         }
 
@@ -677,11 +695,53 @@ public sealed class ChildRunner
         }
 
         int? ActiveProcesses()
+            => JobCounts() is { } counts ? checked((int)counts.Active) : null;
+
+        (uint Total, uint Active)? JobCounts()
         {
             // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION; ActiveProcesses sits at offset 40.
             var info = new byte[48];
             if (!Native.QueryInformationJobObject(_job, 1, info, 48, IntPtr.Zero)) return null;
-            return BitConverter.ToInt32(info, 40);
+            return (BitConverter.ToUInt32(info, 36), BitConverter.ToUInt32(info, 40));
+        }
+
+        // Hold process identities BEFORE termination can remove them from the active list. The total-created count
+        // fences a new child racing the snapshot: if it changes before the job empties, no clean stop is claimed.
+        // https://learn.microsoft.com/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list
+        string? HoldMembers(List<IntPtr> held, double until, out uint? total)
+        {
+            var counts = JobCounts();
+            total = counts?.Total;
+            if (counts is null) return "could not read the job's process counts";
+            int capacity = Math.Max(16, checked((int)counts.Value.Active));
+            byte[] info;
+            uint listed;
+            while (true)
+            {
+                info = new byte[checked(8 + capacity * IntPtr.Size)];
+                bool ok = Native.QueryInformationJobObject(_job, 3, info, (uint)info.Length, IntPtr.Zero);
+                uint assigned = BitConverter.ToUInt32(info, 0);
+                listed = BitConverter.ToUInt32(info, 4);
+                if (ok && assigned == listed && listed <= capacity) break;
+                if ((ok || Marshal.GetLastWin32Error() == 234) && Now() < until && capacity < 1_048_576)
+                { capacity = Math.Max(capacity * 2, checked((int)assigned)); continue; }
+                return "could not read the whole job's process list";
+            }
+            if (listed < counts.Value.Active)
+                return "a process left the job before its exit handle could be held";
+            for (int i = 0; i < listed; i++)
+            {
+                uint pid = checked((uint)(IntPtr.Size == 8 ? BitConverter.ToUInt64(info, 8 + i * 8) : BitConverter.ToUInt32(info, 8 + i * 4)));
+                if (pid == _processId) continue;  // the launch already owns this handle, including after its exit
+                var handle = Native.OpenProcess(0x00100000 | 0x1000, false, pid); // SYNCHRONIZE | QUERY_LIMITED_INFORMATION
+                if (handle == IntPtr.Zero) return $"could not hold process {pid} to confirm its exit (Windows error {Marshal.GetLastWin32Error()})";
+                held.Add(handle);
+                if (!Native.IsProcessInJob(handle, _job, out var member) || !member)
+                {
+                    return $"could not confirm process {pid} still belongs to this job";
+                }
+            }
+            return null;
         }
 
         // After the launched process exited: true once no process of its tree is left, false at the deadline.
@@ -703,14 +763,32 @@ public sealed class ChildRunner
             var until = Now() + allowance;
             if (_job == IntPtr.Zero)
                 return (false, "no job object: the launch was refused, so no tree was contained");
-            Native.TerminateJobObject(_job, 124);
-            while (Now() < until)
+            var held = new List<IntPtr>();
+            try
             {
-                if (ActiveProcesses() == 0) return (true, "job object terminated; 0 active processes");
-                Thread.Sleep(50);
+                string? problem = HoldMembers(held, until, out var total);
+                if (!Native.TerminateJobObject(_job, 124))
+                    return (false, $"TerminateJobObject failed (Windows error {Marshal.GetLastWin32Error()})");
+                if (problem is not null) return (false, $"job object terminated; {problem}; exits NOT confirmed");
+                foreach (var h in new[] { _process }.Concat(held))
+                {
+                    uint ms = (uint)Math.Clamp(Math.Ceiling((until - Now()) * 1000), 0, int.MaxValue);
+                    if ((StopWaitForTest ?? Native.WaitForSingleObject)(h, ms) != 0)
+                        return (false, "job object terminated; a process's exit was NOT confirmed within the cleanup allowance");
+                }
+                while (true)
+                {
+                    var counts = JobCounts();
+                    if (counts is null || counts.Value.Total != total)
+                        return (false, "job object terminated; its membership changed or could not be read; all exits NOT confirmed");
+                    if (counts.Value.Active == 0) return (true, "job object terminated; process handles confirmed exited and 0 active processes");
+                    var left = until - Now();
+                    if (left <= 0) return (false, "job object terminated; process count did not reach zero within the cleanup allowance");
+                    Thread.Sleep(TimeSpan.FromSeconds(Math.Min(0.05, left)));
+                }
             }
-            var left = ActiveProcesses();
-            return (false, $"job object terminated; {(left is { } n ? n.ToString(CultureInfo.InvariantCulture) : "None")} process(es) still active");
+            catch { Native.TerminateJobObject(_job, 124); throw; }
+            finally { foreach (var h in held) Native.CloseHandle(h); }
         }
 
         public void CloseJob()
@@ -815,6 +893,8 @@ public sealed class ChildRunner
         public static extern bool TerminateJobObject(IntPtr job, uint exitCode);
         [DllImport(K, SetLastError = true)]
         public static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool result);
+        [DllImport(K, SetLastError = true)]
+        public static extern IntPtr OpenProcess(uint access, bool inheritHandle, uint pid);
 
         [DllImport(K, SetLastError = true)]
         public static extern uint ResumeThread(IntPtr thread);

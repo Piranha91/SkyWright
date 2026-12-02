@@ -1020,6 +1020,21 @@ def case_9001_controller_identity_uses_the_same_renamed_setting_as_its_child():
                 assert Path(got["runcontrol"]["path"]) == Path("selected-controller.exe"), got
 
 
+def case_9002_an_unconfirmed_stop_keeps_the_lock_and_only_a_confirmed_stop_releases_it():
+    with tempfile.TemporaryDirectory() as tmp:
+        lock = Path(tmp) / "HEAVY-LOCK-test"
+        original = json.dumps({"pid": 123, "purpose": "test"}).encode()
+        lock.write_bytes(original)
+        for state in (False, None):
+            refuses(lambda: EP.release_stopped_lock(lock, {"stopped": "deadline", "treeStopped": state}), "not confirmed gone")
+            assert lock.read_bytes() == original
+            assert not (lock.parent / "idle_lock.log").exists()
+        EP.release_stopped_lock(lock, {"stopped": "deadline", "treeStopped": True})
+        assert not lock.exists()
+        release = json.loads((lock.parent / "idle_lock.log").read_text())
+        assert release["step"] == "released" and release["heldPid"] == 123
+
+
 def main():
     for name, fn in sorted(((k, v) for k, v in globals().items() if k.startswith("case_")),
                            key=lambda kv: int(kv[0].split("_")[1])):

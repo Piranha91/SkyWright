@@ -370,16 +370,12 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
     T.expect(res.get("stopped"), "deadline", "11: the outer stop reached its deadline with the hung arm still reading")
     T.check(res.get("treeStopped") is True, "11: the whole tree is confirmed gone")
     unbound = [r for r in lab.starts() if (r["pid"], r["t"]) not in seen]
-    # Measured: the hung reader was still running at the instant the stop returned in 2 of 10 runs beside a build, exiting
-    # -0.004 s and +0.003 s around it: the stop confirms by the job's active-process count reaching zero, and Windows signals
-    # the process object a few ms later. The 1.0 s bound below is INTERIM, not the stop's contract: a caller acts the
-    # moment the stop returns (evalpipeline release_stopped_lock), so the stop is to confirm exit by the processes' own
-    # handles in its own lane, and then this bound returns to zero.
-    left = survivors_at(watched, stopped_mono + 1.0)
+    # A caller can release its lock as soon as stop returns: every reader's held process handle must already be signaled.
+    left = survivors_at(watched, stopped_mono, exited_by=stopped)
     for w in watched:
         if w.handle is not None or w.exited:
             print(f"   11: {w.arm} pid {w.pid} exit offset from the stop's return: "
-                  + (f"{w.exited - stopped:+.3f} s" if w.exited and w not in left else "none, alive at 1.0 s"), flush=True)
+                  + (f"{w.exited - stopped:+.3f} s" if w.exited and w not in left else "none, alive when stop returned"), flush=True)
     if left or any(w.why for w in watched) or unbound:
         print(f"   11: the stop returned at {stopped:.3f}; each reader by its identity:", flush=True)
         for w in watched:
@@ -398,7 +394,7 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
     why = "; ".join(w.why or "held" for w in hung) or "its start event was not seen before the stop"
     T.check(any(w.handle is not None and not w.why for w in hung),
             f"11: the hung arm candidate-03 was held by a live handle before the stop, got: {why}")
-    T.expect([f"{w.arm} pid {w.pid}" for w in left], [], "11: no reader is left 1.0 s after the stop returns (an interim bound; the stop's own promise is zero)")
+    T.expect([f"{w.arm} pid {w.pid}" for w in left], [], "11: no reader is left when the stop returns")
     T.check(not (lab.out / "capture-summary.json").is_file(), "11: a stopped capture writes no summary")
     done = [a for a in ARMS if lab.checkpoint(a)]
     T.expect(sorted(done), sorted(ARMS[:3]), "11: finished arms are kept, the hung one not")
@@ -469,7 +465,7 @@ def watch_readers(rows):
     return watched
 
 
-def survivors_at(watched, deadline, then=5.0):
+def survivors_at(watched, deadline, then=5.0, exited_by=None):
     """Wait on every handle up to one fixed monotonic deadline; return the readers still running at it (each one's exit
     time is recorded on it). A survivor is then watched up to `then` seconds more, for the log only (the verdict stays
     the one at the deadline), so a reader still ending is told from one that stays; then any survivor is ended, so no
@@ -483,6 +479,9 @@ def survivors_at(watched, deadline, then=5.0):
         if w.handle:
             if k.WaitForSingleObject(w.handle, 0) == 0:
                 _, w.exited = _times(k, W, w.handle)
+                # Binding can finish after Stop returns: that delay must not hide an exit that was late.
+                if exited_by is not None and (w.exited is None or w.exited > exited_by):
+                    left.append(w)
             else:
                 left.append(w)
     at = time.time()
