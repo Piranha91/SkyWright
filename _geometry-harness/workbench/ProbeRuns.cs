@@ -103,6 +103,27 @@ internal static class ProbeNames
         _ => "",
     };
 
+    /// <summary>What a check could not judge, in the modder's words: the plural noun for one of the scan's unjudged
+    /// populations (the disposition's <c>unjudgeablePopulations</c>, each check's own name for what it counts); null for a
+    /// population with no plain name here, which the page then leaves to the scan's log.</summary>
+    internal static string? Population(string key) => key switch
+    {
+        "candidate refs" => "placed objects with no shape to measure",
+        "base records (strict render geometry)" => "object models it could not read whole",
+        "cross-responsible actual-shape queries" => "shape comparisons",
+        "quest aliases (positional resolution)" => "quest roles with no fixed place",
+        "exterior cells with a LAND" => "landscape cells without heights",
+        "edge-adjacent pairs" => "pairs of neighbouring cells",
+        "navmesh vertices on LAND (ground)" => "navmesh points it could not place on the ground",
+        "changed references with a box" => "switched objects with no size",
+        "changed placed actors" => "switched characters",
+        "state-overlap changed obstructing references" => "switched objects that may be in the way",
+        "route obstacles" => "objects on NPC paths",
+        "contact pairs" => "objects resting on others",
+        "target footprints" => "plugins this load order does not load",
+        _ => null,
+    };
+
     internal static string Of(string id)
     {
         if (Title(id) is { } title) return title;

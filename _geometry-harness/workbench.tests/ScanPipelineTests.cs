@@ -659,6 +659,34 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.True(vague.All(v => !line.Contains(v, StringComparison.OrdinalIgnoreCase) && !ScanPipeline.TopLine(m with { Phase = "failed" }).Contains(v, StringComparison.OrdinalIgnoreCase)));
     }
 
+    /// <summary>Review of round 5, should-fix 1: Details' tally said "6 checks found something … 6 checks did not complete"
+    /// under a finished line of 7 checks with clashes, counted from the disposition, and named runcontrol's populations
+    /// ("quest aliases", "candidate refs", "LAND"). It is now counted from the channel's model, as the finished line is, and
+    /// what checks could not judge is said in plain words, read from the real two-mod scan's disposition.</summary>
+    [Fact]
+    public void DetailsTallyAgreesWithTheFinishedLineAndSaysWhatChecksCouldNotJudgePlainly()
+    {
+        // the real scan's channel: 7 checks with clashes, 5 with nothing, 2 stopped, 1 refused here (lane 5, app5b-5)
+        var states = Enumerable.Repeat("clash", 7).Concat(Enumerable.Repeat("nothing", 5)).Concat(new[] { "stopped", "stopped", "blocked" }).ToList();
+        var checks = states.Select((s, i) => new PipeCheck("c" + i, "Check " + i, false, s is "clash" or "nothing" ? "done" : s, new PipeRun("done"), new PipeRun("done"), null,
+            s == "clash" ? "found something" : s == "nothing" ? "nothing found" : s == "blocked" ? "could not run here" : null, s == "clash" ? 5 : s == "nothing" ? 0 : null)).ToList();
+        var m = new PipeModel("done", 4, "done", checks, 15, 15, null, 644);
+        Assert.Equal("7 checks found 35 clashes between JK's Skyrim and your load order; 1 check could not run here and 2 were stopped.", StartPage.FinishedLine(Mod, m, 7, 35));
+        Assert.Equal("Of the 15 checks, 7 found clashes, 5 found nothing, 1 could not run here and 2 were stopped.", StartPage.TallyLine(m, 7));
+        // what the real scan's checks could not judge, from its own disposition
+        var real = new[] { "geometry.object-overlap", "environment.land-seams", "functional.quest-alias-split", "geometry.navmesh-ownership", "geometry.route-cut",
+            "geometry.declared-dependencies", "state.conditional-geometry", "records.contested-fields", "records.cell-attributes", "loadability.masters-and-order" };
+        var unj = Launcher.Unjudged(RunTallyTests.Real("two-mod-lab-scan"), real);
+        Assert.Contains(unj, u => u.Check == "functional.quest-alias-split");
+        var line = StartPage.UnjudgedLine(unj)!;
+        Assert.Contains("Overlapping objects: 617 object models it could not read whole, 7,670 placed objects with no shape to measure and 17 shape comparisons", line);
+        Assert.Contains("Quest markers and objects moved apart: 9,492 quest roles with no fixed place", line);
+        Assert.Contains("Linked objects moved apart: some of what it read, which the scan's log lists", line);
+        foreach (var raw in new[] { "candidate refs", "LAND", "alias", "positional", "base records", "rows" })
+            Assert.DoesNotContain(raw, line);
+        Assert.True(StartPageWordsTests.Banned.All(b => !System.Text.RegularExpressions.Regex.IsMatch(line, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase)), line);
+    }
+
     [Fact]
     public void AFinishedScanCarriesEachChecksClashesToReview()
     {

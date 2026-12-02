@@ -448,6 +448,8 @@ internal static class LauncherView
         // the lines: before, while scanning, finished, stopped, failed
         string? first = null, second = null; bool details = true, include = false;
         var scope = ScanPipeline.Scope(L.ScopeNote);
+        // the checks that found clashes, counted once for the finished line and Details' tally
+        int withClashes = clashes?.Per.Count(kv => kv.Value > 0) ?? m.Checks.Count(c => c.Result == "found something");
         if (running)
         {
             int mods = L.ScanMods.Count;
@@ -455,11 +457,7 @@ internal static class LauncherView
             first ??= m.Phase == "preparing" ? $"Reading what {mod} {(mods > 1 ? "change" : "changes")}." : null;
             // while it runs, only the count: the main button is Stop now, so there is nothing to tick for
         }
-        else if (done)
-        {
-            int withClashes = clashes?.Per.Count(kv => kv.Value > 0) ?? m.Checks.Count(c => c.Result == "found something");
-            first = StartPage.FinishedLine(mod, m, withClashes, clashes?.Total);
-        }
+        else if (done) first = StartPage.FinishedLine(mod, m, withClashes, clashes?.Total);
         else if (L.RunState == "aborted") first = StartPage.StoppedLine(m.Done, m.Planned);
         else if (L.RunState == "refused") first = StartPage.FailedLine;
         else if (one) first = StartPage.ReadyLine(L.Mods.Count(x => x.Selected));
@@ -497,6 +495,12 @@ internal static class LauncherView
         if (_started is { } st && _startedFolder == L.RunFolder) said.Add(st);
         if (!running && L.RunState == "refused" && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
         else if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
+        // a finished scan: what every check did, counted as the finished line counts it, and what checks could not judge
+        if (done)
+        {
+            said.Add(StartPage.TallyLine(m, withClashes));
+            if (StartPage.UnjudgedLine(L.RunUnjudged) is { } uj) said.Add(uj);
+        }
         // a check runcontrol refused by design: runcontrol's own sentence, read from its receipt; a check that ended without a
         // result: what happened and what to try, in the page's own sentence for the scan's reason (CheckEnds)
         foreach (var c in m.Checks.Where(c => c.State == "blocked")) said.Add(StartPage.BlockedLine(c.Name, c.Why));
@@ -565,7 +569,8 @@ internal static class LauncherView
                 "running" => (L.PipelineLine() ?? "running: " + (L.RunLine ?? "started")) + (L.PrepNote is { } pn ? Environment.NewLine + pn : "") + (L.ScopeNote is { } sn ? Environment.NewLine + sn : ""),
                 "refused" => L.RunRefusal ?? "",
                 "aborted" => L.RunRefusal ?? "aborted",
-                "done" => (L.CanContinue ? "partial results: " : "done: ") + (L.RunTally is { } tl ? tl + "; " : "") + "the results are open in the Conflicts tab" + (L.RunBundle is { } b ? $" ({b})" : "") + (L.PrepNote is { } pd ? Environment.NewLine + pd : "") + (L.ScopeNote is { } sd ? Environment.NewLine + sd : ""),
+                // what each check did is Details' tally from the channel's own model (ShowScan), not the disposition's count
+                "done" => (L.CanContinue ? "partial results: " : "done: ") + "the results are open in the Conflicts tab" + (L.RunBundle is { } b ? $" ({b})" : "") + (L.PrepNote is { } pd ? Environment.NewLine + pd : "") + (L.ScopeNote is { } sd ? Environment.NewLine + sd : ""),
                 _ => "",
             };
             RunLine.Visibility = RunLine.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -695,14 +700,52 @@ internal static class StartPage
             : withClashes == 0 ? $"No check found anything between {mod} and your load order." : $"{withClashes} check{(withClashes == 1 ? "" : "s")} found something between {mod} and your load order.";
         int not = refused + unfinished + stopped;
         if (not == 0) return found;
-        var ended = m.Checks.Where(c => c.State == "failed").GroupBy(c => c.End?.Word ?? "ended without a result").Select(g => (g.Count(), g.Key));
-        var parts = new[] { (refused, "could not run here") }.Concat(ended).Append((stopped, stopped == 1 ? "was stopped" : "were stopped"))
-            .Where(p => p.Item1 > 0).Select(p => $"{p.Item1} {p.Item2}").ToList();
-        string list = parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
+        var parts = Others(m);
+        string list = And(parts);
         if (not >= m.Planned) return $"None of the {m.Planned} checks finished on {mod}: {list}.";
         // the first count names what it counts: "1 check could not run here and 2 ended with an error"
         int sp = list.IndexOf(' ');
         return found.TrimEnd('.') + "; " + list[..sp] + (list.StartsWith("1 ", StringComparison.Ordinal) ? " check" : " checks") + list[sp..] + ".";
+    }
+
+    /// <summary>The checks with no result, counted the way the finished line counts them: "1 could not run here", one part
+    /// per way of ending without a result (its tube's words), "2 were stopped".</summary>
+    static List<string> Others(PipeModel m)
+    {
+        int refused = m.Checks.Count(c => c.State == "blocked"), stopped = m.Checks.Count(c => c.State == "stopped");
+        var ended = m.Checks.Where(c => c.State == "failed").GroupBy(c => c.End?.Word ?? "ended without a result").Select(g => (g.Count(), g.Key));
+        return new[] { (refused, "could not run here") }.Concat(ended).Append((stopped, stopped == 1 ? "was stopped" : "were stopped"))
+            .Where(p => p.Item1 > 0).Select(p => $"{p.Item1} {p.Item2}").ToList();
+    }
+
+    static string And(IReadOnlyList<string> parts) => parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
+
+    /// <summary>Details' count of what every check of a finished scan did, from the same model and the same count of checks
+    /// with clashes as the finished line (<see cref="FinishedLine"/>), so the two always agree.</summary>
+    internal static string TallyLine(PipeModel m, int withClashes)
+    {
+        int done = m.Checks.Count(c => c.State == "done");
+        var parts = new List<string>();
+        if (withClashes > 0) parts.Add($"{withClashes} found clashes");
+        if (done - withClashes > 0) parts.Add($"{done - withClashes} found nothing");
+        parts.AddRange(Others(m));
+        return parts.Count == 0 ? $"None of the {m.Planned} checks has a result." : $"Of the {m.Planned} checks, {And(parts)}.";
+    }
+
+    /// <summary>Details' line on what the checks of a finished scan could not judge, in the modder's words
+    /// (<see cref="ProbeNames.Population"/>); what has no plain name here is left to the scan's log. Null when every check
+    /// judged everything it read.</summary>
+    internal static string? UnjudgedLine(IReadOnlyList<(string Check, List<(string Population, long Count)> Populations)> unjudged)
+    {
+        if (unjudged.Count == 0) return null;
+        var each = unjudged.Select(u =>
+        {
+            var named = u.Populations.Where(p => ProbeNames.Population(p.Population) is not null)
+                         .Select(p => $"{p.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} {ProbeNames.Population(p.Population)}").ToList();
+            if (named.Count < u.Populations.Count) named.Add(named.Count == 0 ? "some of what it read, which the scan's log lists" : "more that the scan's log lists");
+            return $"{ProbeNames.Of(u.Check)}: {And(named)}";
+        });
+        return "What some checks could not judge (the scan's log says why): " + string.Join("; ", each) + ".";
     }
 
     internal const string BlockedTip ="This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";

@@ -64,6 +64,9 @@ public sealed class LauncherDoneLineTests
             }
         });
         Assert.True(failed is null, "the Start tab did not draw: " + failed);
-        Assert.StartsWith("done: 1 check found something (1 with a part missing), 0 checks found nothing, 0 checks ended without a result, so this is not a full result;", text);
+        // what each check did is no longer the disposition's count on this line (review of round 5, should-fix 1): Details
+        // counts it from the channel's model, as the finished line does (ScanPipelineTests.DetailsTally…)
+        Assert.StartsWith("done: the results are open in the Conflicts tab", text);
+        Assert.DoesNotContain("found nothing", text);
     }
 }

@@ -678,7 +678,7 @@ internal sealed class Launcher : IAsyncDisposable
         var psi = engine.Pipeline(entry, machine, run, WorkFolder, Path.Combine(dir, "runlog"));
         lock (_gate)
         {
-            RunState = "running"; RunRefusal = null; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunTally = null; RunFolder = dir;
+            RunState = "running"; RunRefusal = null; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunTally = null; RunUnjudged = new(); RunFolder = dir;
             RunChecks.Clear(); RunChecks.AddRange(checks); AbortedChecks.Clear(); _groupAborted = false;
             RunMods.Clear(); RunMods.AddRange(Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Name));
             RunStartedUtc = DateTimeOffset.UtcNow; RunEndedUtc = null;
@@ -735,7 +735,8 @@ internal sealed class Launcher : IAsyncDisposable
                 else if (File.Exists(Path.Combine(bundle, "manifest.json")))
                 {
                     var tally = Tally(Path.Combine(bundle, "disposition.json"), checks);
-                    lock (_gate) { RunState = "done"; RunBundle = bundle; RunTally = tally; }
+                    var unjudged = Unjudged(Path.Combine(bundle, "disposition.json"), checks);
+                    lock (_gate) { RunState = "done"; RunBundle = bundle; RunTally = tally; RunUnjudged = unjudged; }
                     BundleReady?.Invoke(bundle);
                 }
                 else lock (_gate) { RunState = "refused"; RunRefusal = $"the run made no result bundle: {RunLine?.Trim()} (its log: {log})"; }
@@ -799,6 +800,37 @@ internal sealed class Launcher : IAsyncDisposable
             return $"what the checks did could not be read from {disposition} ({ex.Message})";
         }
     }
+
+    /// <summary>What each of <paramref name="checks"/> could not judge, from a disposition: its unjudgeablePopulations on the
+    /// review arm (the rows repeat per part, so the largest per population), populations with nothing unjudged left out; a
+    /// check with none is not listed. Empty when the disposition cannot be read (Details then says nothing of it).</summary>
+    internal static List<(string Check, List<(string Population, long Count)> Populations)> Unjudged(string disposition, IReadOnlyCollection<string> checks)
+    {
+        var got = new List<(string, List<(string, long)>)>();
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(disposition));
+            var root = doc.RootElement;
+            static string Str(JsonElement x, string k) => x.ValueKind == JsonValueKind.Object && x.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            string review = Str(root, "reviewArm");
+            var unj = root.TryGetProperty("unassessed", out var ua) && ua.TryGetProperty("unjudgeablePopulations", out var a) && a.ValueKind == JsonValueKind.Array
+                ? a.EnumerateArray().ToList() : new List<JsonElement>();
+            if (unj.Any(x => Str(x, "armId") == review)) unj = unj.Where(x => Str(x, "armId") == review).ToList();
+            static long Total(JsonElement x) => x.TryGetProperty("unjudgeable", out var u) && u.ValueKind == JsonValueKind.Object
+                ? u.EnumerateObject().Sum(p => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt64(out var v) ? v : 0) : 0;
+            foreach (var c in checks)
+            {
+                var mine = unj.Where(x => string.Equals(Str(x, "checkId"), c, StringComparison.OrdinalIgnoreCase))
+                              .GroupBy(x => Str(x, "population")).Select(g => (g.Key, g.Max(Total))).Where(p => p.Item2 > 0).ToList();
+                if (mine.Count > 0) got.Add((c, mine));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException) { }
+        return got;
+    }
+
+    /// <summary>What the checks of the last finished scan could not judge (<see cref="Unjudged"/>), read once when it ended.</summary>
+    internal List<(string Check, List<(string Population, long Count)> Populations)> RunUnjudged { get; private set; } = new();
 
     /// <summary>Closes every houseCARL writer (the app closing).</summary>
     public async ValueTask DisposeAsync() => await HousecarlWriters.RetireAll();
