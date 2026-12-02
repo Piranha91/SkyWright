@@ -940,6 +940,8 @@ public sealed class InPlaceWritesTests : IDisposable
         await Settled(c3);
         Assert.Equal(h0, Sha(_w.EditPath));
         Assert.Equal(1, win3.Closes);
+        // the write had changed the plugin before its own failure path put it back: the sentence claims nothing about that
+        Assert.Equal($"forced close: {EditWorld.Edit} is as it was before the aborted write.", Assert.Single(win3.Said));
         Assert.Empty(SaidAtOpen());
     }
 
@@ -1333,6 +1335,11 @@ public sealed class InPlaceWritesTests : IDisposable
         Assert.NotNull(done);
         Assert.True(File.Exists(RecordPath), "the record of a write the session file could not keep was removed");
         Assert.EndsWith("\n" + InPlaceWrites.NotSaved(done!), said);
+        // SkyWright closed before a later save (a new session's ledger knows nothing of it): the record stays and refuses
+        // a new write into the plugin while the plugin holds that write, as the sentence says
+        Assert.Contains($"if SkyWright is closed before such a save, the record stays, and while {EditWorld.Edit} holds that write it refuses every new write into {EditWorld.Edit} until you delete the record", said);
+        var refused = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => Task.FromResult("wrote")));
+        Assert.Contains("so this write was not started", refused?.Message);
         // the session holds it: Revert undoes it, and its record goes with it
         ledger.Revert(s, EditWorld.Ref);
         Assert.False(File.Exists(RecordPath));
