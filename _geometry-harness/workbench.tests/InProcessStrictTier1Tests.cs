@@ -270,7 +270,7 @@ public sealed partial class InProcessStrictTests
         foreach (var into in new[] { Path.GetFileName(legacy), legacy })
         {
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CommitAsync(edit, "unused", dryRun: false, into: into));
-            Assert.Contains(into == legacy ? "was not written by SkyWright" : "cannot extend", ex.Message);
+            Assert.Contains(into == legacy ? "was not written by SkyWright" : $"cannot extend: mod folder '{into}' carries no SkyWright patch mark", ex.Message);
             Assert.Contains("SkyWright", ex.Message);
             Assert.DoesNotContain("generated=true", ex.Message);
             Assert.DoesNotContain('\n', ex.Message);

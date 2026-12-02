@@ -247,8 +247,8 @@ internal sealed class OutputLocations
                 // No fresh stem is handed back — two same-named plugins cannot both be active (#359) — and the
                 // in-place lane is not offered here, staying on the tool that declares it (Aaron, 2026-09-05).
                 throw new InvalidOperationException(ExtendRefusal(
-                    $"mod folder '{cand}' exists but was NOT created by SkyWright (no marker), so writing into it "
-                    + "would touch a mod SkyWright doesn't own (originals untouched, Q3)",
+                    $"mod folder '{cand}' carries no SkyWright patch mark (another tool's folder, or one SkyWright made "
+                    + "for a navmesh repair), so SkyWright will not write into it",
                     noFreshRule,
                     OwnedPatchCandidates(roots, needEsp, stem),
                     riderNaming is { } fr
