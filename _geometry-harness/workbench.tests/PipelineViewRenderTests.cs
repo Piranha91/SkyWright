@@ -138,6 +138,67 @@ public sealed class PipelineViewRenderTests
         Assert.Equal(ProbeNames.Says("environment.lighting") + Environment.NewLine + Environment.NewLine + Why, tip);
     }
 
+    /// <summary>Review of round 7, must-fixes 1 and 2, in the drawn channel: a load order "Missing masters and load order"
+    /// refused (with the ticked mods; its own refusal line in its tooltip) and a check that judged nothing (on the load order
+    /// without the ticked mods). Each tube says its ending's words and its tooltip the sentence. Drawn under WB_RENDER_DIR
+    /// when it is set (the channel and both tooltips): the lab cannot produce these endings without changing it.</summary>
+    [Fact]
+    public void TheTwoRound7EndingsDrawTheirOwnWordsAndSentences()
+    {
+        var order = CheckEnds.For("rejected(illegal-configuration)", ProbeNames.Of("loadability.masters-and-order"), detail: Round8EndsTests.Detail(Round8EndsTests.MissingMaster), side: CheckEnds.With);
+        var nothing = CheckEnds.For("rejected(extraction-failed)", ProbeNames.Of("records.cell-attributes"), detail: Round8EndsTests.Unjudged, side: CheckEnds.Without);
+        var m0 = Finished();
+        var m = m0 with { Checks = m0.Checks.Select(c =>
+            c.Id == "loadability.masters-and-order" ? c with { State = "failed", With = new PipeRun("failed", 3), Result = order.Word, Found = null, End = order }
+            : c.Id == "records.cell-attributes" ? c with { State = "failed", Without = new PipeRun("failed", 40), Result = nothing.Word, Found = null, End = nothing }
+            : c).ToList() };
+        Exception? failed = null; var said = new List<string>(); string? orderTip = null, nothingTip = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var el0 = (FrameworkElement)PipelineView.Element;
+            var owner = el0.Parent as Panel; int at = owner?.Children.IndexOf(el0) ?? -1;
+            owner?.Children.Remove(el0);
+            try
+            {
+                PipelineView.Show(m, "JK's Skyrim and 1 more mod", _ => null);
+                var host = new Border { Width = 708, Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x1E)), Child = el0, Padding = new Thickness(0, 0, 0, 12) };
+                host.Measure(new Size(708, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize)); host.UpdateLayout();
+                said.AddRange(Texts(el0));
+                orderTip = PipelineView.TipOf("loadability.masters-and-order");
+                nothingTip = PipelineView.TipOf("records.cell-attributes");
+                if (Environment.GetEnvironmentVariable("WB_RENDER_DIR") is { Length: > 0 } dir)
+                {
+                    void Png(FrameworkElement e, string name)
+                    {
+                        var bmp = new RenderTargetBitmap((int)Math.Ceiling(e.ActualWidth), (int)Math.Ceiling(e.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                        bmp.Render(e);
+                        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
+                        Directory.CreateDirectory(dir);
+                        using var fs = File.Create(Path.Combine(dir, name)); enc.Save(fs);
+                    }
+                    Png(host, "channel-round8-endings.png");
+                    foreach (var (tip, name) in new[] { (orderTip, "tube-tooltip-load-order-refused.png"), (nothingTip, "tube-tooltip-judged-nothing.png") })
+                    {
+                        var t = new Border { Background = Theme.Brush("#2D2D30"), BorderBrush = Theme.Brush("#55555C"), BorderThickness = new Thickness(1), Padding = new Thickness(6, 3, 6, 3), MaxWidth = 480,
+                            Child = new TextBlock { Text = tip, TextWrapping = TextWrapping.Wrap, Foreground = Theme.Brush(Theme.Text) } };
+                        var frame = new Border { Background = Theme.Brush(Theme.Back), Padding = new Thickness(12), Child = t };
+                        frame.Measure(new Size(520, double.PositiveInfinity)); frame.Arrange(new Rect(frame.DesiredSize)); frame.UpdateLayout();
+                        Png(frame, name);
+                        frame.Child = null;
+                    }
+                }
+                host.Child = null;
+            }
+            catch (Exception ex) { failed = ex; }
+            finally { if (owner is not null && el0.Parent is null) owner.Children.Insert(at, el0); }
+        });
+        Assert.True(failed is null, "the channel did not draw: " + failed);
+        Assert.Contains("refused the load order", said);
+        Assert.Contains("could judge nothing", said);
+        Assert.Contains(order.Sentence, orderTip);
+        Assert.Contains(nothing.Sentence, nothingTip);
+    }
+
     static IEnumerable<TextBlock> Blocks(DependencyObject d)
     {
         if (d is TextBlock t) yield return t;
