@@ -175,6 +175,22 @@ public sealed class PluginEditNoteTests : IDisposable
     }
 
     [Fact]
+    public async Task The_modder_hears_when_the_note_did_not_fit_and_only_then()
+    {
+        var full = new string('x', 490);
+        Describe(full);
+        await using var w = Writer();
+        var (said, done) = await ExistingPluginWriteTests.Into(w, Move(77f), EditWorld.Edit, dryRun: false, On);
+        Assert.NotNull(done);
+        Assert.Contains(PluginEditNote.NoRoom(EditWorld.Edit), said);
+        Assert.Equal(full, Header(_w.EditPath).Description);
+        // a description with room: no such sentence
+        Describe(Authors);
+        var (said2, _) = await ExistingPluginWriteTests.Into(w, Move(78f, from: 77f), EditWorld.Edit, dryRun: false, On);
+        Assert.DoesNotContain("was not added to its description", said2);
+    }
+
+    [Fact]
     public void A_description_that_just_fits_takes_the_line()
     {
         var line = PluginEditNote.Line(new DateTime(2026, 12, 2));
