@@ -391,6 +391,11 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
         planted[0].kill()
         planted[0].wait(timeout=10)
     T.check(bool(watched), f"11: readers were held before the stop, got {len(watched)}")
+    # The hung arm is the one reader the stop must end; it may never pass as "counted gone" (fast arms may be unbound).
+    hung = [w for w in watched if w.arm == "candidate-03"]
+    why = "; ".join(w.why or "held" for w in hung) or "its start event was not seen before the stop"
+    T.check(any(w.handle is not None and not w.why for w in hung),
+            f"11: the hung arm candidate-03 was held by a live handle before the stop, got: {why}")
     T.expect([f"{w.arm} pid {w.pid}" for w in left], [], "11: no reader is left 1.0 s after the stop returns")
     T.check(not (lab.out / "capture-summary.json").is_file(), "11: a stopped capture writes no summary")
     done = [a for a in ARMS if lab.checkpoint(a)]
