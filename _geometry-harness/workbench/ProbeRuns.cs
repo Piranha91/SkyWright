@@ -631,10 +631,14 @@ internal static class ProbeRuns
             // the reason is the failed run's own, never the last run's when that one succeeded
             var bad = done.Where(r => r.Outcome != RunOutcome.Ok).OrderBy(r => r.StartedUtc).ToList();
             string time = $"{Runs(done.Count)}, {Clock(done.Sum(r => r.WallSeconds))}";
-            return bad.Count == 0 ? new("done", 1, $"done: {time}", null)
-                : new("failed", 1, $"failed: {bad.Count} of {Runs(done.Count)} ended with an error ({bad[^1].Error ?? bad[^1].Outcome.ToString()}); {Clock(done.Sum(r => r.WallSeconds))}", null);
+            // in the page's words (a refusal is not an error), the run's own error sentence when it wrote one, never the
+            // record's outcome name
+            if (bad.Count == 0) return new("done", 1, $"done: {time}", null);
+            string ended = bad[^1].Outcome == RunOutcome.Refused ? "refused what it was given" : "ended with an error";
+            return new("failed", 1, $"{bad.Count} of {Runs(done.Count)} {ended}" + (bad[^1].Error is { Length: > 0 } err ? $" (its own words: {err})" : "") + $"; {Clock(done.Sum(r => r.WallSeconds))}", null);
         }
-        if (runEnded) return new("not run", null, "did not run this time", null);
+        // the scan ended with no run of it: the page's "never started" (CheckEnds.NotReached)
+        if (runEnded) return new("not run", null, "never started", null);
         // "waiting its turn" only when another probe really is running ahead of it
         var ahead = since is null ? null : Read(Path.Combine(store, "active"))
             .Where(r => r.EndedUtc is null && r.StartedUtc >= since.Value && !string.Equals(r.Op, op, StringComparison.OrdinalIgnoreCase) && r.Pid > 0 && r.ParentRunId is null && r.Mode != "mcp" && !r.Op.StartsWith("evalrun", StringComparison.OrdinalIgnoreCase) && !r.Op.StartsWith("runcontrol", StringComparison.OrdinalIgnoreCase))
@@ -674,7 +678,7 @@ internal static class ProbeRuns
         foreach (var row in rows.EnumerateObject().Select(p => p.Value).Where(v => v.ValueKind == JsonValueKind.Object && S(v, "checkId") == checkId)
                                 .OrderBy(v => S(v, "armId") == "baseline" ? 0 : 1))
         {
-            var arm = S(row, "armId") == "baseline" ? "without the selected mods" : "with the selected mods";
+            var arm = S(row, "armId") == "baseline" ? "without the ticked mods" : "with the ticked mods";
             var status = S(row, "status") ?? "";
             if (status == "not-applicable")
             {
@@ -702,7 +706,7 @@ internal static class ProbeRuns
             var said = S(row, "detector") switch
             {
                 "finding" => "found something",
-                "no-finding" => notLoaded ? "loads; the selected plugins are not in it, so they were not checked there" : "nothing found",
+                "no-finding" => notLoaded ? "loads; the ticked mods' plugins are not in it, so they were not checked there" : "nothing found",
                 "inconclusive" => "not settled",
                 "catalogue" => "listed",
                 _ => "done",
@@ -712,7 +716,7 @@ internal static class ProbeRuns
             bool main = S(row, "part") is null or "arm";
             if (!saidFor.TryGetValue(arm, out var prev) || (main && !prev.Main)) saidFor[arm] = (said, main);
         }
-        foreach (var (arm, v) in saidFor.OrderBy(kv => kv.Key == "without the selected mods" ? 0 : 1)) parts.Add($"{arm}: {v.Said}");
+        foreach (var (arm, v) in saidFor.OrderBy(kv => kv.Key == "without the ticked mods" ? 0 : 1)) parts.Add($"{arm}: {v.Said}");
         if (failed is not null) return new("failed", 1, failed, null);
         return parts.Count == 0 ? null : new("done", 1, "done. " + string.Join("; ", parts) + ".", null);
     }

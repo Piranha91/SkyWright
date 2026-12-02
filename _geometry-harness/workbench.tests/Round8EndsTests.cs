@@ -136,6 +136,17 @@ public sealed class Round8EndsTests
         Assert.Equal("The search had nowhere to look: the ticked mods place nothing outdoors for it to search", OcclusionRows.SearchLeft("no exterior footprint", false));
     }
 
+    /// <summary>Should-fix 6. A check the scan ended without running says the page's "never started", not "did not run this
+    /// time"; the failed-runs line is in the page's words (LauncherUiTests holds that case).</summary>
+    [Fact]
+    public void ACheckTheScanNeverStartedSaysSoInThePagesWords()
+    {
+        var store = Path.Combine(Path.GetTempPath(), "hc-wb-r8-" + Guid.NewGuid().ToString("N"));
+        var p = ProbeRuns.Of(store, "aprobe", aborted: false, runEnded: true, DateTimeOffset.UtcNow, first: null);
+        Assert.Equal("never started", p.Line);
+        Assert.Equal("never started", CheckEnds.For(CheckEnds.NotReached, T).Word);
+    }
+
     internal const string Unjudged = "population 'candidate refs' judged 0 with 5896 unjudgeable: zero findings here is zero assessed subjects";
 
     /// <summary>Must-fix 2. rejected(extraction-failed) (Validator.cs NothingAssessed and NoneJudgedSomeNot) is on one of the
