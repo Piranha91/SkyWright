@@ -370,8 +370,11 @@ internal static class ExistingPlugin
         // the backup folder is checked with the instance's own folders at every write (the Start page may not have known them)
         if (BackupFolderRefusal(BackupRoot(t, s), t.Folders, t.DataDir, name) is { } badFolder) throw new InvalidOperationException(badFolder);
         var dir = BackupDir(t, s, path);
-        // a standing record of an earlier write into this plugin is dealt with first: its backup is the plugin before it
-        if (WriteRecord.Standing(dir, name) is { } standing) throw new InvalidOperationException(standing);
+        // a standing record of an earlier write into this plugin is dealt with first, in every folder a record may stand in
+        // (the backup folder now and each one before it): its backup is the plugin before that write, so copying it back
+        // would also take away this write
+        foreach (var root in RecordRoots(t, s))
+            if (WriteRecord.Standing(Path.Combine(root, Path.GetFileName(dir)), name) is { } standing) throw new InvalidOperationException(standing);
         var before = Sha(path);
         string? backup = null;
         if (s.AutoBackups)

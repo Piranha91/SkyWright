@@ -851,6 +851,29 @@ public sealed class ExistingPluginWriteTests : IDisposable
     }
 
     [Fact]
+    public async Task A_record_standing_in_any_backup_folder_blocks_a_new_write_into_that_plugin()
+    {
+        var before = Sha(_w.EditPath);
+        var earlier = Path.Combine(_w.Root, "earlier backups");
+        var now = On with { BackupFolder = Path.Combine(_w.Root, "now"), EarlierBackupFolders = [earlier] };
+        // a record left in the overwrite folder (before round 6), and one in a folder chosen earlier under Advanced
+        foreach (var root in new[] { Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder), earlier })
+        {
+            var record = WriteRecord.PathFor(Path.Combine(root, "EditMod"), EditWorld.Edit);
+            var w = new PluginEditWrite(EditWorld.Edit, _w.EditPath, Path.Combine(root, "EditMod", "EditMe.esp.backup.x"), "0", "", new DateTime(2026, 12, 1, 9, 0, 0), [EditWorld.Ref], record);
+            WriteRecord.Begin(record, w);
+            bool wrote = false;
+            var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, now, false, [EditWorld.Ref],
+                _ => { wrote = true; return Task.FromResult("wrote"); }));
+            Assert.False(wrote, $"a write into {EditWorld.Edit} went ahead while a record of an earlier write stood in {root}");
+            Assert.Equal(WriteRecord.Standing(Path.Combine(root, "EditMod"), EditWorld.Edit), ex?.Message);
+            Assert.Equal(before, Sha(_w.EditPath));
+            Assert.Empty(Directory.GetFiles(_w.Root, "*.backup.*", SearchOption.AllDirectories));
+            File.Delete(record);
+        }
+    }
+
+    [Fact]
     public void The_backup_folder_setting_is_kept_and_the_folder_left_is_remembered()
     {
         var path = Path.Combine(_w.Root, EditingSettings.FileName);
