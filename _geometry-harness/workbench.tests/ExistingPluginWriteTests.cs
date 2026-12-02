@@ -867,6 +867,43 @@ public sealed class ExistingPluginWriteTests : IDisposable
         Assert.True(again.AutoBackups);
     }
 
+    // ---- round 6, item 4: a warning before writing into a master of other active plugins ----
+
+    [Fact]
+    public void A_write_into_a_master_of_other_active_plugins_is_warned_and_goes_on_only_when_confirmed()
+    {
+        var edit = ModKey.FromFileName(EditWorld.Edit);
+        var children = new[] { "Child1.esp", "Child2.esp", "Child3.esp", "Child4.esp" };
+        foreach (var name in children)
+        {
+            // each overrides EditMe.esp's own record, so it lists EditMe.esp as a master
+            var c = new SkyrimMod(ModKey.FromFileName(name), SkyrimRelease.SkyrimSE);
+            c.Statics.Add(new Static(new FormKey(edit, 0x800), SkyrimRelease.SkyrimSE) { EditorID = "EditMeOwn" });
+            var dir = Path.Combine(_w.Mods, Path.GetFileNameWithoutExtension(name));
+            Directory.CreateDirectory(dir);
+            c.BeginWrite.ToPath(Path.Combine(dir, name)).WithLoadOrder(EditWorld.Master, edit)
+                .WithKnownMasters(new KeyedMasterStyle(EditWorld.Master, MasterStyle.Full), new KeyedMasterStyle(edit, MasterStyle.Full)).Write();
+            _w.Enable(Path.GetFileNameWithoutExtension(name), name);
+        }
+        var t = Target();
+        var on = ExistingPlugin.BuiltOn(t, EditWorld.Edit);
+        Assert.Equal(children, on);
+        var warning = ExistingPlugin.MasterOf(EditWorld.Edit, on);
+        Assert.Equal($"{EditWorld.Edit} is a master of 4 other active plugin(s) (Child1.esp, Child2.esp, Child3.esp and 1 more), whose records inherit from {EditWorld.Edit}'s, so what is written into {EditWorld.Edit} reaches them too", warning);
+        // a script or a tool: refused with the warning until it confirms
+        var refused = ExistingPlugin.MasterGate(t, EditWorld.Edit, confirmed: false, ask: null);
+        Assert.StartsWith(warning + ", so nothing was written; confirm the write", refused);
+        Assert.Null(ExistingPlugin.MasterGate(t, EditWorld.Edit, confirmed: true, ask: null));
+        // the window: asked with the warning; Cancel stops the write, OK lets it go on
+        string? asked = null;
+        var cancelled = ExistingPlugin.MasterGate(t, EditWorld.Edit, confirmed: false, ask: s => { asked = s; return false; });
+        Assert.Equal(warning + ".", asked);
+        Assert.Equal($"Nothing was written into {EditWorld.Edit}: you cancelled the write, because {warning}.", cancelled);
+        Assert.Null(ExistingPlugin.MasterGate(t, EditWorld.Edit, confirmed: false, ask: _ => true));
+        // a plugin no active plugin is built on: no question at all
+        Assert.Null(ExistingPlugin.MasterGate(t, EditWorld.Later, confirmed: false, ask: _ => throw new InvalidOperationException("asked about a plugin nothing is built on")));
+    }
+
     [Fact]
     public void The_refusals_a_modder_reads_carry_no_internal_terms()
     {

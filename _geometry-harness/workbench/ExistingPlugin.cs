@@ -84,6 +84,47 @@ internal static class ExistingPlugin
         };
     }
 
+    /// <summary>The active plugins of <paramref name="t"/>'s load order that list <paramref name="plugin"/> as a master, in
+    /// load order, as the load order's own index reads their masters (<see cref="ProfileViews"/>; no header is read here).</summary>
+    internal static IReadOnlyList<string> BuiltOn(WriteTarget t, string plugin)
+    {
+        var view = ProfileViews.For(t);
+        using var read = view.Read();
+        return view.PathsNow().Select(p => Path.GetFileName(p)).Where(n => !n.Equals(plugin, StringComparison.OrdinalIgnoreCase)
+                   && read.Resolver.DeclaredMasters(n).Contains(plugin, StringComparer.OrdinalIgnoreCase)).ToList();
+    }
+
+    /// <summary>The warning before a write into a plugin other active plugins are built on: how many, up to three by name.</summary>
+    internal static string MasterOf(string plugin, IReadOnlyList<string> on) =>
+        $"{plugin} is a master of {on.Count} other active plugin(s) ({string.Join(", ", on.Take(3))}{(on.Count > 3 ? $" and {on.Count - 3} more" : "")}), whose records inherit from {plugin}'s, so what is written into {plugin} reaches them too";
+
+    /// <summary>The gate before a real write into <paramref name="spelled"/>: null to go on; else the sentence the write
+    /// stops with. When other active plugins are built on it, <paramref name="ask"/> (the window's question, Cancel its
+    /// default) decides; without one (a script, a tool) only <paramref name="confirmed"/> lets the write go on.</summary>
+    internal static string? MasterGate(WriteTarget t, string spelled, bool confirmed, Func<string, bool>? ask) =>
+        MasterGate(NameOf(spelled), ReadBuiltOn(t, spelled), confirmed, ask);
+
+    /// <summary><see cref="BuiltOn"/> for the plugin <paramref name="spelled"/> names, or the sentence saying it could not be read.</summary>
+    internal static (IReadOnlyList<string>? On, string? Unread) ReadBuiltOn(WriteTarget t, string spelled)
+    {
+        var name = NameOf(spelled);
+        try { return (BuiltOn(t, name), null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return (null, $"SkyWright could not read which active plugins are built on {name} ({Reason(ex)}), so nothing was written; reopen the profile on the Start page and try again.");
+        }
+    }
+
+    /// <summary><see cref="MasterGate"/> on what <see cref="ReadBuiltOn"/> found (read off the window's thread; asked on it).</summary>
+    internal static string? MasterGate(string name, (IReadOnlyList<string>? On, string? Unread) found, bool confirmed, Func<string, bool>? ask)
+    {
+        if (found.On is not { } on) return found.Unread;
+        if (on.Count == 0 || confirmed) return null;
+        var warning = MasterOf(name, on);
+        if (ask is not null) return ask(warning + ".") ? null : $"Nothing was written into {name}: you cancelled the write, because {warning}.";
+        return $"{warning}, so nothing was written; confirm the write to go ahead (the script's commitinto confirm {name}).";
+    }
+
     internal const string OffTip = "Writing into an existing plugin is off; turn on Allow editing under Advanced on the Start page to choose one.";
     internal static string NoBackup(string plugin) =>
         $"No backup of {plugin} was made, because Auto backups is off.";

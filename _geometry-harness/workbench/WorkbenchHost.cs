@@ -333,7 +333,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             if (_session.Pending.Count > 0) Shell.SetBanner(WriteToChoice.Reset(was!));
         };
         dry.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: true, p); else await CommitAsync(dryRun: true, "Workbench"); };
-        write.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: false, p); else await CommitAsync(dryRun: false, "Workbench"); };
+        write.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: false, p, ask: AskMaster); else await CommitAsync(dryRun: false, "Workbench"); };
         // an edit scene's bar has a fixed height, so the 3D view keeps its size whatever the edits list holds; a read-only
         // scene's bar is as tall as its rows, so no empty band sits between the status line and the view tools
         var bar = new DockPanel { LastChildFill = true };
@@ -3016,13 +3016,16 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// script's <c>commitinto</c>): <see cref="PatchWriter.CommitIntoAsync"/>, every refusal said in the banner. The write
     /// controls are off while it runs (the write itself also refuses a second one). A write that failed and left the
     /// plugin changed is kept as a write, so its objects show as written and Revert is offered.</summary>
-    internal async Task<string?> CommitIntoAsync(bool dryRun, string plugin)
+    internal async Task<string?> CommitIntoAsync(bool dryRun, string plugin, bool confirmed = false, Func<string, bool>? ask = null)
     {
         CommitRefusal = null;
         WriteControls(false);
         try
         {
             var w = await WriterAsync();
+            // a plugin other active plugins are built on: the modder confirms or cancels first (a script must say confirm)
+            if (!dryRun && ExistingPlugin.MasterGate(ExistingPlugin.NameOf(plugin), await Task.Run(() => ExistingPlugin.ReadBuiltOn(w.Target, plugin)), confirmed, ask) is { } stop)
+                throw new InvalidOperationException(stop);
             IReadOnlyList<PendingEdit> written = [];
             // the staged edits are held while the write runs, and exactly those it was given are marked written (the
             // write is recorded for Revert inside, before anything else here can fail)
@@ -3046,6 +3049,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         // a refused second write leaves the controls off while the first still runs: its own end turns them back on
         finally { if (_session.WriteRunning is null) WriteControls(true); }
     }
+
+    /// <summary>The window's question before a write into a plugin other active plugins are built on: Cancel is the default.</summary>
+    bool AskMaster(string warning) => MessageBox.Show(_window, warning + "\n\nWrite into it anyway?", "Write into a master of other plugins",
+                                                      MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
 
     /// <summary>The one sentence a Revert that failed says: a refusal's own, else what stopped it.</summary>
     internal string RevertFailed(FormKey key, Exception ex)
