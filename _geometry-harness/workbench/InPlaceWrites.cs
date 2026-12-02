@@ -59,12 +59,16 @@ internal sealed class InPlaceWrites
     /// <summary>A write into <paramref name="plugin"/> of the staged edits, start to end, as the window's Write and the
     /// script's commitinto run it: the staged edits are held as they are while it runs (<see cref="EditSession.HoldStaging"/>),
     /// <paramref name="write"/> is given exactly the net edits taken at its start, and exactly those edits are marked written
-    /// at the poses written. The write's record beside its backup (<see cref="WriteRecord"/>) is removed once the write is
-    /// recorded here; when recording fails it stays, so the next scene says the write. <paramref name="save"/> (the session
-    /// file) runs once the write has ended, unless <paramref name="live"/> says its window has closed.</summary>
+    /// at the poses written. The write's record beside its backup (<see cref="WriteRecord"/>) is removed only once the write
+    /// is recorded here AND the session file has kept it: <paramref name="save"/> (the session file; false when it could not
+    /// be written; none when this scene keeps no session file) runs once the write has ended, unless <paramref name="live"/>
+    /// says its window has closed, in which case nothing keeps the write and its record stays, so the next scene says it.</summary>
     internal async Task<(string Said, PluginEditWrite? Done)> WriteAsync(EditSession session, string plugin,
-        Func<IReadOnlyList<PendingEdit>, Task<(string Said, PluginEditWrite? Done)>> write, Action? save = null, Func<bool>? live = null)
+        Func<IReadOnlyList<PendingEdit>, Task<(string Said, PluginEditWrite? Done)>> write, Func<bool>? save = null, Func<bool>? live = null)
     {
+        PluginEditWrite? recorded = null;   // the write the session holds now: its record goes once the session file keeps it
+        (string Said, PluginEditWrite? Done) result;
+        string? left = null;
         try
         {
             using (session.HoldStaging(plugin))
@@ -73,24 +77,24 @@ internal sealed class InPlaceWrites
                 var net = session.Net();
                 try
                 {
-                    var r = await write(net);
-                    if (r.Done is not { } done) return r;
-                    string? left;
-                    try { left = Written(session, done, net, staged); }
-                    // the sentence follows what the session holds: marked (a view failed after), Revert reaches it
-                    catch (Exception ex) when (Reaches(session, done))
+                    result = await write(net);
+                    if (result.Done is { } done)
                     {
-                        var gone = WriteRecord.End(done);
-                        throw new InvalidOperationException(ShownNotDrawn(done, Why(ex)) + (gone is null ? "" : " " + gone), ex);
+                        try { Written(session, done, net, staged); recorded = done; }
+                        // the sentence follows what the session holds: marked (a view failed after), Revert reaches it
+                        catch (Exception ex) when (Reaches(session, done))
+                        {
+                            recorded = done;
+                            throw new InvalidOperationException(ShownNotDrawn(done, Why(ex)), ex);
+                        }
+                        catch (Exception ex) { throw new InvalidOperationException(NotShown(done, Why(ex)), ex); }
                     }
-                    catch (Exception ex) { throw new InvalidOperationException(NotShown(done, Why(ex)), ex); }
-                    return left is null ? r : (r.Said + "\n" + left, done);
                 }
                 catch (PluginLeftChangedException changed)
                 {
-                    try { LeftChanged(session, changed.Standing, net, staged); }
+                    try { LeftChanged(session, changed.Standing, net, staged); recorded = changed.Standing; }
                     // the failed write's own sentence stays; when the session could not take it, Revert is not offered
-                    catch (Exception) when (Reaches(session, changed.Standing)) { throw changed; }
+                    catch (Exception) when (Reaches(session, changed.Standing)) { recorded = changed.Standing; throw changed; }
                     catch (Exception ex) { throw new InvalidOperationException(LeftChangedNotShown(changed.Message, changed.Standing, Why(ex)), ex); }
                     throw;
                 }
@@ -98,23 +102,33 @@ internal sealed class InPlaceWrites
         }
         finally
         {
-            if (live?.Invoke() ?? true) save?.Invoke();
+            bool kept = (live?.Invoke() ?? true) && (save?.Invoke() ?? true);
+            // the session file keeps the write first; only then does its record beside the backup go
+            if (recorded is not null) left = kept ? WriteRecord.End(recorded) : live?.Invoke() ?? true ? NotSaved(recorded) : null;
         }
+        return left is not null ? (result.Said + "\n" + left, result.Done) : result;
     }
 
-    /// <summary>After a write into a plugin: pushed onto that plugin's stack, and the staged objects shown as written into it.</summary>
-    internal void Written(EditSession session, PluginEditWrite w) => Written(session, w, session.Net(), session.Pending.ToList());
+    /// <summary>The session file could not keep a write the session holds: its record beside the backup stays.</summary>
+    internal static string NotSaved(PluginEditWrite w) =>
+        $"The session file could not keep this write into {w.Plugin}, so its record {w.Record} stays and every scene that opens names it; once {w.Plugin} is as you want it, delete {w.Record}.";
+
+    /// <summary>After a write into a plugin (a caller with no session file: the tests' route): pushed onto that plugin's
+    /// stack, the staged objects shown as written into it, and its record beside the backup removed.</summary>
+    internal void Written(EditSession session, PluginEditWrite w)
+    {
+        Written(session, w, session.Net(), session.Pending.ToList());
+        WriteRecord.End(w);
+    }
 
     /// <summary>After a write of exactly <paramref name="net"/> (staged as <paramref name="staged"/> when it started): pushed
-    /// onto its plugin's stack, and those objects shown as written into it at the poses written; then, recorded, its record
-    /// beside the backup is removed (the sentence saying it could not be, else null).</summary>
-    string? Written(EditSession session, PluginEditWrite w, IReadOnlyList<PendingEdit> net, IReadOnlyList<PendingEdit> staged)
+    /// onto its plugin's stack, and those objects shown as written into it at the poses written.</summary>
+    void Written(EditSession session, PluginEditWrite w, IReadOnlyList<PendingEdit> net, IReadOnlyList<PendingEdit> staged)
     {
         foreach (var e in net)
             if (session.InPlaceOf(e.Ref) is { } m && Holding(m.PluginPath, e.Ref) is null) _earlier[e.Ref] = m;
         Push(w);
         session.MarkWritten(w.Plugin, MarkOf(w), net.Where(e => w.Refs.Contains(e.Ref)).ToList(), staged);
-        return WriteRecord.End(w);
     }
 
     /// <summary>A write that failed and left its plugin changed (<see cref="PluginLeftChangedException"/>): kept as a write,

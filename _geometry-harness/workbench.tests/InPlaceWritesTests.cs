@@ -794,7 +794,7 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_write_that_ends_after_its_window_closed_does_not_save_the_closed_windows_session()
+    public async Task A_write_that_ends_after_its_window_closed_keeps_its_record_and_does_not_save_the_closed_windows_session()
     {
         var s = Scene();
         var ledger = new InPlaceWrites();
@@ -807,10 +807,32 @@ public sealed class InPlaceWritesTests : IDisposable
         {
             using (EditingSettings.UseForTest(On))
                 return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: _ => open = false);
-        }, save: () => saves++, live: () => open);
+        }, save: () => { saves++; return true; }, live: () => open);
         Assert.NotNull(done);
         Assert.Equal(0, saves);
-        Assert.False(File.Exists(RecordPath), "the record of a write recorded in the session was left");
+        // no session file keeps the write, so its record stays and the next scene says it (round 5's guarantee)
+        Assert.True(File.Exists(RecordPath), "the record of a write no session file kept was removed");
+        Assert.Contains($"{EditWorld.Edit} is no longer as it was before that write", Assert.Single(SaidAtOpen()));
+    }
+
+    [Fact]
+    public async Task A_write_whose_session_file_cannot_be_saved_keeps_its_record_and_says_so()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var (said, done) = await ledger.WriteAsync(s, EditWorld.Edit, async net =>
+        {
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false);
+        }, save: () => false);
+        Assert.NotNull(done);
+        Assert.True(File.Exists(RecordPath), "the record of a write the session file could not keep was removed");
+        Assert.EndsWith("\n" + InPlaceWrites.NotSaved(done!), said);
+        // the session holds it: Revert undoes it, and its record goes with it
+        ledger.Revert(s, EditWorld.Ref);
+        Assert.False(File.Exists(RecordPath));
     }
 
     [Fact]

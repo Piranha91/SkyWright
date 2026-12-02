@@ -3044,7 +3044,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 written = net;
                 // the write's note: kept for a forced close; a close forced before the writer runs stops the write here
                 return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf, beforeWrite: x => _closer.Noted(mine, x));
-            }, SaveSession, live: () => ReferenceEquals(Shell.Current, this));
+            }, SaveSessionKept, live: () => ReferenceEquals(Shell.Current, this));
             _closer.Track(mine, writing);
             var (said, done) = await writing;
             if (notRead is not null) said += "\n" + notRead;
@@ -3219,10 +3219,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>The session file follows every change; a failed write is said, never silent.</summary>
-    void SaveSession()
+    void SaveSession() => SaveSessionKept();
+
+    /// <summary><see cref="SaveSession"/>, saying whether the session file was written (a write's record waits on it).</summary>
+    bool SaveSessionKept()
     {
-        try { SessionFile.Save(new LiveSurface()); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Say($"the session file could not be written ({ex.Message})"); }
+        try { SessionFile.Save(new LiveSurface()); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Say($"the session file could not be written ({ex.Message})"); return false; }
     }
 
     /// <summary>Restore this bundle's saved session, once, when its scene opens: written edits are redrawn from the patch file
