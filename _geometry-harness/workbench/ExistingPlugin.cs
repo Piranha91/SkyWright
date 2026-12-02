@@ -86,17 +86,35 @@ internal static class ExistingPlugin
 
     /// <summary>The active plugins of <paramref name="t"/>'s load order that list <paramref name="plugin"/> as a master, in
     /// load order, as the load order's own index reads their masters (<see cref="ProfileViews"/>; no header is read here).</summary>
-    internal static IReadOnlyList<string> BuiltOn(WriteTarget t, string plugin)
+    /// <para>A plugin whose masters cannot be read (excluded from the load order's index, or not openable now) is not
+    /// taken as built on nothing: it is listed in <see cref="Dependents.Unread"/>, and said (<see cref="MastersNotRead"/>).</para>
+    internal static Dependents BuiltOn(WriteTarget t, string plugin)
     {
         var view = ProfileViews.For(t);
         using var read = view.Read();
-        return view.PathsNow().Select(p => Path.GetFileName(p)).Where(n => !n.Equals(plugin, StringComparison.OrdinalIgnoreCase)
-                   && read.Resolver.DeclaredMasters(n).Contains(plugin, StringComparer.OrdinalIgnoreCase)).ToList();
+        var on = new List<string>(); var unread = new List<string>();
+        foreach (var n in view.PathsNow().Select(p => Path.GetFileName(p)).Where(n => !n.Equals(plugin, StringComparison.OrdinalIgnoreCase)))
+        {
+            try { if (read.Resolver.DeclaredMasters(n).Contains(plugin, StringComparer.OrdinalIgnoreCase)) on.Add(n); }
+            catch (Exception ex) when (ex is ArgumentException or SkyWright.Core.PluginUnreadableException) { unread.Add(n); }
+        }
+        return new Dependents(on, unread);
     }
+
+    /// <summary>The active plugins built on a plugin, and those whose masters could not be read.</summary>
+    internal sealed record Dependents(IReadOnlyList<string> On, IReadOnlyList<string> Unread);
+
+    static string UpToThree(IReadOnlyList<string> names) =>
+        string.Join(", ", names.Take(3)) + (names.Count > 3 ? $" and {names.Count - 3} more" : "");
 
     /// <summary>The warning before a write into a plugin other active plugins are built on: how many, up to three by name.</summary>
     internal static string MasterOf(string plugin, IReadOnlyList<string> on) =>
-        $"{plugin} is a master of {on.Count} other active plugin(s) ({string.Join(", ", on.Take(3))}{(on.Count > 3 ? $" and {on.Count - 3} more" : "")}), whose records inherit from {plugin}'s, so what is written into {plugin} reaches them too";
+        $"{plugin} is a master of {on.Count} other active plugin(s) ({UpToThree(on)}), whose records inherit from {plugin}'s, so what is written into {plugin} reaches them too";
+
+    /// <summary>The active plugins whose masters could not be read, so whether they are built on <paramref name="plugin"/>
+    /// is not known; null when there are none.</summary>
+    internal static string? MastersNotRead(string plugin, IReadOnlyList<string> unread) => unread.Count == 0 ? null
+        : $"The masters of {unread.Count} active plugin(s) ({UpToThree(unread)}) could not be read, so SkyWright cannot tell whether they are built on {plugin}.";
 
     /// <summary>The gate before a real write into <paramref name="spelled"/>: null to go on; else the sentence the write
     /// stops with. When other active plugins are built on it, <paramref name="ask"/> (the window's question, Cancel its
@@ -105,7 +123,7 @@ internal static class ExistingPlugin
         MasterGate(NameOf(spelled), ReadBuiltOn(t, spelled), confirmed, ask);
 
     /// <summary><see cref="BuiltOn"/> for the plugin <paramref name="spelled"/> names, or the sentence saying it could not be read.</summary>
-    internal static (IReadOnlyList<string>? On, string? Unread) ReadBuiltOn(WriteTarget t, string spelled)
+    internal static (Dependents? On, string? Unread) ReadBuiltOn(WriteTarget t, string spelled)
     {
         var name = NameOf(spelled);
         try { return (BuiltOn(t, name), null); }
@@ -116,12 +134,14 @@ internal static class ExistingPlugin
     }
 
     /// <summary><see cref="MasterGate"/> on what <see cref="ReadBuiltOn"/> found (read off the window's thread; asked on it).</summary>
-    internal static string? MasterGate(string name, (IReadOnlyList<string>? On, string? Unread) found, bool confirmed, Func<string, bool>? ask)
+    internal static string? MasterGate(string name, (Dependents? On, string? Unread) found, bool confirmed, Func<string, bool>? ask)
     {
-        if (found.On is not { } on) return found.Unread;
+        if (found.On is not { } d) return found.Unread;
+        var on = d.On;
         if (on.Count == 0 || confirmed) return null;
         var warning = MasterOf(name, on);
-        if (ask is not null) return ask(warning + ".") ? null : $"Nothing was written into {name}: you cancelled the write, because {warning}.";
+        if (ask is not null) return ask(warning + "." + (MastersNotRead(name, d.Unread) is { } also ? " " + also : "")) ? null
+            : $"Nothing was written into {name}: you cancelled the write, because {warning}.";
         return $"{warning}, so nothing was written; confirm the write to go ahead (the script's commitinto confirm {name}).";
     }
 

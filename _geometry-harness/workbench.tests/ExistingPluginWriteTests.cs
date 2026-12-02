@@ -909,7 +909,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
             _w.Enable(Path.GetFileNameWithoutExtension(name), name);
         }
         var t = Target();
-        var on = ExistingPlugin.BuiltOn(t, EditWorld.Edit);
+        var on = ExistingPlugin.BuiltOn(t, EditWorld.Edit).On;
         Assert.Equal(children, on);
         var warning = ExistingPlugin.MasterOf(EditWorld.Edit, on);
         Assert.Equal($"{EditWorld.Edit} is a master of 4 other active plugin(s) (Child1.esp, Child2.esp, Child3.esp and 1 more), whose records inherit from {EditWorld.Edit}'s, so what is written into {EditWorld.Edit} reaches them too", warning);
@@ -925,6 +925,27 @@ public sealed class ExistingPluginWriteTests : IDisposable
         Assert.Null(ExistingPlugin.MasterGate(t, EditWorld.Edit, confirmed: false, ask: _ => true));
         // a plugin no active plugin is built on: no question at all
         Assert.Null(ExistingPlugin.MasterGate(t, EditWorld.Later, confirmed: false, ask: _ => throw new InvalidOperationException("asked about a plugin nothing is built on")));
+    }
+
+    [Fact]
+    public void A_plugin_whose_masters_cannot_be_read_is_named_and_does_not_refuse_every_write()
+    {
+        // an active plugin that cannot be opened (the load order's index excludes it)
+        var dir = Path.Combine(_w.Mods, "Broken");
+        Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, "Broken.esp"), [1, 2, 3, 4]);
+        _w.Enable("Broken", "Broken.esp");
+        var t = Target();
+        Exception? ex = null;
+        ExistingPlugin.Dependents? found = null;
+        string? gate = "not run";
+        ex = Record.Exception(() => { found = ExistingPlugin.ReadBuiltOn(t, EditWorld.Later).On; gate = ExistingPlugin.MasterGate(t, EditWorld.Later, confirmed: false, ask: null); });
+        Assert.True(ex is null, $"one plugin that cannot be opened stopped the master check: {ex?.Message}");
+        Assert.True(gate is null, $"a write into a plugin no readable plugin is built on was refused: {gate}");
+        Assert.Equal(new[] { "Broken.esp" }, found!.Unread);
+        Assert.Equal($"The masters of 1 active plugin(s) (Broken.esp) could not be read, so SkyWright cannot tell whether they are built on {EditWorld.Later}.",
+                     ExistingPlugin.MastersNotRead(EditWorld.Later, found.Unread));
+        Assert.Null(ExistingPlugin.MastersNotRead(EditWorld.Later, []));
     }
 
     [Fact]

@@ -3027,8 +3027,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         {
             var w = await WriterAsync();
             // a plugin other active plugins are built on: the modder confirms or cancels first (a script must say confirm)
-            if (!dryRun && ExistingPlugin.MasterGate(ExistingPlugin.NameOf(plugin), await Task.Run(() => ExistingPlugin.ReadBuiltOn(w.Target, plugin)), confirmed, ask) is { } stop)
-                throw new InvalidOperationException(stop);
+            string? notRead = null;
+            if (!dryRun)
+            {
+                var found = await Task.Run(() => ExistingPlugin.ReadBuiltOn(w.Target, plugin));
+                if (ExistingPlugin.MasterGate(ExistingPlugin.NameOf(plugin), found, confirmed, ask) is { } stop) throw new InvalidOperationException(stop);
+                notRead = found.On is { } d ? ExistingPlugin.MastersNotRead(ExistingPlugin.NameOf(plugin), d.Unread) : null;
+            }
             IReadOnlyList<PendingEdit> written = [];
             // the staged edits are held while the write runs, and exactly those it was given are marked written (the
             // write is recorded for Revert inside, before anything else here can fail)
@@ -3042,9 +3047,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             }, SaveSession, live: () => ReferenceEquals(Shell.Current, this));
             _closer.Track(mine, writing);
             var (said, done) = await writing;
+            if (notRead is not null) said += "\n" + notRead;
             Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
             if (done is not null && (written.FirstOrDefault(e => e.Ref == _session.Selected) ?? written.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
-            Shell.SetBanner(said.Split('\n')[0]);
+            Shell.SetBanner(said.Split('\n')[0] + (notRead is null ? "" : " " + notRead));
             return said;
         }
         catch (Exception ex)
