@@ -137,7 +137,7 @@ public sealed class ProbeHelpTests
                 probeText = string.Concat(Descendants(probe).OfType<System.Windows.Documents.Run>().Select(r => r.Text));
                 // the "?" follows the id directly, ahead of the rest of the line
                 probeTag = ((probe.Content as TextBlock)?.Inlines.ElementAtOrDefault(1) as System.Windows.Documents.InlineUIContainer)?.Child is Button { Content: "?" } b ? b.Tag : null;
-                var other = Shell.CheckItem(new CheckStatus("records.no-such-check", "blocked", null, "it needs the game running"));
+                var other = Shell.CheckItem(new CheckStatus("records.no-such-check", "blocked", null, "it needs the game running") { Execution = "blocked(tool-missing)" });
                 otherContent = other.Content is TextBlock ot ? ot.Text : other.Content;
                 otherButtons = Descendants(other).OfType<Button>().Count();
             }
@@ -147,7 +147,8 @@ public sealed class ProbeHelpTests
         // CORRECTED (r12, defect 4): the check is named in words (ProbeNames), its state in plain words, and the line wraps
         Assert.Contains("Overlapping objects: ran, 3 row(s)", probeText);
         Assert.Equal("geometry.object-overlap", probeTag);
-        Assert.Equal("Records: No Such Check: could not run: it needs the game running", otherContent);
+        // the owner's rule (2026-12-01): what happened and what to try, in the page's own sentence for the scan's reason
+        Assert.Equal("Records: No Such Check: found no program to run: " + CheckEnds.For("blocked(tool-missing)", "Records: No Such Check").Sentence, otherContent);
         Assert.Equal(0, otherButtons);
     }
 
@@ -169,8 +170,8 @@ public sealed class ProbeHelpTests
                     new CheckStatus("geometry.bos-overlay", "not-applicable", null, "the configuration lists no overlay (BOS ini) files."),
                     new CheckStatus("environment.occlusion", "unsupported", null, "no natural-defect occlusion detector exists to adapt."),
                     new CheckStatus("environment.generated-output-regeneration", "manual", null, "regenerating LOD is outside the controller's scope."),
-                    new CheckStatus("geometry.object-overlap", "blocked", null, "it needs the game running"),
-                    new CheckStatus("geometry.object-overlap", "rejected", null, "receipt-invalid: the emit has no rows"),
+                    new CheckStatus("geometry.object-overlap", "blocked", null, "it needs the game running") { Execution = "blocked(tool-missing)" },
+                    new CheckStatus("geometry.object-overlap", "rejected", null, "exit-nonzero: the emit has no rows") { Execution = "rejected(exit-nonzero)" },
                 })
                 {
                     var item = Shell.CheckItem(c);
@@ -188,8 +189,8 @@ public sealed class ProbeHelpTests
         Assert.Equal("Base Object Swapper swaps: does not apply here: the configuration lists no overlay (BOS ini) files.", seen[0].Text);
         Assert.Equal("Wrongly hidden objects (experimental): cannot be checked yet: no natural-defect occlusion detector exists to adapt.", seen[1].Text);
         Assert.Equal("Generated files to rebuild: a step done by hand: regenerating LOD is outside the controller's scope.", seen[2].Text);
-        Assert.Equal("Overlapping objects: could not run: it needs the game running", seen[3].Text);
-        Assert.Equal("Overlapping objects: its result was refused: receipt-invalid: the emit has no rows", seen[4].Text);
+        Assert.Equal("Overlapping objects: found no program to run: \"Overlapping objects\" could not run because its program is missing from this SkyWright folder. Reinstall SkyWright (or rebuild it, if you built it yourself), then check again.", seen[3].Text);
+        Assert.StartsWith("Overlapping objects: ended with an error: \"Overlapping objects\" ended with an error, so it has no result.", seen[4].Text);
         Assert.Equal(new[] { Brushes.DarkGray, Brushes.DarkGray, Brushes.DarkGray, Brushes.Salmon, Brushes.Salmon }, seen.Take(5).Select(x => x.Fore));
         Assert.All(seen, x => Assert.Equal(TextWrapping.Wrap, x.Wrap));
         Assert.StartsWith("183. xxx", seen[5].Text);

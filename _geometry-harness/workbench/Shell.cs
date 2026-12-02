@@ -502,14 +502,16 @@ internal static class Shell
     {
         (string, bool) Ended(bool actOn)
         {
-            var e = CheckEnds.For(c.Execution.Length == 0 ? "failed" : c.Execution, ProbeNames.Of(c.CheckId));
+            // a receipt that states no execution is read as an error
+            var e = CheckEnds.For(c.Execution.Length > 0 ? c.Execution : "failed", ProbeNames.Of(c.CheckId));
             return ($"{e.Word}: {e.Sentence}", actOn);
         }
         return c.State switch
         {
             "ran" => ($"ran, {CheckStatusWords.Rows(c)}", false),
             "not-applicable" => ($"does not apply here: {c.Why}", false),
-            "unsupported" or "manual" => Ended(false),
+            "unsupported" => ($"cannot be checked yet: {c.Why}", false),
+            "manual" => ($"a step done by hand: {c.Why}", false),
             "blocked" when ScanPipeline.RefusedByDesign(c.Execution) && CheckEnds.UnreadableHeader(c.Why) is null => ($"could not run here: {c.Why}", true),
             "blocked" when CheckEnds.UnreadableHeader(c.Why) is { } plugin
                 => ($"could not read a plugin: {CheckEnds.For(c.Execution, ProbeNames.Of(c.CheckId), plugin).Sentence}", true),
