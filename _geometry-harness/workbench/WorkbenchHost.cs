@@ -3098,7 +3098,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _window.Closed += mark;
             try { _window.Close(); } finally { _window.Closed -= mark; }
             return closed;
-        })) { Second = ScanSide(() => Shell.Launcher.RunTask, Shell.AskStopScan, Shell.Launcher.StopForClose) };
+        }, () => _window.Dispatcher.InvokeAsync(() => { }).Task)) { Second = ScanSide(() => Shell.Launcher.RunTask, Shell.AskStopScan, Shell.Launcher.StopForClose) };
 
     /// <summary>A running scan as the closer's second question (Shell's question and Stop, the Start page lane's): running
     /// while <paramref name="run"/>'s task has not ended.</summary>
@@ -3111,12 +3111,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>The window's side of <see cref="WriteCloser"/>: its question, banner, log and Close, and the session's
     /// stack of writes (a write a forced close put back is taken off the session, and the session saved).</summary>
     internal sealed class ClosingWindow(InPlaceWrites ledger, Func<EditSession> session, Func<bool> save, Func<string, bool> ask,
-        Action<string> banner, Action<string> say, Func<bool> close) : WriteCloser.IWindow
+        Action<string> banner, Action<string> say, Func<bool> close, Func<Task> afterEvent) : WriteCloser.IWindow
     {
         public bool AskWrite(string question) => ask(question);
         public void Banner(string text) => banner(text);
         public void Say(string text) => say(text);
         public bool Close() => close();
+        public Task AfterEvent() => afterEvent();
         public PluginEditWrite? Held(PluginEditWrite w) => ledger.Held(w);
         public void Reverted(PluginEditWrite held)
         {

@@ -23,6 +23,8 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
         PluginEditWrite? Held(PluginEditWrite w);
         /// <summary><paramref name="held"/> was put back: taken off the session, and the session saved.</summary>
         void Reverted(PluginEditWrite held);
+        /// <summary>Ends once the window's event under way now has returned (at once outside one).</summary>
+        Task AfterEvent();
     }
 
     /// <summary>A second kind of running thing with its own close question (a scan, Shell's): asked after the write's.</summary>
@@ -216,6 +218,12 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
     {
         _closing = true;
         try { return _win.Close(); }
+        // WPF refuses Close while the window is inside its Closing event: the window stays open, and that is said
+        catch (InvalidOperationException ex)
+        {
+            _win.Say($"closing: the window could not be closed then ({ex.Message.Trim().TrimEnd('.')}), so it stays open; close it again to close SkyWright.");
+            return false;
+        }
         finally { _closing = false; }
     }
 
@@ -226,6 +234,8 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
     async Task ForceCloseAsync(object asked, bool whileAsked)
     {
         _win.Banner("Aborting the write and closing…");
+        // the window's Close is refused inside its own Closing event, which asked: everything below runs after it
+        await _win.AfterEvent();
         string said;
         try { said = asked is Write w ? await ForceWriteAsync(w, Limit, whileAsked) : PatchAborted(((Patch)asked).Name); }
         catch (Exception ex) { said = "putting the write back failed: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }

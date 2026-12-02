@@ -573,13 +573,13 @@ public sealed class InPlaceWritesTests : IDisposable
         var ledger = new InPlaceWrites();
         var win = new Win();
         var c = win.Closer(ledger, s);
-        Assert.False(c.Closing(), "a close while nothing runs was cancelled");
+        Assert.False(Ask(c), "a close while nothing runs was cancelled");
         Assert.Empty(win.Asked);
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
         var release = new TaskCompletionSource<string>();
         var route = RouteInto(c, s, ledger, _ => release.Task);
         await Noted(c);
-        Assert.True(c.Closing(), "a close during a write was not held");
+        Assert.True(Ask(c), "a close during a write was not held");
         Assert.Equal(ExistingPlugin.CloseDuringWrite(EditWorld.Edit), Assert.Single(win.Asked));
         Assert.Equal(0, win.Closes);
         release.SetResult("changed nothing");
@@ -708,14 +708,14 @@ public sealed class InPlaceWritesTests : IDisposable
         var win = new Win();
         var bare = win.Closer(new InPlaceWrites(), Scene());
         bare.Begin(null, EditWorld.Edit, dryRun: false, backups: false);
-        bare.Closing();
+        Ask(bare);
         var asked = Assert.Single(win.Asked);
         Assert.Equal(ExistingPlugin.CloseDuringWrite(EditWorld.Edit, ExistingPlugin.Underway.NoBackup), asked);
         Assert.DoesNotContain("back from its backup", asked);
         Assert.Contains("SkyWright cannot put it back", asked);
         var win2 = new Win();
         var patch = win2.Closer(new InPlaceWrites(), Scene());
-        using (patch.BeginPatch(null, "SwAePatch.esp")) patch.Closing();
+        using (patch.BeginPatch(null, "SwAePatch.esp")) Ask(patch);
         asked = Assert.Single(win2.Asked);
         Assert.Equal(ExistingPlugin.CloseDuringWrite("SwAePatch.esp", ExistingPlugin.Underway.Patch), asked);
         Assert.DoesNotContain("back from its backup", asked);
@@ -754,9 +754,55 @@ public sealed class InPlaceWritesTests : IDisposable
         public int Closes, Saves;
         public Func<string, bool> Answer = _ => false;   // Wait, the dialog's default
         public bool KeepOpen;                             // another Closing handler keeps the window open
-        public WriteCloser Closer(InPlaceWrites ledger, EditSession s, TimeSpan? limit = null) =>
-            new(new WorkbenchHost.ClosingWindow(ledger, () => s, () => { Saves++; return true; }, q => { Asked.Add(q); return Answer(q); },
-                                                 Banners.Add, Said.Add, () => { Closes++; return !KeepOpen; })) { Limit = limit ?? TimeSpan.FromSeconds(15) };
+        public bool Refuse;                               // the window's Close throws
+        int _inClosing;                                   // the window's Closing event is on the stack (nested requests count)
+        readonly List<TaskCompletionSource> _after = [];
+        public WriteCloser Closer(InPlaceWrites ledger, EditSession s, TimeSpan? limit = null)
+        {
+            var c = new WriteCloser(new WorkbenchHost.ClosingWindow(ledger, () => s, () => { Saves++; return true; }, q => { Asked.Add(q); return Answer(q); },
+                Banners.Add, Said.Add, () =>
+                {
+                    // as WPF's Window.Close: refused while the window is inside its Closing event
+                    if (Refuse) throw new InvalidOperationException("the window refused to close");
+                    if (Volatile.Read(ref _inClosing) > 0) throw new InvalidOperationException("Cannot set Visibility to Visible or call Show, ShowDialog, Close, or WindowInteropHelper.EnsureHandle while a Window is closing.");
+                    Closes++; return !KeepOpen;
+                }, AfterEvent)) { Limit = limit ?? TimeSpan.FromSeconds(15) };
+            Of.AddOrUpdate(c, this);
+            return c;
+        }
+        Task AfterEvent()
+        {
+            lock (_after)
+            {
+                if (Volatile.Read(ref _inClosing) == 0) return Task.CompletedTask;
+                var t = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _after.Add(t);
+                return t.Task;
+            }
+        }
+        /// <summary>A close request, as the window's Closing event runs it: the closer decides inside the event; what it
+        /// posted for after the event runs once the event has returned.</summary>
+        public bool Request(WriteCloser c)
+        {
+            Interlocked.Increment(ref _inClosing);
+            try { return c.Closing(); }
+            finally
+            {
+                if (Interlocked.Decrement(ref _inClosing) == 0)
+                    lock (_after) { foreach (var t in _after) t.SetResult(); _after.Clear(); }
+            }
+        }
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<WriteCloser, Win> Of = new();
+
+    /// <summary>A close request to <paramref name="c"/>'s window.</summary>
+    static bool Ask(WriteCloser c) => Of.TryGetValue(c, out var w) ? w.Request(c) : c.Closing();
+
+    /// <summary>The forced close has run to its end (a throw out of it is the window's, and the asserts after it judge that).</summary>
+    static async Task Settled(WriteCloser c)
+    {
+        try { await c.Forcing!; } catch (InvalidOperationException) { }
     }
 
     TaskCompletionSource _atNote = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -794,14 +840,14 @@ public sealed class InPlaceWritesTests : IDisposable
         Assert.NotNull(first);
         var h1 = Sha(_w.EditPath);
         // a finished write: nothing asked, the window closes, the write stays
-        Assert.False(c.Closing(), "a close after a finished write was held");
+        Assert.False(Ask(c), "a close after a finished write was held");
         Assert.Empty(win.Asked);
         // a dry run: it changes no file, so a close during it closes at once, unasked
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 95f));
         var gate = new TaskCompletionSource();
         var dry = RouteInto(c, s, ledger, _ => Task.FromResult("dry"), dryRun: true, gate: gate.Task);
         Assert.Equal(EditWorld.Edit, s.WriteRunning);
-        Assert.False(c.Closing(), "a close during a dry run was held");
+        Assert.False(Ask(c), "a close during a dry run was held");
         Assert.Empty(win.Asked);
         gate.SetResult();
         await dry;
@@ -811,7 +857,7 @@ public sealed class InPlaceWritesTests : IDisposable
         // a write that has ended whose end the window has not taken yet: nothing asked either
         var late = c.Begin(null, EditWorld.Edit, dryRun: false);
         c.Track(late, Task.FromResult<(string, PluginEditWrite?)>(("wrote", null)));
-        Assert.False(c.Closing(), "a close after a write had ended was held");
+        Assert.False(Ask(c), "a close after a write had ended was held");
         Assert.Empty(win.Asked);
     }
 
@@ -827,7 +873,7 @@ public sealed class InPlaceWritesTests : IDisposable
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
         var gate = new TaskCompletionSource();
         var route = RouteInto(c, s, ledger, Append, gate: gate.Task);
-        Assert.True(c.Closing());
+        Assert.True(Ask(c));
         Assert.Equal($"The window closes once the write into {EditWorld.Edit} has ended.", Assert.Single(win.Banners));
         Assert.Equal(0, win.Closes);
         gate.SetResult();
@@ -842,11 +888,11 @@ public sealed class InPlaceWritesTests : IDisposable
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 91f));
         var gate2 = new TaskCompletionSource();
         var route2 = RouteInto(c2, s, ledger, Append, gate: gate2.Task);
-        Assert.True(c2.Closing());
+        Assert.True(Ask(c2));
         gate2.SetResult();
         var ex = await Record.ExceptionAsync(() => route2);
         Assert.Equal(ExistingPlugin.AbortedBeforeWrite(EditWorld.Edit), ex?.Message);
-        await c2.Forcing!;
+        await Settled(c2);
         Assert.Equal(h0, Sha(_w.EditPath));
         Assert.False(File.Exists(RecordPath));
         Assert.Equal(1, win2.Closes);
@@ -864,7 +910,7 @@ public sealed class InPlaceWritesTests : IDisposable
         var win = new Win();
         var c = win.Closer(ledger, s);
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
-        var (_, done) = await RouteInto(c, s, ledger, Append, atNote: () => Assert.True(c.Closing()));
+        var (_, done) = await RouteInto(c, s, ledger, Append, atNote: () => Assert.True(Ask(c)));
         Assert.NotNull(done);
         Assert.Equal(1, win.Closes);
         Assert.NotNull(ledger.Held(done!));
@@ -875,8 +921,8 @@ public sealed class InPlaceWritesTests : IDisposable
         var win2 = new Win { Answer = _ => true };
         var c2 = win2.Closer(ledger, s);
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 91f));
-        var (_, done2) = await RouteInto(c2, s, ledger, Append, atNote: () => Assert.True(c2.Closing()));
-        await c2.Forcing!;
+        var (_, done2) = await RouteInto(c2, s, ledger, Append, atNote: () => Assert.True(Ask(c2)));
+        await Settled(c2);
         Assert.Equal(h0, Sha(_w.EditPath));
         Assert.True(ledger.Held(done2!) is null, "a write a forced close put back is still on the session");
         Assert.Null(s.InPlaceOf(EditWorld.Ref));
@@ -889,9 +935,9 @@ public sealed class InPlaceWritesTests : IDisposable
         var c3 = win3.Closer(ledger, s);
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 92f));
         var ex = await Record.ExceptionAsync(() => RouteInto(c3, s, ledger, p => { Append(p); throw new IOException("the disk is full"); },
-                                                             atNote: () => Assert.True(c3.Closing())));
+                                                             atNote: () => Assert.True(Ask(c3))));
         Assert.NotNull(ex);
-        await c3.Forcing!;
+        await Settled(c3);
         Assert.Equal(h0, Sha(_w.EditPath));
         Assert.Equal(1, win3.Closes);
         Assert.Empty(SaidAtOpen());
@@ -909,10 +955,10 @@ public sealed class InPlaceWritesTests : IDisposable
         var win = new Win { Answer = _ => true };
         var c = win.Closer(ledger, s);
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
-        var ex = await Record.ExceptionAsync(() => RouteInto(c, s, ledger, Append, atNote: () => { armed = true; Assert.True(c.Closing()); }));
+        var ex = await Record.ExceptionAsync(() => RouteInto(c, s, ledger, Append, atNote: () => { armed = true; Assert.True(Ask(c)); }));
         armed = false;
         Assert.StartsWith($"{EditWorld.Edit} was written and Revert on one of its objects undoes that write", ex?.Message);
-        await c.Forcing!;
+        await Settled(c);
         Assert.Equal(h0, Sha(_w.EditPath));
         Assert.Null(s.InPlaceOf(EditWorld.Ref));
         Assert.True(win.Saves == 1, $"the session was not updated after the forced close put the write back: {string.Join(" | ", win.Said)}");
@@ -931,8 +977,8 @@ public sealed class InPlaceWritesTests : IDisposable
         var stuck = new TaskCompletionSource<string>();
         var route = RouteInto(c, s, ledger, p => { Append(p); return stuck.Task; });
         await Noted(c);
-        Assert.True(c.Closing());
-        await c.Forcing!;
+        Assert.True(Ask(c));
+        await Settled(c);
         Assert.Equal(h0, Sha(_w.EditPath));
         Assert.True(File.Exists(RecordPath), "the record of a write that had not ended was removed");
         Assert.Contains("had not ended", Assert.Single(win.Said));
@@ -957,8 +1003,8 @@ public sealed class InPlaceWritesTests : IDisposable
             var route = RouteInto(c, s, ledger, p => { Append(p); return release.Task; });
             await Noted(c);
             win.Answer = _ => { release.SetResult("wrote"); Assert.True(route.Wait(TimeSpan.FromSeconds(60))); return true; };
-            Assert.True(c.Closing());
-            await c.Forcing!;
+            Assert.True(Ask(c));
+            await Settled(c);
             var done = route.Result.Done!;
             Assert.True(h0 == Sha(_w.EditPath), $"the write that ended while the question was open was kept: {string.Join(" | ", win.Said)}");
             Assert.True(ledger.Held(done) is null, "the write put back is still on the session");
@@ -976,8 +1022,8 @@ public sealed class InPlaceWritesTests : IDisposable
             var routeB = RouteInto(cB, s, ledger, p => { Append(p); return releaseB.Task; }, set: OnNoBackups());
             await Noted(cB);
             winB.Answer = _ => { releaseB.SetResult("wrote"); Assert.True(routeB.Wait(TimeSpan.FromSeconds(60))); return true; };
-            Assert.True(cB.Closing());
-            await cB.Forcing!;
+            Assert.True(Ask(cB));
+            await Settled(cB);
             var kept = routeB.Result.Done!;
             Assert.Equal(ExistingPlugin.CloseDuringWrite(EditWorld.Edit, ExistingPlugin.Underway.NoBackup), Assert.Single(winB.Asked));
             Assert.NotEqual(h0, Sha(_w.EditPath));
@@ -994,7 +1040,7 @@ public sealed class InPlaceWritesTests : IDisposable
             var route2 = RouteInto(c2, s, ledger, p => { Append(p); return release2.Task; });
             await Noted(c2);
             win2.Answer = _ => { release2.SetResult("wrote"); Assert.True(route2.Wait(TimeSpan.FromSeconds(60))); return false; };
-            Assert.False(c2.Closing(), "Wait for a write that ended while it was asked kept the window open");
+            Assert.False(Ask(c2), "Wait for a write that ended while it was asked kept the window open");
             Assert.Empty(win2.Banners);
             s.Stage(EditWorld.Ref, At(EditWorld.Pos, 92f));
             await RouteInto(c2, s, ledger, Append);
@@ -1012,7 +1058,7 @@ public sealed class InPlaceWritesTests : IDisposable
         // a successful patch write through the host's own route: Wait, then the window closes at its end
         var said = await WorkbenchHost.PatchThroughCloser(c, s, "SwAePatch.esp", dryRun: false, () =>
         {
-            Assert.True(c.Closing());
+            Assert.True(Ask(c));
             Assert.Equal(0, win.Closes);
             return Task.FromResult("wrote SwAePatch.esp");
         });
@@ -1030,7 +1076,7 @@ public sealed class InPlaceWritesTests : IDisposable
         var c2 = win2.Closer(ledger, s);
         await Record.ExceptionAsync(() => WorkbenchHost.PatchThroughCloser<string>(c2, s, "SwAePatch.esp", dryRun: false, () =>
         {
-            Assert.True(c2.Closing());
+            Assert.True(Ask(c2));
             throw new InvalidOperationException("refused");
         }));
         Assert.Equal(1, win2.Closes);
@@ -1039,8 +1085,8 @@ public sealed class InPlaceWritesTests : IDisposable
         var h = Sha(_w.EditPath);
         var win3 = new Win { Answer = _ => true };
         var c3 = win3.Closer(ledger, s);
-        await WorkbenchHost.PatchThroughCloser(c3, s, "SwAePatch.esp", dryRun: false, () => { Assert.True(c3.Closing()); return Task.FromResult("wrote"); });
-        await c3.Forcing!;
+        await WorkbenchHost.PatchThroughCloser(c3, s, "SwAePatch.esp", dryRun: false, () => { Assert.True(Ask(c3)); return Task.FromResult("wrote"); });
+        await Settled(c3);
         Assert.Equal(h, Sha(_w.EditPath));
         Assert.Equal("forced close: " + WriteCloser.PatchAborted("SwAePatch.esp"), Assert.Single(win3.Said));
         Assert.Equal(1, win3.Closes);
@@ -1058,17 +1104,17 @@ public sealed class InPlaceWritesTests : IDisposable
         var route = RouteInto(c, s, ledger, p => { Append(p); return release.Task; });
         await Noted(c);
         // a second request while the question is open: held, not asked again
-        win.Answer = _ => { if (win.Asked.Count == 1) Assert.True(c.Closing()); return true; };
-        Assert.True(c.Closing());
+        win.Answer = _ => { if (win.Asked.Count == 1) Assert.True(Ask(c)); return true; };
+        Assert.True(Ask(c));
         Assert.Single(win.Asked);
         // a second request while the forced close waits for the write: held, nothing asked, no second forced close
         var forcing = c.Forcing;
-        Assert.True(c.Closing());
+        Assert.True(Ask(c));
         Assert.Same(forcing, c.Forcing);
         Assert.Single(win.Asked);
         release.SetResult("wrote");
         await route;
-        await c.Forcing!;
+        await Settled(c);
         Assert.True(c.Forced);
         Assert.Equal(1, win.Closes);
     }
@@ -1099,11 +1145,11 @@ public sealed class InPlaceWritesTests : IDisposable
         var c = win.Closer(ledger, s);
         var scan = new Scan();
         c.Second = scan.For(c);
-        Assert.True(c.Closing(), "Keep scanning closed the window");
+        Assert.True(Ask(c), "Keep scanning closed the window");
         Assert.Equal(1, scan.Asked);
         Assert.Empty(win.Asked);
         scan.StopAnswer = true;
-        Assert.True(c.Closing());
+        Assert.True(Ask(c));
         Assert.Equal(1, scan.Stops);
         Assert.Equal("The window closes once the scan has stopped.", win.Banners[^1]);
         Assert.Equal(0, win.Closes);
@@ -1114,7 +1160,7 @@ public sealed class InPlaceWritesTests : IDisposable
         var win2 = new Win();
         var c2 = win2.Closer(ledger, s);
         c2.Second = new Scan { Running = false }.For(c2);
-        Assert.False(c2.Closing());
+        Assert.False(Ask(c2));
     }
 
     [Fact]
@@ -1134,7 +1180,7 @@ public sealed class InPlaceWritesTests : IDisposable
             var release = new TaskCompletionSource<string>();
             var route = RouteInto(c, s, ledger, _ => release.Task);
             await Noted(c);
-            Assert.True(c.Closing());
+            Assert.True(Ask(c));
             Assert.Equal(new[] { "write", "scan" }, order);
             Assert.Equal($"The window closes once the write into {EditWorld.Edit} has ended and the scan has stopped.", win.Banners[^1]);
             if (writeEndsFirst) { release.SetResult("changed nothing"); await route; Assert.Equal(0, win.Closes); scan.End(c); await Until(() => win.Closes == 1); }
@@ -1151,7 +1197,7 @@ public sealed class InPlaceWritesTests : IDisposable
         var releaseK = new TaskCompletionSource<string>();
         var routeK = RouteInto(cK, s, ledger, _ => releaseK.Task);
         await Noted(cK);
-        Assert.True(cK.Closing());
+        Assert.True(Ask(cK));
         Assert.Equal(1, scanK.Asked);
         releaseK.SetResult("changed nothing");
         await routeK;
@@ -1167,11 +1213,11 @@ public sealed class InPlaceWritesTests : IDisposable
         var releaseA = new TaskCompletionSource<string>();
         var routeA = RouteInto(cA, s, ledger, _ => releaseA.Task);
         await Noted(cA);
-        Assert.True(cA.Closing());
+        Assert.True(Ask(cA));
         Assert.True(cA.Busy, "a forced close was under way but the closer was not busy");
         releaseA.SetResult("changed nothing");
         await routeA;
-        await cA.Forcing!;
+        await Settled(cA);
         Assert.Equal(0, scanA.Asked);
         Assert.Equal(1, scanA.Stops);
         Assert.Equal(1, winA.Closes);
@@ -1193,7 +1239,7 @@ public sealed class InPlaceWritesTests : IDisposable
             int stops = 0;
             var win = new Win();
             var c = win.Closer(ledger, s);
-            win.Answer = _ => { order.Add("write"); Assert.True(c.Closing(), "a second request during the write's question was let through"); return abort; };
+            win.Answer = _ => { order.Add("write"); Assert.True(Ask(c), "a second request during the write's question was let through"); return abort; };
             c.Second = WorkbenchHost.ScanSide(() => scanTask.Task, () => { order.Add("scan"); return stop; },
                                               () => { stops++; return Task.Run(async () => { await Task.Delay(20); scanTask.TrySetResult(); return "the scan and every check it started were stopped"; }); });
             Task<(string Said, PluginEditWrite? Done)>? route = null;
@@ -1204,12 +1250,12 @@ public sealed class InPlaceWritesTests : IDisposable
                 route = RouteInto(c, s, ledger, _ => release.Task);
                 await Noted(c);
             }
-            Assert.True(c.Closing(), "the close went through with a scan running");
+            Assert.True(Ask(c), "the close went through with a scan running");
             var label = $"write {write}, abort {abort}, stop {stop}";
             Assert.True((write ? (abort ? new[] { "write" } : new[] { "write", "scan" }) : new[] { "scan" }).SequenceEqual(order), $"{label}: asked {string.Join(", ", order)}");
             if (!abort && !stop) Assert.False(c.Aborting || c.Busy, $"{label}: Keep scanning left the closer aborting or busy");
             if (write) { release.TrySetResult("changed nothing"); await route!; }
-            if (abort) await c.Forcing!;
+            if (abort) await Settled(c);
             if (stop || abort) await Until(() => win.Closes > 0);
             // Keep: the window stays open whatever ends; otherwise it closes once, when both have ended
             Assert.True((stop || abort ? 1 : 0) == win.Closes, $"{label}: closed {win.Closes} time(s)");
@@ -1227,8 +1273,8 @@ public sealed class InPlaceWritesTests : IDisposable
         var win = new Win { Answer = _ => true, KeepOpen = true };
         var c = win.Closer(ledger, s);
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
-        await RouteInto(c, s, ledger, Append, atNote: () => Assert.True(c.Closing()));
-        await c.Forcing!;
+        await RouteInto(c, s, ledger, Append, atNote: () => Assert.True(Ask(c)));
+        await Settled(c);
         Assert.Equal(h0, Sha(_w.EditPath));
         Assert.False(c.Aborting || c.Forced, "the closer stayed aborting after the window stayed open");
         // a later write goes ahead
@@ -1236,6 +1282,18 @@ public sealed class InPlaceWritesTests : IDisposable
         var (_, done) = await RouteInto(c, s, ledger, Append);
         Assert.NotNull(done);
         Assert.NotEqual(h0, Sha(_w.EditPath));
+
+        // a window whose Close throws: the owner is reset and the log says the window stayed open
+        var winR = new Win { Answer = _ => true, Refuse = true };
+        var cR = winR.Closer(ledger, s);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 92f));
+        await RouteInto(cR, s, ledger, Append, atNote: () => Assert.True(Ask(cR)));
+        await Settled(cR);
+        Assert.False(cR.Aborting || cR.Forced, "the closer stayed aborting after the window's Close threw");
+        Assert.Contains(winR.Said, l => l.StartsWith("closing: the window could not be closed then (the window refused to close), so it stays open", StringComparison.Ordinal));
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 93f));
+        var (_, after) = await RouteInto(cR, s, ledger, Append);
+        Assert.NotNull(after);
     }
 
     [Fact]
