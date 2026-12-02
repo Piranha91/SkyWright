@@ -14,9 +14,11 @@ folders, so neither the game nor MO2 loads or shows it; **Backup folder** under 
 inside MO2's mods, overwrite or profiles folders or the game's Data folder) and checks the copy is identical before changing
 anything. SkyWright never deletes a backup. Backups made before this version are in `overwrite\SkyWright Backups`, where
 they stay until you move them. While a write runs, a small record `<plugin>.writing.json` sits beside its backup; if
-it is still there when a scene opens (SkyWright stopped during the write, or showing or putting back the write failed), the
-scene names the plugin, says whether it is as it was before that write, and gives the backup to copy back, until you delete
-that record. A plugin is written into
+it is still there when a scene opens (SkyWright stopped during the write, showing or putting back the write failed, the
+session file could not be saved, or the record itself could not be removed), the scene names the plugin, says whether it is
+as it was before that write, and gives the backup to copy back, until you delete that record. A record whose plugin holds
+nothing of its write is removed by itself, and one left because the session file could not be saved goes at the next save
+that succeeds. A plugin is written into
 only for the objects it wins in the load order: if a later plugin places one of them, the whole write is refused and the
 banner names that plugin. If a write fails after the plugin has changed, SkyWright puts the plugin back from the backup at
 once and says so. Revert on a written object takes back that whole write by returning the plugin to the backup, newest
