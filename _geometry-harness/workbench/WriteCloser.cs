@@ -155,6 +155,7 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
         _asking = true;
         try
         {
+            bool waited = false;
             var asked = Asked();
             if (asked is not null)
             {
@@ -173,14 +174,18 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
                 }
                 // Wait: the window closes once that write has ended; at once when it ended while the question was open
                 _waitFor = StillRunning(asked) ? asked : null;
+                waited = true;
             }
             // a scan being stopped for an earlier request is not asked about again
             if (Second is { Running: true } other && !ReferenceEquals(_stopping, other))
             {
-                // "keep" keeps the window open, and a Wait chosen above with it, even when the scan ended while it was asked
-                // (the window then shows the finished scan): the button's word, decided here only
-                if (!other.AskStop()) { _waitFor = null; _closeWhenEnded = false; return true; }
-                if (other.Running) { _stopping = other; _ = StopAsync(other); }
+                // not stopped: with the scan still running that is "Keep scanning", which keeps the window open and drops a
+                // Wait chosen above; with the scan ended under the question (which then closes itself, Shell.AskStopScan) a
+                // Wait chosen above stands, and the window closes once that write has ended (at once if it has); with no
+                // Wait, the window stays open showing the finished scan
+                bool stop = other.AskStop();
+                if (!stop && (!waited || other.Running)) { _waitFor = null; _closeWhenEnded = false; return true; }
+                if (stop && other.Running) { _stopping = other; _ = StopAsync(other); }
             }
             if (!Waiting()) { _closeWhenEnded = false; return false; }
             _closeWhenEnded = true;

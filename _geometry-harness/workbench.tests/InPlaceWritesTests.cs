@@ -1319,6 +1319,54 @@ public sealed class InPlaceWritesTests : IDisposable
         }
     }
 
+    /// <summary>Review of Start page round 9, must-fix 1. The scan's question closes itself as "Keep scanning" when the scan
+    /// ends under it (Shell.AskStopScan), so a "not stopped" answer with the scan ended is no click on Keep: a Wait chosen on
+    /// the write's question keeps its promise, "the window then closes by itself". Through the host's own ScanSide.</summary>
+    [Fact]
+    public async Task A_wait_on_the_write_stands_when_the_scan_ends_under_its_question()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        // the write still running: the window closes when it ends
+        var scan = new TaskCompletionSource();
+        var win = new Win();
+        var c = win.Closer(ledger, s);
+        c.Second = WorkbenchHost.ScanSide(() => scan.Task, () => { scan.TrySetResult(); return false; }, () => Task.FromResult("stopped"));
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 94f));
+        var release = new TaskCompletionSource<string>();
+        var route = RouteInto(c, s, ledger, _ => release.Task);
+        await Noted(c);
+        Assert.True(Ask(c), "the window closed while the write it was to wait for still ran");
+        Assert.Equal($"The window closes once the write into {EditWorld.Edit} has ended.", win.Banners.LastOrDefault());
+        Assert.Equal(0, win.Closes);
+        release.SetResult("changed nothing");
+        await route;
+        await Until(() => win.Closes == 1);
+        Assert.Equal(1, win.Closes);
+
+        // the write ended while its own question was open: Wait closes at once, once the scan has ended under its question
+        var scanE = new TaskCompletionSource();
+        var winE = new Win();
+        var cE = winE.Closer(ledger, s);
+        cE.Second = WorkbenchHost.ScanSide(() => scanE.Task, () => { scanE.TrySetResult(); return false; }, () => Task.FromResult("stopped"));
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 95f));
+        var releaseE = new TaskCompletionSource<string>();
+        Task<(string Said, PluginEditWrite? Done)>? routeE = null;
+        winE.Answer = _ => { releaseE.SetResult("changed nothing"); routeE!.Wait(); return false; };
+        routeE = RouteInto(cE, s, ledger, _ => releaseE.Task);
+        await Noted(cE);
+        Assert.False(Ask(cE), "Wait on a write that had ended kept the window open after the scan ended under its question");
+
+        // unchanged: no write, the scan ended under its question: the window stays open, showing the finished scan
+        var scanD = new TaskCompletionSource();
+        var winD = new Win();
+        var cD = winD.Closer(ledger, s);
+        cD.Second = WorkbenchHost.ScanSide(() => scanD.Task, () => { scanD.TrySetResult(); return false; }, () => Task.FromResult("stopped"));
+        Assert.True(Ask(cD));
+        Assert.Equal(0, winD.Closes);
+        // unchanged: Wait, then Keep while the scan still runs: The_scans_question_through_the_hosts_scan_side_… (Wait, Keep)
+    }
+
     [Fact]
     public async Task A_forced_close_that_another_handler_keeps_open_resets_the_closer_so_later_writes_are_not_refused()
     {
