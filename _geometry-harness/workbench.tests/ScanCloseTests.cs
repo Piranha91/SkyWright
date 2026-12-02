@@ -8,7 +8,9 @@ namespace WorkbenchTests;
 /// <summary>Closing SkyWright's window while a scan runs stops the scan (the owner's "Yes, both", decisions row 197): the
 /// close asks first, "Keep scanning" being the default; "Stop the scan and close" stops it through the Stop button's owner;
 /// and SkyWright's process ending any other way ends the scan, through the Engine's kill-on-close job (the one runcontrol
-/// puts each check in).</summary>
+/// puts each check in). Tests here set process-wide switches (ChildRunner.FailContainmentForGuard, Launcher.MakeAppJob,
+/// the app's job): the "Shell" collection disables parallelization (ShellCollection), so xunit runs it after every parallel
+/// collection has finished, one test at a time, and no other test runs while a switch is set.</summary>
 [Collection("Shell"), Trait("tier", "unit")]
 public sealed class ScanCloseTests
 {
