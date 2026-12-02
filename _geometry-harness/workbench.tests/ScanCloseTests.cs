@@ -165,7 +165,7 @@ public sealed class ScanCloseTests
             var settle = Task.Run(() => l.WaitAndSettle(run, reading));
             Assert.True(settle.Wait(SettleBound), $"the step settled within {SettleBound.TotalSeconds:0} s of a scan that left a program running");
             Assert.Equal((true, (int?)0), settle.Result);
-            Assert.Equal("When the scan ended, a program it had started was still running 10 seconds later; SkyWright stopped it and made sure it has ended.", l.AfterScanNote);
+            Assert.Equal("A program the scan started was still running 10 seconds after the scan's program ended; SkyWright made sure it has ended, stopping it if it was still running.", l.AfterScanNote);
             Assert.True(ping!.WaitForExit(0), "the program left running was ended, by its own handle");
             Assert.DoesNotContain("could not make sure", Assert.Throws<InvalidOperationException>(() => l.Run()).Message);   // a later scan is not blocked
         }
@@ -187,7 +187,7 @@ public sealed class ScanCloseTests
         };
         var settle = Task.Run(() => l.WaitAndSettle(run, Array.Empty<Task>()));
         Assert.True(settle.Wait(SettleBound), $"the step settled within {SettleBound.TotalSeconds:0} s");
-        const string said = "When the scan ended, a program it had started was still running 10 seconds later; SkyWright told it to stop but could not "
+        const string said = "A program the scan started was still running 10 seconds after the scan's program ended; SkyWright told it to stop but could not "
             + "make sure it has ended; the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of its programs "
             + "is still running, then open it again to scan; any results this scan made are kept.";
         Assert.Equal(said, l.AfterScanNote);

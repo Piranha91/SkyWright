@@ -1018,11 +1018,15 @@ internal sealed class Launcher : IAsyncDisposable
         return (ended, code);
     }
 
+    // Both are reached after any step of a scan (the main button's or one check's single step, or one of a Continue's
+    // steps), so they speak of the scan's program, not of the scan's end. "Still running 10 seconds after" holds although
+    // the output wait comes first (the tree is looked at 10 to 20 s after). A leftover that ended by itself between that
+    // look and the stop gives a confirmed stop too, so the first says SkyWright made sure it ended, not that it stopped it.
     internal static string LeftoverStoppedLine =>
-        $"When the scan ended, a program it had started was still running {CloseWait.TotalSeconds:0} seconds later; SkyWright stopped it and made sure it has ended.";
+        $"A program the scan started was still running {CloseWait.TotalSeconds:0} seconds after the scan's program ended; SkyWright made sure it has ended, stopping it if it was still running.";
 
     internal static string LeftoverUnconfirmedLine =>
-        $"When the scan ended, a program it had started was still running {CloseWait.TotalSeconds:0} seconds later; SkyWright told it to stop but could not "
+        $"A program the scan started was still running {CloseWait.TotalSeconds:0} seconds after the scan's program ended; SkyWright told it to stop but could not "
         + "make sure it has ended; the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of its programs "
         + "is still running, then open it again to scan; any results this scan made are kept.";
 
