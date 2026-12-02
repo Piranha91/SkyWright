@@ -10,7 +10,7 @@ namespace Workbench;
 /// id in words ("Loadability: Masters and Order").</summary>
 internal static class ProbeNames
 {
-    /// <summary>Each check's title, short and plain (the owner's list, decisions rows 185 and 186): no word a lay modder
+    /// <summary>Each check's title, short and plain (the owner's list, decisions rows 185, 186 and 193): no word a lay modder
     /// would have to look up. Ids do not change.</summary>
     internal static string? Title(string id) => id switch
     {
@@ -20,10 +20,10 @@ internal static class ProbeNames
         "geometry.object-overlap" => "Overlapping objects",
         "environment.land-seams" => "Gaps in the landscape",
         "environment.water-boundaries" => "Mismatched water levels",
-        "geometry.fixture-empty-space" => "Objects left floating in removed rooms",
+        "geometry.fixture-empty-space" => "Orphaned objects",
         "geometry.bos-overlay" => "Base Object Swapper swaps",
         "geometry.route-cut" => "Blocked NPC paths",
-        "functional.quest-alias-split" => "Quest markers and objects moved apart",
+        "functional.quest-alias-split" => "Quest markers and objects",
         "state.switch-census" => "Objects that switch on and off",
         "state.conditional-geometry" => "Clashes after objects switch on",
         "records.contested-fields" => "Reverted record changes",
@@ -39,7 +39,7 @@ internal static class ProbeNames
         "geometry.terrain-support" => "Objects on reshaped ground",
         "functional.linked-dependencies" => "Links outside the mod's cells",
         // the checks no scan runs (worked out from others, done by hand, or not built), titled the same way
-        "functional.collective-route-connectivity" => "Places NPCs can no longer reach",
+        "functional.collective-route-connectivity" => "Pathing impediments",
         "environment.generated-output-regeneration" => "Generated files to rebuild",
         "patch.order-evaluation" => "Which load order passes",
         "patch.candidate-qualification" => "Which fixes were tried",
@@ -103,6 +103,46 @@ internal static class ProbeNames
         _ => "",
     };
 
+    /// <summary>What a check could not judge, in the modder's words: one of the scan's unjudged populations (the
+    /// disposition's <c>unjudgeablePopulations</c>, each check's own name for what it counts) as a plural noun and what could
+    /// not be judged about them, true for every reason the check counts under it (the reasons are the keys of each row's
+    /// <c>unjudgeable</c>, read from the real two-mod scan, fixtures/dispositions/two-mod-lab-scan.json); null for a
+    /// population with no plain name here.</summary>
+    internal static string? Population(string key) => key switch
+    {
+        // NoGeometry, InvalidTransform, DegenerateTransform
+        "candidate refs" => "placed objects whose shape or placement it could not measure",
+        // missing_asset, partial_geometry, missing_vertices
+        "base records (strict render geometry)" => "object models it could not read whole (a mesh missing or partly unreadable)",
+        // MeshQueryUnknown
+        "cross-responsible actual-shape queries" => "pairs of objects whose exact shapes it could not compare",
+        // NonPositionalArm, MultiPlacementUniqueActor, NoAuthoringView, NoWinningPlacement
+        "quest aliases (positional resolution)" => "quest roles it could not tie to one place",
+        // UnreadableLand, DeclaresNoHeights
+        "exterior cells with a LAND" => "landscape cells with no heights it could read",
+        // Undecodable, DeclaresNoHeights
+        "edge-adjacent pairs" => "pairs of neighbouring landscape cells without heights it could read, so it could not tell whether their edges meet",
+        // CannotTell, NoAuthoredGround, NoLand
+        "navmesh vertices on LAND (ground)" => "navmesh points it could not tie to the ground under them",
+        // NoBox (29 in the real scan), MarkerPrimitive, PlacedTrap, EffectVolume, TypeOutsideRoles, OverSizeCap
+        "changed references with a box" => "switched objects it does not measure for overlaps, such as markers, traps and effect volumes, or ones with no size",
+        // ActorOffNavmesh, ActorInSolid, ActorFloating, ActorBuried, ActorUnmeasured
+        "changed placed actors" => "switched characters whose standing place it could not judge (off the navmesh, inside, above or below an object, or not measured)",
+        // ActualSurfacePredicateUnavailable
+        "state-overlap changed obstructing references" => "switched objects that may be in the way, whose actual surface it could not test",
+        // NoNavmesh, NoGeometry, Unjudged
+        "route obstacles" => "objects near NPC paths it could not test for blocking them",
+        // Unmeasured
+        "contact pairs" => "pairs of touching objects whose contact it could not measure",
+        // not-loaded-by-this-arm
+        "target footprints" => "plugins this load order does not load, so they were not checked there",
+        // a field the plugins a version was built on hold differently (counted per field)
+        "versions of contested cells that do not win (one plugin's copy of one cell)" => "fields in losing plugins' copies of contested cells, left unjudged because it does not guess which plugins a copy was built on",
+        // the same, and a read marked incomplete
+        "versions of contested records other than cells that do not win (one plugin's copy of one record)" => "fields in losing plugins' copies of contested records, left unjudged because it does not guess which plugins a copy was built on or could not read the copy whole",
+        _ => null,
+    };
+
     internal static string Of(string id)
     {
         if (Title(id) is { } title) return title;
@@ -122,6 +162,174 @@ internal static class ProbeNames
         if (Upper.TryGetValue(w, out var u)) return u;
         if (!first && Small.Contains(w)) return w;
         return w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..];
+    }
+}
+
+/// <summary>How a check ended without a result, said to the modder: its kind, the few words its tube shows (they also
+/// follow a count on the finished line: "2 checks ended with an error"), and one sentence on what happened and what to try
+/// (its tooltip and Details).</summary>
+internal sealed record CheckEnd(string Kind, string Word, string Sentence);
+
+/// <summary>The one home of what the page says about a check that ended without a result, keyed by the scan's own reason:
+/// the ledger status runcontrol writes for the check (<c>failed</c>, <c>rejected(cause)</c>, <c>blocked(reason)</c>, …) or
+/// the page's own two (<see cref="Crashed"/>: its program's process is gone with its record open; <see cref="NotReached"/>:
+/// the scan ended with no row for it). runcontrol's own sentence is never shown; a reason with no kind here shows the
+/// scan's raw reason after a plain lead-in, and a test reads every reason runcontrol's source writes, so none falls to it.</summary>
+internal static class CheckEnds
+{
+    internal const string Crashed = "crashed", NotReached = "not-reached", ScanEnded = "scan-ended";
+
+    /// <summary>Each reason the scan writes, by its kind. <c>blocked(prerequisite:ID)</c> is keyed without its ID.</summary>
+    internal static readonly IReadOnlyDictionary<string, string> Kinds = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        // the check's program ended badly, or what it wrote could not be taken as a result
+        ["failed"] = "error", ["rejected(exit-nonzero)"] = "error", ["rejected(output-missing)"] = "error", ["rejected(completion-missing)"] = "error",
+        ["rejected(coverage-missing)"] = "error",
+        // the program refused what it was given (a refusal marker in its log), or refused the load order itself, which the
+        // game would not load as written (Validator.cs)
+        ["rejected(refused)"] = "refused", ["rejected(illegal-configuration)"] = "load-order",
+        ["rejected(wrong-targets)"] = "error", ["rejected(wrong-check)"] = "error", ["rejected(duplicate-receipt)"] = "error",
+        ["rejected(occlusion-contract)"] = "error", ["rejected(occlusion-exit)"] = "error",
+        [Crashed] = Crashed,
+        // the scan itself ended around it
+        ["interrupted"] = ScanEnded, ["running"] = ScanEnded, [ScanEnded] = ScanEnded, ["planned"] = NotReached, [NotReached] = NotReached,
+        // an earlier check must pass first
+        ["blocked(prerequisite)"] = "prerequisite", ["blocked(no-switch-map)"] = "prerequisite", ["blocked(census-unreadable)"] = "census-unreadable",
+        // one of the two runs it compares has no result
+        ["blocked(no-baseline-measurement)"] = "other-side", ["blocked(no-reverse-measurement)"] = "other-side", ["blocked(baseline-not-accepted)"] = "other-side",
+        ["blocked(arm-not-accepted)"] = "other-side", ["blocked(reverse-not-accepted)"] = "other-side",
+        // SkyWright's own folder
+        ["blocked(tool-missing)"] = "missing-program", ["blocked(no-states-file-flag)"] = "setup-fault",
+        ["rejected(schema-unsupported)"] = "version", ["rejected(identity-missing)"] = "version",
+        // the mods' files
+        ["blocked(payload-missing)"] = "input-missing", ["blocked(no-target)"] = "no-plugin",
+        // it judged nothing of what it read: "judged 0 with N unjudgeable" (Validator.NothingAssessed, NoneJudgedSomeNot)
+        ["rejected(extraction-failed)"] = "judged-nothing",
+        // the load order or an input changed while the scan ran
+        ["blocked(candidate-missing)"] = "input-changed", ["blocked(candidate-changed)"] = "input-changed", ["blocked(population-changed)"] = "input-changed",
+        ["blocked(primitive-table-changed)"] = "input-changed", ["rejected(output-stale)"] = "input-changed",
+        // SkyWright's own program is not the build the plan recorded (Executor.cs, ToolPreflight.cs)
+        ["rejected(tool-changed)"] = "program-changed",
+        ["rejected(pair-results-changed)"] = "input-changed", ["rejected(population-mismatch)"] = "input-changed", ["rejected(mixed-snapshot)"] = "input-changed",
+        ["rejected(identity-mismatch)"] = "input-changed", ["refused-reuse"] = "input-changed", ["invalidated"] = "input-changed",
+        // the process could not be watched
+        ["blocked(uncontained)"] = "could-not-start",
+        // the time limit
+        ["stopped(deadline)"] = "time", ["skipped-budget"] = "time-before",
+        // a check this SkyWright cannot run in a scan
+        ["unsupported"] = "not-built", ["manual"] = "manual",
+        // continuing the search for wrongly hidden objects
+        ["blocked(occlusion-finished)"] = "occlusion-finished", ["blocked(occlusion-selection)"] = "occlusion-selection",
+        ["blocked(occlusion-options)"] = "occlusion-continue", ["blocked(occlusion-continuation)"] = "occlusion-continue",
+    };
+
+    /// <summary>The key a reason is found under: <c>blocked(prerequisite:ID)</c> without its ID, <c>refused-reuse(…)</c> and
+    /// <c>invalidated(…)</c> by their family.</summary>
+    internal static string Key(string reason) =>
+        reason.StartsWith("blocked(prerequisite:", StringComparison.Ordinal) ? "blocked(prerequisite)"
+        : reason.StartsWith("refused-reuse(", StringComparison.Ordinal) ? "refused-reuse"
+        : reason.StartsWith("invalidated(", StringComparison.Ordinal) ? "invalidated"
+        : reason;
+
+    /// <summary>Whether the page has its own sentence for <paramref name="reason"/>.</summary>
+    internal static bool Knows(string reason) => Kinds.ContainsKey(Key(reason));
+
+    /// <summary>The check a reason names as the one that must pass first: <c>blocked(prerequisite:ID)</c>'s ID, the switch
+    /// census for the reasons that need its map; null for any other reason.</summary>
+    internal static string? First(string reason) =>
+        reason.StartsWith("blocked(prerequisite:", StringComparison.Ordinal) && reason.EndsWith(')') ? reason["blocked(prerequisite:".Length..^1]
+        : reason is "blocked(no-switch-map)" or "blocked(census-unreadable)" ? "state.switch-census" : null;
+
+    /// <summary>How sure the page is that this reason is where the trouble began: a run with no result because its other
+    /// half has none says less than the other half's own reason.</summary>
+    internal static int Rank(string reason) => Kinds.GetValueOrDefault(Key(reason)) == "other-side" ? 1 : 0;
+
+    /// <summary>The plugin named by lighting's refusal that its header could not be read (runcontrol's sentence,
+    /// LightingArrangements.Lists, read only to tell this failure from a refusal by design); null for any other note.</summary>
+    internal static string? UnreadableHeader(string? note) =>
+        note is not null && System.Text.RegularExpressions.Regex.Match(note, @"^The header of (.+?) could not be read") is { Success: true } m ? m.Groups[1].Value : null;
+
+    /// <summary>The page's words on check <paramref name="title"/> ending with <paramref name="reason"/>. <paramref name="plugin"/>:
+    /// the plugin whose header could not be read (<see cref="UnreadableHeader"/>), which makes it that failure.</summary>
+    internal static CheckEnd For(string reason, string title, string? plugin = null, string? detail = null, string? firstState = null)
+    {
+        string t = $"\"{title}\"";
+        const string Log = "the scan's log (named under Details)";
+        string? first = First(reason) is { } f ? $"\"{ProbeNames.Of(f)}\"" : null;
+        if (plugin is not null)
+            return new("unreadable-plugin", "could not read a plugin",
+                $"{t} could not read the header of {plugin}, so it does not know which plugins {plugin} needs. Check that {plugin} is a working plugin (it opens in xEdit), then check again.");
+        string kind = Kinds.GetValueOrDefault(Key(reason)) ?? "";
+        // one reason, two happenings: the ledger row's own detail (runcontrol's sentence, read here only to tell them apart)
+        // says which, and each has its own sentence
+        string d = detail ?? "";
+        if (kind == "version" && d.StartsWith("conflictdiff produced no verdict line", StringComparison.Ordinal))
+            return new("no-verdict", "gave no verdict", $"{t} compared your load order with and without the ticked mods, but the comparison gave no verdict, so it has no result. Try \"Run only this check\"; if it happens again, send {Log}.");
+        if (kind == "time-before" && d.Contains("--max-candidates", StringComparison.Ordinal))
+            return new("held-back", "was held back", $"{t} was held back by a limit on how many load orders the scan tries, so it has no result. Check again without that limit.");
+        if (kind == "not-built" && d.Contains("which this SkyWright does not evaluate", StringComparison.Ordinal))
+            return new("older-plan", "planned by another version", $"The scan's plan was made by another version of SkyWright and gives {t} a step this version does not run, so it has no result. Check again, so this version plans the scan itself.");
+        if (kind == "not-built" && d.StartsWith("this adapter does not accept the ", StringComparison.Ordinal))
+            return new("not-for-setup", "cannot measure this setup", $"{t} cannot measure one of the load orders this scan compares, so it has no result. Nothing needs fixing; switch it off if you do not want it in the scan.");
+        const string Nothing = " Nothing needs repairing: tick a mod with more for this check to judge, or switch this check off.";
+        string masters = $"\"{ProbeNames.Of("loadability.masters-and-order")}\"";
+        return kind switch
+        {
+            "error" => new("error", "ended with an error", $"{t} ended with an error, so it has no result. Its program stopped with an error or left a result the scan could not accept; its log (Details says where) holds what it printed: try \"Run only this check\", and if it fails again, send that log."),
+            "load-order" => new("load-order", "found a load order that does not load", $"{t} found that the game would not load this load order as written (for example a plugin whose master is missing or loads after it), so it has no result. {masters} shows what is wrong: fix that in your load order, then check again."),
+            "refused" => new("refused", "refused what it was given", $"{t} refused what it was given (its log names why, for example a missing master or a plugin it cannot enable), so it has no result. Read the refusal in its log (Details says where), fix what it names, then check again."),
+            "judged-nothing" => new("judged-nothing", "could judge nothing", Unjudged(d) is { Count: > 0 } u
+                ? $"In the ticked mods, {t} found {u.Count.ToString("N0", CultureInfo.InvariantCulture)} {(u.Population is { } p && ProbeNames.Population(p) is { } words ? words : "things it could not judge")}, and judged none of them, so it has no result.{Nothing}"
+                : $"{t} found nothing in the ticked mods that it could judge, so it has no result.{Nothing}"),
+            Crashed => new(Crashed, "closed unexpectedly", $"{t} closed unexpectedly while it was running (a crash), so it has no result. Try \"Run only this check\"; if it closes again, send {Log}."),
+            ScanEnded => new(ScanEnded, "stopped with the scan", $"The scan ended while {t} was running, so it has no result. Check again; if the scan ends early again, send {Log}."),
+            NotReached => new(NotReached, "never started", $"The scan ended before it started {t}, so it has no result. Check again; if it happens again, send {Log}."),
+            // how the earlier check ended here (ScanPipeline reads its state): runcontrol blocks on any prerequisite without an
+            // accepted result on this load order, whether it failed, was stopped, was switched off or never settled
+            "prerequisite" => new("prerequisite", "needed another check to pass", (firstState, first ?? "another check") switch
+            {
+                ("off", var p) => $"{t} needs {p} to pass first, and {p} is switched off, so {t} did not run. Switch {p} on, then check again.",
+                ("stopped", var p) => $"{t} needs {p} to pass first, and {p} was stopped before it had a result, so {t} did not run. Check again and let {p} run to its end.",
+                ("failed", var p) => $"{t} needs {p} to pass first, and {p} has no passing result on this load order, so {t} did not run. Deal with how {p} ended (its own line under Details), then check again.",
+                (_, var p) => $"{t} needs {p} to have a passing result on this load order first, and it has none, so {t} did not run. Check again; if it happens again, send {Log}.",
+            }),
+            "census-unreadable" => new("census-unreadable", "could not read another check", $"{t} could not read what {first} found, so it has no result. Check again; if it happens again, send {Log}."),
+            "other-side" => new("other-side", "had nothing to compare", $"{t} compares your load order with and without the ticked mods, and one of those two runs has no result, so there is nothing to compare. Try \"Run only this check\"; if it fails again, send {Log}."),
+            "missing-program" => new("missing-program", "found no program to run", $"{t} could not run because its program is missing from this SkyWright folder. Reinstall SkyWright (or rebuild it, if you built it yourself), then check again."),
+            "setup-fault" => new("setup-fault", "missed a setting", $"{t} could not run because SkyWright's list of checks lacks a setting it needs. Reinstall or update SkyWright, then check again."),
+            "version" => new("version", "gave an unreadable result", $"{t} wrote its result in a form this SkyWright cannot read, so it has no result; its program may come from a different SkyWright build. Reinstall SkyWright (or rebuild all of it), then check again; if it happens again, send {Log}."),
+            "input-missing" => new("input-missing", "found a file missing", $"{t} could not run because a file the load order lists is missing from the mod folders. Check that the ticked mods are fully installed, then check again."),
+            "no-plugin" => new("no-plugin", "found no plugin to read", $"{t} could not run because the ticked mods add no plugin for it to read. Tick a mod with a plugin, or switch this check off."),
+            "input-changed" => new("input-changed", "ran while files changed", $"{t} has no result because the load order or a file it reads changed while the scan ran. Check again once no mod is being installed or changed."),
+            "program-changed" => new("program-changed", "ran while SkyWright changed", $"{t} has no result because one of SkyWright's own programs changed while the scan ran (its files were replaced, for example by a rebuild or an update). Check again once SkyWright is not being changed."),
+            "could-not-start" => new("could-not-start", "could not be started", $"{t} could not be started, because Windows would not let SkyWright watch over its program. Check again; if it happens again, send {Log}."),
+            "time" => new("time", "ran out of time", $"{t} was stopped when the scan reached its time limit, so it has no result. Try \"Run only this check\", so it has the scan's whole time to itself."),
+            "time-before" => new("time-before", "ran out of time", $"The scan reached its time limit before {t} could start, so it has no result. Try \"Run only this check\"."),
+            "not-built" => new("not-built", "cannot run here yet", $"{t} cannot run in this version of SkyWright yet, so it has no result. Switch it off, or update SkyWright."),
+            // what to do is the registry's own sentence for the modder (unsupportedReason), which runcontrol puts in the row's
+            // detail; its own fallback is internal, so the page says the general step instead
+            "manual" => new("manual", "left to be done by hand", $"{t} is a step you do yourself, so a scan gives it no result. "
+                + (d.Length > 0 && !d.StartsWith("this check is completed by", StringComparison.Ordinal) ? char.ToUpperInvariant(d[0]) + d[1..].TrimEnd('.') + "."
+                   : "Do it yourself when you change your load order, or switch it off to leave it out of the scan.")),
+            "occlusion-finished" => new("occlusion-finished", "had already finished", $"{t} had already finished its search in this scan, so there was nothing to continue. To search again, start a new search from Details."),
+            "occlusion-selection" => new("occlusion-selection", "had other mods ticked", $"{t} cannot continue this search with other mods ticked than the ones it started with. Tick the same mods, or start a new search from Details."),
+            // OcclusionRun.cs: options a search cannot be continued from (SkyWright's own call), or saved files it could not read
+            "occlusion-continue" => Key(reason) == "blocked(occlusion-options)"
+                ? new("occlusion-continue", "could not continue", $"{t} could not continue its saved search, because SkyWright asked it to with settings a search cannot be continued from (a fault in SkyWright, not in your mods). Start a new search from Details; if it happens again, send {Log}.")
+                : new("occlusion-continue", "could not continue", $"{t} could not continue its saved search, because the files the search saved could not be read (they are missing or damaged). Start a new search from Details."),
+            _ => new("unknown", "ended without a result", $"{t} ended without a result; the scan's own reason: {reason}."),
+        };
+    }
+
+    /// <summary>What a check that judged nothing could not judge, from runcontrol's detail on rejected(extraction-failed)
+    /// ("population 'P' judged 0 with N unjudgeable…", or "adapter.result judged 0 with N unjudgeable…"): the population's
+    /// own name (null in the adapter's form) and N; null when the detail does not say.</summary>
+    internal static (string? Population, long Count)? Unjudged(string? detail)
+    {
+        if (detail is null) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(detail, @"^(?:population '(?<p>.+?)'|adapter\.result) judged 0 with (?<n>\d+) unjudgeable");
+        return m.Success && long.TryParse(m.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
+            ? (m.Groups["p"].Success ? m.Groups["p"].Value : null, n) : null;
     }
 }
 
@@ -301,7 +509,7 @@ internal static class ProbeRuns
             var bad = done.Where(r => r.Outcome != RunOutcome.Ok).OrderBy(r => r.StartedUtc).ToList();
             string time = $"{Runs(done.Count)}, {Clock(done.Sum(r => r.WallSeconds))}";
             return bad.Count == 0 ? new("done", 1, $"done: {time}", null)
-                : new("failed", 1, $"failed: {bad.Count} of {Runs(done.Count)} did not finish ({bad[^1].Error ?? bad[^1].Outcome.ToString()}); {Clock(done.Sum(r => r.WallSeconds))}", null);
+                : new("failed", 1, $"failed: {bad.Count} of {Runs(done.Count)} ended with an error ({bad[^1].Error ?? bad[^1].Outcome.ToString()}); {Clock(done.Sum(r => r.WallSeconds))}", null);
         }
         if (runEnded) return new("not run", null, "did not run this time", null);
         // "waiting its turn" only when another probe really is running ahead of it

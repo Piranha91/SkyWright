@@ -303,11 +303,82 @@ internal static class Shell
                               Background = Theme.Brush(Theme.Back), Foreground = Theme.Brush(Theme.Text) };
         // a closed window ends the scene's frame loop, or the idle wait when no scene is open (Program's loop then ends)
         Window.Closed += (_, _) => { Closed = true; Current?.StopFrame(); SceneDirector.Wake(); };
+        // a close while a scan runs asks first, after any other question on the same close (a write's comes first)
+        Window.Closing += ScanClosing;
         FillConflicts();
         FillFindings();
         StartServer(Window.Dispatcher);
         return Window;
     }
+
+    // ---- closing the window during a scan (the owner's "Yes, both", decisions row 197) ----
+
+    /// <summary>What a close request does about a running scan: close as before (no scan), keep the window open (the
+    /// default, "Keep scanning"), or stop the scan and close once it has ended.</summary>
+    internal enum ScanCloseChoice { Close, Keep, Stop }
+
+    /// <summary>The rule, apart from the window: no scan, unchanged; else the modder is asked (<paramref name="ask"/>: true
+    /// for "Stop the scan and close").</summary>
+    internal static ScanCloseChoice ScanClose(bool scanRunning, Func<bool> ask) =>
+        !scanRunning ? ScanCloseChoice.Close : ask() ? ScanCloseChoice.Stop : ScanCloseChoice.Keep;
+
+    /// <summary>Another question on the same close that must be answered first (a write's, WorkbenchHost), when that owner
+    /// sets it; while it says yes this one waits for the next close request.</summary>
+    internal static Func<bool>? OtherCloseQuestion;
+
+    static bool _scanStopping, _scanAsked;
+
+    /// <summary>A close request while a scan runs is held, and asked after the event (so a write's question on the same close
+    /// comes first); "Stop the scan and close" stops it through the Stop button's owner and closes when it has ended.</summary>
+    static void ScanClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_scanStopping || Launcher.RunTask is not { IsCompleted: false } || e.Cancel) return;
+        e.Cancel = true;
+        if (_scanAsked) return;
+        _scanAsked = true;
+        Window!.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(async () =>
+        {
+            try
+            {
+                if (OtherCloseQuestion?.Invoke() == true) return;
+                if (ScanClose(Launcher.RunTask is { IsCompleted: false }, AskStopScan) != ScanCloseChoice.Stop)
+                {
+                    if (Launcher.RunTask is not { IsCompleted: false }) Window.Close();   // it ended while the question was open
+                    return;
+                }
+                _scanStopping = true;
+                SetBanner("Stopping the scan and every check it started, then closing…");
+                WorkbenchHost.Say("closing: " + await Launcher.StopForClose());
+                Window.Close();
+            }
+            finally { _scanAsked = false; }
+        }));
+    }
+
+    /// <summary>The window's question on a close during a scan: "Keep scanning" is the default (Enter and Esc).</summary>
+    static bool AskStopScan()
+    {
+        var dlg = new Window { Title = "A scan is running", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
+                               Owner = Window, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+        var keep = new Button { Content = "Keep scanning", IsDefault = true, IsCancel = true, Margin = new Thickness(4), Padding = new Thickness(10, 3, 10, 3) };
+        var stop = new Button { Content = "Stop the scan and close", Margin = new Thickness(4), Padding = new Thickness(10, 3, 10, 3) };
+        bool stopped = false;
+        keep.Click += (_, _) => dlg.Close();
+        stop.Click += (_, _) => { stopped = true; dlg.Close(); };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(keep); buttons.Children.Add(stop);
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock { Text = ScanCloseQuestion(Launcher.RunFolder), TextWrapping = TextWrapping.Wrap, MaxWidth = 460, Margin = new Thickness(0, 0, 0, 10) });
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+        dlg.ShowDialog();
+        return stopped;
+    }
+
+    /// <summary>The question's words.</summary>
+    internal static string ScanCloseQuestion(string? folder) =>
+        "A scan is running. Closing SkyWright now stops it and every check it started, and the scan gives no result; the files it has written so far stay"
+        + (folder is null ? "." : $" in {folder}.") + " Keep scanning, or stop the scan and close?";
 
     /// <summary>Each decided row's standing as last compared, shared by the window's decision buttons and the state tools.</summary>
     internal static readonly Dictionary<string, DecisionMatch> Standings = new(StringComparer.OrdinalIgnoreCase);
@@ -495,18 +566,29 @@ internal static class Shell
 
     /// <summary>A check state in plain words, and whether it is something the modder must act on: a check that was asked for
     /// and did not give its result (refused, blocked, no result, failed). A check that does not apply, is not built yet or is
-    /// a step done by hand is not, any more than one that ran. Red (salmon) is the window's colour for something to act on.</summary>
-    internal static (string Words, bool ActOn) CheckStateWords(CheckStatus c) => c.State switch
+    /// a step done by hand is not, any more than one that ran. Red (salmon) is the window's colour for something to act on.
+    /// A check that ended without a result says what happened and what to try in the page's own sentence for the scan's
+    /// reason (<see cref="CheckEnds"/>), as the Start page does; only a refusal by design keeps runcontrol's sentence.</summary>
+    internal static (string Words, bool ActOn) CheckStateWords(CheckStatus c)
     {
-        "ran" => ($"ran, {CheckStatusWords.Rows(c)}", false),
-        "not-applicable" => ($"does not apply here: {c.Why}", false),
-        "unsupported" => ($"cannot be checked yet: {c.Why}", false),
-        "manual" => ($"a step done by hand: {c.Why}", false),
-        "blocked" => ($"could not run: {c.Why}", true),
-        "rejected" => ($"its result was refused: {c.Why}", true),
-        "no result" => ($"gave no result: {c.Why}", true),
-        _ => ($"{c.State}: {c.Why}", true),
-    };
+        (string, bool) Ended(bool actOn)
+        {
+            // a receipt that states no execution is read as an error
+            var e = CheckEnds.For(c.Execution.Length > 0 ? c.Execution : "failed", ProbeNames.Of(c.CheckId));
+            return ($"{e.Word}: {e.Sentence}", actOn);
+        }
+        return c.State switch
+        {
+            "ran" => ($"ran, {CheckStatusWords.Rows(c)}", false),
+            "not-applicable" => ($"does not apply here: {c.Why}", false),
+            "unsupported" => ($"cannot be checked yet: {c.Why}", false),
+            "manual" => ($"a step done by hand: {c.Why}", false),
+            "blocked" when ScanPipeline.RefusedByDesign(c.Execution) && CheckEnds.UnreadableHeader(c.Why) is null => ($"could not run here: {c.Why}", true),
+            "blocked" when CheckEnds.UnreadableHeader(c.Why) is { } plugin
+                => ($"could not read a plugin: {CheckEnds.For(c.Execution, ProbeNames.Of(c.CheckId), plugin).Sentence}", true),
+            _ => Ended(true),
+        };
+    }
 
     /// <summary>A ticked check's line on the Findings tab: the check in words (<see cref="ProbeNames"/>), with the probe's
     /// "?" help after its name when the check is a probe, then its state in plain words; it wraps at the list's width.</summary>

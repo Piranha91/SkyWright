@@ -63,7 +63,7 @@ internal static class Program
             // nothing to build a scene for: the results are listed in the window, and the Start tab stays usable
             Shell.WorklistCells = Array.Empty<string>(); Shell.CurrentRow = null; Shell.PendingLand = null;
             if (Shell.Window is not null) { Shell.FillConflicts(); Shell.FillFindings(); }
-            Shell.SetBanner($"no row on arm '{arm}' names a placed reference to open; the results are listed ({Shell.Ranked.Count} Conflicts, {Shell.Findings.Count} Findings rows).");
+            Shell.SetBanner($"None of these results names a placed object the 3D view can show, so no scene was opened; the {Shell.Ranked.Count} Conflicts and {Shell.Findings.Count} Findings rows are listed to read.");
             return null;
         }
         var cells = SessionCells.From(new[] { first?.Row.Cell }.Concat(Shell.Ranked.Select(r => r.Row.Cell)),

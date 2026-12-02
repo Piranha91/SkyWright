@@ -608,6 +608,49 @@ internal sealed class Launcher : IAsyncDisposable
         return "Stopped the scan and every check it started.";
     }
 
+    // ---- a scan ends with SkyWright ----
+
+    /// <summary>The app's own kill-on-close job (the Engine's, <see cref="SkyWright.Engine.ChildRunner.KillOnCloseJob"/>, the
+    /// one runcontrol puts each check in): made once and held for the process's life, so Windows ends every scan it holds,
+    /// and every check those started, when SkyWright's process ends in any way. Nothing reads a scan's folder while it is
+    /// still being written by a scan that outlived its window: Continue and a later start read only a scan this window ran.</summary>
+    static SkyWright.Engine.ChildRunner.KillOnCloseJob? _appJob;
+    static readonly object _jobGate = new();
+
+    /// <summary>Put a scan's process in the app's job; null when it is in, else the one sentence Details says (the scan then
+    /// runs on, and would outlive a SkyWright that ends without closing its window).</summary>
+    internal static string? Tie(System.Diagnostics.Process p)
+    {
+        try
+        {
+            lock (_jobGate) { _appJob ??= SkyWright.Engine.ChildRunner.KillOnCloseJob.Create(); _appJob.Add(p); }
+            return null;
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return $"{ex.Message} (Windows error {ex.NativeErrorCode}), so this scan would keep running if SkyWright ended without its window being closed; closing the window still asks and stops it.";
+        }
+    }
+
+    /// <summary>Why the running scan is not tied to SkyWright's process (<see cref="Tie"/>), or null.</summary>
+    internal string? Untied { get; private set; }
+
+    /// <summary>How long a closing window waits for the scan and its checks to end after Stop, before it closes anyway;
+    /// whatever is left then is ended with SkyWright's process (its job).</summary>
+    internal static readonly TimeSpan CloseWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>The window is closing and the modder chose to stop the scan: it is stopped through the Stop button's owner
+    /// (<see cref="AbortRun"/>: the scan's whole process tree), then waited for at most <see cref="CloseWait"/>. What the
+    /// scan wrote stays in its folder, as a stopped scan's does. Returns what happened, for the log.</summary>
+    internal async Task<string> StopForClose()
+    {
+        if (RunTask is not { IsCompleted: false } t) return "no scan was running";
+        try { AbortRun(); } catch (InvalidOperationException) { return "the scan ended before it was stopped"; }
+        var first = await Task.WhenAny(t, Task.Delay(CloseWait)).ConfigureAwait(false);
+        return first == t ? "the scan and every check it started were stopped"
+            : $"the scan had not ended {CloseWait.TotalSeconds:0} s after it was stopped; what is left ends with SkyWright";
+    }
+
     /// <summary>Stop one probe of the running run and nothing else: its live process now, and any later pass of it in this run.
     /// A probe shared by two checks stops for both, and says so.</summary>
     internal string AbortProbe(string? check)
@@ -616,13 +659,33 @@ internal sealed class Launcher : IAsyncDisposable
         var id = RunChecks.FirstOrDefault(c => string.Equals(c, check?.Trim(), StringComparison.OrdinalIgnoreCase))
                  ?? throw new InvalidOperationException($"'{check}' is not a check of the running scan; abort takes one of {string.Join(", ", RunChecks)}.");
         var exe = ExeOf(id) ?? throw new InvalidOperationException($"{ProbeNames.Of(id)} names no program in the registry.");
-        var sharing = RunChecks.Where(c => c != id && string.Equals(ExeOf(c), exe, StringComparison.OrdinalIgnoreCase)).ToList();
+        var sharing = SharingProgram(id);
         lock (_gate) { AbortedChecks.Add(id); foreach (var c in sharing) AbortedChecks.Add(c); }
         var stopped = ProbeRuns.Abort(store, exe);
         // one sentence on the page's status line: what stopped, and that the rest of the scan goes on
         return (stopped.Count > 0 ? $"Stopped \"{ProbeNames.Of(id)}\"" : $"\"{ProbeNames.Of(id)}\" will stop as soon as it starts")
                + (sharing.Count > 0 ? $", and {string.Join(", ", sharing.Select(c => $"\"{ProbeNames.Of(c)}\""))} with it (the same program does both)" : "")
                + "; the rest of the scan goes on.";
+    }
+
+    /// <summary>The other checks of the scan going now that the same program does, so stopping <paramref name="id"/> stops
+    /// them too (said before the press, on its tube's menu, and after it).</summary>
+    internal List<string> SharingProgram(string id)
+    {
+        PipeModel? m = null;
+        try { if (RunFolder is not null) m = Pipeline(); } catch (InvalidOperationException) { }
+        return Sharing(id, RunChecks, ExeOf, m);
+    }
+
+    /// <summary>The checks of <paramref name="run"/> other than <paramref name="id"/> that the same program does and that are
+    /// not over in the channel's model <paramref name="m"/> (done, ended without a result, refused here, stopped or switched
+    /// off): a check already over is not stopped, so it is not named (review of round 6, should-fix 6).</summary>
+    internal static List<string> Sharing(string id, IEnumerable<string> run, Func<string, string?> exeOf, PipeModel? m)
+    {
+        if (exeOf(id) is not { } exe) return new();
+        var over = m?.Checks.Where(c => c.State is "done" or "failed" or "blocked" or "stopped" or "bypass").Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                   ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return run.Where(c => !string.Equals(c, id, StringComparison.OrdinalIgnoreCase) && string.Equals(exeOf(c), exe, StringComparison.OrdinalIgnoreCase) && !over.Contains(c)).ToList();
     }
 
     /// <summary>What a probe's tile shows now.</summary>
@@ -633,6 +696,14 @@ internal sealed class Launcher : IAsyncDisposable
         // once the run has ended, the tile says what the run's ledger concluded, not the probe's raw exits
         if (RunTask is { IsCompleted: true } && !AbortedChecks.Contains(check) && ProbeRuns.Verdict(Path.Combine(RunFolder, "run", "evaluation"), check) is { } v)
         {
+            // a check that ended without a result says what the page says (its own sentence for the scan's reason), never
+            // the ledger's raw status, cause and detail (review of round 6, should-fix 7)
+            if (v.State == "failed")
+            {
+                PipeCheck? pc = null;
+                try { pc = Pipeline().Checks.FirstOrDefault(c => c.Id == check); } catch (InvalidOperationException) { }
+                return v with { Line = pc?.End?.Sentence ?? CheckEnds.For("failed", ProbeNames.Of(check)).Sentence };
+            }
             // the bundle's own count, when this run's bundle is open: rows new with the selection, and rows that were there before
             if (RunBundle is { } rb && Shell.Bundle is { } ob && string.Equals(Path.GetFullPath(ob.Dir), Path.GetFullPath(rb), StringComparison.OrdinalIgnoreCase)
                 && ob.Checks.FirstOrDefault(c => c.CheckId == check) is { State: "ran" } cs)
@@ -678,7 +749,7 @@ internal sealed class Launcher : IAsyncDisposable
         var psi = engine.Pipeline(entry, machine, run, WorkFolder, Path.Combine(dir, "runlog"));
         lock (_gate)
         {
-            RunState = "running"; RunRefusal = null; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunTally = null; RunFolder = dir;
+            RunState = "running"; RunRefusal = null; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunTally = null; RunUnjudged = new(); RunFolder = dir;
             RunChecks.Clear(); RunChecks.AddRange(checks); AbortedChecks.Clear(); _groupAborted = false;
             RunMods.Clear(); RunMods.AddRange(Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Name));
             RunStartedUtc = DateTimeOffset.UtcNow; RunEndedUtc = null;
@@ -714,6 +785,8 @@ internal sealed class Launcher : IAsyncDisposable
                     if (_groupAborted) return;
                     using var p = System.Diagnostics.Process.Start(step.Start)!;
                     _pipeline = p;
+                    // the scan ends with SkyWright, however SkyWright ends (closing the window asks first, ShellClose)
+                    Untied = Tie(p);
                     if (_groupAborted) { try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } return; }
                     p.OutputDataReceived += (_, e) =>
                     {
@@ -729,21 +802,29 @@ internal sealed class Launcher : IAsyncDisposable
                     _pipeline = null;
                     if (_groupAborted) return;
                     if (!step.Accepted.Contains(p.ExitCode))
-                        throw new InvalidOperationException($"{step.Start.ArgumentList[0]} stopped with exit {p.ExitCode}: {RunLine?.Trim()} (log: {log})");
+                        throw new InvalidOperationException($"the scan's program ended with exit code {p.ExitCode}, and the last thing it said was \"{RunLine?.Trim()}\"");
                 }
                 if (_groupAborted) { }                                                     // AbortRun said so already
                 else if (File.Exists(Path.Combine(bundle, "manifest.json")))
                 {
                     var tally = Tally(Path.Combine(bundle, "disposition.json"), checks);
-                    lock (_gate) { RunState = "done"; RunBundle = bundle; RunTally = tally; }
+                    var unjudged = Unjudged(Path.Combine(bundle, "disposition.json"), checks);
+                    lock (_gate) { RunState = "done"; RunBundle = bundle; RunTally = tally; RunUnjudged = unjudged; }
                     BundleReady?.Invoke(bundle);
                 }
                 else lock (_gate) { RunState = "refused"; RunRefusal = $"the run made no result bundle: {RunLine?.Trim()} (its log: {log})"; }
             }
-            catch (Exception ex) { lock (_gate) { if (!_groupAborted) { RunState = "refused"; RunRefusal = $"the run stopped: {ex.Message}"; } } }
+            catch (Exception ex) { lock (_gate) { if (!_groupAborted) { RunState = "refused"; RunRefusal = StoppedSentence(ex, log); } } }
             finally { _enforce?.Dispose(); _pipeline = null; }
         }));
     }
+
+    /// <summary>What Details says when the scan stopped on its own (shown after "What the scan said when it stopped: "): what
+    /// went wrong (the scan's program's exit and last words, or why SkyWright could not run it) and what to try, never a raw
+    /// exception alone (review of round 6, should-fix 8).</summary>
+    internal static string StoppedSentence(Exception ex, string log) => ex is InvalidOperationException
+        ? $"{char.ToUpperInvariant(ex.Message[0])}{ex.Message[1..].TrimEnd('.')}. Check again; if it stops again, send the scan's log ({log})."
+        : $"SkyWright could not keep the scan going ({ex.Message.TrimEnd('.')}). Check again; if it stops again, send the scan's log ({log}).";
 
     /// <summary>One sentence on the ticked checks from a disposition (FOLD-REVIEW finding 2). A check with any finding found
     /// something, else one with a completed null result found nothing, else it did not complete; either of the first two is
@@ -784,13 +865,13 @@ internal sealed class Launcher : IAsyncDisposable
                 foreach (var (pop, k) in mine) unjudged[pop] = unjudged.GetValueOrDefault(pop) + k;
             }
             string Of(int k) => k == 1 ? "1 check" : $"{k} checks";
-            string Inc(int k) => k > 0 ? $" ({k} not complete)" : "";
-            var line = $"{Of(f)} found something{Inc(fInc)}, {Of(n)} found nothing{Inc(nInc)}, {Of(m)} did not complete";
+            string Inc(int k) => k > 0 ? $" ({k} with a part missing)" : "";
+            var line = $"{Of(f)} found something{Inc(fInc)}, {Of(n)} found nothing{Inc(nInc)}, {Of(m)} ended without a result";
             if (m > 0 || fInc + nInc > 0) line += f + n == 0 ? ", so nothing was measured" : ", so this is not a full result";
             if (judgedShort > 0)
                 line += $"; {judgedShort} could not judge every object ({string.Join(", ", unjudged.Select(kv => $"{kv.Key} {kv.Value}"))})";
             if (onlyUnknown > 0)
-                line += $"; {onlyUnknown} {(onlyUnknown == 1 ? "is" : "are")} not complete only because whether {(onlyUnknown == 1 ? "it applies" : "they apply")} "
+                line += $"; {onlyUnknown} {(onlyUnknown == 1 ? "has a part" : "have parts")} missing only because whether {(onlyUnknown == 1 ? "it applies" : "they apply")} "
                         + "to this mod could not be measured, which is not a fault in the mod";
             return line;
         }
@@ -798,6 +879,56 @@ internal sealed class Launcher : IAsyncDisposable
         {
             return $"what the checks did could not be read from {disposition} ({ex.Message})";
         }
+    }
+
+    /// <summary>What each of <paramref name="checks"/> could not judge, from a disposition: its unjudgeablePopulations on the
+    /// review arm (the rows repeat per part, so the largest per population), populations with nothing unjudged left out; a
+    /// check with none is not listed. Empty when the disposition cannot be read (Details then says nothing of it).</summary>
+    internal static List<(string Check, List<(string Population, long Count)> Populations)> Unjudged(string disposition, IReadOnlyCollection<string> checks)
+    {
+        var got = new List<(string, List<(string, long)>)>();
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(disposition));
+            var root = doc.RootElement;
+            static string Str(JsonElement x, string k) => x.ValueKind == JsonValueKind.Object && x.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            string review = Str(root, "reviewArm");
+            var unj = root.TryGetProperty("unassessed", out var ua) && ua.TryGetProperty("unjudgeablePopulations", out var a) && a.ValueKind == JsonValueKind.Array
+                ? a.EnumerateArray().ToList() : new List<JsonElement>();
+            if (unj.Any(x => Str(x, "armId") == review)) unj = unj.Where(x => Str(x, "armId") == review).ToList();
+            static long Total(JsonElement x) => x.TryGetProperty("unjudgeable", out var u) && u.ValueKind == JsonValueKind.Object
+                ? u.EnumerateObject().Sum(p => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt64(out var v) ? v : 0) : 0;
+            foreach (var c in checks)
+            {
+                var mine = unj.Where(x => string.Equals(Str(x, "checkId"), c, StringComparison.OrdinalIgnoreCase))
+                              .GroupBy(x => Str(x, "population")).Select(g => (g.Key, g.Max(Total))).Where(p => p.Item2 > 0).ToList();
+                if (mine.Count > 0) got.Add((c, mine));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException) { }
+        return got;
+    }
+
+    /// <summary>What the checks of the last finished scan could not judge (<see cref="Unjudged"/>), read once when it ended.</summary>
+    internal List<(string Check, List<(string Population, long Count)> Populations)> RunUnjudged { get; private set; } = new();
+
+    /// <summary>The clashes to review per check once this scan's results are open in the window, and their total; null while
+    /// they are not (the page then counts from the channel's own words).</summary>
+    internal (Dictionary<string, int> Per, int Total)? Clashes()
+    {
+        if (RunBundle is not { } rb || Shell.Bundle is not { } ob
+            || !string.Equals(Path.GetFullPath(ob.Dir), Path.GetFullPath(rb), StringComparison.OrdinalIgnoreCase)) return null;
+        var per = ob.Checks.Where(c => c.State == "ran" && c.Rows is not null).ToDictionary(c => c.CheckId, c => c.Rows!.Value, StringComparer.OrdinalIgnoreCase);
+        return (per, per.Values.Sum());
+    }
+
+    /// <summary>The state tools' <c>run.tally</c>: Details' tally of a finished scan, from the same model and the same count
+    /// of checks with clashes as the page (review of round 6, should-fix 7); null before a scan has finished.</summary>
+    internal string? TallyNow()
+    {
+        if (RunState != "done" || RunTask is { IsCompleted: false }) return null;
+        try { var m = Pipeline(); return StartPage.TallyLine(m, StartPage.WithClashes(m, Clashes())); }
+        catch (InvalidOperationException) { return null; }
     }
 
     /// <summary>Closes every houseCARL writer (the app closing).</summary>
@@ -824,7 +955,7 @@ internal sealed class Launcher : IAsyncDisposable
                 settings = new { path = SettingsPath, note = SettingsNote },
                 output = Output, outputVerdict = verdict, workFolder = WorkFolder,
                 depth = Depth,
-                run = new { state = RunState, refusal = RunRefusal, line = RunLine, folder = RunFolder, bundle = RunBundle, preparation = PrepNote, scope = ScopeNote, tally = RunTally, canContinue = CanContinue },
+                run = new { state = RunState, refusal = RunRefusal, line = RunLine, folder = RunFolder, bundle = RunBundle, preparation = PrepNote, scope = ScopeNote, tally = TallyNow(), canContinue = CanContinue },
                 switchedOff = SwitchedOff.ToList(),
                 channel = ChannelState(),
             };

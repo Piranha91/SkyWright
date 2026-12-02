@@ -57,6 +57,9 @@ internal static class PipelineView
     /// argument says whether the channel drawn last shows the check running at the moment of the click (the menu may have
     /// opened while it ran and been clicked after it ended).</summary>
     internal static Action<string, bool>? StopAlone;
+    /// <summary>The titles of the other checks the same program does in the scan going now, which stop with <c>id</c>; set by
+    /// the page.</summary>
+    internal static Func<string, IReadOnlyList<string>>? SharesWith;
     // the checks running now, from the model drawn last: only their tubes offer Stop this check
     static readonly HashSet<string> RunningNow = new(StringComparer.Ordinal);
     static readonly Dictionary<string, ContextMenu> Menus = new(StringComparer.Ordinal);
@@ -88,7 +91,16 @@ internal static class PipelineView
         run.IsEnabled = why is null;
         run.ToolTip = why ?? $"scan your load order with \"{ScanPipeline.ShortName(id)}\" alone";
         help.IsEnabled = ProbeHelp.Of(id) is not null;
-        if (m.Items.Count > 2 && m.Items[2] is MenuItem stop) stop.Visibility = StopAlone is not null && RunningNow.Contains(id) ? Visibility.Visible : Visibility.Collapsed;
+        if (m.Items.Count > 2 && m.Items[2] is MenuItem stop)
+        {
+            stop.Visibility = StopAlone is not null && RunningNow.Contains(id) ? Visibility.Visible : Visibility.Collapsed;
+            // a check whose program also does another check stops that one too: said before the press (review round 5, 2)
+            var also = stop.Visibility == Visibility.Visible ? SharesWith?.Invoke(id) ?? Array.Empty<string>() : Array.Empty<string>();
+            string named = string.Join(" and ", also.Select(t => $"\"{t}\""));
+            stop.Header = also.Count == 0 ? "Stop this check" : $"Stop this check and {named}";
+            stop.ToolTip = also.Count == 0 ? "stop this check now; the rest of the scan goes on"
+                : $"stop this check now, and {named} with it (the same program does both); the rest of the scan goes on";
+        }
     }
 
     /// <summary>A tube's tooltip: what its check looks for (<see cref="ProbeNames.Says"/>); none for the steps around them.</summary>
@@ -116,7 +128,7 @@ internal static class PipelineView
         // a scan stopped or failed while getting ready: that step says so and its stripes stop
         bool halted = m.Phase is "stopped" or "failed";
         Set(prep, ready ? 0 : prepDone ? 1 : m.PrepPart / 4.0, !ready && !prepDone && !halted ? 0.25 : 0, ready ? "ready" : prepDone || halted ? "done" : "active", ready,
-            ready ? "" : prepDone ? "done" : halted ? (m.Phase == "stopped" ? "stopped" : "did not finish") : PipeModel.PrepWords[m.PrepPart], null);
+            ready ? "" : prepDone ? "done" : halted ? (m.Phase == "stopped" ? "stopped" : "ended with an error") : PipeModel.PrepWords[m.PrepPart], null);
         row++;
         foreach (var c in m.Checks)
         {
@@ -129,7 +141,7 @@ internal static class PipelineView
                     "running" => ScanPipeline.RunWords(mod, run.Item2, run.Item1, usual(run.Item1.Exe), run.Item2 ? m.WithSetup : m.WithoutSetup),
                     "done" when m.Phase == "done" => c.Found is { } n ? (n > 0 ? $"{n} to review" : "nothing found") : c.Result ?? "done",
                     "done" => "done",
-                    "failed" => "did not finish",
+                    "failed" => c.End?.Word ?? "ended without a result",
                     "blocked" => "could not run here",
                     "stopped" => "stopped",
                     _ => "",
@@ -139,8 +151,10 @@ internal static class PipelineView
                 Set(t, off ? 0 : k, w,ready ? "ready" : c.State switch { "done" => "done", "running" => "active", "failed" or "stopped" or "blocked" => "done", _ => "wait" },
                     ready, status, pill ? status : null, failed: c.State == "failed");
                 if (t.Switch is { } sw) sw.IsChecked = c.Bypass is null;
-                // a check runcontrol refused to start says why in its tooltip, in runcontrol's own sentence
-                if (t.Shell.Parent is FrameworkElement holder) holder.ToolTip = c.Why is { } why ? (Says(c.Id) is { } says ? says + Environment.NewLine + Environment.NewLine : "") + why : Says(c.Id);
+                // a check runcontrol refused to start says why in its tooltip, in runcontrol's own sentence; one that ended
+                // without a result says what happened and what to try, in the page's own (CheckEnds)
+                if (t.Shell.Parent is FrameworkElement holder)
+                    holder.ToolTip = (c.Why ?? c.End?.Sentence) is { } why ? (Says(c.Id) is { } says ? says + Environment.NewLine + Environment.NewLine : "") + why : Says(c.Id);
             }
             else if (Lines.TryGetValue(c.Id, out var line)) line.Background = B(Passed(m, c.Id) ? Blue : Grey);
         }
@@ -153,16 +167,17 @@ internal static class PipelineView
                 || m.Phase == "preparing" || m.CollectState == "running");
     }
 
-    /// <summary>Whether the channel has passed a point: the step or check is finished (a bypass is passed once the check before it is).</summary>
-    static bool Passed(PipeModel m, string id)
+    /// <summary>Whether the channel has passed a point: the step or check is over (finished, refused, ended without a result
+    /// or stopped; a bypass is passed once the check before it is).</summary>
+    internal static bool Passed(PipeModel m, string id)
     {
         if (id == "prep") return m.PrepPart >= 4 && m.Phase != "ready";
-        if (id == "sweep") return m.Checks.Where(c => c.Sweep && c.Bypass is null).All(c => c.State is "done" or "failed" or "blocked");
+        if (id == "sweep") return m.Checks.Where(c => c.Sweep && c.Bypass is null).All(c => c.State is "done" or "failed" or "blocked" or "stopped");
         int i = m.Checks.ToList().FindIndex(c => c.Id == id);
         if (i < 0) return false;
         var c = m.Checks[i];
         if (c.Bypass is not null) return i == 0 ? Passed(m, "prep") : Passed(m, m.Checks[i - 1].Sweep ? "sweep" : m.Checks[i - 1].Id);
-        return c.State is "done" or "failed" or "blocked";
+        return c.State is "done" or "failed" or "blocked" or "stopped";
     }
 
     static void Build(PipeModel m, bool ready)
