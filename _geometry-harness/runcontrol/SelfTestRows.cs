@@ -50,9 +50,12 @@ public static partial class SelfTestFinalize
         // compiled in, no longer the build's server program
         Case("case 566 the reader's default order: the flag, the environment, houseCARL in process", () =>
         {
-            string? before = Environment.GetEnvironmentVariable(BundleSteps.ReaderVariable);
+            // the case's reader variable alone: its old name is out of the way, and both come back after
+            string[] readerNames = [BundleSteps.ReaderVariable, SkyWright.RunLog.RenamedEnvironment.Names[BundleSteps.ReaderVariable]];
+            var before = readerNames.ToDictionary(n => n, Environment.GetEnvironmentVariable);
             try
             {
+                Environment.SetEnvironmentVariable(readerNames[1], null);
                 Environment.SetEnvironmentVariable(BundleSteps.ReaderVariable, "  E:/env-reader.exe --stdio  ");
                 var flag = BundleSteps.DefaultReaderCmd("F:/flag-reader.exe");
                 var env = BundleSteps.DefaultReaderCmd(null);
@@ -62,7 +65,7 @@ public static partial class SelfTestFinalize
                        ?? Same("then the environment, stripped", $"{env.command} {env.source}", $"E:/env-reader.exe --stdio {BundleSteps.ReaderVariable}")
                        ?? Same("then houseCARL in process", $"{inProcess.command} {inProcess.source}", $"{InProcessReader.Command} {InProcessReader.Source}");
             }
-            finally { Environment.SetEnvironmentVariable(BundleSteps.ReaderVariable, before); }
+            finally { foreach (var (n, v) in before) Environment.SetEnvironmentVariable(n, v); }
         });
     }
 
@@ -198,8 +201,11 @@ public static partial class SelfTestFinalize
                 var started = new List<object?>();
                 var exits = L(c["exits"]);
                 var saved = ChildLaunch.RunJob;
-                string? before = Environment.GetEnvironmentVariable("SKYWRIGHT_RECORD_READER_CMD");
-                Environment.SetEnvironmentVariable("SKYWRIGHT_RECORD_READER_CMD", (string?)c["envReader"]);
+                // the row's reader variable alone: its old name is out of the way for this call, and both come back after
+                string[] readerNames = ["SKYWRIGHT_RECORD_READER_CMD", SkyWright.RunLog.RenamedEnvironment.Names["SKYWRIGHT_RECORD_READER_CMD"]];
+                var before = readerNames.ToDictionary(n => n, Environment.GetEnvironmentVariable);
+                Environment.SetEnvironmentVariable(readerNames[1], null);
+                Environment.SetEnvironmentVariable(readerNames[0], (string?)c["envReader"]);
                 string? refusal = null, deadlines = null;
                 (PyDict? bound, List<string> outputs) got = (null, []);
                 ChildLaunch.RunJob = (op, dir, deadline, job) =>
@@ -215,7 +221,7 @@ public static partial class SelfTestFinalize
                 finally
                 {
                     ChildLaunch.RunJob = saved;
-                    Environment.SetEnvironmentVariable("SKYWRIGHT_RECORD_READER_CMD", before);
+                    foreach (var (n, v) in before) Environment.SetEnvironmentVariable(n, v);
                 }
                 string instance = t.At("run/names-instance");
                 object? listed = !Directory.Exists(instance) ? null
