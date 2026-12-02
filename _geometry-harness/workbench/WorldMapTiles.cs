@@ -85,7 +85,7 @@ internal static class MapTileCache
 
     internal static string Root =>
         Environment.GetEnvironmentVariable("WB_MAP_TILES") is { Length: > 0 } p ? p
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "houseCARL", "workbench", "map-tiles");
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SkyWright", "map-tiles");
 
     /// <summary>The renderer viewprobe draws tiles with, as its package names its version.</summary>
     internal static string RendererVersion

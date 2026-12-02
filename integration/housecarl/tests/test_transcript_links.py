@@ -43,6 +43,7 @@ import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is
 HARNESS = SW.HARNESS
 sys.path.append(str(HARNESS / "tests"))
 import buildlayout  # noqa: E402  where the build put each program
+import renamed_environment  # noqa: E402  the owner of SkyWright's renamed settings
 REPO = HARNESS.parent
 EVALRUN = HARNESS / "evalrun.py"
 from test_evalrun import CONTROLLER  # noqa: E402  (the built-in controller, runcontrol, as test_evalrun starts it)
@@ -190,8 +191,7 @@ def main() -> int:
         fx = setup(tmp)
         env = dict(os.environ, EVALRUN_FAKE_SCENARIO=str(fx["scenario"]), SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"),
                    PYTHONIOENCODING="utf-8")
-        for k in ("HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH"):
-            env.pop(k, None)
+        renamed_environment.suppress(env, "SKYWRIGHT_MO2_INSTANCE", "SKYWRIGHT_MO2_PROFILE", "SKYWRIGHT_GAME_PATH")
         run = tmp / "run"
         p = evalrun(["plan", "--registry", fx["registry"], "--scope", fx["scope"], "--candidates", fx["cands"],
                      "--out", run, "--harness", buildlayout.root(), "--depth", "standard",

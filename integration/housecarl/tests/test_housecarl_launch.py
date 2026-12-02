@@ -28,7 +28,7 @@ class HousecarlLaunchTests(unittest.TestCase):
         self.config = self.root / "client.json"
         self.launch = self.root / "launch.json"
         os.environ.pop("WB_HOUSECARL_LAUNCH", None)
-        os.environ["HOUSECARL_RECORD_READER_CMD"] = "record-only-must-never-start"
+        os.environ["SKYWRIGHT_RECORD_READER_CMD"] = "record-only-must-never-start"
 
     def locate(self):
         return SW.housecarl_launch(client_config=self.config, working_dir=self.root)

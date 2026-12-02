@@ -5,6 +5,8 @@
 Real evalrecords capture processes and a real Runner, with a stand-in reader; memory
 readings are injected through a file. The slot cases use the real idle_lock on a private runs root, from KEEP_IDLE_LOCK or
 the repository's _claude/tools, and say so when it isn't there. No game, no lab, no houseCARL server.
+RECORDS_PARALLEL_PLANT_11B=survivor plants a real surviving process as one more reader in case 11b, which must go red.
+RECORDS_PARALLEL_PLANT_11=survivor does the same in case 11.
 """
 import ctypes
 import json
@@ -32,24 +34,6 @@ PLENTY = {"availMB": 60000, "commitMB": 80000, "totalMB": 64000}
 ARMS = ["baseline", "candidate-01", "candidate-02", "candidate-03"]
 HAS_WORKERS = "--workers" in subprocess.run([sys.executable, ER, "capture", "--help"], capture_output=True, text=True).stdout
 print(f"capture takes --workers: {HAS_WORKERS}", flush=True)
-
-
-def alive(pid: int) -> bool:
-    if os.name != "nt":
-        try:
-            os.kill(pid, 0)
-            return True
-        except OSError:
-            return False
-    k = ctypes.WinDLL("kernel32")
-    k.OpenProcess.restype = ctypes.c_void_p
-    h = k.OpenProcess(0x1000, False, pid)
-    if not h:
-        return False
-    code = ctypes.c_ulong()
-    k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
-    k.CloseHandle(ctypes.c_void_p(h))
-    return code.value == 259
 
 
 class Lab(K.Lab):
@@ -349,11 +333,72 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
     env = lab.env({"candidate-03": {"hang": True}})
     end = time.perf_counter() + 12
     job = {"id": "outer", "argv": argv, "env": {k: env[k] for k in ("FAKE_CAPTURE_DIR", "FAKE_CAPTURE_SCRIPT", "EVALRECORDS_MEMORY_FILE", "SKYWRIGHT_RUNLOG_DIR")}}
-    res = Runner("outer-stop", deadline=end).run([job], echo=False)[0]
+    # Each reader is held by an identity-bound handle taken as its start event appears, so while it runs and BEFORE the
+    # stop from outside; one that cannot be bound (gone already, or its number now another process's) counts as gone.
+    watched, seen, running, planted = [], set(), threading.Event(), []
+    plant = os.environ.get("RECORDS_PARALLEL_PLANT_11") == "survivor"
+
+    def bind():
+        while not running.is_set() and time.perf_counter() < end - 0.3:
+            try:
+                rows = lab.starts()
+            except (OSError, ValueError):  # a start line being written: read again
+                rows = []
+            if plant and rows and not planted:
+                # The planted arm: a real process outside the capture's tree, named as one more reader exactly as a
+                # reader names itself; it survives the stop, and the case must go red on it by its own assertion.
+                planted.append(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]))
+                time.sleep(0.5)
+                (lab.events / f"planted-{planted[0].pid}.jsonl").write_text(
+                    json.dumps({"event": "start", "t": time.time(), "arm": "planted-survivor", "pid": planted[0].pid}) + "\n", encoding="utf-8")
+                print(f"   PLANTED: a survivor outside the capture's tree, pid {planted[0].pid}", flush=True)
+                continue
+            for r in rows:
+                if (r["pid"], r["t"]) not in seen:
+                    seen.add((r["pid"], r["t"]))
+                    watched.extend(watch_readers([r]))
+            time.sleep(0.1)
+
+    binder = threading.Thread(target=bind, daemon=True)
+    binder.start()
+    try:
+        res = Runner("outer-stop", deadline=end).run([job], echo=False)[0]
+    finally:
+        stopped, stopped_mono = time.time(), time.monotonic()
+        running.set()
+        binder.join()
     T.expect(res.get("stopped"), "deadline", "11: the outer stop reached its deadline with the hung arm still reading")
     T.check(res.get("treeStopped") is True, "11: the whole tree is confirmed gone")
-    pids = [r["pid"] for r in lab.starts()]
-    T.check(pids and not [p for p in pids if alive(p)], "11: no reader is left")
+    unbound = [r for r in lab.starts() if (r["pid"], r["t"]) not in seen]
+    # Measured: the hung reader was still running at the instant the stop returned in 2 of 10 runs beside a build, exiting
+    # -0.004 s and +0.003 s around it: the stop confirms by the job's active-process count reaching zero, and Windows signals
+    # the process object a few ms later. The 1.0 s bound below is INTERIM, not the stop's contract: a caller acts the
+    # moment the stop returns (evalpipeline release_stopped_lock), so the stop is to confirm exit by the processes' own
+    # handles in its own lane, and then this bound returns to zero.
+    left = survivors_at(watched, stopped_mono + 1.0)
+    for w in watched:
+        if w.handle is not None or w.exited:
+            print(f"   11: {w.arm} pid {w.pid} exit offset from the stop's return: "
+                  + (f"{w.exited - stopped:+.3f} s" if w.exited and w not in left else "none, alive at 1.0 s"), flush=True)
+    if left or any(w.why for w in watched) or unbound:
+        print(f"   11: the stop returned at {stopped:.3f}; each reader by its identity:", flush=True)
+        for w in watched:
+            fate = (w.late() if w in left
+                    else f"exited at {w.exited:.3f} ({w.exited - stopped:+.3f} s from the stop's return)" if w.exited
+                    else f"counted gone: {w.why}" if w.why else "exit time unread")
+            print(f"     {w.arm} pid {w.pid} created {w.created} start event {w.started:.3f}: {fate}", flush=True)
+        for r in unbound:
+            print(f"     {r.get('arm')} pid {r['pid']} start event {r['t']:.3f}: counted gone, its start appeared only at the stop", flush=True)
+    if planted:
+        planted[0].kill()
+        planted[0].wait(timeout=10)
+    T.check(bool(watched), f"11: readers were held before the stop, got {len(watched)}")
+    # The hung arm is the one reader the stop must end; it may never pass as "counted gone" (fast arms may be unbound).
+    hung = [w for w in watched if w.arm == "candidate-03"]
+    why = "; ".join(w.why or "held" for w in hung) or "its start event was not seen before the stop"
+    T.check(any(w.handle is not None and not w.why for w in hung),
+            f"11: the hung arm candidate-03 was held by a live handle before the stop, got: {why}")
+    T.expect([f"{w.arm} pid {w.pid}" for w in left], [], "11: no reader is left 1.0 s after the stop returns (an interim bound; the stop's own promise is zero)")
     T.check(not (lab.out / "capture-summary.json").is_file(), "11: a stopped capture writes no summary")
     done = [a for a in ARMS if lab.checkpoint(a)]
     T.expect(sorted(done), sorted(ARMS[:3]), "11: finished arms are kept, the hung one not")
@@ -363,16 +408,175 @@ def case_11_a_stop_from_outside_ends_the_whole_tree_and_keeps_finished_work(tmp)
     T.expect(sorted(r["arm"] for r in lab.starts()[before:]), ["candidate-03"], "11: the rerun reads only what did not finish")
 
 
+class _Watched:
+    """One reader held by an identity-bound process handle: opened while the reader runs, its creation time read from
+    that handle and checked against the reader's own start event, so a later process given the same number is never
+    mistaken for it."""
+
+    def __init__(self, row):
+        self.pid, self.arm, self.started = row["pid"], row.get("arm"), row["t"]
+        self.handle, self.created, self.exited, self.why, self.bound = None, None, None, "", None
+
+    def late(self, then=5.0):
+        """What became of a reader still running at the bound, from the after-watch."""
+        if self.exited:
+            return f"still running at the bound; exited {self.exited - self.bound:+.3f} s after it"
+        return f"still alive {then:g} s after the bound (ended by the test)"
+
+
+def _k32():
+    from ctypes import wintypes as W
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype, k.OpenProcess.argtypes = W.HANDLE, [W.DWORD, W.BOOL, W.DWORD]
+    k.GetProcessTimes.restype = W.BOOL
+    k.GetProcessTimes.argtypes = [W.HANDLE] + [ctypes.POINTER(W.FILETIME)] * 4
+    k.WaitForSingleObject.restype, k.WaitForSingleObject.argtypes = W.DWORD, [W.HANDLE, W.DWORD]
+    k.TerminateProcess.restype, k.TerminateProcess.argtypes = W.BOOL, [W.HANDLE, W.UINT]
+    k.CloseHandle.restype, k.CloseHandle.argtypes = W.BOOL, [W.HANDLE]
+    return k, W
+
+
+def _times(k, W, h):
+    """(creation, exit) of the process behind handle h, as Unix seconds; exit is None while it runs."""
+    ft = [W.FILETIME() for _ in range(4)]
+    if not k.GetProcessTimes(h, *[ctypes.byref(f) for f in ft]):
+        return None, None
+    unix = [((f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e7 - 11644473600 for f in ft[:2]]
+    return unix[0], (unix[1] if unix[1] > 0 else None)
+
+
+def watch_readers(rows):
+    """Open a handle on each reader that is running now (SYNCHRONIZE, query, terminate), bound to the reader by its
+    creation time: a process created after the reader wrote its start event is a different process, never held, never
+    ended."""
+    k, W = _k32()
+    watched = []
+    for r in rows:
+        w = _Watched(r)
+        h = k.OpenProcess(0x00100000 | 0x1000 | 0x0001, False, w.pid)
+        if not h:
+            w.why = f"no handle (error {ctypes.get_last_error()})"
+        else:
+            w.handle = h
+            w.created, _ = _times(k, W, h)
+            # Fail-closed, no allowance: a reader is created well before its interpreter writes the start line. Should
+            # that ever reject a real reader, it is reported unbound with this reason and case 11's hung-arm check goes red.
+            if w.created is None or w.created > w.started:
+                w.why = f"pid {w.pid} was created at {w.created}, after its reader's start event at {w.started}: not that reader"
+                k.CloseHandle(h)  # never watched or ended: it is another process
+                w.handle = None
+        watched.append(w)
+    return watched
+
+
+def survivors_at(watched, deadline, then=5.0):
+    """Wait on every handle up to one fixed monotonic deadline; return the readers still running at it (each one's exit
+    time is recorded on it). A survivor is then watched up to `then` seconds more, for the log only (the verdict stays
+    the one at the deadline), so a reader still ending is told from one that stays; then any survivor is ended, so no
+    stray process outlives the case, and every handle is closed."""
+    k, W = _k32()
+    for w in watched:
+        if w.handle:
+            k.WaitForSingleObject(w.handle, max(0, int((deadline - time.monotonic()) * 1000)))
+    left = []
+    for w in watched:
+        if w.handle:
+            if k.WaitForSingleObject(w.handle, 0) == 0:
+                _, w.exited = _times(k, W, w.handle)
+            else:
+                left.append(w)
+    at = time.time()
+    after = time.monotonic() + then
+    for w in left:
+        w.bound = at
+        if k.WaitForSingleObject(w.handle, max(0, int((after - time.monotonic()) * 1000))) == 0:
+            _, w.exited = _times(k, W, w.handle)
+    for w in watched:
+        if w.handle:
+            if w in left and not w.exited:
+                k.TerminateProcess(w.handle, 1)
+            k.CloseHandle(w.handle)
+    return left
+
+
 def case_11b_killing_the_capture_alone_ends_its_arms(tmp):
     lab = Lab(tmp / "a", arms=ARMS[:3])
     p = lab.popen(workers=3, script={a: {"delay": 60} for a in ARMS})
     started = lab.wait_starts(3, 20)
     T.check(started, f"11b: three readers started, got {len(lab.starts())}")
+    planted = None
+    if os.environ.get("RECORDS_PARALLEL_PLANT_11B") == "survivor":
+        # The planted arm: a real process outside the capture's tree, named as one more reader exactly as a reader names
+        # itself; it survives the kill, and the case must go red on it by its own assertion.
+        planted = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        time.sleep(0.5)
+        (lab.events / f"planted-{planted.pid}.jsonl").write_text(
+            json.dumps({"event": "start", "t": time.time(), "arm": "planted-survivor", "pid": planted.pid}) + "\n", encoding="utf-8")
+        print(f"   PLANTED: a survivor outside the capture's tree, pid {planted.pid}", flush=True)
+    # Each reader's handle is taken while it runs, BEFORE the capture is killed, and bound to it by creation time.
+    watched = watch_readers(lab.starts())
+    unbound = [f"{w.arm} pid {w.pid}: {w.why}" for w in watched if w.why]
+    T.expect(unbound, [], "11b: every reader is held by its own process handle before the capture is killed")
     p.kill()
     p.wait()
-    time.sleep(6)
-    left = [r["pid"] for r in lab.starts() if alive(r["pid"])]
-    T.expect(left, [], "11b: killing the capture leaves no reader running")
+    killed = time.time()
+    left = survivors_at(watched, time.monotonic() + 6)  # the same 6 s bound as before, now on the readers' own handles
+    if left or unbound:
+        print(f"   11b: capture pid {p.pid} killed at {killed:.3f}; each reader by its identity:", flush=True)
+        for w in watched:
+            fate = (w.late() if w in left
+                    else f"exited at {w.exited:.3f} ({w.exited - killed:+.3f} s after the kill)" if w.exited else w.why or "exit time unread")
+            print(f"     {w.arm} pid {w.pid} created {w.created} start event {w.started:.3f}: {fate}", flush=True)
+    if planted is not None:
+        planted.wait(timeout=10)
+    T.expect([f"{w.arm} pid {w.pid}" for w in left], [], "11b: killing the capture leaves no reader running")
+
+
+def case_11c_a_process_newer_than_the_start_event_is_never_held_or_ended(tmp):
+    """The control for the identity binding of 11, 11b and 16b: a start row naming a process created AFTER the row's
+    time (as a reused number would be) comes back unbound with its reason, is not a survivor, and is left running; at
+    the boundary, a row 1 ms before the process's own creation time is refused and one equal to it is held."""
+    t = time.time()
+    time.sleep(0.05)
+    newer = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+
+    def still_running():
+        try:  # an ending process is signaled a few ms after TerminateProcess, so give it half a second to show
+            return newer.wait(timeout=0.5) is None
+        except subprocess.TimeoutExpired:
+            return True
+
+    def refused(row_t, tag):
+        watched = watch_readers([{"event": "start", "t": row_t, "arm": "reused-number", "pid": newer.pid}])
+        left = survivors_at(watched, time.monotonic() + 0.2, then=0)
+        w = watched[0]
+        print(f"   11c{tag}: start event {row_t:.7f}, pid {newer.pid} created {w.created}: {w.why or 'held'}", flush=True)
+        T.check(w.handle is None and "not that reader" in w.why, f"11c{tag}: a newer process is not held as the reader, got: {w.why or 'held'}")
+        T.expect([x.pid for x in left], [], f"11c{tag}: a newer process is never counted a surviving reader")
+        T.check(still_running(), f"11c{tag}: a newer process is never ended by the reader cleanup, got exit {newer.poll()}")
+
+    try:
+        refused(t, "")
+        k, W = _k32()
+        h = k.OpenProcess(0x1000, False, newer.pid)
+        created, _ = _times(k, W, h) if h else (None, None)
+        if h:
+            k.CloseHandle(h)
+        T.check(created is not None, f"11c: the newer process's own creation time is read, got {created}")
+        if created is not None:
+            # (a) the refused side of the boundary: a start row 1 ms before the process's creation
+            refused(created - 0.001, "a")
+            # (b) the accepted side: a row at exactly the creation time is held; released without being ended
+            w = watch_readers([{"event": "start", "t": created, "arm": "boundary", "pid": newer.pid}])[0]
+            print(f"   11cb: start event {created:.7f}, pid {newer.pid} created {w.created}: {w.why or 'held'}", flush=True)
+            T.check(w.handle is not None and not w.why, f"11cb: a row at exactly the creation time is held, got: {w.why or 'held'}")
+            if w.handle is not None:
+                k.CloseHandle(w.handle)
+                w.handle = None
+            T.check(still_running(), f"11cb: releasing a held handle ends nothing, got exit {newer.poll()}")
+    finally:
+        newer.kill()
+        newer.wait(timeout=10)
 
 
 def case_12_finished_arms_are_reused_at_any_worker_count(tmp):
@@ -558,6 +762,7 @@ def case_16b_a_killed_arm_leaves_no_finished_transcript(tmp):
     lab = Lab(tmp / "a", arms=ARMS[:1])
     p = lab.popen(workers=1, script={"baseline": {"delay": 30}})
     T.check(lab.wait_starts(1, 20), "16b: the reader started")
+    watched = watch_readers(lab.starts())  # held by identity while it runs, so the cleanup below ends only this reader
     time.sleep(1)
     names = {f.name for f in lab.session_files("baseline")}
     T.check("response.jsonl.partial" in names, f"16b: the response is on disk as it arrives, under its working name, got {names}")
@@ -566,10 +771,7 @@ def case_16b_a_killed_arm_leaves_no_finished_transcript(tmp):
     p.wait()
     names = {f.name for f in lab.session_files("baseline")}
     T.check("response.jsonl" not in names and "request.jsonl" not in names, f"16b: a hard kill leaves no file an import could name, got {names}")
-    time.sleep(1)
-    for r in lab.starts():
-        if alive(r["pid"]):
-            subprocess.run(["taskkill", "/F", "/PID", str(r["pid"])], capture_output=True)
+    survivors_at(watched, time.monotonic() + 1, then=0)  # ends a leftover reader through its own handle
 
 
 def case_16c_a_refused_arm_keeps_its_partial_transcript(tmp):

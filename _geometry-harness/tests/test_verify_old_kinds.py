@@ -26,7 +26,7 @@ registry version the bundle's own plan records (hashed, so bound), never on a li
         both versions and what to try; nothing listed as not checked (the wrong answer it rejects: a newer SkyWright's
         bundle, whose rules this one does not know, accepted or judged by this one's)
 
-The controller is HOUSECARL_RUNCONTROL, else this checkout's build (buildlayout.runcontrol()). Every case works on a copy
+The controller is SKYWRIGHT_RUNCONTROL, else this checkout's build (buildlayout.runcontrol()). Every case works on a copy
 (verify-bundle writes verify.json into the folder it checks). Exit 0: every case passed; 1: a case failed.
 """
 from __future__ import annotations
@@ -44,7 +44,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import buildlayout  # noqa: E402
 
-RUNCONTROL = os.environ.get("HOUSECARL_RUNCONTROL") or str(buildlayout.runcontrol())
+RUNCONTROL = buildlayout.environment("SKYWRIGHT_RUNCONTROL") or str(buildlayout.runcontrol())
 OLD_LAB = HERE / "fixtures" / "old-bundles" / "lab-record-rows"
 ROWS = "enrichment/record-rows/records.cell-attributes__baseline.json"
 RECEIPT = "receipts/records.cell-attributes__baseline.json"

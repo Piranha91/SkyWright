@@ -34,7 +34,7 @@ internal static class Guard
     /// <summary>Running out of memory is the machine's, not a bug: say so, with what the process could use, and what to try.</summary>
     static string OutOfMemory(string tool, Exception ex)
     {
-        Console.Error.WriteLine($"[houseCARL] {tool} ran out of memory: {ex}");
+        Console.Error.WriteLine($"[SkyWright] {tool} ran out of memory: {ex}");
         var gc = GC.GetGCMemoryInfo();
         return $"error: {tool} ran out of memory reading this ({gc.TotalCommittedBytes >> 20} MB held, {gc.TotalAvailableMemoryBytes >> 20} MB " +
                "usable by this process). Ask for fewer records per call (a shorter formids list, or limit=/offset= to page), or close other " +
@@ -43,9 +43,9 @@ internal static class Guard
 
     static string Named(string tool, Exception ex)
     {
-        Console.Error.WriteLine($"[houseCARL] {tool} unhandled exception: {ex}");   // full stack → stderr (the MCP log), never stdout (the protocol channel)
+        Console.Error.WriteLine($"[SkyWright] {tool} unhandled exception: {ex}");   // full stack → stderr (the MCP log), never stdout (the protocol channel)
         return $"error: {tool} failed unexpectedly — {ex.GetType().Name}: {Flatten(ex.Message)} This is an " +
-               "internal houseCARL failure (the arguments bound fine), not bad input. Retry once — a transient " +
+               "internal SkyWright failure (the arguments bound fine), not bad input. Retry once — a transient " +
                "mid-refresh hiccup self-heals on the next call; if it persists, capture this exact message in a bug report.";
     }
 

@@ -29,6 +29,8 @@ for _p in (MODULE, SCRIPTS, HARNESS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+import renamed_environment
+
 LAYOUT_MARKER = "housecarl-integration-layout.json"
 
 
@@ -82,8 +84,8 @@ def reader_command(explicit: str | None = None, *, legacy_env: str | None = None
     """An explicit record reader, the existing environment override, or SkyWright's owned read-only reader."""
     if explicit:
         return explicit
-    for name in (legacy_env, "HOUSECARL_RECORD_READER_CMD"):
-        if name and (command := os.environ.get(name)):
+    for name in (legacy_env, "SKYWRIGHT_RECORD_READER_CMD"):
+        if name and (command := renamed_environment.read(name)):
             print(f"WARNING: {name} selects a different record reader; unset it to use SkyWright's read-only reader.", file=sys.stderr)
             return command
     import buildlayout

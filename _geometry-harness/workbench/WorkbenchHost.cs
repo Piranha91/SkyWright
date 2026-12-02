@@ -2544,7 +2544,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var text = await w.CommitAsync(edits.Select(e => e with { Nudge = null, Batch = null }).ToList(), "WbNudgeMasters", dryRun: true, ct: ct);
         var line = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("expected masters:", StringComparison.Ordinal))
-                   ?? throw new InvalidOperationException("houseCARL's dry run did not say which masters the patch would have");
+                   ?? throw new InvalidOperationException("SkyWright's dry run did not say which masters the patch would have");
         var list = line["expected masters:".Length..].Split("  [", 2)[0].Trim();
         var masters = list == "(none)" ? new List<string>() : list.Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
         _batchDryMasters = masters;
@@ -3341,7 +3341,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var target = TargetFromEnv()
                 ?? throw new InvalidOperationException("no write target: set WB_INSTANCE, WB_PROFILE and WB_GAME_DATA to the MO2 instance, profile and game Data folder the scene was built from.");
             var fresh = _writer?.Target != target;
-            _writer = HousecarlWriters.For(target, Path.Combine(_outDir, "housecarl-data"), Program.Corpus(), Say);
+            _writer = HousecarlWriters.For(target, Path.Combine(_outDir, "skywright-data"), Program.Corpus(), Say);
             // the status line belongs to the window: it is updated there
             if (fresh) { if (_window?.Dispatcher is { } d && !d.CheckAccess()) _ = d.BeginInvoke(UpdateStatus); else UpdateStatus(); }
             return Task.FromResult(_writer);

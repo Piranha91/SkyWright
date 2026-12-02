@@ -241,7 +241,7 @@ static class NeedsWitnessJoin
         return (persistent, grid);
     }
 
-    /// <summary>HOUSECARL_WINSTATE_DUMP: the census's witnesses, its whole-order cell table and the NPC bases it calls
+    /// <summary>SKYWRIGHT_WINSTATE_DUMP: the census's witnesses, its whole-order cell table and the NPC bases it calls
     /// placed, for an independent reader.</summary>
     public static void Dump(Census c, HashSet<FormKey> wantedCells)
     {

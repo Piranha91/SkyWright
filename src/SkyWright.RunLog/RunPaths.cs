@@ -195,7 +195,7 @@ public static class RunPaths
     /// notes, and a hostname is a fact about a person's computer that this file has no need for.</summary>
     public static RunHost Host => _host ??= new RunHost
     {
-        Machine = Hashes.Short("housecarl-runlog/" + SafeMachineName(), 10),
+        Machine = Hashes.Short("skywright-runlog/" + SafeMachineName(), 10),
         Os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux"
              : OperatingSystem.IsMacOS() ? "macos" : "other",
         Cores = Environment.ProcessorCount,
@@ -217,7 +217,7 @@ public static class RunPaths
     /// <summary>A stable opaque id for an input path — an MO2 instance, a game directory. Lets
     /// history distinguish "the same job on a different load order" without storing the path.</summary>
     public static string OpaqueId(string? path) =>
-        string.IsNullOrWhiteSpace(path) ? "" : Hashes.Short("housecarl-input/" + path!.Trim().ToLowerInvariant(), 10);
+        string.IsNullOrWhiteSpace(path) ? "" : Hashes.Short("skywright-input/" + path!.Trim().ToLowerInvariant(), 10);
 
     /// <summary>A new run id: sortable by time, unique per attempt.</summary>
     public static string NewRunId(string op, DateTimeOffset now)

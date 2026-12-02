@@ -16,7 +16,8 @@ public sealed class InProcessNamesTests
     {
         var psi = new ProcessStartInfo(R3Bundle.Runcontrol) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
-        psi.Environment.Remove("HOUSECARL_RECORD_READER_CMD");           // no reader program named: houseCARL in process
+        psi.Environment.Remove(SkyWright.RunLog.RenamedEnvironment.Names["SKYWRIGHT_RECORD_READER_CMD"]);
+        psi.Environment.Remove("SKYWRIGHT_RECORD_READER_CMD");           // no reader program named: houseCARL in process
         using var p = Process.Start(psi)!;
         var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
         p.WaitForExit();
@@ -70,7 +71,7 @@ public sealed class InProcessNamesTests
         // epoch hashes the resolved path's spelling)
         var inst = Path.Combine(work, "names-instance").Replace(Path.DirectorySeparatorChar, '/');
         var (exit, text) = Runcontrol("bundle", "--run", Path.Combine(work, "evaluation"), "--out", inproc,
-            "--reader-env", "HOUSECARL_DATA_DIR=" + inst + "/data", "--reader-env", "HouseCarl__DataDir=" + inst + "/Data",
+            "--reader-env", "SKYWRIGHT_DATA_DIR=" + inst + "/data", "--reader-env", "HouseCarl__DataDir=" + inst + "/Data",
             "--reader-env", "HouseCarl__ModsDir=" + inst + "/mods", "--reader-env", "HouseCarl__ProfileDir=" + inst + "/profile");
         Assert.True(exit == 0, $"runcontrol bundle (no reader named) exited {exit}: {text}");
         var (vexit, vtext) = Runcontrol("verify-bundle", inproc);

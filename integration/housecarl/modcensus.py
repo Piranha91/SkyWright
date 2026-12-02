@@ -290,6 +290,7 @@ def run_census(a) -> int:
         folders = mo2folders.folders(inst, program=SW.program("poolprobe"))
         env = {"HouseCarl__DataDir": fwd(game / "Data"), "HouseCarl__ModsDir": fwd(folders["mods"]),
                "HouseCarl__ProfileDir": fwd(folders["profiles"] / a.profile), "HOUSECARL_DATA_DIR": fwd(out / "reader-data"),
+               "SKYWRIGHT_DATA_DIR": fwd(out / "reader-data"),
                "HouseCarl__Mo2InstanceDir": fwd(folders["instance"])}
         if folders["overwrite"].is_dir():
             env["HouseCarl__OverwriteDir"] = fwd(folders["overwrite"])

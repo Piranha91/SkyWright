@@ -213,7 +213,7 @@ public sealed class RunStoreLocationTests : IDisposable
         var h = new SwRunLog.RunHost { Machine = "0123456789", Os = "windows", Cores = 8 };
         Assert.Equal("74079f5a61e7", SwRunLog.RunContract.ComputeCompatKey("x", null, 1, h, new Dictionary<string, object?>()));
         Assert.Equal("4ebf8a988702", SwRunLog.RunContract.ComputeCompatKey("viewprobe", "scan", 1, h, new Dictionary<string, object?> { ["concurrency"] = 2, ["storage"] = "ssd" }));
-        Assert.Equal("8f859e4e72", SwRunLog.Hashes.Short("housecarl-runlog/examplehost", 10));
-        Assert.Equal("a8e9cab0a4", SwRunLog.RunPaths.OpaqueId("C:/Some/Instance"));
+        Assert.Equal("9ecd770381", SwRunLog.Hashes.Short("skywright-runlog/examplehost", 10));
+        Assert.Equal("e600095354", SwRunLog.RunPaths.OpaqueId("C:/Some/Instance"));
     }
 }

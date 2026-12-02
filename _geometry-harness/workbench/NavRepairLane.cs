@@ -118,7 +118,7 @@ internal static class NavRepairLane
                 throw new InvalidOperationException($"writes to {target} are refused: {bad}");
             var plugin = WorkbenchHost.PluginName(patchName);
             var stem = Path.GetFileNameWithoutExtension(plugin);
-            var folder = Path.GetFullPath(Path.Combine(target.PatchRoot, "SkyWright - " + stem));
+            var folder = Path.GetFullPath(Path.Combine(target.PatchRoot, SkyWright.Core.HousecarlOwnerMeta.FolderName(stem)));
             if (Directory.Exists(folder) || File.Exists(folder))
                 throw new InvalidOperationException($"'{Path.GetFileName(folder)}' already stands in the Output Folder {target.PatchRoot}; give the patch a new name.");
             var esp = Path.Combine(folder, plugin);
@@ -380,12 +380,12 @@ internal static class NavRepairLane
 
     /// <summary>The folder a write that stopped part-way left in the Output Folder, or null: a folder under the patch root
     /// that was not among <paramref name="before"/> and is named as that route names the patch's folder (navedit's
-    /// "SkyWright - stem"; the houseCARL writer's "houseCARL - stem", or "houseCARL - stem_NNN" when the name was taken).</summary>
+    /// "SkyWright - stem"; the patch writer's "SkyWright - stem", or "SkyWright - stem_NNN" when the name was taken).</summary>
     internal static string? LeftBehind(WriteTarget t, string plugin, string route, IReadOnlySet<string> before)
     {
         var stem = Path.GetFileNameWithoutExtension(plugin);
-        bool Named(string name) => route == "navedit" ? string.Equals(name, "SkyWright - " + stem, StringComparison.OrdinalIgnoreCase)
-            : string.Equals(name, "houseCARL - " + stem, StringComparison.OrdinalIgnoreCase) || name.StartsWith("houseCARL - " + stem + "_", StringComparison.OrdinalIgnoreCase);
+        bool Named(string name) => route == "navedit" ? string.Equals(name, SkyWright.Core.HousecarlOwnerMeta.FolderName(stem), StringComparison.OrdinalIgnoreCase)
+            : string.Equals(name, SkyWright.Core.HousecarlOwnerMeta.FolderName(stem), StringComparison.OrdinalIgnoreCase) || name.StartsWith(SkyWright.Core.HousecarlOwnerMeta.FolderName(stem) + "_", StringComparison.OrdinalIgnoreCase);
         var left = FoldersOf(t).Where(f => !before.Contains(f) && Named(Path.GetFileName(f))).ToList();
         return left.Count == 1 ? left[0] : null;
     }

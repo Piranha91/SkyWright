@@ -2,7 +2,7 @@
 
 The plugin comes from `viewprobe --write-capture-fixture` (viewprobe/CaptureFixture.cs): interior cells whose STAT bases name
 vanilla meshes. The meshes and textures are read from the game's own `Skyrim - *.bsa` archives, so the game folder is an
-input: HOUSECARL_FIXTURE_GAME, else `fixtureGame` in the file HOUSECARL_HARNESS_CONFIG names. Neither set, or the folder
+input: SKYWRIGHT_FIXTURE_GAME, else `fixtureGame` in the file SKYWRIGHT_HARNESS_CONFIG names. Neither set, or the folder
 lacks the archives: `game_folder()` returns None with the reason, and the tests report NOT RUN (never a pass).
 """
 from __future__ import annotations
@@ -12,6 +12,10 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from renamed_environment import read as environment
 
 ARCHIVES = ["Skyrim - Meshes0.bsa", "Skyrim - Meshes1.bsa", "Skyrim - Textures0.bsa", "Skyrim - Textures1.bsa",
             "Skyrim - Textures2.bsa", "Skyrim - Textures3.bsa", "Skyrim - Textures4.bsa", "Skyrim - Textures5.bsa",
@@ -45,10 +49,10 @@ def ids(cell: str) -> dict:
 
 def game_folder() -> tuple[Path | None, str]:
     """The Skyrim SE game folder whose Data archives the fixture reads, or (None, why not)."""
-    raw = os.environ.get("HOUSECARL_FIXTURE_GAME", "").strip()
-    src = "HOUSECARL_FIXTURE_GAME"
+    raw = environment("SKYWRIGHT_FIXTURE_GAME", "").strip()
+    src = "SKYWRIGHT_FIXTURE_GAME"
     if not raw:
-        cfg = os.environ.get("HOUSECARL_HARNESS_CONFIG", "").strip()
+        cfg = environment("SKYWRIGHT_HARNESS_CONFIG", "").strip()
         if cfg and Path(cfg).is_file():
             try:
                 raw = str(json.loads(Path(cfg).read_text(encoding="utf-8")).get("fixtureGame") or "").strip()
@@ -56,7 +60,7 @@ def game_folder() -> tuple[Path | None, str]:
             except (OSError, ValueError):
                 raw = ""
     if not raw:
-        return None, "no game data: set HOUSECARL_FIXTURE_GAME (or fixtureGame in the harness config) to a Skyrim SE game folder"
+        return None, "no game data: set SKYWRIGHT_FIXTURE_GAME (or fixtureGame in the harness config) to a Skyrim SE game folder"
     game = Path(raw)
     missing = [a for a in ARCHIVES[:3] if not (game / "Data" / a).is_file()]
     if missing:

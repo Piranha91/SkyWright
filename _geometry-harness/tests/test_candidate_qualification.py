@@ -13,7 +13,7 @@ whose arms supply no patch file it says so and is not-applicable, never "no find
         arm, and its derived candidates name the supplied file with a qualification (qualified or unqualified, by bytes)
 
 Builds the fixtures as tests/test_evalrun.py does (its helpers, its fake probes, its stand-in record reader), each run
-in a temporary folder; runcontrol is that suite's controller (HOUSECARL_RUNCONTROL, else this checkout's build).
+in a temporary folder; runcontrol is that suite's controller (SKYWRIGHT_RUNCONTROL, else this checkout's build).
 Exit 0: every case passed; 1: a case failed.
 """
 from __future__ import annotations
@@ -82,7 +82,7 @@ def main() -> int:
             check("fixtures", False, (gen.stdout + gen.stderr)[-400:])
             return 1
         os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(t / "runlog"))
-        os.environ["HOUSECARL_RECORD_READER_CMD"] = f"{sys.executable} {E.FIXT / 'fake_records_mcp.py'}"
+        os.environ["SKYWRIGHT_RECORD_READER_CMD"] = f"{sys.executable} {E.FIXT / 'fake_records_mcp.py'}"
         E.use_conflictdiff(t)
         registry_with_app_row(t)
 

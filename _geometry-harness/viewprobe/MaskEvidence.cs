@@ -28,7 +28,7 @@ namespace ViewProbe;
 /// report's own isolatedDepthSha256 already rests on.
 ///
 /// That argument is a claim about this file, so it is checkable here: set
-/// HOUSECARL_VERIFY_MASK_CACHE=1 and every cache hit is encoded again and compared, with the count
+/// SKYWRIGHT_VERIFY_MASK_CACHE=1 and every cache hit is encoded again and compared, with the count
 /// printed and a mismatch refused rather than written. `--mask-evidence-selftest` exercises both.
 /// </summary>
 public static class MaskEvidence
@@ -63,10 +63,10 @@ public static class MaskEvidence
         return ms.ToArray();
     }
 
-    public const string VerifyVariable = "HOUSECARL_VERIFY_MASK_CACHE";
+    public const string VerifyVariable = "SKYWRIGHT_VERIFY_MASK_CACHE";
 
     public static bool VerifyRequested =>
-        Environment.GetEnvironmentVariable(VerifyVariable) is "1" or "true" or "TRUE";
+        SkyWright.RunLog.RenamedEnvironment.Read(VerifyVariable) is "1" or "true" or "TRUE";
 }
 
 /// <summary>
@@ -171,6 +171,7 @@ public static class MaskEvidenceSelfTest
 
     public static int Run(string dir)
     {
+        bool requested = MaskEvidence.VerifyRequested;
         Directory.CreateDirectory(dir);
         string P(string name) => Path.Combine(dir, name + ".png");
         byte[] Read(string name) => File.ReadAllBytes(P(name));
@@ -264,10 +265,23 @@ public static class MaskEvidenceSelfTest
             withoutVerifyFileIsWrong = !Read("n2").AsSpan().SequenceEqual(directB),
         };
 
+        // The actual environment-selected switch, against the same deliberately lying key. This proves that
+        // changing the setting changes verification and emitted bytes, rather than merely echoing a boolean.
+        var selected = new MaskEvidenceCache(verify: requested);
+        selected.Write("a-key-that-lies", mA, W, H, P("s1"));
+        selected.Write("a-key-that-lies", mB, W, H, P("s2"));
+        var fromEnvironment = new
+        {
+            verified = selected.Verified, mismatches = selected.Mismatches,
+            fileMatchesItsOwnMask = Read("s2").AsSpan().SequenceEqual(directB),
+        };
+
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
         {
             width = W, height = H, pixel = Pixel,
             verifyVariable = MaskEvidence.VerifyVariable,
+            verifyRequested = requested,
+            environmentSelectedCache = fromEnvironment,
             identicalBuffers = identical,
             oneDepthValueFlipsOnePixel = flips,
             differentDepthSameMask = missed,

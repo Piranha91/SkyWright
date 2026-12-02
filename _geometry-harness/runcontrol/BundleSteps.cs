@@ -5,7 +5,7 @@ namespace RunControl;
 public static class BundleSteps
 {
     /// <summary>The environment variable naming the record reader when --reader-cmd names none.</summary>
-    public const string ReaderVariable = "HOUSECARL_RECORD_READER_CMD";
+    public const string ReaderVariable = "SKYWRIGHT_RECORD_READER_CMD";
 
     /// <summary>The record reader of the names enrichment: the program --reader-cmd names, else the one the environment
     /// variable names, else houseCARL's records tool compiled into this program (<see cref="InProcessReader"/>), with no
@@ -13,7 +13,7 @@ public static class BundleSteps
     public static (string? command, string source) DefaultReaderCmd(string? given)
     {
         if (!string.IsNullOrEmpty(given)) return (given, "--reader-cmd");
-        string env = PyValue.Strip(Environment.GetEnvironmentVariable(ReaderVariable) ?? "");
+        string env = PyValue.Strip(SkyWright.RunLog.RenamedEnvironment.Read(ReaderVariable, refusal: why => new Refusal(why)) ?? "");
         if (env.Length > 0) return (env, ReaderVariable);
         return (InProcessReader.Command, InProcessReader.Source);
     }

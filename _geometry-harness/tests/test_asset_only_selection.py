@@ -103,7 +103,7 @@ class World:
         (self.game / "Data").mkdir(parents=True)
         # never this machine's harness config: the evaluate stage would read its download pool
         (tmp / "harness.json").write_text("{}", encoding="utf-8")
-        self.env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"), HOUSECARL_HARNESS_CONFIG=str(tmp / "harness.json"))
+        self.env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"), SKYWRIGHT_HARNESS_CONFIG=str(tmp / "harness.json"))
         self.runs = {}
         mesh = self.instance("mesh", ["PpTexMod", "PpMeshMod"])
         for mod in ("PpMeshMod", "PpTexMod"):

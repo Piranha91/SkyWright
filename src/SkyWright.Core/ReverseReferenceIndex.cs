@@ -136,7 +136,7 @@ public sealed class ReverseReferenceIndex
                 sb.Append($" {UnscannableRecords} record(s) Mutagen could not parse were excluded from the walk.");
             // Says WHICH records it counts, because a reverse walk prints its own lenient line over a different universe.
             if (LenientRecords > 0)
-                sb.Append($" Of the plugin copies walked at build time, {LenientRecords} record(s) were read leniently — part of their content is encoded in a way Mutagen refuses, so their edges are the ones houseCARL could still decode.");
+                sb.Append($" Of the plugin copies walked at build time, {LenientRecords} record(s) were read leniently — part of their content is encoded in a way Mutagen refuses, so their edges are the ones SkyWright could still decode.");
             return sb.ToString();
         }
     }

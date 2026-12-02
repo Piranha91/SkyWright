@@ -23,14 +23,14 @@ using System.Text.Json;
 //
 //  EXCEPT the load order's identity. The MO2 instance is NEVER taken from the
 //  config file: a run that names no instance (its --instance flag, or
-//  HOUSECARL_MO2_INSTANCE set for that run) refuses with
+//  SKYWRIGHT_MO2_INSTANCE set for that run) refuses with
 //  `instance-not-explicit` rather than read the config's instance by omission
 //  — on a maintainer's machine that is often the play install. The config's
 //  `game` and `profile` describe the config's OWN instance, so they are used
 //  only when the explicit instance is that instance (same path after
 //  normalising); for any other instance they are withheld and Require()
 //  refuses with `game-not-for-this-instance` / `profile-not-for-this-instance`.
-//  HOUSECARL_MO2_INSTANCE counts only when set for the run: a value equal to
+//  SKYWRIGHT_MO2_INSTANCE counts only when set for the run: a value equal to
 //  the one persisted at User or Machine level refuses with
 //  `instance-env-persistent`.
 //
@@ -95,16 +95,16 @@ internal static class HarnessTarget
     public static string Instance => EnvInstance();
 
     /// <summary>MO2 profile name inside that instance. The config's value only for the config's own instance.</summary>
-    public static string Profile => GetForInstance("profile", "HOUSECARL_MO2_PROFILE");
+    public static string Profile => GetForInstance("profile", "SKYWRIGHT_MO2_PROFILE");
 
     /// <summary>Game install directory — the one holding `Data\`. The config's value only for the config's own instance.</summary>
-    public static string Game => GetForInstance("game", "HOUSECARL_GAME_PATH");
+    public static string Game => GetForInstance("game", "SKYWRIGHT_GAME_PATH");
 
     /// <summary>Wabbajack/mod-manager download pool, for the probes that read archives.</summary>
-    public static string DownloadPool => Get("downloadPool", "HOUSECARL_DOWNLOAD_POOL");
+    public static string DownloadPool => Get("downloadPool", "SKYWRIGHT_DOWNLOAD_POOL");
 
     /// <summary>Path to 7z.exe, for the probes that crack archives open.</summary>
-    public static string SevenZip => Get("sevenZip", "HOUSECARL_SEVENZIP");
+    public static string SevenZip => Get("sevenZip", "SKYWRIGHT_SEVENZIP");
 
     /// <summary>
     /// Directories to sweep for other MO2 instances / mod lists. Semicolon-separated in the
@@ -116,7 +116,7 @@ internal static class HarnessTarget
     {
         get
         {
-            var fromEnv = Environment.GetEnvironmentVariable("HOUSECARL_SEARCH_ROOTS");
+            var fromEnv = SkyWright.RunLog.RenamedEnvironment.ReadForCommandLine("SKYWRIGHT_SEARCH_ROOTS");
             if (!string.IsNullOrWhiteSpace(fromEnv)) return Split(fromEnv!);
 
             LoadConfig();
@@ -145,8 +145,8 @@ internal static class HarnessTarget
         Console.Error.WriteLine("No search roots configured. This harness compiles in no paths — set them by any of:");
         if (flag is not null)
             Console.Error.WriteLine($"  * pass {flag} \"D:\\one;E:\\two\" on the command line");
-        Console.Error.WriteLine("  * set HOUSECARL_SEARCH_ROOTS to a semicolon-separated list");
-        Console.Error.WriteLine($"  * add to the config HOUSECARL_HARNESS_CONFIG names:  {{ \"searchRoots\": [\"D:\\\\one\", \"E:\\\\two\"] }}");
+        Console.Error.WriteLine("  * set SKYWRIGHT_SEARCH_ROOTS to a semicolon-separated list");
+        Console.Error.WriteLine($"  * add to the config SKYWRIGHT_HARNESS_CONFIG names:  {{ \"searchRoots\": [\"D:\\\\one\", \"E:\\\\two\"] }}");
         Console.Error.WriteLine($"    looked in: {SearchedDescription()}");
         Environment.Exit(2);
         return value;   // unreachable
@@ -186,13 +186,13 @@ internal static class HarnessTarget
             }
             // The named reason leads the line so a driver can match it; the config's instance is named so the reader
             // sees exactly what was NOT read.
+            var cfgInstance = ConfigString("instance");
             Console.Error.WriteLine("refused: instance-not-explicit — no MO2 instance directory given for this run.");
             if (key == "instance" && flag is not null)
                 Console.Error.WriteLine($"  * pass {flag} <dir> on the command line");
             Console.Error.WriteLine($"  * or set the {EnvName("instance")} environment variable for this run");
             if (key != "instance")
                 Console.Error.WriteLine($"  * or name the {what} itself: {(flag is null ? "" : $"pass {flag} <value>, or ")}set {env}");
-            var cfgInstance = ConfigString("instance");
             Console.Error.WriteLine(cfgInstance.Length > 0
                 ? $"  The harness config's \"instance\" ({cfgInstance}, in {SearchedDescription()}) is never used as a default."
                 : "  The harness config's \"instance\" is never used as a default.");
@@ -212,7 +212,7 @@ internal static class HarnessTarget
         if (flag is not null)
             Console.Error.WriteLine($"  * pass {flag} <value> on the command line");
         Console.Error.WriteLine($"  * set the {env} environment variable");
-        Console.Error.WriteLine($"  * put it in a JSON config (copy {ConfigName.Replace(".json", ".example.json")}) and point HOUSECARL_HARNESS_CONFIG at that file:");
+        Console.Error.WriteLine($"  * put it in a JSON config (copy {ConfigName.Replace(".json", ".example.json")}) and point SKYWRIGHT_HARNESS_CONFIG at that file:");
         Console.Error.WriteLine($"        {{ \"{key}\": \"...\" }}");
         Console.Error.WriteLine($"    looked in: {SearchedDescription()}");
         Environment.Exit(2);
@@ -233,14 +233,14 @@ internal static class HarnessTarget
     static (string Value, string Level)? _persistedInstance;
 
     /// <summary>
-    /// HOUSECARL_MO2_INSTANCE as an explicit choice: its process value, unless that value equals the one persisted at
+    /// SKYWRIGHT_MO2_INSTANCE as an explicit choice: its process value, unless that value equals the one persisted at
     /// User or Machine level (then "" and the reason is kept for <see cref="Require"/>). The test seam
-    /// HOUSECARL_HARNESS_TEST_PERSISTED_INSTANCE ("User=VALUE" or "Machine=VALUE") ADDS a persisted value without
+    /// SKYWRIGHT_TEST_PERSISTED_INSTANCE ("User=VALUE" or "Machine=VALUE") ADDS a persisted value without
     /// touching the registry; it can only cause a refusal, never suppress one.
     /// </summary>
     static string EnvInstance()
     {
-        var v = Env("HOUSECARL_MO2_INSTANCE");
+        var v = Env("SKYWRIGHT_MO2_INSTANCE");
         if (v.Length == 0) return "";
         foreach (var (level, persisted) in PersistedInstanceValues())
             if (string.Equals(persisted.Trim(), v, StringComparison.OrdinalIgnoreCase))
@@ -258,23 +258,23 @@ internal static class HarnessTarget
             foreach (var (level, target) in new[] { ("User", EnvironmentVariableTarget.User), ("Machine", EnvironmentVariableTarget.Machine) })
             {
                 string? pv = null;
-                try { pv = Environment.GetEnvironmentVariable("HOUSECARL_MO2_INSTANCE", target); }
+                try { pv = Environment.GetEnvironmentVariable("SKYWRIGHT_MO2_INSTANCE", target); }
                 catch (Exception ex)
                 {
-                    Console.Error.WriteLine($"warning: could not read the {level}-level HOUSECARL_MO2_INSTANCE ({ex.GetType().Name}); " +
+                    Console.Error.WriteLine($"warning: could not read the {level}-level SKYWRIGHT_MO2_INSTANCE ({ex.GetType().Name}); " +
                                             "the persisted-value check covers the other level only.");
                 }
                 if (!string.IsNullOrWhiteSpace(pv)) yield return (level, pv!);
             }
         }
-        var seam = Env("HOUSECARL_HARNESS_TEST_PERSISTED_INSTANCE");
+        var seam = Env("SKYWRIGHT_TEST_PERSISTED_INSTANCE");
         var eq = seam.IndexOf('=');
         if (eq > 0) yield return (seam[..eq], seam[(eq + 1)..]);
     }
 
     static string Env(string envVar)
     {
-        var v = Environment.GetEnvironmentVariable(envVar);
+        var v = SkyWright.RunLog.RenamedEnvironment.ReadForCommandLine(envVar);
         return string.IsNullOrWhiteSpace(v) ? "" : v!.Trim();
     }
 
@@ -289,7 +289,7 @@ internal static class HarnessTarget
 
     /// <summary>
     /// The instance this run names explicitly: --instance on the command line (read here because the getters run
-    /// before the probe parses its own flags), else HOUSECARL_MO2_INSTANCE, else "".
+    /// before the probe parses its own flags), else SKYWRIGHT_MO2_INSTANCE, else "".
     /// </summary>
     static string ExplicitInstance()
     {
@@ -330,7 +330,7 @@ internal static class HarnessTarget
 
     static string Get(string key, string envVar)
     {
-        var fromEnv = Environment.GetEnvironmentVariable(envVar);
+        var fromEnv = SkyWright.RunLog.RenamedEnvironment.ReadForCommandLine(envVar);
         if (!string.IsNullOrWhiteSpace(fromEnv)) return fromEnv!.Trim();
 
         LoadConfig();
@@ -347,12 +347,12 @@ internal static class HarnessTarget
 
     static string EnvName(string key) => key switch
     {
-        "instance" => "HOUSECARL_MO2_INSTANCE",
-        "profile" => "HOUSECARL_MO2_PROFILE",
-        "game" => "HOUSECARL_GAME_PATH",
-        "downloadPool" => "HOUSECARL_DOWNLOAD_POOL",
-        "sevenZip" => "HOUSECARL_SEVENZIP",
-        _ => "HOUSECARL_" + key.ToUpperInvariant(),
+        "instance" => "SKYWRIGHT_MO2_INSTANCE",
+        "profile" => "SKYWRIGHT_MO2_PROFILE",
+        "game" => "SKYWRIGHT_GAME_PATH",
+        "downloadPool" => "SKYWRIGHT_DOWNLOAD_POOL",
+        "sevenZip" => "SKYWRIGHT_SEVENZIP",
+        _ => "SKYWRIGHT_" + key.ToUpperInvariant(),
     };
 
     /// <summary>Forget the loaded config, so the next read takes the environment and the config file afresh.</summary>
@@ -363,12 +363,12 @@ internal static class HarnessTarget
         if (_configLoaded) return;
         _configLoaded = true;
 
-        // HOUSECARL_HARNESS_CONFIG names the file outright, and is the way to keep it OUTSIDE this
+        // SKYWRIGHT_HARNESS_CONFIG names the file outright, and is the way to keep it OUTSIDE this
         // repo entirely. That matters: this repo is the TOOL and is meant to be shared, while a
         // config naming your MO2 instance, profile and drive layout is a fact about your own mod
         // setup and belongs with it. It is the only way: programs run from a build folder and never
         // search the checkout around it (CheckoutLayout), so there is no file found by walking up.
-        var explicitPath = Environment.GetEnvironmentVariable("HOUSECARL_HARNESS_CONFIG");
+        var explicitPath = SkyWright.RunLog.RenamedEnvironment.ReadForCommandLine("SKYWRIGHT_HARNESS_CONFIG");
         if (!string.IsNullOrWhiteSpace(explicitPath))
         {
             _searched = explicitPath!;
@@ -376,14 +376,14 @@ internal static class HarnessTarget
             {
                 // Named but absent is an error, never a silent fall-through to the walk: the user
                 // believes they pointed at a file.
-                Console.Error.WriteLine($"HOUSECARL_HARNESS_CONFIG points at {explicitPath}, which does not exist.");
+                Console.Error.WriteLine($"SKYWRIGHT_HARNESS_CONFIG points at {explicitPath}, which does not exist.");
                 Environment.Exit(2);
             }
             ReadConfigFile(explicitPath!);
             return;
         }
 
-        _searched = "HOUSECARL_HARNESS_CONFIG, which is not set";
+        _searched = "SKYWRIGHT_HARNESS_CONFIG, which is not set";
     }
 
     static void ReadConfigFile(string path)

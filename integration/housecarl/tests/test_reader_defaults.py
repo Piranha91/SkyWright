@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import skywright_paths as SW
 import buildlayout
+import renamed_environment
 import evalrecords as ER
 import evalpipeline as EP
 import modcensus as MC
@@ -24,7 +25,7 @@ class ReaderDefaultsTests(unittest.TestCase):
         env = patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("HOUSECARL_RECORD_READER_CMD", None)
+        renamed_environment.suppress(os.environ, "SKYWRIGHT_RECORD_READER_CMD")
 
     def test_owned_program_and_verb_including_a_path_with_spaces(self):
         path = Path("C:/a build/Tools/runcontrol/runcontrol.exe")
@@ -34,11 +35,11 @@ class ReaderDefaultsTests(unittest.TestCase):
     def test_explicit_then_environment_then_owned(self):
         owned = SW.reader_command()
         self.assertEqual([str(buildlayout.program("runcontrol")), "record-reader"], ER.reader_argv(owned))
-        os.environ["HOUSECARL_RECORD_READER_CMD"] = '"C:/other reader/server.exe" --stdio'
-        self.assertEqual(os.environ["HOUSECARL_RECORD_READER_CMD"], SW.reader_command())
+        os.environ["SKYWRIGHT_RECORD_READER_CMD"] = '"C:/other reader/server.exe" --stdio'
+        self.assertEqual(os.environ["SKYWRIGHT_RECORD_READER_CMD"], SW.reader_command())
         self.assertEqual("explicit --args", SW.reader_command("explicit --args"))
         self.assertEqual("machine --args", EP.reader_cmd(SimpleNamespace(machine={"readerCmd": "machine --args"})))
-        self.assertEqual(os.environ["HOUSECARL_RECORD_READER_CMD"], EP.reader_cmd(SimpleNamespace(machine={})))
+        self.assertEqual(os.environ["SKYWRIGHT_RECORD_READER_CMD"], EP.reader_cmd(SimpleNamespace(machine={})))
 
     def test_capture_and_census_parsers_take_the_default_and_explicit_commands(self):
         entries = [(ER, "cmd_capture", ["capture", "--run", "r", "--baseline-from", "b", "--data", "d", "--mods", "m", "--out", "o"]),
@@ -50,16 +51,16 @@ class ReaderDefaultsTests(unittest.TestCase):
                     self.assertEqual(override or SW.reader_command(), call.call_args.args[0].reader_cmd)
 
     def test_legacy_warning_names_the_variable_without_echoing_its_value(self):
-        os.environ["HOUSECARL_RECORD_READER_CMD"] = "private-command-value"
+        os.environ["SKYWRIGHT_RECORD_READER_CMD"] = "private-command-value"
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             self.assertEqual("private-command-value", SW.reader_command())
         self.assertEqual(1, len(err.getvalue().splitlines()))
-        self.assertIn("HOUSECARL_RECORD_READER_CMD", err.getvalue())
+        self.assertIn("SKYWRIGHT_RECORD_READER_CMD", err.getvalue())
         self.assertNotIn("private-command-value", err.getvalue())
 
     def test_explicit_cli_reader_does_not_warn_about_an_unused_environment_default(self):
-        os.environ["HOUSECARL_RECORD_READER_CMD"] = "unused-command"
+        os.environ["SKYWRIGHT_RECORD_READER_CMD"] = "unused-command"
         for module, target, argv in [
             (ER, "cmd_capture", ["capture", "--run", "r", "--baseline-from", "b", "--data", "d", "--mods", "m", "--out", "o"]),
             (MC, "run_census", ["run", "--candidates", "c", "--instance", "i", "--profile", "p", "--game", "g", "--out", "o"])]:
@@ -79,7 +80,7 @@ class ReaderDefaultsTests(unittest.TestCase):
             cases = [(None, None, None, SW.reader_command()), ("common", None, None, "common"),
                      ("common", "legacy", None, "legacy"), ("common", "legacy", "explicit", "explicit")]
             for common, legacy, explicit, want in cases:
-                for name, value in (("HOUSECARL_RECORD_READER_CMD", common), ("HOUSECARL_READER", legacy)):
+                for name, value in (("SKYWRIGHT_RECORD_READER_CMD", common), ("HOUSECARL_READER", legacy)):
                     if value is None:
                         os.environ.pop(name, None)
                     else:
@@ -88,7 +89,7 @@ class ReaderDefaultsTests(unittest.TestCase):
                 with patch.object(ORP, "read", return_value={}) as read, patch.object(orderleads, "main", return_value=0), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
                     self.assertEqual(0, ORP.main(argv + (["--reader", explicit] if explicit else [])))
                     self.assertEqual(want, read.call_args.args[0].reader)
-                variable = None if explicit else "HOUSECARL_READER" if legacy else "HOUSECARL_RECORD_READER_CMD" if common else None
+                variable = None if explicit else "HOUSECARL_READER" if legacy else "SKYWRIGHT_RECORD_READER_CMD" if common else None
                 if variable:
                     self.assertEqual(1, len(err.getvalue().splitlines()))
                     self.assertIn(variable, err.getvalue())

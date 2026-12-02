@@ -35,7 +35,7 @@ def main() -> int:
             return 1
         os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(tmp / "runlog"))
         os.environ["PYTHONIOENCODING"] = "utf-8"
-        os.environ["HOUSECARL_RECORD_READER_CMD"] = f"{sys.executable} {T.FIXT / 'fake_records_mcp.py'}"
+        os.environ["SKYWRIGHT_RECORD_READER_CMD"] = f"{sys.executable} {T.FIXT / 'fake_records_mcp.py'}"
         T.use_conflictdiff(tmp)
         case = "case-560-bundle-runs-names"
         bundle, plan, cid, arm, names = T.recorded_bundle(tmp, case, bundle_args=())

@@ -92,10 +92,10 @@ internal sealed partial class RecordWrites
                 "in_place=true requires target=<plugin filename> — name the existing plugin to create into in place. (Omit in_place to write a new patch instead — the default, originals untouched.)");
         if (inPlace && !string.IsNullOrWhiteSpace(into))
             return WritePatchBuilder.CreateOutcome.Fail(
-                "in_place=true and into= are mutually exclusive: into= EXTENDS a houseCARL patch, while in_place creates into an existing plugin in place. Use one lane or the other.");
+                "in_place=true and into= are mutually exclusive: into= EXTENDS a SkyWright patch, while in_place creates into an existing plugin in place. Use one lane or the other.");
         if (!inPlace && !string.IsNullOrWhiteSpace(target))
             return WritePatchBuilder.CreateOutcome.Fail(
-                "target= is only meaningful with in_place=true (it names the plugin to create into in place). For the default patch lane omit target=; use into= to extend an existing houseCARL patch.");
+                "target= is only meaningful with in_place=true (it names the plugin to create into in place). For the default patch lane omit target=; use into= to extend an existing SkyWright patch.");
         // replace= answers the in-place collision refusal and nothing else.
         if (!inPlace && replace)
             return WritePatchBuilder.CreateOutcome.Fail(

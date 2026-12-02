@@ -29,6 +29,7 @@ public static class PrivateInstance
         Ev.WriteText(PyPath.Join(root, "profile", "modlist.txt"), "");
         return new PyDict
         {
+            ["SKYWRIGHT_DATA_DIR"] = PyPath.Join(root, "data"),
             ["HOUSECARL_DATA_DIR"] = PyPath.Join(root, "data"), ["HouseCarl__DataDir"] = PyPath.Join(root, "Data"),
             ["HouseCarl__ModsDir"] = PyPath.Join(root, "mods"), ["HouseCarl__ProfileDir"] = PyPath.Join(root, "profile"),
         };

@@ -8,7 +8,7 @@ The REAL viewprobe on CfFixture.esp (viewprobe/CaptureFixture.cs), laid out over
 CfLedge (viewprobe/LedgeLinkFixture.cs): L (z 0) and U (z 200) meet in plan at x 0, U drops to L by 4 Ledge Down links.
 CfLedgeGap (LedgeLinkFixture.GapMeshes): the same drop with the two sides 48 u apart in plan, as real ledges stand; a
 notch deleted from L that a path must bend round; and P, joined to L by Portal links across a 48 u gap that no actor
-crosses. Without game data (HOUSECARL_FIXTURE_GAME or `fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
+crosses. Without game data (SKYWRIGHT_FIXTURE_GAME or `fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
 
     C2250  CfLedge, U (128,0) to L (-128,0), the 200 u drop: solved, not refused, and the leg's z span reads 0..200
     C2251  CfLedgeGap, U (176,-96) to L (-224,-96), the drop across the 48 u gap: solved, z 0..200, and the leg line

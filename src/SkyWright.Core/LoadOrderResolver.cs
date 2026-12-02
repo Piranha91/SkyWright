@@ -60,7 +60,7 @@ public sealed class UnopenableBaselineMasterException : Exception
     public string PluginName { get; }
     public UnopenableBaselineMasterException(string pluginName)
         : base($"'{pluginName}' is a BASELINE master (Skyrim.esm / Update.esm) and is ACTIVE in your load order, but " +
-               "houseCARL cannot open it — see load_order_status for the reason. Nothing can be written while that is " +
+               "SkyWright cannot open it — see load_order_status for the reason. Nothing can be written while that is " +
                "true, for either reason alone: a new patch must list the baselines in its header (emitting one without " +
                "them produces a plugin the game treats as malformed), and no write can resolve references against a " +
                "master it cannot read. Repair or replace that plugin in MO2 and retry. Nothing was written.")

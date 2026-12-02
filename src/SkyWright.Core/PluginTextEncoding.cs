@@ -118,7 +118,7 @@ public static class PluginTextEncoding
 
     /// <summary>The refusal for an IN-PLACE write whose file is in the language default and whose new value that encoding cannot spell; the staged temp is discarded and nothing is written.</summary>
     public static string UnspellableRefusal(UnspellableTextException ex, string pluginFileName)
-        => $"houseCARL did not write '{pluginFileName}' — the file is unchanged and nothing was staged. Its text is in "
+        => $"SkyWright did not write '{pluginFileName}' — the file is unchanged and nothing was staged. Its text is in "
          + $"Windows-1252 (that is what reading it resolved to), and the value \"{ex.Text}\" contains "
          + $"'{ex.Character}' (U+{(int)ex.Character:X4}), which Windows-1252 has no spelling for — writing it here "
          + "would either store a '?' in place of the character or convert every other name in the file to UTF-8. "

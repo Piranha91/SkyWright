@@ -15,7 +15,7 @@ namespace ViewProbe;
 ///
 /// The length is the caller's, not ours. The library extracts to
 /// <c>&lt;this process's scratch&gt;\SkyRenderCache\&lt;source token&gt;\&lt;the asset's own
-/// path&gt;</c>, and the scratch lives under <c>HOUSECARL_DATA_DIR</c> when that is set — so a data
+/// path&gt;</c>, and the scratch lives under <c>SKYWRIGHT_DATA_DIR</c> when that is set — so a data
 /// directory buried a few folders deep can push ordinary assets past the limit while the default
 /// location has room to spare.
 ///
@@ -100,7 +100,7 @@ static class AssetPathBudget
              + $"rendering library extracts to <root>\\{LibraryCacheFolder}\\<source token>\\<the "
              + $"asset's own path> and stops reading at {Limit} characters, so this root leaves "
              + $"{remaining} characters for the asset — nothing in this run could be read. Set "
-             + "HOUSECARL_DATA_DIR to a shorter directory.";
+             + "SKYWRIGHT_DATA_DIR to a shorter directory.";
     }
 
     /// <summary><c>viewprobe --asset-path-budget &lt;path&gt;…</c>: the two decisions above over

@@ -1046,6 +1046,7 @@ def cmd_capture(a) -> int:
             if getattr(a, "overwrite", None):
                 env["HouseCarl__OverwriteDir"] = a.overwrite
             if a.reader_data:
+                env["SKYWRIGHT_DATA_DIR"] = a.reader_data
                 env["HOUSECARL_DATA_DIR"] = a.reader_data
             captured = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
             session_dir = home / "sessions" / arm["armId"]
@@ -1097,7 +1098,7 @@ def main(argv=None) -> int:
     p.add_argument("--mods", required=True, help="the lab instance's mods folder")
     p.add_argument("--overwrite", help="the instance's resolved overwrite folder; omitted for an isolated view")
     p.add_argument("--profile-dir", help="the base profile, whose INIs every view copies")
-    p.add_argument("--reader-data", help="a private HOUSECARL_DATA_DIR for the reader")
+    p.add_argument("--reader-data", help="a private SKYWRIGHT_DATA_DIR for the owned reader (also HOUSECARL_DATA_DIR for an external reader)")
     p.add_argument("--arm", action="append")
     p.add_argument("--out", required=True)
     p.add_argument("--checkpoints", help="a folder that keeps each finished arm across captures; an arm is reused only "

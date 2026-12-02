@@ -21,6 +21,9 @@ import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "_geometry-harness"))
+from renamed_environment import read as environment
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runlog                                                    # noqa: E402
 
@@ -498,7 +501,7 @@ def deadline_checks(store: Path):
     import time
     allowance = getattr(runlog, "DEADLINE_CLEANUP_S", 15.0)
     # the deadline is an absolute time.perf_counter() value (the Runner's documented scale)
-    evidence = os.environ.get("HOUSECARL_DEADLINE_EVIDENCE_DIR")
+    evidence = environment("SKYWRIGHT_DEADLINE_EVIDENCE_DIR")
 
     def make_runner(op, deadline, **kw):
         try:
@@ -567,13 +570,21 @@ def deadline_checks(store: Path):
     if evidence:
         Path(evidence).mkdir(parents=True, exist_ok=True)
         (Path(evidence) / "runner-tree-stop.txt").write_text(line + "\n", encoding="utf-8")
-    check(not fired.is_set(), "the watchdog did not have to intervene (enforcement came from the Runner)")
-    check("parent" in pids and "child" in pids, "both the launched child and its descendant recorded a PID")
-    check(gone_at is not None and gone_at <= budget + allowance,
-          f"both PIDs are gone within deadline + allowance ({budget + allowance:.1f}s)")
-    check(returned <= budget + allowance, f"run() returned within deadline + allowance ({returned:.2f}s)")
-    check(res.get("stopped") == "deadline" and res.get("treeStopped") is True,
-          "the result names the stop as deadline, with the tree confirmed stopped")
+    # A failing label carries the evidence itself, so the harness's compact output (FAIL lines only) names the cause.
+    brief = (f"recorded {', '.join(k for k in ('parent', 'child') if k in pids) or 'neither'} of parent/child; "
+             f"run() returned at {returned:.2f}s; tree gone at {'never' if gone_at is None else f'{gone_at:.2f}s'}; "
+             f"watchdog fired {fired.is_set()}; stopped {res.get('stopped')!r}, treeStopped {res.get('treeStopped')!r}")
+
+    def tree_check(condition, label):
+        check(condition, label if condition else f"{label} [{brief}]")
+
+    tree_check(not fired.is_set(), "the watchdog did not have to intervene (enforcement came from the Runner)")
+    tree_check("parent" in pids and "child" in pids, "both the launched child and its descendant recorded a PID")
+    tree_check(gone_at is not None and gone_at <= budget + allowance,
+               f"both PIDs are gone within deadline + allowance ({budget + allowance:.1f}s)")
+    tree_check(returned <= budget + allowance, f"run() returned within deadline + allowance ({returned:.2f}s)")
+    tree_check(res.get("stopped") == "deadline" and res.get("treeStopped") is True,
+               "the result names the stop as deadline, with the tree confirmed stopped")
     row = next((x for x in history() if x.get("op") == "slow-tree"), {})
     check(row.get("status") == "Cancelled" and row.get("stoppedBy") == "deadline"
           and row.get("status") != "Completed",
@@ -640,7 +651,7 @@ def deadline_tree_gap_checks(store: Path):
     print("\n-- 9c  the deadline covers the launch window and descendants that outlive the launched process")
     import time
     allowance = getattr(runlog, "DEADLINE_CLEANUP_S", 15.0)
-    evidence = os.environ.get("HOUSECARL_DEADLINE_EVIDENCE_DIR")
+    evidence = environment("SKYWRIGHT_DEADLINE_EVIDENCE_DIR")
     spawner = store / "early-spawner.py"
     spawner.write_text(EARLY_SPAWNER, encoding="utf-8")
     out = store / "deadline-out"
@@ -835,7 +846,7 @@ def deadline_review_checks(store: Path):
     print("\n-- 9d  the tree dies with its controller; unconfirmed stops say so; stops carry no exit code")
     import time
     allowance = getattr(runlog, "DEADLINE_CLEANUP_S", 15.0)
-    evidence = os.environ.get("HOUSECARL_DEADLINE_EVIDENCE_DIR")
+    evidence = environment("SKYWRIGHT_DEADLINE_EVIDENCE_DIR")
     spawner = store / "spawner.py"
     spawner.write_text(SPAWNER, encoding="utf-8")
     early = store / "early-spawner.py"
@@ -1188,10 +1199,10 @@ def main():
         check(runlog._compat_key("x", None, 1, h, {}) == "74079f5a61e7"
               and runlog._compat_key("viewprobe", "scan", 1, h, {"concurrency": 2, "storage": "ssd"}) == "4ebf8a988702",
               "the comparability key matches the C# known answers")
-        check(runlog._short("housecarl-runlog/examplehost", 10) == "8f859e4e72"
-              and runlog.opaque_id("C:/Some/Instance") == "a8e9cab0a4",
+        check(runlog._short("skywright-runlog/examplehost", 10) == "9ecd770381"
+              and runlog.opaque_id("C:/Some/Instance") == "e600095354",
               "...as do the machine-id and input-id hashes")
-        check(runlog._host()["machine"] == runlog._short("housecarl-runlog/" + (platform.node() or "unknown").strip().lower(), 10),
+        check(runlog._host()["machine"] == runlog._short("skywright-runlog/" + (platform.node() or "unknown").strip().lower(), 10),
               "...and this machine's id is the lower-cased name's hash, as RunPaths.Host makes it")
 
         print()

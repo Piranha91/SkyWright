@@ -194,7 +194,7 @@ public static partial class SelfTest
             RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = t.Root,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (string k in psi.Environment.Keys.Where(k => k.StartsWith("HOUSECARL_", StringComparison.OrdinalIgnoreCase)).ToList()) psi.Environment.Remove(k);
+        foreach (string k in psi.Environment.Keys.Where(k => k.StartsWith("HOUSECARL_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("SKYWRIGHT_", StringComparison.OrdinalIgnoreCase)).ToList()) psi.Environment.Remove(k);
         psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = t.At("runlog");
         foreach (var (k, v) in D(row["env"])) psi.Environment[k] = Unmask(t, S(v));
         psi.ArgumentList.Add("plan");
@@ -268,6 +268,18 @@ public static partial class SelfTest
                       ?? (row.ContainsKey("stderrHead") ? SameText("stderr, up to the runtime's own words", stderr[..Math.Min(stderr.Length, head.Length)], head) : SameText("stderr", stderr, head))
                       ?? Same("files written", Listing(got.Run), string.Join(" ", Strings(row["written"])));
         if (why != null || !row.ContainsKey("planGz")) return why;
+        // Keep the recorded compressed plan and its supplied registry text intact. Only the planner's own
+        // primitive-table setting diagnostics changed; canonical ids, source hashes and output files still compare.
+        var expected = D(PyJson.Loads(Gunzip(row["planGz"])));
+        var expectedSolidity = D(D(expected["inputs"])["primitiveSolidity"]);
+        foreach (string field in new[] { "why", "source" })
+            if (expectedSolidity.Get(field) is string value)
+            {
+                foreach (string name in new[] { "SKYWRIGHT_PRIMITIVE_SOLIDITY", "SKYWRIGHT_HARNESS_CONFIG" })
+                    value = value.Replace(SkyWright.RunLog.RenamedEnvironment.Names[name], name, StringComparison.Ordinal);
+                expectedSolidity[field] = value;
+            }
+        string expectedPlan = PyJson.Dumps(expected, indent: 1, ensureAscii: false);
         string planFile = PyPath.Join(got.Run, "plan.json");
         byte[] raw = File.ReadAllBytes(planFile);
         var plan = D(PyJson.Loads(PyJson.Decode(raw, bom: false)));
@@ -279,7 +291,7 @@ public static partial class SelfTest
               ?? Same("the scope's hash is the file's", D(plan["scope"])["sha256"] as string, D(plan["scope"])["path"] is string scoped ? Hashing.Sha256File(scoped) : null)
               ?? Same("the journal is empty", new FileInfo(PyPath.Join(got.Run, "journal.jsonl")).Length.ToString(), "0")
               ?? MeshAddition(plan)
-              ?? SameText("plan", NormPlan(t, plan), Gunzip(row["planGz"]));
+              ?? SameText("plan", NormPlan(t, plan), expectedPlan);
         if (why != null) return why;
         byte[] ledgerRaw = File.ReadAllBytes(PyPath.Join(got.Run, "ledger.json"));
         var ledger = D(PyJson.Loads(PyJson.Decode(ledgerRaw, bom: false)));
@@ -439,10 +451,38 @@ public static partial class SelfTest
             var entry = InPlaceEntry(inst, game, ["Sel"], ["geometry.object-overlap"]);
             D(entry["evaluation"]).Update(Json("{\"primitiveSolidity\": \"Q:/table.json\", \"budgetMinutes\": 12.5, \"optIn\": [\"runtime.state-switch-flip\"]}"));
             var (named, outcome2) = PlanStage(t2, entry);
+            // both settings blanked under their new and old names (the old ones spelled only by their owner)
+            var owner = SkyWright.RunLog.RenamedEnvironment.Names;
+            string want = string.Join(" ", new[] { "SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_PRIMITIVE_SOLIDITY" }.SelectMany(n => new[] { n, owner[n] })
+                                                .Order(StringComparer.Ordinal).Select(n => $"{n}=''"));
             return named == null ? outcome2
-                : Same("blanked", blanked, "HOUSECARL_HARNESS_CONFIG='' HOUSECARL_PRIMITIVE_SOLIDITY=''")
+                : Same("blanked", blanked, want)
                   ?? Same("named table", Flag(named, "--primitive-solidity") + (named.Env == null ? " and no environment" : " and an environment"), "Q:/table.json and no environment")
                   ?? Same("budget", Flag(named, "--budget-minutes"), "12.5") ?? Same("opt in", Flag(named, "--opt-in"), "runtime.state-switch-flip");
+        });
+        Case("case b17b with both names of the harness config and the table set, the in-place plan child reads neither and is not refused", () =>
+        {
+            using var t = new Temp();
+            // paths that do not exist: a child that read either name would refuse the plan for the missing file
+            var both = new Dictionary<string, string?>();
+            foreach (var (name, path) in new[] { ("SKYWRIGHT_HARNESS_CONFIG", t.At("machine/harness.local.json")), ("SKYWRIGHT_PRIMITIVE_SOLIDITY", t.At("machine/table.json")) })
+                both[name] = both[SkyWright.RunLog.RenamedEnvironment.Names[name]] = path;
+            var got = InPlaceThroughPlan(t, t.At("run"), InPlaceEntry("", "", ["Sel"], ["geometry.object-overlap"]), both);
+            string logs = t.At("run/plan/commands");
+            string child = string.Join(" | ", (Directory.Exists(logs) ? Directory.GetFiles(logs) : []).SelectMany(File.ReadAllLines)
+                                                  .Where(l => l.Contains("REFUSED", StringComparison.Ordinal)).Select(l => t.Mask(l).Trim()));
+            if (got.exit != Exit.Ok || got.plan == null)
+                return $"the plan child was refused or failed (exit {got.exit}): {got.stderr.Trim()} The child said: {(child.Length > 0 ? child : "(no REFUSED line in its logs)")}";
+            var solidity = D(D(got.plan["inputs"])["primitiveSolidity"]);
+            return solidity.Get("given") is false ? null : $"the plan child read a primitive table: {PyJson.Dumps(solidity)}";
+        });
+        Case("case b17c with only the old harness-config name set and nothing blanked, plan still refuses it in the rename sentence", () =>
+        {
+            string old = SkyWright.RunLog.RenamedEnvironment.Names["SKYWRIGHT_HARNESS_CONFIG"];
+            var got = PlanOnce(IdentityRow(IdentityArgv(), new() { [old] = "<ROOT\\>\\machine\\harness.local.json" }), Environment.ProcessPath!);
+            string want = SkyWright.RunLog.RenamedEnvironment.Refusal("SKYWRIGHT_HARNESS_CONFIG", n => n == old ? "set" : null)!;
+            return got.exit == Exit.Refused && got.stderr.Contains(want, StringComparison.Ordinal) ? null
+                : $"plan with only {old} set exited {got.exit}: {got.stderr.Trim()}";
         });
         Case("case b6b an asset-only selection plans without a scope", () =>
         {

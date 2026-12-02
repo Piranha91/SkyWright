@@ -31,7 +31,7 @@ navedit --selftest
     changed keeps its winner's grid and box;
   - the patch carries no other navmesh, and every carried cell and worldspace holds its parent plan (ParentDelta.ReadBack: settled, every element the plan's result, no value no plugin below holds; a failing element names the take that fixes it), and any other carried record equals its winner.
 
-The profile comes from the flags, then the environment and the config `HOUSECARL_HARNESS_CONFIG` names, as for the other probes.
+The profile comes from the flags, then the environment and the config `SKYWRIGHT_HARNESS_CONFIG` names, as for the other probes.
 
 EDITS.json holds one edit per navmesh, each of one kind:
 

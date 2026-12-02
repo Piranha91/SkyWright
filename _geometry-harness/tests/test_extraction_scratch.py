@@ -132,7 +132,7 @@ def scratch_fail(case, data_dir):
     """Take one of the three routes a scratch failure travels, with a data directory this test owns.
     Returns (exit code, stdout, stderr)."""
     env = dict(os.environ)
-    env["HOUSECARL_DATA_DIR"] = str(data_dir)
+    env["SKYWRIGHT_DATA_DIR"] = str(data_dir)
     # The data directory here is deliberately unusable - that is how the claim is made to fail.
     # The run store resolves under it when SKYWRIGHT_RUNLOG_DIR is unset, so it would degrade
     # loudly too and this case would see two stderr lines instead of the one it is testing for.
@@ -252,7 +252,7 @@ def path_budget():
           str(usable[0]["claimRefusal"])[:120])
     check("a root with no room for any asset is refused, and says how to fix it",
           empty[0]["claimRefusal"] is not None
-          and "HOUSECARL_DATA_DIR" in empty[0]["claimRefusal"],
+          and "SKYWRIGHT_DATA_DIR" in empty[0]["claimRefusal"],
           str(empty[0]["claimRefusal"])[:160])
 
     # And the refusal is real at claim time, not only an opinion this entry point prints. The data
@@ -284,6 +284,36 @@ def path_budget():
               "README says %s" % (m.group(1) if m else "nothing matching"))
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def renamed_scratch():
+    """A real claim uses the new setting, refuses old-only, and leaves legacy scratch bytes alone."""
+    with tempfile.TemporaryDirectory(prefix="sw-extract-rename-") as folder:
+        root = Path(folder)
+        legacy = root / "houseCARL" / "viewprobe-extract"
+        legacy.mkdir(parents=True)
+        marker = legacy / "old.txt"
+        marker.write_bytes(b"legacy extraction\r\n")
+        before = marker.read_bytes(), marker.stat().st_mtime_ns
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("HOUSECARL_", "SKYWRIGHT_"))}
+        env["SKYWRIGHT_RUNLOG_DIR"] = str(root / "runs")
+        old, new = "HOUSECARL_DATA_DIR", "SKYWRIGHT_DATA_DIR"
+        for extra, expected in (({old: str(legacy.parent)}, SCRATCH_FAIL_EXIT),
+                                ({new: str(root / "owned")}, 0),
+                                ({old: str(legacy.parent), new: str(root / "owned")}, 0)):
+            p = subprocess.run([str(VP), "--extraction-scratch-fail", "claim"], env=env | extra,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+            check("renamed scratch claim ends with its documented code", p.returncode == expected, p.stderr)
+            if expected:
+                check("old-only scratch setting refuses in one line before claiming",
+                      len(p.stderr.strip().splitlines()) == 1 and old in p.stderr and new in p.stderr
+                      and not p.stdout and "Unhandled exception" not in p.stderr, p.stderr)
+            else:
+                check("new scratch setting is where the real claim writes",
+                      str(root / "owned" / "viewprobe-extract") in p.stdout and not p.stderr, p.stdout + p.stderr)
+        check("legacy scratch bytes, timestamp and contents survive all three claims",
+              (marker.read_bytes(), marker.stat().st_mtime_ns) == before and list(legacy.iterdir()) == [marker])
 
 
 def main():
@@ -393,6 +423,7 @@ def main():
 
     # --- and the path budget the scratch is spending -------------------------------------------
     path_budget()
+    renamed_scratch()
 
     print("PASS" if not FAILS else "FAIL: " + "; ".join(FAILS))
     return 1 if FAILS else 0

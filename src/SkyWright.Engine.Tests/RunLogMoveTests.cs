@@ -83,7 +83,14 @@ public sealed class RunLogMoveTests : IDisposable
         var events = Bytes(Path.Combine(store, "events", id + ".jsonl"), id);
         Assert.True(events.Split('\n').Length > 10, "the scripted run writes its events");
         Assert.Equal(Oracle("scripted-run.events.jsonl"), events);
-        Assert.Equal(Oracle("scripted-run.history.jsonl"), HostMask(Bytes(Path.Combine(store, "history.jsonl"), id)));
+        var history = HostMask(Bytes(Path.Combine(store, "history.jsonl"), id));
+        // Stage 3 changes only the opaque input salt; verify both old and new known answers before mapping it.
+        var oldInput = "4362080196";
+        var newInput = "7e7b68708e";
+        Assert.Equal(newInput, SwRunLog.RunPaths.OpaqueId(@"C:\Some\Instance"));
+        Assert.Contains(oldInput, Oracle("scripted-run.history.jsonl"));
+        Assert.Contains(newInput, history);
+        Assert.Equal(Oracle("scripted-run.history.jsonl").Replace(oldInput, newInput), history);
         Assert.Empty(Directory.GetFiles(Path.Combine(store, "active")));
     }
 

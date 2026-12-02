@@ -1174,35 +1174,35 @@
       "verified": "read"
     },
     {
-      "name": "HOUSECARL_MO2_INSTANCE",
+      "name": "SKYWRIGHT_MO2_INSTANCE",
       "surface": "environment",
       "invalidates": "process",
       "changesGeometry": true,
       "verified": "read"
     },
     {
-      "name": "HOUSECARL_MO2_PROFILE",
+      "name": "SKYWRIGHT_MO2_PROFILE",
       "surface": "environment",
       "invalidates": "process",
       "changesGeometry": true,
       "verified": "read"
     },
     {
-      "name": "HOUSECARL_GAME_PATH",
+      "name": "SKYWRIGHT_GAME_PATH",
       "surface": "environment",
       "invalidates": "process",
       "changesGeometry": true,
       "verified": "read"
     },
     {
-      "name": "HOUSECARL_HARNESS_CONFIG",
+      "name": "SKYWRIGHT_HARNESS_CONFIG",
       "surface": "environment",
       "invalidates": "process",
       "changesGeometry": true,
       "verified": "read"
     },
     {
-      "name": "HOUSECARL_SEARCH_ROOTS",
+      "name": "SKYWRIGHT_SEARCH_ROOTS",
       "surface": "environment",
       "invalidates": "process",
       "changesGeometry": true,

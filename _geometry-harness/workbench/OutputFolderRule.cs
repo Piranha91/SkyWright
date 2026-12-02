@@ -27,11 +27,11 @@ internal sealed record InstanceLayout(string Instance, string Root, string Mods,
 }
 
 /// <summary>Where the workbench may write patches: the instance's mods
-/// folder itself (each patch then goes to a new "houseCARL - name" folder there), or any folder outside the instance and
+/// folder itself (each patch then goes to a new "SkyWright - name" folder there), or any folder outside the instance and
 /// the game folder. <see cref="Check"/> returns null when the folder may take output, else one sentence saying why not.</summary>
 internal static class OutputFolderRule
 {
-    /// <summary>The rule's one owner is housecarl-core's <see cref="OutputFolderPolicy"/>, which the server's out_path lane
+    /// <summary>The rule's one owner is SkyWright.Core's <see cref="OutputFolderPolicy"/>, which the server's out_path lane
     /// also calls, so the workbench and the server cannot disagree.</summary>
     internal static string? Check(string output, string instance, string profile, string game) =>
         OutputFolderPolicy.Refusal(output, Mo2OutputLayout.Of(instance, profile, game));

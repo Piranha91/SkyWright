@@ -39,7 +39,7 @@
 #          a comma-joined -Candidates list does NOT survive -File argument binding)
 #         -Probe names the detector to sweep with (default navownprobe); any probe that takes
 #         --enable and --emit and writes a ConflictFile works — overlapprobe for the overlap class.
-#         -Instance names the MO2 instance (required, or HOUSECARL_MO2_INSTANCE: the harness config's
+#         -Instance names the MO2 instance (required, or SKYWRIGHT_MO2_INSTANCE: the harness config's
 #         instance is never a default); -Game and -Profile are passed to the probe when given.
 param(
     [string]$OutDir = "$PSScriptRoot\_runs\sweep",
@@ -54,8 +54,12 @@ if (-not $Candidates -or $Candidates.Count -eq 0) {
     exit 2
 }
 
-if (-not $Instance -and -not $env:HOUSECARL_MO2_INSTANCE) {
-    Write-Error 'refused: instance-not-explicit - pass -Instance <MO2 instance dir> (or set HOUSECARL_MO2_INSTANCE for this run); the harness config''s instance is never a default'
+if (-not $Instance -and -not $env:SKYWRIGHT_MO2_INSTANCE) {
+    if (-not [string]::IsNullOrWhiteSpace($env:HOUSECARL_MO2_INSTANCE)) {
+        [Console]::Error.WriteLine('HOUSECARL_MO2_INSTANCE is set but SkyWright now reads SKYWRIGHT_MO2_INSTANCE; rename the setting and try again.')
+        exit 2
+    }
+    Write-Error 'refused: instance-not-explicit - pass -Instance <MO2 instance dir> (or set SKYWRIGHT_MO2_INSTANCE for this run); the harness config''s instance is never a default'
     exit 2
 }
 $target = @()

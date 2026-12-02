@@ -749,7 +749,7 @@ public static class RemapEngine
             return RepointResult.Fail($"repoint target '{pluginName}' is not an active plugin in the load order.{view.AbsenceClause(pluginName)}");
         if (view.ExcludedPlugins.TryGetValue(pluginName, out var excluded))
             return RepointResult.Fail(
-                $"cannot repoint '{pluginName}' in place: it was EXCLUDED from this session ({excluded}) — houseCARL won't " +
+                $"cannot repoint '{pluginName}' in place: it was EXCLUDED from this session ({excluded}) — SkyWright won't " +
                 "re-serialize a plugin it can't fully parse (it would risk dropping the record it couldn't read, Q3). The file is UNTOUCHED.");
 
         var path = view.PluginPath(pluginName);
@@ -794,7 +794,7 @@ public static class RemapEngine
                 if (view.IsUnopenable(mfn))
                     return RepointResult.Fail(
                         $"cannot re-serialize '{pluginName}' in place: its declared master '{mfn}' is ACTIVE but cannot be " +
-                        "opened by houseCARL (see load_order_status for the reason), so a faithful re-serialize can't " +
+                        "opened by SkyWright (see load_order_status for the reason), so a faithful re-serialize can't " +
                         "resolve the references into it. Repair or remove that plugin in MO2 and retry. The file is UNTOUCHED.");
                 ISkyrimModGetter ov;
                 try { ov = SkyrimMod.CreateFromBinaryOverlay(mpath, SkyrimRelease.SkyrimSE, PluginTextEncoding.ReadFor(mpath)); }

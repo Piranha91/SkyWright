@@ -140,7 +140,7 @@ public sealed class Mo2FolderSettingsTests : IDisposable
             ["ops"] = new[] { new Dictionary<string, object?> {
                 ["formid"] = TiltedRefWorld.Ref.ToString(), ["field_path"] = "EditorID", ["value"] = "RelocatedEdited" } }
         });
-        Assert.True(File.Exists(Path.Combine(output, "houseCARL - RelocatedWrite", "RelocatedWrite.esp")), answer);
+        Assert.True(File.Exists(Path.Combine(output, "SkyWright - RelocatedWrite", "RelocatedWrite.esp")), answer);
     }
 
     [Theory]

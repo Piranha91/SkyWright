@@ -424,7 +424,7 @@ public static class DialogueValidate
         {
             var expected = DialogueSubtype.MarkerFor((int)topic.Subtype);
             var fix = (expected is not null
-                ? $"Set it to {expected} (the marker for Subtype={topic.Subtype}); houseCARL's create tools now auto-fill it, or {ToolNames.Apply} on SubtypeName with value={expected}."
+                ? $"Set it to {expected} (the marker for Subtype={topic.Subtype}); SkyWright's create tools now auto-fill it, or {ToolNames.Apply} on SubtypeName with value={expected}."
                 : $"Set it to the correct 4-char marker for Subtype={topic.Subtype} via {ToolNames.Apply} on SubtypeName.") + derived;
             issues.Add(isOverride
                 ? new(DialogueIssueSeverity.Warning,
@@ -465,7 +465,7 @@ public static class DialogueValidate
                         + $"in-game no-op. If {fromMarker} is the intended subtype, set Subtype to it and leave SNAM alone; if "
                         + $"{topic.Subtype} is, sync SNAM to "
                         + $"{DialogueSubtype.MarkerFor((int)topic.Subtype) ?? $"the marker for {topic.Subtype}"} via "
-                        + $"{ToolNames.Apply} on SubtypeName — setting Subtype through houseCARL does that sync for you."));
+                        + $"{ToolNames.Apply} on SubtypeName — setting Subtype through SkyWright does that sync for you."));
             }
         }
 
@@ -481,10 +481,10 @@ public static class DialogueValidate
                     ? $"Set it to {expected} (the marker for Subtype={topic.Subtype}) via {ToolNames.Apply} on SubtypeName." + derived
                     : $"Set it to the correct 4-char marker for Subtype={topic.Subtype} via {ToolNames.Apply} on SubtypeName.";
             issues.Add(new(DialogueIssueSeverity.Warning,
-                $"DialogTopic.SubtypeName (the SNAM subtype marker) is {topic.SubtypeName.Type}, which is not a marker houseCARL "
+                $"DialogTopic.SubtypeName (the SNAM subtype marker) is {topic.SubtypeName.Type}, which is not a marker SkyWright "
                 + "models — the game buckets topics by this 4-char tag, so an invented or mis-cased one (the tags are fixed case: "
                 + $"HELO, not helo) puts the topic in a bucket no dialogue handler reads and it never plays. {fix} Or, if "
-                + $"{topic.SubtypeName.Type} is a real marker, report it: houseCARL's table is missing a row."));
+                + $"{topic.SubtypeName.Type} is a real marker, report it: SkyWright's table is missing a row."));
         }
 
         // The owning quest's alias IDs, resolved once; NULL skips the alias-index lints rather than guessing.

@@ -8,7 +8,7 @@ namespace RunControl;
 /// <summary>The names read with SkyWright's owned record reader (<see cref="HousecarlCalls"/>), no program
 /// started. It answers the same JSON-RPC lines a reader process would, so the bundle keeps its request and response
 /// transcript; the lines say it was read in process and identify the assemblies loaded. It is the names read's reader
-/// whenever no reader program is named (--reader-cmd, HOUSECARL_RECORD_READER_CMD, the machine file's readerCmd).</summary>
+/// whenever no reader program is named (--reader-cmd, SKYWRIGHT_RECORD_READER_CMD, the machine file's readerCmd).</summary>
 public static class InProcessReader
 {
     /// <summary>What stands for the reader's command line: no program has this name, so it can never be started.</summary>
@@ -26,7 +26,7 @@ public static class InProcessReader
 
 /// <summary>One conversation answered in process: initialize identifies the reader build, tools/call runs the tool's own
 /// method on a service over the reader environment's folders (HouseCarl__DataDir, HouseCarl__ModsDir,
-/// HouseCarl__ProfileDir, HOUSECARL_DATA_DIR; optional HouseCarl__Mo2InstanceDir and HouseCarl__OverwriteDir),
+/// HouseCarl__ProfileDir, SKYWRIGHT_DATA_DIR; optional HouseCarl__Mo2InstanceDir and HouseCarl__OverwriteDir),
 /// and each answer is the line a reader process would write.</summary>
 public sealed class InProcessWire : IReaderWire
 {
@@ -41,13 +41,18 @@ public sealed class InProcessWire : IReaderWire
         _serverName = serverName;
         _serverVersion = serverVersion ?? InProcessReader.Identity;
         _externalCaller = externalCaller;
-        string Need(string k) => env.Get(k) is { } v && PyValue.Truthy(v) ? Ev.Str(v)
-            : throw new IOException($"the in-process reader needs {k} in its environment, which names the folder it reads");
+        string Need(string k)
+        {
+            if (SkyWright.RunLog.RenamedEnvironment.Refusal(k, name => env.Get(name) is { } value ? Ev.Str(value) : null) is { } why)
+                throw new IOException(why);
+            return env.Get(k) is { } v && PyValue.Truthy(v) ? Ev.Str(v)
+                : throw new IOException($"the in-process reader needs {k} in its environment, which names the folder it reads");
+        }
         string corpus = Checkout.Corpus;
         if (!File.Exists(corpus)) throw new IOException($"the in-process reader needs SkyWright's rulebook at {corpus}; build SkyWright (scripts\\build.ps1)");
         string? Optional(string k) => env.Get(k) is { } v ? Ev.Str(v) : null;
         var instance = Optional("HouseCarl__Mo2InstanceDir");
-        _svc = HousecarlCalls.Open(Need("HouseCarl__DataDir"), Need("HouseCarl__ModsDir"), Need("HouseCarl__ProfileDir"), Need("HOUSECARL_DATA_DIR"), corpus,
+        _svc = HousecarlCalls.Open(Need("HouseCarl__DataDir"), Need("HouseCarl__ModsDir"), Need("HouseCarl__ProfileDir"), Need("SKYWRIGHT_DATA_DIR"), corpus,
             instanceRoots: instance is null ? null : new[] { instance }, overwriteDir: Optional("HouseCarl__OverwriteDir"));
     }
 
@@ -84,8 +89,8 @@ public sealed class InProcessWire : IReaderWire
                     string message = ex.Message;
                     if (_externalCaller)
                     {
-                        const string oldOwner = "houseCARL's ";
-                        if (message.StartsWith(oldOwner, StringComparison.Ordinal)) message = message[oldOwner.Length..];
+                        const string owner = "SkyWright's ";   // the in-process service's own name for its tool
+                        if (message.StartsWith(owner, StringComparison.Ordinal)) message = message[owner.Length..];
                         if (message.EndsWith(blame, StringComparison.Ordinal))
                             message = message[..^blame.Length] + "check the tool name and argument names and types, then retry.";
                     }

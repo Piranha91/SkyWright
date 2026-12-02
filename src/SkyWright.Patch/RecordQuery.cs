@@ -552,7 +552,7 @@ internal sealed partial class RecordReads
     /// refused: they are answers, not skips, and the gap is named because it cannot prove a non-match.</summary>
     static string LenientNote(int count, IReadOnlyList<string> samples) =>
         $"note: {count} record(s) were read leniently — part of their content is encoded in a way Mutagen refuses, "
-        + "so the filters ran on what houseCARL could still decode: "
+        + "so the filters ran on what SkyWright could still decode: "
         + string.Join("; ", samples)
         + (count > samples.Count ? $"; and {count - samples.Count} more" : "")
         + $". Read one with {ToolNames.Records} formids=[the FormID] to see the marked row.";

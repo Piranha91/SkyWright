@@ -65,7 +65,7 @@ public sealed partial class InProcessStrictTests
 
         // trial: a new patch in the trial folder only
         await p.CommitAsync(edit, "WbT1Trial", dryRun: false, outPath: trials);
-        var trialFolder = Path.Combine(trials, "houseCARL - WbT1Trial");
+        var trialFolder = Path.Combine(trials, "SkyWright - WbT1Trial");
         var trial = Contents(o, trials);
         Assert.Equal(new[] { Path.Combine(trialFolder, "meta.ini"), Path.Combine(trialFolder, "WbT1Trial.esp") }.Order(StringComparer.OrdinalIgnoreCase), trial.Keys, StringComparer.OrdinalIgnoreCase);
         Assert.Empty(PatchFaults(Path.Combine(trialFolder, "WbT1Trial.esp"), TiltedRefWorld.Ref, after));
@@ -73,7 +73,7 @@ public sealed partial class InProcessStrictTests
 
         // commit: a new patch in the Output Folder, the trial's files untouched; the same edit gives the same plugin bytes
         await p.CommitAsync(edit, "WbT1", dryRun: false);
-        var folder = Path.Combine(o, "houseCARL - WbT1");
+        var folder = Path.Combine(o, "SkyWright - WbT1");
         var esp = Path.Combine(folder, "WbT1.esp");
         var commit = Contents(o, trials);
         Assert.Equal(new[] { Path.Combine(folder, "meta.ini"), esp }.Order(StringComparer.OrdinalIgnoreCase), Diff(trial, commit), StringComparer.OrdinalIgnoreCase);
@@ -103,7 +103,7 @@ public sealed partial class InProcessStrictTests
         Assert.Contains(Path.Combine(o, "stray.txt"), Diff(reverted, Contents(o, trials)), StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>The default destination: a write with no out_path or into lands in a new houseCARL folder in the
+    /// <summary>The default destination: a write with no out_path or into lands in a new SkyWright folder in the
     /// instance's mods folder, and nothing else of the instance or the game changes (the profile included).</summary>
     [Fact]
     public async Task A_write_with_no_destination_lands_in_its_own_new_folder_in_the_mods_folder_and_nowhere_else()
@@ -113,7 +113,7 @@ public sealed partial class InProcessStrictTests
         var before = Contents(w.Instance, game);
         await using var p = Open(w, NewOut(w.Root));
         var said = await p.CallAsync("housecarl_apply", new() { ["ops"] = PatchWriter.Ops(new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, Drawn with { Position = new Vec3(600, -256, 64) }) }), ["patch"] = "WbT1Default" });
-        var folder = Path.Combine(w.Instance, "mods", "houseCARL - WbT1Default");
+        var folder = Path.Combine(w.Instance, "mods", "SkyWright - WbT1Default");
         Assert.Equal(new[] { Path.Combine(folder, "meta.ini"), Path.Combine(folder, "WbT1Default.esp") }.Order(StringComparer.OrdinalIgnoreCase), Diff(before, Contents(w.Instance, game)), StringComparer.OrdinalIgnoreCase);
         Assert.Equal(1, PlacedCount(Path.Combine(folder, "WbT1Default.esp"), TiltedRefWorld.Ref));
         Assert.Contains("wrote WbT1Default.esp", said);
@@ -130,7 +130,7 @@ public sealed partial class InProcessStrictTests
         await using var p = PatchWriter.OpenInProcess(new WriteTarget(w.Instance, "Default", w.DataDir, o), Path.Combine(w.Root, "hcdata-into"), TestCorpus.Path, _ => { });
         RefPlacementEdit.Pose Pose(int i) => new(new Vec3(i * 10, 0, 0), new Vec3(0, 0, i * 0.01f), 1f);
         await p.CommitAsync(new[] { new PendingEdit(w.Refs[0], Pose(0), Pose(0) with { Position = new Vec3(5, 5, 5) }) }, "WbT1Into", dryRun: false);
-        var folder = Path.Combine(o, "houseCARL - WbT1Into");
+        var folder = Path.Combine(o, "SkyWright - WbT1Into");
         var esp = Path.Combine(folder, "WbT1Into.esp");
         var first = Contents(folder);
         await p.CommitAsync(new[] { new PendingEdit(w.Refs[1], Pose(1), Pose(1) with { Position = new Vec3(15, 5, 5) }) }, "WbT1Into", dryRun: false, into: folder);
@@ -174,7 +174,7 @@ public sealed partial class InProcessStrictTests
         Assert.True(held.Confirmed);
         var ok = new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after, Nudge: held.Note) };
         await p.CommitStagedAsync(ok, "WbT1Held", dryRun: false, _ => false);
-        Assert.Empty(PatchFaults(Path.Combine(o, "houseCARL - WbT1Held", "WbT1Held.esp"), TiltedRefWorld.Ref, after));
+        Assert.Empty(PatchFaults(Path.Combine(o, "SkyWright - WbT1Held", "WbT1Held.esp"), TiltedRefWorld.Ref, after));
     }
 
     /// <summary>Refused calls leave no stray file anywhere: a commit whose drawn placement is stale (not the load
@@ -203,13 +203,13 @@ public sealed partial class InProcessStrictTests
     {
         using var w = new TiltedRefWorld();
         var o = NewOut(w.Root);
-        var foreign = Path.Combine(o, "houseCARL - WbT1Taken");
+        var foreign = Path.Combine(o, "SkyWright - WbT1Taken");
         Directory.CreateDirectory(foreign);
         File.WriteAllText(Path.Combine(foreign, "WbT1Taken.esp"), "another tool's bytes");
         await using var p = Open(w, o);
         var edit = new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, Drawn with { Position = new Vec3(610, -256, 64) }) };
         await p.CommitAsync(edit, "WbT1Owned", dryRun: false);
-        var owned = Path.Combine(o, "houseCARL - WbT1Owned");
+        var owned = Path.Combine(o, "SkyWright - WbT1Owned");
         var existing = Contents(foreign, owned);
         var foreignSaid = await Record(() => p.CommitAsync(edit, "WbT1Taken", dryRun: false));
         var ownedSaid = await Record(() => p.CommitAsync(edit, "WbT1Owned", dryRun: false));
@@ -218,9 +218,151 @@ public sealed partial class InProcessStrictTests
         // what the writer did instead, as the pin does it: each name taken gets a new folder beside it
         var folders = Directory.GetDirectories(o).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
         Assert.True(folders.Count == 4, $"folders after the two writes: {string.Join(", ", folders)}; the writer said: {foreignSaid} | {ownedSaid}");
-        foreach (var f in folders.Except(new[] { "houseCARL - WbT1Taken", "houseCARL - WbT1Owned" }))
+        foreach (var f in folders.Except(new[] { "SkyWright - WbT1Taken", "SkyWright - WbT1Owned" }))
             Assert.Single(Directory.GetFiles(Path.Combine(o, f!), "*.esp"));
 
         static async Task<string> Record(Func<Task<string>> call) { try { return await call(); } catch (InvalidOperationException ex) { return "refused: " + ex.Message; } }
+    }
+
+    /// <summary>The tier-2 recorder (Python) spells the patch-folder prefix itself, to read back what the writer made;
+    /// its spelling must be the owner's. Rejects a recorder line left on another prefix.</summary>
+    [Fact]
+    public void The_tier2_recorder_spells_the_patch_folder_prefix_as_its_owner_does()
+    {
+        var record = Path.Combine(HarnessShared.CheckoutLayout.FindRoot()!, "_geometry-harness", "tier2", "record.py");
+        Assert.Contains($"PATCH_FOLDER_PREFIX = \"{SkyWright.Core.HousecarlOwnerMeta.FolderPrefix}\"", File.ReadAllText(record));
+    }
+
+    [Fact]
+    public async Task An_old_generated_marker_cannot_extend_or_undo_and_the_app_requires_a_fresh_plugin_name()
+    {
+        using var w = new TiltedRefWorld();
+        var mods = Path.Combine(w.Instance, "mods");
+        var pose = Drawn with { Position = new Vec3(610, -256, 64) };
+        await using (var seed = Open(w, mods))
+            await seed.CommitAsync([new PendingEdit(TiltedRefWorld.Ref, Drawn, pose)], "Legacy", dryRun: false);
+        var legacy = Path.Combine(mods, "houseCARL - Legacy");
+        Directory.Move(Path.Combine(mods, "SkyWright - Legacy"), legacy);
+        File.WriteAllText(Path.Combine(legacy, "meta.ini"),
+            "[General]\r\ncomments=Generated by houseCARL - load-order patch\r\n[houseCARL]\r\ngenerated=true\r\nplugin=Legacy.esp\r\ncreated=2020-01-01T00:00:00Z\r\n");
+        var profile = Path.Combine(w.Instance, "profiles", "Default");
+        File.AppendAllText(Path.Combine(profile, "modlist.txt"), "+houseCARL - Legacy\r\n");
+        File.AppendAllText(Path.Combine(profile, "plugins.txt"), "*Legacy.esp\r\n");
+        File.AppendAllText(Path.Combine(profile, "loadorder.txt"), "Legacy.esp\r\n");
+        var occupied = Path.Combine(mods, "SkyWright - Taken");
+        Directory.CreateDirectory(occupied);
+        File.WriteAllText(Path.Combine(occupied, "Taken.esp"), "another tool's untouched bytes");
+        var before = Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories)
+            .ToDictionary(p => p, File.ReadAllBytes);
+        void ExistingBytesHold()
+        {
+            foreach (var (path, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(path));
+        }
+        void NothingWritten()
+        {
+            Assert.Equal(before.Keys.Order(StringComparer.Ordinal), Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+            ExistingBytesHold();
+        }
+
+        // Reopen the actual writer; neither named nor absolute into= may adopt the old marker.
+        await using var p = Open(w, mods);
+        var edit = new[] { new PendingEdit(TiltedRefWorld.Ref, pose, pose with { Position = new Vec3(620, -256, 64) }) };
+        // An absolute folder without the mark: the sentence states the absent mark and the refusal, and does not say who
+        // wrote the folder (a navmesh repair's own folder carries no patch mark either). One sentence, extend and undo.
+        var byPath = $"the folder '{legacy}' carries no SkyWright patch mark (another tool's folder, or one SkyWright made for a navmesh repair), so SkyWright will not change or undo it; write a new patch instead, or disable or remove that folder in MO2 yourself.";
+        foreach (var into in new[] { Path.GetFileName(legacy), legacy })
+        {
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CommitAsync(edit, "unused", dryRun: false, into: into));
+            if (into == legacy) Assert.Contains(byPath, ex.Message);
+            else Assert.Contains($"cannot extend: mod folder '{into}' carries no SkyWright patch mark (another tool's folder, or one SkyWright made for a navmesh repair), so SkyWright will not write into it", ex.Message);
+            Assert.DoesNotContain("written by SkyWright", ex.Message);
+            Assert.Contains("SkyWright", ex.Message);
+            Assert.DoesNotContain("generated=true", ex.Message);
+            Assert.DoesNotContain('\n', ex.Message);
+            NothingWritten();
+        }
+        // the undo says it will not undo a folder without the mark, and what the modder can do instead
+        var undo = await Assert.ThrowsAsync<InvalidOperationException>(() => p.RevertWrittenAsync(TiltedRefWorld.Ref, legacy));
+        Assert.Contains(byPath, undo.Message);
+        Assert.DoesNotContain("written by SkyWright", undo.Message);
+        Assert.DoesNotContain("cannot extend", undo.Message);
+        Assert.DoesNotContain('\n', undo.Message);
+        NothingWritten();
+        foreach (var name in new[] { "Legacy", "Taken" })
+        {
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CommitStagedAsync(edit, name, dryRun: false, _ => false));
+            Assert.Contains("write to a new patch name", ex.Message);
+            NothingWritten();
+        }
+
+        await p.CommitStagedAsync(edit, "Fresh", dryRun: false, _ => false);
+        var fresh = Path.Combine(mods, "SkyWright - Fresh");
+        Assert.Empty(PatchFaults(Path.Combine(fresh, "Fresh.esp"), TiltedRefWorld.Ref, edit[0].After));
+        Assert.True(SkyWright.Core.HousecarlOwnerMeta.MarksOwned(fresh));
+        ExistingBytesHold(); // This writer creates output only; no profile entry is added or changed.
+        Assert.Equal(new[] { Path.Combine(fresh, "Fresh.esp"), Path.Combine(fresh, "meta.ini") }.Order(StringComparer.Ordinal),
+            Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).Except(before.Keys).Order(StringComparer.Ordinal));
+        var written = Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).ToHashSet(StringComparer.Ordinal);
+
+        // The record lane's default name over the old folder: Legacy.esp is active there, so the new patch is suffixed.
+        var said = await p.CallAsync("housecarl_apply", new() { ["ops"] = PatchWriter.Ops(edit), ["patch"] = "Legacy" });
+        var suffixed = Path.Combine(mods, "SkyWright - Legacy_001");
+        Assert.Contains("wrote Legacy_001.esp", said);
+        Assert.Equal(new[] { Path.Combine(suffixed, "Legacy_001.esp"), Path.Combine(suffixed, "meta.ini") }.Order(StringComparer.Ordinal),
+            Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).Except(written).Order(StringComparer.Ordinal));
+        ExistingBytesHold();
+        written = Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).ToHashSet(StringComparer.Ordinal);
+
+        // A rider (placed files) into= the old folder is refused by the same mark, before any file is read or written.
+        using (var svc = SkyWright.Patch.HousecarlCalls.Open(w.DataDir, mods, profile, Path.Combine(w.Root, "hcdata-rider"), TestCorpus.Path))
+        {
+            var placed = svc.PlaceAssets(new[] { new SkyWright.Patch.PlaceRequest(@"meshes\hcwb\box.nif", null) }, null, Path.GetFileName(legacy));
+            Assert.StartsWith($"cannot extend: mod folder '{Path.GetFileName(legacy)}' carries no SkyWright patch mark", placed.Error);
+        }
+        Assert.Equal(written.Order(StringComparer.Ordinal), Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+        ExistingBytesHold();
+    }
+
+    /// <summary>An old-mark folder holding Foo.esp that the load order does NOT load: a new patch named Foo is refused,
+    /// never written as a second Foo.esp. With a readable mod list the shadow sweep says so; without one (no mod named in
+    /// modlist.txt, the plugins in the game's Data) the mods folder's copy keeps the name all the same. Nothing is written.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_disabled_plugin_in_an_old_mark_folder_keeps_its_name_from_a_second_copy(bool readableModList)
+    {
+        using var w = new TiltedRefWorld();
+        var mods = Path.Combine(w.Instance, "mods");
+        var profile = Path.Combine(w.Instance, "profiles", "Default");
+        if (!readableModList)
+        {
+            File.Copy(Path.Combine(mods, "WorldMod", TiltedRefWorld.Master.FileName.String), Path.Combine(w.DataDir, TiltedRefWorld.Master.FileName.String));
+            File.WriteAllText(Path.Combine(profile, "modlist.txt"), "# header\r\n");
+        }
+        var pose = Drawn with { Position = new Vec3(610, -256, 64) };
+        await using (var seed = Open(w, mods))
+            await seed.CommitAsync([new PendingEdit(TiltedRefWorld.Ref, Drawn, pose)], "Foo", dryRun: false);
+        var old = Path.Combine(mods, "houseCARL - Foo");
+        Directory.Move(Path.Combine(mods, "SkyWright - Foo"), old);
+        File.WriteAllText(Path.Combine(old, "meta.ini"), "[houseCARL]\r\ngenerated=true\r\nplugin=Foo.esp\r\n");
+        if (readableModList)
+        {
+            File.AppendAllText(Path.Combine(profile, "modlist.txt"), "+houseCARL - Foo\r\n");
+            File.AppendAllText(Path.Combine(profile, "plugins.txt"), "Foo.esp\r\n");   // listed, not ticked
+            File.AppendAllText(Path.Combine(profile, "loadorder.txt"), "Foo.esp\r\n");
+        }
+        var before = Directory.GetFiles(w.Root, "*", SearchOption.AllDirectories).Where(f => !f.Contains("hcdata", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(f => f, File.ReadAllBytes);
+
+        await using var p = Open(w, mods);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            p.CallAsync("housecarl_apply", new() { ["ops"] = PatchWriter.Ops([new PendingEdit(TiltedRefWorld.Ref, Drawn, pose)]), ["patch"] = "Foo" }));
+        Assert.StartsWith("SkyWright refused the write: cannot write 'Foo.esp': ", ex.Message);
+        Assert.Contains(readableModList ? "which the load order is not loading"
+            : "the mod folder 'houseCARL - Foo' already holds a 'Foo.esp', and SkyWright cannot read your profile's mod list", ex.Message);
+        Assert.DoesNotContain('\n', ex.Message);
+        Assert.False(Directory.Exists(Path.Combine(mods, "SkyWright - Foo")));
+        foreach (var (path, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.Empty(Directory.GetFiles(mods, "Foo.esp", SearchOption.AllDirectories).Where(f => !f.StartsWith(old, StringComparison.OrdinalIgnoreCase)));
     }
 }

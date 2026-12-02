@@ -30,6 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))  # the module's folder
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
+import renamed_environment  # noqa: E402  the owner of SkyWright's renamed settings
 
 _spec = importlib.util.spec_from_file_location("evalpipeline_capture_under_test", HERE.parent / "evalpipeline.py")
 EP = importlib.util.module_from_spec(_spec)
@@ -133,11 +134,12 @@ def run_row(c: dict):
                 Path(ledger_dir).mkdir(parents=True, exist_ok=True)
                 (Path(ledger_dir) / f"{op}.txt").write_text("$ import\n(exit 0, 0.1s)\n\n", encoding="utf-8")
             return {"exitCode": next(imports)}
-        saved, saved_env = EP.child, os.environ.get("HOUSECARL_RECORD_READER_CMD")
-        if c["envReader"] is None:
-            os.environ.pop("HOUSECARL_RECORD_READER_CMD", None)
-        else:
-            os.environ["HOUSECARL_RECORD_READER_CMD"] = c["envReader"]
+        # the row's reader variable alone: its old name is out of the way for this call, and both come back after
+        reader_names = ("SKYWRIGHT_RECORD_READER_CMD", renamed_environment.NAMES["SKYWRIGHT_RECORD_READER_CMD"])
+        saved, saved_env = EP.child, {n: os.environ.get(n) for n in reader_names}
+        renamed_environment.suppress(os.environ, "SKYWRIGHT_RECORD_READER_CMD")
+        if c["envReader"] is not None:
+            os.environ["SKYWRIGHT_RECORD_READER_CMD"] = c["envReader"]
         out, refusal, got = io.StringIO(), None, (None, [])
         EP.child = child
         try:
@@ -147,10 +149,11 @@ def run_row(c: dict):
             refusal = root.mask(str(r))
         finally:
             EP.child = saved
-            if saved_env is None:
-                os.environ.pop("HOUSECARL_RECORD_READER_CMD", None)
-            else:
-                os.environ["HOUSECARL_RECORD_READER_CMD"] = saved_env
+            for name, value in saved_env.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
         record = (sdir / "records.json").read_text(encoding="utf-8") if (sdir / "records.json").is_file() else None
         folders = sorted(EP.fwd(p.relative_to(run)) for p in sdir.rglob("*") if p.is_dir())
         why = (wrong[0] if wrong else None) or same("refusal", refusal, c["refusal"]) or same("children", started, c["started"]) \
@@ -354,7 +357,7 @@ def case_default_reader():
     # Only command selection changed; imports, outputs and all other launch arguments stay the same.
     argv = row["started"][0]["argv"]
     with patch.dict(os.environ):
-        os.environ.pop("HOUSECARL_RECORD_READER_CMD", None)
+        renamed_environment.suppress(os.environ, "SKYWRIGHT_RECORD_READER_CMD")
         argv[argv.index("--reader-cmd") + 1] = SW.reader_command()
         return run_row(row)
 

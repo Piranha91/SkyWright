@@ -71,11 +71,11 @@ public static class ForkWarning
         if (uniform && sole is not null)
             remedy = fresh
                 ? $"pass into=\"{sole}\" to build on that copy instead."
-                : $"to build on that copy instead, pass into=\"{sole}\" if it is a houseCARL patch, else in_place=\"{sole}\".";
+                : $"to build on that copy instead, pass into=\"{sole}\" if it is a SkyWright patch, else in_place=\"{sole}\".";
         else
             remedy = "they do not all answer to the same plugin, so route each record into whichever of those " +
                      "loads last over it" +
-                     (fresh ? "" : " (into= if it is a houseCARL patch, else in_place=)") +
+                     (fresh ? "" : " (into= if it is a SkyWright patch, else in_place=)") +
                      " — read the conflict tree (project.form='tree') to see which.";
         return $"{subject} already overridden by {Names(names)} — {middle}; {remedy}";
     }

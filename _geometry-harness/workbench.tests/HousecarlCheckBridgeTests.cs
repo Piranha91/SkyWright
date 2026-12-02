@@ -24,6 +24,6 @@ public sealed class HousecarlCheckBridgeTests
         Assert.Equal(0, errors.GetProperty("dangling").GetInt32());
 
         var ex = Assert.Throws<InvalidOperationException>(() => HousecarlCalls.Invoke(svc, ToolNames.NexusSearch, new Dictionary<string, object?>()));
-        Assert.Equal("houseCARL's housecarl_nexus_search is not one this program calls in process; this is a fault in SkyWright.", ex.Message);
+        Assert.Equal("SkyWright's housecarl_nexus_search is not one this program calls in process; this is a fault in SkyWright.", ex.Message);
     }
 }

@@ -42,7 +42,7 @@ public sealed class RecheckProofTests
             });
             Assert.False(said.TrimStart().StartsWith("error:"), said);
         }
-        b.Folder = Path.Combine(o, "houseCARL - WbRe");
+        b.Folder = Path.Combine(o, "SkyWright - WbRe");
         b.Bundle = Path.Combine(w.Root, "bundle");
         Directory.CreateDirectory(Path.Combine(b.Bundle, "receipts")); Directory.CreateDirectory(Path.Combine(b.Bundle, "candidates"));
         File.WriteAllText(Path.Combine(b.Bundle, "plan.json"), """{"planId":"p","reviewArm":"candidate-01","arms":[{"armId":"candidate-01","kind":"candidate","candidateFile":"candidate-01.json"}]}""");

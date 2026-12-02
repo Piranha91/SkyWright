@@ -610,7 +610,7 @@ control file (`required`), a receipt output dropped from the manifest's evidence
 
 **Q42's demo bundle** is verified as A-1's integration input, **copied to a temp directory first** — `verify-bundle`
 writes `verify.json` into the directory it verifies, so the original artifact is never verified in place. It is
-untracked and lives only in the main checkout; when the path (or `HOUSECARL_EVALRUN_DEMO_BUNDLE`) is absent the case
+untracked and lives only in the main checkout; when the path (or `SKYWRIGHT_EVALRUN_DEMO_BUNDLE`) is absent the case
 prints a NOTE and the rule stays covered by the synthetic `bundleSchema` 1 copy above.
 
 ## 15. `case-15-portable-incomplete` — portable, valid, and honestly incomplete
