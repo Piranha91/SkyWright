@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace SkyWright.Core;
@@ -13,10 +14,12 @@ public static class PluginEditNote
     /// is not published); of 711 plugins in the lab none carried a longer one, and one carried exactly this many.</summary>
     public const int MaxDescriptionBytes = 512;
 
-    static readonly Regex Earlier = new(@"^Edited by SkyWright \d{4}-\d{2}-\d{2}\.$", RegexOptions.CultureInvariant);
+    // [0-9], not \d: the line is always written in ASCII digits (Line), and \d would also take other scripts' digits
+    static readonly Regex Earlier = new(@"^Edited by SkyWright [0-9]{4}-[0-9]{2}-[0-9]{2}\.$", RegexOptions.CultureInvariant);
 
-    /// <summary>The line for a write on <paramref name="when"/>'s day.</summary>
-    public static string Line(DateTime when) => $"Edited by SkyWright {when:yyyy-MM-dd}.";
+    /// <summary>The line for a write on <paramref name="when"/>'s day, always the Gregorian date in ASCII digits whatever
+    /// calendar the machine's culture uses (a Thai or Saudi Windows would otherwise write a Buddhist or Hijri year).</summary>
+    public static string Line(DateTime when) => "Edited by SkyWright " + when.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".";
 
     /// <summary><paramref name="description"/> with <paramref name="line"/> as its last line: an earlier note there is
     /// replaced, anything else is kept whole and the line goes on a line of its own after it. Null when the result, counted

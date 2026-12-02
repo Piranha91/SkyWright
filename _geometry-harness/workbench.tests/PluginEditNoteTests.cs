@@ -214,6 +214,24 @@ public sealed class PluginEditNoteTests : IDisposable
         Assert.Equal(Authors, Header(_w.EditPath).Description);
     }
 
+    [Theory]
+    [InlineData("th-TH")]   // Buddhist calendar by default
+    [InlineData("ar-SA")]   // Um al-Qura (Hijri) calendar by default
+    [InlineData("fa-IR")]   // Persian calendar by default
+    public void The_date_is_the_Gregorian_one_whatever_the_machines_calendar(string culture)
+    {
+        var was = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(culture);
+            Assert.Equal("Edited by SkyWright 2026-12-02.", PluginEditNote.Line(new DateTime(2026, 12, 2, 23, 59, 0)));
+            // and a line written so is recognised as the earlier note by a later write under the same culture
+            Assert.Equal("A.\r\nEdited by SkyWright 2027-01-05.",
+                         PluginEditNote.With("A.\r\nEdited by SkyWright 2026-12-02.", PluginEditNote.Line(new DateTime(2027, 1, 5)), s => s.Length));
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = was; }
+    }
+
     [Fact]
     public async Task The_dry_run_writes_no_note()
     {
