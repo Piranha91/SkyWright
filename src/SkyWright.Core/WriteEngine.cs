@@ -1440,8 +1440,13 @@ public static class WriteEngine
     /// <summary>Serialize a plugin edited IN PLACE back over ITSELF. DELIBERATELY NOT <see cref="WritePatch"/>: no
     /// baseline force-include and no floor, because this re-emits an EXISTING authored plugin. The caller MUST have
     /// released every overlay it holds on the target; see docs/architecture/write-path.md.</summary>
-    public static void WriteInPlace(SkyrimMod targetMod, IReadOnlyList<ISkyrimModGetter> ownMasters, string outputPath,
-                                    string? dataDir, Func<FormKey, bool>? isFaction, IReadOnlyList<ModKey>? carriedMasters = null)
+    /// <para><paramref name="editedOn"/>: a write into a plugin of the modder's (not a patch SkyWright owns) leaves
+    /// <see cref="PluginEditNote"/>'s line for that day in the header it serializes, so the note is part of what was
+    /// written; returns <see cref="PluginEditNote.NoRoom"/> when the line does not fit (the description then stays as it
+    /// was), else null.</para>
+    public static string? WriteInPlace(SkyrimMod targetMod, IReadOnlyList<ISkyrimModGetter> ownMasters, string outputPath,
+                                       string? dataDir, Func<FormKey, bool>? isFaction, IReadOnlyList<ModKey>? carriedMasters = null,
+                                       DateTime? editedOn = null)
     {
         var expected = targetMod.ModKey.FileName.String;
         var actual = Path.GetFileName(outputPath);
@@ -1459,6 +1464,15 @@ public static class WriteEngine
         var ordered = ownMasters as ISkyrimModGetter[] ?? ownMasters.ToArray();
         // Same composed-null-arm serialize guard as WritePatch — an in-place edit can compose a record too.
         if (isFaction is not null) OwnerRanks.Settle(targetMod, isFaction);
+        // The note, counted in the encoding this same serialize writes the header's text in.
+        string? noRoom = null;
+        if (editedOn is { } day)
+        {
+            var encoding = PluginTextEncoding.WriteInPlace(outputPath).NonTranslated;
+            if (PluginEditNote.With(targetMod.ModHeader.Description, PluginEditNote.Line(day), s => encoding.GetByteCount(s)) is { } noted)
+                targetMod.ModHeader.Description = noted;
+            else noRoom = PluginEditNote.NoRoom(actual);
+        }
         string staged;
         try
         {
@@ -1476,6 +1490,7 @@ public static class WriteEngine
         catch (Exception ex) when (RootNullArm(ex) is { } nre) { SkyWright.Core.MemoryFailure.ThrowIfOutOfMemory(ex); throw new NullArmSerializeException(nre); }
         // A localized target never reaches here, so the serialize emitted no tables and this is a single-file swap.
         CommitStagedPatch(staged, outputPath);
+        return noRoom;
     }
 
     /// <summary>Is the plugin at <paramref name="path"/> flagged LOCALIZED — three answers, not a bool, which would

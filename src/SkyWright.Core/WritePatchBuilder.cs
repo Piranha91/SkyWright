@@ -930,7 +930,8 @@ public static class WritePatchBuilder
 
         // --- Phase 4: re-serialize the WHOLE target over itself via WriteInPlace, self-lock first, against the WHOLE known-master set. ---
         session.ReleaseOverlay(fileName);
-        try { WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters); }
+        string? noNote;   // the header's note goes out in this same serialize (PluginEditNote); its sentence when it does not fit
+        try { noNote = WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters, editedOn: DateTime.Now); }
         catch (MissingModException ex)
         {
             // This arm fires FIRST, so an unopenable-but-ACTIVE master lands here and prefers the named cause over "NOT active".
@@ -972,7 +973,7 @@ public static class WritePatchBuilder
 
         return new PatchOutcome(true, null, targetPath, false, masters, reported, bytes)
             { ReadBack = readBack, InPlace = true, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
-              Note = JoinNotes(linkNote, MasterGrowNote(fileName, mastersBefore, masters)), ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
+              Note = JoinNotes(JoinNotes(linkNote, MasterGrowNote(fileName, mastersBefore, masters)), noNote), ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
     }
 
     /// <summary>The re-sort note when a write GREW the target's master header, since a plugin loads only AFTER its masters.</summary>
@@ -1320,6 +1321,7 @@ public static class WritePatchBuilder
                 + string.Join("\n  - ", problems));
         // The target's OWN declared masters, opened once for both the round-trip check and the Phase-5 write.
         var masterOverlays = new List<IDisposable>();
+        string? noNote = null;   // the header note's sentence when it does not fit (PluginEditNote)
         try
         {
             ISkyrimModGetter[] ownMasters = ResolveOwnMasters(view, targetMod, masterOverlays, out var missing);
@@ -1347,7 +1349,7 @@ public static class WritePatchBuilder
 
             // --- Phase 5: re-serialize the target over itself against its OWN declared masters, self-lock first. ---
             session.ReleaseOverlay(fileName);
-            try { WriteEngine.WriteInPlace(targetMod, ownMasters, targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view)); }
+            try { noNote = WriteEngine.WriteInPlace(targetMod, ownMasters, targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), editedOn: DateTime.Now); }
             // The localized-target refusal names its own whole sentence, which this lane's lead would contradict.
             catch (LocalizedTargetUnsupportedException ex) { return RemovalOutcome.Fail(ex.Message); }
             catch (Exception ex)
@@ -1379,7 +1381,7 @@ public static class WritePatchBuilder
         catch (Exception ex) { return RemovalOutcome.Fail($"records removed + written but '{fileName}' could not be re-opened to verify: {ex.Message}"); }
         finally { (back as IDisposable)?.Dispose(); }
 
-        return new RemovalOutcome(true, null, targetPath, toRemove, masters, remaining, bytes) { InPlace = true };
+        return new RemovalOutcome(true, null, targetPath, toRemove, masters, remaining, bytes) { InPlace = true, Note = noNote };
     }
 
     /// <summary>Phase-1 source resolution SHARED by the two forward lanes, off ONE captured view, collecting ALL problems.</summary>
@@ -1620,7 +1622,8 @@ public static class WritePatchBuilder
 
         // --- Phase 4: re-serialize over the original (WriteInPlace, whole known-master set; the self-lock first, atomic swap). ---
         session.ReleaseOverlay(fileName);
-        try { WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters); }
+        string? noNote;   // the header's note goes out in this same serialize (PluginEditNote); its sentence when it does not fit
+        try { noNote = WriteEngine.WriteInPlace(targetMod, session.AllMastersExcept(fileName), targetPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters, editedOn: DateTime.Now); }
         catch (MissingModException ex)
         {
             // Same shadowing as the apply twin — see there.
@@ -1652,7 +1655,7 @@ public static class WritePatchBuilder
 
         return new ForwardOutcome(true, null, targetPath, false, forwarded, masters, bytes)
             { ReadBack = readBack, InPlace = true, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
-              Note = MasterGrowNote(fileName, mastersBefore, masters), ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
+              Note = JoinNotes(MasterGrowNote(fileName, mastersBefore, masters), noNote), ParentPlans = parentResult.Plans, ParentRecords = parentResult.Records };
     }
 
 
@@ -2226,6 +2229,9 @@ public static class WritePatchBuilder
         bool Success, string? Error, IReadOnlyList<string> Masters, int RecordsCopied, int RecordsRenumbered, long Bytes)
     {
         public static CompactBuildResult Fail(string error) => new(false, error, Array.Empty<string>(), 0, 0, 0);
+
+        /// <summary><see cref="PluginEditNote.NoRoom"/> when a compaction in place had no room for the header note; else null.</summary>
+        public string? NoNote { get; init; }
     }
 
     /// <summary>The round-trip check (#961) over the compact's target and each referencer it repoints; the first refusal, or null.</summary>
@@ -2302,6 +2308,7 @@ public static class WritePatchBuilder
 
         // 2. Resolve P's OWN declared masters to overlays; one absent from the active order is a loud refusal.
         var overlays = new List<IDisposable>();
+        string? noNote = null;
         try
         {
             var resolved = new List<ISkyrimModGetter>();
@@ -2324,8 +2331,11 @@ public static class WritePatchBuilder
                 }
                 overlays.Add((IDisposable)mov); resolved.Add(mov);
             }
-            // P′ is a fresh mod and never flagged localized, so its serialize emits no string tables.
-            try { WriteEngine.WriteInPlace(pPrime, resolved, outPath, dataDir, isFaction: null); }
+            // P′ is a fresh mod and never flagged localized, so its serialize emits no string tables. Written over the
+            // source, it is a write into the modder's plugin and carries the header note (P′'s header starts empty, so the
+            // source's own description is not in it: the compaction has never carried the header's author or description).
+            bool overSource = string.Equals(Path.GetFullPath(srcPath), Path.GetFullPath(outPath), StringComparison.OrdinalIgnoreCase);
+            try { noNote = WriteEngine.WriteInPlace(pPrime, resolved, outPath, dataDir, isFaction: null, editedOn: overSource ? DateTime.Now : null); }
             catch (Exception ex)
             {
                 MemoryFailure.ThrowIfOutOfMemory(ex);
@@ -2337,7 +2347,7 @@ public static class WritePatchBuilder
         finally { foreach (var d in overlays) { try { d.Dispose(); } catch { /* best-effort; never mask the write result */ } } }
 
         long bytes = 0; try { bytes = new FileInfo(outPath).Length; } catch { }
-        return new CompactBuildResult(true, null, declaredMasters, ren.RecordsCopied, ren.RecordsRenumbered, bytes);
+        return new CompactBuildResult(true, null, declaredMasters, ren.RecordsCopied, ren.RecordsRenumbered, bytes) { NoNote = noNote };
     }
 
     /// <summary>The result of the core merge build, or a refusal with the output UNTOUCHED.</summary>
@@ -2938,11 +2948,12 @@ public static class WritePatchBuilder
 
         // --- Phase 4: serialize ONCE with the full known-master set, behind the two-part active-patch self-lock. ---
         session.ReleaseOverlay(patchMod.ModKey.FileName.String);
+        string? noNote = null;   // in place: the header's note goes out in this same serialize (PluginEditNote); its sentence when it does not fit
         try
         {
             if (inPlace)
                 // Re-emit the WHOLE target over itself, counter preserved and no baseline force-include, against the same whole-master set.
-                WriteEngine.WriteInPlace(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters);
+                noNote = WriteEngine.WriteInPlace(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, resolver.DataDir, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters, editedOn: DateTime.Now);
             else
                 WriteEngine.WritePatch(patchMod, session.AllMastersExcept(patchMod.ModKey.FileName.String), outPath, isFaction: OwnerRanks.FactionIn(view), carriedMasters: parentResult.Masters);
         }
@@ -2970,7 +2981,7 @@ public static class WritePatchBuilder
         return new CreateOutcome(true, null, outPath, extend, created, masters, bytes)
         {
             ReadBack = readBack, InPlace = inPlace, Warning = JoinNotes(JoinNotes(forkWarning, parentResult.Warning), view.UnknownWriteWarning),
-            Note = JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters)),
+            Note = JoinNotes(JoinNotes(linkNote, mastersBefore is null ? null : MasterGrowNote(fileName, mastersBefore, masters)), noNote),
         };
     }
 

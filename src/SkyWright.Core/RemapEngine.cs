@@ -710,6 +710,9 @@ public static class RemapEngine
     public sealed record RepointResult(bool Success, string? Error, long Bytes, int RemapEntries)
     {
         public static RepointResult Fail(string error) => new(false, error, 0, 0);
+
+        /// <summary><see cref="PluginEditNote.NoRoom"/> when the repointed plugin's header had no room for the note; else null.</summary>
+        public string? NoNote { get; init; }
     }
 
     /// <summary>Which of <paramref name="pluginNames"/> are flagged LOCALIZED — the pre-flight for a repoint, run
@@ -779,6 +782,7 @@ public static class RemapEngine
         // The target's OWN declared masters as overlays in load order, the faithful re-serialize set WriteInPlace
         // hands Mutagen. They resolve FormID and master-table references only, never localized strings.
         var overlays = new List<IDisposable>();
+        string? noNote = null;
         try
         {
             var resolved = new List<ISkyrimModGetter>();
@@ -808,7 +812,8 @@ public static class RemapEngine
                 resolved.Add(ov);
             }
 
-            try { WriteEngine.WriteInPlace(targetMod, resolved, path, resolver.DataDir, isFaction: null); }
+            // a referencer of the modder's, rewritten in place: it carries the header note too (PluginEditNote)
+            try { noNote = WriteEngine.WriteInPlace(targetMod, resolved, path, resolver.DataDir, isFaction: null, editedOn: DateTime.Now); }
             // The localized-target refusal is its own sentence, and the generic arm below would misattribute it.
             catch (LocalizedTargetUnsupportedException ex) { return RepointResult.Fail(ex.Message); }
             catch (Exception ex)
@@ -822,6 +827,6 @@ public static class RemapEngine
 
         long bytes = 0;
         try { bytes = new FileInfo(path).Length; } catch { }
-        return new RepointResult(true, null, bytes, dict.Count);
+        return new RepointResult(true, null, bytes, dict.Count) { NoNote = noNote };
     }
 }

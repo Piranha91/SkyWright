@@ -156,14 +156,14 @@ internal sealed partial class RecordWrites
         var outcome = WritePatchBuilder.CreateRecordsInPlace(resolver, rulebook, specs, targetPath, targetName, fullReadback: true,
                                                              replaceExisting: replace);
 
-        // On success record the acknowledgement, run the same post-write checks the patch lane runs, then stamp the marker.
+        // On success record the acknowledgement and run the same post-write checks the patch lane runs. The header note
+        // went out in the write itself (the core's PluginEditNote).
         if (outcome.Success)
         {
             var ackNote = _host.InPlaceConsent.Persist(owesConsent, targetPath, "create");
             var enriched = EnrichWithCellShell(EnrichWithScriptCheck(EnrichWithVoiceCheck(outcome, resolver)));
-            var markerNote = MergeEditedInPlaceMarker(roots, Path.GetDirectoryName(targetPath));
-            // enriched.Note FIRST, as the other in-place lanes join: the core's master-grow note must survive.
-            var note = JoinNotes(enriched.Note, ackNote, markerNote);
+            // enriched.Note FIRST, as the other in-place lanes join: the core's master-grow note and header-note sentence must survive.
+            var note = JoinNotes(enriched.Note, ackNote);
             return note is not null ? enriched with { Note = note } : enriched;
         }
         return outcome;
