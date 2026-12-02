@@ -43,6 +43,22 @@ public static class RenamedEnvironment
             : null;
     }
 
+    /// <summary>A child's environment entries that leave it without these owned settings: each name and its old name
+    /// blanked, so a child on a machine that still sets the old name is not refused as old-only. The caller's own
+    /// environment is not read or changed.</summary>
+    public static IReadOnlyDictionary<string, string> Suppressed(params string[] names)
+    {
+        var env = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string name in names)
+        {
+            if (!Names.TryGetValue(name, out var old))
+                throw new ArgumentException($"{name} is not a renamed SkyWright setting; only those can be suppressed for a child.", nameof(names));
+            env[name] = "";
+            env[old] = "";
+        }
+        return env;
+    }
+
     public static string? Read(string name, Func<string, string?>? environment = null, Func<string, Exception>? refusal = null)
     {
         environment ??= Environment.GetEnvironmentVariable;
