@@ -30,10 +30,10 @@ SkyWright is in development. It is not released, and this repository is not yet 
 
 ## Build and run
 
-Requirements: Windows, the .NET 10 SDK, and git.
+Requirements: Windows, the .NET 10 SDK, the .NET 9 runtime (the rulebook generator, `SkyWright.Rulebook`, runs on it), and git.
 
 ```
-git clone --recurse-submodules <this repository>
+git clone <this repository>
 powershell -File scripts\build.ps1
 ```
 
@@ -71,9 +71,8 @@ Set `WB_MCP_PORT` to a port number to serve the app's state tools (`workbench_st
 | `_geometry-harness/*.py`, `tests/`, `planeassess/` | Detector development tools and bundle enrichment, and their tests; not shipped in the app. They find built programs through `buildlayout.py` |
 | `integration/housecarl/` | The houseCARL integration module: tools for an AI that drives SkyWright (the AI-driven evaluation of a lab entry, which runs runcontrol for census to bundle and captures its records; the report, reel, narration and capture Python; the evaluation settings and the model agents; the in-game switch flips; `lookprobe`) and their data and tests. It uses SkyWright; nothing outside it refers into it (the `fence` guard). Its own solution builds to `integration\housecarl\bin\<Configuration>\` (its own probes and tools, with no bundled houseCARL server), never into the app's build folder, and its Python finds SkyWright and the module's own build through `skywright_paths.py` |
 | `src/SkyWright.Engine/`, `src/SkyWright.Engine.Tests/` | The engine the probes and the app share: reading the world (placements, land heights, archive reads, what stands near a reference), geometry, contact, navmesh, Havok, reach, and the child runner, on `SkyWright.Core`, and its tests |
-| `src/SkyWright.Guards/` | Checks a build and the unit tests do not reach: `harness-suites` runs the Python suites and the probes' self-tests (the module's too); `run-coverage` and `tool-index` check `docs/run-coverage.json` and `docs/TOOLS.md` through houseCARL's generator; `fence` checks that nothing outside `integration/housecarl/` refers into it and that nothing reads houseCARL's reporting or compatibility skill folders or its agents; `child-runner` runs the engine's child runner on real children and the real clock; `no-console-windows` checks that every program SkyWright starts has no console window of its own (in the source, and live from a parent with no console) |
+| `src/SkyWright.Guards/` | Checks a build and the unit tests do not reach: `harness-suites` runs the Python suites and the probes' self-tests (the module's too); `run-coverage` and `tool-index` check `docs/run-coverage.json` and `docs/TOOLS.md` by SkyWright's own rules; `fence` checks that nothing outside `integration/housecarl/` refers into it and that nothing reads houseCARL's reporting or compatibility skill folders or its agents; `child-runner` runs the engine's child runner on real children and the real clock; `no-console-windows` checks that every program SkyWright starts has no console window of its own (in the source, and live from a parent with no console) |
 | `data/` | The check registry, the severity table, the grouping of review rows, the record field scope and the overlap triage policy |
-| `external/houseCARL/` | houseCARL, pinned as a git submodule: its server (which writes patches), which the app's server-contract tests start, and its generator, which `run-coverage` and `tool-index` run |
 | `scripts/build.ps1` | Builds the rulebook when missing, then Debug and Release, each with the integration module |
 | `scripts/runlog.py` | SkyWright's run log for Python tools: the same records `SkyWright.RunLog` writes |
 | `docs/clash-list-format.md` | The clash list format: clashes an AI, a script or a person writes for SkyWright to list and show |
