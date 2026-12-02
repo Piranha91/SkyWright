@@ -138,6 +138,33 @@ public sealed class ScanCloseTests
         Assert.NotNull(run.Wait());
     }
 
+    /// <summary>Review of round 8, should-fix 8: when Windows will not make the app's job at all, for any reason (here access
+    /// denied, error 5, which a program that cannot be started also gives), the scan runs untied and Details says why, as
+    /// when Windows will not put it in the job; the scan is not refused.</summary>
+    [Fact]
+    public void AJobWindowsWillNotMakeLetsTheScanRunUntied()
+    {
+        var appJob = typeof(Launcher).GetField("_appJob", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var held = appJob.GetValue(null);
+        var make = Launcher.MakeAppJob;
+        appJob.SetValue(null, null);
+        Launcher.MakeAppJob = () => throw new System.ComponentModel.Win32Exception(5, "Windows would not create a job object for the scan");
+        try
+        {
+            Launcher.Launched? run = null;
+            var ex = Record.Exception(() => run = Launcher.Launch(Cmd("echo hello")));
+            Assert.Null(ex);
+            using (run)
+            {
+                Assert.StartsWith("Windows would not create a job object for the scan (Windows error 5), so this scan would keep running", run!.Untied);
+                Assert.Equal("hello", run.Out.ReadLine());
+                Assert.Equal(0, run.Wait());
+            }
+            Assert.Null(appJob.GetValue(null));   // the next scan tries again
+        }
+        finally { Launcher.MakeAppJob = make; appJob.SetValue(null, held); }
+    }
+
     /// <summary>Review of round 7, should-fix 7: when Windows will not put the scan in the app's job, it runs untied, Details
     /// says why, and the close question does not promise that closing stops what it cannot keep stopped.</summary>
     [Fact]

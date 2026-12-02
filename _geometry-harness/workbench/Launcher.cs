@@ -614,6 +614,8 @@ internal sealed class Launcher : IAsyncDisposable
     /// still being written by a scan that outlived its window: Continue and a later start read only a scan this window ran.</summary>
     static SkyWright.Engine.ChildRunner.KillOnCloseJob? _appJob;
     static readonly object _jobGate = new();
+    /// <summary>How the app's job is made (a test makes it fail).</summary>
+    internal static Func<SkyWright.Engine.ChildRunner.KillOnCloseJob> MakeAppJob = SkyWright.Engine.ChildRunner.KillOnCloseJob.Create;
 
     /// <summary>A scan's program as <see cref="Launch"/> started it: its process, its output and error, its exit, and why it
     /// is not in SkyWright's job (null when it is).</summary>
@@ -634,11 +636,13 @@ internal sealed class Launcher : IAsyncDisposable
     /// the one sentence Details shows (the scan then would outlive a SkyWright that ends without closing its window).</summary>
     internal static Launched Launch(System.Diagnostics.ProcessStartInfo psi)
     {
-        string? untied;
-        try
+        string? untied = null;
+        SkyWright.Engine.ChildRunner.KillOnCloseJob? job = null;
+        // a job Windows will not make, for any reason, leaves the scan untied, never refused (review of round 8, should-fix 8)
+        try { lock (_jobGate) job = _appJob ??= MakeAppJob(); }
+        catch (System.ComponentModel.Win32Exception ex) { untied = $"{ex.Message} (Windows error {ex.NativeErrorCode})"; }
+        if (job is not null) try
         {
-            SkyWright.Engine.ChildRunner.KillOnCloseJob job;
-            lock (_jobGate) job = _appJob ??= SkyWright.Engine.ChildRunner.KillOnCloseJob.Create();
             var env = psi.Environment.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value!, StringComparer.OrdinalIgnoreCase);
             var s = job.Start(new SkyWright.Engine.ChildJob("scan", new[] { psi.FileName }.Concat(psi.ArgumentList).ToList(),
                 string.IsNullOrEmpty(psi.WorkingDirectory) ? null : psi.WorkingDirectory, env));
