@@ -296,6 +296,25 @@ public sealed partial class InProcessStrictTests
         ExistingBytesHold(); // This writer creates output only; no profile entry is added or changed.
         Assert.Equal(new[] { Path.Combine(fresh, "Fresh.esp"), Path.Combine(fresh, "meta.ini") }.Order(StringComparer.Ordinal),
             Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).Except(before.Keys).Order(StringComparer.Ordinal));
+        var written = Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).ToHashSet(StringComparer.Ordinal);
+
+        // The record lane's default name over the old folder: Legacy.esp is active there, so the new patch is suffixed.
+        var said = await p.CallAsync("housecarl_apply", new() { ["ops"] = PatchWriter.Ops(edit), ["patch"] = "Legacy" });
+        var suffixed = Path.Combine(mods, "SkyWright - Legacy_001");
+        Assert.Contains("wrote Legacy_001.esp", said);
+        Assert.Equal(new[] { Path.Combine(suffixed, "Legacy_001.esp"), Path.Combine(suffixed, "meta.ini") }.Order(StringComparer.Ordinal),
+            Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).Except(written).Order(StringComparer.Ordinal));
+        ExistingBytesHold();
+        written = Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).ToHashSet(StringComparer.Ordinal);
+
+        // A rider (placed files) into= the old folder is refused by the same mark, before any file is read or written.
+        using (var svc = SkyWright.Patch.HousecarlCalls.Open(w.DataDir, mods, profile, Path.Combine(w.Root, "hcdata-rider"), TestCorpus.Path))
+        {
+            var placed = svc.PlaceAssets(new[] { new SkyWright.Patch.PlaceRequest(@"meshes\hcwb\box.nif", null) }, null, Path.GetFileName(legacy));
+            Assert.StartsWith($"cannot extend: mod folder '{Path.GetFileName(legacy)}' carries no SkyWright patch mark", placed.Error);
+        }
+        Assert.Equal(written.Order(StringComparer.Ordinal), Directory.GetFiles(w.Instance, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+        ExistingBytesHold();
     }
 
     /// <summary>An old-mark folder holding Foo.esp that the load order does NOT load: a new patch named Foo is refused,
