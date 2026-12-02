@@ -158,9 +158,11 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
             var asked = Asked();
             if (asked is not null)
             {
+                // Abort stops a running scan without asking it: the question says so
+                bool scan = Second is { Running: true };
                 var question = asked is Write w
-                    ? ExistingPlugin.CloseDuringWrite(w.Plugin, (w.Noted is { } n ? n.BackupPath is not null : w.Backups) ? ExistingPlugin.Underway.BackedUp : ExistingPlugin.Underway.NoBackup)
-                    : ExistingPlugin.CloseDuringWrite(((Patch)asked).Name, ExistingPlugin.Underway.Patch);
+                    ? ExistingPlugin.CloseDuringWrite(w.Plugin, (w.Noted is { } n ? n.BackupPath is not null : w.Backups) ? ExistingPlugin.Underway.BackedUp : ExistingPlugin.Underway.NoBackup, scan)
+                    : ExistingPlugin.CloseDuringWrite(((Patch)asked).Name, ExistingPlugin.Underway.Patch, scan);
                 if (_win.AskWrite(question))
                 {
                     _closeWhenEnded = false; _waitFor = null;

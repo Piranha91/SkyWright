@@ -492,12 +492,12 @@ internal static class ExistingPlugin
 
     /// <summary>The window's question when it is closed while a write into <paramref name="plugin"/> runs: what Abort does
     /// for that kind of write, and nothing it cannot do.</summary>
-    internal static string CloseDuringWrite(string plugin, Underway kind = Underway.BackedUp) => kind switch
+    internal static string CloseDuringWrite(string plugin, Underway kind = Underway.BackedUp, bool scan = false) => kind switch
     {
         Underway.NoBackup => $"A write into {plugin} is running, with no backup of it because Auto backups is off. Wait for it to end (the window then closes by itself), or abort it and close now: if the write had already changed {plugin}, SkyWright cannot put it back, and the next scene says what to do.",
         Underway.Patch => $"A write of the new patch {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: no plugin of yours is put back or changed by that, so when SkyWright starts again check {plugin} and write the edits again if they are not in it.",
         _ => $"A write into {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: SkyWright then puts {plugin} back from its backup if the write had changed it.",
-    };
+    } + (scan ? " A scan is running too: aborting also stops the scan and every check it started." : "");
 
     /// <summary>How long a forced close waits for a write already inside the writer to end: a choice (DESIGN.md), long
     /// enough for an ordinary write on a slow disk, short enough that a stuck writer cannot hold the window.</summary>
