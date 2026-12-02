@@ -141,6 +141,91 @@ public sealed class ScanCloseTests
         }
     }
 
+    // A scan step settles within this, whatever its programs do: the stated bound is 3 x CloseWait (tree, stop, output).
+    static readonly TimeSpan SettleBound = Launcher.CloseWait * 3 + TimeSpan.FromSeconds(5);
+
+    static Launcher.Launched LaunchCmd(string command) => Launcher.Launch(new ProcessStartInfo("cmd.exe")
+        { ArgumentList = { "/c", command }, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true });
+
+    static ChildRunner.KillOnCloseJob AppJob() => (ChildRunner.KillOnCloseJob)typeof(Launcher)
+        .GetField("_appJob", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+
+    [Fact]
+    public void A_scan_that_ends_leaving_a_program_running_settles_and_stops_it()
+    {
+        var l = new Launcher();
+        var logged = new List<string>();
+        using var run = LaunchCmd("start /b ping -n 120 127.0.0.1 >nul 2>nul & exit /b 0");
+        run.Log = line => { lock (logged) logged.Add(line); };
+        using var ping = PingIn(AppJob());
+        try
+        {
+            Assert.NotNull(ping);
+            var reading = new[] { Task.Run(() => run.Out.ReadToEnd()), Task.Run(() => run.Err.ReadToEnd()) };
+            var settle = Task.Run(() => l.WaitAndSettle(run, reading));
+            Assert.True(settle.Wait(SettleBound), $"the step settled within {SettleBound.TotalSeconds:0} s of a scan that left a program running");
+            Assert.Equal((true, (int?)0), settle.Result);
+            Assert.Equal("When the scan ended, a program it had started was still running 10 seconds later; SkyWright stopped it and made sure it has ended.", l.AfterScanNote);
+            Assert.True(ping!.WaitForExit(0), "the program left running was ended, by its own handle");
+            Assert.DoesNotContain("could not make sure", Assert.Throws<InvalidOperationException>(() => l.Run()).Message);   // a later scan is not blocked
+        }
+        finally { if (ping is { HasExited: false }) ping.Kill(); }
+    }
+
+    [Fact]
+    public void A_scan_that_ends_leaving_a_program_whose_stop_is_not_confirmed_settles_and_blocks_a_later_scan()
+    {
+        var l = new Launcher();
+        using var ended = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!;
+        ended.WaitForExit();
+        const string how = "job object terminated; a process's exit was NOT confirmed within the cleanup allowance";
+        var logged = new List<string>();
+        using var run = new Launcher.Launched
+        {
+            Process = ended, Out = TextReader.Null, Err = TextReader.Null, Wait = () => 0,
+            TreeEmpty = _ => false, StopTree = _ => (false, how), Log = line => { lock (logged) logged.Add(line); },
+        };
+        var settle = Task.Run(() => l.WaitAndSettle(run, Array.Empty<Task>()));
+        Assert.True(settle.Wait(SettleBound), $"the step settled within {SettleBound.TotalSeconds:0} s");
+        const string said = "When the scan ended, a program it had started was still running 10 seconds later; SkyWright told it to stop but could not "
+            + "make sure it has ended; the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of its programs "
+            + "is still running, then open it again to scan; any results this scan made are kept.";
+        Assert.Equal(said, l.AfterScanNote);
+        Assert.Equal(said, Assert.Throws<InvalidOperationException>(() => l.Run()).Message);
+        lock (logged) Assert.Contains(logged, line => line.Contains(how));
+    }
+
+    [Fact]
+    public async Task A_stop_that_cannot_confirm_the_scan_ended_settles_without_waiting_for_it()
+    {
+        var l = new Launcher();
+        using var p = Sleeper();
+        using var run = new Launcher.Launched
+        {
+            Process = p, Out = TextReader.Null, Err = TextReader.Null, Wait = () => { p.WaitForExit(); return 0; },
+            StopTree = _ => (false, "test: Windows could not confirm exit"),
+        };
+        typeof(Launcher).GetField("_activeRun", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(l, run);
+        var pending = new TaskCompletionSource();
+        typeof(Launcher).GetProperty(nameof(Launcher.RunTask), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, pending.Task);
+        try
+        {
+            l.AbortRun();
+            var settle = Task.Run(() => l.WaitAndSettle(run, Array.Empty<Task>()));
+            Assert.True(settle.Wait(SettleBound), $"the step settled within {SettleBound.TotalSeconds:0} s although the scan's program had not ended");
+            Assert.Equal((false, (int?)null), settle.Result);
+            Assert.False(p.HasExited);   // nothing claims it ended
+            await (Task)typeof(Launcher).GetField("_stopTask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(l)!;
+            Assert.Equal(Launcher.StopUnconfirmedLine, l.RunRefusal);
+        }
+        finally
+        {
+            pending.TrySetResult();
+            if (!p.HasExited) p.Kill(entireProcessTree: true);
+            await p.WaitForExitAsync();
+        }
+    }
+
     /// <summary>SkyWright's process ending (a crash, the task manager): Windows closes the job's last handle, which ends
     /// every process in it. Closing the handle here is that same event; the guard child-runner ends a real holder process.</summary>
     [Fact]

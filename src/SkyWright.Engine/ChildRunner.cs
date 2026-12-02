@@ -141,13 +141,10 @@ public sealed class ChildRunner
             /// <summary>Wait for the process to end; its exit code (unsigned codes as Windows gives them, as an int).</summary>
             public int? WaitForExit() => _launched.WaitForExit(null) is { } code ? unchecked((int)code) : null;
 
-            /// <summary>Wait for this launch and all descendants, including a child whose parent exited first.</summary>
-            public int? WaitForTreeExit()
-            {
-                var code = WaitForExit();
-                _launched.WaitEmpty(double.PositiveInfinity);
-                return code;
-            }
+            /// <summary>After the process ended: wait at most <paramref name="seconds"/> for the job to count no process of its
+            /// tree left (a descendant whose parent exited first included). True when it did; this is the job's count, not a
+            /// confirmed exit (that is <see cref="Stop"/>'s).</summary>
+            public bool WaitForTreeEmpty(double seconds) => _launched.WaitEmpty(Now() + seconds);
 
             /// <summary>Stop this launch and its descendants, confirming their process handles before returning success.</summary>
             public (bool Gone, string How) Stop(double allowance) => _launched.Stop(allowance);

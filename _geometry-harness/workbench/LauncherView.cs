@@ -497,6 +497,8 @@ internal static class LauncherView
         if (_started is { } st && _startedFolder == L.RunFolder) said.Add(st);
         if (!running && L.RunState == "refused" && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
         else if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
+        // a program the scan left running when it ended: whether SkyWright could make sure it was stopped (Launcher.WaitAndSettle)
+        if (!running && L.AfterScanNote is { } after) said.Add(after);
         // a finished scan: what every check did, counted as the finished line counts it, and what checks could not judge
         if (done)
         {

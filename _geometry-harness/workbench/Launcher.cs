@@ -657,6 +657,33 @@ internal sealed class Launcher : IAsyncDisposable
         internal required Func<double, (bool Gone, string How)> StopTree { get; init; }
         internal string? Untied { get; init; }
         internal IDisposable? Hold { get; init; }
+        /// <summary>After the scan's program ended: whether the job counted no program of its tree left within the given
+        /// seconds (the job's count, not a confirmed exit). An untied scan has no tree SkyWright can see: true.</summary>
+        internal Func<double, bool> TreeEmpty { get; init; } = _ => true;
+
+        /// <summary>Waits for the scan's own program to end: (true, its exit code). Never without limit after a stop was
+        /// asked: when the stop could not confirm the scan ended, (false, null) as soon as the stop has said so.</summary>
+        internal (bool Ended, int? Code) WaitForEnd()
+        {
+            while (true)
+            {
+                if (Process.WaitForExit(250)) return (true, Wait());
+                Task<(bool Gone, string How)>? stopping;
+                lock (_stopGate) stopping = _stopping;
+                if (stopping is { IsCompleted: true } && !stopping.Result.Gone) return (false, null);
+            }
+        }
+
+        /// <summary>After the scan's program ended by itself: "empty" when its tree emptied within <paramref name="seconds"/>;
+        /// otherwise what is left is stopped (<see cref="RequestStop"/>): "stopped" when every program was confirmed ended,
+        /// else "unconfirmed", with the stop's own note.</summary>
+        internal (string Outcome, string? How) Settle(double seconds)
+        {
+            if (TreeEmpty(seconds)) return ("empty", null);
+            var stopped = RequestStop().GetAwaiter().GetResult();
+            return (stopped.Gone ? "stopped" : "unconfirmed", stopped.How);
+        }
+
         /// <summary>Writes a line to the scan's log (set by the run that started it); null before then.</summary>
         internal Action<string>? Log { get; set; }
         /// <summary>A line for the scan's log; nothing when there is no log yet, or it is already closed.</summary>
@@ -708,7 +735,8 @@ internal sealed class Launcher : IAsyncDisposable
             var env = psi.Environment.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value!, StringComparer.OrdinalIgnoreCase);
             var s = job.Start(new SkyWright.Engine.ChildJob("scan", new[] { psi.FileName }.Concat(psi.ArgumentList).ToList(),
                 string.IsNullOrEmpty(psi.WorkingDirectory) ? null : psi.WorkingDirectory, env));
-            return new Launched { Process = s.Process, Out = s.StandardOutput, Err = s.StandardError, Wait = s.WaitForTreeExit, StopTree = s.Stop, Hold = s };
+            return new Launched { Process = s.Process, Out = s.StandardOutput, Err = s.StandardError,
+                Wait = s.WaitForExit, TreeEmpty = s.WaitForTreeEmpty, StopTree = s.Stop, Hold = s };
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is not (2 or 3 or 5))   // not a program missing or denied
         {
@@ -873,7 +901,7 @@ internal sealed class Launcher : IAsyncDisposable
     void StartCommands(string dir, IReadOnlyList<string> checks,
         IReadOnlyList<(System.Diagnostics.ProcessStartInfo Start, int[] Accepted)> steps, string bundle, string log)
     {
-        lock (_gate) { _stopTask = null; _stopRefusal = null; }
+        lock (_gate) { _stopTask = null; _stopRefusal = null; AfterScanNote = null; }
         // an aborted probe stays stopped: any later pass of it in this run is stopped as it starts
         _enforce?.Dispose();
         _enforce = new System.Threading.Timer(_ =>
@@ -907,8 +935,7 @@ internal sealed class Launcher : IAsyncDisposable
                     }
                     void Err(string line) { lock (w) w.WriteLine(line); if (line.Trim().Length > 0) RunLine = line; }
                     var reading = new[] { Task.Run(() => Pump(run.Out, Out)), Task.Run(() => Pump(run.Err, Err)) };
-                    int? code = run.Wait();
-                    Task.WaitAll(reading);
+                    var (_, code) = WaitAndSettle(run, reading);
                     Task? stopping;
                     lock (_gate) { stopping = _stopTask; _activeRun = null; }
                     stopping?.GetAwaiter().GetResult();
@@ -938,6 +965,47 @@ internal sealed class Launcher : IAsyncDisposable
             }
         }));
     }
+
+    /// <summary>What happened after the scan's program ended, when a program it had started was still running then (null
+    /// otherwise); Details shows it.</summary>
+    internal string? AfterScanNote { get; private set; }
+
+    /// <summary>One program of a scan, once started: wait for it to end and settle what it leaves, never without limit once
+    /// it ended or a stop could not confirm it: its tree has <see cref="CloseWait"/> to empty, a program still running then
+    /// is stopped (<see cref="CloseWait"/> more to confirm it), and its output gets <see cref="CloseWait"/> to close. A
+    /// program left running that was stopped and confirmed ended is said in <see cref="AfterScanNote"/>; one whose stop was
+    /// not confirmed is said there too and blocks a later scan as an unconfirmed Stop does. Nothing here says a program
+    /// ended that its own handle did not confirm.</summary>
+    internal (bool Ended, int? Code) WaitAndSettle(Launched run, Task[] reading)
+    {
+        var (ended, code) = run.WaitForEnd();
+        var wait = CloseWait.TotalSeconds.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        if (!Task.WaitAll(reading, CloseWait))
+            run.Note($"SkyWright: the scan's output was still open {wait} s after its program ended (a program it started may still hold it); it is no longer read.");
+        if (ended && !_groupAborted)
+        {
+            var (outcome, how) = run.Settle(CloseWait.TotalSeconds);
+            if (outcome == "stopped")
+            {
+                run.Note($"SkyWright: a program the scan started was still running {wait} s after the scan's program ended; it was stopped and its end confirmed ({how}).");
+                lock (_gate) AfterScanNote = LeftoverStoppedLine;
+            }
+            else if (outcome == "unconfirmed")
+            {
+                run.Note($"SkyWright: a program the scan started was still running {wait} s after the scan's program ended; its stop was not confirmed: {how}");
+                lock (_gate) { AfterScanNote = LeftoverUnconfirmedLine; _stopRefusal = LeftoverUnconfirmedLine; }
+            }
+        }
+        return (ended, code);
+    }
+
+    static string LeftoverStoppedLine =>
+        $"When the scan ended, a program it had started was still running {CloseWait.TotalSeconds:0} seconds later; SkyWright stopped it and made sure it has ended.";
+
+    static string LeftoverUnconfirmedLine =>
+        $"When the scan ended, a program it had started was still running {CloseWait.TotalSeconds:0} seconds later; SkyWright told it to stop but could not "
+        + "make sure it has ended; the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of its programs "
+        + "is still running, then open it again to scan; any results this scan made are kept.";
 
     /// <summary>What Details says when the scan stopped on its own (shown after "What the scan said when it stopped: "): what
     /// went wrong (the scan's program's exit and last words, or why SkyWright could not run it) and what to try, never a raw
