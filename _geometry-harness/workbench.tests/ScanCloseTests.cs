@@ -104,11 +104,16 @@ public sealed class ScanCloseTests
     {
         var l = new Launcher();
         using var p = Sleeper();
+        // the runner's own note, in its own terms: it belongs in the scan's log, never in what the modder reads
+        const string how = "job object terminated; a process's exit was NOT confirmed within the cleanup allowance";
         using var run = new Launcher.Launched
         {
             Process = p, Out = TextReader.Null, Err = TextReader.Null, Wait = () => 0,
-            StopTree = _ => (false, "test: Windows could not confirm exit"),
+            StopTree = _ => (false, how),
         };
+        var logged = new List<string>();
+        typeof(Launcher.Launched).GetProperty("Log", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
+            ?.SetValue(run, new Action<string>(line => { lock (logged) logged.Add(line); }));
         typeof(Launcher).GetField("_activeRun", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(l, run);
         var pending = new TaskCompletionSource();
         typeof(Launcher).GetProperty(nameof(Launcher.RunTask), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, pending.Task);
@@ -117,10 +122,16 @@ public sealed class ScanCloseTests
             Assert.Equal("Stopping the scan and every check it started.", l.AbortRun());
             await (Task)typeof(Launcher).GetField("_stopTask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(l)!;
             pending.SetResult();
-            Assert.Contains("not every process was confirmed ended", l.RunRefusal);
+            const string said = "SkyWright told the scan and every check it started to stop, but could not make sure that all of them have ended; "
+                + "the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of its programs is still running, "
+                + "then open it again to scan; earlier results are kept.";
+            Assert.Equal(said, l.RunRefusal);
             Assert.False(l.CanContinue);
-            Assert.Contains("not every process was confirmed ended", Assert.Throws<InvalidOperationException>(() => l.Run()).Message);
-            Assert.Contains("not every process was confirmed ended", Assert.Throws<InvalidOperationException>(() => l.Continue()).Message);
+            Assert.Equal(said, Assert.Throws<InvalidOperationException>(() => l.Run()).Message);
+            Assert.Equal(said, Assert.Throws<InvalidOperationException>(() => l.Continue()).Message);
+            foreach (var word in new[] { "job object", "allowance", "process handle", "did not finish", "did not complete" })
+                Assert.DoesNotContain(word, l.RunRefusal!, StringComparison.OrdinalIgnoreCase);
+            lock (logged) Assert.Contains(logged, line => line.Contains(how));
         }
         finally
         {

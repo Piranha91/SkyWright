@@ -616,12 +616,24 @@ internal sealed class Launcher : IAsyncDisposable
     async Task StopAndRecord(Launched run)
     {
         var result = await run.RequestStop().ConfigureAwait(false);
+        // the runner's own note (its terms, not the modder's) goes to the scan's log, which Details names
+        if (!result.Gone) run.Note($"SkyWright: the stop of the scan was not confirmed: {result.How}");
         lock (_gate)
         {
-            _stopRefusal = result.Gone ? null : $"The scan was told to stop, but not every process was confirmed ended ({result.How}); close SkyWright and check its processes have ended before reopening it; any earlier results are retained.";
+            _stopRefusal = result.Gone ? null : StopUnconfirmedLine;
             RunRefusal = _stopRefusal ?? "Stopped the scan and every check it started; any earlier results are retained.";
         }
     }
+
+    /// <summary>What the modder reads, and what refuses a later scan or Continue, after Stop could not make sure the scan's
+    /// programs ended. True for every way that happens: the Engine's stop of a contained scan returns not confirmed
+    /// (ChildRunner.Launched.Stop: a process of the scan could not be held, Windows refused to end the job, a process had not
+    /// exited by its own handle within the allowance, a process started during the stop, or the job could not be read), the
+    /// stop itself failed (<see cref="Launched.RequestStop"/>), or the scan was not in SkyWright's job, so no check it
+    /// started could be confirmed (<see cref="Launch"/>). What exactly happened is in the scan's log.</summary>
+    internal const string StopUnconfirmedLine = "SkyWright told the scan and every check it started to stop, but could not make sure that all of them have ended; "
+        + "the scan's log (named under Details) says why. Close SkyWright, check in Task Manager that none of its programs is still running, "
+        + "then open it again to scan; earlier results are kept.";
 
     // ---- a scan ends with SkyWright ----
 
@@ -645,6 +657,15 @@ internal sealed class Launcher : IAsyncDisposable
         internal required Func<double, (bool Gone, string How)> StopTree { get; init; }
         internal string? Untied { get; init; }
         internal IDisposable? Hold { get; init; }
+        /// <summary>Writes a line to the scan's log (set by the run that started it); null before then.</summary>
+        internal Action<string>? Log { get; set; }
+        /// <summary>A line for the scan's log; nothing when there is no log yet, or it is already closed.</summary>
+        internal void Note(string line)
+        {
+            try { Log?.Invoke(line); }
+            catch (ObjectDisposedException) { }
+            catch (IOException) { }
+        }
         readonly object _stopGate = new();
         Task<(bool Gone, string How)>? _stopping;
         bool _disposed;
@@ -871,6 +892,7 @@ internal sealed class Launcher : IAsyncDisposable
                     // the scan ends with SkyWright, however SkyWright ends (closing the window asks first, ShellClose): it is
                     // started inside SkyWright's job, before it can start anything (Launch)
                     using var run = Launch(step.Start);
+                    run.Log = line => { lock (w) w.WriteLine(line); };
                     lock (_gate)
                     {
                         _activeRun = run; Untied = run.Untied;
