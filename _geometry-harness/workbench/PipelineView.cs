@@ -167,16 +167,17 @@ internal static class PipelineView
                 || m.Phase == "preparing" || m.CollectState == "running");
     }
 
-    /// <summary>Whether the channel has passed a point: the step or check is finished (a bypass is passed once the check before it is).</summary>
-    static bool Passed(PipeModel m, string id)
+    /// <summary>Whether the channel has passed a point: the step or check is over (finished, refused, ended without a result
+    /// or stopped; a bypass is passed once the check before it is).</summary>
+    internal static bool Passed(PipeModel m, string id)
     {
         if (id == "prep") return m.PrepPart >= 4 && m.Phase != "ready";
-        if (id == "sweep") return m.Checks.Where(c => c.Sweep && c.Bypass is null).All(c => c.State is "done" or "failed" or "blocked");
+        if (id == "sweep") return m.Checks.Where(c => c.Sweep && c.Bypass is null).All(c => c.State is "done" or "failed" or "blocked" or "stopped");
         int i = m.Checks.ToList().FindIndex(c => c.Id == id);
         if (i < 0) return false;
         var c = m.Checks[i];
         if (c.Bypass is not null) return i == 0 ? Passed(m, "prep") : Passed(m, m.Checks[i - 1].Sweep ? "sweep" : m.Checks[i - 1].Id);
-        return c.State is "done" or "failed" or "blocked";
+        return c.State is "done" or "failed" or "blocked" or "stopped";
     }
 
     static void Build(PipeModel m, bool ready)

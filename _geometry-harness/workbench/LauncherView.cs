@@ -579,7 +579,8 @@ internal static class LauncherView
                 "refused" => L.RunRefusal ?? "",
                 "aborted" => L.RunRefusal ?? "aborted",
                 // what each check did is Details' tally from the channel's own model (ShowScan), not the disposition's count
-                "done" => (L.CanContinue ? "partial results: " : "done: ") + "the results are open in the Conflicts tab" + (L.RunBundle is { } b ? $" ({b})" : "") + (L.PrepNote is { } pd ? Environment.NewLine + pd : "") + (L.ScopeNote is { } sd ? Environment.NewLine + sd : ""),
+                "done" => (L.CanContinue ? "partial results: " : "done: ") + "the results are open in the Conflicts tab" + (L.RunBundle is { } b ? $" ({b})" : ""),
+                // the preparation and scope lines are Details' own, said once there (review of round 5, should-fix 8)
                 _ => "",
             };
             RunLine.Visibility = RunLine.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;

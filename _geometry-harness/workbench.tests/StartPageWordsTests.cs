@@ -429,8 +429,7 @@ public sealed class StartPageWordsTests
             finally
             {
                 Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunBundle), null); Set(nameof(Launcher.RunTally), null);
-                Set(nameof(Launcher.RunUnjudged), new List<(string, List<(string, long)>)>());
-                Set(nameof(Launcher.PrepNote), null); Set(nameof(Launcher.ScopeNote), null); Set(nameof(Launcher.RunRefusal), null); Set(nameof(Launcher.RunState), "idle");
+                Set(nameof(Launcher.RunUnjudged), new List<(string, List<(string, long)>)>());                Set(nameof(Launcher.PrepNote), null); Set(nameof(Launcher.ScopeNote), null); Set(nameof(Launcher.RunRefusal), null); Set(nameof(Launcher.RunState), "idle");
                 l.RunChecks.Clear(); l.RunMods.Clear();
                 try { LauncherView.Fill(); } catch (InvalidOperationException) { }
             }
@@ -441,6 +440,11 @@ public sealed class StartPageWordsTests
         Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("the results are open in the Conflicts tab", StringComparison.Ordinal));
         Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("Of the ", StringComparison.Ordinal) && s.Text.Contains(" checks, ", StringComparison.Ordinal));
         Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("What some checks could not judge", StringComparison.Ordinal));
+        // review of round 5, should-fix 8: Details says the preparation and scope lines once, not again inside the run's line
+        static int Times(string s, string part) => (s.Length - s.Replace(part, "", StringComparison.Ordinal).Length) / part.Length;
+        var details = said.Where(s => s.Where == "finished" && s.Text.Contains("the results are open in the Conflicts tab", StringComparison.Ordinal)).Select(s => s.Text).ToList();
+        Assert.NotEmpty(details);
+        Assert.All(details, d => { Assert.Equal(1, Times(d, "Prepared afresh")); Assert.Equal(1, Times(d, "OnMod edits 194 cells")); });
         Assert.Contains(said, s => s.Where == "stopped" && s.Text.StartsWith("You stopped the scan after", StringComparison.Ordinal));
         Assert.Contains(said, s => s.Where == "failed" && s.Text == StartPage.FailedLine);
         Assert.Contains(said, s => s.Where == "channel, refused and failed" && s.Text == "could not run here");

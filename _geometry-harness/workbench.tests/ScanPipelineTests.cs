@@ -703,6 +703,22 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("could not run here", light.Result);
     }
 
+    /// <summary>Review of round 5, should-fix 8: the bend after a stopped tube stayed grey (app5b-5); a stopped check is over,
+    /// as a finished, refused or failed one is, so the channel has passed it.</summary>
+    [Fact]
+    public void TheChannelHasPassedAStoppedCheck()
+    {
+        var ready = ScanPipeline.Ready(Plan());
+        var m = ready with { Phase = "checking", PrepPart = 4, Checks = ready.Checks.Select(c => c.Id switch
+        {
+            "geometry.route-cut" => c with { State = "stopped" },
+            "functional.quest-alias-split" => c with { State = "running" },
+            _ => c,
+        }).ToList() };
+        Assert.True(PipelineView.Passed(m, "geometry.route-cut"));
+        Assert.False(PipelineView.Passed(m, "functional.quest-alias-split"));
+    }
+
     [Fact]
     public void AFinishedScanCarriesEachChecksClashesToReview()
     {
