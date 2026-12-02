@@ -333,7 +333,7 @@ public sealed class InPlaceWritesTests : IDisposable
         var (_, done) = await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ => Task.FromResult("changed nothing"));
         Assert.True(File.Exists(RecordPath), "no record stood once the backup was made");
         var said = Assert.Single(SaidAtOpen());
-        Assert.Contains($"{EditWorld.Edit} is byte for byte as it was before that write, so that write changed nothing in it and its 1 object(s) are as they were; the record was removed.", said);
+        Assert.Contains($"{EditWorld.Edit} is byte for byte as it was before that write, so {EditWorld.Edit} holds nothing of that write and its 1 object(s) are as they were before it; the record was removed.", said);
         Assert.DoesNotContain("stopped", said);
         Assert.False(File.Exists(RecordPath), "the record of a write that changed nothing was kept after it was said");
         Assert.Equal(h0, Sha(_w.EditPath));
@@ -458,7 +458,7 @@ public sealed class InPlaceWritesTests : IDisposable
         // the write ends: its record is no longer held, and is judged as usual
         stuck.SetResult("changed nothing");
         await running;
-        Assert.Contains("so that write changed nothing in it", Assert.Single(SaidAtOpen()));
+        Assert.Contains($"so {EditWorld.Edit} holds nothing of that write", Assert.Single(SaidAtOpen()));
         Assert.False(File.Exists(RecordPath));
     }
 
@@ -645,7 +645,7 @@ public sealed class InPlaceWritesTests : IDisposable
         // as it was before: says so once and removes the record
         never.SetResult("wrote");
         await Record.ExceptionAsync(() => running);
-        Assert.Contains("so that write changed nothing in it", Assert.Single(SaidAtOpen()));
+        Assert.Contains($"so {EditWorld.Edit} holds nothing of that write", Assert.Single(SaidAtOpen()));
         Assert.False(File.Exists(RecordPath));
 
         // with Auto backups off there is nothing to put back: the record stays and the next start says what to do

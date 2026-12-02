@@ -135,7 +135,7 @@ internal static class WriteRecord
 
     /// <summary>The sentence a scene says for each record still standing in <paramref name="roots"/> (each a backup folder
     /// holding one subfolder per mod folder), oldest first. A record whose plugin holds its bytes from before that write is
-    /// removed after it is said: that write changed nothing in it.</summary>
+    /// removed after it is said: the plugin holds nothing of that write (whether it never changed it or it was put back).</summary>
     internal static IReadOnlyList<string> Said(IEnumerable<string> roots)
     {
         var said = new List<string>();
@@ -161,7 +161,7 @@ internal static class WriteRecord
                 string left;
                 try { File.Delete(path); left = "the record was removed"; }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { left = $"the record could not be removed ({ex.Message.Trim().TrimEnd('.')}), so delete {path} yourself"; }
-                said.Add($"{Known(r, path, now)}, so that write changed nothing in it and its {r.Refs.Count} object(s) are as they were; {left}.");
+                said.Add($"{Known(r, path, now)}, so {r.Plugin} holds nothing of that write and its {r.Refs.Count} object(s) are as they were before it; {left}.");
                 continue;
             }
             said.Add($"{Known(r, path, now)}: {Advice(r, path)}, which ends this message and lets SkyWright write into {r.Plugin} again.");
