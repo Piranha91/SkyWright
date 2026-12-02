@@ -88,7 +88,7 @@ public sealed class LauncherUiTests : IDisposable
         File.AppendAllLines(Path.Combine(store, "history.jsonl"), new[] { JsonSerializer.Serialize(bad, RunContract.Json), JsonSerializer.Serialize(good, RunContract.Json) });
         var mixed = ProbeRuns.Of(store, "aprobe", aborted: false, runEnded: true, DateTimeOffset.UtcNow, first: null);
         Assert.Equal("failed", mixed.State);
-        Assert.Contains("1 of 3 runs refused what it was given (its own words: exit code 1)", mixed.Line);
+        Assert.Contains("1 of 3 runs ended with exit code 1;", mixed.Line);   // review of round 8, must-fix 2: an exit code is not a refusal
         Assert.DoesNotContain("Refused", mixed.Line);   // review of round 7, should-fix 6: never the record's outcome name
     }
 

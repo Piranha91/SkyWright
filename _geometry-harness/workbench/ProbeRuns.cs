@@ -631,11 +631,8 @@ internal static class ProbeRuns
             // the reason is the failed run's own, never the last run's when that one succeeded
             var bad = done.Where(r => r.Outcome != RunOutcome.Ok).OrderBy(r => r.StartedUtc).ToList();
             string time = $"{Runs(done.Count)}, {Clock(done.Sum(r => r.WallSeconds))}";
-            // in the page's words (a refusal is not an error), the run's own error sentence when it wrote one, never the
-            // record's outcome name
             if (bad.Count == 0) return new("done", 1, $"done: {time}", null);
-            string ended = bad[^1].Outcome == RunOutcome.Refused ? "refused what it was given" : "ended with an error";
-            return new("failed", 1, $"{bad.Count} of {Runs(done.Count)} {ended}" + (bad[^1].Error is { Length: > 0 } err ? $" (its own words: {err})" : "") + $"; {Clock(done.Sum(r => r.WallSeconds))}", null);
+            return new("failed", 1, $"{Ended(bad, done.Count)}; {Clock(done.Sum(r => r.WallSeconds))}", null);
         }
         // the scan ended with no run of it: the page's "never started" (CheckEnds.NotReached)
         if (runEnded) return new("not run", null, "never started", null);
@@ -649,6 +646,33 @@ internal static class ProbeRuns
     }
 
     static string Runs(int n) => n == 1 ? "1 run" : $"{n} runs";
+
+    /// <summary>How the runs that did not end well ended, saying only what each record establishes: ChildRunner records
+    /// every non-zero exit as Refused with "exit code K" (ChildRunner.Finish), so that is said as its exit code, never as
+    /// a refusal; a run that failed with its own sentence (RunLog.Fail) ended with an error; a run its deadline or
+    /// containment stopped (Cancelled) was stopped. The last run's own words of each kind, when they say more than the
+    /// exit code.</summary>
+    static string Ended(List<RunRecord> bad, int all)
+    {
+        static string? Code(RunRecord r) =>
+            r.Error is { } e && System.Text.RegularExpressions.Regex.Match(e, @"^exit code (-?\d+)$") is { Success: true } m ? m.Groups[1].Value
+            : r.ExitCode?.ToString(CultureInfo.InvariantCulture);
+        static string Own(RunRecord r) => r.Error is { Length: > 0 } e && Code(r) is var c && e != $"exit code {c}" ? $" (its own words: {e})" : "";
+        static string And(IReadOnlyList<string> xs) => xs.Count == 1 ? xs[0] : string.Join(", ", xs.Take(xs.Count - 1)) + " and " + xs[^1];
+        var exits = bad.Where(r => r.Outcome == RunOutcome.Refused).ToList();
+        var stopped = bad.Where(r => r.Outcome != RunOutcome.Refused && r.Status == RunStatus.Cancelled).ToList();
+        var errors = bad.Where(r => r.Outcome != RunOutcome.Refused && r.Status != RunStatus.Cancelled).ToList();
+        var parts = new List<(int N, string Words)>();
+        if (exits.Count > 0)
+        {
+            var codes = exits.Select(Code).Distinct().ToList();
+            parts.Add((exits.Count, codes.Any(c => c is null) ? "ended with an exit code other than 0" + Own(exits[^1])
+                : $"ended with exit code{(codes.Count > 1 ? "s" : "")} {And(codes.Select(c => c!).ToList())}" + Own(exits[^1])));
+        }
+        if (errors.Count > 0) parts.Add((errors.Count, "ended with an error" + Own(errors[^1])));
+        if (stopped.Count > 0) parts.Add((stopped.Count, $"{(stopped.Count == 1 ? "was" : "were")} stopped" + Own(stopped[^1])));
+        return $"{parts[0].N} of {Runs(all)} {parts[0].Words}" + string.Concat(parts.Skip(1).Select((p, i) => (i == parts.Count - 2 ? " and " : ", ") + $"{p.N} {p.Words}"));
+    }
 
     /// <summary>How an estimate was made, in words.</summary>
     static string Basis(string basis) => basis switch
