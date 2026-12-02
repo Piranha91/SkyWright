@@ -526,7 +526,7 @@ internal static class ExistingPlugin
         }
         var limit = $"{ForceCloseLimit.TotalSeconds:0} s";
         if (back && ended) WriteRecord.End(w);
-        if (back && ended) return (unchanged ? $"{w.Plugin} is as it was before the aborted write, which had not changed it."
+        if (back && ended) return (unchanged ? $"{w.Plugin} is as it was before the aborted write."
                                              : $"{w.Plugin} was put back from its backup {w.BackupPath} and is as it was before the aborted write.", true);
         if (unchanged) return ($"{w.Plugin} had not been changed when the write was aborted (it had not ended after {limit}), so nothing was put back; its record {w.Record} stays and the next scene checks {w.Plugin} again.", true);
         if (back) return ($"{w.Plugin} was put back from its backup {w.BackupPath}, but the write had not ended after {limit}, so its record {w.Record} stays and the next scene checks it again.", true);
@@ -548,7 +548,7 @@ internal static class ExistingPlugin
         if (ShaOrNone(w.PluginPath) == w.HashBefore)
         {
             WriteRecord.End(w);
-            return ($"{w.Plugin} is as it was before the write into it, which {asked} and had not changed it.", true);
+            return ($"{w.Plugin} is as it was before the write into it, which {asked}.", true);
         }
         if (w.BackupPath is not { } b)
             return ($"{w.Plugin} keeps the write into it, which {asked}: no backup was made, because Auto backups is off, so it cannot be put back; " +
