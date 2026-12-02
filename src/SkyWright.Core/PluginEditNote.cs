@@ -46,6 +46,10 @@ public static class PluginEditNote
 
     /// <summary>The sentence when the line does not fit: the description is left as it was and the write stands. True for
     /// every lane that writes in place, including a removal and a referencer a compaction repointed.</summary>
+    /// <summary>Whether <paramref name="answer"/> (a write's result text) says <see cref="NoRoom"/> for <paramref name="plugin"/>,
+    /// ignoring case: the writer names the file as it resolved it, the caller as it did, and Windows takes both as one file.</summary>
+    public static bool SaysNoRoom(string answer, string plugin) => answer.Contains(NoRoom(plugin), StringComparison.OrdinalIgnoreCase);
+
     public static string NoRoom(string plugin) =>
         $"The note that SkyWright edited {plugin} was not added to its description, because with it the description would pass the {MaxDescriptionBytes} bytes SkyWright keeps a description to; the write is done, and to have the note after the next write, shorten the description in xEdit (File Header) to at most {RoomForDescription} bytes.";
 }

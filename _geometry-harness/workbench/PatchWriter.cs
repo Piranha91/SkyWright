@@ -273,7 +273,7 @@ internal sealed class PatchWriter : IAsyncDisposable
                 }
                 Log("the core's answer to the write into " + name + ":\n" + raw);   // for the log; the modder hears SkyWright's sentences
                 // the one line of that answer the modder hears too: the note was not added (SkyWright.Core.PluginEditNote)
-                if (!dryRun && raw.Contains(SkyWright.Core.PluginEditNote.NoRoom(name), StringComparison.Ordinal)) noNote = SkyWright.Core.PluginEditNote.NoRoom(name);
+                if (!dryRun && SkyWright.Core.PluginEditNote.SaysNoRoom(raw, name)) noNote = SkyWright.Core.PluginEditNote.NoRoom(name);
                 return raw;
             }, now,
             check: written => ReadBackInto(written, net) + (MastersNote(name, masters, MastersOf(written)) is { Length: > 0 } m ? "\n" + m : ""),

@@ -251,6 +251,16 @@ public sealed class PluginEditNoteTests : IDisposable
     }
 
     [Fact]
+    public void The_no_room_sentence_is_found_whatever_the_case_of_the_plugins_name()
+    {
+        // the core names the file as it resolved it, the window as it did: Windows takes the two as the same file
+        var core = "edited EDITME.ESP IN PLACE\n" + PluginEditNote.NoRoom("EDITME.ESP");
+        Assert.True(PluginEditNote.SaysNoRoom(core, "EditMe.esp"));
+        Assert.False(PluginEditNote.SaysNoRoom("edited EditMe.esp IN PLACE", "EditMe.esp"));
+        Assert.False(PluginEditNote.SaysNoRoom(PluginEditNote.NoRoom("Other.esp"), "EditMe.esp"));
+    }
+
+    [Fact]
     public async Task The_dry_run_writes_no_note()
     {
         Describe(Authors);
