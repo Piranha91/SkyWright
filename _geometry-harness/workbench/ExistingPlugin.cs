@@ -505,7 +505,7 @@ internal static class ExistingPlugin
 
     /// <summary>The write the modder aborted before it reached the plugin: its note throws this, so its own failure path
     /// takes back the backup and the record.</summary>
-    internal static string AbortedBeforeWrite(string plugin) => $"SkyWright was closed before the write into {plugin} reached it, so nothing was written.";
+    internal static string AbortedBeforeWrite(string plugin) => $"The write into {plugin} was stopped before it reached {plugin}, because you chose to abort the write and close SkyWright, so nothing was written; if SkyWright is still open, write again.";
 
     /// <summary>After a forced close waited for <paramref name="w"/> (<paramref name="ended"/>: its task ended within the
     /// limit): the plugin put back from its backup when its bytes differ from before, and checked; the record removed only

@@ -754,6 +754,7 @@ public sealed class InPlaceWritesTests : IDisposable
         public int Closes, Saves;
         public Func<string, bool> Answer = _ => false;   // Wait, the dialog's default
         public bool KeepOpen;                             // another Closing handler keeps the window open
+        public bool CancelAfter;                          // the dispatcher shuts down: AfterEvent is cancelled
         public bool Refuse;                               // the window's Close throws
         int _inClosing;                                   // the window's Closing event is on the stack (nested requests count)
         readonly List<TaskCompletionSource> _after = [];
@@ -777,6 +778,7 @@ public sealed class InPlaceWritesTests : IDisposable
         {
             lock (_after)
             {
+                if (CancelAfter) return Task.FromCanceled(new CancellationToken(true));
                 if (Volatile.Read(ref _inClosing) == 0) return Task.CompletedTask;
                 var t = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 _after.Add(t);
@@ -845,7 +847,7 @@ public sealed class InPlaceWritesTests : IDisposable
     /// <summary>The forced close has run to its end (a throw out of it is the window's, and the asserts after it judge that).</summary>
     static async Task Settled(WriteCloser c)
     {
-        try { await c.Forcing!; } catch (InvalidOperationException) { }
+        try { await c.Forcing!; } catch (Exception e) when (e is InvalidOperationException or OperationCanceledException) { }
     }
 
     TaskCompletionSource _atNote = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1343,10 +1345,21 @@ public sealed class InPlaceWritesTests : IDisposable
         await RouteInto(cR, s, ledger, Append, atNote: () => Assert.True(Ask(cR)));
         await Settled(cR);
         Assert.False(cR.Aborting || cR.Forced, "the closer stayed aborting after the window's Close threw");
+        Assert.Equal("The window stayed open, so SkyWright goes on; close it again to close SkyWright.", winR.Banners[^1]);
         Assert.Contains(winR.Said, l => l.StartsWith("closing: the window could not be closed then (the window refused to close), so it stays open", StringComparison.Ordinal));
         s.Stage(EditWorld.Ref, At(EditWorld.Pos, 93f));
         var (_, after) = await RouteInto(cR, s, ledger, Append);
         Assert.NotNull(after);
+
+        // the dispatcher shuts down while the forced close waits for the Closing event to return: the put-back still runs
+        var h1 = Sha(_w.EditPath);
+        var winC = new Win { Answer = _ => true, CancelAfter = true };
+        var cC = winC.Closer(ledger, s);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 94f));
+        await RouteInto(cC, s, ledger, Append, atNote: () => Assert.True(Ask(cC)));
+        await Settled(cC);
+        Assert.True(h1 == Sha(_w.EditPath), $"the write was not put back when the wait for the Closing event was cancelled: {string.Join(" | ", winC.Said)}");
+        Assert.Equal(1, winC.Closes);
     }
 
     [Fact]

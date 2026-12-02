@@ -238,7 +238,8 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
     {
         _win.Banner("Aborting the write and closing…");
         // the window's Close is refused inside its own Closing event, which asked: everything below runs after it
-        await _win.AfterEvent();
+        // a dispatcher shutting down cancels that wait: the put-back below still runs
+        try { await _win.AfterEvent(); } catch (OperationCanceledException) { }
         string said;
         try { said = asked is Write w ? await ForceWriteAsync(w, Limit, whileAsked) : PatchAborted(((Patch)asked).Name); }
         catch (Exception ex) { said = "putting the write back failed: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
@@ -251,7 +252,9 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
         Forced = true;
         if (CloseNow()) return;
         Aborting = Forced = false;
-        _win.Say("forced close: the window stayed open, so SkyWright goes on; close it again to close SkyWright.");
+        const string stayed = "The window stayed open, so SkyWright goes on; close it again to close SkyWright.";
+        _win.Say("forced close: " + stayed);
+        _win.Banner(stayed);
     }
 
     /// <summary>The forced close of a patch write: no plugin of the modder's was put back.</summary>
