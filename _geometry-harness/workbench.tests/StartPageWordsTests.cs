@@ -429,7 +429,9 @@ public sealed class StartPageWordsTests
             finally
             {
                 Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunBundle), null); Set(nameof(Launcher.RunTally), null);
-                Set(nameof(Launcher.RunUnjudged), new List<(string, List<(string, long)>)>());                Set(nameof(Launcher.PrepNote), null); Set(nameof(Launcher.ScopeNote), null); Set(nameof(Launcher.RunRefusal), null); Set(nameof(Launcher.RunState), "idle");
+                Set(nameof(Launcher.RunUnjudged), new List<(string, List<(string, long)>)>());
+                // AbortRun above marked the shared launcher's scan stopped; later tests must not read every check as stopped
+                typeof(Launcher).GetField("_groupAborted", AnyMember)!.SetValue(l, false);                Set(nameof(Launcher.PrepNote), null); Set(nameof(Launcher.ScopeNote), null); Set(nameof(Launcher.RunRefusal), null); Set(nameof(Launcher.RunState), "idle");
                 l.RunChecks.Clear(); l.RunMods.Clear();
                 try { LauncherView.Fill(); } catch (InvalidOperationException) { }
             }
