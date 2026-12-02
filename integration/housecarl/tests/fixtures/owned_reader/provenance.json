@@ -3,13 +3,13 @@
   "sourceMain": "6211c84879fb787b72e4f088347436ff5d5fbd0a",
   "command": "\"<CHECKOUT>\\integration\\housecarl\\bin\\Release\\Tools\\housecarl-mcp\\housecarl-mcp.exe\" \"--HouseCarl:CorpusPath=<CHECKOUT>\\generated\\corpus.json\"",
   "environment": {
-    "HouseCarl__DataDir": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\Data",
-    "HouseCarl__ModsDir": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\mods",
-    "HouseCarl__ProfileDir": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\profiles\\Default",
-    "HouseCarl__OverwriteDir": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\overwrite",
-    "HOUSECARL_DATA_DIR": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\store",
-    "HOUSECARL_RUNLOG_DIR": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\runlog-pin",
-    "SKYWRIGHT_RUNLOG_DIR": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\runlog-owned"
+    "HouseCarl__DataDir": "<pin-reader-world>\\Data",
+    "HouseCarl__ModsDir": "<pin-reader-world>\\mods",
+    "HouseCarl__ProfileDir": "<pin-reader-world>\\profiles\\Default",
+    "HouseCarl__OverwriteDir": "<pin-reader-world>\\overwrite",
+    "HOUSECARL_DATA_DIR": "<pin-reader-world>\\store",
+    "HOUSECARL_RUNLOG_DIR": "<pin-reader-world>\\runlog-pin",
+    "SKYWRIGHT_RUNLOG_DIR": "<pin-reader-world>\\runlog-owned"
   },
   "initialize": {
     "result": {

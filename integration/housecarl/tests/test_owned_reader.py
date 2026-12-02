@@ -65,9 +65,15 @@ class OwnedReaderTests(unittest.TestCase):
                     self.assertTrue(spill["complete"])
                     actual_rows = path.read_bytes().decode("utf-8")
                     expected_rows = (FIXTURES / (name + ".jsonl")).read_bytes().decode("utf-8")
+                    # the recordings name the folder they were made in by a placeholder, never a machine folder
                     provenance = json.loads((FIXTURES / "provenance.json").read_bytes())
-                    pin_root = Path(provenance["environment"]["HouseCarl__DataDir"]).parent
+                    pin_root = provenance["environment"]["HouseCarl__DataDir"].rsplit("\\", 1)[0]
+                    self.assertEqual("<pin-reader-world>", pin_root)
                     self.assertEqual(stable_body(expected_rows, pin_root), stable_body(actual_rows, self.root))
+                    # the pin's recorded reply, normalised against that placeholder, is the stable body compared above
+                    recorded = (FIXTURES / (name + ".raw.txt")).read_bytes().decode("utf-8")
+                    self.assertIn(pin_root, recorded)
+                    self.assertEqual(expected.decode("utf-8"), stable_body(recorded, pin_root))
         self.assertEqual(self.before, snapshot(self.root))
 
     def test_writes_and_unknown_tools_are_refused_without_touching_inputs(self):

@@ -55,7 +55,8 @@ def stable_body(text, root):
     # This JSON-only test subset deliberately repeats its normalization classes; keep changes aligned.
     # Drift is a documented test-maintenance limit, not a second production normalization rule.
     # Keep whitespace, member order, number spelling, text and all other reply bytes untouched.
-    full = str(root.resolve())
+    # a recorded root is the placeholder the fixtures carry for the private folder they were made in, taken as written
+    full = root if isinstance(root, str) else str(root.resolve())
     for spelling in (full.replace('\\', '\\\\'), full, full.replace('\\', '/')):
         text = text.replace(spelling, '<world>')
     text = re.sub(r'("epoch"\s*:\s*")[^"]+("|$)', r'\1<epoch>\2', text)
