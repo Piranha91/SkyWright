@@ -70,7 +70,6 @@ public sealed class Round7LinesTests : IDisposable
         var l = new Launcher();
         void Set(string name, object? v) => typeof(Launcher).GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!.SetValue(l, v);
         Set(nameof(Launcher.RunFolder), run); Set(nameof(Launcher.RunTask), Task.CompletedTask); Set(nameof(Launcher.RunState), "done");
-        Set(nameof(Launcher.RunTally), "1 check found something, 0 checks found nothing, 1 check ended without a result, so this is not a full result");
         l.RunChecks.AddRange(new[] { "records.contested-fields", "records.cell-attributes" });
         var m = l.Pipeline();
         var tally = JsonDocument.Parse(JsonSerializer.Serialize(l.Project())).RootElement.GetProperty("run").GetProperty("tally").GetString();

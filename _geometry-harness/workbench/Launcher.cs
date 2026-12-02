@@ -43,8 +43,6 @@ internal sealed class Launcher : IAsyncDisposable
     internal string? PrepNote { get; private set; }
     /// <summary>The pipeline's scope line: the cells the ticked mods edit, who else touches them, disabled mods to tick.</summary>
     internal string? ScopeNote { get; private set; }
-    /// <summary>What the ticked checks did, from the bundle's disposition: found something, found nothing, did not complete.</summary>
-    internal string? RunTally { get; private set; }
     internal string? RunFolder { get; private set; }
     internal Task? RunTask { get; private set; }
     /// <summary>Raised on the run's thread with the verified bundle's folder when a run is done (the window opens it).</summary>
@@ -749,7 +747,7 @@ internal sealed class Launcher : IAsyncDisposable
         var psi = engine.Pipeline(entry, machine, run, WorkFolder, Path.Combine(dir, "runlog"));
         lock (_gate)
         {
-            RunState = "running"; RunRefusal = null; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunTally = null; RunUnjudged = new(); RunFolder = dir;
+            RunState = "running"; RunRefusal = null; RunBundle = null; RunLine = null; PrepNote = null; ScopeNote = null; RunUnjudged = new(); RunFolder = dir;
             RunChecks.Clear(); RunChecks.AddRange(checks); AbortedChecks.Clear(); _groupAborted = false;
             RunMods.Clear(); RunMods.AddRange(Mods.Where(m => m.Selected).OrderBy(m => m.TickOrder).Select(m => m.Name));
             RunStartedUtc = DateTimeOffset.UtcNow; RunEndedUtc = null;
@@ -807,9 +805,8 @@ internal sealed class Launcher : IAsyncDisposable
                 if (_groupAborted) { }                                                     // AbortRun said so already
                 else if (File.Exists(Path.Combine(bundle, "manifest.json")))
                 {
-                    var tally = Tally(Path.Combine(bundle, "disposition.json"), checks);
                     var unjudged = Unjudged(Path.Combine(bundle, "disposition.json"), checks);
-                    lock (_gate) { RunState = "done"; RunBundle = bundle; RunTally = tally; RunUnjudged = unjudged; }
+                    lock (_gate) { RunState = "done"; RunBundle = bundle; RunUnjudged = unjudged; }
                     BundleReady?.Invoke(bundle);
                 }
                 else lock (_gate) { RunState = "refused"; RunRefusal = $"the run made no result bundle: {RunLine?.Trim()} (its log: {log})"; }
@@ -825,61 +822,6 @@ internal sealed class Launcher : IAsyncDisposable
     internal static string StoppedSentence(Exception ex, string log) => ex is InvalidOperationException
         ? $"{char.ToUpperInvariant(ex.Message[0])}{ex.Message[1..].TrimEnd('.')}. Check again; if it stops again, send the scan's log ({log})."
         : $"SkyWright could not keep the scan going ({ex.Message.TrimEnd('.')}). Check again; if it stops again, send the scan's log ({log}).";
-
-    /// <summary>One sentence on the ticked checks from a disposition (FOLD-REVIEW finding 2). A check with any finding found
-    /// something, else one with a completed null result found nothing, else it did not complete; either of the first two is
-    /// marked not complete when a part or arm of it is listed missing. What it could not judge is the disposition's own
-    /// unjudgeablePopulations on the review arm (the rows repeat per part, so the largest per population); a check whose only
-    /// missing rows are an unknown applicability says so, since that is a measurement the controller could not make, not a fault.</summary>
-    internal static string Tally(string disposition, IReadOnlyCollection<string> checks)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllBytes(disposition));
-            var root = doc.RootElement;
-            var ev = root.GetProperty("evaluation");
-            static string Str(JsonElement x, string k) => x.ValueKind == JsonValueKind.Object && x.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-            IEnumerable<JsonElement> Rows(JsonElement at, string key) => at.TryGetProperty(key, out var a) && a.ValueKind == JsonValueKind.Array ? a.EnumerateArray() : [];
-            HashSet<string> Ids(string key) => Rows(ev, key).Select(x => Str(x, "checkId")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var found = Ids("findings"); var nothing = Ids("completedNullChecks");
-            var missing = Rows(ev, "missing").GroupBy(x => Str(x, "checkId"), StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.Select(x => Str(x, "status")).ToList(), StringComparer.OrdinalIgnoreCase);
-            string review = Str(root, "reviewArm");
-            var unj = root.TryGetProperty("unassessed", out var ua) ? Rows(ua, "unjudgeablePopulations").ToList() : new List<JsonElement>();
-            if (unj.Any(x => Str(x, "armId") == review)) unj = unj.Where(x => Str(x, "armId") == review).ToList();
-            static long Total(JsonElement x) => x.TryGetProperty("unjudgeable", out var u) && u.ValueKind == JsonValueKind.Object
-                ? u.EnumerateObject().Sum(p => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt64(out var v) ? v : 0) : 0;
-            int f = 0, n = 0, m = 0, fInc = 0, nInc = 0, judgedShort = 0, onlyUnknown = 0;
-            var unjudged = new SortedDictionary<string, long>(StringComparer.Ordinal);
-            foreach (var c in checks)
-            {
-                var miss = missing.GetValueOrDefault(c);
-                bool incomplete = miss is { Count: > 0 };
-                if (found.Contains(c)) { f++; if (incomplete) fInc++; }
-                else if (nothing.Contains(c)) { n++; if (incomplete) nInc++; }
-                else { m++; continue; }
-                if (incomplete && miss!.All(s => s == "unknown-applicability")) onlyUnknown++;
-                var mine = unj.Where(x => string.Equals(Str(x, "checkId"), c, StringComparison.OrdinalIgnoreCase))
-                              .GroupBy(x => Str(x, "population")).Select(g => (pop: g.Key, n: g.Max(Total))).Where(p => p.n > 0).ToList();
-                if (mine.Count > 0) judgedShort++;
-                foreach (var (pop, k) in mine) unjudged[pop] = unjudged.GetValueOrDefault(pop) + k;
-            }
-            string Of(int k) => k == 1 ? "1 check" : $"{k} checks";
-            string Inc(int k) => k > 0 ? $" ({k} with a part missing)" : "";
-            var line = $"{Of(f)} found something{Inc(fInc)}, {Of(n)} found nothing{Inc(nInc)}, {Of(m)} ended without a result";
-            if (m > 0 || fInc + nInc > 0) line += f + n == 0 ? ", so nothing was measured" : ", so this is not a full result";
-            if (judgedShort > 0)
-                line += $"; {judgedShort} could not judge every object ({string.Join(", ", unjudged.Select(kv => $"{kv.Key} {kv.Value}"))})";
-            if (onlyUnknown > 0)
-                line += $"; {onlyUnknown} {(onlyUnknown == 1 ? "has a part" : "have parts")} missing only because whether {(onlyUnknown == 1 ? "it applies" : "they apply")} "
-                        + "to this mod could not be measured, which is not a fault in the mod";
-            return line;
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
-        {
-            return $"what the checks did could not be read from {disposition} ({ex.Message})";
-        }
-    }
 
     /// <summary>What each of <paramref name="checks"/> could not judge, from a disposition: its unjudgeablePopulations on the
     /// review arm (the rows repeat per part, so the largest per population), populations with nothing unjudged left out; a

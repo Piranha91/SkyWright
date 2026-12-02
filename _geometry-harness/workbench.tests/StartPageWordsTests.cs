@@ -382,12 +382,11 @@ public sealed class StartPageWordsTests
                 Set(nameof(Launcher.RunTask), new TaskCompletionSource().Task); Set(nameof(Launcher.RunState), "running");
                 Page("scanning");
                 Add("the start sentence", new[] { StartPage.StartedLine(3, Mod, inst + "-work") });
-                // finished, with the run's line and its tally from a real disposition
+                // finished, with the run's line
                 Set(nameof(Launcher.RunTask), Task.CompletedTask); Set(nameof(Launcher.RunState), "done");
                 Set(nameof(Launcher.RunBundle), Path.Combine(inst + "-work", "run", "bundle", "evidence"));
-                Set(nameof(Launcher.RunTally), Launcher.Tally(RunTallyTests.Real("fold-meshonly"), new[] { "geometry.object-overlap" }));
                 // what the real two-mod scan's checks could not judge (its disposition names runcontrol's populations)
-                Set(nameof(Launcher.RunUnjudged), Launcher.Unjudged(RunTallyTests.Real("two-mod-lab-scan"), Launcher.Registry().Select(c => c.Id).ToList()));
+                Set(nameof(Launcher.RunUnjudged), Launcher.Unjudged(DispositionFixtures.Real("two-mod-lab-scan"), Launcher.Registry().Select(c => c.Id).ToList()));
                 Page("finished");
                 // stopped by the modder: Stop the scan's own sentence, then the page
                 Set(nameof(Launcher.RunTask), new TaskCompletionSource().Task); Set(nameof(Launcher.RunState), "running");
@@ -432,7 +431,7 @@ public sealed class StartPageWordsTests
             catch (Exception ex) { failed = ex; }
             finally
             {
-                Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunBundle), null); Set(nameof(Launcher.RunTally), null);
+                Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunBundle), null);
                 Set(nameof(Launcher.RunUnjudged), new List<(string, List<(string, long)>)>());
                 // AbortRun above marked the shared launcher's scan stopped; later tests must not read every check as stopped
                 typeof(Launcher).GetField("_groupAborted", AnyMember)!.SetValue(l, false);                Set(nameof(Launcher.PrepNote), null); Set(nameof(Launcher.ScopeNote), null); Set(nameof(Launcher.RunRefusal), null); Set(nameof(Launcher.RunState), "idle");

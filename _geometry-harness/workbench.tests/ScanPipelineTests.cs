@@ -676,7 +676,7 @@ public sealed class ScanPipelineTests : IDisposable
         // what the real scan's checks could not judge, from its own disposition
         var real = new[] { "geometry.object-overlap", "environment.land-seams", "functional.quest-alias-split", "geometry.navmesh-ownership", "geometry.route-cut",
             "geometry.declared-dependencies", "state.conditional-geometry", "records.contested-fields", "records.cell-attributes", "loadability.masters-and-order" };
-        var unj = Launcher.Unjudged(RunTallyTests.Real("two-mod-lab-scan"), real);
+        var unj = Launcher.Unjudged(DispositionFixtures.Real("two-mod-lab-scan"), real);
         Assert.Contains(unj, u => u.Check == "functional.quest-alias-split");
         var line = StartPage.UnjudgedLine(unj, "C:\\w\\run\\evaluation\\STATUS.md")!;
         // review of round 6, should-fix 4: each name is true for everything it counts (the switched objects are 1,434, of
