@@ -408,6 +408,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (!ReadOnly)
         {
             try { RestoreSession(); } catch (InvalidOperationException ex) { Say(ex.Message); Shell.SetBanner(ex.Message); }
+            SayWriteRecords();   // with or without a session file: the record beside the backup is the one owner
             _ = CompareDecidedAsync();
         }
         Shell.Mount(_view, bar);
@@ -3025,12 +3026,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             IReadOnlyList<PendingEdit> written = [];
             // the staged edits are held while the write runs, and exactly those it was given are marked written (the
             // write is recorded for Revert inside, before anything else here can fail)
-            var (said, done) = await _inPlace.WriteAsync(_session, plugin, (net, noted) =>
+            var (said, done) = await _inPlace.WriteAsync(_session, plugin, net =>
             {
                 written = net;
-                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf, beforeWrite: noted);
-            }, SaveSession, journal: () => SessionFile.Save(new LiveSurface()),   // a record that cannot be saved refuses the write
-               live: () => ReferenceEquals(Shell.Current, this));
+                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf);
+            }, SaveSession, live: () => ReferenceEquals(Shell.Current, this));
             Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
             if (done is not null && (written.FirstOrDefault(e => e.Ref == _session.Selected) ?? written.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
             Shell.SetBanner(said.Split('\n')[0]);
@@ -3154,7 +3154,17 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         AfterStage();
         var said = $"restored the session from {path}: {_session.Pending.Count} staged edit(s), {_session.Written.Count} written" + (notes.Count > 0 ? "; " + string.Join(" ", notes) : "");
         Say(said); Shell.SetBanner(said);
-        if (d.Writing is not null) SaveSession();   // an unfinished write is said once: the file no longer keeps it
+    }
+
+    /// <summary>Every write into a plugin whose record still stands beside its backup (<see cref="WriteRecord"/>), said when
+    /// a scene opens, after the session's own words, until the modder has dealt with it; nothing when there is no target.</summary>
+    void SayWriteRecords()
+    {
+        if (TargetFromEnv() is not { } t) return;
+        var said = WriteRecord.Said(ExistingPlugin.RecordRoots(t));
+        if (said.Count == 0) return;
+        foreach (var s in said) Say(s);
+        Shell.SetBanner(string.Join(" ", said));
     }
 
     static RefPlacementEdit.Pose? ReadPatchPose(FormKey key, SavedWritten w)

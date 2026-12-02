@@ -4,9 +4,10 @@ using Mutagen.Bethesda.Plugins;
 namespace Workbench;
 
 /// <summary>One write into an existing plugin, as undo needs it: the plugin, its backup (null when Auto backups was
-/// off), the plugin's SHA-256 before and right after SkyWright's write, when, and the objects the write changed.</summary>
+/// off), the plugin's SHA-256 before and right after SkyWright's write, when, the objects the write changed, and the record
+/// of the write under way kept beside the backup until the write is recorded (<see cref="WriteRecord"/>).</summary>
 internal sealed record PluginEditWrite(string Plugin, string PluginPath, string? BackupPath, string HashBefore, string HashAfter,
-                                       DateTime At, IReadOnlyList<FormKey> Refs);
+                                       DateTime At, IReadOnlyList<FormKey> Refs, string? Record = null);
 
 /// <summary>A write into an existing plugin that failed after the plugin's bytes changed and that SkyWright could not put
 /// back: <see cref="Standing"/> is that write as undo needs it, so the app shows its objects as written and Revert stays
@@ -183,15 +184,21 @@ internal static class ExistingPlugin
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
     static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle handle, char[] buffer, uint length, uint flags);
 
-    /// <summary>Where the backups of <paramref name="pluginPath"/> go: overwrite\SkyWright Backups\&lt;mod folder&gt;
+    /// <summary>Where the backups of <paramref name="pluginPath"/> go: &lt;backup folder&gt;\&lt;mod folder&gt;
     /// (Overwrite for a plugin in the overwrite folder).</summary>
     internal static string BackupDir(WriteTarget t, string pluginPath)
     {
         var full = Full(pluginPath);
         var over = Full(t.Folders.OverwriteDir);
         var mod = full.StartsWith(over + "\\", StringComparison.OrdinalIgnoreCase) ? "Overwrite" : Path.GetFileName(Path.GetDirectoryName(full)!);
-        return Path.Combine(t.Folders.OverwriteDir, BackupFolder, mod);
+        return Path.Combine(BackupRoot(t), mod);
     }
+
+    /// <summary>The folder that holds the backups and the records of writes under way, one subfolder per mod folder.</summary>
+    internal static string BackupRoot(WriteTarget t) => Path.Combine(t.Folders.OverwriteDir, BackupFolder);
+
+    /// <summary>Every folder a record of a write under way may stand in for <paramref name="t"/>'s instance.</summary>
+    internal static IReadOnlyList<string> RecordRoots(WriteTarget t) => [BackupRoot(t)];
 
     /// <summary>The SHA-256 of a file's bytes, read shared.</summary>
     internal static string Sha(string path)
@@ -278,25 +285,37 @@ internal static class ExistingPlugin
         // another program holding the plugin is checked at the write itself, not when the destination was chosen
         if (OpenNow(path, name) is { } open) throw new InvalidOperationException(open);
         var at = now ?? DateTime.Now;
+        var dir = BackupDir(t, path);
+        // an earlier write into this plugin that did not finish is dealt with first: its backup is the plugin before it
+        if (WriteRecord.Standing(dir, name) is { } standing) throw new InvalidOperationException(standing);
         var before = Sha(path);
         string? backup = null;
         if (s.AutoBackups)
         {
-            var (b, no) = Backup(path, BackupDir(t, path), at);
+            var (b, no) = Backup(path, dir, at);
             if (no is not null) throw new InvalidOperationException(no);
             backup = b;
         }
+        // the record of the write under way, beside its backup, before the first byte can change: without it a stop could
+        // not be said, so a write whose record cannot be written is not started
+        var record = WriteRecord.PathFor(dir, name);
+        try { WriteRecord.Begin(record, new PluginEditWrite(name, path, backup, before, "", at, refs)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (backup is not null) try { File.Delete(backup); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            throw new InvalidOperationException(RecordUnsaved(name, record, Reason(ex)), ex);
+        }
         // every step from here to the return can meet a plugin whose bytes changed, so each is inside the guard below:
-        // the record kept in case SkyWright stops, the write, the read-back, the hash after it and the words
+        // the caller's note, the write, the read-back, the hash after it and the words
         try
         {
-            beforeWrite?.Invoke(new PluginEditWrite(name, path, backup, before, "", at, refs));
+            beforeWrite?.Invoke(new PluginEditWrite(name, path, backup, before, "", at, refs, record));
             await write(name);   // the core's answer is the caller's log; the modder hears the sentences below
             var read = check is not null ? check(path) : "";
             var after = Sha(path);
             var said = (backup is not null ? $"Backed up {name} to {backup}, then wrote {refs.Count} object(s) into it." : NoBackup(name) + $"\nWrote {refs.Count} object(s) into {name}.")
                        + (read.Length > 0 ? "\n" + read : "");
-            return (said, new PluginEditWrite(name, path, backup, before, after, at, refs));
+            return (said, new PluginEditWrite(name, path, backup, before, after, at, refs, record));
         }
         catch (Exception ex)
         {
@@ -304,11 +323,23 @@ internal static class ExistingPlugin
             if (Untouched(path, before))
             {
                 if (backup is not null) try { File.Delete(backup); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                DropRecord(record);
                 if (ex is WriterRefusedException) throw new InvalidOperationException(WriterRefused(name), ex);
                 throw;
             }
-            throw AfterChange(name, path, backup, before, at, refs, Reason(ex));
+            throw AfterChange(name, path, backup, before, at, refs, Reason(ex), record);
         }
+    }
+
+    /// <summary>The record of the write under way could not be written: the write is not started.</summary>
+    internal static string RecordUnsaved(string plugin, string record, string why) =>
+        $"The record of the write into {plugin} could not be written to {record} ({why}), so the write was not started and nothing was written; make sure that folder can be written to, then try again.";
+
+    /// <summary>The write's own failure path put the plugin back (or never changed it): its record goes. A record that
+    /// cannot be removed stays, so the next scene says a write that did nothing: never the other way round.</summary>
+    static void DropRecord(string record)
+    {
+        try { File.Delete(record); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>What failed, as the words inside a sentence.</summary>
@@ -330,13 +361,14 @@ internal static class ExistingPlugin
     /// <summary>A write failed after the plugin changed: the plugin put back from its backup and checked, and the one
     /// sentence saying so; when there is no backup or the putting back fails, the sentence saying the plugin stays changed,
     /// carrying the write so Revert stays offered for it.</summary>
-    static Exception AfterChange(string name, string path, string? backup, string before, DateTime at, IReadOnlyList<FormKey> refs, string failed)
+    static Exception AfterChange(string name, string path, string? backup, string before, DateTime at, IReadOnlyList<FormKey> refs, string failed, string record)
     {
         if (backup is null)
-            return new PluginLeftChangedException(LeftChangedNoBackup(name, failed), new PluginEditWrite(name, path, null, before, ShaOrNone(path), at, refs));
+            return new PluginLeftChangedException(LeftChangedNoBackup(name, failed), new PluginEditWrite(name, path, null, before, ShaOrNone(path), at, refs, record));
         try
         {
             PutBackFrom(backup, path, before);
+            DropRecord(record);
             return new InvalidOperationException(PutBack(name, failed, backup));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -344,7 +376,7 @@ internal static class ExistingPlugin
             // Revert can only work when the plugin's bytes now are known: it refuses a plugin that changed since
             var now = ShaOrNone(path);
             return new PluginLeftChangedException(now.Length > 0 ? LeftChanged(name, failed, Reason(e), backup, path) : LeftChangedByHand(name, failed, Reason(e), backup, path),
-                                                  new PluginEditWrite(name, path, backup, before, now, at, refs));
+                                                  new PluginEditWrite(name, path, backup, before, now, at, refs, record));
         }
     }
 
@@ -388,7 +420,12 @@ internal static class ExistingPlugin
     {
         var key = Full(w.PluginPath).ToUpperInvariant();
         if (!Running.TryAdd(key, 0)) throw new InvalidOperationException(Busy(w.Plugin));
-        try { return UndoOnce(w); }
+        try
+        {
+            var said = UndoOnce(w);
+            // reverted: a record of that write still standing (its recording failed) has nothing left to say
+            return WriteRecord.End(w) is { } left ? said + " " + left : said;
+        }
         finally { Running.TryRemove(key, out _); }
     }
 

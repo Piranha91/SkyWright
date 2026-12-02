@@ -15,15 +15,11 @@ internal sealed record SavedEdit(string Ref, RefPlacementEdit.Pose Before, RefPl
 internal sealed record SavedWritten(string Ref, string Patch, string PatchFolder, bool Disable = false, bool Nudge = false,
                                     bool InPlace = false, string? Backup = null);
 
-/// <summary>A write into an existing plugin under way when the session was saved (its backup made, the plugin perhaps
-/// changing): kept until the write is recorded, so a session file that still holds one tells of a write SkyWright did not
-/// finish recording.</summary>
-internal sealed record SavedWriting(string Plugin, string PluginPath, string? Backup, string HashBefore, DateTime At, IReadOnlyList<string> Refs);
-
-/// <summary>One review's session: selection, open row, camera, staged and written edits, and a write into a plugin under way.</summary>
+/// <summary>One review's session: selection, open row, camera, staged and written edits. A write into a plugin under way
+/// is not kept here: its one owner is the record beside its backup (<see cref="WriteRecord"/>), which every scene, with or
+/// without a session file, reads.</summary>
 internal sealed record SessionData(string PlanId, string Arm, string? Selected, int? OpenConflict, float[]? Camera,
-                                   IReadOnlyList<SavedEdit> Staged, IReadOnlyList<SavedWritten> Written, string? CameraCell = null,
-                                   SavedWriting? Writing = null);
+                                   IReadOnlyList<SavedEdit> Staged, IReadOnlyList<SavedWritten> Written, string? CameraCell = null);
 
 /// <summary>The session file under the Work Folder (<c>sessions/&lt;planId&gt;-&lt;arm&gt;.json</c>), written on every change
 /// and read when the same bundle is opened again. View-only state (hidden, see-through) is not kept: it is temporary.</summary>
@@ -84,25 +80,7 @@ internal static class SessionFile
         var sc = s.Scene;
         var staged = sc is null ? new List<SavedEdit>() : StagedOf(sc.Session);
         var written = sc is null ? new List<SavedWritten>() : WrittenOf(sc.Session, sc.PatchFolderOf);
-        return new SessionData(plan, arm, sc?.Session.Selected?.ToString(), s.OpenRow?.Rank, sc?.Camera, staged, written, sc?.Cell,
-                               sc is null ? null : WritingOf(sc.Session));
-    }
-
-    /// <summary>The write into a plugin under way, as the session file keeps it; null when none is.</summary>
-    internal static SavedWriting? WritingOf(EditSession s) => s.WriteUnderWay is { } w
-        ? new SavedWriting(w.Plugin, w.PluginPath, w.BackupPath, w.HashBefore, w.At, w.Refs.Select(r => r.ToString()).ToList()) : null;
-
-    /// <summary>The one sentence about a write into a plugin SkyWright did not finish recording (it stopped between the
-    /// backup and the session's save), judged by the plugin's bytes now.</summary>
-    internal static string Unfinished(SavedWriting w)
-    {
-        string now;
-        try { now = ExistingPlugin.Sha(w.PluginPath); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { now = ""; }
-        if (now == w.HashBefore)
-            return $"SkyWright stopped during a write into {w.Plugin} at {w.At:yyyy-MM-dd HH:mm:ss} before it changed {w.Plugin}, so nothing was written and its {w.Refs.Count} object(s) are as they were.";
-        return $"SkyWright stopped during a write into {w.Plugin} at {w.At:yyyy-MM-dd HH:mm:ss} and {w.Plugin} may hold that write, which this session does not show; "
-               + (w.Backup is { } b ? $"to undo it, close the game and MO2 and copy {b} over {w.PluginPath}."
-                                    : $"no backup was made (Auto backups was off), so to undo it restore {w.Plugin} from your mod manager (reinstall the mod).");
+        return new SessionData(plan, arm, sc?.Session.Selected?.ToString(), s.OpenRow?.Rank, sc?.Camera, staged, written, sc?.Cell);
     }
 
     /// <summary>The session to write: <paramref name="now"/> for the references this scene draws, and the previous
@@ -144,8 +122,6 @@ internal static class SessionFile
                                                   Func<FormKey, SavedWritten, RefPlacementEdit.Pose?> readWritten)
     {
         var notes = new List<string>();
-        // a write SkyWright did not finish recording is said first: the edits below may be the ones it was writing
-        if (data.Writing is { } unfinished) notes.Add(Unfinished(unfinished));
         foreach (var w in data.Written)
         {
             if (!FormKey.TryFactory(w.Ref, out var k) || !session.IsDrawn(k)) { notes.Add($"{w.Ref}'s written edit in {w.Patch} is kept for its cell; it is drawn again when that cell is open."); continue; }
