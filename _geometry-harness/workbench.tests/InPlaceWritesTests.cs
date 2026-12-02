@@ -1073,6 +1073,111 @@ public sealed class InPlaceWritesTests : IDisposable
         Assert.Equal(1, win.Closes);
     }
 
+    // ---- round 8, step 4: a second kind of running thing with its own close question (a stand-in for a scan) ----
+
+    /// <summary>A scan as the closer sees it: running until stopped or ended; its question's answer; its stop.</summary>
+    sealed class Scan
+    {
+        public bool Running = true, StopAnswer;
+        public int Asked, Stops;
+        public readonly TaskCompletionSource<string> Stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public WriteCloser.Other For(WriteCloser c) => new(() => Running, () => { Asked++; return StopAnswer; }, () => { Stops++; return Stopped.Task; });
+        public void End(WriteCloser c, string said = "the scan stopped") { Running = false; Stopped.TrySetResult(said); c.OtherEnded(); }
+    }
+
+    static async Task Until(Func<bool> done)
+    {
+        for (int i = 0; i < 200 && !done(); i++) await Task.Delay(50);
+    }
+
+    [Fact]
+    public async Task A_scan_alone_is_asked_about_keep_keeps_the_window_and_stop_closes_it_once_the_scan_has_ended()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        var win = new Win();
+        var c = win.Closer(ledger, s);
+        var scan = new Scan();
+        c.Second = scan.For(c);
+        Assert.True(c.Closing(), "Keep scanning closed the window");
+        Assert.Equal(1, scan.Asked);
+        Assert.Empty(win.Asked);
+        scan.StopAnswer = true;
+        Assert.True(c.Closing());
+        Assert.Equal(1, scan.Stops);
+        Assert.Equal("The window closes once the scan has stopped.", win.Banners[^1]);
+        Assert.Equal(0, win.Closes);
+        scan.End(c);
+        await Until(() => win.Closes == 1);
+        Assert.Equal(1, win.Closes);
+        // no scan: closes unasked
+        var win2 = new Win();
+        var c2 = win2.Closer(ledger, s);
+        c2.Second = new Scan { Running = false }.For(c2);
+        Assert.False(c2.Closing());
+    }
+
+    [Fact]
+    public async Task With_a_write_and_a_scan_running_the_write_is_asked_first_and_the_window_closes_only_when_both_have_ended()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        foreach (var writeEndsFirst in new[] { true, false })
+        {
+            var win = new Win();
+            var c = win.Closer(ledger, s);
+            var scan = new Scan { StopAnswer = true };
+            var order = new List<string>();
+            win.Answer = _ => { order.Add("write"); Assert.True(c.Busy, "the write's question was open but the closer was not busy"); return false; };
+            c.Second = new WriteCloser.Other(() => scan.Running, () => { order.Add("scan"); return true; }, () => { scan.Stops++; return scan.Stopped.Task; });
+            s.Stage(EditWorld.Ref, At(EditWorld.Pos, writeEndsFirst ? 90f : 91f));
+            var release = new TaskCompletionSource<string>();
+            var route = RouteInto(c, s, ledger, _ => release.Task);
+            await Noted(c);
+            Assert.True(c.Closing());
+            Assert.Equal(new[] { "write", "scan" }, order);
+            Assert.Equal($"The window closes once the write into {EditWorld.Edit} has ended and the scan has stopped.", win.Banners[^1]);
+            if (writeEndsFirst) { release.SetResult("changed nothing"); await route; Assert.Equal(0, win.Closes); scan.End(c); await Until(() => win.Closes == 1); }
+            else { scan.End(c); await Task.Delay(200); Assert.Equal(0, win.Closes); release.SetResult("changed nothing"); await route; }
+            Assert.Equal(1, win.Closes);
+        }
+
+        // Wait, then Keep scanning: the window stays open, and the write's end closes nothing
+        var winK = new Win();
+        var cK = winK.Closer(ledger, s);
+        var scanK = new Scan();
+        cK.Second = scanK.For(cK);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 92f));
+        var releaseK = new TaskCompletionSource<string>();
+        var routeK = RouteInto(cK, s, ledger, _ => releaseK.Task);
+        await Noted(cK);
+        Assert.True(cK.Closing());
+        Assert.Equal(1, scanK.Asked);
+        releaseK.SetResult("changed nothing");
+        await routeK;
+        Assert.Equal(0, winK.Closes);
+        Assert.Equal(0, scanK.Stops);
+
+        // Abort: after it nothing asks; the scan is stopped without a question, and the window closes
+        var winA = new Win { Answer = _ => true };
+        var cA = winA.Closer(ledger, s);
+        var scanA = new Scan();
+        cA.Second = new WriteCloser.Other(() => scanA.Running, () => { scanA.Asked++; return false; }, () => { scanA.Stops++; scanA.Running = false; return Task.FromResult("the scan stopped"); });
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 93f));
+        var releaseA = new TaskCompletionSource<string>();
+        var routeA = RouteInto(cA, s, ledger, _ => releaseA.Task);
+        await Noted(cA);
+        Assert.True(cA.Closing());
+        Assert.True(cA.Busy, "a forced close was under way but the closer was not busy");
+        releaseA.SetResult("changed nothing");
+        await routeA;
+        await cA.Forcing!;
+        Assert.Equal(0, scanA.Asked);
+        Assert.Equal(1, scanA.Stops);
+        Assert.Equal(1, winA.Closes);
+        Assert.False(cA.Busy);
+    }
+
     [Fact]
     public async Task A_forced_close_that_another_handler_keeps_open_resets_the_closer_so_later_writes_are_not_refused()
     {

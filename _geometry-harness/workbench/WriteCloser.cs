@@ -73,6 +73,10 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
     /// <summary>The second running thing, with its own question (null: none).</summary>
     internal Other? Second { get; set; }
 
+    /// <summary>A close question of this owner is open, or a forced close is under way: no other close question may open
+    /// now (Shell's own question waits for it).</summary>
+    internal bool Busy => _asking || (Aborting && !Forced);
+
     /// <summary>The modder chose Abort and force close: a write that has not reached its writer yet stops at its note.</summary>
     internal bool Aborting { get; private set; }
 
