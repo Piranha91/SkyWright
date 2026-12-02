@@ -898,6 +898,28 @@ public sealed class InPlaceWritesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_forced_close_takes_a_write_it_put_back_off_the_session_even_when_the_writes_task_failed_after_recording_it()
+    {
+        var h0 = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        bool armed = false;
+        // a view handler fails after the write was marked: the session holds the write, and the write's task fails
+        s.WrittenChanged += () => { if (armed) throw new InvalidOperationException("a view handler failed"); };
+        var win = new Win { Answer = _ => true };
+        var c = win.Closer(ledger, s);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var ex = await Record.ExceptionAsync(() => RouteInto(c, s, ledger, Append, atNote: () => { armed = true; Assert.True(c.Closing()); }));
+        armed = false;
+        Assert.StartsWith($"{EditWorld.Edit} was written and Revert on one of its objects undoes that write", ex?.Message);
+        await c.Forcing!;
+        Assert.Equal(h0, Sha(_w.EditPath));
+        Assert.Null(s.InPlaceOf(EditWorld.Ref));
+        Assert.True(win.Saves == 1, $"the session was not updated after the forced close put the write back: {string.Join(" | ", win.Said)}");
+        Assert.Equal(1, win.Closes);
+    }
+
+    [Fact]
     public async Task A_close_forced_while_the_writer_runs_past_the_limit_puts_the_plugin_back_and_keeps_the_record()
     {
         var h0 = Sha(_w.EditPath);
