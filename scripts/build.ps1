@@ -59,20 +59,6 @@ try {
         [System.IO.File]::WriteAllText((Join-Path $root $stamp), "$inputs`n$have`n")
     }
 
-    # houseCARL's generator, built in the pin only for the run-coverage and tool-index guards (SkyWright.Guards runs it;
-    # decoupling stage 5 moves their rules). It makes no rulebook here.
-    $pinGenerator = 'external\houseCARL\src\housecarl-generator'
-    $pinStamp = 'external\houseCARL\generated\generator.pin'
-    $pin = (git -C external\houseCARL rev-parse HEAD).Trim()
-    $pinBuilt = if (Test-Path $pinStamp) { (Get-Content $pinStamp -Raw).Trim() } else { '' }
-    if ($pinBuilt -ne $pin -or -not (Test-Path "$pinGenerator\bin\Release\net9.0\housecarl-generator.exe")) {
-        Write-Host "building houseCARL's generator for the guards ($pin)"
-        dotnet build $pinGenerator -c Release -nologo -v q
-        if ($LASTEXITCODE -ne 0) { throw "houseCARL's generator in the submodule did not build; see the errors above." }
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $pinStamp) | Out-Null
-        Set-Content -Path $pinStamp -Value $pin -Encoding ASCII
-    }
-
     $configs = if ($Configuration -eq 'Both') { @('Debug', 'Release') } else { @($Configuration) }
     foreach ($c in $configs) {
         Write-Host "building $c"
