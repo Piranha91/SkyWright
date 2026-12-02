@@ -103,7 +103,7 @@ internal sealed class InPlaceWrites
                     try { LeftChanged(session, changed.Standing, net, staged); recorded = changed.Standing; }
                     // the failed write's own sentence stays; when the session could not take it, Revert is not offered
                     catch (Exception) when (Reaches(session, changed.Standing)) { recorded = changed.Standing; throw changed; }
-                    catch (Exception ex) { throw new InvalidOperationException(LeftChangedNotShown(changed.Message, changed.Standing, Why(ex)), ex); }
+                    catch (Exception ex) { throw new InvalidOperationException(LeftChangedNotShown(changed.ByHand, changed.Standing, Why(ex)), ex); }
                     throw;
                 }
             }

@@ -12,9 +12,13 @@ internal sealed record PluginEditWrite(string Plugin, string PluginPath, string?
 /// <summary>A write into an existing plugin that failed after the plugin's bytes changed and that SkyWright could not put
 /// back: <see cref="Standing"/> is that write as undo needs it, so the app shows its objects as written and Revert stays
 /// offered for it.</summary>
-internal sealed class PluginLeftChangedException(string message, PluginEditWrite standing) : InvalidOperationException(message)
+internal sealed class PluginLeftChangedException(string message, PluginEditWrite standing, string? byHand = null) : InvalidOperationException(message)
 {
     internal PluginEditWrite Standing { get; } = standing;
+
+    /// <summary>The failure's words with nothing about Revert: what to say when the session could not take the write, so
+    /// Revert cannot reach it.</summary>
+    internal string ByHand { get; } = byHand ?? message;
 }
 
 /// <summary>Writing into an existing plugin instead of a new patch (the owner's rulings, decisions rows 161 and 180;
@@ -582,13 +586,18 @@ internal static class ExistingPlugin
             // Revert can only work when the plugin's bytes now are known: it refuses a plugin that changed since
             var now = ShaOrNone(path);
             return new PluginLeftChangedException(now.Length > 0 ? LeftChanged(name, failed, Reason(e), backup, path) : LeftChangedByHand(name, failed, Reason(e), backup, path),
-                                                  new PluginEditWrite(name, path, backup, before, now, at, refs, record));
+                                                  new PluginEditWrite(name, path, backup, before, now, at, refs, record),
+                                                  byHand: now.Length > 0 ? LeftChangedCopy(name, failed, Reason(e), backup, path) : null);
         }
     }
 
     internal static string LeftChanged(string plugin, string failed, string why, string backup, string path) =>
         $"The write into {plugin} failed ({failed}) and putting it back from its backup failed too ({why}), so {plugin} stays changed; " +
         $"press Revert on one of its objects to try again, or copy {backup} over {path} yourself.";
+    /// <summary><see cref="LeftChanged"/> without its Revert: for a failed write the session could not take either.</summary>
+    internal static string LeftChangedCopy(string plugin, string failed, string why, string backup, string path) =>
+        $"The write into {plugin} failed ({failed}) and putting it back from its backup failed too ({why}), so {plugin} stays changed; " +
+        $"copy {backup} over {path} yourself.";
     internal static string LeftChangedByHand(string plugin, string failed, string why, string backup, string path) =>
         $"The write into {plugin} failed ({failed}) and putting it back from its backup failed too ({why}), so {plugin} stays changed " +
         $"and SkyWright cannot read it to undo the write; close the game, MO2 and any program using it, then copy {backup} over {path} yourself.";

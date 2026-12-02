@@ -409,6 +409,32 @@ public sealed class InPlaceWritesTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_failed_write_whose_put_back_failed_and_that_cannot_be_recorded_never_offers_revert()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        bool armed = false;
+        s.Replacing += () => { if (armed) throw new InvalidOperationException("a view handler failed"); };
+        FileStream? held = null;
+        try
+        {
+            // the writer changes the plugin, another program then holds it readable but not writable, and the writer fails:
+            // the put-back fails while the plugin's bytes can still be read (the sentence that would offer Revert)
+            var ex = await Record.ExceptionAsync(() => ledger.WriteAsync(s, EditWorld.Edit, net => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+                _ => { Append(_); held = new FileStream(_w.EditPath, FileMode.Open, FileAccess.Read, FileShare.Read); throw new IOException("the writer failed"); },
+                beforeWrite: _ => armed = true)));
+            armed = false;
+            Assert.NotNull(ex);
+            Assert.Contains("stays changed", ex!.Message);
+            Assert.Contains("Revert cannot reach it", ex.Message);
+            Assert.False(ex.Message.Contains("press Revert", StringComparison.Ordinal), $"the sentence offers Revert and says Revert cannot reach it: {ex.Message}");
+            Assert.Contains($" over {_w.EditPath} yourself", ex.Message);
+        }
+        finally { held?.Dispose(); }
+    }
+
     // ---- round 7, item 4: a write under way holds its record ----
 
     [Fact]
