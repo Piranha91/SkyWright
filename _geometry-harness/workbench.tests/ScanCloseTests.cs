@@ -226,6 +226,102 @@ public sealed class ScanCloseTests
         }
     }
 
+    /// <summary>A scan on a stand-in profile whose pipeline and run controller are one script (as OcclusionLaunchTests'),
+    /// run once and then offered a Continue (resume, finalize, bundle, verify-bundle). Its "resume" waits 60 s when the
+    /// file "resume-waits" is in the root, and leaves a ping running when "resume-leaves" is. <paramref name="body"/> gets
+    /// the launcher after the first scan is done and the Continue is offered, and the root.</summary>
+    static async Task WithContinueOffered(Func<Launcher, string, Task> body)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "wb-scanclose-continue-" + Guid.NewGuid().ToString("N"));
+        foreach (var dir in new[] { "profiles/P", "mods/Selected", "Data", "overwrite" }) Directory.CreateDirectory(Path.Combine(root, dir));
+        File.WriteAllText(Path.Combine(root, "ModOrganizer.ini"), "[General]\nselected_profile=@ByteArray(P)\n");
+        File.WriteAllText(Path.Combine(root, "profiles/P/modlist.txt"), "+Selected\n");
+        File.WriteAllText(Path.Combine(root, "profiles/P/plugins.txt"), "");
+        File.WriteAllText(Path.Combine(root, "profiles/P/loadorder.txt"), "");
+        string script = Path.Combine(root, "standin.py"), exe = Path.Combine(root, "standin.cmd");
+        File.WriteAllText(script, """
+            import json,subprocess,sys,time
+            from pathlib import Path
+            root=Path(__file__).resolve().parent; a=sys.argv[1:]; verb=a[0]
+            with (root/'calls.jsonl').open('a') as f: f.write(json.dumps(a)+'\n')
+            def val(flag): return a[a.index(flag)+1]
+            if verb=='run':
+                out=Path(val('--out'))/'bundle'/'evidence'; out.mkdir(parents=True); (out/'manifest.json').write_text('{}')
+            if verb=='bundle':
+                out=Path(val('--out')); out.mkdir(parents=True); (out/'manifest.json').write_text('{}')
+            if verb=='resume' and (root/'resume-waits').exists():
+                print('resume waiting',flush=True); time.sleep(60)
+            if verb=='resume' and (root/'resume-leaves').exists():
+                subprocess.Popen(['ping','-n','120','127.0.0.1'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            print(verb+' completed',flush=True)
+            """);
+        File.WriteAllText(exe, "@echo off\r\npython \"%~dp0standin.py\" %*\r\n");
+        string? pipeline = Environment.GetEnvironmentVariable("WB_PIPELINE_CMD"), controller = Environment.GetEnvironmentVariable("WB_RUNCONTROL");
+        var oldBundle = ShellCollection.Ui.Value.Invoke(() => Shell.Bundle);
+        try
+        {
+            await using (var l = new Launcher { SettingsPath = Path.Combine(root, "settings.json") })
+            {
+                Environment.SetEnvironmentVariable("WB_PIPELINE_CMD", exe); Environment.SetEnvironmentVariable("WB_RUNCONTROL", exe);
+                await l.OpenProfileAsync("free", root, "P", root); l.SelectMods(["Selected"], "set");
+                l.SelectProbes([OcclusionRows.CheckId]); l.SetOutput(root + "-out");
+                l.Run(); await l.RunTask!.WaitAsync(TimeSpan.FromSeconds(20)); Assert.Equal("done", l.RunState);
+                var first = Path.Combine(l.RunFolder!, "pipeline.log");
+                Assert.Equal(first, l.ScanLog);
+                Assert.Equal($"The scan's log is {first}; it holds the scan's whole output.", l.ScanLogLine);
+                Shell.Bundle = new BundleConflicts { Dir = l.RunBundle!, PlanId = "stand-in", Arm = "baseline", Targets = [], VerifyPath = "", VerifySummary = "",
+                    Rows = [], Notes = [], EmitsRead = [], OcclusionPending = true };
+                Assert.True(l.CanContinue);
+                await body(l, root);
+            }
+        }
+        finally
+        {
+            Shell.Bundle = oldBundle;
+            Environment.SetEnvironmentVariable("WB_PIPELINE_CMD", pipeline); Environment.SetEnvironmentVariable("WB_RUNCONTROL", controller);
+            try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (Directory.Exists(root + "-out")) Directory.Delete(root + "-out", true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>The verbs the stand-in was called with so far (a line still being written is skipped).</summary>
+    static string[] Verbs(string root)
+    {
+        var got = new List<string>();
+        foreach (var x in File.ReadAllLines(Path.Combine(root, "calls.jsonl")))
+            try { got.Add(System.Text.Json.JsonSerializer.Deserialize<string[]>(x)![0]); } catch (System.Text.Json.JsonException) { }
+        return got.ToArray();
+    }
+
+    /// <summary>Review of the stop follow-ups, must-fix 1: after a Stop during a Continue that SkyWright could not confirm,
+    /// the sentence sends the modder to "the scan's log (named under Details)"; the runner's note must be in the file
+    /// Details names (<see cref="Launcher.ScanLog"/>). Here the Continue runs untied (Windows will not put it in the job),
+    /// so its Stop can never be confirmed.</summary>
+    [Fact]
+    public Task An_unconfirmed_stop_during_a_continue_puts_its_note_in_the_log_details_names() => WithContinueOffered(async (l, root) =>
+    {
+        File.WriteAllText(Path.Combine(root, "resume-waits"), "");
+        var fault = typeof(ChildRunner).GetField("FailContainmentForGuard", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        fault.SetValue(null, "assign");
+        try
+        {
+            l.Continue();
+            var clock = Stopwatch.StartNew();
+            while (!Verbs(root).Contains("resume") && clock.Elapsed < TimeSpan.FromSeconds(20)) Thread.Sleep(100);
+            Assert.Contains("resume", Verbs(root));
+            Thread.Sleep(500);
+            l.AbortRun();
+            await l.RunTask!.WaitAsync(TimeSpan.FromSeconds(40));
+        }
+        finally { fault.SetValue(null, null); }
+        Assert.Equal(Launcher.StopUnconfirmedLine, l.RunRefusal);
+        Assert.NotNull(l.ScanLog);
+        Assert.Contains("SkyWright: the stop of the scan was not confirmed", File.ReadAllText(l.ScanLog!));
+        Assert.StartsWith("continue-", Path.GetFileName(l.ScanLog));
+        Assert.Equal($"The scan's log is {l.ScanLog}; it holds the whole output of the continued search. What the scan said before it is in "
+            + Path.Combine(l.RunFolder!, "pipeline.log") + ".", l.ScanLogLine);
+    });
+
     /// <summary>SkyWright's process ending (a crash, the task manager): Windows closes the job's last handle, which ends
     /// every process in it. Closing the handle here is that same event; the guard child-runner ends a real holder process.</summary>
     [Fact]

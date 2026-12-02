@@ -512,7 +512,7 @@ internal static class LauncherView
         if (L.RunFolder is { } rf && m.Checks.Any(c => c.State == "failed")) said.Add(StartPage.LogsLine(rf));
         // an unfinished search Continue cannot reach in this window (a scene holds it): say so, and what can be done
         if (!running && L.CanContinue && !L.CanContinueHere) said.Add(StartPage.UnfinishedSearchLine);
-        if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
+        if (L.ScanLogLine is { } log) said.Add(log);
         if (running && L.Untied is { } untied) said.Add(untied);
         if (NotHereLine() is { } nh) said.Add(nh);
         DetailsText.Text = string.Join(Environment.NewLine + Environment.NewLine, said);

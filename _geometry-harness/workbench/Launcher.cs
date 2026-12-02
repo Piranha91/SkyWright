@@ -265,8 +265,19 @@ internal sealed class Launcher : IAsyncDisposable
     internal List<string> RunMods { get; } = new();
     long _ticks;
 
-    /// <summary>The scan's own log, which holds its whole output.</summary>
-    internal string? ScanLog => RunFolder is null ? null : Path.Combine(RunFolder, "pipeline.log");
+    /// <summary>The log of what this window last started for the scan: <c>pipeline.log</c> for a scan (the main button, or
+    /// one check), <c>continue-&lt;id&gt;.log</c> for a Continue. It holds that part's whole output and SkyWright's own notes
+    /// (<see cref="Launched.Note"/>), so it is the log the stop sentences send the modder to; Details names it
+    /// (<see cref="ScanLogLine"/>).</summary>
+    internal string? ScanLog { get { lock (_gate) return _scanLog; } }
+    string? _scanLog;
+
+    /// <summary>The line Details shows for <see cref="ScanLog"/>; null before a scan. For a Continue it also names the log of
+    /// the scan before it.</summary>
+    internal string? ScanLogLine => ScanLog is not { } log ? null
+        : RunFolder is { } rf && Path.Combine(rf, "pipeline.log") is var first && !string.Equals(log, first, StringComparison.OrdinalIgnoreCase)
+            ? $"The scan's log is {log}; it holds the whole output of the continued search. What the scan said before it is in {first}."
+            : $"The scan's log is {log}; it holds the scan's whole output.";
 
     Launched? _activeRun;
     Task? _stopTask;
@@ -901,7 +912,7 @@ internal sealed class Launcher : IAsyncDisposable
     void StartCommands(string dir, IReadOnlyList<string> checks,
         IReadOnlyList<(System.Diagnostics.ProcessStartInfo Start, int[] Accepted)> steps, string bundle, string log)
     {
-        lock (_gate) { _stopTask = null; _stopRefusal = null; AfterScanNote = null; }
+        lock (_gate) { _stopTask = null; _stopRefusal = null; AfterScanNote = null; _scanLog = log; }
         // an aborted probe stays stopped: any later pass of it in this run is stopped as it starts
         _enforce?.Dispose();
         _enforce = new System.Threading.Timer(_ =>
@@ -920,7 +931,8 @@ internal sealed class Launcher : IAsyncDisposable
                     // the scan ends with SkyWright, however SkyWright ends (closing the window asks first, ShellClose): it is
                     // started inside SkyWright's job, before it can start anything (Launch)
                     using var run = Launch(step.Start);
-                    run.Log = line => { lock (w) w.WriteLine(line); };
+                    // a note that comes after the log was closed (a stop still confirming when the step threw) is added to the file
+                    run.Log = line => { lock (w) { try { w.WriteLine(line); } catch (ObjectDisposedException) { File.AppendAllText(log, line + Environment.NewLine); } } };
                     lock (_gate)
                     {
                         _activeRun = run; Untied = run.Untied;
