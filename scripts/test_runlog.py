@@ -570,13 +570,21 @@ def deadline_checks(store: Path):
     if evidence:
         Path(evidence).mkdir(parents=True, exist_ok=True)
         (Path(evidence) / "runner-tree-stop.txt").write_text(line + "\n", encoding="utf-8")
-    check(not fired.is_set(), "the watchdog did not have to intervene (enforcement came from the Runner)")
-    check("parent" in pids and "child" in pids, "both the launched child and its descendant recorded a PID")
-    check(gone_at is not None and gone_at <= budget + allowance,
-          f"both PIDs are gone within deadline + allowance ({budget + allowance:.1f}s)")
-    check(returned <= budget + allowance, f"run() returned within deadline + allowance ({returned:.2f}s)")
-    check(res.get("stopped") == "deadline" and res.get("treeStopped") is True,
-          "the result names the stop as deadline, with the tree confirmed stopped")
+    # A failing label carries the evidence itself, so the harness's compact output (FAIL lines only) names the cause.
+    brief = (f"recorded {', '.join(k for k in ('parent', 'child') if k in pids) or 'neither'} of parent/child; "
+             f"run() returned at {returned:.2f}s; tree gone at {'never' if gone_at is None else f'{gone_at:.2f}s'}; "
+             f"watchdog fired {fired.is_set()}; stopped {res.get('stopped')!r}, treeStopped {res.get('treeStopped')!r}")
+
+    def tree_check(condition, label):
+        check(condition, label if condition else f"{label} [{brief}]")
+
+    tree_check(not fired.is_set(), "the watchdog did not have to intervene (enforcement came from the Runner)")
+    tree_check("parent" in pids and "child" in pids, "both the launched child and its descendant recorded a PID")
+    tree_check(gone_at is not None and gone_at <= budget + allowance,
+               f"both PIDs are gone within deadline + allowance ({budget + allowance:.1f}s)")
+    tree_check(returned <= budget + allowance, f"run() returned within deadline + allowance ({returned:.2f}s)")
+    tree_check(res.get("stopped") == "deadline" and res.get("treeStopped") is True,
+               "the result names the stop as deadline, with the tree confirmed stopped")
     row = next((x for x in history() if x.get("op") == "slow-tree"), {})
     check(row.get("status") == "Cancelled" and row.get("stoppedBy") == "deadline"
           and row.get("status") != "Completed",
