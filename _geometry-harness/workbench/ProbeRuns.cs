@@ -276,15 +276,18 @@ internal static class CheckEnds
             return new("older-plan", "planned by another version", $"The scan's plan was made by another version of SkyWright and gives {t} a step this version does not run, so it has no result. Check again, so this version plans the scan itself.");
         if (kind == "not-built" && d.StartsWith("this adapter does not accept the ", StringComparison.Ordinal))
             return new("not-for-setup", "cannot measure this setup", $"{t} cannot measure one of the load orders this scan compares, so it has no result. Nothing needs fixing; switch it off if you do not want it in the scan.");
-        const string Nothing = " Nothing needs repairing: tick a mod with more for this check to judge, or switch this check off.";
         return kind switch
         {
             "error" => new("error", "ended with an error", $"{t} ended with an error, so it has no result. Its program stopped with an error or left a result the scan could not accept; its log (Details says where) holds what it printed: try \"Run only this check\", and if it fails again, send that log."),
             "load-order" => LoadOrder(t, Refusal(d), side),
             "refused" => new("refused", "refused what it was given", $"{t} refused what it was given (its log names why, for example a missing master or a plugin it cannot enable), so it has no result. Read the refusal in its log (Details says where), fix what it names, then check again."),
-            "judged-nothing" => new("judged-nothing", "could judge nothing", Unjudged(d) is { Count: > 0 } u
-                ? $"In the ticked mods, {t} found {u.Count.ToString("N0", CultureInfo.InvariantCulture)} {(u.Population is { } p && ProbeNames.Population(p) is { } words ? words : "things it could not judge")}, and judged none of them, so it has no result.{Nothing}"
-                : $"{t} found nothing in the ticked mods that it could judge, so it has no result.{Nothing}"),
+            // on the load order the row is on; what it could not judge may need repairing (a mesh missing, an object placed
+            // with invalid numbers), so nothing is said about that; ticking another mod changes what it reads only on the
+            // load order with the ticked mods
+            "judged-nothing" => new("judged-nothing", "could judge nothing", (Unjudged(d) is { Count: > 0 } u
+                ? $"On {Setup(side)}, {t} found {u.Count.ToString("N0", CultureInfo.InvariantCulture)} {(u.Population is { } p && ProbeNames.Population(p) is { } words ? words : "things it could not judge")}, and judged none of them, so it has no result. Details lists what it could not judge."
+                : $"On {Setup(side)}, {t} judged nothing of what it read, so it has no result.")
+                + (side == With ? " Tick a mod with more for this check to judge, or switch this check off." : "")),
             Crashed => new(Crashed, "closed unexpectedly", $"{t} closed unexpectedly while it was running (a crash), so it has no result. Try \"Run only this check\"; if it closes again, send {Log}."),
             ScanEnded => new(ScanEnded, "stopped with the scan", $"The scan ended while {t} was running, so it has no result. Check again; if the scan ends early again, send {Log}."),
             NotReached => new(NotReached, "never started", $"The scan ended before it started {t}, so it has no result. Check again; if it happens again, send {Log}."),

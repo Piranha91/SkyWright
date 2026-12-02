@@ -20,14 +20,8 @@ public sealed class CheckEndsTruthTests
         var named = CheckEnds.For("rejected(extraction-failed)", T, detail: "population 'candidate refs' judged 0 with 5896 unjudgeable: zero findings here is zero assessed subjects");
         Assert.Equal("judged-nothing", named.Kind);
         Assert.Equal("could judge nothing", named.Word);
-        Assert.Equal("In the ticked mods, \"Overlapping objects\" found 5,896 placed objects whose shape or placement it could not measure, and judged none of them, so it has no result. Nothing needs repairing: tick a mod with more for this check to judge, or switch this check off.", named.Sentence);
-        // a count with no plain name, and the adapter's own form
-        Assert.Equal("In the ticked mods, \"Overlapping objects\" found 12 things it could not judge, and judged none of them, so it has no result. Nothing needs repairing: tick a mod with more for this check to judge, or switch this check off.",
-            CheckEnds.For("rejected(extraction-failed)", T, detail: "adapter.result judged 0 with 12 unjudgeable: zero rows here is zero assessed subjects").Sentence);
-        // every population judged none, with none unjudgeable: nothing it could judge was there
-        foreach (var d in new[] { "population 'rows' judged 0 with 0 unjudgeable: zero findings here is zero assessed subjects", null })
-            Assert.Equal("\"Overlapping objects\" found nothing in the ticked mods that it could judge, so it has no result. Nothing needs repairing: tick a mod with more for this check to judge, or switch this check off.",
-                CheckEnds.For("rejected(extraction-failed)", T, detail: d).Sentence);
+        // which load order, and the advice only where it helps: Round8EndsTests.ACheckThatJudgedNothingSaysOnWhichLoadOrder
+        Assert.Equal("On this load order, \"Overlapping objects\" found 5,896 placed objects whose shape or placement it could not measure, and judged none of them, so it has no result. Details lists what it could not judge.", named.Sentence);
         foreach (var d in new[] { "population 'candidate refs' judged 0 with 5896 unjudgeable", null })
         {
             var s = CheckEnds.For("rejected(extraction-failed)", T, detail: d).Sentence;

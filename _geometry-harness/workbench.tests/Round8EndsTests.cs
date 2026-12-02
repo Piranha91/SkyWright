@@ -59,4 +59,41 @@ public sealed class Round8EndsTests
         // only a missing master is said to be a load order the game would not load
         Assert.DoesNotContain("would not load", ce.Sentence + pm.Sentence + CheckEnds.For("rejected(illegal-configuration)", T).Sentence);
     }
+
+    internal const string Unjudged = "population 'candidate refs' judged 0 with 5896 unjudgeable: zero findings here is zero assessed subjects";
+
+    /// <summary>Must-fix 2. rejected(extraction-failed) (Validator.cs NothingAssessed and NoneJudgedSomeNot) is on one of the
+    /// two load orders, which the row says: the sentence names that one, never "in the ticked mods". What it could not judge
+    /// can be an object model it could not read or an object placed with invalid numbers, so it never says "Nothing needs
+    /// repairing"; the advice to tick a mod with more to judge, or switch the check off, is given only on the load order with
+    /// the ticked mods, where ticking another mod changes what it reads.</summary>
+    [Fact]
+    public void ACheckThatJudgedNothingSaysOnWhichLoadOrder()
+    {
+        const string Advice = " Tick a mod with more for this check to judge, or switch this check off.";
+        var with = CheckEnds.For("rejected(extraction-failed)", T, detail: Unjudged, side: CheckEnds.With);
+        Assert.Equal("judged-nothing", with.Kind);
+        Assert.Equal("could judge nothing", with.Word);
+        Assert.Equal("On your load order with the ticked mods, \"Overlapping objects\" found 5,896 placed objects whose shape or placement it could not measure, and judged none of them, so it has no result. Details lists what it could not judge." + Advice, with.Sentence);
+        Assert.Equal("On your load order without the ticked mods, \"Overlapping objects\" found 5,896 placed objects whose shape or placement it could not measure, and judged none of them, so it has no result. Details lists what it could not judge.",
+            CheckEnds.For("rejected(extraction-failed)", T, detail: Unjudged, side: CheckEnds.Without).Sentence);
+        // object models it could not read whole: no claim that nothing needs repairing
+        var models = CheckEnds.For("rejected(extraction-failed)", T, detail: "population 'base records (strict render geometry)' judged 0 with 3 unjudgeable: zero findings here is zero assessed subjects", side: CheckEnds.With);
+        Assert.Equal("On your load order with the ticked mods, \"Overlapping objects\" found 3 object models it could not read whole (a mesh missing or partly unreadable), and judged none of them, so it has no result. Details lists what it could not judge." + Advice, models.Sentence);
+        // the adapter's own form, a count with no plain name
+        Assert.Equal("On your load order with the ticked mods, \"Overlapping objects\" found 12 things it could not judge, and judged none of them, so it has no result. Details lists what it could not judge." + Advice,
+            CheckEnds.For("rejected(extraction-failed)", T, detail: "adapter.result judged 0 with 12 unjudgeable: zero rows here is zero assessed subjects", side: CheckEnds.With).Sentence);
+        // every population judged none, the first with none unjudgeable; and no detail at all
+        foreach (var d in new[] { "population 'rows' judged 0 with 0 unjudgeable: zero findings here is zero assessed subjects", null })
+        {
+            Assert.Equal("On your load order without the ticked mods, \"Overlapping objects\" judged nothing of what it read, so it has no result.", CheckEnds.For("rejected(extraction-failed)", T, detail: d, side: CheckEnds.Without).Sentence);
+            Assert.Equal("On your load order with the ticked mods, \"Overlapping objects\" judged nothing of what it read, so it has no result." + Advice, CheckEnds.For("rejected(extraction-failed)", T, detail: d, side: CheckEnds.With).Sentence);
+            Assert.Equal("On this load order, \"Overlapping objects\" judged nothing of what it read, so it has no result.", CheckEnds.For("rejected(extraction-failed)", T, detail: d).Sentence);
+        }
+        foreach (var side in new[] { CheckEnds.With, CheckEnds.Without, null })
+        {
+            var s = CheckEnds.For("rejected(extraction-failed)", T, detail: Unjudged, side: side).Sentence;
+            Assert.DoesNotContain("in the ticked mods", s); Assert.DoesNotContain("Nothing needs repairing", s); Assert.DoesNotContain("damaged", s);
+        }
+    }
 }
