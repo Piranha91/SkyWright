@@ -7763,6 +7763,31 @@
       ]
     },
     {
+      "id": "heldprocess",
+      "kind": "script",
+      "lang": "python",
+      "path": "scripts/heldprocess.py",
+      "adapter": "none",
+      "stageSource": "unknown",
+      "exempt": "A test-support library, not an entry point: scripts/test_runlog.py and the module's tests/test_records_parallel.py import it to hold, wait on and end the processes they judge; it has no command line of its own and no workload, and the test that loads it owns its own run.",
+      "answers": [
+        "How does a test hold a process it did not start, so that a reused process id is never waited on or ended?"
+      ],
+      "useWhen": "Judge from a Windows test whether processes known only by an id they wrote had exited by a deadline, and end any survivor through its own handle.",
+      "evidence": [
+        {
+          "path": "scripts/heldprocess.py",
+          "anchor": "The one owner of how a test holds a process it did not start itself."
+        }
+      ],
+      "inputs": [
+        "A process id the test read from what the process or its parent wrote, and a moment by which that process existed."
+      ],
+      "outputs": [
+        "A handle bound by creation time, or why the process is not held; the processes still running at the deadline, each ended through its own handle."
+      ]
+    },
+    {
       "id": "tier2-record",
       "kind": "script",
       "lang": "python",

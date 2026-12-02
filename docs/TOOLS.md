@@ -307,6 +307,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How do two plugin navmesh versions differ visually?](#tool-viewprobe.compare) — `viewprobe.compare`
 - [How does a SkyWright Python tool record its runs in the same run log as the probes?](#tool-scripts-runlog.py) — `scripts/runlog.py`
 - [How does a predicted occlusion clash list score against an existing patch (hit, open, blind spot)?](#tool-planeassess.answerkey) — `planeassess.answerkey`
+- [How does a test hold a process it did not start, so that a reused process id is never waited on or ended?](#tool-heldprocess) — `heldprocess`
 - [How does an MCP client (Claude Code, Codex) read and drive the conflict review window: open a conflict, stage a move, write it and read the re-check?](#tool-workbench) — `workbench`
 - [How does every candidate patch change the detected conflict set?](#tool-differential-sweep) — `differential-sweep`
 - [How does the capture stage hold the machine slot once across all its rounds?](#tool-evalpipeline.capture-rounds) — `evalpipeline.capture-rounds`
@@ -3436,6 +3437,21 @@ Source: [_geometry-harness/geoprobe/Program.cs](../_geometry-harness/geoprobe/Pr
 Modifiers (do not select a separate mode):
 
 - `--dump` — Set dump for this invocation; consult the linked parser for accepted values.
+
+<a id="tool-heldprocess"></a>
+
+### heldprocess
+
+**How does a test hold a process it did not start, so that a reused process id is never waited on or ended?**
+
+Judge from a Windows test whether processes known only by an id they wrote had exited by a deadline, and end any survivor through its own handle.
+
+Inputs: A process id the test read from what the process or its parent wrote, and a moment by which that process existed.
+
+Outputs: A handle bound by creation time, or why the process is not held; the processes still running at the deadline, each ended through its own handle.
+
+Source: [scripts/heldprocess.py](../scripts/heldprocess.py) — `The one owner of how a test holds a process it did not start itself.`
+
 
 <a id="tool-imgcheck"></a>
 
