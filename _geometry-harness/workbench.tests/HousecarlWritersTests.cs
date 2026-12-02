@@ -54,7 +54,7 @@ public sealed class HousecarlWritersTests
         Assert.True(HousecarlWriters.Owns(first));
         await HousecarlWriters.RetireAll();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => first.ReadPlacementAsync(TiltedRefWorld.Ref.ToString()));
-        Assert.Equal("houseCARL's housecarl_records was called after its profile was closed; open the profile again.", ex.Message);
+        Assert.Equal("SkyWright's housecarl_records was called after its profile was closed; open the profile again.", ex.Message);
         var next = HousecarlWriters.For(t, Path.Combine(w.Root, "hc"), TestCorpus.Path, _ => { });
         Assert.NotSame(first, next);
         Assert.Equal(TiltedRefWorld.Pos.X, (await next.ReadPlacementAsync(TiltedRefWorld.Ref.ToString())).Pos.X, 3);
@@ -79,7 +79,7 @@ public sealed class HousecarlWritersTests
             try { HousecarlWriters.RetireAll().GetAwaiter().GetResult(); } catch (Exception ex) { retire = ex; }
         });
         th.SetApartmentState(ApartmentState.STA); th.Start(); th.Join();
-        Assert.Equal("houseCARL's service was closed on a window's thread, where it would freeze the window until its calls end; this is a fault in SkyWright.", onWindow?.Message);
+        Assert.Equal("SkyWright's service was closed on a window's thread, where it would freeze the window until its calls end; this is a fault in SkyWright.", onWindow?.Message);
         Assert.Null(retire);
         lib.Dispose();
     }
