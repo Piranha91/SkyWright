@@ -23,6 +23,12 @@ public static class RecordReader
         foreach (string key in new[] { "HouseCarl__DataDir", "HouseCarl__ModsDir", "HouseCarl__ProfileDir", "SKYWRIGHT_DATA_DIR", "HOUSECARL_DATA_DIR",
                                       "HouseCarl__Mo2InstanceDir", "HouseCarl__OverwriteDir" })
             if (Environment.GetEnvironmentVariable(key) is { } value) env[key] = value;
+        // An old-only data setting is the caller's to rename, not a fault in the reader's folders: say that sentence alone.
+        if (SkyWright.RunLog.RenamedEnvironment.Refusal("SKYWRIGHT_DATA_DIR") is { } renamed)
+        {
+            Console.Error.WriteLine(renamed);
+            return Exit.Refused;
+        }
         InProcessWire wire;
         try { wire = new InProcessWire(env, "SkyWright record reader", Identity.Value, externalCaller: true); }
         catch (Exception ex)
