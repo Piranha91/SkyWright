@@ -356,6 +356,59 @@ public sealed class InPlaceWritesTests : IDisposable
         Assert.True(File.Exists(RecordPath));
     }
 
+    // ---- round 7, item 5: the sentence when recording a write fails follows what the session holds ----
+
+    [Fact]
+    public async Task A_view_failing_after_a_write_was_marked_says_revert_undoes_it_and_revert_does()
+    {
+        var h0 = Sha(_w.EditPath);
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        bool armed = false;
+        PluginEditWrite? noted = null;
+        // the last view handler fails once the write is marked (the marks are set and the write is on its stack)
+        s.WrittenChanged += () => { if (armed) throw new InvalidOperationException("a view handler failed"); };
+        var failed = await Record.ExceptionAsync(() => ledger.WriteAsync(s, EditWorld.Edit, net => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+            _ => { File.WriteAllBytes(_w.EditPath, [.. File.ReadAllBytes(_w.EditPath), 7]); return Task.FromResult("wrote"); }, beforeWrite: x => { noted = x; armed = true; })));
+        armed = false;
+        Assert.Equal(InPlaceWrites.ShownNotDrawn(noted!, "a view handler failed"), failed?.Message);
+        Assert.DoesNotContain("Revert cannot", failed!.Message);
+        // and it is true: Revert reaches the write and undoes it
+        Assert.StartsWith($"Returned {EditWorld.Edit} to its backup from ", ledger.Revert(s, EditWorld.Ref));
+        Assert.Equal(h0, Sha(_w.EditPath));
+        Assert.False(File.Exists(RecordPath));
+    }
+
+    [Fact]
+    public async Task A_failed_write_left_changed_keeps_its_own_sentence_when_it_cannot_be_recorded_either()
+    {
+        foreach (var marked in new[] { true, false })
+        {
+            var s = Scene();
+            var ledger = new InPlaceWrites();
+            s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+            bool armed = false;
+            PluginEditWrite? noted = null;
+            // a view handler fails while the failed write is being recorded: after its marks, or before them
+            if (marked) s.WrittenChanged += () => { if (armed) throw new InvalidOperationException("a view handler failed"); };
+            else s.Replacing += () => { if (armed) throw new InvalidOperationException("a view handler failed"); };
+            var plugin = _w.Path_("LaterMod", EditWorld.Later);
+            var ex = await Record.ExceptionAsync(() => ledger.WriteAsync(s, EditWorld.Later, net => ExistingPlugin.WriteAsync(Target(), EditWorld.Later, OnNoBackups(), false, [EditWorld.Ref],
+                _ => { File.WriteAllBytes(plugin, [.. File.ReadAllBytes(plugin), 7]); throw new IOException("the writer failed"); }, beforeWrite: x => { noted = x; armed = true; })));
+            armed = false;
+            var own = ExistingPlugin.LeftChangedNoBackup(EditWorld.Later, "the writer failed");
+            if (marked) Assert.Equal(own, ex?.Message);
+            else
+            {
+                Assert.Equal(InPlaceWrites.LeftChangedNotShown(own, noted!, "a view handler failed"), ex?.Message);
+                Assert.StartsWith(own.TrimEnd('.'), ex!.Message);
+                Assert.DoesNotContain($"{EditWorld.Later} was written", ex.Message);
+            }
+            File.Delete(WriteRecord.PathFor(Path.Combine(Roots, "LaterMod"), EditWorld.Later));
+        }
+    }
+
     // ---- round 7, item 4: a write under way holds its record ----
 
     [Fact]

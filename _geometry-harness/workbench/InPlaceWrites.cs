@@ -37,6 +37,23 @@ internal sealed class InPlaceWrites
         ? $"{w.Plugin} was written, but SkyWright could not show that write ({why}), so Revert cannot undo it; to undo it, close the game and MO2, copy {b} over {w.PluginPath}, then delete {w.Record}."
         : $"{w.Plugin} was written, but SkyWright could not show that write ({why}), so Revert cannot undo it; no backup was made (Auto backups was off), so to undo it restore {w.Plugin} from your mod manager (reinstall the mod), then delete {w.Record}.";
 
+    /// <summary>The write was recorded in the session (Revert reaches it) but a view handler failed afterwards
+    /// (<paramref name="why"/>): the plugin was written, Revert undoes it, only the drawing waits.</summary>
+    internal static string ShownNotDrawn(PluginEditWrite w, string why) =>
+        $"{w.Plugin} was written and Revert on one of its objects undoes that write, but the view could not be updated ({why}); reopen the scene to see where its objects stand.";
+
+    /// <summary>A write that failed and left its plugin changed (<paramref name="failed"/>, that failure's own sentence)
+    /// could not be recorded in the session either (<paramref name="why"/>): the failure's words stay, and Revert is not
+    /// offered for it.</summary>
+    internal static string LeftChangedNotShown(string failed, PluginEditWrite w, string why) =>
+        $"{failed.Trim().TrimEnd('.')}; that write could not be shown in the scene either ({why}), so Revert cannot reach it, and once {w.Plugin} is dealt with delete {w.Record}.";
+
+    /// <summary>The session holds <paramref name="w"/> as Revert needs it: on its plugin's stack, and at least one of its
+    /// objects marked as written by it.</summary>
+    bool Reaches(EditSession session, PluginEditWrite w) =>
+        _stacks.TryGetValue(KeyOf(w.PluginPath), out var s) && s.Any(x => ReferenceEquals(x, w))
+        && w.Refs.Any(k => session.InPlaceOf(k) == MarkOf(w));
+
     static string Why(Exception ex) => (ex is AggregateException ae ? ae.GetBaseException() : ex).Message.Trim().TrimEnd('.');
 
     /// <summary>A write into <paramref name="plugin"/> of the staged edits, start to end, as the window's Write and the
@@ -60,13 +77,21 @@ internal sealed class InPlaceWrites
                     if (r.Done is not { } done) return r;
                     string? left;
                     try { left = Written(session, done, net, staged); }
+                    // the sentence follows what the session holds: marked (a view failed after), Revert reaches it
+                    catch (Exception ex) when (Reaches(session, done))
+                    {
+                        var gone = WriteRecord.End(done);
+                        throw new InvalidOperationException(ShownNotDrawn(done, Why(ex)) + (gone is null ? "" : " " + gone), ex);
+                    }
                     catch (Exception ex) { throw new InvalidOperationException(NotShown(done, Why(ex)), ex); }
                     return left is null ? r : (r.Said + "\n" + left, done);
                 }
                 catch (PluginLeftChangedException changed)
                 {
                     try { LeftChanged(session, changed.Standing, net, staged); }
-                    catch (Exception ex) { throw new InvalidOperationException(NotShown(changed.Standing, Why(ex)), ex); }
+                    // the failed write's own sentence stays; when the session could not take it, Revert is not offered
+                    catch (Exception) when (Reaches(session, changed.Standing)) { throw changed; }
+                    catch (Exception ex) { throw new InvalidOperationException(LeftChangedNotShown(changed.Message, changed.Standing, Why(ex)), ex); }
                     throw;
                 }
             }
