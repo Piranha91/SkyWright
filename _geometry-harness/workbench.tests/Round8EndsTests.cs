@@ -112,7 +112,31 @@ public sealed class Round8EndsTests
             CheckEnds.For("rejected(illegal-configuration)", T, detail: "the configuration was refused, worded some new way: 'MISSING MASTER - x'", side: CheckEnds.With).Sentence);
     }
 
-    internal const string Unjudged ="population 'candidate refs' judged 0 with 5896 unjudgeable: zero findings here is zero assessed subjects";
+    /// <summary>Should-fix 5. Every stop text occlprobe writes for a search it did not end (each literal it assigns to its
+    /// stop, OcclDirectedSearch.cs and OcclCheck.cs) has the page's words, so none shows as "its own words"; a search with
+    /// nowhere to look is not told that Continue prepares it again.</summary>
+    [Fact]
+    public void EveryStopTheSearchWritesHasItsOwnWords()
+    {
+        var src = string.Concat(Directory.EnumerateFiles(Path.Combine(ReviewSpeedPart2Tests.RepoRoot(), "_geometry-harness", "occlprobe"), "*.cs")
+            .Where(f => !Path.GetFileName(f).Contains("SelfTest", StringComparison.Ordinal)).Select(File.ReadAllText));
+        var stops = System.Text.RegularExpressions.Regex.Matches(src, @"\bstop = ([^;,]+)[;,]")
+            .SelectMany(m => System.Text.RegularExpressions.Regex.Matches(m.Groups[1].Value, @"""([a-z][a-z ]+)""").Select(l => l.Groups[1].Value))
+            .Where(s => s != "finite search completed").ToHashSet();
+        Assert.True(stops.Count >= 5, $"read only {stops.Count} stop texts from occlprobe: {string.Join(", ", stops)}");
+        foreach (var s in stops)
+        {
+            Assert.True(s == OcclusionRows.NoFootprint || OcclusionRows.Stops.ContainsKey(s), $"occlprobe writes the stop \"{s}\", which has no words of the page's own");
+            Assert.DoesNotContain("its own words", OcclusionRows.SearchLeft(s, true));
+        }
+        foreach (var key in OcclusionRows.Stops.Keys) Assert.Contains($"\"{key}\"", src);
+        Assert.Equal("The search stopped before it had searched everywhere: it used up its time allowance; Continue searches with one more allowance", OcclusionRows.SearchLeft("time allowance reached", true));
+        Assert.Equal("The search stopped before it had searched everywhere: it reached its memory allowance; Continue searches with one more allowance", OcclusionRows.SearchLeft("memory allowance reached", true));
+        Assert.Equal("The search stopped before it had searched everywhere: it was stopped; Continue prepares the search again", OcclusionRows.SearchLeft("cancelled", false));
+        Assert.Equal("The search had nowhere to look: the ticked mods place nothing outdoors for it to search", OcclusionRows.SearchLeft("no exterior footprint", false));
+    }
+
+    internal const string Unjudged = "population 'candidate refs' judged 0 with 5896 unjudgeable: zero findings here is zero assessed subjects";
 
     /// <summary>Must-fix 2. rejected(extraction-failed) (Validator.cs NothingAssessed and NoneJudgedSomeNot) is on one of the
     /// two load orders, which the row says: the sentence names that one, never "in the ticked mods". What it could not judge

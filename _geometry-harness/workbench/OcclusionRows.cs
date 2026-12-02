@@ -37,14 +37,23 @@ internal static class OcclusionRows
 
     /// <summary>What an unfinished search says: why it stopped, in words (the probe's own stop text only when it has no plain
     /// words here), and what Continue does (review of round 6, should-fix 8: never "Partial search" with a raw stop text).
-    /// The stop texts are occlprobe's (OcclDirectedSearch.cs, OcclCheck.cs).</summary>
-    internal static string SearchLeft(string stop, bool checkpoint) =>
-        "The search stopped before it had searched everywhere: " + (stop switch
-        {
-            "render allowance exhausted" => "it used up its allowance of views",
-            "no exterior footprint" => "the ticked mods place nothing outdoors for it to search",
-            _ => $"it stopped early (its own words: {stop})",
-        }) + (checkpoint ? "; Continue searches with one more allowance" : "; Continue prepares the search again");
+    /// The stop texts are occlprobe's (OcclDirectedSearch.cs, OcclCheck.cs; a test finds each there). A search with nowhere
+    /// to look gets no Continue advice, which cannot help it.</summary>
+    internal static string SearchLeft(string stop, bool checkpoint) => stop == NoFootprint
+        ? "The search had nowhere to look: the ticked mods place nothing outdoors for it to search"
+        : "The search stopped before it had searched everywhere: " + (Stops.TryGetValue(stop, out var why) ? why : $"it stopped early (its own words: {stop})")
+          + (checkpoint ? "; Continue searches with one more allowance" : "; Continue prepares the search again");
+
+    internal const string NoFootprint = "no exterior footprint";
+
+    /// <summary>Each stop text occlprobe writes for a search it did not end, in words.</summary>
+    internal static readonly IReadOnlyDictionary<string, string> Stops = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["render allowance exhausted"] = "it used up its allowance of views",
+        ["time allowance reached"] = "it used up its time allowance",
+        ["memory allowance reached"] = "it reached its memory allowance",
+        ["cancelled"] = "it was stopped",
+    };
 
     internal static WorklistShot Camera(OcclusionWitness w) => new(w.ViewId, w.Eye, Fov: w.Fov, Look: w.LookAt);
     internal static SceneRequest Request(OcclusionWitness w, LoadOrderSpec order, Action? shown = null) =>
