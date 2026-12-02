@@ -128,9 +128,19 @@ internal static class WriteRecord
         if (!File.Exists(path)) return null;
         var (r, why) = Read(path);
         if (InUse(path)) return $"{Held(r, path)}, so this write into {plugin} was not started; wait for that write to end, then try again.";
-        return r is null
-            ? $"{Unreadable(path, why)}, so this write into {plugin} was not started; check {plugin} against its newest backup in {backupDir}, then delete {path} and try again."
-            : $"{Known(r, path, AsBefore(r))}, so this write was not started: {Advice(r, path)}, and try again.";
+        if (r is null)
+            return $"{Unreadable(path, why)}, so this write into {plugin} was not started; check {plugin} against its newest backup in {backupDir}, then delete {path} and try again.";
+        var now = AsBefore(r);
+        // the plugin holds nothing of that write and nothing holds the record: cleared here as a scene's opening clears it
+        if (now.Same == true)
+        {
+            try { File.Delete(path); return null; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return $"{Known(r, path, now)}, so {r.Plugin} holds nothing of that write, but the record could not be removed ({ex.Message.Trim().TrimEnd('.')}), so this write was not started; delete {path} yourself and try again.";
+            }
+        }
+        return $"{Known(r, path, now)}, so this write was not started: {Advice(r, path)}, and try again.";
     }
 
     /// <summary>The sentence a scene says for each record still standing in <paramref name="roots"/> (each a backup folder

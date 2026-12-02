@@ -874,6 +874,29 @@ public sealed class ExistingPluginWriteTests : IDisposable
     }
 
     [Fact]
+    public async Task A_record_whose_plugin_holds_nothing_of_its_write_is_cleared_at_the_next_write_as_at_a_scenes_opening()
+    {
+        var before = Sha(_w.EditPath);
+        var root = Path.Combine(_w.Overwrite, ExistingPlugin.BackupFolder);
+        var record = WriteRecord.PathFor(Path.Combine(root, "EditMod"), EditWorld.Edit);
+        // a record of an earlier write whose plugin is byte for byte as before it, and that nothing holds open
+        var w = new PluginEditWrite(EditWorld.Edit, _w.EditPath, Path.Combine(root, "EditMod", "EditMe.esp.backup.x"), before, "", new DateTime(2026, 12, 1, 9, 0, 0), [EditWorld.Ref], record);
+        WriteRecord.Begin(record, w).Dispose();
+        bool wrote = false;
+        var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+            _ => { wrote = true; return Task.FromResult("wrote"); }));
+        Assert.True(ex is null, $"a write was refused by a record whose plugin holds nothing of its write: {ex?.Message}");
+        Assert.True(wrote);
+        Assert.False(File.Exists(record), "the record whose plugin holds nothing of its write was kept");
+        // while the record is held open by another program, it is not cleared, and the write is refused
+        WriteRecord.Begin(record, w with { HashBefore = Sha(_w.EditPath) }).Dispose();
+        using (new FileStream(record, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.StartsWith($"A record of a write into {EditWorld.Edit} at 2026-12-01 09:00:00 stands at {record} and is held open", WriteRecord.Standing(Path.Combine(root, "EditMod"), EditWorld.Edit));
+        Assert.True(File.Exists(record));
+        File.Delete(record);
+    }
+
+    [Fact]
     public void The_backup_folder_setting_is_kept_and_the_folder_left_is_remembered()
     {
         var path = Path.Combine(_w.Root, EditingSettings.FileName);
