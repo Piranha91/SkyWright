@@ -1158,6 +1158,13 @@ public sealed class InPlaceWritesTests : IDisposable
         scan.End(c);
         await Until(() => win.Closes == 1);
         Assert.Equal(1, win.Closes);
+        // Keep scanning when the scan ended while it was asked: the window stays open, as the button says
+        var winE = new Win();
+        var cE = winE.Closer(ledger, s);
+        var scanE = new Scan();
+        cE.Second = new WriteCloser.Other(() => scanE.Running, () => { scanE.Running = false; return false; }, () => Task.FromResult("stopped"));
+        Assert.True(Ask(cE), "Keep scanning closed the window because the scan had ended while it was asked");
+        Assert.Equal(0, winE.Closes);
         // no scan: closes unasked
         var win2 = new Win();
         var c2 = win2.Closer(ledger, s);

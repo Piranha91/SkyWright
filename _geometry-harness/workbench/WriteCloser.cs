@@ -175,8 +175,9 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
             // a scan being stopped for an earlier request is not asked about again
             if (Second is { Running: true } other && !ReferenceEquals(_stopping, other))
             {
-                // "keep" keeps the window open, and a Wait chosen above with it
-                if (!other.AskStop() && other.Running) { _waitFor = null; _closeWhenEnded = false; return true; }
+                // "keep" keeps the window open, and a Wait chosen above with it, even when the scan ended while it was asked
+                // (the window then shows the finished scan): the button's word, decided here only
+                if (!other.AskStop()) { _waitFor = null; _closeWhenEnded = false; return true; }
                 if (other.Running) { _stopping = other; _ = StopAsync(other); }
             }
             if (!Waiting()) { _closeWhenEnded = false; return false; }

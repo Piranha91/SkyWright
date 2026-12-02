@@ -341,11 +341,8 @@ internal static class Shell
             try
             {
                 if (OtherCloseQuestion?.Invoke() == true) return;
-                if (ScanClose(Launcher.RunTask is { IsCompleted: false }, AskStopScan) != ScanCloseChoice.Stop)
-                {
-                    if (Launcher.RunTask is not { IsCompleted: false }) Window.Close();   // it ended while the question was open
-                    return;
-                }
+                // Keep scanning keeps the window open, even when the scan ended while it was asked (as WriteCloser decides)
+                if (ScanClose(Launcher.RunTask is { IsCompleted: false }, AskStopScan) != ScanCloseChoice.Stop) return;
                 _scanStopping = true;
                 SetBanner("Stopping the scan and every check it started, then closing…");
                 WorkbenchHost.Say("closing: " + await Launcher.StopForClose());
