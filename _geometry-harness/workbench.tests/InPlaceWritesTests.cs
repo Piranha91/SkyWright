@@ -278,12 +278,17 @@ public sealed class InPlaceWritesTests : IDisposable
         bool armed = false;
         // a view handler fails while the finished write is being marked (the plugin already holds the new bytes)
         s.Replacing += () => { if (armed) throw new InvalidOperationException("a view handler failed"); };
-        await Record.ExceptionAsync(() => ledger.WriteAsync(s, EditWorld.Edit, async net =>
+        var failed = await Record.ExceptionAsync(() => ledger.WriteAsync(s, EditWorld.Edit, async net =>
         {
             using (EditingSettings.UseForTest(On))
                 return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun: false, beforeWrite: x => { noted = x; armed = true; });
         }));
         armed = false;
+        // one plain sentence: the plugin WAS written, what could not be shown, and how to undo it by hand (Revert cannot)
+        Assert.Equal(InPlaceWrites.NotShown(noted!, "a view handler failed"), failed?.Message);
+        Assert.StartsWith($"{EditWorld.Edit} was written, but SkyWright could not show that write (a view handler failed)", failed!.Message);
+        Assert.Contains($"copy {noted!.BackupPath} over {_w.EditPath}, then delete {RecordPath}.", failed.Message);
+        Assert.DoesNotContain('\n', failed.Message);
         Assert.NotEqual(h0, Sha(_w.EditPath));
         // the modder's next step: a dry run of the edits still staged (said or refused, it holds the staged edits and
         // releases them), then SkyWright closes

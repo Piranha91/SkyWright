@@ -30,6 +30,15 @@ internal sealed class InPlaceWrites
         ? $"{key} was written into {mark.Plugin} before SkyWright was last closed, so this session cannot undo that write; to undo it by hand, close the game and MO2 and copy {b} over {mark.PluginPath}, which returns {mark.Plugin} to what it was before that write and so also undoes every later write into {mark.Plugin}."
         : $"{key} was written into {mark.Plugin} before SkyWright was last closed, with Auto backups off, so there is no backup to undo it from; restore {mark.Plugin} from your mod manager (reinstall the mod).";
 
+    /// <summary>The plugin was written but recording the write in the session failed (<paramref name="why"/>): the session
+    /// does not show it and Revert cannot reach it, so the sentence says how to undo it by hand; its record beside the
+    /// backup stays until then (<see cref="WriteRecord"/>).</summary>
+    internal static string NotShown(PluginEditWrite w, string why) => w.BackupPath is { } b
+        ? $"{w.Plugin} was written, but SkyWright could not show that write ({why}), so Revert cannot undo it; to undo it, close the game and MO2, copy {b} over {w.PluginPath}, then delete {w.Record}."
+        : $"{w.Plugin} was written, but SkyWright could not show that write ({why}), so Revert cannot undo it; no backup was made (Auto backups was off), so to undo it restore {w.Plugin} from your mod manager (reinstall the mod), then delete {w.Record}.";
+
+    static string Why(Exception ex) => (ex is AggregateException ae ? ae.GetBaseException() : ex).Message.Trim().TrimEnd('.');
+
     /// <summary>A write into <paramref name="plugin"/> of the staged edits, start to end, as the window's Write and the
     /// script's commitinto run it: the staged edits are held as they are while it runs (<see cref="EditSession.HoldStaging"/>),
     /// <paramref name="write"/> is given exactly the net edits taken at its start, and exactly those edits are marked written
@@ -48,12 +57,16 @@ internal sealed class InPlaceWrites
                 try
                 {
                     var r = await write(net);
-                    if (r.Done is { } done && Written(session, done, net, staged) is { } left) r = (r.Said + "\n" + left, done);
-                    return r;
+                    if (r.Done is not { } done) return r;
+                    string? left;
+                    try { left = Written(session, done, net, staged); }
+                    catch (Exception ex) { throw new InvalidOperationException(NotShown(done, Why(ex)), ex); }
+                    return left is null ? r : (r.Said + "\n" + left, done);
                 }
-                catch (PluginLeftChangedException left)
+                catch (PluginLeftChangedException changed)
                 {
-                    LeftChanged(session, left.Standing, net, staged);
+                    try { LeftChanged(session, changed.Standing, net, staged); }
+                    catch (Exception ex) { throw new InvalidOperationException(NotShown(changed.Standing, Why(ex)), ex); }
                     throw;
                 }
             }
