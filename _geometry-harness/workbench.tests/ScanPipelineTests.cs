@@ -881,11 +881,11 @@ public sealed class ScanPipelineTests : IDisposable
             StartPage.FinishedLine(Mod, Scan("done", "failed", "crashed"), 0, 0));
         // every check refused or failed: nothing ran to the end, and the line does not say none found a clash
         var none = StartPage.FinishedLine(Mod, Scan("blocked", "failed", "failed"), 0, 0);
-        Assert.Equal("None of the 3 checks finished on JK's Skyrim: 1 could not run here and 2 ended with an error.", none);
+        Assert.Equal("None of the 3 checks has a result on JK's Skyrim: 1 could not run here and 2 ended with an error.", none);
         // one check run alone (the real app, app6alone: "None of the 1 checks finished", "Of the 1 checks")
         Assert.Equal("The one check on JK's Skyrim has no result: it ended with an error.", StartPage.FinishedLine(Mod, Scan("failed"), 0, 0));
         Assert.Equal("Of the 1 check, 1 ended with an error.", StartPage.TallyLine(Scan("failed"), 0));
-        Assert.Equal("None of the 2 checks finished on JK's Skyrim: 2 could not run here.", StartPage.FinishedLine(Mod, Scan("blocked", "blocked"), 0, null));
+        Assert.Equal("None of the 2 checks has a result on JK's Skyrim: 2 could not run here.", StartPage.FinishedLine(Mod, Scan("blocked", "blocked"), 0, null));
     }
 
     [Fact]

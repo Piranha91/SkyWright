@@ -72,7 +72,7 @@ internal static class FindingReaders
         void Incomplete()
         {
             if (r.TryGetProperty("complete", out var c) && c.ValueKind == JsonValueKind.False)
-                rows.Add(Note("incomplete", "the probe says its output is incomplete (complete: false)", "incomplete", "a statement about the whole output, not a place", "complete"));
+                rows.Add(Note("incomplete", "the check reports that it left part of what it reads unchecked, so a place with no row here may still hold a clash", "incomplete", "a statement about the whole output, not a place", "complete"));
         }
 
         switch (checkId)

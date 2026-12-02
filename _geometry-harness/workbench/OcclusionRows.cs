@@ -16,7 +16,7 @@ internal static class OcclusionRows
         {
             $"Experimental: {report.Witnesses.Count} possible visible witness(es); game behavior is not confirmed",
             report.SearchFinished ? "The finite search finished; this does not establish that the world is clear"
-                : "Partial search: " + report.Stop + (report.Checkpoint is null ? "; Continue retries scope preparation" : "; Continue searches for one more allowance"),
+                : SearchLeft(report.Stop, report.Checkpoint is not null),
             c.RecordInventoryKnown
                 ? $"Pairs: {c.CompletedPairs} of {c.PotentialPairs} visited, {c.UnassessedPairs} unassessed, {c.NotAttempted} not attempted"
                 : "Pair inventory is unknown; an empty result supplies no visibility conclusion",
@@ -34,6 +34,17 @@ internal static class OcclusionRows
             w.Content, w.Plane, null, w.Cell, null, null, null, null, strength, null) { Occlusion = w }).ToList();
         return (rows, lines, !report.SearchFinished);
     }
+
+    /// <summary>What an unfinished search says: why it stopped, in words (the probe's own stop text only when it has no plain
+    /// words here), and what Continue does (review of round 6, should-fix 8: never "Partial search" with a raw stop text).
+    /// The stop texts are occlprobe's (OcclDirectedSearch.cs, OcclCheck.cs).</summary>
+    internal static string SearchLeft(string stop, bool checkpoint) =>
+        "The search stopped before it had searched everywhere: " + (stop switch
+        {
+            "render allowance exhausted" => "it used up its allowance of views",
+            "no exterior footprint" => "the ticked mods place nothing outdoors for it to search",
+            _ => $"it stopped early (its own words: {stop})",
+        }) + (checkpoint ? "; Continue searches with one more allowance" : "; Continue prepares the search again");
 
     internal static WorklistShot Camera(OcclusionWitness w) => new(w.ViewId, w.Eye, Fov: w.Fov, Look: w.LookAt);
     internal static SceneRequest Request(OcclusionWitness w, LoadOrderSpec order, Action? shown = null) =>

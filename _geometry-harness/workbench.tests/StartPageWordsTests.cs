@@ -231,7 +231,9 @@ public sealed class StartPageWordsTests
     /// <summary>The words no modder should meet anywhere on the Start page: "probe" and the tool's own terms (the list the
     /// titles test bans), matched at the start of a word.</summary>
     // the owner's rule (2026-12-01): a check's ending is said in what happened, never "did not finish/complete"
-    internal static readonly string[] Banned = { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP", "did not finish", "did not complete", "not complete" };
+    internal static readonly string[] Banned = { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP", "did not finish", "did not complete", "not complete",
+        // review of round 6, should-fix 5: never a bare "partial" or "incomplete", and never "None of the N checks finished"
+        "partial", "incomplete", @"None of the \d+ checks? finished" };
 
     const System.Reflection.BindingFlags AnyMember = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
 
@@ -393,9 +395,11 @@ public sealed class StartPageWordsTests
                 Set(nameof(Launcher.RunTask), Task.CompletedTask);
                 Page("stopped");
                 // failed
-                Set(nameof(Launcher.RunState), "refused"); Set(nameof(Launcher.RunRefusal), "the run stopped: the scan's program exited with code 1");
+                Set(nameof(Launcher.RunState), "refused"); Set(nameof(Launcher.RunRefusal), Launcher.StoppedSentence(new InvalidOperationException("the scan's program ended with exit code 1, and the last thing it said was \"evaluate: refused\""), Path.Combine(inst + "-work", "pipeline.log")));
                 Page("failed");
                 Add("after Continue", new[] { Launcher.ContinueSaid, Launcher.ContinuingLine });
+                Add("a finished scan whose search Continue can take further, and the search's own lines", new[] { StartPage.DoneRunLine(true, true, "B"), StartPage.DoneRunLine(true, false, "B"),
+                    OcclusionRows.SearchLeft("render allowance exhausted", true), OcclusionRows.SearchLeft("no exterior footprint", false) });
                 Add("after Stop this check", new[] { StartPage.NotRunningLine(ProbeNames.Of("geometry.route-cut")), StartPage.AlreadyStoppedLine(ProbeNames.Of("geometry.route-cut")),
                     StartPage.UnfinishedSearchLine, StartPage.StoppedLine(3, 15), StartPage.FailedLine });
                 // a channel with a check refused here and one that did not finish, finished

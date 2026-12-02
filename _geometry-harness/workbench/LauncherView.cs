@@ -413,13 +413,7 @@ internal static class LauncherView
     static StartPage.Buttons Buttons(bool running, bool done, int clashes, bool one, string? blocked) => StartPage.For(running, done, clashes, one, blocked);
 
     /// <summary>Clashes to review per check, from the scan's results when they are the ones open; null otherwise.</summary>
-    static (Dictionary<string, int> Per, int Total)? Clashes()
-    {
-        if (L.RunBundle is not { } rb || Shell.Bundle is not { } ob
-            || !string.Equals(System.IO.Path.GetFullPath(ob.Dir), System.IO.Path.GetFullPath(rb), StringComparison.OrdinalIgnoreCase)) return null;
-        var per = ob.Checks.Where(c => c.State == "ran" && c.Rows is not null).ToDictionary(c => c.CheckId, c => c.Rows!.Value, StringComparer.OrdinalIgnoreCase);
-        return (per, per.Values.Sum());
-    }
+    static (Dictionary<string, int> Per, int Total)? Clashes() => L.Clashes();
 
     static Hyperlink Link(string text, Action act)
     {
@@ -456,7 +450,7 @@ internal static class LauncherView
         string? first = null, second = null; bool details = true, include = false;
         var scope = ScanPipeline.Scope(L.ScopeNote);
         // the checks that found clashes, counted once for the finished line and Details' tally
-        int withClashes = clashes?.Per.Count(kv => kv.Value > 0) ?? m.Checks.Count(c => c.Result == "found something");
+        int withClashes = StartPage.WithClashes(m, clashes);
         if (running)
         {
             int mods = L.ScanMods.Count;
@@ -580,7 +574,7 @@ internal static class LauncherView
                 "refused" => L.RunRefusal ?? "",
                 "aborted" => L.RunRefusal ?? "aborted",
                 // what each check did is Details' tally from the channel's own model (ShowScan), not the disposition's count
-                "done" => (L.CanContinue ? "partial results: " : "done: ") + "the results are open in the Conflicts tab" + (L.RunBundle is { } b ? $" ({b})" : ""),
+                "done" => StartPage.DoneRunLine(L.CanContinue, L.CanContinueHere, L.RunBundle),
                 // the preparation and scope lines are Details' own, said once there (review of round 5, should-fix 8)
                 _ => "",
             };
@@ -707,6 +701,18 @@ internal static class StartPage
         return $"Each check's own log is in {Path.Combine(eval, "logs")} (for the checks run side by side with and without the ticked mods, in {Path.Combine(eval, "sweep")}, in each pass's logs folder); the scan's reason for every check is in {Path.Combine(eval, "ledger.json")}.";
     }
 
+    /// <summary>The line under the buttons once a scan is done: where its results are, and, when the search for wrongly hidden
+    /// objects used up its allowance and Continue can act here, what is left and what continues it (never a bare "partial";
+    /// when Continue cannot act here Details says so, <see cref="UnfinishedSearchLine"/>).</summary>
+    internal static string DoneRunLine(bool canContinue, bool continueHere, string? bundle) =>
+        "done: the results are open in the Conflicts tab" + (bundle is { } b ? $" ({b})" : "")
+        + (canContinue && continueHere ? $". \"{ProbeNames.Of("environment.occlusion")}\" used up its search allowance before it had searched everywhere: Continue searches further." : "");
+
+    /// <summary>The checks that found clashes, counted once for the finished line, Details' tally and the state tools: per
+    /// check from the open results when this scan's are open, else the channel's own word.</summary>
+    internal static int WithClashes(PipeModel m, (Dictionary<string, int> Per, int Total)? clashes) =>
+        clashes?.Per.Count(kv => kv.Value > 0) ?? m.Checks.Count(c => c.Result == "found something");
+
     internal static string EndedLine(PipeCheck c) => (c.End ?? CheckEnds.For("failed", c.Name)).Sentence;
 
     /// <summary>The line under the buttons once a scan has finished (<paramref name="clashes"/>: the clashes to review when
@@ -724,7 +730,7 @@ internal static class StartPage
         string list = And(parts);
         // one check alone: "The one check on X has no result: it found no program to run."
         if (not >= m.Planned && m.Planned == 1) return $"The one check on {mod} has no result: it {list[2..]}.";
-        if (not >= m.Planned) return $"None of the {m.Planned} checks finished on {mod}: {list}.";
+        if (not >= m.Planned) return $"None of the {m.Planned} checks has a result on {mod}: {list}.";
         // the first count names what it counts: "1 check could not run here and 2 ended with an error"
         int sp = list.IndexOf(' ');
         return found.TrimEnd('.') + "; " + list[..sp] + (list.StartsWith("1 ", StringComparison.Ordinal) ? " check" : " checks") + list[sp..] + ".";
