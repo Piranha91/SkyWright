@@ -265,17 +265,29 @@ internal static class CheckEnds
             return new("unreadable-plugin", "could not read a plugin",
                 $"{t} could not read the header of {plugin}, so it does not know which plugins {plugin} needs. Check that {plugin} is a working plugin (it opens in xEdit), then check again.");
         string kind = Kinds.GetValueOrDefault(Key(reason)) ?? "";
-        // one reason, two happenings: the ledger row's own detail (runcontrol's sentence, read here only to tell them apart)
-        // says which, and each has its own sentence
+        // one reason, several happenings: the ledger row's own detail (runcontrol's sentence, read here only to tell them
+        // apart, by the anchors a test finds in runcontrol's source) says which, and each has its own sentence; a detail that
+        // matches none gets the reason's base sentence, which claims only what the reason itself establishes, and the scan's
+        // own words
         string d = detail ?? "";
-        if (kind == "version" && d.StartsWith("conflictdiff produced no verdict line", StringComparison.Ordinal))
+        string own = Own(d);
+        if (kind == "version" && d.StartsWith(NoVerdictAnchor, StringComparison.Ordinal))
             return new("no-verdict", "gave no verdict", $"{t} compared your load order with and without the ticked mods, but the comparison gave no verdict, so it has no result. Try \"Run only this check\"; if it happens again, send {Log}.");
-        if (kind == "time-before" && d.Contains("--max-candidates", StringComparison.Ordinal))
+        if (kind == "time-before" && d.Contains(HeldBackAnchor, StringComparison.Ordinal))
             return new("held-back", "was held back", $"{t} was held back by a limit on how many load orders the scan tries, so it has no result. Check again without that limit.");
-        if (kind == "not-built" && d.Contains("which this SkyWright does not evaluate", StringComparison.Ordinal))
+        if (kind == "time-before" && !d.StartsWith(BudgetAnchor, StringComparison.Ordinal))
+            return new("not-started", "was not started", $"The scan did not start {t}, so it has no result.{own} Check again; if it happens again, send {Log}.");
+        if (kind == "not-built" && d.Contains(OlderPlanAnchor, StringComparison.Ordinal))
             return new("older-plan", "planned by another version", $"The scan's plan was made by another version of SkyWright and gives {t} a step this version does not run, so it has no result. Check again, so this version plans the scan itself.");
-        if (kind == "not-built" && d.StartsWith("this adapter does not accept the ", StringComparison.Ordinal))
+        if (kind == "not-built" && d.StartsWith(NotForSetupAnchor, StringComparison.Ordinal))
             return new("not-for-setup", "cannot measure this setup", $"{t} cannot measure one of the load orders this scan compares, so it has no result. Nothing needs fixing; switch it off if you do not want it in the scan.");
+        // a registry check with a reason of its own (unsupportedReason, a sentence for the modder: "can only be seen by playing
+        // the game", "SkyWright has no check yet for …") is said by that reason; only runcontrol's two internal details say
+        // that this version cannot run it
+        if (kind == "not-built" && !(d.StartsWith(NoAdapterAnchor, StringComparison.Ordinal) || d.Contains(DerivedAnchor, StringComparison.Ordinal)))
+            return new("not-in-scan", "cannot run in a scan", $"{t} cannot run in a scan, so it has no result.{own} Switch it off to leave it out of the scan.");
+        if (kind == "version" && d.Length > 0)
+            return new("version", "gave an unreadable result", $"{t} wrote its result in a form this SkyWright cannot read, so it has no result; its program may come from a different SkyWright build.{own} Reinstall SkyWright (or rebuild all of it), then check again; if it happens again, send {Log}.");
         return kind switch
         {
             "error" => new("error", "ended with an error", $"{t} ended with an error, so it has no result. Its program stopped with an error or left a result the scan could not accept; its log (Details says where) holds what it printed: try \"Run only this check\", and if it fails again, send that log."),
@@ -284,9 +296,11 @@ internal static class CheckEnds
             // on the load order the row is on; what it could not judge may need repairing (a mesh missing, an object placed
             // with invalid numbers), so nothing is said about that; ticking another mod changes what it reads only on the
             // load order with the ticked mods
-            "judged-nothing" => new("judged-nothing", "could judge nothing", (Unjudged(d) is { Count: > 0 } u
-                ? $"On {Setup(side)}, {t} found {u.Count.ToString("N0", CultureInfo.InvariantCulture)} {(u.Population is { } p && ProbeNames.Population(p) is { } words ? words : "things it could not judge")}, and judged none of them, so it has no result. Details lists what it could not judge."
-                : $"On {Setup(side)}, {t} judged nothing of what it read, so it has no result.")
+            "judged-nothing" => new("judged-nothing", "could judge nothing", (Unjudged(d) is { } u
+                ? u.Count > 0
+                    ? $"On {Setup(side)}, {t} found {u.Count.ToString("N0", CultureInfo.InvariantCulture)} {(u.Population is { } p && ProbeNames.Population(p) is { } words ? words : "things it could not judge")}, and judged none of them, so it has no result. Details lists what it could not judge."
+                    : $"On {Setup(side)}, {t} judged nothing of what it read, so it has no result."
+                : $"On {Setup(side)}, {t} judged nothing of what it read, so it has no result.{own}")
                 + (side == With ? " Tick a mod with more for this check to judge, or switch this check off." : "")),
             Crashed => new(Crashed, "closed unexpectedly", $"{t} closed unexpectedly while it was running (a crash), so it has no result. Try \"Run only this check\"; if it closes again, send {Log}."),
             ScanEnded => new(ScanEnded, "stopped with the scan", $"The scan ended while {t} was running, so it has no result. Check again; if the scan ends early again, send {Log}."),
@@ -316,7 +330,7 @@ internal static class CheckEnds
             // what to do is the registry's own sentence for the modder (unsupportedReason), which runcontrol puts in the row's
             // detail; its own fallback is internal, so the page says the general step instead
             "manual" => new("manual", "left to be done by hand", $"{t} is a step you do yourself, so a scan gives it no result. "
-                + (d.Length > 0 && !d.StartsWith("this check is completed by", StringComparison.Ordinal) ? char.ToUpperInvariant(d[0]) + d[1..].TrimEnd('.') + "."
+                + (d.Length > 0 && !d.StartsWith(ManualFallbackAnchor, StringComparison.Ordinal) ? char.ToUpperInvariant(d[0]) + d[1..].TrimEnd('.') + "."
                    : "Do it yourself when you change your load order, or switch it off to leave it out of the scan.")),
             "occlusion-finished" => new("occlusion-finished", "had already finished", $"{t} had already finished its search in this scan, so there was nothing to continue. To search again, start a new search from Details."),
             "occlusion-selection" => new("occlusion-selection", "had other mods ticked", $"{t} cannot continue this search with other mods ticked than the ones it started with. Tick the same mods, or start a new search from Details."),
@@ -327,6 +341,28 @@ internal static class CheckEnds
             _ => new("unknown", "ended without a result", $"{t} ended without a result; the scan's own reason: {reason}."),
         };
     }
+
+    /// <summary>The scan's own words on a row (its detail) after a base sentence: empty when it has none.</summary>
+    static string Own(string d) => d.Length == 0 ? "" : $" The scan's own words: \"{d}\"" + (".!?…".Contains(d[^1]) ? "" : ".");
+
+    // runcontrol's details that choose a sentence (each found in runcontrol's source by a test, so a reworded detail turns
+    // that test red instead of quietly choosing another sentence)
+    internal const string NoVerdictAnchor = "conflictdiff produced no verdict line";          // SweepRows.cs, schema-unsupported
+    internal const string HeldBackAnchor = "--max-candidates";                               // EvaluateRun.cs, skipped-budget
+    internal const string BudgetAnchor = "this run's budget of ";                            // Executor.BudgetSentence, skipped-budget
+    internal const string OlderPlanAnchor = "which this SkyWright does not evaluate";         // EvaluateRun.cs, unsupported
+    internal const string NotForSetupAnchor = "this adapter does not accept the ";          // EvaluateRun.cs, unsupported
+    internal const string NoAdapterAnchor = "the registry records no CLI adapter for this check";   // EvaluateRun.cs, unsupported
+    internal const string DerivedAnchor = "is not one this controller computes";             // DerivedRows.cs, unsupported
+    internal const string ManualFallbackAnchor = "this check is completed by";               // EvaluateRun.cs, manual
+    internal const string PopulationAnchor = "population '", AdapterUnjudgedAnchor = "adapter.result judged 0 with ", UnjudgeableAnchor = " unjudgeable";   // Validator.cs, extraction-failed
+
+    /// <summary>Every piece of runcontrol's text the page matches to choose a sentence.</summary>
+    internal static readonly string[] Anchors =
+    {
+        NoVerdictAnchor, HeldBackAnchor, BudgetAnchor, OlderPlanAnchor, NotForSetupAnchor, NoAdapterAnchor, DerivedAnchor, ManualFallbackAnchor,
+        PopulationAnchor, AdapterUnjudgedAnchor, UnjudgeableAnchor, RefusalAnchor, MissingMasterMark, CannotEnableMark, ProfileMismatchMark,
+    };
 
     /// <summary>The load order a row is on, in the modder's words.</summary>
     static string Setup(string? side) => side switch
@@ -398,7 +434,8 @@ internal static class CheckEnds
     internal static (string? Population, long Count)? Unjudged(string? detail)
     {
         if (detail is null) return null;
-        var m = System.Text.RegularExpressions.Regex.Match(detail, @"^(?:population '(?<p>.+?)'|adapter\.result) judged 0 with (?<n>\d+) unjudgeable");
+        var R = System.Text.RegularExpressions.Regex.Escape;
+        var m = System.Text.RegularExpressions.Regex.Match(detail, $@"^(?:{R(PopulationAnchor)}(?<p>.+?)' judged 0 with |{R(AdapterUnjudgedAnchor)})(?<n>\d+){R(UnjudgeableAnchor)}");
         return m.Success && long.TryParse(m.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
             ? (m.Groups["p"].Success ? m.Groups["p"].Value : null, n) : null;
     }

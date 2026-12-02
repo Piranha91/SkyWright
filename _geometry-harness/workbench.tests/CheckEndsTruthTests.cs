@@ -64,7 +64,7 @@ public sealed class CheckEndsTruthTests
         Assert.Equal("\"Overlapping objects\" compared your load order with and without the ticked mods, but the comparison gave no verdict, so it has no result. Try \"Run only this check\"; if it happens again, send the scan's log (named under Details).", verdict.Sentence);
         var form = CheckEnds.For("rejected(schema-unsupported)", T, detail: "not a conflict file: no Probe / Conflicts");
         Assert.Equal("version", form.Kind);
-        Assert.Equal("\"Overlapping objects\" wrote its result in a form this SkyWright cannot read, so it has no result; its program may come from a different SkyWright build. Reinstall SkyWright (or rebuild all of it), then check again; if it happens again, send the scan's log (named under Details).", form.Sentence);
+        Assert.Equal("\"Overlapping objects\" wrote its result in a form this SkyWright cannot read, so it has no result; its program may come from a different SkyWright build. The scan's own words: \"not a conflict file: no Probe / Conflicts\". Reinstall SkyWright (or rebuild all of it), then check again; if it happens again, send the scan's log (named under Details).", form.Sentence);
 
         var older = CheckEnds.For("unsupported", T, detail: "the plan gives this row the status 'blocked-odd', which this SkyWright does not evaluate; plan the run again to evaluate it");
         Assert.Equal("older-plan", older.Kind);

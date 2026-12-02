@@ -60,7 +60,59 @@ public sealed class Round8EndsTests
         Assert.DoesNotContain("would not load", ce.Sentence + pm.Sentence + CheckEnds.For("rejected(illegal-configuration)", T).Sentence);
     }
 
-    internal const string Unjudged = "population 'candidate refs' judged 0 with 5896 unjudgeable: zero findings here is zero assessed subjects";
+    /// <summary>Should-fix 2. Every piece of runcontrol's text the page matches to choose a sentence is found in runcontrol's
+    /// own source (its self-tests left out), and each refusal marker also in the order readers that print it, so a reworded
+    /// detail turns this test red instead of quietly choosing a wrong sentence.</summary>
+    [Fact]
+    public void EveryDetailThePageMatchesIsInRuncontrolsSource()
+    {
+        string Source(string dir) => string.Concat(Directory.EnumerateFiles(Path.Combine(ReviewSpeedPart2Tests.RepoRoot(), "_geometry-harness", dir), "*.cs")
+            .Where(f => !Path.GetFileName(f).StartsWith("SelfTest", StringComparison.Ordinal)).Select(File.ReadAllText));
+        var runcontrol = Source("runcontrol");
+        Assert.True(runcontrol.Length > 100_000, "runcontrol's source was not read");
+        Assert.True(CheckEnds.Anchors.Length >= 15);
+        var missing = CheckEnds.Anchors.Where(a => !runcontrol.Contains(a, StringComparison.Ordinal)).ToList();
+        Assert.True(missing.Count == 0, $"runcontrol's source no longer writes: {string.Join(" | ", missing)}");
+        var shared = Source("_shared");
+        foreach (var mark in new[] { CheckEnds.MissingMasterMark, CheckEnds.CannotEnableMark, CheckEnds.ProfileMismatchMark })
+            Assert.Contains($"\"{mark} - ", shared);
+    }
+
+    /// <summary>Should-fix 2. A detail that matches no variant gets the reason's base sentence, which claims only what the
+    /// reason establishes, and the scan's own words; never a variant's claim (a time limit, "this version", a count).
+    /// Should-fix 3: a registry check with a reason of its own (unsupportedReason) is said by that reason, not "update
+    /// SkyWright".</summary>
+    [Fact]
+    public void ADetailThatMatchesNoVariantGetsTheBaseSentenceAndTheScansOwnWords()
+    {
+        const string Log = "the scan's log (named under Details)";
+        var skipped = CheckEnds.For("skipped-budget", T, detail: "a reason worded some new way");
+        Assert.Equal("not-started", skipped.Kind);
+        Assert.Equal($"The scan did not start \"Overlapping objects\", so it has no result. The scan's own words: \"a reason worded some new way\". Check again; if it happens again, send {Log}.", skipped.Sentence);
+        Assert.Equal("time-before", CheckEnds.For("skipped-budget", T, detail: "this run's budget of 25 minute(s) was reached 25.1 minutes into this run, before this check launched: it was planned and not evaluated").Kind);
+
+        var registry = CheckEnds.For("unsupported", T, detail: "crashes, performance and how things look can only be seen by playing the game, which SkyWright does not start.");
+        Assert.Equal("not-in-scan", registry.Kind);
+        Assert.Equal("cannot run in a scan", registry.Word);
+        Assert.Equal("\"Overlapping objects\" cannot run in a scan, so it has no result. The scan's own words: \"crashes, performance and how things look can only be seen by playing the game, which SkyWright does not start.\" Switch it off to leave it out of the scan.", registry.Sentence);
+        Assert.DoesNotContain("update SkyWright", registry.Sentence);
+        Assert.Equal("\"Overlapping objects\" cannot run in this version of SkyWright yet, so it has no result. Switch it off, or update SkyWright.",
+            CheckEnds.For("unsupported", T, detail: "the registry records no CLI adapter for this check").Sentence);
+        Assert.Equal("not-built", CheckEnds.For("unsupported", T, detail: "derived kind 'odd' is not one this controller computes (it computes order-evaluation and candidate-qualification)").Kind);
+
+        Assert.Equal("On your load order with the ticked mods, \"Overlapping objects\" judged nothing of what it read, so it has no result. The scan's own words: \"nothing judged, worded some new way\". Tick a mod with more for this check to judge, or switch this check off.",
+            CheckEnds.For("rejected(extraction-failed)", T, detail: "nothing judged, worded some new way", side: CheckEnds.With).Sentence);
+
+        var form = CheckEnds.For("rejected(schema-unsupported)", T, detail: "no verdict, worded some new way");
+        Assert.Equal("version", form.Kind);
+        Assert.Equal($"\"Overlapping objects\" wrote its result in a form this SkyWright cannot read, so it has no result; its program may come from a different SkyWright build. The scan's own words: \"no verdict, worded some new way\". Reinstall SkyWright (or rebuild all of it), then check again; if it happens again, send {Log}.", form.Sentence);
+
+        // a refusal detail with no quoted line, worded some new way: the base sentence, no "would not load"
+        Assert.Equal("\"Overlapping objects\" refused your load order with the ticked mods, so it has no result. Its log (Details says where) says why: fix what it names, then check again.",
+            CheckEnds.For("rejected(illegal-configuration)", T, detail: "the configuration was refused, worded some new way: 'MISSING MASTER - x'", side: CheckEnds.With).Sentence);
+    }
+
+    internal const string Unjudged ="population 'candidate refs' judged 0 with 5896 unjudgeable: zero findings here is zero assessed subjects";
 
     /// <summary>Must-fix 2. rejected(extraction-failed) (Validator.cs NothingAssessed and NoneJudgedSomeNot) is on one of the
     /// two load orders, which the row says: the sentence names that one, never "in the ticked mods". What it could not judge
