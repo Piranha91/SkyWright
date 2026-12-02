@@ -319,7 +319,8 @@ internal sealed partial class RecordWrites
     }
 
     /// <summary>The in-place branch of <see cref="ApplyEdits"/>, under the write gate: resolve <paramref name="target"/>
-    /// through the load order, take the consent handshake, check the parent, write with the verify forced on, stamp the marker.</summary>
+    /// through the load order, take the consent handshake, check the parent, write with the verify forced on (the core leaves the
+    /// header note in that same write: PluginEditNote).</summary>
     WritePatchBuilder.PatchOutcome ApplyEditsInPlace(
         LoadOrderResolver resolver, Mo2Roots roots, CorpusRulebook rulebook, IReadOnlyList<WritePatchBuilder.PatchEdit> edits,
         string target, bool acknowledge, bool dryRun = false,
@@ -375,19 +376,19 @@ internal sealed partial class RecordWrites
         // The write, with the touched-record verify forced on.
         var outcome = WritePatchBuilder.ApplyInPlace(resolver, rulebook, edits, targetPath, targetName, fullReadback: true, dryRun, copyFromSources, parentTakes);
 
-        // A successful dry run stamps nothing — no editedInPlace marker and no .seq note.
+        // A successful dry run notes nothing — no header note (the core writes none) and no .seq note.
         if (dryRun)
             return JoinNotes(outcome.Note, ackNote) is { } dn ? outcome with { Note = dn } : outcome;
 
-        // On success record the acknowledgement, then stamp the audit marker and flag a stale .seq; all best-effort.
+        // On success record the acknowledgement, then flag a stale .seq; both best-effort. The note that SkyWright edited the
+        // plugin went out in the write itself, in its header (the core's PluginEditNote), never to the mod's meta.ini.
         if (outcome.Success)
         {
             // ackNote is null here: the only other writer is the dry-run branch, which returned above.
             ackNote = _host.InPlaceConsent.Persist(owesConsent, targetPath, "edit");
-            var markerNote = MergeEditedInPlaceMarker(roots, Path.GetDirectoryName(targetPath));
             var seqNote = SeqStaleInPlaceNote(targetPath, targetName);
-            // outcome.Note first — the core's master-grow re-sort note must survive the merge.
-            var note = JoinNotes(outcome.Note, ackNote, markerNote, seqNote);
+            // outcome.Note first — the core's master-grow re-sort note and its header-note sentence must survive the merge.
+            var note = JoinNotes(outcome.Note, ackNote, seqNote);
             if (note is not null) return outcome with { Note = note };
         }
         return outcome;
@@ -443,61 +444,6 @@ internal sealed partial class RecordWrites
         "  • It still refuses, before writing, a file it can't parse, a localized plugin, a write that would drop or resize a subrecord, and a plugin with a header version below 1.71 that defines records of its own below 0x800 (vanilla / Creation Club: you override those, you don't edit them).\n" +
         "  • The default lane (a NEW patch, originals untouched) stays the recommended way — this is the explicit opt-in.\n" +
         "Re-call the SAME edit with acknowledge=true to proceed.";
-
-    /// <summary>Stamp the <c>[houseCARL] editedInPlace=&lt;ISO&gt;</c> audit line into the target mod's <c>meta.ini</c>,
-    /// preserving every other line and only under ModsDir. Best-effort: a note on failure. Contract in docs/architecture/write-path.md.</summary>
-    static string? MergeEditedInPlaceMarker(Mo2Roots roots, string? modFolder)
-    {
-        // The stamp keeps main's section on purpose: it is not the ownership mark (HousecarlOwnerMeta.Section,
-        // "[SkyWright] generated=true"), and moving it into the plugin's own header is a later, separate change.
-        const string StampSection = "[houseCARL]";
-        try
-        {
-            if (string.IsNullOrEmpty(modFolder) || !IsUnderModsDir(roots, modFolder)) return null;   // N/A for a non-MO2 target
-            var meta = Path.Combine(modFolder, "meta.ini");
-            var stamp = $"editedInPlace={DateTime.UtcNow:o}";
-            var lines = File.Exists(meta) ? File.ReadAllLines(meta).ToList() : new List<string>();
-
-            int sec = lines.FindIndex(l => l.Trim().Equals(StampSection, StringComparison.OrdinalIgnoreCase));
-            if (sec < 0)
-            {
-                if (lines.Count > 0 && lines[^1].Trim().Length > 0) lines.Add("");
-                lines.Add(StampSection);
-                lines.Add(stamp);
-            }
-            else
-            {
-                int edited = -1;
-                for (int i = sec + 1; i < lines.Count; i++)
-                {
-                    var t = lines[i].Trim();
-                    if (t.StartsWith('[') && t.EndsWith(']')) break;                          // next section — stop
-                    if (t.Replace(" ", "").StartsWith("editedInPlace=", StringComparison.OrdinalIgnoreCase)) { edited = i; break; }
-                }
-                if (edited >= 0) lines[edited] = stamp; else lines.Insert(sec + 1, stamp);    // update-or-insert within the section
-            }
-            File.WriteAllText(meta, string.Join("\r\n", lines) + "\r\n");
-            return null;
-        }
-        catch (Exception ex)
-        {
-            return $"the editedInPlace audit marker could not be written to the target's meta.ini ({ex.GetType().Name}) — the edit itself succeeded.";
-        }
-    }
-
-    /// <summary>True iff <paramref name="folder"/> is ModsDir or a folder under it — the gate that keeps the marker out of the game Data dir.</summary>
-    static bool IsUnderModsDir(Mo2Roots roots, string folder)
-    {
-        if (string.IsNullOrEmpty(roots.ModsDir)) return false;
-        try
-        {
-            var full = Path.GetFullPath(folder);
-            var mods = Path.GetFullPath(roots.ModsDir);
-            return full.Equals(mods, StringComparison.OrdinalIgnoreCase)
-                || full.StartsWith(mods + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-        }
-        catch { return false; }
-    }
 
     /// <summary>Join any number of optional notes into one space-separated string, skipping the null and blank ones; null when none.</summary>
     static string? JoinNotes(params string?[] notes)
@@ -621,14 +567,13 @@ internal sealed partial class RecordWrites
         // The write, with the absence verify forced on.
         var outcome = WritePatchBuilder.RemoveRecordsInPlace(resolver, keys, targetPath, targetName);
 
-        // On success record the acknowledgement, stamp the audit marker and flag a stale .seq; both best-effort.
+        // On success record the acknowledgement and flag a stale .seq; both best-effort. The header note went out in the write.
         if (outcome.Success)
         {
             var ackNote = _host.InPlaceConsent.Persist(owesConsent, targetPath, "removal");
-            var markerNote = MergeEditedInPlaceMarker(roots, Path.GetDirectoryName(targetPath));
             var seqNote = SeqStaleInPlaceNote(targetPath, targetName);
-            // outcome.Note first — the core's master-grow re-sort note must survive the merge.
-            var note = JoinNotes(outcome.Note, ackNote, markerNote, seqNote);
+            // outcome.Note first — the core's header-note sentence must survive the merge.
+            var note = JoinNotes(outcome.Note, ackNote, seqNote);
             if (note is not null) return outcome with { Note = note };
         }
         return outcome;
@@ -752,19 +697,18 @@ internal sealed partial class RecordWrites
         // The write, with the touched-record verify forced on.
         var outcome = WritePatchBuilder.ForwardRecordsInPlace(resolver, specs, targetPath, targetName, ForwardSourceParam, fullReadback: true, dryRun, offOrder, parentTakes);
 
-        // A successful dry run stamps nothing — no editedInPlace marker and no .seq note.
+        // A successful dry run notes nothing — no header note (the core writes none) and no .seq note.
         if (dryRun)
             return JoinNotes(outcome.Note, ackNote) is { } dn ? outcome with { Note = dn } : outcome;
 
-        // On success record the acknowledgement, stamp the audit marker and flag a stale .seq; both best-effort.
+        // On success record the acknowledgement and flag a stale .seq; both best-effort. The header note went out in the write.
         if (outcome.Success)
         {
             // ackNote is null here: the only other writer is the dry-run branch, which returned above.
             ackNote = _host.InPlaceConsent.Persist(owesConsent, targetPath, "forward");
-            var markerNote = MergeEditedInPlaceMarker(roots, Path.GetDirectoryName(targetPath));
             var seqNote = SeqStaleInPlaceNote(targetPath, targetName);
-            // outcome.Note first — the core's master-grow re-sort note must survive the merge.
-            var note = JoinNotes(outcome.Note, ackNote, markerNote, seqNote);
+            // outcome.Note first — the core's master-grow re-sort note and its header-note sentence must survive the merge.
+            var note = JoinNotes(outcome.Note, ackNote, seqNote);
             if (note is not null) return outcome with { Note = note };
         }
         return outcome;

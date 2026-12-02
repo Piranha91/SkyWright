@@ -251,6 +251,7 @@ internal sealed class PatchWriter : IAsyncDisposable
         Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) into the existing plugin '{plugin}' of {Target}");
         var masters = MastersOf(path!);
         string? writersPath = null;   // the file the writer named before the backup; the write refuses under its gate if that moved
+        string? noNote = null;        // the core's sentence when the plugin's header had no room for the note that SkyWright edited it
         var (said, done) = await ExistingPlugin.WriteAsync(Target, plugin, settings, dryRun, net.Select(e => e.Ref).Distinct().ToList(), async name =>
             {
                 string raw;
@@ -271,6 +272,8 @@ internal sealed class PatchWriter : IAsyncDisposable
                     throw new ExistingPlugin.WriterRefusedException(refused);
                 }
                 Log("the core's answer to the write into " + name + ":\n" + raw);   // for the log; the modder hears SkyWright's sentences
+                // the one line of that answer the modder hears too: the note was not added (SkyWright.Core.PluginEditNote)
+                if (!dryRun && SkyWright.Core.PluginEditNote.SaysNoRoom(raw, name)) noNote = SkyWright.Core.PluginEditNote.NoRoom(name);
                 return raw;
             }, now,
             check: written => ReadBackInto(written, net) + (MastersNote(name, masters, MastersOf(written)) is { Length: > 0 } m ? "\n" + m : ""),
@@ -282,6 +285,7 @@ internal sealed class PatchWriter : IAsyncDisposable
                 return t;
             },
             beforeWrite: beforeWrite);
+        if (noNote is not null) said += "\n" + noNote;
         return (notRead is null ? said : said + "\n" + notRead, done);
     }
 
