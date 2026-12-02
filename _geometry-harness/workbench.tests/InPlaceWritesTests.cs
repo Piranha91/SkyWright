@@ -541,6 +541,76 @@ public sealed class InPlaceWritesTests : IDisposable
 
     static EditingSettings OnNoBackups() => new(AllowEditing: true, AutoBackups: false);
 
+    // ---- round 7, item 1: a forced close acts only on a write still running when the close was asked ----
+
+    /// <summary>The window's write route as <see cref="WorkbenchHost.CommitIntoAsync"/> drives <paramref name="closer"/>:
+    /// begun before the write takes its hold, noted before the writer, tracked, and ended with its result.
+    /// <paramref name="gate"/>: the write waits on it once it holds the staged edits (a close asked meanwhile).</summary>
+    async Task<PluginEditWrite?> ThroughCloser(WriteCloser closer, PatchWriter w, EditSession s, InPlaceWrites ledger, bool dryRun, Task? gate = null)
+    {
+        var mine = closer.Begin(s.WriteRunning, dryRun);
+        var t = ledger.WriteAsync(s, EditWorld.Edit, async net =>
+        {
+            if (gate is not null) await gate;
+            using (EditingSettings.UseForTest(On))
+                return await w.CommitIntoAsync(net, EditWorld.Edit, dryRun, beforeWrite: x => closer.Noted(mine, x));
+        });
+        closer.Track(mine, t);
+        try { return (await t).Done; }
+        finally { closer.Ended(mine); }
+    }
+
+    [Fact]
+    public async Task A_close_after_a_finished_write_never_puts_that_write_back_and_one_during_a_dry_run_closes_at_once()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        await using var w = Writer();
+        var closer = new WriteCloser();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f));
+        var first = await ThroughCloser(closer, w, s, ledger, dryRun: false);
+        Assert.NotNull(first);
+        var h1 = Sha(_w.EditPath);
+
+        // a write to a new patch runs next: Abort and force close during it acts on no plugin, so the finished write stays
+        using (s.HoldStaging("SwAePatch.esp"))
+        {
+            Assert.Equal(ExistingPlugin.CloseChoice.Force, closer.OnClosing(s.WriteRunning, _ => true));
+            var (said, undone) = await closer.ForceAsync(TimeSpan.FromSeconds(1));
+            Assert.Null(undone);
+            Assert.True(h1 == Sha(_w.EditPath), $"a close forced during a later patch write put back the finished write into {EditWorld.Edit}: {said}");
+        }
+        Assert.True(File.Exists(first!.BackupPath), "the finished write's backup was removed");
+
+        // a second window's route: a finished write, then a dry run, and a close asked during the dry run
+        var again = new WriteCloser();
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 95f));
+        Assert.NotNull(await ThroughCloser(again, w, s, ledger, dryRun: false));
+        var h2 = Sha(_w.EditPath);
+        s.Stage(EditWorld.Ref, At(EditWorld.Pos, 99f));
+        var gate = new TaskCompletionSource();
+        var dry = ThroughCloser(again, w, s, ledger, dryRun: true, gate.Task);
+        Assert.Equal(EditWorld.Edit, s.WriteRunning);
+        bool asked = false;
+        Assert.Equal(ExistingPlugin.CloseChoice.Close, again.OnClosing(s.WriteRunning, _ => { asked = true; return true; }));
+        Assert.False(asked, "a close during a dry run asked to abort a write");
+        // even a forced close then acts on no plugin
+        var (said2, undone2) = await again.ForceAsync(TimeSpan.FromSeconds(1));
+        Assert.Null(undone2);
+        Assert.True(h2 == Sha(_w.EditPath), $"a close forced during a dry run put back the finished write into {EditWorld.Edit}: {said2}");
+        gate.SetResult();
+        await dry;
+        Assert.Equal(h2, Sha(_w.EditPath));
+        Assert.NotNull(s.InPlaceOf(EditWorld.Ref));
+
+        // Wait during a write to a new patch closes the window when that write ends, and only then
+        var waits = new WriteCloser();
+        using (s.HoldStaging("SwAePatch.esp"))
+            Assert.Equal(ExistingPlugin.CloseChoice.Wait, waits.OnClosing(s.WriteRunning, _ => false));
+        Assert.True(waits.PatchEnded(), "the window did not close after the patch write it waited for");
+        Assert.False(waits.PatchEnded(), "a Wait chosen once closed the window again after a later write");
+    }
+
     [Fact]
     public async Task A_write_that_ends_after_its_window_closed_does_not_save_the_closed_windows_session()
     {
