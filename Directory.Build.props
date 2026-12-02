@@ -112,21 +112,6 @@
     </ItemGroup>
   </Target>
 
-  <!-- For workbench.tests ONLY: houseCARL's server program where the pin's own project builds it, as the assembly
-       metadata HousecarlServerProgram, for the tests that start houseCARL's server the way an AI client does (H5a,
-       H5b). Nothing else in the build learns this path, and no build folder holds the program (BuildLayoutTests). -->
-  <Target Name="SkyWrightTestServerProgram" BeforeTargets="GetAssemblyAttributes" Condition="'$(MSBuildProjectName)' == 'workbench.tests'">
-    <MSBuild Projects="$(HousecarlSrc)housecarl-mcp\housecarl-mcp.csproj" Targets="GetTargetPath" Properties="Configuration=$(SkyWrightConfiguration)">
-      <Output TaskParameter="TargetOutputs" PropertyName="_SwTestServerDll" />
-    </MSBuild>
-    <ItemGroup>
-      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-        <_Parameter1>HousecarlServerProgram</_Parameter1>
-        <_Parameter2>$([System.IO.Path]::ChangeExtension('$(_SwTestServerDll)', '.exe'))</_Parameter2>
-      </AssemblyAttribute>
-    </ItemGroup>
-  </Target>
-
   <!-- After the app builds: the app data and the rulebook the app's patch layer reads (corpus.json) into Data\,
        and the marker that names the layout. The build holds no houseCARL program: the app and runcontrol run their own
        patch layer (SkyWright.Patch) in process. A Tools\housecarl-mcp\ left by an older build is removed. -->

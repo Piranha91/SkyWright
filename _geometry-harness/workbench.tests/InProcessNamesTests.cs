@@ -5,10 +5,10 @@ using Xunit;
 
 namespace WorkbenchTests;
 
-/// <summary>runcontrol's names read with houseCARL's code compiled in (the bundle step's reader whenever no reader program is
-/// named): on one finished run, the bundle names the same objects as the build's server reader
-/// does, says truthfully that it read them in process and with which houseCARL build, and verifies; a named reader
-/// program is still the one used, and recorded as before. Set WB_EVIDENCE_DIR to keep the two bundles.</summary>
+/// <summary>runcontrol's names read in process (the bundle step's reader whenever no reader program is named): on one
+/// finished run, the bundle names the same objects as a named reader program (runcontrol record-reader, started as any
+/// external reader is), says truthfully that it read them in process and with which build, and verifies; a named
+/// reader program is still the one used, and recorded as before. Set WB_EVIDENCE_DIR to keep the two bundles.</summary>
 [Trait("tier", "integration")]
 public sealed class InProcessNamesTests
 {
@@ -57,14 +57,14 @@ public sealed class InProcessNamesTests
         .Select(l => JsonNode.Parse(l)!).Select(m => (string?)m["result"]?["serverInfo"]?["name"]).FirstOrDefault(n => n is not null);
 
     [Fact]
-    public void On_one_run_the_in_process_names_read_matches_the_server_reader_says_what_read_it_and_verifies()
+    public void On_one_run_the_in_process_names_read_matches_a_named_reader_program_says_what_read_it_and_verifies()
     {
         using var w = new TiltedRefWorld();
         var work = Path.Combine(w.Root, "work");
-        // houseCARL's server program from the pin's build output (the tests' own entry), reading the rulebook the
-        // in-process read uses (the build's Data\corpus.json), as it read the copy beside it in the old layout
-        var corpus = TestBuild.Layout.PathOf(HarnessShared.CheckoutLayout.Piece.Corpus);
-        var served = Run(w, new { readerCmd = "\"" + TestBuild.Server + "\" \"--HouseCarl:CorpusPath=" + corpus + "\"" }, work);
+        // a named reader program: the build's runcontrol record-reader (SkyWright's own stdio reader), started as a
+        // separate process over the run's private instance, with the reader environment the names step gives any named
+        // reader, and reading the build's rulebook (Data\corpus.json) as the in-process read does
+        var served = Run(w, new { readerCmd = "\"" + TestBuild.Runcontrol + "\" record-reader" }, work);
         // the same finished run bundled again, its names read in process from the same private instance
         var inproc = Path.Combine(work, "bundle-inproc");
         // the private instance the run's bundle stage made, spelled as that stage spells it (forward slashes: houseCARL's
@@ -84,14 +84,15 @@ public sealed class InProcessNamesTests
         JsonNode Names(string b) { var n = Json(Path.Combine(NamesDir(b), "names.json")); n.AsObject().Remove("capture"); return n; }
         Assert.Equal(Names(served).ToJsonString(), Names(inproc).ToJsonString());
         var a = Answers(served); var b2 = Answers(inproc);
-        Assert.True(a.Count > 0, "the server reader's transcript holds no answer");
+        Assert.True(a.Count > 0, "the reader program's transcript holds no answer");
         Assert.Equal(a.Count, b2.Count);
-        for (int i = 0; i < a.Count; i++) Assert.True(a[i] == b2[i], $"answer {i} differs:\n server:  {a[i]}\n inproc:  {b2[i]}");
+        for (int i = 0; i < a.Count; i++) Assert.True(a[i] == b2[i], $"answer {i} differs:\n program: {a[i]}\n inproc:  {b2[i]}");
 
-        // what read them, truthfully: a program for the server reader, houseCARL in process (by its build) for the other
+        // what read them, truthfully: the named program for one (by the name it gives itself), SkyWright in process (by
+        // its build) for the other
         Assert.Equal("--reader-cmd", (string?)NamesStatus(served)["reader"]);
         Assert.Null(NamesStatus(served)["readerIdentity"]);
-        Assert.Equal("houseCARL", ServerName(served));
+        Assert.Equal("SkyWright record reader", ServerName(served));
         Assert.Equal("in-process", (string?)NamesStatus(inproc)["reader"]);
         Assert.Equal(SkyWright.Patch.HousecarlCalls.Identity, (string?)NamesStatus(inproc)["readerIdentity"]);
         Assert.Equal("SkyWright, in process (no program started)", ServerName(inproc));

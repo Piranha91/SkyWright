@@ -769,7 +769,8 @@ public sealed class InPlaceRunTests
         var machine = Path.Combine(w.Root, "machine.json");
         File.WriteAllText(machine, JsonSerializer.Serialize(new
         {
-            readerCmd = "\"" + TestBuild.Server + "\"",
+            // a named reader program, started as a separate process: its writes count too
+            readerCmd = "\"" + TestBuild.Runcontrol + "\" record-reader",
         }));
         var decoy = Path.Combine(w.Root, "decoy-runlog"); Directory.CreateDirectory(decoy);
         var before = Listing(w.Root);                                 // the whole world root, not only instance and game

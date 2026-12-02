@@ -430,46 +430,89 @@ public sealed class StateToolsTests : IAsyncLifetime
         Assert.Contains("open a profile", await Refused("workbench_act", A(("verb", "run"))));
     }
 
-    // ---- H5: houseCARL mode starts the server as the client does ----
+    // ---- H5: houseCARL mode starts the client's server exactly as the client does ----
 
-    /// <summary>A copy of the server program the pin's project builds (the tests' own entry, TestBuild.Server), so a
-    /// config can sit beside it without touching that output.</summary>
-    static string ServerCopy(string dir)
+    /// <summary>A stand-in for the client's houseCARL server (H5a, H5b): it answers the workbench's MCP conversation
+    /// (initialize, one housecarl_load_order_status call) with the instance named by HOUSECARL_DATA_DIR's
+    /// houseCARL.user.json, or explicit paths when there is none, and writes the arguments and that environment value it
+    /// was started with to the file its --seen= argument names. It never reads a config beside itself, so what it reports
+    /// is only what the workbench handed it. Written into the test's own folder and run by python.</summary>
+    const string FakeServer = """
+        import json, os, sys
+
+        def instance():
+            data = os.environ.get("HOUSECARL_DATA_DIR")
+            cfg = os.path.join(data, "houseCARL.user.json") if data else None
+            if cfg and os.path.isfile(cfg):
+                with open(cfg, encoding="utf-8") as f:
+                    value = json.load(f).get("Mo2InstanceDir")
+                if value:
+                    return value
+            return "explicit-paths (no MO2 instance configured)"
+
+        for a in sys.argv[1:]:
+            if a.startswith("--seen="):
+                with open(a[len("--seen="):], "w", encoding="utf-8") as f:
+                    json.dump({"args": sys.argv[1:], "HOUSECARL_DATA_DIR": os.environ.get("HOUSECARL_DATA_DIR")}, f)
+        for line in sys.stdin:
+            if not line.strip():
+                continue
+            m = json.loads(line)
+            if "id" not in m:
+                continue
+            if m.get("method") == "initialize":
+                result = {"protocolVersion": m.get("params", {}).get("protocolVersion", "2025-06-18"),
+                          "capabilities": {"tools": {}}, "serverInfo": {"name": "fake houseCARL", "version": "0"}}
+            elif m.get("method") == "tools/call" and m["params"].get("name") == "housecarl_load_order_status":
+                result = {"content": [{"type": "text", "text": "load order: 0 plugins\ninstance: " + instance() + "\n"}], "isError": False}
+            elif m.get("method") == "tools/call":
+                result = {"content": [{"type": "text", "text": "error: unknown tool"}], "isError": True}
+            else:
+                # any other request (the client's discover first) gets the JSON-RPC answer a server gives an unknown method
+                sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "Method not found"}}) + "\n")
+                sys.stdout.flush()
+                continue
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}) + "\n")
+            sys.stdout.flush()
+        """;
+
+    /// <summary>The client's launch file for the stand-in server: command python, the script and the given arguments,
+    /// and HOUSECARL_DATA_DIR=<paramref name="data"/> as its environment.</summary>
+    static string FakeServerLaunch(string root, string data, params string[] args)
     {
-        var src = Path.GetDirectoryName(TestBuild.Server)!;
-        Assert.True(File.Exists(TestBuild.Server), $"build the solution first: houseCARL's server program is not built at {TestBuild.Server}");
-        foreach (var f in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
-        {
-            var t = Path.Combine(dir, Path.GetRelativePath(src, f));
-            Directory.CreateDirectory(Path.GetDirectoryName(t)!);
-            File.Copy(f, t);
-        }
-        return Path.Combine(dir, "housecarl-mcp.exe");
+        Directory.CreateDirectory(root);
+        var script = Path.Combine(root, "fake_server.py");
+        File.WriteAllText(script, FakeServer);
+        var launch = Path.Combine(root, "launch.json");
+        File.WriteAllText(launch, JsonSerializer.Serialize(new { command = "python", args = new[] { script }.Concat(args).ToArray(), env = new Dictionary<string, string> { ["HOUSECARL_DATA_DIR"] = data } }));
+        return launch;
     }
 
     static void Mo2Ini(TiltedRefWorld w) => File.WriteAllText(Path.Combine(w.Instance, "ModOrganizer.ini"),
         "[General]\r\ngameName=Skyrim Special Edition\r\ngamePath=@ByteArray(" + Path.GetDirectoryName(w.DataDir)!.Replace("\\", "\\\\") + ")\r\nselected_profile=@ByteArray(Default)\r\n");
 
     [Fact]
-    public async Task H5a_houseCARL_mode_reports_the_instance_of_the_server_started_with_the_clients_environment()
+    public async Task H5a_houseCARL_mode_starts_the_server_with_the_clients_command_arguments_and_environment_and_opens_the_instance_it_reports()
     {
-        using var a = new TiltedRefWorld(); using var b = new TiltedRefWorld();
-        Mo2Ini(a); Mo2Ini(b);
+        using var a = new TiltedRefWorld();
+        Mo2Ini(a);
         var root = Path.Combine(a.Root, "client");
-        var exe = ServerCopy(Path.Combine(root, "server"));
-        // beside the exe: instance B (what a workbench that ignores the client's environment would read)
-        File.WriteAllText(Path.Combine(root, "server", "houseCARL.user.json"), JsonSerializer.Serialize(new { Mo2InstanceDir = b.Instance }));
-        // the client's environment: HOUSECARL_DATA_DIR, whose config names instance A
+        // the client's environment: HOUSECARL_DATA_DIR, whose config names instance A; the workbench's own process has
+        // no such setting, so only a server started with the launch's environment reports A
         var data = Path.Combine(root, "plugin-data"); Directory.CreateDirectory(data);
         File.WriteAllText(Path.Combine(data, "houseCARL.user.json"), JsonSerializer.Serialize(new { Mo2InstanceDir = a.Instance }));
-        var launch = Path.Combine(root, "launch.json");
-        File.WriteAllText(launch, JsonSerializer.Serialize(new { command = exe, args = new[] { $"--HouseCarl:CorpusPath={TestCorpus.Path}" }, env = new Dictionary<string, string> { ["HOUSECARL_DATA_DIR"] = data } }));
+        var seen = Path.Combine(root, "seen.json");
+        var launch = FakeServerLaunch(Path.Combine(root, "server"), data, $"--HouseCarl:CorpusPath={TestCorpus.Path}", "--seen=" + seen);
         Environment.SetEnvironmentVariable("WB_HOUSECARL_LAUNCH", launch);
         try
         {
             var opened = await Ok("workbench_act", A(("verb", "open_profile"), ("mode", "housecarl")));
             Assert.Equal(Path.GetFullPath(a.Instance).TrimEnd('\\'), Path.GetFullPath(P(opened, "launcher", "instance").GetString()!).TrimEnd('\\'));
             Assert.Equal("housecarl", P(opened, "launcher", "mode").GetString());
+            using var got = JsonDocument.Parse(File.ReadAllText(seen));
+            Assert.Equal(new[] { $"--HouseCarl:CorpusPath={TestCorpus.Path}", "--seen=" + seen },
+                got.RootElement.GetProperty("args").EnumerateArray().Select(e => e.GetString()).ToArray());
+            Assert.Equal(data, got.RootElement.GetProperty("HOUSECARL_DATA_DIR").GetString());
         }
         finally { Environment.SetEnvironmentVariable("WB_HOUSECARL_LAUNCH", null); }
     }
@@ -479,16 +522,14 @@ public sealed class StateToolsTests : IAsyncLifetime
     {
         using var a = new TiltedRefWorld();
         var root = Path.Combine(a.Root, "client");
-        var exe = ServerCopy(Path.Combine(root, "server"));
         var data = Path.Combine(root, "plugin-data"); Directory.CreateDirectory(data);     // no saved config: no instance
-        var launch = Path.Combine(root, "launch.json");
-        File.WriteAllText(launch, JsonSerializer.Serialize(new { command = exe, args = new[] { $"--HouseCarl:CorpusPath={TestCorpus.Path}" }, env = new Dictionary<string, string> { ["HOUSECARL_DATA_DIR"] = data } }));
-        Environment.SetEnvironmentVariable("WB_HOUSECARL_LAUNCH", launch);
+        Environment.SetEnvironmentVariable("WB_HOUSECARL_LAUNCH", FakeServerLaunch(Path.Combine(root, "server"), data));
         try
         {
             var why = await Refused("workbench_act", A(("verb", "open_profile"), ("mode", "housecarl")));
-            Assert.Contains("manages no MO2 instance", why);                     // the server's own answer, not a missing feature
+            Assert.Contains("manages no MO2 instance", why);
             Assert.Contains("free mode", why);
+            Assert.DoesNotContain('\n', why);
         }
         finally { Environment.SetEnvironmentVariable("WB_HOUSECARL_LAUNCH", null); }
     }
