@@ -179,6 +179,37 @@ def monitored_tail_checks(store: Path):
                                           f"(got {row.get('treeStopped')!r})")
 
 
+def held_handles_bounded_checks():
+    """Review of the stop follow-ups, should-fix (d): monitored polling holds each process of the tree by its own handle,
+    but a handle whose process has exited is closed at the next poll and counted, so a long job with many short-lived
+    children holds only the ones still running; a tree that ends by itself is still confirmed only when every process it
+    had was held and seen exited."""
+    if os.name != "nt":
+        return
+    print("\n-- 9g  monitored polling keeps handles only on the processes still running")
+    n = 6
+    code = (f"import subprocess, sys\nfor _ in range({n}):\n"
+            "    subprocess.run([sys.executable, '-c', 'import time; time.sleep(0.4)'])\n")
+    tree = runlog._ProcessTree.launch([sys.executable, "-c", code], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    most = 0
+    try:
+        until = time.monotonic() + 60
+        while tree.proc.poll() is None and time.monotonic() < until:
+            tree.hold_members()
+            most = max(most, len(tree.held))
+            time.sleep(0.05)
+        tree.hold_members()
+        empty = tree.wait_empty(time.perf_counter() + 10)
+        gone, how = tree.ended_confirmed(10.0)
+    finally:
+        tree.close()
+    # held at once: the running child, and a console host Windows may start for a windowless tree (one at most overlap)
+    check(most <= 3, f"held handles stay bounded: at most {most} held at once over {n} short-lived children")
+    total = int(how.split()[1]) if how.startswith("all ") and how.split()[1].isdigit() else 0
+    check(empty and gone and total >= n + 1 and "each confirmed by its own handle" in how,
+          f"the tree that ended by itself is still confirmed by every process's own handle ({empty}, {gone}: {how})")
+
+
 def check(condition, label):
     print(("  PASS  " if condition else "  FAIL  ") + label)
     if not condition:
@@ -1376,6 +1407,7 @@ def main():
         process_exit_confirmation_checks()
         real_tree_stop_checks(store)
         monitored_tail_checks(store)
+        held_handles_bounded_checks()
 
         # ---- 9c monitored runner RED ------------------------------------------
         monitored_runner_red_checks(store)

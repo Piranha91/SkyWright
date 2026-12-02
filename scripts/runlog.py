@@ -1357,6 +1357,8 @@ class _ProcessTree:
     def __init__(self, proc, job=None, how="", refused=None, tree_gone=None):
         self.proc, self.job, self.how, self.refused, self.tree_gone = proc, job, how, refused, tree_gone
         self.held = {}   # pid -> handle, taken by hold_members while a monitored job runs; closed by close()
+        self.held_exited = 0   # held processes seen exited by their own handle, whose handles hold_members closed
+        self._exited_pids = set()
 
     @classmethod
     def launch(cls, argv, **kw):
@@ -1441,15 +1443,15 @@ class _ProcessTree:
     def ended_confirmed(self, allowance):
         """After the tree ended by itself (the launched process exited, confirmed by its own handle, and the job counts no
         process left; the count reaches zero a few ms before a dying process is signaled): (True, how) only when every
-        other process the job ever had was held by `hold_members` and its own handle is signaled within `allowance`
-        seconds; otherwise (False, what is known)."""
+        other process the job ever had was held by `hold_members` and its own handle was seen signaled there (counted in
+        `held_exited`) or is signaled within `allowance` seconds; otherwise (False, what is known)."""
         if os.name != "nt" or not self.job:
             return False, "the launched process exited and its process group is empty; no other exit was confirmed by its own handle"
         counts = self._job_counts()
         if counts is None:
             return False, "the launched process exited, but the job's process counts could not be read"
         others = counts[0] - 1
-        missed = others - len(self.held)
+        missed = others - len(self.held) - self.held_exited
         if missed > 0:
             return False, (f"the launched process exited and the job counted no process left, but {missed} of the {others} "
                            f"other process(es) it started ended before they could be held, so their exits were not "
@@ -1501,14 +1503,25 @@ class _ProcessTree:
         """Monitored polling: hold, by its own handle, each process the job lists that is not held yet, bound to this tree
         by membership in its job (IsProcessInJob on the handle, never a bare process id), so that a tree which ends by
         itself can be confirmed by those handles (`ended_confirmed`). A process that lives and ends between two polls is
-        never held, and the job's lifetime count then says one was missed."""
+        never held, and the job's lifetime count then says one was missed. A held process seen exited by its own
+        handle has that handle closed and is counted (`held_exited`), so a long job with many short-lived children
+        holds only those still running. A listed pid already counted that opens on an exited process is not held or
+        counted again (it is that process; a reused pid that also ended is then missed, which fails closed)."""
         if os.name != "nt" or not self.job:
             return
         import ctypes
         from ctypes import wintypes
         k = _kernel32()
+        for pid, h in list(self.held.items()):
+            if k.WaitForSingleObject(h, 0) == 0:              # exited, by its own handle
+                del self.held[pid]
+                k.CloseHandle(h)
+                self.held_exited += 1
+                self._exited_pids.add(pid)
         counts = self._job_counts()
         pids = None if counts is None else self._job_pids(counts[1], time.perf_counter() + 1.0)
+        if pids is not None:
+            self._exited_pids &= set(pids)                    # only a pid still listed can be met again
         for pid in pids or []:
             if pid == self.proc.pid or pid in self.held:
                 continue
@@ -1516,7 +1529,9 @@ class _ProcessTree:
             if not h:
                 continue                                      # not held: the count says so at the end
             member = wintypes.BOOL()
-            if k.IsProcessInJob(h, self.job, ctypes.byref(member)) and member.value:
+            if pid in self._exited_pids and k.WaitForSingleObject(h, 0) == 0:
+                k.CloseHandle(h)                              # counted already
+            elif k.IsProcessInJob(h, self.job, ctypes.byref(member)) and member.value:
                 self.held[pid] = h                            # a held handle keeps its pid from being reused
             else:
                 k.CloseHandle(h)
