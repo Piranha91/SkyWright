@@ -615,22 +615,54 @@ internal sealed class Launcher : IAsyncDisposable
     static SkyWright.Engine.ChildRunner.KillOnCloseJob? _appJob;
     static readonly object _jobGate = new();
 
-    /// <summary>Put a scan's process in the app's job; null when it is in, else the one sentence Details says (the scan then
-    /// runs on, and would outlive a SkyWright that ends without closing its window).</summary>
-    internal static string? Tie(System.Diagnostics.Process p)
+    /// <summary>A scan's program as <see cref="Launch"/> started it: its process, its output and error, its exit, and why it
+    /// is not in SkyWright's job (null when it is).</summary>
+    internal sealed class Launched : IDisposable
     {
-        try
-        {
-            lock (_jobGate) { _appJob ??= SkyWright.Engine.ChildRunner.KillOnCloseJob.Create(); _appJob.Add(p); }
-            return null;
-        }
-        catch (System.ComponentModel.Win32Exception ex)
-        {
-            return $"{ex.Message} (Windows error {ex.NativeErrorCode}), so this scan would keep running if SkyWright ended without its window being closed; closing the window still asks and stops it.";
-        }
+        internal required System.Diagnostics.Process Process { get; init; }
+        internal required TextReader Out { get; init; }
+        internal required TextReader Err { get; init; }
+        internal required Func<int?> Wait { get; init; }
+        internal string? Untied { get; init; }
+        internal IDisposable? Hold { get; init; }
+        public void Dispose() { Hold?.Dispose(); Process.Dispose(); }
     }
 
-    /// <summary>Why the running scan is not tied to SkyWright's process (<see cref="Tie"/>), or null.</summary>
+    /// <summary>Start a scan's program in the app's job (the Engine's <see cref="SkyWright.Engine.ChildRunner.KillOnCloseJob.Start"/>:
+    /// created suspended, put in the job, then let run, so no check it starts can be outside the job). When Windows will
+    /// not make the job or put the program in it, the program is started plainly and <see cref="Launched.Untied"/> says why in
+    /// the one sentence Details shows (the scan then would outlive a SkyWright that ends without closing its window).</summary>
+    internal static Launched Launch(System.Diagnostics.ProcessStartInfo psi)
+    {
+        string? untied;
+        try
+        {
+            SkyWright.Engine.ChildRunner.KillOnCloseJob job;
+            lock (_jobGate) job = _appJob ??= SkyWright.Engine.ChildRunner.KillOnCloseJob.Create();
+            var env = psi.Environment.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value!, StringComparer.OrdinalIgnoreCase);
+            var s = job.Start(new SkyWright.Engine.ChildJob("scan", new[] { psi.FileName }.Concat(psi.ArgumentList).ToList(),
+                string.IsNullOrEmpty(psi.WorkingDirectory) ? null : psi.WorkingDirectory, env));
+            return new Launched { Process = s.Process, Out = s.StandardOutput, Err = s.StandardError, Wait = s.WaitForExit, Hold = s };
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is not (2 or 3 or 5))   // not a program missing or denied
+        {
+            untied = $"{ex.Message} (Windows error {ex.NativeErrorCode})";
+        }
+        catch (SkyWright.Engine.ChildRunner.KillOnCloseJob.NotContained ex) { untied = ex.Message; }
+        var p = System.Diagnostics.Process.Start(psi)!;
+        return new Launched { Process = p, Out = p.StandardOutput, Err = p.StandardError, Wait = () => { p.WaitForExit(); return p.ExitCode; },
+            Untied = untied + $", so this scan would keep running if SkyWright ended without its window being closed; closing the window asks, and a check still running {CloseWait.TotalSeconds:0} seconds after the scan is stopped may go on after SkyWright closes." };
+    }
+
+    /// <summary>Each line <paramref name="reader"/> gives, to <paramref name="line"/>, until it ends.</summary>
+    static void Pump(TextReader reader, Action<string> line)
+    {
+        try { while (reader.ReadLine() is { } l) line(l); }
+        catch (IOException) { }                                                 // the pipe broke as the program ended
+        catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>Why the running scan is not tied to SkyWright's process (<see cref="Launch"/>), or null.</summary>
     internal string? Untied { get; private set; }
 
     /// <summary>How long a closing window waits for the scan and its checks to end after Stop, before it closes anyway;
@@ -646,7 +678,7 @@ internal sealed class Launcher : IAsyncDisposable
         try { AbortRun(); } catch (InvalidOperationException) { return "the scan ended before it was stopped"; }
         var first = await Task.WhenAny(t, Task.Delay(CloseWait)).ConfigureAwait(false);
         return first == t ? "the scan and every check it started were stopped"
-            : $"the scan had not ended {CloseWait.TotalSeconds:0} s after it was stopped; what is left ends with SkyWright";
+            : $"the scan had not ended {CloseWait.TotalSeconds:0} s after it was stopped; " + (Untied is null ? "what is left ends with SkyWright" : "what is left may go on after SkyWright closes, since the scan is not in SkyWright's job");
     }
 
     /// <summary>Stop one probe of the running run and nothing else: its live process now, and any later pass of it in this run.
@@ -781,26 +813,28 @@ internal sealed class Launcher : IAsyncDisposable
                 foreach (var step in steps)
                 {
                     if (_groupAborted) return;
-                    using var p = System.Diagnostics.Process.Start(step.Start)!;
+                    // the scan ends with SkyWright, however SkyWright ends (closing the window asks first, ShellClose): it is
+                    // started inside SkyWright's job, before it can start anything (Launch)
+                    using var run = Launch(step.Start);
+                    var p = run.Process;
                     _pipeline = p;
-                    // the scan ends with SkyWright, however SkyWright ends (closing the window asks first, ShellClose)
-                    Untied = Tie(p);
+                    Untied = run.Untied;
                     if (_groupAborted) { try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } return; }
-                    p.OutputDataReceived += (_, e) =>
+                    void Out(string line)
                     {
-                        if (e.Data is null) return;
-                        lock (w) w.WriteLine(e.Data);
-                        RunLine = e.Data;
-                        if (e.Data.StartsWith("preparation: ", StringComparison.Ordinal)) PrepNote = PrepWords(e.Data["preparation: ".Length..]);
-                        if (e.Data.StartsWith("scope: ", StringComparison.Ordinal)) ScopeNote = e.Data["scope: ".Length..];
-                    };
-                    p.ErrorDataReceived += (_, e) => { if (e.Data is null) return; lock (w) w.WriteLine(e.Data); if (e.Data.Trim().Length > 0) RunLine = e.Data; };
-                    p.BeginOutputReadLine(); p.BeginErrorReadLine();
-                    p.WaitForExit();
+                        lock (w) w.WriteLine(line);
+                        RunLine = line;
+                        if (line.StartsWith("preparation: ", StringComparison.Ordinal)) PrepNote = PrepWords(line["preparation: ".Length..]);
+                        if (line.StartsWith("scope: ", StringComparison.Ordinal)) ScopeNote = line["scope: ".Length..];
+                    }
+                    void Err(string line) { lock (w) w.WriteLine(line); if (line.Trim().Length > 0) RunLine = line; }
+                    var reading = new[] { Task.Run(() => Pump(run.Out, Out)), Task.Run(() => Pump(run.Err, Err)) };
+                    int? code = run.Wait();
+                    Task.WaitAll(reading);
                     _pipeline = null;
                     if (_groupAborted) return;
-                    if (!step.Accepted.Contains(p.ExitCode))
-                        throw new InvalidOperationException($"the scan's program ended with exit code {p.ExitCode}, and the last thing it said was \"{RunLine?.Trim()}\"");
+                    if (code is not { } exit || !step.Accepted.Contains(exit))
+                        throw new InvalidOperationException($"the scan's program ended with exit code {code?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}, and the last thing it said was \"{RunLine?.Trim()}\"");
                 }
                 if (_groupAborted) { }                                                     // AbortRun said so already
                 else if (File.Exists(Path.Combine(bundle, "manifest.json")))

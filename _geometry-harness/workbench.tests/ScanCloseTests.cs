@@ -46,19 +46,82 @@ public sealed class ScanCloseTests
     }
 
     /// <summary>SkyWright's process ending (a crash, the task manager): Windows closes the job's last handle, which ends
-    /// every process in it. Closing the handle here is that same event.</summary>
+    /// every process in it. Closing the handle here is that same event; the guard child-runner ends a real holder process.</summary>
     [Fact]
     public void AScanInTheAppsJobEndsWhenTheJobCloses()
     {
-        using var p = Sleeper();
         var job = ChildRunner.KillOnCloseJob.Create();
-        job.Add(p);
-        Assert.False(p.HasExited);
+        using var s = job.Start(new ChildJob("t", new[] { "cmd.exe", "/c", "ping -n 120 127.0.0.1" }));
+        var ping = PingIn(job);
+        Assert.NotNull(ping);
         job.Dispose();
-        Assert.True(GoneWithin(p, Launcher.CloseWait), "the process outlived its job");
-        // the launcher's own tie: the scan it starts goes into the app's job
-        using var q = Sleeper();
-        Assert.Null(Launcher.Tie(q));
-        try { q.Kill(); } catch (InvalidOperationException) { }
+        Assert.True(GoneWithin(s.Process, Launcher.CloseWait), "the process outlived its job");
+        Assert.True(GoneWithin(ping!, Launcher.CloseWait), "the process it started outlived the job");
+    }
+
+    /// <summary>The ping that cmd.exe starts at once, when it is in <paramref name="job"/> (within 10 s), else null.</summary>
+    static Process? PingIn(ChildRunner.KillOnCloseJob job)
+    {
+        for (int i = 0; i < 200; i++)
+        {
+            foreach (var p in Process.GetProcessesByName("PING"))
+            {
+                bool mine; try { mine = job.Holds(p); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { mine = false; }
+                if (mine) return p;
+                p.Dispose();
+            }
+            Thread.Sleep(50);
+        }
+        return null;
+    }
+
+    static ProcessStartInfo Cmd(string command)
+    {
+        var psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        psi.ArgumentList.Add("/c"); psi.ArgumentList.Add(command);
+        return psi;
+    }
+
+    /// <summary>Review of round 7, should-fix 7: the scan's program is started inside the app's job (created suspended, put
+    /// in the job, then let run, through the Engine's KillOnCloseJob.Start), so a check it starts at once is in the job too;
+    /// its output reaches the launcher line by line.</summary>
+    [Fact]
+    public void TheLaunchersScanStartsInsideTheAppsJob()
+    {
+        using var run = Launcher.Launch(Cmd("echo started& ping -n 120 127.0.0.1"));
+        try
+        {
+            Assert.Null(run.Untied);
+            var job = (ChildRunner.KillOnCloseJob)typeof(Launcher).GetField("_appJob", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+            Assert.True(job.Holds(run.Process));
+            Assert.Equal("started", run.Out.ReadLine());
+            var ping = PingIn(job);
+            Assert.NotNull(ping);
+            ping!.Dispose();
+        }
+        finally { try { run.Process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } }
+        Assert.NotNull(run.Wait());
+    }
+
+    /// <summary>Review of round 7, should-fix 7: when Windows will not put the scan in the app's job, it runs untied, Details
+    /// says why, and the close question does not promise that closing stops what it cannot keep stopped.</summary>
+    [Fact]
+    public void AScanWindowsWillNotPutInTheJobRunsUntiedAndTheQuestionSaysSo()
+    {
+        var fault = typeof(ChildRunner).GetField("FailContainmentForGuard", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        fault.SetValue(null, "assign");
+        try
+        {
+            using var run = Launcher.Launch(Cmd("echo hello"));
+            Assert.NotNull(run.Untied);
+            Assert.StartsWith("Windows would not put the scan in SkyWright's job object (AssignProcessToJobObject refused the launched process", run.Untied);
+            Assert.EndsWith("so this scan would keep running if SkyWright ended without its window being closed; closing the window asks, and a check still running 10 seconds after the scan is stopped may go on after SkyWright closes.", run.Untied);
+            Assert.Equal("hello", run.Out.ReadLine());
+            Assert.Equal(0, run.Wait());
+        }
+        finally { fault.SetValue(null, null); }
+        var q = Shell.ScanCloseQuestion("C:\\w\\20261201T000000Z", untied: true);
+        Assert.Equal("A scan is running. Closing SkyWright now tells it and every check it started to stop, and the scan gives no result; SkyWright could not tie this scan to itself (Details says why), so a check still running 10 seconds later may go on after SkyWright closes. The files it has written so far stay in C:\\w\\20261201T000000Z. Keep scanning, or stop the scan and close?", q);
+        Assert.DoesNotContain("now stops it", q);
     }
 }

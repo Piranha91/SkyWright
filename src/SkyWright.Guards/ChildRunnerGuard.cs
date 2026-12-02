@@ -23,6 +23,8 @@ internal static class ChildRunnerGuard
     public static int RunGuard(string[] args)
     {
         if (IsNestedCall(args)) return NestedChild();
+        if (args.Length == 2 && args[0] == HoldFlag) return Holder(args[1]);
+        if (args.Length == 2 && args[0] == ScanFlag) return ScanStandIn(args[1]);
         if (args.Length == 3 && args[0] == ChildRunnerTerminal.Flag) return ChildRunnerTerminal.Parent(args[1], args[2]);
         int fail = RunCases();
         Console.WriteLine(fail == 0 ? "================ CHILD-RUNNER GUARD PASS ================" : $"================ {fail} CHECK(S) FAILED ================");
@@ -324,6 +326,10 @@ internal static class ChildRunnerGuard
             Check(File.Exists(Path.Combine(dir, "nested-store", "history.jsonl")),
                   "a child inherits the job's SKYWRIGHT_RUNLOG_DIR and writes its own runs there");
 
+            // ---- a SkyWright that ends: its scan, and the check that scan runs in a nested job, end with it
+            var (scanGone, checkGone, said) = HolderEnds(dir);
+            Check(scanGone && checkGone, $"a process holding a scan in its kill-on-close job (KillOnCloseJob.Start) ends, and the scan and the check it runs in a job of its own end with it ({said})");
+
             Check(!Directory.EnumerateFiles(RunPaths.ActiveDir).Any(), "no run is left active after its job returned");
             Console.WriteLine($"        (child runner cases took {sw.Elapsed.TotalSeconds:N1}s; this process "
                             + $"{(InJob() ? "was already" : "was not")} inside a job)");
@@ -340,6 +346,71 @@ internal static class ChildRunnerGuard
             try { Directory.Delete(dir, recursive: true); } catch { /* best-effort temp cleanup */ }
         }
         return fail;
+    }
+
+    const string HoldFlag = "--hold-scan", ScanFlag = "--scan-stand-in";
+
+    /// <summary>The real parent, child and grandchild of a SkyWright that ends: a holder (this program, as SkyWright) starts a
+    /// scan stand-in (this program again, as runcontrol) in its kill-on-close job through the Engine's KillOnCloseJob.Start;
+    /// the scan runs a check (a sleeping PowerShell) through a ChildRunner under a deadline, so in a job of its own, nested
+    /// in the holder's. The holder is then ended from outside, as the task manager ends it (no tree kill), and both the
+    /// scan and the check must be gone within 10 s. Returns whether each is gone, and what happened in words.</summary>
+    static (bool ScanGone, bool CheckGone, string Said) HolderEnds(string dir)
+    {
+        var pids = Path.Combine(dir, "holder");
+        var argv = SelfCommand();
+        argv.AddRange(new[] { "child-runner", HoldFlag, pids });
+        var psi = new ProcessStartInfo(argv[0]) { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var a in argv.Skip(1)) psi.ArgumentList.Add(a);
+        using var holder = Process.Start(psi)!;
+        Process? scan = null, check = null;
+        try
+        {
+            for (var i = 0; i < 600 && (scan is null || check is null); i++)
+            {
+                Thread.Sleep(50);
+                scan ??= Read(pids + ".scan");
+                check ??= Read(pids + ".check");
+            }
+            if (scan is null || check is null) return (false, false, $"the holder did not report its scan and check within 30 s (scan {scan?.Id}, check {check?.Id})");
+            if (scan.HasExited || check.HasExited) return (false, false, "the scan or the check ended before the holder was ended");
+            holder.Kill(entireProcessTree: false);
+            bool scanGone = scan.WaitForExit(10_000), checkGone = check.WaitForExit(10_000);
+            return (scanGone, checkGone, $"scan {(scanGone ? "gone" : "still running")}, check {(checkGone ? "gone" : "still running")}");
+        }
+        finally
+        {
+            foreach (var p in new[] { check, scan }) { try { if (p is { HasExited: false }) p.Kill(entireProcessTree: true); } catch { } p?.Dispose(); }
+            try { if (!holder.HasExited) holder.Kill(entireProcessTree: true); } catch { }
+        }
+
+        static Process? Read(string file)
+        {
+            try { return File.Exists(file) && int.TryParse(File.ReadAllText(file).Trim(), out var pid) ? Process.GetProcessById(pid) : null; }
+            catch (Exception ex) when (ex is IOException or ArgumentException) { return null; }
+        }
+    }
+
+    /// <summary>The holder: SkyWright's stand-in. Starts the scan stand-in in a kill-on-close job of its own making (the
+    /// Engine's), writes the scan's pid, and waits to be ended.</summary>
+    static int Holder(string pids)
+    {
+        using var job = ChildRunner.KillOnCloseJob.Create();
+        var argv = SelfCommand();
+        argv.AddRange(new[] { "child-runner", ScanFlag, pids });
+        using var scan = job.Start(new ChildJob("crg-scan", argv));
+        File.WriteAllText(pids + ".scan", scan.Process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Thread.Sleep(120_000);
+        return 0;
+    }
+
+    /// <summary>The scan stand-in: runs a check under a deadline (so in a nested job of the runner's own), as runcontrol does;
+    /// the check writes its pid and sleeps.</summary>
+    static int ScanStandIn(string pids)
+    {
+        var res = new ChildRunner("crg-scan-runner", null, ChildRunner.Now() + 120)
+            .Run(new ChildJob("crg-check", new[] { "powershell", "-NoProfile", "-Command", $"$PID | Out-File -Encoding ascii '{pids}.check'; Start-Sleep 120" }));
+        return res.ExitCode ?? 1;
     }
 
     /// <summary>The child half of the nested-job case: stops a tree of its own while running inside the outer runner's job.</summary>

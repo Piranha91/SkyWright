@@ -374,16 +374,20 @@ internal static class Shell
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         buttons.Children.Add(keep); buttons.Children.Add(stop);
         var panel = new StackPanel { Margin = new Thickness(14) };
-        panel.Children.Add(new TextBlock { Text = ScanCloseQuestion(Launcher.RunFolder), TextWrapping = TextWrapping.Wrap, MaxWidth = 460, Margin = new Thickness(0, 0, 0, 10) });
+        panel.Children.Add(new TextBlock { Text = ScanCloseQuestion(Launcher.RunFolder, Launcher.Untied is not null), TextWrapping = TextWrapping.Wrap, MaxWidth = 460, Margin = new Thickness(0, 0, 0, 10) });
         panel.Children.Add(buttons);
         dlg.Content = panel;
         dlg.ShowDialog();
         return stopped;
     }
 
-    /// <summary>The question's words.</summary>
-    internal static string ScanCloseQuestion(string? folder) =>
-        "A scan is running. Closing SkyWright now stops it and every check it started, and the scan gives no result; the files it has written so far stay"
+    /// <summary>The question's words. <paramref name="untied"/>: the scan is not in SkyWright's job (Launcher.Launch could not
+    /// put it there), so a check still running when the window closes is not sure to end with it, and the question does not
+    /// promise that it is.</summary>
+    internal static string ScanCloseQuestion(string? folder, bool untied = false) =>
+        (untied
+            ? $"A scan is running. Closing SkyWright now tells it and every check it started to stop, and the scan gives no result; SkyWright could not tie this scan to itself (Details says why), so a check still running {Launcher.CloseWait.TotalSeconds:0} seconds later may go on after SkyWright closes. The files it has written so far stay"
+            : "A scan is running. Closing SkyWright now stops it and every check it started, and the scan gives no result; the files it has written so far stay")
         + (folder is null ? "." : $" in {folder}.") + " Keep scanning, or stop the scan and close?";
 
     /// <summary>Each decided row's standing as last compared, shared by the window's decision buttons and the state tools.</summary>
