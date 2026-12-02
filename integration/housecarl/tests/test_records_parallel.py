@@ -25,7 +25,23 @@ import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is
 HARNESS = Path(os.environ.get("KEEP_HARNESS") or SW.HARNESS).resolve()   # SkyWright's tools: evalrun.py and its suite
 sys.path[:0] = [str(HERE), str(HARNESS), str(HARNESS.parent / "scripts")]
 import test_records_keep_work as K  # noqa: E402
-import heldprocess as HP  # noqa: E402  processes held by identity (scripts/)
+
+
+def _held_process_helper():
+    """Processes held by identity: SkyWright's own scripts/heldprocess.py, never a KEEP_HARNESS copy's (an older copy
+    may hold a different one, which would shadow it on sys.path)."""
+    import importlib.util
+    path = SW.SCRIPTS / "heldprocess.py"
+    if not path.is_file():
+        sys.exit(f"test_records_parallel needs SkyWright's scripts/heldprocess.py, which is not at {path}; "
+                 "run it from a SkyWright checkout that has it.")
+    spec = importlib.util.spec_from_file_location("heldprocess", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+HP = _held_process_helper()
 
 T = K.T
 FAKE = K.FAKE
