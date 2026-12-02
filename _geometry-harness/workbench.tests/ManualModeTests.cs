@@ -192,7 +192,7 @@ public sealed class OutputWriteTests : IClassFixture<TiltedRefWorld>
         Assert.True(err || text.TrimStart().StartsWith("error:"), "a write into a folder without SkyWright's ownership marker was accepted: " + text);
         // and it is refused as that folder, by its path, for lacking the marker; not as an unknown patch name
         Assert.Contains(foreign, text, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("marker", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no SkyWright patch mark", text, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("not ours", File.ReadAllText(Path.Combine(foreign, "Foreign.esp")));
     }
 
