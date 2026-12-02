@@ -239,6 +239,18 @@ public sealed class PluginEditNoteTests : IDisposable
     }
 
     [Fact]
+    public void The_no_room_sentence_says_the_size_is_SkyWrights_and_to_what_size_to_shorten()
+    {
+        Assert.Equal("The note that SkyWright edited EditMe.esp was not added to its description, because with it the description " +
+                     "would pass the 512 bytes SkyWright keeps a description to; the write is done, and to have the note after the next " +
+                     "write, shorten the description in xEdit (File Header) to at most 478 bytes.", PluginEditNote.NoRoom("EditMe.esp"));
+        // the size it names is true: a description of that many bytes takes the note, one more byte does not
+        var line = PluginEditNote.Line(new DateTime(2026, 12, 2));
+        Assert.NotNull(PluginEditNote.With(new string('a', 478), line, s => s.Length));
+        Assert.Null(PluginEditNote.With(new string('a', 479), line, s => s.Length));
+    }
+
+    [Fact]
     public async Task The_dry_run_writes_no_note()
     {
         Describe(Authors);

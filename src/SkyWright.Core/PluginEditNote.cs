@@ -10,7 +10,7 @@ namespace SkyWright.Core;
 public static class PluginEditNote
 {
     /// <summary>The most a description may take with the note in it, in the plugin's own encoding and with its terminating
-    /// zero: 512 bytes. No tool documents a limit (Mutagen refuses only past 65,535, xEdit defines none, the Creation Kit's
+    /// zero: 512 bytes, the size SkyWright keeps a description to (its choice, not a limit of the plugin format). No tool documents a limit (Mutagen refuses only past 65,535, xEdit defines none, the Creation Kit's
     /// is not published); of 711 plugins in the lab none carried a longer one, and one carried exactly this many.</summary>
     public const int MaxDescriptionBytes = 512;
 
@@ -39,7 +39,13 @@ public static class PluginEditNote
         return byteCount(result) + 1 <= MaxDescriptionBytes ? result : null;
     }
 
-    /// <summary>The sentence when the line does not fit: the description is left as it was and the write stands.</summary>
+    /// <summary>The most bytes a description may hold and still take the note after any later write: the size, less the
+    /// terminating zero, the CRLF before the line and the line itself (its length is the same every day: ASCII, 4-digit year).
+    /// A description no longer than this always takes it, whether or not it ends in a line break or an earlier note.</summary>
+    public static int RoomForDescription { get; } = MaxDescriptionBytes - 1 - 2 - Line(new DateTime(2000, 1, 1)).Length;
+
+    /// <summary>The sentence when the line does not fit: the description is left as it was and the write stands. True for
+    /// every lane that writes in place, including a removal and a referencer a compaction repointed.</summary>
     public static string NoRoom(string plugin) =>
-        $"The note that SkyWright edited {plugin} was not added to its description, because the description has no room for one more line within {MaxDescriptionBytes} bytes; your edits are written, and to have the note, shorten the description in xEdit (File Header) before the next write.";
+        $"The note that SkyWright edited {plugin} was not added to its description, because with it the description would pass the {MaxDescriptionBytes} bytes SkyWright keeps a description to; the write is done, and to have the note after the next write, shorten the description in xEdit (File Header) to at most {RoomForDescription} bytes.";
 }

@@ -5,7 +5,7 @@ most one more saying how to check it.
 
 ## Unreleased
 
-- **A plugin SkyWright writes into now carries the note in its own header, as the last line of its description ("Edited by SkyWright <date>.", updated by the next write, the author's text kept whole), and nothing is written to the mod's meta.ini any more; when the description has no room for the line (512 bytes in all), the write still happens, the description stays as it was, and SkyWright says so.** Open the plugin in xEdit and read File Header, Description; Revert takes the note away with the rest of the write.
+- **A plugin SkyWright writes into now carries the note in its own header, as the last line of its description ("Edited by SkyWright <date>.", updated by the next write, the author's text kept whole), and nothing is written to the mod's meta.ini any more; when the description has no room for the line (SkyWright keeps a description to 512 bytes, its own choice, not a limit of the plugin format), the write still happens, the description stays as it was, and SkyWright says so and to what size to shorten it.** Open the plugin in xEdit and read File Header, Description; Revert takes the note away with the rest of the write.
 - **Compacting a plugin keeps its author and description, including line breaks, whether writing a new copy or replacing it.** Run `CompactHeaderTests` in `workbench.tests`.
 - **Stopping a scan waits for its processes to end before saying they stopped; an unconfirmed stop keeps another scan blocked and keeps the integration runner's lock.** Run `ScanCloseTests`, `ChildExitTests`, `scripts/test_runlog.py` and `integration/housecarl/tests/test_records_parallel.py` (case 11 allows no extra time after Stop returns).
 

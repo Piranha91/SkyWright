@@ -43,7 +43,8 @@ The master preflight counts link-derived, defining, baseline and explicitly carr
 
 A write into an existing plugin (Write to with Allow editing, and every in-place lane: apply, forward, remove, create, and a
 compaction over its source and the referencers it repoints) leaves one line at the end of that plugin's own header
-description (TES4 `SNAM`): `Edited by SkyWright <yyyy-MM-dd>.`, the local date of the write. The author's description is
+description (TES4 `SNAM`): `Edited by SkyWright <yyyy-MM-dd>.`, the local date of the write, always in the Gregorian calendar and ASCII digits
+(`PluginEditNote.Line` formats with the invariant culture; an earlier line is recognised by `[0-9]` only). The author's description is
 kept whole, the line goes on a line of its own after it (CRLF), and a later write replaces that last line rather than adding
 one. The core sets it on the mod it serializes (`WriteEngine.WriteInPlace`, `editedOn`), so it is part of the one write: the
 read-back hash and the backup's Revert cover it, a dry run (which stops before the serialize) writes none, and nothing goes
@@ -52,12 +53,13 @@ game loads by changes: the header's flags, form version, masters and next object
 keeps the source's author and description (`CompactBuild`); over its source the note follows that description exactly as in
 the other lanes, and a compacted copy written beside the source gets no note.
 
-The limit is 512 bytes for the whole description with its terminating zero, counted in the encoding the write uses for that
+SkyWright's chosen limit, not one of the plugin format, is 512 bytes for the whole description with its terminating zero, counted in the encoding the write uses for that
 plugin's text (`PluginEditNote.MaxDescriptionBytes`). Evidence: Mutagen 0.54.4 writes `SNAM` as a null-terminated subrecord
 in the plugin's non-translated encoding and refuses past 65,535 bytes (`StringBinaryTranslation.WriteNullable`,
 `HeaderExport.Dispose`'s `checked((ushort)...)`, no `XXXX` for this field); xEdit defines `SNAM` as
 `wbString(SNAM, 'Description', 0, cpTranslate)`, with no size (`Core/wbDefinitionsTES5.pas`); no published Creation Kit or
 game limit was found. Of 711 plugins in the lab instance, 251 have a description, the longest is exactly 512 bytes and the
 next 256, and none is longer, so 512 is a size the tools in use have written and read. When the line does not fit, the
-description is left as it was, the write stands, and the result says so in one sentence (`PluginEditNote.NoRoom`), which
-Write to passes on to the modder.
+description is left as it was, the write stands, and the result says so in one sentence (`PluginEditNote.NoRoom`): the
+write is done, and the description must be at most `PluginEditNote.RoomForDescription` bytes (478) to take the note. Write
+to passes it on to the modder.
