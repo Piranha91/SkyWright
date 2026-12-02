@@ -1004,7 +1004,7 @@ public sealed class ExistingPluginWriteTests : IDisposable
     }
 
     [Fact]
-    public void A_plugin_whose_masters_cannot_be_read_is_named_and_does_not_refuse_every_write()
+    public void A_plugin_whose_masters_cannot_be_read_is_named_and_the_modder_is_asked_before_the_write()
     {
         // an active plugin that cannot be opened (the load order's index excludes it)
         var dir = Path.Combine(_w.Mods, "Broken");
@@ -1017,11 +1017,18 @@ public sealed class ExistingPluginWriteTests : IDisposable
         string? gate = "not run";
         ex = Record.Exception(() => { found = ExistingPlugin.ReadBuiltOn(t, EditWorld.Later).On; gate = ExistingPlugin.MasterGate(t, EditWorld.Later, confirmed: false, ask: null); });
         Assert.True(ex is null, $"one plugin that cannot be opened stopped the master check: {ex?.Message}");
-        Assert.True(gate is null, $"a write into a plugin no readable plugin is built on was refused: {gate}");
         Assert.Equal(new[] { "Broken.esp" }, found!.Unread);
-        Assert.Equal($"The masters of 1 active plugin(s) (Broken.esp) could not be read, so SkyWright cannot tell whether they are built on {EditWorld.Later}.",
-                     ExistingPlugin.MastersNotRead(EditWorld.Later, found.Unread));
+        var notRead = $"The masters of 1 active plugin(s) (Broken.esp) could not be opened, so SkyWright cannot tell whether they are built on {EditWorld.Later}; close any program that has them open (the game, xEdit), then reopen the profile on the Start page so SkyWright checks them again.";
+        Assert.Equal(notRead, ExistingPlugin.MastersNotRead(EditWorld.Later, found.Unread));
         Assert.Null(ExistingPlugin.MastersNotRead(EditWorld.Later, []));
+        // a script is refused unless it says confirm; the window asks, Cancel stops the write
+        Assert.Equal($"The masters of 1 active plugin(s) (Broken.esp) could not be opened, so SkyWright cannot tell whether they are built on {EditWorld.Later}, and nothing was written; close any program that has them open (the game, xEdit), then reopen the profile on the Start page so SkyWright checks them again and try again, or confirm the write to go ahead (the script's commitinto confirm {EditWorld.Later}).", gate);
+        Assert.Null(ExistingPlugin.MasterGate(t, EditWorld.Later, confirmed: true, ask: null));
+        string? asked = null;
+        Assert.Equal($"Nothing was written into {EditWorld.Later}: you cancelled the write, because the masters of 1 active plugin(s) (Broken.esp) could not be opened, so SkyWright cannot tell whether they are built on {EditWorld.Later}.",
+                     ExistingPlugin.MasterGate(t, EditWorld.Later, confirmed: false, ask: q => { asked = q; return false; }));
+        Assert.Equal(notRead + $" Write into {EditWorld.Later} anyway?", asked);
+        Assert.Null(ExistingPlugin.MasterGate(t, EditWorld.Later, confirmed: false, ask: _ => true));
     }
 
     [Fact]

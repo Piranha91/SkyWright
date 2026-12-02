@@ -96,10 +96,19 @@ internal static class ExistingPlugin
     {
         var view = ProfileViews.For(t);
         using var read = view.Read();
+        return BuiltOn(read.Resolver, view.PathsNow().Select(p => Path.GetFileName(p)), plugin);
+    }
+
+    /// <summary><see cref="BuiltOn(WriteTarget, string)"/> over the index <paramref name="r"/> of the plugins <paramref name="names"/>:
+    /// a plugin the index excluded for a record it cannot parse still has its header read (its masters are known); only one
+    /// that cannot be opened is listed as unread.</summary>
+    internal static Dependents BuiltOn(SkyWright.Core.LoadOrderResolver r, IEnumerable<string> names, string plugin)
+    {
+        var index = r.Capture();
         var on = new List<string>(); var unread = new List<string>();
-        foreach (var n in view.PathsNow().Select(p => Path.GetFileName(p)).Where(n => !n.Equals(plugin, StringComparison.OrdinalIgnoreCase)))
+        foreach (var n in names.Where(n => !n.Equals(plugin, StringComparison.OrdinalIgnoreCase)))
         {
-            try { if (read.Resolver.DeclaredMasters(n).Contains(plugin, StringComparer.OrdinalIgnoreCase)) on.Add(n); }
+            try { if (index.DeclaredMasters(n, parseExcluded: true).Contains(plugin, StringComparer.OrdinalIgnoreCase)) on.Add(n); }
             catch (Exception ex) when (ex is ArgumentException or SkyWright.Core.PluginUnreadableException) { unread.Add(n); }
         }
         return new Dependents(on, unread);
@@ -118,7 +127,12 @@ internal static class ExistingPlugin
     /// <summary>The active plugins whose masters could not be read, so whether they are built on <paramref name="plugin"/>
     /// is not known; null when there are none.</summary>
     internal static string? MastersNotRead(string plugin, IReadOnlyList<string> unread) => unread.Count == 0 ? null
-        : $"{MastersNotReadStart}{unread.Count} active plugin(s) ({UpToThree(unread)}) could not be read, so SkyWright cannot tell whether they are built on {plugin}.";
+        : $"{NotReadFact(plugin, unread)}; {NotReadTry}.";
+
+    static string NotReadFact(string plugin, IReadOnlyList<string> unread) =>
+        $"{MastersNotReadStart}{unread.Count} active plugin(s) ({UpToThree(unread)}) could not be opened, so SkyWright cannot tell whether they are built on {plugin}";
+
+    const string NotReadTry = "close any program that has them open (the game, xEdit), then reopen the profile on the Start page so SkyWright checks them again";
 
     /// <summary>How <see cref="MastersNotRead"/> begins, so a line of a write's answer can be known as it.</summary>
     internal const string MastersNotReadStart = "The masters of ";
@@ -145,7 +159,15 @@ internal static class ExistingPlugin
     {
         if (found.On is not { } d) return found.Unread;
         var on = d.On;
-        if (on.Count == 0 || confirmed) return null;
+        if ((on.Count == 0 && d.Unread.Count == 0) || confirmed) return null;
+        // none known to be built on it, but some could not be opened: asked too, as a master is (Cancel by default)
+        if (on.Count == 0)
+        {
+            var fact = NotReadFact(name, d.Unread);
+            if (ask is not null) return ask(MastersNotRead(name, d.Unread)! + $" Write into {name} anyway?") ? null
+                : $"Nothing was written into {name}: you cancelled the write, because {char.ToLowerInvariant(fact[0])}{fact[1..]}.";
+            return $"{fact}, and nothing was written; {NotReadTry} and try again, or confirm the write to go ahead (the script's commitinto confirm {name}).";
+        }
         var warning = MasterOf(name, on);
         if (ask is not null) return ask(warning + "." + (MastersNotRead(name, d.Unread) is { } also ? " " + also : "")) ? null
             : $"Nothing was written into {name}: you cancelled the write, because {warning}.";
