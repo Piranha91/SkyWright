@@ -147,7 +147,7 @@ public sealed class CorpusRulebook
         if (!File.Exists(corpusJsonPath))
             throw new FileNotFoundException(
                 $"corpus.json not found at {Path.GetFullPath(corpusJsonPath)}. Generate it first: " +
-                "dotnet run --project src/housecarl-generator");
+                "powershell -File scripts\\build.ps1 -Rulebook");
         Interlocked.Increment(ref LoadCount);
         return JsonSerializer.Deserialize<Corpus>(File.ReadAllText(corpusJsonPath))
             ?? throw new InvalidOperationException("corpus.json deserialised to null.");
@@ -1174,7 +1174,7 @@ public sealed class CorpusRulebook
             {
                 // A listed-but-absent arm is a real corpus defect — surfaced loud, never skipped.
                 error = $"Arm '{armName}' of polymorphic-base '{owner.Name}' is listed but ABSENT from the corpus — " +
-                        "corpus.json is stale or incompletely generated; regenerate it (dotnet run --project src/housecarl-generator).";
+                        "corpus.json is stale or incompletely generated; regenerate it (powershell -File scripts\\build.ps1 -Rulebook).";
                 return null;
             }
             if (arm.Fields.FirstOrDefault(f => f.Name == name) is { } af) hits.Add((arm, af));

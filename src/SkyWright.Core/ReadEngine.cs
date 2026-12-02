@@ -106,7 +106,7 @@ public static class ReadEngine
         {
             // The CLI's own levers, not the server's: it reads generated/corpus.json under the working directory.
             Console.Error.WriteLine($"error: {ModeledFieldIndex.Unavailable}, so it cannot list a whole record's fields; " +
-                                    "run from the repo root after generating it (dotnet run --project src/housecarl-generator), or name fields with --path.");
+                                    "run from the repo root after generating it (powershell -File scripts\\build.ps1 -Rulebook), or name fields with --path.");
             return 1;
         }
         foreach (var fv in rf.Fields)
