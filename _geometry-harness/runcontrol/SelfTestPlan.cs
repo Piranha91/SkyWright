@@ -465,7 +465,7 @@ public static partial class SelfTest
             using var t = new Temp();
             // paths that do not exist: a child that read either name would refuse the plan for the missing file
             var both = new Dictionary<string, string?>();
-            foreach (var (name, path) in new[] { ("SKYWRIGHT_HARNESS_CONFIG", t.At("machine/harness.local.json")), ("SKYWRIGHT_PRIMITIVE_SOLIDITY", t.At("machine/table.json")) })
+            foreach (var (name, path) in new[] { ("SKYWRIGHT_HARNESS_CONFIG", t.At("machine/absent-config.json")), ("SKYWRIGHT_PRIMITIVE_SOLIDITY", t.At("machine/table.json")) })
                 both[name] = both[SkyWright.RunLog.RenamedEnvironment.Names[name]] = path;
             var got = InPlaceThroughPlan(t, t.At("run"), InPlaceEntry("", "", ["Sel"], ["geometry.object-overlap"]), both);
             string logs = t.At("run/plan/commands");
@@ -479,7 +479,7 @@ public static partial class SelfTest
         Case("case b17c with only the old harness-config name set and nothing blanked, plan still refuses it in the rename sentence", () =>
         {
             string old = SkyWright.RunLog.RenamedEnvironment.Names["SKYWRIGHT_HARNESS_CONFIG"];
-            var got = PlanOnce(IdentityRow(IdentityArgv(), new() { [old] = "<ROOT\\>\\machine\\harness.local.json" }), Environment.ProcessPath!);
+            var got = PlanOnce(IdentityRow(IdentityArgv(), new() { [old] = "<ROOT\\>\\machine\\absent-config.json" }), Environment.ProcessPath!);
             string want = SkyWright.RunLog.RenamedEnvironment.Refusal("SKYWRIGHT_HARNESS_CONFIG", n => n == old ? "set" : null)!;
             return got.exit == Exit.Refused && got.stderr.Contains(want, StringComparison.Ordinal) ? null
                 : $"plan with only {old} set exited {got.exit}: {got.stderr.Trim()}";
