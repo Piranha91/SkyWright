@@ -1178,6 +1178,46 @@ public sealed class InPlaceWritesTests : IDisposable
         Assert.False(cA.Busy);
     }
 
+    // ---- round 8, step 5: the Start page lane's scan question, through the host's own ScanSide ----
+
+    [Fact]
+    public async Task The_scans_question_through_the_hosts_scan_side_follows_the_write_and_keep_never_leaves_the_write_side_aborting()
+    {
+        var s = Scene();
+        var ledger = new InPlaceWrites();
+        // each order of answers: (Wait, Stop), (Wait, Keep), (Abort), and no write with (Stop) and (Keep)
+        foreach (var (write, abort, stop) in new[] { (true, false, true), (true, false, false), (true, true, false), (false, false, true), (false, false, false) })
+        {
+            var scanTask = new TaskCompletionSource();
+            var order = new List<string>();
+            int stops = 0;
+            var win = new Win();
+            var c = win.Closer(ledger, s);
+            win.Answer = _ => { order.Add("write"); Assert.True(c.Closing(), "a second request during the write's question was let through"); return abort; };
+            c.Second = WorkbenchHost.ScanSide(() => scanTask.Task, () => { order.Add("scan"); return stop; },
+                                              () => { stops++; return Task.Run(async () => { await Task.Delay(20); scanTask.TrySetResult(); return "the scan and every check it started were stopped"; }); });
+            Task<(string Said, PluginEditWrite? Done)>? route = null;
+            var release = new TaskCompletionSource<string>();
+            if (write)
+            {
+                s.Stage(EditWorld.Ref, At(EditWorld.Pos, 90f + order.Count + stops + (abort ? 3 : 0) + (stop ? 5 : 0)));
+                route = RouteInto(c, s, ledger, _ => release.Task);
+                await Noted(c);
+            }
+            Assert.True(c.Closing(), "the close went through with a scan running");
+            var label = $"write {write}, abort {abort}, stop {stop}";
+            Assert.True((write ? (abort ? new[] { "write" } : new[] { "write", "scan" }) : new[] { "scan" }).SequenceEqual(order), $"{label}: asked {string.Join(", ", order)}");
+            if (!abort && !stop) Assert.False(c.Aborting || c.Busy, $"{label}: Keep scanning left the closer aborting or busy");
+            if (write) { release.TrySetResult("changed nothing"); await route!; }
+            if (abort) await c.Forcing!;
+            if (stop || abort) await Until(() => win.Closes > 0);
+            // Keep: the window stays open whatever ends; otherwise it closes once, when both have ended
+            Assert.True((stop || abort ? 1 : 0) == win.Closes, $"{label}: closed {win.Closes} time(s)");
+            Assert.Equal(stop || abort ? 1 : 0, stops);
+            if (!stop && !abort) { scanTask.TrySetResult(); c.OtherEnded(); Assert.Equal(0, win.Closes); Assert.False(c.Aborting); }
+        }
+    }
+
     [Fact]
     public async Task A_forced_close_that_another_handler_keeps_open_resets_the_closer_so_later_writes_are_not_refused()
     {

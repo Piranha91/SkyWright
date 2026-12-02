@@ -390,6 +390,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         bool first = Shell.Window is null;
         _window = Shell.EnsureWindow($"SkyWright — {_opt.CellLabel}");
         _window.Closing += OnWindowClosing;   // a close during a write asks first; detached when the scene ends
+        Shell.OtherCloseQuestion = OwnsClose;  // and asks the scan's question after it, in place of Shell's handler
         _window.Title = $"SkyWright — {_opt.CellLabel}";
         if (first && Environment.GetEnvironmentVariable("WB_WINDOW") is { Length: > 0 } ws && ws.Split('x') is [var ww, var wh])
         {
@@ -468,6 +469,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         System.Windows.Media.CompositionTarget.Rendering -= tick;
         Shell.Current = null;
         _window.Closing -= OnWindowClosing;
+        if (Shell.OtherCloseQuestion == (Func<bool>)OwnsClose) Shell.OtherCloseQuestion = null;
         ParentChoices.Changed -= ScheduleParentCount;
         ResultDetail.OpenParentCell = null;   // a results row's Parent cell record opens nothing once its scene is gone
         RecordConflictWindow.CloseAll();
@@ -3096,7 +3098,15 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _window.Closed += mark;
             try { _window.Close(); } finally { _window.Closed -= mark; }
             return closed;
-        }));
+        })) { Second = ScanSide(() => Shell.Launcher.RunTask, Shell.AskStopScan, Shell.Launcher.StopForClose) };
+
+    /// <summary>A running scan as the closer's second question (Shell's question and Stop, the Start page lane's): running
+    /// while <paramref name="run"/>'s task has not ended.</summary>
+    internal static WriteCloser.Other ScanSide(Func<Task?> run, Func<bool> ask, Func<Task<string>> stop) =>
+        new(() => run() is { IsCompleted: false }, ask, stop);
+
+    /// <summary>This scene's closer owns the close, the scan's question included (Shell's own handler stands aside).</summary>
+    bool OwnsClose() => ReferenceEquals(Shell.Current, this);
 
     /// <summary>The window's side of <see cref="WriteCloser"/>: its question, banner, log and Close, and the session's
     /// stack of writes (a write a forced close put back is taken off the session, and the session saved).</summary>

@@ -170,7 +170,8 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
                 // Wait: the window closes once that write has ended; at once when it ended while the question was open
                 _waitFor = StillRunning(asked) ? asked : null;
             }
-            if (Second is { Running: true } other)
+            // a scan being stopped for an earlier request is not asked about again
+            if (Second is { Running: true } other && !ReferenceEquals(_stopping, other))
             {
                 // "keep" keeps the window open, and a Wait chosen above with it
                 if (!other.AskStop() && other.Running) { _waitFor = null; _closeWhenEnded = false; return true; }
@@ -199,6 +200,8 @@ internal sealed class WriteCloser(WriteCloser.IWindow window)
         try { said = await other.Stop(); }
         catch (Exception ex) { said = "stopping it failed: " + (ex is AggregateException ae ? ae.GetBaseException() : ex).Message; }
         _win.Say("closing: " + said);
+        // stopped as far as it will be (what is left of it ends with SkyWright): the window no longer waits on it
+        if (ReferenceEquals(_stopping, other)) _stopping = null;
         OtherEnded();
     }
 

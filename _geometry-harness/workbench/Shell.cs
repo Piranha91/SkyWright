@@ -322,8 +322,8 @@ internal static class Shell
     internal static ScanCloseChoice ScanClose(bool scanRunning, Func<bool> ask) =>
         !scanRunning ? ScanCloseChoice.Close : ask() ? ScanCloseChoice.Stop : ScanCloseChoice.Keep;
 
-    /// <summary>Another question on the same close that must be answered first (a write's, WorkbenchHost), when that owner
-    /// sets it; while it says yes this one waits for the next close request.</summary>
+    /// <summary>The owner of a scene's close (WorkbenchHost's WriteCloser), when that owner sets it: while it says yes that owner
+    /// asks the write's question and then this scan's itself, so this handler stands aside.</summary>
     internal static Func<bool>? OtherCloseQuestion;
 
     static bool _scanStopping, _scanAsked;
@@ -332,7 +332,7 @@ internal static class Shell
     /// comes first); "Stop the scan and close" stops it through the Stop button's owner and closes when it has ended.</summary>
     static void ScanClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (_scanStopping || Launcher.RunTask is not { IsCompleted: false } || e.Cancel) return;
+        if (OtherCloseQuestion?.Invoke() == true || _scanStopping || Launcher.RunTask is not { IsCompleted: false } || e.Cancel) return;
         e.Cancel = true;
         if (_scanAsked) return;
         _scanAsked = true;
@@ -356,7 +356,7 @@ internal static class Shell
     }
 
     /// <summary>The window's question on a close during a scan: "Keep scanning" is the default (Enter and Esc).</summary>
-    static bool AskStopScan()
+    internal static bool AskStopScan()
     {
         var dlg = new Window { Title = "A scan is running", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
                                Owner = Window, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
