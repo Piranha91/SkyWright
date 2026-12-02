@@ -457,6 +457,90 @@ public sealed class InPlaceWritesTests : IDisposable
         Assert.Empty(s.Pending);
     }
 
+    // ---- round 6, item 5: closing the window during a write ----
+
+    [Fact]
+    public void A_close_while_no_write_runs_closes_without_asking_and_one_during_a_write_asks_with_wait_as_the_answer_by_default()
+    {
+        Assert.Equal(ExistingPlugin.CloseChoice.Close, ExistingPlugin.OnClose(null, _ => throw new InvalidOperationException("asked while idle")));
+        string? asked = null;
+        Assert.Equal(ExistingPlugin.CloseChoice.Wait, ExistingPlugin.OnClose(EditWorld.Edit, s => { asked = s; return false; }));
+        Assert.Equal(ExistingPlugin.CloseDuringWrite(EditWorld.Edit), asked);
+        Assert.Equal(ExistingPlugin.CloseChoice.Force, ExistingPlugin.OnClose(EditWorld.Edit, _ => true));
+    }
+
+    [Fact]
+    public async Task A_close_forced_before_the_first_byte_stops_the_write_and_leaves_no_backup_and_no_record()
+    {
+        var h0 = Sha(_w.EditPath);
+        bool wrote = false;
+        PluginEditWrite? noted = null;
+        // the host's note of the write throws once the modder chose Abort and force close
+        var ex = await Record.ExceptionAsync(() => ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+            _ => { wrote = true; return Task.FromResult("wrote"); },
+            beforeWrite: x => { noted = x; throw new InvalidOperationException(ExistingPlugin.AbortedBeforeWrite(x.Plugin)); }));
+        Assert.Equal(ExistingPlugin.AbortedBeforeWrite(EditWorld.Edit), ex?.Message);
+        Assert.False(wrote, "the writer ran after the close was forced");
+        var (said, back) = ExistingPlugin.ForceEnd(noted, ended: true);
+        Assert.True(back, said);
+        Assert.Equal(h0, Sha(_w.EditPath));
+        Assert.Empty(Directory.EnumerateFiles(Roots, "*", SearchOption.AllDirectories));
+        Assert.Empty(SaidAtOpen());
+    }
+
+    [Fact]
+    public async Task A_close_forced_after_the_plugin_changed_puts_it_back_from_its_backup_and_removes_the_record()
+    {
+        var h0 = Sha(_w.EditPath);
+        var (_, done) = await ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref],
+            _ => { File.WriteAllBytes(_w.EditPath, [.. File.ReadAllBytes(_w.EditPath), 7]); return Task.FromResult("wrote"); });
+        Assert.NotEqual(h0, Sha(_w.EditPath));
+        var (said, back) = ExistingPlugin.ForceEnd(done, ended: true);
+        Assert.True(back, said);
+        Assert.Equal(h0, Sha(_w.EditPath));
+        Assert.False(File.Exists(RecordPath), "the record of a write put back by a forced close was kept");
+        Assert.True(File.Exists(done!.BackupPath), "the backup was removed");
+        Assert.Empty(SaidAtOpen());
+    }
+
+    [Fact]
+    public async Task A_close_forced_while_the_write_never_returns_puts_the_plugin_back_and_keeps_the_record_for_the_next_start()
+    {
+        var h0 = Sha(_w.EditPath);
+        var never = new TaskCompletionSource<string>();
+        PluginEditWrite? noted = null;
+        var running = ExistingPlugin.WriteAsync(Target(), EditWorld.Edit, On, false, [EditWorld.Ref], _ =>
+        {
+            File.WriteAllBytes(_w.EditPath, [.. File.ReadAllBytes(_w.EditPath), 7]);
+            return never.Task;   // stuck inside the writer
+        }, beforeWrite: x => noted = x);
+        Assert.False(running.IsCompleted);
+        var (said, back) = ExistingPlugin.ForceEnd(noted, ended: false);
+        Assert.True(back, said);
+        Assert.Equal(h0, Sha(_w.EditPath));
+        Assert.True(File.Exists(RecordPath), "the record of a write that had not ended was removed");
+        Assert.Contains("had not ended", said);
+        // the next start finds the plugin as it was before: says so once and removes the record
+        Assert.Contains("so nothing was written", Assert.Single(SaidAtOpen()));
+        Assert.False(File.Exists(RecordPath));
+
+        // with Auto backups off there is nothing to put back: the record stays and the next start says what to do
+        var stuck = new TaskCompletionSource<string>();
+        PluginEditWrite? bare = null;
+        var running2 = ExistingPlugin.WriteAsync(Target(), EditWorld.Later, OnNoBackups(), false, [EditWorld.Ref2], _ =>
+        {
+            File.WriteAllBytes(_w.Path_("LaterMod", EditWorld.Later), [.. File.ReadAllBytes(_w.Path_("LaterMod", EditWorld.Later)), 7]);
+            return stuck.Task;
+        }, beforeWrite: x => bare = x);
+        var (said2, back2) = ExistingPlugin.ForceEnd(bare, ended: false);
+        Assert.False(back2, said2);
+        Assert.Contains("restore it from your mod manager", Assert.Single(SaidAtOpen()));
+        never.SetResult("wrote"); stuck.SetResult("wrote");
+        await Record.ExceptionAsync(() => running); await Record.ExceptionAsync(() => running2);
+    }
+
+    static EditingSettings OnNoBackups() => new(AllowEditing: true, AutoBackups: false);
+
     [Fact]
     public async Task A_write_that_ends_after_its_window_closed_does_not_save_the_closed_windows_session()
     {

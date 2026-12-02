@@ -415,6 +415,48 @@ internal static class ExistingPlugin
         }
     }
 
+    // ---- closing the window during a write (DESIGN.md, "Closing during a write") ----
+
+    /// <summary>The window's question when it is closed while a write into <paramref name="plugin"/> runs.</summary>
+    internal static string CloseDuringWrite(string plugin) =>
+        $"A write into {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: SkyWright then puts {plugin} back from its backup if the write had changed it.";
+
+    /// <summary>What a close request does: close (no write runs), wait for the write, or abort it and force the close.</summary>
+    internal enum CloseChoice { Close, Wait, Force }
+
+    /// <summary>The close request's answer: <see cref="CloseChoice.Close"/> while no write runs, without asking; else
+    /// <paramref name="askForce"/> (the window's question, Wait its default) decides.</summary>
+    internal static CloseChoice OnClose(string? running, Func<string, bool> askForce) =>
+        running is null ? CloseChoice.Close : askForce(CloseDuringWrite(running)) ? CloseChoice.Force : CloseChoice.Wait;
+
+    /// <summary>How long a forced close waits for a write already inside the writer to end: a choice (DESIGN.md), long
+    /// enough for an ordinary write on a slow disk, short enough that a stuck writer cannot hold the window.</summary>
+    internal static readonly TimeSpan ForceCloseLimit = TimeSpan.FromSeconds(15);
+
+    /// <summary>The write the modder aborted before it reached the plugin: its note throws this, so its own failure path
+    /// takes back the backup and the record.</summary>
+    internal static string AbortedBeforeWrite(string plugin) => $"SkyWright was closed before the write into {plugin} reached it, so nothing was written.";
+
+    /// <summary>After a forced close waited for <paramref name="w"/> (<paramref name="ended"/>: its task ended within the
+    /// limit): the plugin put back from its backup when its bytes differ from before, and checked; the record removed only
+    /// when the write ended and the plugin is verified as before, else kept, so the next scene says it. What happened, as
+    /// the log's sentence, and whether the plugin is as it was.</summary>
+    internal static (string Said, bool Back) ForceEnd(PluginEditWrite? w, bool ended)
+    {
+        if (w is null) return ("the write had not made its backup, so nothing was written.", true);
+        bool back = ShaOrNone(w.PluginPath) == w.HashBefore;
+        string? why = null;
+        if (!back && w.BackupPath is { } b)
+        {
+            try { PutBackFrom(b, w.PluginPath, w.HashBefore); back = true; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { why = Reason(ex); }
+        }
+        if (back && ended) WriteRecord.End(w);
+        if (back && ended) return ($"{w.Plugin} is as it was before the aborted write.", true);
+        if (back) return ($"{w.Plugin} was put back as it was before the write, but the write had not ended after {ForceCloseLimit.TotalSeconds:0} s, so its record {w.Record} stays and the next scene checks it again.", true);
+        return ($"{w.Plugin} may hold part of the aborted write and could not be put back ({why ?? "no backup was made"}), so its record {w.Record} stays and the next scene says what to do.", false);
+    }
+
     /// <summary>The record of the write under way could not be written: the write is not started.</summary>
     internal static string RecordUnsaved(string plugin, string record, string why) =>
         $"The record of the write into {plugin} could not be written to {record} ({why}), so the write was not started and nothing was written; make sure that folder can be written to, then try again.";

@@ -389,6 +389,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _view.Message += OnViewMessage;
         bool first = Shell.Window is null;
         _window = Shell.EnsureWindow($"SkyWright — {_opt.CellLabel}");
+        _window.Closing += OnWindowClosing;   // a close during a write asks first; detached when the scene ends
         _window.Title = $"SkyWright — {_opt.CellLabel}";
         if (first && Environment.GetEnvironmentVariable("WB_WINDOW") is { Length: > 0 } ws && ws.Split('x') is [var ww, var wh])
         {
@@ -466,6 +467,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (Shell.Closed && Environment.GetEnvironmentVariable("WB_DUMP") is { Length: > 0 } dump) Shell.Dump(this, dump);
         System.Windows.Media.CompositionTarget.Rendering -= tick;
         Shell.Current = null;
+        _window.Closing -= OnWindowClosing;
         ParentChoices.Changed -= ScheduleParentCount;
         ResultDetail.OpenParentCell = null;   // a results row's Parent cell record opens nothing once its scene is gone
         RecordConflictWindow.CloseAll();
@@ -3029,11 +3031,19 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             IReadOnlyList<PendingEdit> written = [];
             // the staged edits are held while the write runs, and exactly those it was given are marked written (the
             // write is recorded for Revert inside, before anything else here can fail)
-            var (said, done) = await _inPlace.WriteAsync(_session, plugin, net =>
+            _underWay = null;
+            var writing = _inPlace.WriteAsync(_session, plugin, net =>
             {
                 written = net;
-                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf);
+                // the write's note: kept for a forced close; a close forced before the writer runs stops the write here
+                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf, beforeWrite: x =>
+                {
+                    _underWay = x;
+                    if (_aborting) throw new InvalidOperationException(ExistingPlugin.AbortedBeforeWrite(x.Plugin));
+                });
             }, SaveSession, live: () => ReferenceEquals(Shell.Current, this));
+            if (!dryRun) _writing = writing;
+            var (said, done) = await writing;
             Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
             if (done is not null && (written.FirstOrDefault(e => e.Ref == _session.Selected) ?? written.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
             Shell.SetBanner(said.Split('\n')[0]);
@@ -3047,7 +3057,76 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             return null;
         }
         // a refused second write leaves the controls off while the first still runs: its own end turns them back on
-        finally { if (_session.WriteRunning is null) WriteControls(true); }
+        finally
+        {
+            if (_session.WriteRunning is null) WriteControls(true);
+            // the modder chose Wait when closing: the window closes now that the write has ended
+            if (_session.WriteRunning is null && _closeAfterWrite && !_aborting) { _closeAfterWrite = false; _window.Close(); }
+        }
+    }
+
+    // ---- closing the window during a write (DESIGN.md, "Closing during a write") ----
+
+    Task<(string Said, PluginEditWrite? Done)>? _writing;   // the write into a plugin running now (or last), for a forced close
+    PluginEditWrite? _underWay;             // that write as noted before the writer ran
+    bool _aborting, _closeAfterWrite, _forcedClose;
+
+    /// <summary>A close request: unchanged while no write runs; else asked (<see cref="ExistingPlugin.OnClose"/>), Wait
+    /// keeping the window open until the write ends, Abort and force close stopping or putting back the write first.</summary>
+    void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_forcedClose || !ReferenceEquals(Shell.Current, this)) return;
+        switch (ExistingPlugin.OnClose(_session.WriteRunning, AskForceClose))
+        {
+            case ExistingPlugin.CloseChoice.Close: return;
+            case ExistingPlugin.CloseChoice.Wait:
+                e.Cancel = true; _closeAfterWrite = true;
+                Shell.SetBanner($"The window closes once the write into {_session.WriteRunning} has ended.");
+                return;
+            default:
+                e.Cancel = true;
+                _ = ForceCloseAsync();
+                return;
+        }
+    }
+
+    /// <summary>Abort and force close: a write not yet inside the writer stops at its note; one inside it is waited on
+    /// for at most <see cref="ExistingPlugin.ForceCloseLimit"/>; then the plugin is put back from its backup when it
+    /// changed (a write that ended and was recorded is reverted in the session too), and the window closes.</summary>
+    async Task ForceCloseAsync()
+    {
+        _aborting = true;
+        Shell.SetBanner("Aborting the write and closing…");
+        bool ended = _writing is not { } t || await Task.WhenAny(t, Task.Delay(ExistingPlugin.ForceCloseLimit)) == t;
+        // a write that ended: its own result says whether it was recorded (its continuation may not have run yet)
+        var done = ended && _writing is { IsCompletedSuccessfully: true } ok ? ok.Result.Done : null;
+        var (said, back) = ExistingPlugin.ForceEnd(done ?? _underWay, ended);
+        Say("forced close: " + said);
+        if (back && ended && done is not null)
+            try { _inPlace.Reverted(_session, done); SaveSession(); }
+            catch (Exception ex) { Say($"forced close: the session could not be updated after the write was put back ({ex.Message})"); }
+        _forcedClose = true;
+        _window.Close();
+    }
+
+    /// <summary>The window's question on a close during a write: "Wait for the write" is the default (Enter and Esc).</summary>
+    bool AskForceClose(string text)
+    {
+        var dlg = new Window { Title = "A write is running", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
+                               Owner = _window, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+        var wait = new Button { Content = "Wait for the write", IsDefault = true, IsCancel = true, Margin = new Thickness(4), Padding = new Thickness(10, 3, 10, 3) };
+        var force = new Button { Content = "Abort and force close", Margin = new Thickness(4), Padding = new Thickness(10, 3, 10, 3) };
+        bool forced = false;
+        wait.Click += (_, _) => dlg.Close();
+        force.Click += (_, _) => { forced = true; dlg.Close(); };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(wait); buttons.Children.Add(force);
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 460, Margin = new Thickness(0, 0, 0, 10) });
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+        dlg.ShowDialog();
+        return forced;
     }
 
     /// <summary>The window's question before a write into a plugin other active plugins are built on: Cancel is the default.</summary>
