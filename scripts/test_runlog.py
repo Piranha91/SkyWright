@@ -246,18 +246,6 @@ def pid_alive(pid: int) -> bool:
         return False
 
 
-def kill_pids(pids):
-    """The WATCHDOG's hammer, used only to protect the machine when enforcement failed."""
-    for pid in pids:
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
-        else:
-            try:
-                os.kill(pid, 9)
-            except OSError:
-                pass
-
-
 # How a test child publishes its own PID at argv[1]: write a temp file, then rename it into place,
 # so a .pid a reader can see always holds the whole PID even if the child is killed mid-publish.
 PUBLISH_PID = ("p=pathlib.Path(sys.argv[1]); t=p.with_name(p.name+'.tmp'); "
@@ -690,9 +678,10 @@ class PidHolder:
         if self._thread:
             self._thread.join()
 
-    def judge(self, returned_at):
+    def judge(self, returned_at, wait_until=None):
         """(left, unheld): the held processes not exited by `returned_at` (Unix seconds; each survivor is then ended
-        through its own handle), and the named processes that were never held. Closes every handle."""
+        through its own handle), and the named processes that were never held. With `wait_until` (time.monotonic()),
+        each held process is first given until then to exit. Closes every handle."""
         self._finish()
         self._judged = True
         names = read_pids(self.pidfile)
@@ -700,7 +689,8 @@ class PidHolder:
             return [f"{k} pid {v} (by id)" for k, v in names.items() if pid_alive(v)], []
         unheld = [f"{k} pid {v}: {self.held[k].why if k in self.held else 'its line appeared only after run() returned'}"
                   for k, v in names.items() if k not in self.held or self.held[k].why]
-        left = heldprocess.survivors_at(list(self.held.values()), time.monotonic(), then=2.0, exited_by=returned_at)
+        left = heldprocess.survivors_at(list(self.held.values()), time.monotonic() if wait_until is None else wait_until,
+                                        then=2.0, exited_by=returned_at)
         return [f"{w.label} pid {w.pid} ({w.late(2.0)})" for w in left], unheld
 
     def describe(self, returned_at, what="run()'s return"):
@@ -747,6 +737,16 @@ def read_pids(pidfile: Path) -> dict:
             if len(parts) == 2 and parts[1].isdigit():
                 out[parts[0]] = int(parts[1])
     return out
+
+
+def none_left(holder, label):
+    """At the end of a case: every process its pid file named, held by its own handle while it ran, must have exited by
+    now. One that has not is ended through that handle, never by a bare process id; one the test could not hold is
+    named here, not ended."""
+    left, unheld = holder.judge(time.time())
+    if unheld:
+        print(f"   {label}: never held, so not ended by the test: {unheld}")
+    check(not left, f"{label}: no process of the tree had to be ended by the test (left {left}; never held {unheld})")
 
 
 def deadline_checks(store: Path):
@@ -917,12 +917,6 @@ def deadline_tree_gap_checks(store: Path):
             Path(evidence).mkdir(parents=True, exist_ok=True)
             (Path(evidence) / name).write_text(line + "\n", encoding="utf-8")
 
-    def survivors_killed(pids, label):
-        alive = [p for p in pids.values() if pid_alive(p)]
-        if alive:
-            kill_pids(alive)                             # by recorded PID only
-        check(not alive, f"{label}: no recorded PID had to be killed by the test (killed {alive})")
-
     def row_for(op):
         return next((x for x in reversed(history()) if x.get("op") == op), {})
 
@@ -1004,21 +998,23 @@ def deadline_tree_gap_checks(store: Path):
     budget = 20.0
     t0 = time.perf_counter()
     r = runlog.Runner("py-deadline-early-done", deadline=t0 + budget, out_dir=out)
+    holder = PidHolder(pidfile)
     res = r.run([{"id": "early-exit-descendant-done", "argv": [sys.executable, str(spawner), str(pidfile), "1.0",
                                                                "7", "exit"]}], echo=False)[0]
+    returned_at = time.time()
     returned = time.perf_counter() - t0
     pids = read_pids(pidfile)
-    alive_at_return = {k: pid_alive(v) for k, v in pids.items()}
+    left, unheld = holder.judge(returned_at)        # by held handles; a survivor is ended through its own handle
     line = (f"early exit, descendant done in 1 s: deadline {budget:.1f}s; run() returned at {returned:.2f}s; "
-            f"alive at return {alive_at_return}; pids {pids}; result {res}")
+            f"{holder.describe(returned_at)}; pids {pids}; result {res}")
     record("runner-early-exit-descendant-done.txt", line)
     check("parent" in pids and "child" in pids, "descendant done: both PIDs recorded")
     check(not res.get("stopped") and res.get("exitCode") == 0,
           f"descendant done: a normal completion with the LAUNCHED process's exit code 0, not the descendant's 7 "
           f"(got stopped={res.get('stopped')!r}, exitCode={res.get('exitCode')!r})")
-    check(returned >= 0.9 and pids and not any(alive_at_return.values()),
-          f"descendant done: run() returned only after the descendant ended ({returned:.2f}s, "
-          f"alive at return {alive_at_return})")
+    check(not unheld, f"descendant done: both were held by their own handles while they ran (not held: {unheld})")
+    check(returned >= 0.9 and pids and not left,
+          f"descendant done: run() returned only after the descendant ended ({returned:.2f}s, left at return {left})")
     tlog = out / "early-exit-descendant-done.txt"
     text = tlog.read_text(encoding="utf-8") if tlog.exists() else ""
     check("(exit 0," in text and "descendant-done" in text and "launched-done" in text,
@@ -1026,7 +1022,6 @@ def deadline_tree_gap_checks(store: Path):
     row = row_for("early-exit-descendant-done")
     check(row.get("status") == "Completed" and row.get("outcome") == "Ok",
           f"descendant done: RunLog Completed/Ok (got {row.get('status')!r}/{row.get('outcome')!r})")
-    survivors_killed(pids, "descendant done")
 
     # (c) containment cannot be established: the child must not run uncontained under a deadline
     if os.name == "nt":
@@ -1115,12 +1110,6 @@ def deadline_review_checks(store: Path):
             Path(evidence).mkdir(parents=True, exist_ok=True)
             (Path(evidence) / name).write_text(line + "\n", encoding="utf-8")
 
-    def survivors_killed(pids, label):
-        alive = [p for p in pids.values() if pid_alive(p)]
-        if alive:
-            kill_pids(alive)                             # by recorded PID only
-        check(not alive, f"{label}: no recorded PID had to be killed by the test (killed {alive})")
-
     def wait_both(pidfile, limit):
         t = time.perf_counter()
         while time.perf_counter() - t < limit:
@@ -1135,45 +1124,39 @@ def deadline_review_checks(store: Path):
         cstore = store / "ctl-kill-store"
         pidfile = store / "ctl-kill-pids.txt"
         budget = 8.0
-        t0 = time.perf_counter()
+        holder = PidHolder(pidfile)
+        t0, m0 = time.perf_counter(), time.monotonic()
         ctl = subprocess.Popen([sys.executable, str(controller), scripts, "kill", str(pidfile), str(spawner),
                                 str(cstore), str(budget), "0"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         pids = wait_both(pidfile, budget)
-        killed_at = time.perf_counter() - t0
-        ctl.kill()                                       # the controller, by the PID we launched
+        killed_at, killed_wall = time.perf_counter() - t0, time.time()
+        ctl.kill()                                       # the controller, through the Popen we launched
         ctl.wait(timeout=30)
-        gone_at = None
-        while time.perf_counter() - t0 <= budget + allowance:
-            if pids and not any(pid_alive(p) for p in pids.values()):
-                gone_at = time.perf_counter() - t0
-                break
-            time.sleep(0.05)
+        # by held handles, each given until deadline + allowance; a survivor is ended through its own handle
+        left, unheld = holder.judge(float("inf"), wait_until=m0 + budget + allowance)
         record("runner-controller-killed.txt",
                f"controller killed at {killed_at:.2f}s; deadline {budget:.1f}s + allowance {allowance:.1f}s; "
-               f"tree gone at {None if gone_at is None else round(gone_at, 2)}s; pids {pids}")
+               f"{holder.describe(killed_wall, 'the kill')}; left {left}; pids {pids}")
         check("parent" in pids and "child" in pids, "controller killed: both tree PIDs recorded before the kill")
-        check(gone_at is not None and gone_at <= budget + allowance,
-              f"controller killed: both tree PIDs are gone within deadline + allowance ({budget + allowance:.1f}s)")
-        survivors_killed(pids, "controller killed")
+        check(not unheld, f"controller killed: both were held by their own handles while they ran (not held: {unheld})")
+        check(not left, f"controller killed: both processes of the tree ended within deadline + allowance "
+                        f"({budget + allowance:.1f}s; left {left})")
 
         # F1b: an exception inside the bounded wait; the controller stays alive afterwards
         cstore = store / "ctl-raise-store"
         pidfile = store / "ctl-raise-pids.txt"
         budget, linger = 20.0, 6.0
+        holder = PidHolder(pidfile)
         t0 = time.perf_counter()
         ctl = subprocess.Popen([sys.executable, str(controller), scripts, "raise", str(pidfile), str(spawner),
                                 str(cstore), str(budget), str(linger)], stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True)
         first = ctl.stdout.readline()
-        raised_at = time.perf_counter() - t0
+        raised_at, raised_wall = time.perf_counter() - t0, time.time()
         pids = read_pids(pidfile)
-        gone_at, ctl_alive_then = None, None
-        while time.perf_counter() - t0 <= raised_at + allowance:
-            if pids and not any(pid_alive(p) for p in pids.values()):
-                gone_at = time.perf_counter() - t0
-                ctl_alive_then = ctl.poll() is None
-                break
-            time.sleep(0.05)
+        # by held handles, each given the allowance; then whether the controller was still alive when all had ended
+        left, unheld = holder.judge(float("inf"), wait_until=time.monotonic() + allowance)
+        ctl_alive_then = ctl.poll() is None
         try:
             rest = ctl.communicate(timeout=60)[0]
         except subprocess.TimeoutExpired:
@@ -1182,23 +1165,24 @@ def deadline_review_checks(store: Path):
         rows = runlog.read_history(cstore / "history.jsonl")
         row = next((x for x in reversed(rows) if x.get("op") == "ctl-tree-raise"), {})
         record("runner-exception-in-wait.txt",
-               f"controller said {first.strip()!r} at {raised_at:.2f}s; tree gone at "
-               f"{None if gone_at is None else round(gone_at, 2)}s (controller still alive then: {ctl_alive_then}); "
+               f"controller said {first.strip()!r} at {raised_at:.2f}s; {holder.describe(raised_wall, 'the raise')}; "
+               f"left {left} (controller still alive then: {ctl_alive_then}); "
                f"pids {pids}; RunLog status {row.get('status')!r} treeStopped {row.get('treeStopped')!r} "
                f"error {str(row.get('error'))[:200]!r}")
         check(first.startswith("RAISED RuntimeError"), "exception in wait: the injected failure really propagated")
         check("parent" in pids and "child" in pids, "exception in wait: both tree PIDs recorded")
-        check(gone_at is not None and ctl_alive_then is True,
+        check(not unheld, f"exception in wait: both were held by their own handles while they ran (not held: {unheld})")
+        check(not left and ctl_alive_then is True,
               "exception in wait: the Runner stopped the tree before re-raising (gone while the controller lives)")
         check(row.get("status") not in (None, "Completed") and row.get("treeStopped") is True,
               f"exception in wait: the attempt is not Completed and records the tree as stopped "
               f"(got {row.get('status')!r}, treeStopped {row.get('treeStopped')!r})")
-        survivors_killed(pids, "exception in wait")
 
         # F5: a member that keeps being reported after termination -> NOT confirmed, never a clean stop
         pidfile = store / "unconfirmed-pids.txt"
         real_active = runlog._ProcessTree._job_active
         runlog._ProcessTree._job_active = lambda self: max(1, real_active(self) or 0)
+        holder = PidHolder(pidfile)
         try:
             t0 = time.perf_counter()
             r = runlog.Runner("py-deadline-unconfirmed", deadline=t0 + 2.0, cleanup_seconds=2.0, out_dir=out)
@@ -1221,10 +1205,11 @@ def deadline_review_checks(store: Path):
               "unconfirmed stop: RunLog records treeStopped False with NOT confirmed in the error")
         check(returned <= 2.0 + 2.0 + 1.0, f"unconfirmed stop: gave up after the cleanup allowance ({returned:.2f}s)")
         time.sleep(0.3)
-        survivors_killed(pids, "unconfirmed stop")
+        none_left(holder, "unconfirmed stop")
 
     # F6: a stopped attempt has no exit code of its own; the launched process's own code, if it exited itself
     pidfile = store / "exitcode-slow-pids.txt"
+    holder = PidHolder(pidfile)
     t0 = time.perf_counter()
     res = runlog.Runner("py-deadline-exit-slow", deadline=t0 + 2.0, out_dir=out).run(
         [{"id": "exitcode-slow", "argv": [sys.executable, str(spawner), str(pidfile)]}], echo=False)[0]
@@ -1237,8 +1222,9 @@ def deadline_review_checks(store: Path):
           f"{res.get('launchedExitCode', 'absent')!r})")
     check(row.get("exitCode") is None and "launchedExitCode" in row and row.get("launchedExitCode") is None,
           f"exit code, stopped while running: RunLog exitCode None, launchedExitCode None (got {row.get('exitCode')!r})")
-    survivors_killed(read_pids(pidfile), "exit code, stopped while running")
+    none_left(holder, "exit code, stopped while running")
     pidfile = store / "exitcode-early-pids.txt"
+    holder = PidHolder(pidfile)
     t0 = time.perf_counter()
     res = runlog.Runner("py-deadline-exit-early", deadline=t0 + 2.0, out_dir=out).run(
         [{"id": "exitcode-early", "argv": [sys.executable, str(early), str(pidfile), "600", "0", "exit"]}],
@@ -1252,7 +1238,7 @@ def deadline_review_checks(store: Path):
     check(row.get("exitCode") is None and row.get("launchedExitCode") == 0,
           f"exit code, early exit: RunLog exitCode None, launchedExitCode 0 (got {row.get('exitCode')!r}, "
           f"{row.get('launchedExitCode', 'absent')!r})")
-    survivors_killed(read_pids(pidfile), "exit code, early exit")
+    none_left(holder, "exit code, early exit")
 
 
 def main():
