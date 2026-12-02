@@ -16,11 +16,15 @@ public sealed class Round7LinesTests : IDisposable
     public void ADoneScanSaysWhatIsLeftAndWhyNeverPartial()
     {
         string search = ProbeNames.Of("environment.occlusion");
-        Assert.Equal($"done: the results are open in the Conflicts tab (B). \"{search}\" used up its search allowance before it had searched everywhere: Continue searches further.",
+        Assert.Equal($"Done: the results are open in the Conflicts tab (B). \"{search}\" used up its search allowance before it had searched everywhere: Continue searches further.",
             StartPage.DoneRunLine(true, true, "B"));
         // Continue cannot act in this window: Details' own line says so (UnfinishedSearchLine), not this one
-        Assert.Equal("done: the results are open in the Conflicts tab (B)", StartPage.DoneRunLine(true, false, "B"));
-        Assert.Equal("done: the results are open in the Conflicts tab (B)", StartPage.DoneRunLine(false, false, "B"));
+        Assert.Equal("Done: the results are open in the Conflicts tab (B)", StartPage.DoneRunLine(true, false, "B"));
+        Assert.Equal("Done: the results are open in the Conflicts tab (B)", StartPage.DoneRunLine(false, false, "B"));
+        // review of round 7, should-fix 10: no check has a result, so nothing is open to review (app7alone-3 read "done: the
+        // results are open in the Conflicts tab" beside 0 rows)
+        Assert.Equal("Done: no check has a result, so the Conflicts tab shows nothing from this scan (its files: B).", StartPage.DoneRunLine(true, true, "B", anyResult: false));
+        Assert.Equal("Done: the results are open in the Conflicts tab (B)", StartPage.DoneRunLine(false, false, "B", anyResult: true));
         Assert.DoesNotContain("partial", StartPage.DoneRunLine(true, true, "B"), StringComparison.OrdinalIgnoreCase);
     }
 

@@ -576,7 +576,7 @@ internal static class LauncherView
                 "refused" => L.RunRefusal ?? "",
                 "aborted" => L.RunRefusal ?? "aborted",
                 // what each check did is Details' tally from the channel's own model (ShowScan), not the disposition's count
-                "done" => StartPage.DoneRunLine(L.CanContinue, L.CanContinueHere, L.RunBundle),
+                "done" => StartPage.DoneRunLine(L.CanContinue, L.CanContinueHere, L.RunBundle, AnyResult()),
                 // the preparation and scope lines are Details' own, said once there (review of round 5, should-fix 8)
                 _ => "",
             };
@@ -584,6 +584,15 @@ internal static class LauncherView
             ShowScan(running, one);
         }
         finally { _filling = was; }
+    }
+
+    /// <summary>Whether any check of the finished scan has a result (the channel's own model); null when no scan folder is
+    /// known or its files cannot be read.</summary>
+    static bool? AnyResult()
+    {
+        if (L.RunFolder is null) return null;
+        try { return L.Pipeline().Checks.Any(c => c.State == "done"); }
+        catch (InvalidOperationException) { return null; }
     }
 
     /// <summary>Why a check cannot run on its own now, in one sentence, or null (its tube's "Run only this check").</summary>
@@ -705,10 +714,13 @@ internal static class StartPage
 
     /// <summary>The line under the buttons once a scan is done: where its results are, and, when the search for wrongly hidden
     /// objects used up its allowance and Continue can act here, what is left and what continues it (never a bare "partial";
-    /// when Continue cannot act here Details says so, <see cref="UnfinishedSearchLine"/>).</summary>
-    internal static string DoneRunLine(bool canContinue, bool continueHere, string? bundle) =>
-        "done: the results are open in the Conflicts tab" + (bundle is { } b ? $" ({b})" : "")
-        + (canContinue && continueHere ? $". \"{ProbeNames.Of("environment.occlusion")}\" used up its search allowance before it had searched everywhere: Continue searches further." : "");
+    /// when Continue cannot act here Details says so, <see cref="UnfinishedSearchLine"/>).
+    /// <paramref name="anyResult"/>: whether any check of the scan has a result (false: none has, so the Conflicts tab shows
+    /// nothing from it; null: not known, as before a scan's own files are read).</summary>
+    internal static string DoneRunLine(bool canContinue, bool continueHere, string? bundle, bool? anyResult = null) => anyResult == false
+        ? "Done: no check has a result, so the Conflicts tab shows nothing from this scan" + (bundle is { } nb ? $" (its files: {nb})" : "") + "."
+        : "Done: the results are open in the Conflicts tab" + (bundle is { } b ? $" ({b})" : "")
+          + (canContinue && continueHere ? $". \"{ProbeNames.Of("environment.occlusion")}\" used up its search allowance before it had searched everywhere: Continue searches further." : "");
 
     /// <summary>The checks that found clashes, counted once for the finished line, Details' tally and the state tools: per
     /// check from the open results when this scan's are open, else the channel's own word.</summary>

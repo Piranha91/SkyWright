@@ -442,12 +442,12 @@ public sealed class StartPageWordsTests
         Assert.True(failed is null, "the Start page did not build: " + failed);
         // the states were reached: Details carries the start of the preparation line, the run's line and the stopped line
         Assert.Contains(said, s => s.Where == "scanning" && s.Text.Contains("Prepared afresh", StringComparison.Ordinal));
-        Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("the results are open in the Conflicts tab", StringComparison.Ordinal));
+        Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("the Conflicts tab", StringComparison.Ordinal));
         Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("Of the ", StringComparison.Ordinal) && s.Text.Contains(" checks, ", StringComparison.Ordinal));
         Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("What some checks could not judge", StringComparison.Ordinal));
         // review of round 5, should-fix 8: Details says the preparation and scope lines once, not again inside the run's line
         static int Times(string s, string part) => (s.Length - s.Replace(part, "", StringComparison.Ordinal).Length) / part.Length;
-        var details = said.Where(s => s.Where == "finished" && s.Text.Contains("the results are open in the Conflicts tab", StringComparison.Ordinal)).Select(s => s.Text).ToList();
+        var details = said.Where(s => s.Where == "finished" && s.Text.Contains("the Conflicts tab", StringComparison.Ordinal)).Select(s => s.Text).ToList();
         Assert.NotEmpty(details);
         Assert.All(details, d => { Assert.Equal(1, Times(d, "Prepared afresh")); Assert.Equal(1, Times(d, "OnMod edits 194 cells")); });
         Assert.Contains(said, s => s.Where == "stopped" && s.Text.StartsWith("You stopped the scan after", StringComparison.Ordinal));
