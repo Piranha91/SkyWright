@@ -34,7 +34,8 @@ import mo2folders  # noqa: E402
 import runlog  # noqa: E402  (on the path through mo2folders; no_window keeps each probe windowless)
 
 CONTROL = HERE / "lab-control.json"
-# The mod-folder prefix the writer gives a new patch (SkyWright.Patch OutputLocations.ModFolderName); the recording
+# The mod-folder prefix the writer gives a new patch; its owner is SkyWright.Core HousecarlOwnerMeta.FolderPrefix, which a
+# workbench test checks this line against. The recording
 # reads back, forwards into and undoes the folders that writer made.
 PATCH_FOLDER_PREFIX = "SkyWright - "
 

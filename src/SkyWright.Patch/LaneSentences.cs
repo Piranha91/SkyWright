@@ -19,7 +19,7 @@ internal static class LaneSentences
     /// <summary>into=: how the patch is found.</summary>
     internal const string RecordOutPath =
         "Where a NEW patch goes instead of the instance's mods folder: an absolute folder in which SkyWright creates the patch's own " +
-        "'SkyWright - <name>' folder. The mods folder itself is allowed (as without out_path); a folder inside it, the overwrite " +
+        "'" + SkyWright.Core.HousecarlOwnerMeta.FolderPrefix + "<name>' folder. The mods folder itself is allowed (as without out_path); a folder inside it, the overwrite " +
         "folder, the profile folder and the game's Data are refused. A patch outside the mods folder does not load until you install " +
         "it as a mod. Extend it later with into=<that folder's full path>. ";
 

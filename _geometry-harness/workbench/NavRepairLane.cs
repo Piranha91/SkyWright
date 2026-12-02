@@ -118,7 +118,7 @@ internal static class NavRepairLane
                 throw new InvalidOperationException($"writes to {target} are refused: {bad}");
             var plugin = WorkbenchHost.PluginName(patchName);
             var stem = Path.GetFileNameWithoutExtension(plugin);
-            var folder = Path.GetFullPath(Path.Combine(target.PatchRoot, "SkyWright - " + stem));
+            var folder = Path.GetFullPath(Path.Combine(target.PatchRoot, SkyWright.Core.HousecarlOwnerMeta.FolderName(stem)));
             if (Directory.Exists(folder) || File.Exists(folder))
                 throw new InvalidOperationException($"'{Path.GetFileName(folder)}' already stands in the Output Folder {target.PatchRoot}; give the patch a new name.");
             var esp = Path.Combine(folder, plugin);
@@ -384,8 +384,8 @@ internal static class NavRepairLane
     internal static string? LeftBehind(WriteTarget t, string plugin, string route, IReadOnlySet<string> before)
     {
         var stem = Path.GetFileNameWithoutExtension(plugin);
-        bool Named(string name) => route == "navedit" ? string.Equals(name, "SkyWright - " + stem, StringComparison.OrdinalIgnoreCase)
-            : string.Equals(name, "SkyWright - " + stem, StringComparison.OrdinalIgnoreCase) || name.StartsWith("SkyWright - " + stem + "_", StringComparison.OrdinalIgnoreCase);
+        bool Named(string name) => route == "navedit" ? string.Equals(name, SkyWright.Core.HousecarlOwnerMeta.FolderName(stem), StringComparison.OrdinalIgnoreCase)
+            : string.Equals(name, SkyWright.Core.HousecarlOwnerMeta.FolderName(stem), StringComparison.OrdinalIgnoreCase) || name.StartsWith(SkyWright.Core.HousecarlOwnerMeta.FolderName(stem) + "_", StringComparison.OrdinalIgnoreCase);
         var left = FoldersOf(t).Where(f => !before.Contains(f) && Named(Path.GetFileName(f))).ToList();
         return left.Count == 1 ? left[0] : null;
     }

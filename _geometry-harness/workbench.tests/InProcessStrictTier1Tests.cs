@@ -224,6 +224,15 @@ public sealed partial class InProcessStrictTests
         static async Task<string> Record(Func<Task<string>> call) { try { return await call(); } catch (InvalidOperationException ex) { return "refused: " + ex.Message; } }
     }
 
+    /// <summary>The tier-2 recorder (Python) spells the patch-folder prefix itself, to read back what the writer made;
+    /// its spelling must be the owner's. Rejects a recorder line left on another prefix.</summary>
+    [Fact]
+    public void The_tier2_recorder_spells_the_patch_folder_prefix_as_its_owner_does()
+    {
+        var record = Path.Combine(HarnessShared.CheckoutLayout.FindRoot()!, "_geometry-harness", "tier2", "record.py");
+        Assert.Contains($"PATCH_FOLDER_PREFIX = \"{SkyWright.Core.HousecarlOwnerMeta.FolderPrefix}\"", File.ReadAllText(record));
+    }
+
     [Fact]
     public async Task An_old_generated_marker_cannot_extend_or_undo_and_the_app_requires_a_fresh_plugin_name()
     {

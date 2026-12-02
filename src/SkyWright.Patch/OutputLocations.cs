@@ -80,7 +80,7 @@ internal sealed class OutputLocations
     }
 
     /// <summary>The MO2 mod-folder name for a patch stem; the prefix is the human-visible ownership signal, while the meta.ini marker is the structural one.</summary>
-    internal static string ModFolderName(string stem) => "SkyWright - " + stem;
+    internal static string ModFolderName(string stem) => HousecarlOwnerMeta.FolderName(stem);
 
     /// <summary>The record lane's out_path=: the folder a new patch's own houseCARL folder is created in. The rule is
     /// housecarl-core's <see cref="OutputFolderPolicy"/>, the same one the workbench's Output Folder calls: the mods folder
@@ -118,7 +118,7 @@ internal sealed class OutputLocations
     static string FolderStem(string folderPath)
     {
         var name = Path.GetFileName(folderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        const string prefix = "SkyWright - ";
+        const string prefix = HousecarlOwnerMeta.FolderPrefix;
         return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name[prefix.Length..] : name;
     }
 
