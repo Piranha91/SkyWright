@@ -230,7 +230,10 @@ public sealed class StartPageWordsTests
 
     /// <summary>The words no modder should meet anywhere on the Start page: "probe" and the tool's own terms (the list the
     /// titles test bans), matched at the start of a word.</summary>
-    internal static readonly string[] Banned = { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP" };
+    // the owner's rule (2026-12-01): a check's ending is said in what happened, never "did not finish/complete"
+    internal static readonly string[] Banned = { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP", "did not finish", "did not complete", "not complete",
+        // review of round 6, should-fix 5: never a bare "partial" or "incomplete", and never "None of the N checks finished"
+        "partial", "incomplete", @"None of the \d+ checks? finished" };
 
     const System.Reflection.BindingFlags AnyMember = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
 
@@ -379,10 +382,11 @@ public sealed class StartPageWordsTests
                 Set(nameof(Launcher.RunTask), new TaskCompletionSource().Task); Set(nameof(Launcher.RunState), "running");
                 Page("scanning");
                 Add("the start sentence", new[] { StartPage.StartedLine(3, Mod, inst + "-work") });
-                // finished, with the run's line and its tally from a real disposition
+                // finished, with the run's line
                 Set(nameof(Launcher.RunTask), Task.CompletedTask); Set(nameof(Launcher.RunState), "done");
                 Set(nameof(Launcher.RunBundle), Path.Combine(inst + "-work", "run", "bundle", "evidence"));
-                Set(nameof(Launcher.RunTally), Launcher.Tally(RunTallyTests.Real("fold-meshonly"), new[] { "geometry.object-overlap" }));
+                // what the real two-mod scan's checks could not judge (its disposition names runcontrol's populations)
+                Set(nameof(Launcher.RunUnjudged), Launcher.Unjudged(DispositionFixtures.Real("two-mod-lab-scan"), Launcher.Registry().Select(c => c.Id).ToList()));
                 Page("finished");
                 // stopped by the modder: Stop the scan's own sentence, then the page
                 Set(nameof(Launcher.RunTask), new TaskCompletionSource().Task); Set(nameof(Launcher.RunState), "running");
@@ -390,9 +394,11 @@ public sealed class StartPageWordsTests
                 Set(nameof(Launcher.RunTask), Task.CompletedTask);
                 Page("stopped");
                 // failed
-                Set(nameof(Launcher.RunState), "refused"); Set(nameof(Launcher.RunRefusal), "the run stopped: the scan's program exited with code 1");
+                Set(nameof(Launcher.RunState), "refused"); Set(nameof(Launcher.RunRefusal), Launcher.StoppedSentence(new InvalidOperationException("the scan's program ended with exit code 1, and the last thing it said was \"evaluate: refused\""), Path.Combine(inst + "-work", "pipeline.log")));
                 Page("failed");
                 Add("after Continue", new[] { Launcher.ContinueSaid, Launcher.ContinuingLine });
+                Add("a finished scan whose search Continue can take further, and the search's own lines", new[] { StartPage.DoneRunLine(true, true, "B"), StartPage.DoneRunLine(true, false, "B"),
+                    OcclusionRows.SearchLeft("render allowance exhausted", true), OcclusionRows.SearchLeft("no exterior footprint", false) });
                 Add("after Stop this check", new[] { StartPage.NotRunningLine(ProbeNames.Of("geometry.route-cut")), StartPage.AlreadyStoppedLine(ProbeNames.Of("geometry.route-cut")),
                     StartPage.UnfinishedSearchLine, StartPage.StoppedLine(3, 15), StartPage.FailedLine });
                 // a channel with a check refused here and one that did not finish, finished
@@ -401,7 +407,10 @@ public sealed class StartPageWordsTests
                 var checks = ready.Checks.Select(c => c.Bypass is not null ? c : c.Id switch
                 {
                     "environment.lighting" => c with { State = "blocked", Without = new PipeRun("na"), With = new PipeRun("blocked"), Result = "could not run here", Why = LightNote },
-                    "geometry.route-cut" => c with { State = "failed", Without = new PipeRun("na"), With = new PipeRun("failed", 3), Result = "did not finish" },
+                    "geometry.route-cut" => c with { State = "failed", Without = new PipeRun("na"), With = new PipeRun("failed", 3), Result = "found no program to run",
+                        End = CheckEnds.For("blocked(tool-missing)", c.Name) },
+                    "records.contested-fields" => c with { State = "failed", Without = done, With = new PipeRun("failed", 3), Result = "closed unexpectedly",
+                        End = CheckEnds.For(CheckEnds.Crashed, c.Name) },
                     "records.cell-attributes" => c with { State = "stopped", Without = done, With = new PipeRun("stopped", 3) },
                     _ => c with { State = "done", Without = done, With = done, Result = "nothing found", Found = 0 },
                 }).ToList();
@@ -409,28 +418,47 @@ public sealed class StartPageWordsTests
                 var finished = new PipeModel("done", 4, "done", checks, planned, planned, null, 900);
                 PipelineView.Show(finished, Mod, _ => null);
                 Add("channel, refused and failed", Words(PipelineView.Element));
-                Add("tooltips", new[] { PipelineView.TipOf("environment.lighting"), PipelineView.TipOf("geometry.route-cut") });
+                Add("tooltips", new[] { PipelineView.TipOf("environment.lighting"), PipelineView.TipOf("geometry.route-cut"), PipelineView.TipOf("records.contested-fields") });
                 Add("finished lines", new[] { StartPage.FinishedLine(Mod, finished, 0, 0), StartPage.FinishedLine(Mod, finished, 2, 9), StartPage.FinishedLine(Mod, finished, 0, null),
                     StartPage.FinishedLine(Mod, finished with { Checks = checks.Select(c => c.Bypass is null ? c with { State = "failed" } : c).ToList() }, 0, 0) });
-                Add("Details lines", new[] { StartPage.BlockedLine(ProbeNames.Of("environment.lighting"), LightNote), StartPage.UnfinishedLine(ProbeNames.Of("geometry.route-cut")) });
+                Add("Details lines", new[] { StartPage.BlockedLine(ProbeNames.Of("environment.lighting"), LightNote) }
+                    .Concat(checks.Where(c => c.State == "failed").Select(StartPage.EndedLine)));
+                // the top strip and the Getting ready step of a scan whose own program ended badly
+                var broke = finished with { Phase = "failed", PrepPart = 2 };
+                PipelineView.Show(broke, Mod, _ => null);
+                Add("scan failed", Words(PipelineView.Element).Append(ScanPipeline.TopLine(broke)));
             }
             catch (Exception ex) { failed = ex; }
             finally
             {
-                Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunBundle), null); Set(nameof(Launcher.RunTally), null);
-                Set(nameof(Launcher.PrepNote), null); Set(nameof(Launcher.ScopeNote), null); Set(nameof(Launcher.RunRefusal), null); Set(nameof(Launcher.RunState), "idle");
+                Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunBundle), null);
+                Set(nameof(Launcher.RunUnjudged), new List<(string, List<(string, long)>)>());
+                // AbortRun above marked the shared launcher's scan stopped; later tests must not read every check as stopped
+                typeof(Launcher).GetField("_groupAborted", AnyMember)!.SetValue(l, false);                Set(nameof(Launcher.PrepNote), null); Set(nameof(Launcher.ScopeNote), null); Set(nameof(Launcher.RunRefusal), null); Set(nameof(Launcher.RunState), "idle");
                 l.RunChecks.Clear(); l.RunMods.Clear();
                 try { LauncherView.Fill(); } catch (InvalidOperationException) { }
             }
         });
         Assert.True(failed is null, "the Start page did not build: " + failed);
-        // the states were reached: Details carries the start of the preparation line, the run's line and the stopped line
+        // the states were reached: Details carries the start of the preparation line, the run's line and the stopped line.
+        // The finished page's run folder holds no record of any check, so no check has a result and its Done line is this
+        // one, not "the results are open" (review of round 8, should-fix 10)
+        const string NoResultDone = "Done: no check has a result, so the Conflicts tab shows nothing from this scan";
         Assert.Contains(said, s => s.Where == "scanning" && s.Text.Contains("Prepared afresh", StringComparison.Ordinal));
-        Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("the results are open in the Conflicts tab", StringComparison.Ordinal));
+        Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains(NoResultDone, StringComparison.Ordinal));
+        Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("Of the ", StringComparison.Ordinal) && s.Text.Contains(" checks, ", StringComparison.Ordinal));
+        Assert.Contains(said, s => s.Where == "finished" && s.Text.Contains("What some checks could not judge", StringComparison.Ordinal));
+        // review of round 5, should-fix 8: Details says the preparation and scope lines once, not again inside the run's line
+        static int Times(string s, string part) => (s.Length - s.Replace(part, "", StringComparison.Ordinal).Length) / part.Length;
+        var details = said.Where(s => s.Where == "finished" && s.Text.Contains(NoResultDone, StringComparison.Ordinal)).Select(s => s.Text).ToList();
+        Assert.NotEmpty(details);
+        Assert.All(details, d => { Assert.Equal(1, Times(d, "Prepared afresh")); Assert.Equal(1, Times(d, "OnMod edits 194 cells")); });
         Assert.Contains(said, s => s.Where == "stopped" && s.Text.StartsWith("You stopped the scan after", StringComparison.Ordinal));
         Assert.Contains(said, s => s.Where == "failed" && s.Text == StartPage.FailedLine);
         Assert.Contains(said, s => s.Where == "channel, refused and failed" && s.Text == "could not run here");
-        Assert.Contains(said, s => s.Where == "channel, refused and failed" && s.Text == "did not finish");
+        Assert.Contains(said, s => s.Where == "channel, refused and failed" && s.Text == "found no program to run");
+        Assert.Contains(said, s => s.Where == "Details lines" && s.Text.StartsWith("\"Blocked NPC paths\" could not run because its program is missing", StringComparison.Ordinal));
+        Assert.Contains(said, s => s.Where == "scan failed" && s.Text.StartsWith("The scan ended with an error", StringComparison.Ordinal));
         var bad = said.Where(s => Banned.Any(b => System.Text.RegularExpressions.Regex.IsMatch(s.Text, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
                       .Select(s => $"[{s.Where}] {s.Text}").Distinct().ToList();
         Assert.True(bad.Count == 0, $"{bad.Count} thing(s) the page shows use a word a modder would not: " + string.Join(" || ", bad));
@@ -446,7 +474,7 @@ public sealed class StartPageWordsTests
         var src = File.ReadAllText(Path.Combine(ReviewSpeedPart2Tests.RepoRoot(), "_geometry-harness", "runcontrol", "LightingArrangements.cs"));
         var notes = System.Text.RegularExpressions.Regex.Matches(src, @"(?:refusal = |return )\$?""([^""]+\.)""").Select(m => m.Groups[1].Value).ToList();
         Assert.True(notes.Count >= 6, $"read {notes.Count} of lighting's refusal sentences");
-        var said = notes.Select(n => StartPage.BlockedLine("Orphaned or blocked lights", n)).Append(StartPage.UnfinishedLine("Orphaned or blocked lights")).ToList();
+        var said = notes.Select(n => StartPage.BlockedLine("Orphaned or blocked lights", n)).Append(CheckEnds.For("failed", "Orphaned or blocked lights").Sentence).ToList();
         var bad = said.Where(s => Banned.Any(b => System.Text.RegularExpressions.Regex.IsMatch(s, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase))).ToList();
         Assert.True(bad.Count == 0, string.Join(" || ", bad));
     }
@@ -625,6 +653,57 @@ public sealed class StartPageWordsTests
         Assert.Contains("\"Blocked NPC paths\" is already stopped.", again!);
         Assert.Contains($"\"{ProbeNames.Of("geometry.object-overlap")}\" is not running now, so there was nothing to stop.", stale!);
         Assert.False(staleAborted, "a stale press stopped a check that had ended");
+    }
+
+    /// <summary>Review of round 5, should-fixes 2 and 3: in the real scan, stopping "Floating or sunken objects" also stopped
+    /// "Orphaned objects" (one program does both), and the menu did not say so before the press; and the Stop sentence ("…;
+    /// the rest of the scan goes on") stayed on the status line under the finished scan.</summary>
+    [Fact]
+    public void StopThisCheckNamesWhatElseStopsAndItsSentenceGoesWhenTheScanEnds()
+    {
+        var inst = Instance("stop-shared");
+        Exception? failed = null; string? header = null, tip = null; List<string>? during = null, after = null;
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var l = Shell.Launcher;
+            void Set(string name, object? v) => typeof(Launcher).GetProperty(name, AnyMember)!.SetValue(l, v);
+            try
+            {
+                l.SettingsPath = Path.Combine(inst, "settings.json");
+                l.OpenProfileAsync("free", inst, "P", inst).GetAwaiter().GetResult();
+                l.SelectMods(new[] { "OnMod" }, "set");
+                var ui = (FrameworkElement)LauncherView.Build(); LauncherView.Fill();
+                Set(nameof(Launcher.RunFolder), inst + "-work");
+                l.RunChecks.Clear(); l.RunChecks.AddRange(new[] { "geometry.placement-contact", "geometry.fixture-empty-space", "geometry.route-cut" });
+                var running = new TaskCompletionSource();
+                Set(nameof(Launcher.RunTask), running.Task); Set(nameof(Launcher.RunState), "running");
+                var ready = ScanPipeline.Ready(l.Planned());
+                var m = ready with { Phase = "checking", PrepPart = 4, Checks = ready.Checks.Select(c => c.Id == "geometry.placement-contact"
+                    ? c with { State = "running", Without = new PipeRun("running", 12, Exe: "contactprobe"), With = PipeRun.Waiting } : c).ToList() };
+                PipelineView.Show(m, "OnMod", _ => null);
+                var menu = PipelineView.MenuOf("geometry.placement-contact")!;
+                PipelineView.Prepare(menu);
+                var stop = (MenuItem)menu.Items[2];
+                header = stop.Header as string; tip = stop.ToolTip as string;
+                stop.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                during = Words(ui);
+                // the scan ends on its own
+                running.SetResult(); Set(nameof(Launcher.RunState), "done");
+                LauncherView.Fill();
+                after = Words(ui);
+            }
+            catch (Exception ex) { failed = ex; }
+            finally
+            {
+                Set(nameof(Launcher.RunTask), null); Set(nameof(Launcher.RunFolder), null); Set(nameof(Launcher.RunState), "idle"); l.RunChecks.Clear(); l.AbortedChecks.Clear();
+                try { LauncherView.Fill(); } catch (InvalidOperationException) { }
+            }
+        });
+        Assert.True(failed is null, "the Start tab did not build: " + failed);
+        Assert.Equal("Stop this check and \"Orphaned objects\"", header);
+        Assert.Equal("stop this check now, and \"Orphaned objects\" with it (the same program does both); the rest of the scan goes on", tip);
+        Assert.Contains(during!, w => w.Contains("\"Orphaned objects\" with it", StringComparison.Ordinal) && w.EndsWith("the rest of the scan goes on.", StringComparison.Ordinal));
+        Assert.DoesNotContain(after!, w => w.Contains("the rest of the scan goes on", StringComparison.Ordinal));
     }
 
     /// <summary>Review of round 3, should-fix 6: "Include some" says to tick disabled mods and press the main button, so it

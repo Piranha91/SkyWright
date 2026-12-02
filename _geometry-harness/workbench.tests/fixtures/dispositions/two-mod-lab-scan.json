@@ -1,0 +1,1090 @@
+{
+ "schemaVersion": 2,
+ "planId": "dfd1d36f03d3",
+ "createdUtc": "2026-12-01T22:29:54Z",
+ "registryVersion": 5,
+ "runIds": [
+  {
+   "runId": "evalrun-checks-20261201T222012422-abbdd431",
+   "parentRunId": null,
+   "command": "run",
+   "startedUtc": "2026-12-01T22:20:12Z",
+   "sweepFolders": [
+    "sweep/inv-0001"
+   ]
+  }
+ ],
+ "derivedFrom": {
+  "ledgerSha256": "30c0b007ac3aeefaa0accb30790f031343686fcc92bb21cfa26950420d2decf6",
+  "receipts": "c6cbe92ed8f5eb001f25a70043e3d43066783c726ded134e31aafd98e18e9327",
+  "journalLines": 93
+ },
+ "evaluation": {
+  "complete": false,
+  "claim": "incomplete",
+  "missing": [
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "candidate-01",
+    "part": "diff",
+    "status": "completed",
+    "cause": "the check did not produce an accepted detector result",
+    "required": true,
+    "family": "geometry"
+   },
+   {
+    "checkId": "geometry.placement-contact",
+    "armId": "baseline",
+    "part": "arm",
+    "status": "rejected(exit-nonzero)",
+    "cause": "exit-nonzero",
+    "required": true,
+    "family": "geometry"
+   },
+   {
+    "checkId": "geometry.placement-contact",
+    "armId": "candidate-01",
+    "part": "arm",
+    "status": "blocked(no-baseline-measurement)",
+    "cause": "blocked-prerequisite",
+    "required": true,
+    "family": "geometry"
+   },
+   {
+    "checkId": "geometry.placement-contact",
+    "armId": "candidate-01",
+    "part": "reverse",
+    "status": "blocked(no-reverse-measurement)",
+    "cause": "the check did not produce an accepted detector result",
+    "required": true,
+    "family": "geometry"
+   },
+   {
+    "checkId": "geometry.placement-contact",
+    "armId": "candidate-01",
+    "part": "diff",
+    "status": "rejected(output-missing)",
+    "cause": "output-missing",
+    "required": true,
+    "family": "geometry"
+   },
+   {
+    "checkId": "geometry.fixture-empty-space",
+    "armId": "baseline",
+    "part": null,
+    "status": "rejected(exit-nonzero)",
+    "cause": "exit-nonzero",
+    "required": true,
+    "family": "geometry"
+   },
+   {
+    "checkId": "geometry.fixture-empty-space",
+    "armId": "candidate-01",
+    "part": null,
+    "status": "rejected(exit-nonzero)",
+    "cause": "exit-nonzero",
+    "required": true,
+    "family": "geometry"
+   },
+   {
+    "checkId": "geometry.terrain-support",
+    "armId": "baseline",
+    "part": null,
+    "status": "unsupported",
+    "cause": "the check did not produce an accepted detector result",
+    "required": true,
+    "family": "geometry"
+   },
+   {
+    "checkId": "geometry.terrain-support",
+    "armId": "candidate-01",
+    "part": null,
+    "status": "unsupported",
+    "cause": "the check did not produce an accepted detector result",
+    "required": true,
+    "family": "geometry"
+   },
+   {
+    "checkId": "geometry.route-cut",
+    "armId": "candidate-01",
+    "part": null,
+    "status": "completed",
+    "cause": "detector-undetermined",
+    "required": true,
+    "family": "geometry"
+   },
+   {
+    "checkId": "functional.linked-dependencies",
+    "armId": "baseline",
+    "part": null,
+    "status": "unknown-applicability",
+    "required": true,
+    "family": "functional",
+    "cause": "applicability is unknown, and unknown never becomes not-applicable: the scope lists script-placement under unmeasured: \"a Papyrus script can place, move or delete references at runtime; this probe reads records only, so the placement footprint omits anything a script puts there.\"."
+   },
+   {
+    "checkId": "functional.linked-dependencies",
+    "armId": "candidate-01",
+    "part": null,
+    "status": "unknown-applicability",
+    "required": true,
+    "family": "functional",
+    "cause": "applicability is unknown, and unknown never becomes not-applicable: the scope lists script-placement under unmeasured: \"a Papyrus script can place, move or delete references at runtime; this probe reads records only, so the placement footprint omits anything a script puts there.\"."
+   },
+   {
+    "checkId": "functional.linked-dependencies",
+    "armId": "baseline",
+    "part": null,
+    "status": "skipped-user",
+    "cause": "the check did not produce an accepted detector result",
+    "required": true,
+    "family": "functional"
+   },
+   {
+    "checkId": "functional.linked-dependencies",
+    "armId": "candidate-01",
+    "part": null,
+    "status": "skipped-user",
+    "cause": "the check did not produce an accepted detector result",
+    "required": true,
+    "family": "functional"
+   },
+   {
+    "checkId": "functional.collective-route-connectivity",
+    "armId": "baseline",
+    "part": null,
+    "status": "unsupported",
+    "cause": "the check did not produce an accepted detector result",
+    "required": true,
+    "family": "functional"
+   },
+   {
+    "checkId": "functional.collective-route-connectivity",
+    "armId": "candidate-01",
+    "part": null,
+    "status": "unsupported",
+    "cause": "the check did not produce an accepted detector result",
+    "required": true,
+    "family": "functional"
+   },
+   {
+    "checkId": "environment.generated-output-regeneration",
+    "armId": "baseline",
+    "part": null,
+    "status": "manual",
+    "cause": "the check did not produce an accepted detector result",
+    "required": true,
+    "family": "environment"
+   },
+   {
+    "checkId": "environment.generated-output-regeneration",
+    "armId": "candidate-01",
+    "part": null,
+    "status": "manual",
+    "cause": "the check did not produce an accepted detector result",
+    "required": true,
+    "family": "environment"
+   },
+   {
+    "checkId": "patch.order-evaluation",
+    "armId": "candidate-01",
+    "part": null,
+    "status": "blocked(prerequisite:geometry.placement-contact)",
+    "cause": "blocked-prerequisite",
+    "required": true,
+    "family": "patch"
+   }
+  ],
+  "unknownApplicability": [
+   {
+    "checkId": "functional.linked-dependencies",
+    "evidence": "the scope lists script-placement under unmeasured: \"a Papyrus script can place, move or delete references at runtime; this probe reads records only, so the placement footprint omits anything a script puts there.\".",
+    "effect": "keeps evaluation.complete false"
+   }
+  ],
+  "integrity": {
+   "ok": true,
+   "defects": []
+  },
+  "refused": null,
+  "toolIdentity": {
+   "guarantee": "verified",
+   "detail": "every accepted local result is bound, per role, to the program identity this plan froze; evaluation.integrity lists any receipt that is not"
+  },
+  "findings": [
+   {
+    "checkId": "records.contested-fields",
+    "armId": "candidate-01",
+    "part": null,
+    "findings": 394,
+    "verdict": null,
+    "strength": "record-fact"
+   },
+   {
+    "checkId": "records.cell-attributes",
+    "armId": "candidate-01",
+    "part": null,
+    "findings": 2,
+    "verdict": null,
+    "strength": "record-fact"
+   },
+   {
+    "checkId": "geometry.navmesh-ownership",
+    "armId": "baseline",
+    "part": "arm",
+    "findings": 53,
+    "verdict": null,
+    "strength": "calibrated-inference"
+   },
+   {
+    "checkId": "geometry.navmesh-ownership",
+    "armId": "candidate-01",
+    "part": "arm",
+    "findings": 57,
+    "verdict": null,
+    "strength": "calibrated-inference"
+   },
+   {
+    "checkId": "geometry.navmesh-ownership",
+    "armId": "candidate-01",
+    "part": "reverse",
+    "findings": 53,
+    "verdict": null,
+    "strength": "calibrated-inference"
+   },
+   {
+    "checkId": "geometry.navmesh-ownership",
+    "armId": "candidate-01",
+    "part": "diff",
+    "findings": 33,
+    "verdict": "DIFFERENTIAL-HARMFUL",
+    "strength": "calibrated-inference"
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "candidate-01",
+    "part": "arm",
+    "findings": 1511,
+    "verdict": null,
+    "strength": "calibrated-inference"
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "baseline",
+    "part": null,
+    "findings": 173,
+    "verdict": null,
+    "strength": "calibrated-inference"
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "candidate-01",
+    "part": null,
+    "findings": 238,
+    "verdict": null,
+    "strength": "calibrated-inference"
+   },
+   {
+    "checkId": "environment.land-seams",
+    "armId": "baseline",
+    "part": "arm",
+    "findings": 7,
+    "verdict": null,
+    "strength": "calibrated-inference"
+   },
+   {
+    "checkId": "environment.land-seams",
+    "armId": "candidate-01",
+    "part": "arm",
+    "findings": 7,
+    "verdict": null,
+    "strength": "calibrated-inference"
+   },
+   {
+    "checkId": "environment.land-seams",
+    "armId": "candidate-01",
+    "part": "reverse",
+    "findings": 7,
+    "verdict": null,
+    "strength": "calibrated-inference"
+   }
+  ],
+  "completedNullChecks": [
+   {
+    "checkId": "loadability.masters-and-order",
+    "armId": "baseline",
+    "part": null,
+    "coverage": 1
+   },
+   {
+    "checkId": "loadability.masters-and-order",
+    "armId": "candidate-01",
+    "part": null,
+    "coverage": 0
+   },
+   {
+    "checkId": "records.contested-fields",
+    "armId": "baseline",
+    "part": null,
+    "coverage": 2
+   },
+   {
+    "checkId": "records.cell-attributes",
+    "armId": "baseline",
+    "part": null,
+    "coverage": 2
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "baseline",
+    "part": "arm",
+    "coverage": 7
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "candidate-01",
+    "part": "reverse",
+    "coverage": 7
+   },
+   {
+    "checkId": "functional.quest-alias-split",
+    "armId": "baseline",
+    "part": null,
+    "coverage": 4
+   },
+   {
+    "checkId": "functional.quest-alias-split",
+    "armId": "candidate-01",
+    "part": null,
+    "coverage": 4
+   },
+   {
+    "checkId": "environment.water-boundaries",
+    "armId": "baseline",
+    "part": "arm",
+    "coverage": 3
+   },
+   {
+    "checkId": "environment.water-boundaries",
+    "armId": "candidate-01",
+    "part": "arm",
+    "coverage": 3
+   },
+   {
+    "checkId": "environment.water-boundaries",
+    "armId": "candidate-01",
+    "part": "reverse",
+    "coverage": 3
+   },
+   {
+    "checkId": "environment.water-boundaries",
+    "armId": "candidate-01",
+    "part": "diff",
+    "coverage": 0
+   },
+   {
+    "checkId": "environment.land-seams",
+    "armId": "candidate-01",
+    "part": "diff",
+    "coverage": 0
+   }
+  ],
+  "completedCatalogues": [
+   {
+    "checkId": "geometry.declared-dependencies",
+    "armId": "baseline",
+    "count": 130,
+    "unit": "rows",
+    "kind": "catalogue"
+   },
+   {
+    "checkId": "geometry.declared-dependencies",
+    "armId": "candidate-01",
+    "count": 172,
+    "unit": "rows",
+    "kind": "catalogue"
+   },
+   {
+    "checkId": "state.switch-census",
+    "armId": "baseline",
+    "count": 2809,
+    "unit": "rows",
+    "kind": "catalogue"
+   },
+   {
+    "checkId": "state.switch-census",
+    "armId": "candidate-01",
+    "count": 2809,
+    "unit": "rows",
+    "kind": "catalogue"
+   }
+  ],
+  "claimVocabulary": [
+   "no-findings-in-completed-checks",
+   "findings",
+   "incomplete"
+  ],
+  "note": "the words pass, compatible and clean are not claims this finalizer makes; a completed check that found a defect is a completed check with a finding"
+ },
+ "arms": {
+  "baseline": {
+   "kind": "baseline",
+   "candidateFile": "candidate-00-baseline.json",
+   "loadedInGame": null,
+   "loadedInGameNote": "offline hypothetical configuration; not verified loaded in game",
+   "payload": {
+    "espOnly": false,
+    "staged": [],
+    "note": "the candidate reorders plugins already present in the configuration"
+   },
+   "orderEvaluation": {
+    "classification": null,
+    "probes": [],
+    "regression": false,
+    "perProbe": {},
+    "scope": "ordersweep's own classification, verbatim, about the probes named and the population and state they ran in"
+   }
+  },
+  "candidate-01": {
+   "kind": "candidate",
+   "candidateFile": "candidate-01.json",
+   "loadedInGame": null,
+   "loadedInGameNote": "offline hypothetical configuration; not verified loaded in game",
+   "payload": {
+    "espOnly": false,
+    "staged": [],
+    "note": "the candidate reorders plugins already present in the configuration"
+   },
+   "orderEvaluation": {
+    "classification": "REGRESSION",
+    "classificationSource": {
+     "launch": "sweep/inv-0001",
+     "note": "the newest launch among the accepted diffs measured every one of them again with the same emits and the same rows"
+    },
+    "probes": [
+     "navownprobe",
+     "overlapprobe",
+     "seamprobe",
+     "waterprobe"
+    ],
+    "regression": true,
+    "perProbe": {
+     "seamprobe": {
+      "verdict": "DIFFERENTIAL-INERT",
+      "repaired": 0,
+      "reclassified": 0,
+      "created": 0,
+      "newDefect": 0,
+      "attributed": 0,
+      "unmeasured": 0
+     },
+     "waterprobe": {
+      "verdict": "DIFFERENTIAL-INERT",
+      "repaired": 0,
+      "reclassified": 0,
+      "created": 0,
+      "newDefect": 0,
+      "attributed": 0,
+      "unmeasured": 0
+     },
+     "navownprobe": {
+      "verdict": "DIFFERENTIAL-HARMFUL",
+      "repaired": 1,
+      "reclassified": 10,
+      "created": 33,
+      "newDefect": 33,
+      "attributed": 0,
+      "unmeasured": 0
+     },
+     "overlapprobe": {
+      "verdict": "DIFFERENTIAL-HARMFUL",
+      "repaired": 0,
+      "reclassified": 0,
+      "created": 1511,
+      "newDefect": 79,
+      "attributed": 0,
+      "unmeasured": 1432
+     }
+    },
+    "scope": "ordersweep's own classification, verbatim, about the probes named and the population and state they ran in"
+   }
+  }
+ },
+ "reviewArm": "candidate-01",
+ "manualDecisions": [],
+ "unassessed": {
+  "statesNotExplored": [
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "baseline",
+    "subject": "disabled-singletons",
+    "kind": "class",
+    "code": "disabled-singletons",
+    "reason": "Initially disabled references that no enable parent names are not switches; nothing flips them as a set.",
+    "count": 5139
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "baseline",
+    "subject": "player-parent",
+    "kind": "class",
+    "code": "player-parent",
+    "reason": "References whose enable parent is the player change with the player, not with a switch.",
+    "count": 2269
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "baseline",
+    "subject": "combinations",
+    "kind": "class",
+    "code": "combinations",
+    "reason": "Combinations of switches other than one quest stage's joint flip (stages in sequence, a scene or event flipping several, unrelated switches together) are not enumerated; their extent is unknown, not empty.",
+    "count": null
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "candidate-01",
+    "subject": "disabled-singletons",
+    "kind": "class",
+    "code": "disabled-singletons",
+    "reason": "Initially disabled references that no enable parent names are not switches; nothing flips them as a set.",
+    "count": 5270
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "candidate-01",
+    "subject": "player-parent",
+    "kind": "class",
+    "code": "player-parent",
+    "reason": "References whose enable parent is the player change with the player, not with a switch.",
+    "count": 2420
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "candidate-01",
+    "subject": "combinations",
+    "kind": "class",
+    "code": "combinations",
+    "reason": "Combinations of switches other than one quest stage's joint flip (stages in sequence, a scene or event flipping several, unrelated switches together) are not enumerated; their extent is unknown, not empty.",
+    "count": null
+   }
+  ],
+  "candidatesHeldBack": {
+   "byMaxCandidates": [],
+   "count": 0,
+   "fromManifestBudget": null
+  },
+  "unjudgeablePopulations": [
+   {
+    "checkId": "environment.land-seams",
+    "armId": "baseline",
+    "population": "exterior cells with a LAND",
+    "judged": 52000,
+    "unjudgeable": {
+     "UnreadableLand": 0,
+     "DeclaresNoHeights": 183
+    }
+   },
+   {
+    "checkId": "environment.land-seams",
+    "armId": "baseline",
+    "population": "edge-adjacent pairs",
+    "judged": 102185,
+    "unjudgeable": {
+     "Undecodable": 0,
+     "DeclaresNoHeights": 351
+    }
+   },
+   {
+    "checkId": "environment.land-seams",
+    "armId": "candidate-01",
+    "population": "exterior cells with a LAND",
+    "judged": 52000,
+    "unjudgeable": {
+     "UnreadableLand": 0,
+     "DeclaresNoHeights": 183
+    }
+   },
+   {
+    "checkId": "environment.land-seams",
+    "armId": "candidate-01",
+    "population": "edge-adjacent pairs",
+    "judged": 102185,
+    "unjudgeable": {
+     "Undecodable": 0,
+     "DeclaresNoHeights": 351
+    }
+   },
+   {
+    "checkId": "environment.land-seams",
+    "armId": "candidate-01",
+    "population": "exterior cells with a LAND",
+    "judged": 52000,
+    "unjudgeable": {
+     "UnreadableLand": 0,
+     "DeclaresNoHeights": 183
+    }
+   },
+   {
+    "checkId": "environment.land-seams",
+    "armId": "candidate-01",
+    "population": "edge-adjacent pairs",
+    "judged": 102185,
+    "unjudgeable": {
+     "Undecodable": 0,
+     "DeclaresNoHeights": 351
+    }
+   },
+   {
+    "checkId": "functional.quest-alias-split",
+    "armId": "baseline",
+    "population": "quest aliases (positional resolution)",
+    "judged": 6811,
+    "unjudgeable": {
+     "NonPositionalArm": 9492,
+     "MultiPlacementUniqueActor": 0,
+     "NoAuthoringView": 0,
+     "NoWinningPlacement": 0
+    }
+   },
+   {
+    "checkId": "functional.quest-alias-split",
+    "armId": "candidate-01",
+    "population": "quest aliases (positional resolution)",
+    "judged": 6811,
+    "unjudgeable": {
+     "NonPositionalArm": 9492,
+     "MultiPlacementUniqueActor": 0,
+     "NoAuthoringView": 0,
+     "NoWinningPlacement": 0
+    }
+   },
+   {
+    "checkId": "geometry.declared-dependencies",
+    "armId": "baseline",
+    "population": "rows",
+    "judged": 79602,
+    "unjudgeable": {
+     "unjudgeable": 2351
+    }
+   },
+   {
+    "checkId": "geometry.declared-dependencies",
+    "armId": "candidate-01",
+    "population": "rows",
+    "judged": 79767,
+    "unjudgeable": {
+     "unjudgeable": 2508
+    }
+   },
+   {
+    "checkId": "geometry.navmesh-ownership",
+    "armId": "baseline",
+    "population": "navmesh vertices on LAND (ground)",
+    "judged": 2202296,
+    "unjudgeable": {
+     "CannotTell": 2816,
+     "NoAuthoredGround": 0,
+     "NoLand": 8999
+    }
+   },
+   {
+    "checkId": "geometry.navmesh-ownership",
+    "armId": "candidate-01",
+    "population": "navmesh vertices on LAND (ground)",
+    "judged": 2203142,
+    "unjudgeable": {
+     "CannotTell": 2814,
+     "NoAuthoredGround": 0,
+     "NoLand": 9590
+    }
+   },
+   {
+    "checkId": "geometry.navmesh-ownership",
+    "armId": "candidate-01",
+    "population": "navmesh vertices on LAND (ground)",
+    "judged": 2202296,
+    "unjudgeable": {
+     "CannotTell": 2816,
+     "NoAuthoredGround": 0,
+     "NoLand": 8999
+    }
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "baseline",
+    "population": "base records (strict render geometry)",
+    "judged": 2465,
+    "unjudgeable": {
+     "missing_asset": 46,
+     "partial_geometry": 411,
+     "missing_vertices": 1
+    }
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "baseline",
+    "population": "candidate refs",
+    "judged": 35328,
+    "unjudgeable": {
+     "NoGeometry": 5896,
+     "InvalidTransform": 0,
+     "DegenerateTransform": 0
+    }
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "baseline",
+    "population": "cross-responsible actual-shape queries",
+    "judged": 4872,
+    "unjudgeable": {
+     "MeshQueryUnknown": 1
+    }
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "candidate-01",
+    "population": "base records (strict render geometry)",
+    "judged": 3445,
+    "unjudgeable": {
+     "missing_asset": 51,
+     "partial_geometry": 565,
+     "missing_vertices": 1
+    }
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "candidate-01",
+    "population": "candidate refs",
+    "judged": 50138,
+    "unjudgeable": {
+     "NoGeometry": 7670,
+     "InvalidTransform": 0,
+     "DegenerateTransform": 0
+    }
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "candidate-01",
+    "population": "cross-responsible actual-shape queries",
+    "judged": 10271,
+    "unjudgeable": {
+     "MeshQueryUnknown": 17
+    }
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "candidate-01",
+    "population": "base records (strict render geometry)",
+    "judged": 2468,
+    "unjudgeable": {
+     "missing_asset": 46,
+     "partial_geometry": 411,
+     "missing_vertices": 1
+    }
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "candidate-01",
+    "population": "candidate refs",
+    "judged": 35328,
+    "unjudgeable": {
+     "NoGeometry": 5896,
+     "InvalidTransform": 0,
+     "DegenerateTransform": 0
+    }
+   },
+   {
+    "checkId": "geometry.object-overlap",
+    "armId": "candidate-01",
+    "population": "cross-responsible actual-shape queries",
+    "judged": 4872,
+    "unjudgeable": {
+     "MeshQueryUnknown": 1
+    }
+   },
+   {
+    "checkId": "geometry.route-cut",
+    "armId": "candidate-01",
+    "population": "rows",
+    "judged": 13662,
+    "unjudgeable": {
+     "unjudgeable": 2656
+    }
+   },
+   {
+    "checkId": "loadability.masters-and-order",
+    "armId": "baseline",
+    "population": "target footprints",
+    "judged": 0,
+    "unjudgeable": {
+     "not-loaded-by-this-arm": 2
+    }
+   },
+   {
+    "checkId": "records.cell-attributes",
+    "armId": "candidate-01",
+    "population": "versions of contested cells that do not win (one plugin's copy of one cell)",
+    "judged": 157,
+    "unjudgeable": {
+     "a field the plugins a version was built on hold differently, which is not judged for that version: SkyWright does not guess which of them it was made from (counted per field)": 3038
+    }
+   },
+   {
+    "checkId": "records.contested-fields",
+    "armId": "candidate-01",
+    "population": "versions of contested records other than cells that do not win (one plugin's copy of one record)",
+    "judged": 397,
+    "unjudgeable": {
+     "a read houseCARL marks incomplete": 8,
+     "a field the plugins a version was built on hold differently, which is not judged for that version: SkyWright does not guess which of them it was made from (counted per field)": 53
+    }
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "baseline",
+    "population": "changed references with a box",
+    "judged": 57778,
+    "unjudgeable": {
+     "NoBox": 29,
+     "MarkerPrimitive": 436,
+     "PlacedTrap": 358,
+     "EffectVolume": 485,
+     "TypeOutsideRoles": 131,
+     "OverSizeCap": 1
+    }
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "baseline",
+    "population": "changed placed actors",
+    "judged": 33,
+    "unjudgeable": {
+     "ActorOffNavmesh": 47,
+     "ActorInSolid": 2,
+     "ActorFloating": 3,
+     "ActorBuried": 0,
+     "ActorUnmeasured": 788
+    }
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "baseline",
+    "population": "state-overlap changed obstructing references",
+    "judged": 0,
+    "unjudgeable": {
+     "ActualSurfacePredicateUnavailable": 8554
+    }
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "baseline",
+    "population": "route obstacles",
+    "judged": 1264,
+    "unjudgeable": {
+     "NoNavmesh": 942,
+     "NoGeometry": 0,
+     "Unjudged": 1194
+    }
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "baseline",
+    "population": "contact pairs",
+    "judged": 8050,
+    "unjudgeable": {
+     "Unmeasured": 66
+    }
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "candidate-01",
+    "population": "changed references with a box",
+    "judged": 57838,
+    "unjudgeable": {
+     "NoBox": 29,
+     "MarkerPrimitive": 436,
+     "PlacedTrap": 358,
+     "EffectVolume": 479,
+     "TypeOutsideRoles": 131,
+     "OverSizeCap": 1
+    }
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "candidate-01",
+    "population": "changed placed actors",
+    "judged": 33,
+    "unjudgeable": {
+     "ActorOffNavmesh": 47,
+     "ActorInSolid": 2,
+     "ActorFloating": 3,
+     "ActorBuried": 0,
+     "ActorUnmeasured": 798
+    }
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "candidate-01",
+    "population": "state-overlap changed obstructing references",
+    "judged": 0,
+    "unjudgeable": {
+     "ActualSurfacePredicateUnavailable": 8614
+    }
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "candidate-01",
+    "population": "route obstacles",
+    "judged": 1257,
+    "unjudgeable": {
+     "NoNavmesh": 945,
+     "NoGeometry": 0,
+     "Unjudged": 1197
+    }
+   },
+   {
+    "checkId": "state.conditional-geometry",
+    "armId": "candidate-01",
+    "population": "contact pairs",
+    "judged": 8091,
+    "unjudgeable": {
+     "Unmeasured": 68
+    }
+   }
+  ],
+  "familiesUnsupportedOrManual": [
+   "environment",
+   "functional",
+   "geometry",
+   "runtime"
+  ],
+  "scopeUnmeasured": [
+   {
+    "extent": "script-placement",
+    "why": "a Papyrus script can place, move or delete references at runtime; this probe reads records only, so the placement footprint omits anything a script puts there."
+   },
+   {
+    "extent": "alias-fill",
+    "why": "a quest alias resolves to a reference chosen at runtime, so the actor or object a quest actually moves is not in this footprint."
+   },
+   {
+    "extent": "bos-swaps",
+    "why": "a *_SWAP.ini replaces a reference's base object at load; the record types and model paths counted here are the RECORD's, not the swapped base's."
+   },
+   {
+    "extent": "asset-replacers",
+    "why": "a mod that only ships meshes or textures has no records to enumerate and so no footprint here, though it changes what the game draws; model paths are read off records and never resolved against the VFS."
+   },
+   {
+    "extent": "generated-output",
+    "why": "LOD, occlusion and patcher output generated from an earlier placement is not read, so whether any of it is now stale is outside this measurement."
+   }
+  ],
+  "runtimeObservations": "no runtime observation was supplied to this run: nothing here says what the engine did at play time",
+  "notOptedIn": [
+   "loadability.dangling-references",
+   "loadability.missing-assets",
+   "records.registration-and-dialogue",
+   "geometry.stranded-object",
+   "geometry.load-door",
+   "environment.occlusion"
+  ]
+ },
+ "explicitDecisions": {
+  "select": [
+   "environment.land-seams",
+   "environment.lighting",
+   "environment.water-boundaries",
+   "functional.quest-alias-split",
+   "geometry.declared-dependencies",
+   "geometry.fixture-empty-space",
+   "geometry.navmesh-ownership",
+   "geometry.object-overlap",
+   "geometry.placement-contact",
+   "geometry.route-cut",
+   "loadability.masters-and-order",
+   "patch.candidate-qualification",
+   "patch.order-evaluation",
+   "records.cell-attributes",
+   "records.contested-fields",
+   "state.conditional-geometry",
+   "state.switch-census"
+  ],
+  "selectRaw": [
+   "environment.land-seams",
+   "environment.lighting",
+   "environment.water-boundaries",
+   "functional.quest-alias-split",
+   "geometry.declared-dependencies",
+   "geometry.fixture-empty-space",
+   "geometry.navmesh-ownership",
+   "geometry.object-overlap",
+   "geometry.placement-contact",
+   "geometry.route-cut",
+   "loadability.masters-and-order",
+   "patch.candidate-qualification",
+   "patch.order-evaluation",
+   "records.cell-attributes",
+   "records.contested-fields",
+   "state.conditional-geometry",
+   "state.switch-census"
+  ],
+  "selectImplied": {},
+  "exclude": {},
+  "touched": {
+   "loadability.dangling-references": "not in --select, but the status is not-opted-in (it could not have run anyway)",
+   "loadability.missing-assets": "not in --select, but the status is not-opted-in (it could not have run anyway)",
+   "records.registration-and-dialogue": "not in --select, but the status is not-opted-in (it could not have run anyway)",
+   "geometry.stranded-object": "not in --select, but the status is not-opted-in (it could not have run anyway)",
+   "geometry.load-door": "not in --select, but the status is not-opted-in (it could not have run anyway)",
+   "geometry.terrain-support": "not in --select, but the status is unsupported (it could not have run anyway)",
+   "geometry.bos-overlay": "not in --select, but the status is not-applicable (it could not have run anyway)",
+   "functional.linked-dependencies": "not in --select",
+   "functional.collective-route-connectivity": "not in --select, but the status is unsupported (it could not have run anyway)",
+   "environment.occlusion": "not in --select, but the status is not-opted-in (it could not have run anyway)",
+   "environment.generated-output-regeneration": "not in --select, but the status is manual (it could not have run anyway)",
+   "runtime.crash-performance-appearance": "not in --select, but the status is unsupported (it could not have run anyway)"
+  },
+  "note": "--select narrows what RUNS, never what is PLANNED: a check that was not selected is skipped-user and stays visible, and a required one keeps the evaluation incomplete. An exe name in --select expands to every check that runs it."
+ },
+ "catalogues": [
+  {
+   "checkId": "geometry.declared-dependencies",
+   "armId": "baseline",
+   "count": 130,
+   "unit": "rows",
+   "kind": "catalogue"
+  },
+  {
+   "checkId": "geometry.declared-dependencies",
+   "armId": "candidate-01",
+   "count": 172,
+   "unit": "rows",
+   "kind": "catalogue"
+  },
+  {
+   "checkId": "state.switch-census",
+   "armId": "baseline",
+   "count": 2809,
+   "unit": "rows",
+   "kind": "catalogue"
+  },
+  {
+   "checkId": "state.switch-census",
+   "armId": "candidate-01",
+   "count": 2809,
+   "unit": "rows",
+   "kind": "catalogue"
+  }
+ ],
+ "ledgerCounts": {
+  "blocked(...)": 4,
+  "completed": 31,
+  "manual": 2,
+  "not-applicable": 6,
+  "rejected(...)": 4,
+  "skipped-user": 13,
+  "unsupported": 6
+ }
+}

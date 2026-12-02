@@ -137,8 +137,13 @@ internal static class LauncherView
         PipelineView.WhyNotAlone = WhyNotAlone;
         // while a check runs, its tube's right-click stops it alone (what each Advanced tile's Abort did)
         // a stale press (the check ended after the menu opened) or a second one says what is true, and stops nothing
-        PipelineView.StopAlone = (id, running) => Try(() => L.AbortedChecks.Contains(id) ? StartPage.AlreadyStoppedLine(ProbeNames.Of(id))
-            : !running || L.RunTask is not { IsCompleted: false } ? StartPage.NotRunningLine(ProbeNames.Of(id)) : L.AbortProbe(id));
+        PipelineView.StopAlone = (id, running) =>
+        {
+            Try(() => L.AbortedChecks.Contains(id) ? StartPage.AlreadyStoppedLine(ProbeNames.Of(id))
+                : !running || L.RunTask is not { IsCompleted: false } ? StartPage.NotRunningLine(ProbeNames.Of(id)) : L.AbortProbe(id));
+            _stopSaid = Status.Text;                       // said while the scan runs; cleared once it has ended (Refresh)
+        };
+        PipelineView.SharesWith = id => L.SharingProgram(id).Select(ProbeNames.Of).ToList();
         Grid Row(string label, params UIElement[] els)
         {
             var r = new Grid { Margin = new Thickness(4, 2, 4, 2) };
@@ -214,6 +219,7 @@ internal static class LauncherView
         advanced.Children.Add(Row("Work folder", Work, Browse(Work, () => Try(() => L.SetWorkFolder(Work.Text))), setWork));
         advanced.Children.Add(EditingSwitches.AllowEditing());
         advanced.Children.Add(EditingSwitches.AutoBackups());
+        advanced.Children.Add(EditingSwitches.BackupFolder(() => Instance.Text));
         advanced.Children.Add(DiskLine);
         // the settings only: each check's jobs are on the page (its tube's switch, right-click and tooltip; Details)
         panel.Children.Add(new Expander { Header = "Advanced", Content = advanced, IsExpanded = false, Margin = new Thickness(0, 16, 0, 0),
@@ -378,6 +384,8 @@ internal static class LauncherView
     }
 
     static string? _startedFolder, _followFolder;
+    // the status line's sentence from the last "Stop this check", while the scan it speaks of runs
+    static string? _stopSaid;
     // the channel follows the scan (into view at the start, then the running check) until the modder scrolls by hand
     static bool _follow;
     static DateTime _autoScrollAt;
@@ -406,13 +414,7 @@ internal static class LauncherView
     static StartPage.Buttons Buttons(bool running, bool done, int clashes, bool one, string? blocked) => StartPage.For(running, done, clashes, one, blocked);
 
     /// <summary>Clashes to review per check, from the scan's results when they are the ones open; null otherwise.</summary>
-    static (Dictionary<string, int> Per, int Total)? Clashes()
-    {
-        if (L.RunBundle is not { } rb || Shell.Bundle is not { } ob
-            || !string.Equals(System.IO.Path.GetFullPath(ob.Dir), System.IO.Path.GetFullPath(rb), StringComparison.OrdinalIgnoreCase)) return null;
-        var per = ob.Checks.Where(c => c.State == "ran" && c.Rows is not null).ToDictionary(c => c.CheckId, c => c.Rows!.Value, StringComparer.OrdinalIgnoreCase);
-        return (per, per.Values.Sum());
-    }
+    static (Dictionary<string, int> Per, int Total)? Clashes() => L.Clashes();
 
     static Hyperlink Link(string text, Action act)
     {
@@ -448,6 +450,8 @@ internal static class LauncherView
         // the lines: before, while scanning, finished, stopped, failed
         string? first = null, second = null; bool details = true, include = false;
         var scope = ScanPipeline.Scope(L.ScopeNote);
+        // the checks that found clashes, counted once for the finished line and Details' tally
+        int withClashes = StartPage.WithClashes(m, clashes);
         if (running)
         {
             int mods = L.ScanMods.Count;
@@ -455,11 +459,7 @@ internal static class LauncherView
             first ??= m.Phase == "preparing" ? $"Reading what {mod} {(mods > 1 ? "change" : "changes")}." : null;
             // while it runs, only the count: the main button is Stop now, so there is nothing to tick for
         }
-        else if (done)
-        {
-            int withClashes = clashes?.Per.Count(kv => kv.Value > 0) ?? m.Checks.Count(c => c.Result == "found something");
-            first = StartPage.FinishedLine(mod, m, withClashes, clashes?.Total);
-        }
+        else if (done) first = StartPage.FinishedLine(mod, m, withClashes, clashes?.Total);
         else if (L.RunState == "aborted") first = StartPage.StoppedLine(m.Done, m.Planned);
         else if (L.RunState == "refused") first = StartPage.FailedLine;
         else if (one) first = StartPage.ReadyLine(L.Mods.Count(x => x.Selected));
@@ -497,13 +497,21 @@ internal static class LauncherView
         if (_started is { } st && _startedFolder == L.RunFolder) said.Add(st);
         if (!running && L.RunState == "refused" && L.RunRefusal is { } why) said.Add("What the scan said when it stopped: " + why);
         else if (!running && RunLine.Text.Length > 0) said.Add(RunLine.Text);
-        // a check runcontrol refused by design: runcontrol's own sentence, read from its receipt; a check that did not
-        // finish: the page's own sentence (the reason is in the log)
+        // a finished scan: what every check did, counted as the finished line counts it, and what checks could not judge
+        if (done)
+        {
+            said.Add(StartPage.TallyLine(m, withClashes));
+            if (StartPage.UnjudgedLine(L.RunUnjudged, L.RunFolder is { } f ? Path.Combine(f, "run", "evaluation", "STATUS.md") : null) is { } uj) said.Add(uj);
+        }
+        // a check runcontrol refused by design: runcontrol's own sentence, read from its receipt; a check that ended without a
+        // result: what happened and what to try, in the page's own sentence for the scan's reason (CheckEnds)
         foreach (var c in m.Checks.Where(c => c.State == "blocked")) said.Add(StartPage.BlockedLine(c.Name, c.Why));
-        foreach (var c in m.Checks.Where(c => c.State == "failed")) said.Add(StartPage.UnfinishedLine(c.Name));
+        foreach (var c in m.Checks.Where(c => c.State == "failed")) said.Add(StartPage.EndedLine(c));
+        if (L.RunFolder is { } rf && m.Checks.Any(c => c.State == "failed")) said.Add(StartPage.LogsLine(rf));
         // an unfinished search Continue cannot reach in this window (a scene holds it): say so, and what can be done
         if (!running && L.CanContinue && !L.CanContinueHere) said.Add(StartPage.UnfinishedSearchLine);
         if (L.ScanLog is { } log) said.Add("The scan's whole output is in " + log + ".");
+        if (running && L.Untied is { } untied) said.Add(untied);
         if (NotHereLine() is { } nh) said.Add(nh);
         DetailsText.Text = string.Join(Environment.NewLine + Environment.NewLine, said);
         DetailsText.Visibility = _details && details && first is not null && said.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -547,6 +555,8 @@ internal static class LauncherView
             Settings.Text = L.SettingsNote ?? "";
             Settings.Visibility = L.SettingsNote is null ? Visibility.Collapsed : Visibility.Visible;
             bool running = L.RunTask is { IsCompleted: false };
+            // "Stop this check"'s sentence ("…; the rest of the scan goes on") is about a scan going on: gone once it has ended
+            if (!running && _stopSaid is { } ss) { if (Status.Text == ss) Status.Text = ""; _stopSaid = null; }
             var ticked = L.Mods.Where(m => m.Selected).ToList();
             // every ticked mod, enabled or disabled, is checked together (the owner's option A for Include some)
             bool one = StartPage.CanStart(ticked.Count, L.Instance is not null);
@@ -565,13 +575,24 @@ internal static class LauncherView
                 "running" => (L.PipelineLine() ?? "running: " + (L.RunLine ?? "started")) + (L.PrepNote is { } pn ? Environment.NewLine + pn : "") + (L.ScopeNote is { } sn ? Environment.NewLine + sn : ""),
                 "refused" => L.RunRefusal ?? "",
                 "aborted" => L.RunRefusal ?? "aborted",
-                "done" => (L.CanContinue ? "partial results: " : "done: ") + (L.RunTally is { } tl ? tl + "; " : "") + "the results are open in the Conflicts tab" + (L.RunBundle is { } b ? $" ({b})" : "") + (L.PrepNote is { } pd ? Environment.NewLine + pd : "") + (L.ScopeNote is { } sd ? Environment.NewLine + sd : ""),
+                // what each check did is Details' tally from the channel's own model (ShowScan), not the disposition's count
+                "done" => StartPage.DoneRunLine(L.CanContinue, L.CanContinueHere, L.RunBundle, AnyResult()),
+                // the preparation and scope lines are Details' own, said once there (review of round 5, should-fix 8)
                 _ => "",
             };
             RunLine.Visibility = RunLine.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             ShowScan(running, one);
         }
         finally { _filling = was; }
+    }
+
+    /// <summary>Whether any check of the finished scan has a result (the channel's own model); null when no scan folder is
+    /// known or its files cannot be read.</summary>
+    static bool? AnyResult()
+    {
+        if (L.RunFolder is null) return null;
+        try { return L.Pipeline().Checks.Any(c => c.State == "done"); }
+        catch (InvalidOperationException) { return null; }
     }
 
     /// <summary>Why a check cannot run on its own now, in one sentence, or null (its tube's "Run only this check").</summary>
@@ -629,7 +650,7 @@ internal static class StartPage
     internal const string AgainNote = "To check again, close SkyWright and open it again; this window keeps this scan's results open.";
     internal const string ScanNote = "To start a scan, close SkyWright and open it again; this window has results open.";
     /// <summary>The failed state's one sentence; what the scan itself said is behind Details with its log.</summary>
-    internal const string FailedLine = "The scan stopped before it finished; Details has what it said and its log, and the button starts a new scan.";
+    internal const string FailedLine = "The scan ended with an error; Details has what it said and its log, and the button starts a new scan.";
 
     /// <summary>What Include some says: tick the disabled mods to check together with the scan's mod, and the main button
     /// checks every ticked mod together; the disabled mods the scan named are listed. <paramref name="review"/>: the main
@@ -664,7 +685,7 @@ internal static class StartPage
     /// window: Continue cannot act here, and a SkyWright opened again does not know this scan (its run folder is set only by
     /// the scan it starts), so the only way on is a new search.</summary>
     internal static readonly string UnfinishedSearchLine =
-        $"\"{ProbeNames.Of("environment.occlusion")}\" did not finish its search; it cannot be continued while these results are open, nor after SkyWright is opened again, so to search further close SkyWright, open it again and try it again from Details.";
+        $"\"{ProbeNames.Of("environment.occlusion")}\" used up its search allowance before it had searched everywhere; it cannot be continued while these results are open, nor after SkyWright is opened again, so to search further close SkyWright, open it again and try it again from Details.";
 
     /// <summary>Details' sentence on the scan the main button started.</summary>
     internal static string StartedLine(int checks, string mod, string folder) =>
@@ -679,14 +700,39 @@ internal static class StartPage
     /// <summary>"Stop this check" pressed again on a check already stopped.</summary>
     internal static string AlreadyStoppedLine(string title) => $"\"{title}\" is already stopped.";
 
-    /// <summary>Details' line on a check that did not finish (a crash, or a blocked(...) that is a failure): the page's own
-    /// sentence; runcontrol's reason stays in the scan's log.</summary>
-    internal static string UnfinishedLine(string title) => $"\"{title}\" did not finish; the scan's log has the reason.";
+    /// <summary>Details' line on a check that ended without a result (a crash, an error, or a blocked(...) that is a
+    /// failure): what happened and what to try, the page's own sentence for the scan's reason (<see cref="CheckEnds"/>);
+    /// runcontrol's own sentence stays in the scan's log.</summary>
+    /// <summary>Details' line on where each check's own log is (the check sentences' "its log (Details says where)"):
+    /// runcontrol writes each check's output under the scan's evaluation folder, the side-by-side checks' in each pass of its
+    /// sweep folder, and its reason for every check in the ledger. The scan's own log (pipeline.log) lists its stages only.</summary>
+    internal static string LogsLine(string runFolder)
+    {
+        var eval = Path.Combine(runFolder, "run", "evaluation");
+        return $"Each check's own log is in {Path.Combine(eval, "logs")} (for the checks run side by side with and without the ticked mods, in {Path.Combine(eval, "sweep")}, in each pass's logs folder); the scan's reason for every check is in {Path.Combine(eval, "ledger.json")}.";
+    }
+
+    /// <summary>The line under the buttons once a scan is done: where its results are, and, when the search for wrongly hidden
+    /// objects used up its allowance and Continue can act here, what is left and what continues it (never a bare "partial";
+    /// when Continue cannot act here Details says so, <see cref="UnfinishedSearchLine"/>).
+    /// <paramref name="anyResult"/>: whether any check of the scan has a result (false: none has, so the Conflicts tab shows
+    /// nothing from it; null: not known, as before a scan's own files are read).</summary>
+    internal static string DoneRunLine(bool canContinue, bool continueHere, string? bundle, bool? anyResult = null) => anyResult == false
+        ? "Done: no check has a result, so the Conflicts tab shows nothing from this scan" + (bundle is { } nb ? $" (its files: {nb})" : "") + "."
+        : "Done: the results are open in the Conflicts tab" + (bundle is { } b ? $" ({b})" : "")
+          + (canContinue && continueHere ? $". \"{ProbeNames.Of("environment.occlusion")}\" used up its search allowance before it had searched everywhere: Continue searches further." : "");
+
+    /// <summary>The checks that found clashes, counted once for the finished line, Details' tally and the state tools: per
+    /// check from the open results when this scan's are open, else the channel's own word.</summary>
+    internal static int WithClashes(PipeModel m, (Dictionary<string, int> Per, int Total)? clashes) =>
+        clashes?.Per.Count(kv => kv.Value > 0) ?? m.Checks.Count(c => c.Result == "found something");
+
+    internal static string EndedLine(PipeCheck c) => (c.End ?? CheckEnds.For("failed", c.Name)).Sentence;
 
     /// <summary>The line under the buttons once a scan has finished (<paramref name="clashes"/>: the clashes to review when
     /// the results are open, else null and <paramref name="withClashes"/> counts the checks that found something). Whenever a
-    /// check could not run here or did not finish, the same sentence says how many; when none finished, it says only that
-    /// (never "No check found a clash" for a scan in which nothing was measured).</summary>
+    /// check could not run here or ended without a result, the same sentence says how many and how each ended (in its tube's
+    /// words); when none finished, it says only that (never "No check found a clash" for a scan in which nothing was measured).</summary>
     internal static string FinishedLine(string mod, PipeModel m, int withClashes, int? clashes)
     {
         int refused = m.Checks.Count(c => c.State == "blocked"), unfinished = m.Checks.Count(c => c.State == "failed"), stopped = m.Checks.Count(c => c.State == "stopped");
@@ -694,13 +740,58 @@ internal static class StartPage
             : withClashes == 0 ? $"No check found anything between {mod} and your load order." : $"{withClashes} check{(withClashes == 1 ? "" : "s")} found something between {mod} and your load order.";
         int not = refused + unfinished + stopped;
         if (not == 0) return found;
-        var parts = new[] { (refused, "could not run here"), (unfinished, "did not finish"), (stopped, stopped == 1 ? "was stopped" : "were stopped") }
-            .Where(p => p.Item1 > 0).Select(p => $"{p.Item1} {p.Item2}").ToList();
-        string list = parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
-        if (not >= m.Planned) return $"None of the {m.Planned} checks finished on {mod}: {list}.";
-        // the first count names what it counts: "1 check could not run here and 2 did not finish"
+        var parts = Others(m);
+        string list = And(parts);
+        // one check alone: "The one check on X has no result: it found no program to run."
+        if (not >= m.Planned && m.Planned == 1) return $"The one check on {mod} has no result: it {list[2..]}.";
+        if (not >= m.Planned) return $"None of the {m.Planned} checks has a result on {mod}: {list}.";
+        // the first count names what it counts: "1 check could not run here and 2 ended with an error"
         int sp = list.IndexOf(' ');
         return found.TrimEnd('.') + "; " + list[..sp] + (list.StartsWith("1 ", StringComparison.Ordinal) ? " check" : " checks") + list[sp..] + ".";
+    }
+
+    /// <summary>The checks with no result, counted the way the finished line counts them: "1 could not run here", one part
+    /// per way of ending without a result (its tube's words), "2 were stopped".</summary>
+    static List<string> Others(PipeModel m)
+    {
+        int refused = m.Checks.Count(c => c.State == "blocked"), stopped = m.Checks.Count(c => c.State == "stopped");
+        var ended = m.Checks.Where(c => c.State == "failed").GroupBy(c => c.End?.Word ?? "ended without a result").Select(g => (g.Count(), g.Key));
+        return new[] { (refused, "could not run here") }.Concat(ended).Append((stopped, stopped == 1 ? "was stopped" : "were stopped"))
+            .Where(p => p.Item1 > 0).Select(p => $"{p.Item1} {p.Item2}").ToList();
+    }
+
+    static string And(IReadOnlyList<string> parts) => parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
+
+    /// <summary>Details' count of what every check of a finished scan did, from the same model and the same count of checks
+    /// with clashes as the finished line (<see cref="FinishedLine"/>), so the two always agree.</summary>
+    internal static string TallyLine(PipeModel m, int withClashes)
+    {
+        int done = m.Checks.Count(c => c.State == "done");
+        var parts = new List<string>();
+        if (withClashes > 0) parts.Add($"{withClashes} found clashes");
+        if (done - withClashes > 0) parts.Add($"{done - withClashes} found nothing");
+        parts.AddRange(Others(m));
+        return parts.Count == 0 ? $"None of the {m.Planned} checks has a result." : $"Of the {m.Planned} check{(m.Planned == 1 ? "" : "s")}, {And(parts)}.";
+    }
+
+    /// <summary>Details' line on what the checks of a finished scan could not judge, in the modder's words
+    /// (<see cref="ProbeNames.Population"/>); what has no plain name here is left to the scan's log. Null when every check
+    /// judged everything it read.</summary>
+    internal static string? UnjudgedLine(IReadOnlyList<(string Check, List<(string Population, long Count)> Populations)> unjudged, string? status = null)
+    {
+        if (unjudged.Count == 0) return null;
+        static string N(long n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        var each = unjudged.Select(u =>
+        {
+            var named = u.Populations.Where(p => ProbeNames.Population(p.Population, u.Check) is not null).Select(p => $"{N(p.Count)} {ProbeNames.Population(p.Population, u.Check)}").ToList();
+            // a population with no plain name here: its count, without a name the page cannot vouch for
+            long other = u.Populations.Where(p => ProbeNames.Population(p.Population, u.Check) is null).Sum(p => p.Count);
+            if (other > 0) named.Add($"{N(other)} {(named.Count == 0 ? "" : "more ")}item{(other == 1 ? "" : "s")} it does not name");
+            return $"{ProbeNames.Of(u.Check)}: {And(named)}";
+        });
+        // the scan's STATUS.md lists every population by the check's own reason (pipeline.log does not)
+        return "What some checks could not judge, so those were not checked for clashes: " + string.Join("; ", each) + "."
+               + (status is null ? "" : $" {status} lists each by the check's own reason.");
     }
 
     internal const string BlockedTip ="This window keeps a scan's results open, so a new scan needs SkyWright closed and opened again.";

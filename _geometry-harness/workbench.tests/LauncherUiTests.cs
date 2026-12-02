@@ -88,7 +88,8 @@ public sealed class LauncherUiTests : IDisposable
         File.AppendAllLines(Path.Combine(store, "history.jsonl"), new[] { JsonSerializer.Serialize(bad, RunContract.Json), JsonSerializer.Serialize(good, RunContract.Json) });
         var mixed = ProbeRuns.Of(store, "aprobe", aborted: false, runEnded: true, DateTimeOffset.UtcNow, first: null);
         Assert.Equal("failed", mixed.State);
-        Assert.Contains("1 of 3 runs did not finish (exit code 1)", mixed.Line);
+        Assert.Contains("1 of 3 runs ended with exit code 1;", mixed.Line);   // review of round 8, must-fix 2: an exit code is not a refusal
+        Assert.DoesNotContain("Refused", mixed.Line);   // review of round 7, should-fix 6: never the record's outcome name
     }
 
     [Fact]
@@ -107,8 +108,8 @@ public sealed class LauncherUiTests : IDisposable
         File.WriteAllText(Path.Combine(ev, "receipts", "c.json"), """{"result": {"coverage": [{"Judged": 1, "Unjudgeable": {}}]}}""");
         var x = ProbeRuns.Verdict(ev, "c.x")!;
         Assert.Equal("done", x.State);
-        Assert.Contains("without the selected mods: loads; the selected plugins are not in it, so they were not checked there", x.Line);
-        Assert.Contains("with the selected mods: nothing found", x.Line);
+        Assert.Contains("without the ticked mods: loads; the ticked mods' plugins are not in it, so they were not checked there", x.Line);
+        Assert.Contains("with the ticked mods: nothing found", x.Line);
         var y = ProbeRuns.Verdict(ev, "c.y")!;
         Assert.Equal("failed", y.State);
         Assert.Contains("exit code 1", y.Line);
@@ -129,7 +130,7 @@ public sealed class LauncherUiTests : IDisposable
               "c.n__candidate-01__reverse": {"checkId": "c.n", "armId": "candidate-01", "part": "reverse", "status": "completed", "detector": "finding"}}}
             """);
         var v = ProbeRuns.Verdict(ev, "c.n")!;
-        Assert.Equal("done. without the selected mods: found something; with the selected mods: nothing found.", v.Line);
+        Assert.Equal("done. without the ticked mods: found something; with the ticked mods: nothing found.", v.Line);
         // a check with nothing to measure on one setup is not a failure (the lab's route-cut tile read "failed")
         File.WriteAllText(Path.Combine(ev, "ledger.json"), """
             {"entries": {
@@ -138,7 +139,7 @@ public sealed class LauncherUiTests : IDisposable
             """);
         var r = ProbeRuns.Verdict(ev, "c.r")!;
         Assert.Equal("done", r.State);
-        Assert.Equal("done. without the selected mods: not applicable; with the selected mods: found something.", r.Line);
+        Assert.Equal("done. without the ticked mods: not applicable; with the ticked mods: found something.", r.Line);
     }
 
     [Fact]
@@ -320,8 +321,10 @@ public sealed class LauncherUiTests : IDisposable
         Assert.Equal("Missing masters and load order", ProbeNames.Of("loadability.masters-and-order"));
         Assert.Equal("Base Object Swapper swaps", ProbeNames.Of("geometry.bos-overlay"));
         Assert.Equal("Objects that switch on and off", ProbeNames.Of("state.switch-census"));
-        Assert.Equal("Objects left floating in removed rooms", ProbeNames.Of("geometry.fixture-empty-space"));
-        Assert.Equal("Quest markers and objects moved apart", ProbeNames.Of("functional.quest-alias-split"));
+        // the owner's words of 2026-12-01 (decisions row 193), in the page's sentence case
+        Assert.Equal("Orphaned objects", ProbeNames.Of("geometry.fixture-empty-space"));
+        Assert.Equal("Quest markers and objects", ProbeNames.Of("functional.quest-alias-split"));
+        Assert.Equal("Pathing impediments", ProbeNames.Of("functional.collective-route-connectivity"));
         // no word a lay modder would have to look up, in a title or in the description that is its tube's tooltip
         var banned = new[] { "probe", "fixture", "piece", "alias", "census", "host", "dependent", "XESP", "emit", "arm " };
         foreach (var c in Launcher.Registry())

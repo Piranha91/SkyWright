@@ -9,8 +9,16 @@ Advanced on the Start page and turn on **Allow editing**; the edit scene's **Wri
 place the objects you moved, beside "a new patch". The game's own files (Skyrim.esm, Update.esm, the DLC, Creation Club
 files), plugins not in the profile's load order, plugins outside the instance's mods and overwrite folders, and read-only
 or open files are always refused. With **Auto backups** on (the default), SkyWright first saves a copy of the plugin to
-`overwrite\SkyWright Backups\<mod folder>\<plugin>.backup.<date_time>` (xEdit's naming; MO2 shows it under Overwrite, and
-neither the game nor MO2 loads it) and checks the copy is identical before changing anything. A plugin is written into
+`<instance>\SkyWright Backups\<mod folder>\<plugin>.backup.<date_time>` (xEdit's naming; outside MO2's mods and overwrite
+folders, so neither the game nor MO2 loads or shows it; **Backup folder** under Advanced chooses another folder, never one
+inside MO2's mods, overwrite or profiles folders or the game's Data folder) and checks the copy is identical before changing
+anything. SkyWright never deletes a backup. Backups made before this version are in `overwrite\SkyWright Backups`, where
+they stay until you move them. While a write runs, a small record `<plugin>.writing.json` sits beside its backup; if
+it is still there when a scene opens (SkyWright ended while the write ran, showing or putting back the write failed, the
+session file could not be saved, or the record itself could not be removed), the scene names the plugin, says whether it is
+as it was before that write, and gives the backup to copy back, until you delete that record. A record whose plugin holds
+nothing of its write is removed by itself, and one left because the session file could not be saved goes at the next save
+that succeeds. A plugin is written into
 only for the objects it wins in the load order: if a later plugin places one of them, the whole write is refused and the
 banner names that plugin. If a write fails after the plugin has changed, SkyWright puts the plugin back from the backup at
 once and says so. Revert on a written object takes back that whole write by returning the plugin to the backup, newest

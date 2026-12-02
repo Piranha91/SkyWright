@@ -11,8 +11,9 @@ internal sealed record PipePlanned(string Id, string Name, bool Sweep, string? E
 
 /// <summary>One run of a check on one load-order setup. State: waiting, running, done, failed, stopped, or na (the check
 /// has nothing to measure on that setup). Fraction is set only from a probe's own counter with a total (never made up);
-/// Count says that counter in words; Seconds is the run's time (so far, while running); Exe is the probe going now.</summary>
-internal sealed record PipeRun(string State, double Seconds = 0, double? Fraction = null, string? Count = null, string? Exe = null, string? Pass = null)
+/// Count says that counter in words; Seconds is the run's time (so far, while running); Exe is the probe going now. End: on
+/// a failed run, the scan's reason for it (<see cref="CheckEnds"/>), or null.</summary>
+internal sealed record PipeRun(string State, double Seconds = 0, double? Fraction = null, string? Count = null, string? Exe = null, string? Pass = null, string? End = null, string? EndDetail = null)
 {
     internal static readonly PipeRun Waiting = new("waiting");
     internal bool Settled => State is "done" or "na";
@@ -21,11 +22,11 @@ internal sealed record PipeRun(string State, double Seconds = 0, double? Fractio
 /// <summary>One check in the channel with its two runs (without the selected mods, with them). State: waiting, running,
 /// done, failed, stopped, blocked (runcontrol refused it by design here, <see cref="ScanPipeline.RefusedByDesign"/>; any
 /// other blocked(...) is failed) or bypass. Found is the number of clashes to review once the run's results are open;
-/// Result is the run's own word when no count is known ("found something", "nothing found", "could not run here", "did
-/// not finish"). Why is runcontrol's own sentence on a refused check, read from its receipt (the sentence's one owner);
-/// null otherwise.</summary>
+/// Result is the run's own word when no count is known ("found something", "nothing found", "could not run here", or how
+/// it ended without a result, <see cref="CheckEnd.Word"/>). Why is runcontrol's own sentence on a refused check, read from
+/// its receipt (the sentence's one owner); null otherwise. End: how a failed check ended, in the page's own words.</summary>
 internal sealed record PipeCheck(string Id, string Name, bool Sweep, string State, PipeRun Without, PipeRun With, string? Bypass, string? Result = null, int? Found = null,
-    string? Why = null);
+    string? Why = null, CheckEnd? End = null);
 
 /// <summary>The whole scan as the channel draws it. Phase: ready, preparing, checking, collecting, done, stopped or failed.
 /// PrepPart is the preparation step going now (0..3: reading the mods, setting up the load orders, checking they load,
@@ -173,11 +174,13 @@ internal static class ScanPipeline
             var open = recs.FirstOrDefault(r => r.EndedUtc is null);
             int closed = recs.Count(r => r.EndedUtc is not null);
             string? pass = parts > 1 ? $"pass {Math.Min(parts.Value, closed + 1)} of {parts}" : null;
-            // an open record whose process is gone did not finish (a crash, or a scan that ended without closing it)
-            if (open is not null && !stopped && (ended || !ProbeRuns.Alive(open))) return new PipeRun("failed", recs.Where(r => r.EndedUtc is not null).Sum(r => r.WallSeconds));
+            // an open record whose process is gone: once the scan has ended, it was ended with the scan (runcontrol runs each
+            // check in a job object that ends it with the scan, ChildRunner.cs); while the scan still runs, it crashed
+            if (open is not null && !stopped && (ended || !ProbeRuns.Alive(open)))
+                return new PipeRun("failed", recs.Where(r => r.EndedUtc is not null).Sum(r => r.WallSeconds), End: ended ? CheckEnds.ScanEnded : CheckEnds.Crashed);
             if (open is not null) return Running(open, pass) with { Seconds = recs.Where(r => r.EndedUtc is not null).Sum(r => r.WallSeconds) + (now - open.StartedUtc).TotalSeconds };
             double wall = recs.Sum(r => r.WallSeconds);
-            if (recs.Any(r => r.Outcome is not (RunOutcome.Ok or RunOutcome.Unknown))) return new PipeRun("failed", wall);
+            if (recs.Any(r => r.Outcome is not (RunOutcome.Ok or RunOutcome.Unknown))) return new PipeRun("failed", wall, End: "failed");
             if (parts is null) return new PipeRun(ended ? "stopped" : "waiting", wall);
             if (closed < parts) return new PipeRun(ended ? "stopped" : "running", wall, Pass: pass);
             return new PipeRun("done", wall);
@@ -195,10 +198,14 @@ internal static class ScanPipeline
             // check; any other blocked(...) is a failure and falls through to "failed"
             if (rows.All(r => RefusedByDesign(r.Status) || r.Status is "not-applicable" or "skipped-user" or "not-opted-in" or "excluded")) return new PipeRun("blocked", fromRecords.Seconds);
             if (rows.All(r => r.Status is "completed" or "reused" or "not-applicable")) return fromRecords with { State = "done", Fraction = null, Count = null, Pass = null };
-            return fromRecords with { State = "failed" };
+            // the scan's own reason: a row's status that is neither a result nor a refusal, the one where the trouble began
+            var bad = rows.Where(r => r.Status is not ("completed" or "reused" or "not-applicable" or "skipped-user" or "not-opted-in" or "excluded") && !RefusedByDesign(r.Status))
+                          .OrderBy(r => CheckEnds.Rank(r.Status)).ThenBy(r => r.Part is null or "arm" ? 0 : 1).FirstOrDefault();
+            return fromRecords with { State = "failed", End = bad?.Status ?? fromRecords.End, EndDetail = bad is null ? fromRecords.EndDetail : bad.Detail };
         }
 
         var checks = new List<PipeCheck>();
+        var reasons = new Dictionary<string, (string Reason, string? Detail, string? Side)>(StringComparer.Ordinal);
         foreach (var p in InFileOrder(plan, ledger, pf.SweepProbes, all))
         {
             if (p.Bypass is not null) { checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, "bypass", PipeRun.Waiting, PipeRun.Waiting, p.Bypass)); continue; }
@@ -243,12 +250,51 @@ internal static class ScanPipeline
                 if (without.State is "failed" or "running") without = new PipeRun("stopped", without.Seconds);
                 if (with.State is "failed" or "running") with = new PipeRun("stopped", with.Seconds);
             }
-            string? result = state is "done" or "failed" or "blocked" ? Result(rows) : null;
+            // the scan has ended on its own and this check never got its result: a check left waiting was never started, one
+            // whose runs stopped with the scan (not by the modder) was cut off; both are said, never left out
+            bool mine = stoppedChecks?.Contains(p.Id, StringComparer.OrdinalIgnoreCase) == true;
+            string? endReason = null;
+            if (ended && !stopped && !mine && state is "waiting" or "stopped")
+                (state, endReason) = ("failed", state == "waiting" && without.State is "waiting" or "na" && with.State is "waiting" or "na" ? CheckEnds.NotReached : CheckEnds.ScanEnded);
             // why runcontrol refused it: the receipt's own sentence (runcontrol owns it; it is read, never copied here), only
             // for a refusal by design; a failure's note is the log's, not the page's
             string? why = state == "blocked" ? rows.Where(r => RefusedByDesign(r.Status) && r.ReceiptPath is not null)
                 .Select(r => Cached(Path.Combine(runDir, "evaluation", r.ReceiptPath!), ReceiptNote)).FirstOrDefault(n => n.Length > 0) : null;
-            checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, state, without, with, null, result, state == "done" && found is not null && found.TryGetValue(p.Id, out var n) ? n : null, why));
+            // lighting's refusal also covers a plugin header that cannot be read: that is a failure, said in its own sentence
+            string? unreadable = CheckEnds.UnreadableHeader(why);
+            if (unreadable is not null) (state, why, endReason) = ("failed", null, rows.First(r => RefusedByDesign(r.Status)).Status);
+            CheckEnd? end = null;
+            if (state == "failed")
+            {
+                // the reason where the trouble began: a setup's own reason before one that only lacks the other setup's result
+                // and which of the two load orders that reason is on: the one without the ticked mods (picked first on an
+                // equal rank) or the one with them, from the row itself
+                string? endDetail = null, side = null;
+                if (endReason is null)
+                {
+                    var from = new[] { without, with }.Where(r => r.End is not null).OrderBy(r => CheckEnds.Rank(r.End!)).FirstOrDefault();
+                    (endReason, endDetail) = (from?.End ?? "failed", from?.EndDetail);
+                    side = from is null ? null : ReferenceEquals(from, without) ? CheckEnds.Without : CheckEnds.With;
+                }
+                reasons[p.Id] = (endReason, endDetail, side);
+                end = CheckEnds.For(endReason, p.Name, unreadable, endDetail, side: side);
+            }
+            // the result says what the tube says: a refusal reads "could not run here" also beside a setup that completed
+            string? result = state switch { "failed" => end!.Word, "blocked" => "could not run here", "done" => Result(rows), _ => null };
+            checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, state, without, with, null, result, state == "done" && found is not null && found.TryGetValue(p.Id, out var n) ? n : null, why, end));
+        }
+        // a check blocked on an earlier one: its sentence says how that one ended here (switched off, stopped, without a
+        // result), read from the earlier check's own state once every check has one
+        for (int k = 0; k < checks.Count; k++)
+        {
+            var c = checks[k];
+            if (c.End?.Kind != "prerequisite" || !reasons.TryGetValue(c.Id, out var why) || CheckEnds.First(why.Reason) is not { } pre) continue;
+            var earlier = checks.FirstOrDefault(x => x.Id == pre);
+            string? firstState = earlier is null ? null
+                : earlier.State == "bypass" ? "off"
+                : earlier.State == "stopped" ? "stopped"
+                : earlier.State is "failed" or "blocked" ? "failed" : null;
+            if (firstState is not null) checks[k] = c with { End = CheckEnds.For(why.Reason, c.Name, null, why.Detail, firstState, why.Side) };
         }
         int doneCount = checks.Count(c => c.State is "done" or "failed" or "blocked" || c.State == "stopped" && stoppedChecks?.Contains(c.Id, StringComparer.OrdinalIgnoreCase) == true);
         int planned2 = checks.Count(c => c.State != "bypass");
@@ -264,15 +310,10 @@ internal static class ScanPipeline
     }
 
     /// <summary>The run's word on a finished check, from its ledger rows with the selected mods: "found something" when a
-    /// row found something, else "nothing found".</summary>
-    static string? Result(IReadOnlyList<Row> rows)
-    {
-        if (rows.Count == 0) return null;
-        var other = rows.Where(r => r.Status is not ("completed" or "reused" or "not-applicable" or "skipped-user" or "not-opted-in" or "running")).ToList();
-        if (other.Count > 0 && other.All(r => RefusedByDesign(r.Status)) && !rows.Any(r => r.Status is "completed" or "reused")) return "could not run here";
-        if (other.Count > 0) return "did not finish";
-        return rows.Any(r => r.Arm != "baseline" && r.Detector == "finding") ? "found something" : "nothing found";
-    }
+    /// row found something, else "nothing found". Read only for a check whose state is done (a refused or failed check's
+    /// result follows its state).</summary>
+    static string? Result(IReadOnlyList<Row> rows) =>
+        rows.Count == 0 ? null : rows.Any(r => r.Arm != "baseline" && r.Detector == "finding") ? "found something" : "nothing found";
 
     /// <summary>A ledger status runcontrol gives a check it refused to start (<c>blocked(…)</c>).</summary>
     static bool Blocked(string status) => status.StartsWith("blocked(", StringComparison.Ordinal);
@@ -281,7 +322,8 @@ internal static class ScanPipeline
     /// is that check's answer here, not a failure. runcontrol owns each reason and writes it (lighting-arrangements:
     /// <c>_geometry-harness/runcontrol/LightingArrangements.cs</c>, <c>Fill</c>); its ledger and receipt carry no field that
     /// tells a refusal from a failure, so this is the one list of them. Every other blocked(...) (a failed prerequisite, a
-    /// missing program, no target, uncontained, a missing payload, a changed input, an unreadable census) did not finish.</summary>
+    /// missing program, no target, uncontained, a missing payload, a changed input, an unreadable census) is a failure, said
+    /// in its own sentence (<see cref="CheckEnds"/>).</summary>
     static readonly string[] Refusals = { "lighting-arrangements" };
 
     /// <summary>A ledger status that is one of runcontrol's refusals by design (<see cref="Refusals"/>).</summary>
@@ -301,7 +343,7 @@ internal static class ScanPipeline
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return ""; }
     }
 
-    sealed record Row(string Check, string Arm, string? Part, string Status, string? Detector, string? ReceiptPath = null);
+    sealed record Row(string Check, string Arm, string? Part, string Status, string? Detector, string? ReceiptPath = null, string? Detail = null);
 
     static List<Row> Ledger(string path)
     {
@@ -316,7 +358,7 @@ internal static class ScanPipeline
             static string? S(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             foreach (var p in e.EnumerateObject())
                 if (p.Value.ValueKind == JsonValueKind.Object && S(p.Value, "checkId") is { } c && S(p.Value, "armId") is { } a)
-                    rows.Add(new Row(c, a, S(p.Value, "part"), S(p.Value, "status") ?? "", S(p.Value, "detector"), S(p.Value, "receiptPath")));
+                    rows.Add(new Row(c, a, S(p.Value, "part"), S(p.Value, "status") ?? "", S(p.Value, "detector"), S(p.Value, "receiptPath"), S(p.Value, "detail")));
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }   // being rewritten: read next tick
         return rows;
@@ -459,7 +501,8 @@ internal static class ScanPipeline
         "collecting" => $"Collecting the results · {Clock(m.Seconds)} so far",
         "done" => $"Finished in {Clock(m.Seconds)}",
         "stopped" => $"Stopped after {Plural(m.Done, "check", "checks")} of {m.Planned} · {Clock(m.Seconds)}",
-        _ => $"The scan did not finish · {Clock(m.Seconds)}",
+        // failed: the scan's own program ended badly (every check that ended without a result says its own reason)
+        _ => $"The scan ended with an error · {Clock(m.Seconds)}",
     };
 
     /// <summary>A run's status on its tube: which setup, its counter or its time so far and how long one run usually takes.</summary>

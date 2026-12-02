@@ -25,13 +25,13 @@ internal static class ProbeHelp
     static readonly Dictionary<string, ProbeHelpText> Table = new(StringComparer.OrdinalIgnoreCase)
     {
         ["loadability.masters-and-order"] = new(
-            "Checks that every file the selected mods need is present, and that the load order is one the game will actually start with.",
+            "Checks that every file the ticked mods need is present, and that the load order is one the game will actually start with.",
             """
             Every plugin lists the other plugins it was built on top of, called its masters. The game will not load properly if a master is missing or loads after a plugin that needs it.
 
-            This check reads each plugin's list of masters and puts the load order through the same rules the game follows. It refuses an order where a master is missing, where a plugin loads ahead of one of its own masters, or where an ordinary plugin sits above a master file. SkyWright checks your load order without the selected mods and again with them, so a problem the mods bring in shows up as a difference.
+            This check reads each plugin's list of masters and puts the load order through the same rules the game follows. It refuses an order where a master is missing, where a plugin loads ahead of one of its own masters, or where an ordinary plugin sits above a master file. SkyWright checks your load order without the ticked mods and again with them, so a problem the mods bring in shows up as a difference.
 
-            While it reads the order it also takes stock of what the selected mods contain: which kinds of game data they change, which areas of the world they place things in, where their doors lead, and which scripts and models they use. The other checks use that stock-take to decide where to look.
+            While it reads the order it also takes stock of what the ticked mods contain: which kinds of game data they change, which areas of the world they place things in, where their doors lead, and which scripts and models they use. The other checks use that stock-take to decide where to look.
 
             A pass here only means the order will load. It says nothing about whether the mods get along once loaded.
             """),
@@ -143,7 +143,7 @@ internal static class ProbeHelp
         ["environment.occlusion"] = new(
             "An experimental search for objects that occlusion planes may hide while they should be visible; every result remains a possible witness until confirmed in the game.",
             """
-            The search starts with the selected mods' exterior cells and follows where their objects were moved. It considers relevant planes and objects before rendering a finite set of observer views. It keeps every positive pixel measurement under its stated visibility rule, including a one-pixel result.
+            The search starts with the ticked mods' exterior cells and follows where their objects were moved. It considers relevant planes and objects before rendering a finite set of observer views. It keeps every positive pixel measurement under its stated visibility rule, including a one-pixel result.
 
             One search has a two-minute allowance, including preparation and rendering. It reports what it visited, what it could not judge, and what remains. Continue adds one further allowance using the same saved inputs. An unfinished inventory is unknown, and finishing the sampled views does not establish that the world is clear.
 
@@ -151,9 +151,9 @@ internal static class ProbeHelp
             """),
 
         ["environment.lighting"] = new(
-            "Finds lights, and the lamps and fires they belong to, that the selected mods and the rest of your load order leave broken together: a light left glowing where its candle or fire is gone, a light shut behind another mod's wall, a light that no longer reaches any surface.",
+            "Finds lights, and the lamps and fires they belong to, that the ticked mods and the rest of your load order leave broken together: a light left glowing where its candle or fire is gone, a light shut behind another mod's wall, a light that no longer reaches any surface.",
             """
-            The check reads your load order four ways: the files the selected mods need, the selected mods on those files, the rest of your load order on those files, and everything together. A row is listed only when everything together shows the problem and none of the other three does, so each row is something the two sides make together.
+            The check reads your load order four ways: the files the ticked mods need, the ticked mods on those files, the rest of your load order on those files, and everything together. A row is listed only when everything together shows the problem and none of the other three does, so each row is something the two sides make together.
 
             A light counts as sitting at its source when an object's part that gives off light (a flame, an ember, a glowing window) is within 64 units of it; the check counts any object with such a part. A light left with no source is one whose source another mod removed, disabled or moved away, with no other object that gives off light near it. A light behind a wall is one whose rays mostly meet the back of a surface, read from 64 rays and only when at least 8 hit something. Some kinds are held until they have been checked in the game: they are counted, not listed. How many lights reach one surface is shown as a count, never as a clash.
 
@@ -193,9 +193,9 @@ internal static class ProbeHelp
             """),
 
         ["geometry.route-cut"] = new(
-            "Finds objects the selected mods place so that they stand across a path characters walk, such as a crate dropped in the middle of a narrow corridor.",
+            "Finds objects the ticked mods place so that they stand across a path characters walk, such as a crate dropped in the middle of a narrow corridor.",
             """
-            The check looks at the areas the selected mods place objects in, and at the walkable-floor map the game's characters use to find their way (the navmesh). Around each solid object the mods place, it works out the natural line a character would walk along that stretch of the navmesh, and the width and height of a character's body.
+            The check looks at the areas the ticked mods place objects in, and at the walkable-floor map the game's characters use to find their way (the navmesh). Around each solid object the mods place, it works out the natural line a character would walk along that stretch of the navmesh, and the width and height of a character's body.
 
             Tests in the game showed that characters walk straight on when their line is clear and stall against an object that cuts it, rather than hunting for a way around. So an object that cuts the line with less than 48 units (about two thirds of a metre) of open space beside it is rated blocked. One that cuts the line with more space beside it is rated likely blocked, because characters got past such objects only about half the time. An object beside the line, not across it, is noted as clipping. Doors and objects that get pushed aside are left out, and open ground with no clear line to test is noted as untestable.
 

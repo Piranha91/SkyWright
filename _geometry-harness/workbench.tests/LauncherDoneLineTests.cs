@@ -25,7 +25,6 @@ public sealed class LauncherDoneLineTests
         foreach (var d in new[] { "profiles/P", "mods/PpMeshMod", "overwrite", "Data" }) Directory.CreateDirectory(Path.Combine(inst, d));
         File.WriteAllText(Path.Combine(inst, "ModOrganizer.ini"), "[General]" + Environment.NewLine + "selected_profile=@ByteArray(P)" + Environment.NewLine);
         File.WriteAllLines(Path.Combine(inst, "profiles", "P", "modlist.txt"), new[] { "+PpMeshMod" });
-        string disp = RunTallyTests.Real("fold-meshonly");
         Exception? failed = null; string text = "";
         ShellCollection.Ui.Value.Invoke(() =>
         {
@@ -37,7 +36,6 @@ public sealed class LauncherDoneLineTests
                 l.SelectMods(new[] { "PpMeshMod" }, "set");
                 l.SelectProbes(new[] { "geometry.object-overlap" });
                 Set(l, "RunState", "done");
-                Set(l, "RunTally", Launcher.Tally(disp, new[] { "geometry.object-overlap" }));
                 // the scope line this change writes for the fixture's PpMeshMod (tests/test_asset_only_selection.py)
                 Set(l, "ScopeNote", "PpMeshMod has no plugin, so it places nothing; 9 placed objects use a mesh it provides that wins and differs "
                                     + "from the one it replaces (for example mshb.nif in SkRoom). Object overlap and placement contact compare those "
@@ -60,10 +58,13 @@ public sealed class LauncherDoneLineTests
             finally
             {
                 if (host is not null) host.Child = null;
-                Set(Shell.Launcher, "RunState", "idle"); Set(Shell.Launcher, "RunTally", null); Set(Shell.Launcher, "ScopeNote", null);
+                Set(Shell.Launcher, "RunState", "idle"); Set(Shell.Launcher, "ScopeNote", null);
             }
         });
         Assert.True(failed is null, "the Start tab did not draw: " + failed);
-        Assert.StartsWith("done: 1 check found something (1 not complete), 0 checks found nothing, 0 checks did not complete, so this is not a full result;", text);
+        // what each check did is no longer the disposition's count on this line (review of round 5, should-fix 1): Details
+        // counts it from the channel's model, as the finished line does (ScanPipelineTests.DetailsTally…)
+        Assert.StartsWith("Done: the results are open in the Conflicts tab", text);
+        Assert.DoesNotContain("found nothing", text);
     }
 }

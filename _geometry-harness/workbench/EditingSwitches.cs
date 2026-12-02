@@ -14,8 +14,67 @@ internal static class EditingSwitches
 
     /// <summary>The Auto backups switch (on by default).</summary>
     internal static UIElement AutoBackups() => Make("Auto backups", EditingSettings.Current.AutoBackups,
-        "before writing into a mod's own plugin, save a copy of it in MO2's overwrite folder under SkyWright Backups",
+        "before writing into a mod's own plugin, save a copy of it in the backup folder below; backups are never deleted by SkyWright",
         on => EditingSettings.Set(autoBackups: on));
+
+    internal const string DefaultFolderText = "the instance's own SkyWright Backups folder";
+
+    /// <summary>The Backup folder row: where backups (and the record of a write under way) go, the instance's own
+    /// <c>SkyWright Backups</c> folder by default. Set checks the folder (<see cref="ExistingPlugin.BackupFolderRefusal"/>,
+    /// against the instance <paramref name="instance"/> names when it is known) and says a refusal under the row; Default
+    /// goes back to the instance's own folder.</summary>
+    internal static UIElement BackupFolder(Func<string?> instance)
+    {
+        var box = new TextBox { Text = EditingSettings.Current.BackupFolder ?? "", MinWidth = 60, Margin = new Thickness(4, 0, 4, 0),
+                                ToolTip = "where SkyWright keeps the backups of plugins it writes into; empty: " + DefaultFolderText };
+        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(20, 2, 0, 0) };
+        void Say(string? s) { note.Text = s ?? ""; note.Visibility = s is null ? Visibility.Collapsed : Visibility.Visible; }
+        var set = new Button { Content = "Set", Margin = new Thickness(2, 0, 2, 0), Padding = new Thickness(8, 1, 8, 1) };
+        var reset = new Button { Content = "Default", Margin = new Thickness(2, 0, 2, 0), Padding = new Thickness(8, 1, 8, 1),
+                                 ToolTip = "keep backups in " + DefaultFolderText };
+        set.Click += (_, _) => Say(Choose(box.Text, instance()));
+        reset.Click += (_, _) => { box.Text = ""; Say(Choose("", instance())); };
+        var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var label = new TextBlock { Text = "Backup folder", VerticalAlignment = VerticalAlignment.Center, MinWidth = 90 };
+        DockPanel.SetDock(label, Dock.Left); DockPanel.SetDock(reset, Dock.Right); DockPanel.SetDock(set, Dock.Right);
+        row.Children.Add(label); row.Children.Add(reset); row.Children.Add(set); row.Children.Add(box);
+        var panel = new StackPanel();
+        panel.Children.Add(row); panel.Children.Add(note);
+        return panel;
+    }
+
+    /// <summary>Set the backup folder to <paramref name="text"/> ("" for the instance's own), checked first against the
+    /// instance's MO2 folders and the game's Data folder when <paramref name="instance"/> is known: the sentence refusing it
+    /// or saying the save failed; when the instance's folders could not be read, the folder is set and the sentence says it
+    /// was not checked against them (every write checks it again); else null.</summary>
+    internal static string? Choose(string text, string? instance)
+    {
+        var folder = text.Trim();
+        var (no, notChecked) = folder.Length > 0 ? Check(folder, instance) : (null, null);
+        if (no is not null) return no;
+        if (EditingSettings.Set(backupFolder: folder) is { } unsaved) return char.ToUpperInvariant(unsaved[0]) + unsaved[1..];
+        return notChecked is null ? null
+            : $"The backup folder is set to {folder}, but {notChecked}, so it was not checked against those folders here; every write checks it again before anything is written.";
+    }
+
+    /// <summary>The row's check of <paramref name="folder"/>: the refusal (<see cref="ExistingPlugin.BackupFolderRefusal"/>
+    /// against MO2's folders and the game's Data folder of <paramref name="instance"/>), and what of the instance could not
+    /// be read to check against (never silently skipped).</summary>
+    internal static (string? Refusal, string? NotChecked) Check(string folder, string? instance)
+    {
+        SkyWright.Core.Mo2FolderPaths? mo2 = null;
+        string? data = null, notChecked = null;
+        if (!string.IsNullOrWhiteSpace(instance))
+        {
+            try { mo2 = SkyWright.Core.Mo2Instance.Folders(instance); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            { notChecked = $"MO2's folders of {instance} could not be read ({(e.InnerException ?? e).Message.Trim().TrimEnd('.')})"; }
+            var (ok, paths, problems) = SkyWright.Core.Mo2Instance.Validate(instance);
+            if (ok && paths!.DataDir is { Length: > 0 } d) data = d;
+            else notChecked ??= $"the game's Data folder could not be found from {instance} ({string.Join("; ", problems).Trim().TrimEnd('.')})";
+        }
+        return (ExistingPlugin.BackupFolderRefusal(folder, mo2, data), notChecked);
+    }
 
     /// <summary>One switch; <paramref name="unread"/> is the sentence saying the settings file could not be read, shown under
     /// it until the switch is clicked.</summary>

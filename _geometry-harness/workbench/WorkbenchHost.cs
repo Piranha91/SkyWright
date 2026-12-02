@@ -333,7 +333,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             if (_session.Pending.Count > 0) Shell.SetBanner(WriteToChoice.Reset(was!));
         };
         dry.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: true, p); else await CommitAsync(dryRun: true, "Workbench"); };
-        write.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: false, p); else await CommitAsync(dryRun: false, "Workbench"); };
+        write.Click += async (_, _) => { if (WriteToPlugin is { } p) await CommitIntoAsync(dryRun: false, p, ask: AskMaster); else await CommitAsync(dryRun: false, "Workbench"); };
         // an edit scene's bar has a fixed height, so the 3D view keeps its size whatever the edits list holds; a read-only
         // scene's bar is as tall as its rows, so no empty band sits between the status line and the view tools
         var bar = new DockPanel { LastChildFill = true };
@@ -389,6 +389,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _view.Message += OnViewMessage;
         bool first = Shell.Window is null;
         _window = Shell.EnsureWindow($"SkyWright — {_opt.CellLabel}");
+        _window.Closing += OnWindowClosing;   // a close during a write asks first; detached when the scene ends
+        Shell.OtherCloseQuestion = OwnsClose;  // and asks the scan's question after it, in place of Shell's handler
         _window.Title = $"SkyWright — {_opt.CellLabel}";
         if (first && Environment.GetEnvironmentVariable("WB_WINDOW") is { Length: > 0 } ws && ws.Split('x') is [var ww, var wh])
         {
@@ -408,6 +410,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (!ReadOnly)
         {
             try { RestoreSession(); } catch (InvalidOperationException ex) { Say(ex.Message); Shell.SetBanner(ex.Message); }
+            SayWriteRecords();   // with or without a session file: the record beside the backup is the one owner
             _ = CompareDecidedAsync();
         }
         Shell.Mount(_view, bar);
@@ -465,6 +468,8 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (Shell.Closed && Environment.GetEnvironmentVariable("WB_DUMP") is { Length: > 0 } dump) Shell.Dump(this, dump);
         System.Windows.Media.CompositionTarget.Rendering -= tick;
         Shell.Current = null;
+        _window.Closing -= OnWindowClosing;
+        if (Shell.OtherCloseQuestion == (Func<bool>)OwnsClose) Shell.OtherCloseQuestion = null;
         ParentChoices.Changed -= ScheduleParentCount;
         ResultDetail.OpenParentCell = null;   // a results row's Parent cell record opens nothing once its scene is gone
         RecordConflictWindow.CloseAll();
@@ -3015,7 +3020,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// script's <c>commitinto</c>): <see cref="PatchWriter.CommitIntoAsync"/>, every refusal said in the banner. The write
     /// controls are off while it runs (the write itself also refuses a second one). A write that failed and left the
     /// plugin changed is kept as a write, so its objects show as written and Revert is offered.</summary>
-    internal async Task<string?> CommitIntoAsync(bool dryRun, string plugin)
+    internal async Task<string?> CommitIntoAsync(bool dryRun, string plugin, bool confirmed = false, Func<string, bool>? ask = null)
     {
         CommitRefusal = null;
         WriteControls(false);
@@ -3024,16 +3029,19 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             var w = await WriterAsync();
             IReadOnlyList<PendingEdit> written = [];
             // the staged edits are held while the write runs, and exactly those it was given are marked written (the
-            // write is recorded for Revert inside, before anything else here can fail)
-            var (said, done) = await _inPlace.WriteAsync(_session, plugin, (net, noted) =>
+            // write is recorded for Revert inside, before anything else here can fail); the closer knows the write from
+            // its start to its end
+            var (said, done) = await WriteThroughCloser(_closer, _inPlace, _session, plugin, dryRun, EditingSettings.Current.AutoBackups, (net, noted) =>
             {
                 written = net;
-                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf, beforeWrite: noted);
-            }, SaveSession, journal: () => SessionFile.Save(new LiveSurface()),   // a record that cannot be saved refuses the write
-               live: () => ReferenceEquals(Shell.Current, this));
+                // a plugin other active plugins are built on: the write asks first (PatchWriter.CommitIntoAsync, where every
+                // write into a plugin passes); a script must say confirm
+                return w.CommitIntoAsync(net, plugin, dryRun, nameOf: _session.NameOf, beforeWrite: noted, confirmed: confirmed, ask: ask);
+            }, SaveSessionKept, live: () => ReferenceEquals(Shell.Current, this));
             Say((dryRun ? "dry run" : "write") + " into " + plugin + ":\n" + said);
             if (done is not null && (written.FirstOrDefault(e => e.Ref == _session.Selected) ?? written.FirstOrDefault()) is { } moved) Reframe(moved.Ref);
-            Shell.SetBanner(said.Split('\n')[0]);
+            // the first line, and the plugins whose masters could not be read, which the banner must not drop
+            Shell.SetBanner(string.Join(" ", said.Split('\n').Where((l, i) => i == 0 || l.StartsWith(ExistingPlugin.MastersNotReadStart, StringComparison.Ordinal))));
             return said;
         }
         catch (Exception ex)
@@ -3044,7 +3052,124 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             return null;
         }
         // a refused second write leaves the controls off while the first still runs: its own end turns them back on
-        finally { if (_session.WriteRunning is null) WriteControls(true); }
+        finally
+        {
+            if (_session.WriteRunning is null) WriteControls(true);
+        }
+    }
+
+    /// <summary>The window's write into <paramref name="plugin"/> as its closer sees it, start to end (the window's Write
+    /// and the script's commitinto run it; the tests run it too): begun before the write takes its hold, noted before the
+    /// writer runs (<paramref name="commit"/> passes the note on as its beforeWrite), tracked, and ended on every ending.</summary>
+    internal static async Task<(string Said, PluginEditWrite? Done)> WriteThroughCloser(WriteCloser closer, InPlaceWrites ledger, EditSession session,
+        string plugin, bool dryRun, bool backups, Func<IReadOnlyList<PendingEdit>, Action<PluginEditWrite>, Task<(string Said, PluginEditWrite? Done)>> commit,
+        Func<bool>? save = null, Func<bool>? live = null)
+    {
+        // none when another write holds the staged edits: that one is refused, and the running one stays the closer's
+        var mine = closer.Begin(session.WriteRunning, plugin, dryRun, backups);
+        try
+        {
+            var writing = ledger.WriteAsync(session, plugin, net => commit(net, x => closer.Noted(mine, x)), save, live);
+            closer.Track(mine, writing);
+            return await writing;
+        }
+        // this write has ended and is forgotten; when the modder chose Wait for it, the closer closes the window now
+        finally { closer.Ended(mine); }
+    }
+
+    /// <summary>The window's write to the new patch <paramref name="plugin"/> as its closer sees it: begun before it takes
+    /// its hold and ended on every ending, success or not (a dry run is not a write).</summary>
+    internal static async Task<T> PatchThroughCloser<T>(WriteCloser closer, EditSession session, string plugin, bool dryRun, Func<Task<T>> write)
+    {
+        using (dryRun ? null : closer.BeginPatch(session.WriteRunning, plugin))
+            return await write();
+    }
+
+    // ---- closing the window during a write (DESIGN.md, "Closing during a write") ----
+
+    WriteCloser? _closerMade;
+
+    /// <summary>The one owner of what a close does while a write runs; the window answers it through <see cref="ClosingWindow"/>.</summary>
+    WriteCloser _closer => _closerMade ??= MakeCloser(_inPlace, () => _session, SaveSessionKept, AskForceClose,
+        Shell.SetBanner, Say, () =>
+        {
+            bool closed = false;
+            EventHandler mark = (_, _) => closed = true;
+            _window.Closed += mark;
+            try { _window.Close(); } finally { _window.Closed -= mark; }
+            return closed;
+        }, () => _window.Dispatcher.InvokeAsync(() => { }).Task, () => Shell.Launcher.RunTask, Shell.AskStopScan, Shell.Launcher.StopForClose);
+
+    /// <summary>The closer of a window: its side (<see cref="ClosingWindow"/>) and the running scan as its second question.</summary>
+    internal static WriteCloser MakeCloser(InPlaceWrites ledger, Func<EditSession> session, Func<bool> save, Func<string, bool> ask,
+        Action<string> banner, Action<string> say, Func<bool> close, Func<Task> afterEvent,
+        Func<Task?> scanRun, Func<bool> askScan, Func<Task<string>> stopScan) =>
+        new(new ClosingWindow(ledger, session, save, ask, banner, say, close, afterEvent)) { Second = ScanSide(scanRun, askScan, stopScan) };
+
+    /// <summary>A running scan as the closer's second question (Shell's question and Stop, the Start page lane's): running
+    /// while <paramref name="run"/>'s task has not ended.</summary>
+    internal static WriteCloser.Other ScanSide(Func<Task?> run, Func<bool> ask, Func<Task<string>> stop) =>
+        new(() => run() is { IsCompleted: false }, ask, stop);
+
+    /// <summary>This scene's closer owns the close, the scan's question included (Shell's own handler stands aside).</summary>
+    bool OwnsClose() => ReferenceEquals(Shell.Current, this);
+
+    /// <summary>The window's side of <see cref="WriteCloser"/>: its question, banner, log and Close, and the session's
+    /// stack of writes (a write a forced close put back is taken off the session, and the session saved).</summary>
+    internal sealed class ClosingWindow(InPlaceWrites ledger, Func<EditSession> session, Func<bool> save, Func<string, bool> ask,
+        Action<string> banner, Action<string> say, Func<bool> close, Func<Task> afterEvent) : WriteCloser.IWindow
+    {
+        public bool AskWrite(string question) => ask(question);
+        public void Banner(string text) => banner(text);
+        public void Say(string text) => say(text);
+        public bool Close() => close();
+        public Task AfterEvent() => afterEvent();
+        public PluginEditWrite? Held(PluginEditWrite w) => ledger.Held(w);
+        public void Reverted(PluginEditWrite held)
+        {
+            ledger.Reverted(session(), held);
+            if (!save()) throw new IOException("the session file could not be saved");
+        }
+    }
+
+    /// <summary>A close request: the closer decides (<see cref="WriteCloser.Closing"/>); this window only cancels when told.</summary>
+    void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e) => HandleClosing(_closer, OwnsClose(), e);
+
+    /// <summary>The window's Closing event as this host handles it: a scene that is not the current one leaves the close
+    /// alone; the current scene's closer decides, and the close is cancelled only when it says so.</summary>
+    internal static void HandleClosing(WriteCloser closer, bool current, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!current) return;
+        if (closer.Closing()) e.Cancel = true;
+    }
+
+    /// <summary>The window's question on a close during a write: "Wait for the write" is the default (Enter and Esc).</summary>
+    bool AskForceClose(string text)
+    {
+        var dlg = new Window { Title = "A write is running", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize,
+                               Owner = _window, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+        var wait = new Button { Content = "Wait for the write", IsDefault = true, IsCancel = true, Margin = new Thickness(4), Padding = new Thickness(10, 3, 10, 3) };
+        var force = new Button { Content = "Abort and force close", Margin = new Thickness(4), Padding = new Thickness(10, 3, 10, 3) };
+        bool forced = false;
+        wait.Click += (_, _) => dlg.Close();
+        force.Click += (_, _) => { forced = true; dlg.Close(); };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(wait); buttons.Children.Add(force);
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 460, Margin = new Thickness(0, 0, 0, 10) });
+        panel.Children.Add(buttons);
+        dlg.Content = panel;
+        dlg.ShowDialog();
+        return forced;
+    }
+
+    /// <summary>The window's question before a write into a plugin other active plugins are built on: Cancel is the default.
+    /// It is asked on the window's thread whichever thread the write reaches its gate on.</summary>
+    bool AskMaster(string warning)
+    {
+        bool Show() => MessageBox.Show(_window, warning + "\n\nWrite into it anyway?", "Write into a master of other plugins",
+                                       MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+        return _window.Dispatcher.CheckAccess() ? Show() : _window.Dispatcher.Invoke(Show);
     }
 
     /// <summary>The one sentence a Revert that failed says: a refusal's own, else what stopped it.</summary>
@@ -3135,10 +3260,21 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     }
 
     /// <summary>The session file follows every change; a failed write is said, never silent.</summary>
-    void SaveSession()
+    void SaveSession() => SaveSessionKept();
+
+    /// <summary><see cref="SaveSession"/>, saying whether the session file was written (a write's record waits on it).</summary>
+    bool SaveSessionKept() => SaveKept(_inPlace, live: () => ReferenceEquals(Shell.Current, this), () => SessionFile.Save(new LiveSurface()),
+                                       no => { Say(no); Shell.SetBanner(no); });
+
+    /// <summary>A save of the session file (<paramref name="save"/>, which saves the current scene's session): false when
+    /// it could not be written. Only when this window's scene is still the current one (<paramref name="live"/>) does the
+    /// save keep its writes whose earlier save failed, so only then do their records go.</summary>
+    internal static bool SaveKept(InPlaceWrites ledger, Func<bool> live, Action save, Action<string> say)
     {
-        try { SessionFile.Save(new LiveSurface()); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Say($"the session file could not be written ({ex.Message})"); }
+        try { save(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Say($"the session file could not be written ({ex.Message})"); return false; }
+        if (live()) foreach (var no in ledger.Saved()) say(no);
+        return true;
     }
 
     /// <summary>Restore this bundle's saved session, once, when its scene opens: written edits are redrawn from the patch file
@@ -3154,7 +3290,17 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         AfterStage();
         var said = $"restored the session from {path}: {_session.Pending.Count} staged edit(s), {_session.Written.Count} written" + (notes.Count > 0 ? "; " + string.Join(" ", notes) : "");
         Say(said); Shell.SetBanner(said);
-        if (d.Writing is not null) SaveSession();   // an unfinished write is said once: the file no longer keeps it
+    }
+
+    /// <summary>Every write into a plugin whose record still stands beside its backup (<see cref="WriteRecord"/>), said when
+    /// a scene opens, after the session's own words, until the modder has dealt with it; nothing when there is no target.</summary>
+    void SayWriteRecords()
+    {
+        if (TargetFromEnv() is not { } t) return;
+        var said = WriteRecord.Said(ExistingPlugin.RecordRoots(t, EditingSettings.Current));
+        if (said.Count == 0) return;
+        foreach (var s in said) Say(s);
+        Shell.SetBanner(string.Join(" ", said));
     }
 
     static RefPlacementEdit.Pose? ReadPatchPose(FormKey key, SavedWritten w)
@@ -3207,7 +3353,11 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// A real write re-checks the open conflict row; <paramref name="awaitRecheck"/> false starts the re-check and returns
     /// once the patch is written (<see cref="RecheckRunning"/> holds it). Returns the server's text, or null with
     /// <see cref="CommitRefusal"/> saying why.</summary>
-    internal async Task<string?> CommitAsync(bool dryRun, string patchName, bool awaitRecheck = true)
+    internal Task<string?> CommitAsync(bool dryRun, string patchName, bool awaitRecheck = true) =>
+        // the closer knows the patch write from its start to its end, whichever way it ends
+        PatchThroughCloser(_closer, _session, PluginName(patchName), dryRun, () => CommitPatchAsync(dryRun, patchName, awaitRecheck));
+
+    async Task<string?> CommitPatchAsync(bool dryRun, string patchName, bool awaitRecheck)
     {
         CommitRefusal = null;
         ParentGateResult? gate = null;

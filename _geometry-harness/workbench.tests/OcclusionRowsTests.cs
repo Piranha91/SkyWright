@@ -76,7 +76,7 @@ public sealed class OcclusionRowsTests
             Coverage = new(false, null, 0, 0, null, false, 0, 0, 0, 0, 0) }; f.Write();
         var (rows, lines, pending) = OcclusionRows.Read(f.Primary, "calibrated-inference");
         Assert.Empty(rows); Assert.True(pending); Assert.Contains(lines, x => x.Contains("inventory is unknown"));
-        Assert.Contains(lines, x => x.Contains("retries scope"));
+        Assert.Contains(lines, x => x.Contains("Continue prepares the search again"));   // round 7: said in words, not "retries scope preparation"
     }
 
     [Fact]

@@ -4,16 +4,21 @@ using Mutagen.Bethesda.Plugins;
 namespace Workbench;
 
 /// <summary>One write into an existing plugin, as undo needs it: the plugin, its backup (null when Auto backups was
-/// off), the plugin's SHA-256 before and right after SkyWright's write, when, and the objects the write changed.</summary>
+/// off), the plugin's SHA-256 before and right after SkyWright's write, when, the objects the write changed, and the record
+/// of the write under way kept beside the backup until the write is recorded (<see cref="WriteRecord"/>).</summary>
 internal sealed record PluginEditWrite(string Plugin, string PluginPath, string? BackupPath, string HashBefore, string HashAfter,
-                                       DateTime At, IReadOnlyList<FormKey> Refs);
+                                       DateTime At, IReadOnlyList<FormKey> Refs, string? Record = null);
 
 /// <summary>A write into an existing plugin that failed after the plugin's bytes changed and that SkyWright could not put
 /// back: <see cref="Standing"/> is that write as undo needs it, so the app shows its objects as written and Revert stays
 /// offered for it.</summary>
-internal sealed class PluginLeftChangedException(string message, PluginEditWrite standing) : InvalidOperationException(message)
+internal sealed class PluginLeftChangedException(string message, PluginEditWrite standing, string? byHand = null) : InvalidOperationException(message)
 {
     internal PluginEditWrite Standing { get; } = standing;
+
+    /// <summary>The failure's words with nothing about Revert: what to say when the session could not take the write, so
+    /// Revert cannot reach it.</summary>
+    internal string ByHand { get; } = byHand ?? message;
 }
 
 /// <summary>Writing into an existing plugin instead of a new patch (the owner's rulings, decisions rows 161 and 180;
@@ -81,6 +86,92 @@ internal static class ExistingPlugin
             SkyWright.Patch.InPlaceBlock.FolderUnwritable => FolderUnwritable(name, Path.GetDirectoryName(ours) ?? ours),
             _ => NotInWritersOrder(name),
         };
+    }
+
+    /// <summary>The active plugins of <paramref name="t"/>'s load order that list <paramref name="plugin"/> as a master, in
+    /// load order, as the load order's own index reads their masters (<see cref="ProfileViews"/>; no header is read here).</summary>
+    /// <para>A plugin whose masters cannot be read (excluded from the load order's index, or not openable now) is not
+    /// taken as built on nothing: it is listed in <see cref="Dependents.Unread"/>, and said (<see cref="MastersNotRead"/>).</para>
+    internal static Dependents BuiltOn(WriteTarget t, string plugin)
+    {
+        var view = ProfileViews.For(t);
+        using var read = view.Read();
+        return BuiltOn(read.Resolver, view.PathsNow().Select(p => Path.GetFileName(p)), plugin);
+    }
+
+    /// <summary><see cref="BuiltOn(WriteTarget, string)"/> over the index <paramref name="r"/> of the plugins <paramref name="names"/>:
+    /// a plugin the index excluded for a record it cannot parse still has its header read (its masters are known); only one
+    /// that cannot be opened is listed as unread.</summary>
+    internal static Dependents BuiltOn(SkyWright.Core.LoadOrderResolver r, IEnumerable<string> names, string plugin)
+    {
+        var index = r.Capture();
+        var on = new List<string>(); var unread = new List<string>();
+        foreach (var n in names.Where(n => !n.Equals(plugin, StringComparison.OrdinalIgnoreCase)))
+        {
+            try { if (index.DeclaredMasters(n, parseExcluded: true).Contains(plugin, StringComparer.OrdinalIgnoreCase)) on.Add(n); }
+            catch (Exception ex) when (ex is ArgumentException or SkyWright.Core.PluginUnreadableException) { unread.Add(n); }
+        }
+        return new Dependents(on, unread);
+    }
+
+    /// <summary>The active plugins built on a plugin, and those whose masters could not be read.</summary>
+    internal sealed record Dependents(IReadOnlyList<string> On, IReadOnlyList<string> Unread);
+
+    static string UpToThree(IReadOnlyList<string> names) =>
+        string.Join(", ", names.Take(3)) + (names.Count > 3 ? $" and {names.Count - 3} more" : "");
+
+    /// <summary>The warning before a write into a plugin other active plugins are built on: how many, up to three by name.</summary>
+    internal static string MasterOf(string plugin, IReadOnlyList<string> on) =>
+        $"{plugin} is a master of {on.Count} other active plugin(s) ({UpToThree(on)}), whose records inherit from {plugin}'s, so what is written into {plugin} reaches them too";
+
+    /// <summary>The active plugins whose masters could not be read, so whether they are built on <paramref name="plugin"/>
+    /// is not known; null when there are none.</summary>
+    internal static string? MastersNotRead(string plugin, IReadOnlyList<string> unread) => unread.Count == 0 ? null
+        : $"{NotReadFact(plugin, unread)}; {NotReadTry}.";
+
+    static string NotReadFact(string plugin, IReadOnlyList<string> unread) =>
+        $"{MastersNotReadStart}{unread.Count} active plugin(s) ({UpToThree(unread)}) could not be opened, so SkyWright cannot tell whether they are built on {plugin}";
+
+    const string NotReadTry = "close any program that has them open (the game, xEdit), then reopen the profile on the Start page so SkyWright checks them again";
+
+    /// <summary>How <see cref="MastersNotRead"/> begins, so a line of a write's answer can be known as it.</summary>
+    internal const string MastersNotReadStart = "The masters of ";
+
+    /// <summary>The gate before a real write into <paramref name="spelled"/>: null to go on; else the sentence the write
+    /// stops with. When other active plugins are built on it, <paramref name="ask"/> (the window's question, Cancel its
+    /// default) decides; without one (a script, a tool) only <paramref name="confirmed"/> lets the write go on.</summary>
+    internal static string? MasterGate(WriteTarget t, string spelled, bool confirmed, Func<string, bool>? ask) =>
+        MasterGate(NameOf(spelled), ReadBuiltOn(t, spelled), confirmed, ask);
+
+    /// <summary><see cref="BuiltOn"/> for the plugin <paramref name="spelled"/> names, or the sentence saying it could not be read.</summary>
+    internal static (Dependents? On, string? Unread) ReadBuiltOn(WriteTarget t, string spelled)
+    {
+        var name = NameOf(spelled);
+        try { return (BuiltOn(t, name), null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return (null, $"SkyWright could not read which active plugins are built on {name} ({Reason(ex)}), so nothing was written; reopen the profile on the Start page and try again.");
+        }
+    }
+
+    /// <summary><see cref="MasterGate"/> on what <see cref="ReadBuiltOn"/> found (read off the window's thread; asked on it).</summary>
+    internal static string? MasterGate(string name, (Dependents? On, string? Unread) found, bool confirmed, Func<string, bool>? ask)
+    {
+        if (found.On is not { } d) return found.Unread;
+        var on = d.On;
+        if ((on.Count == 0 && d.Unread.Count == 0) || confirmed) return null;
+        // none known to be built on it, but some could not be opened: asked too, as a master is (Cancel by default)
+        if (on.Count == 0)
+        {
+            var fact = NotReadFact(name, d.Unread);
+            if (ask is not null) return ask(MastersNotRead(name, d.Unread)! + $" Write into {name} anyway?") ? null
+                : $"Nothing was written into {name}: you cancelled the write, because {char.ToLowerInvariant(fact[0])}{fact[1..]}.";
+            return $"{fact}, and nothing was written; {NotReadTry} and try again, or confirm the write to go ahead (the script's commitinto confirm {name}).";
+        }
+        var warning = MasterOf(name, on);
+        if (ask is not null) return ask(warning + "." + (MastersNotRead(name, d.Unread) is { } also ? " " + also : "")) ? null
+            : $"Nothing was written into {name}: you cancelled the write, because {warning}.";
+        return $"{warning}, so nothing was written; confirm the write to go ahead (the script's commitinto confirm {name}).";
     }
 
     internal const string OffTip = "Writing into an existing plugin is off; turn on Allow editing under Advanced on the Start page to choose one.";
@@ -160,16 +251,30 @@ internal static class ExistingPlugin
     static bool InModsByName(WriteTarget t, string full) =>
         Path.GetDirectoryName(Path.GetDirectoryName(full) ?? "") is { } parent && parent.Equals(Full(t.ModsDir), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The path as the file system finally resolves it (every junction, link and short name followed), or the
-    /// full path when the file or folder does not exist.</summary>
+    /// <summary>The path as the file system finally resolves it (every junction, link and short name followed). A file or
+    /// folder that does not exist yet is resolved through its nearest existing parent, the rest of the path kept as
+    /// spelled, so a folder still to be made under a junction is placed where the junction leads.</summary>
     internal static string RealPath(string p)
     {
         var full = Full(p);
+        var rest = new Stack<string>();
+        for (var cur = full; ;)
+        {
+            if (Final(cur) is { } real) return rest.Aggregate(real, (a, b) => Path.Combine(a, b));
+            if (Path.GetDirectoryName(cur) is not { } parent) return full;
+            rest.Push(Path.GetFileName(cur));
+            cur = parent;
+        }
+    }
+
+    /// <summary>The final path of an existing file or folder, or null when it cannot be opened.</summary>
+    static string? Final(string full)
+    {
         using var h = CreateFileW(full, 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, BackupSemantics, IntPtr.Zero);
-        if (h.IsInvalid) return full;
+        if (h.IsInvalid) return null;
         var buf = new char[32768];
         var n = GetFinalPathNameByHandleW(h, buf, (uint)buf.Length, 0);
-        if (n == 0 || n >= buf.Length) return full;
+        if (n == 0 || n >= buf.Length) return null;
         var s = new string(buf, 0, (int)n);
         s = s.StartsWith(@"\\?\UNC\", StringComparison.Ordinal) ? @"\\" + s[8..] : s.StartsWith(@"\\?\", StringComparison.Ordinal) ? s[4..] : s;
         return s.TrimEnd('\\');
@@ -183,14 +288,61 @@ internal static class ExistingPlugin
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
     static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle handle, char[] buffer, uint length, uint flags);
 
-    /// <summary>Where the backups of <paramref name="pluginPath"/> go: overwrite\SkyWright Backups\&lt;mod folder&gt;
+    /// <summary>Where the backups of <paramref name="pluginPath"/> go: &lt;backup folder&gt;\&lt;mod folder&gt;
     /// (Overwrite for a plugin in the overwrite folder).</summary>
-    internal static string BackupDir(WriteTarget t, string pluginPath)
+    internal static string BackupDir(WriteTarget t, EditingSettings s, string pluginPath)
     {
         var full = Full(pluginPath);
         var over = Full(t.Folders.OverwriteDir);
         var mod = full.StartsWith(over + "\\", StringComparison.OrdinalIgnoreCase) ? "Overwrite" : Path.GetFileName(Path.GetDirectoryName(full)!);
-        return Path.Combine(t.Folders.OverwriteDir, BackupFolder, mod);
+        return Path.Combine(BackupRoot(t, s), mod);
+    }
+
+    /// <summary>The folder that holds the backups and the records of writes under way, one subfolder per mod folder: the
+    /// one chosen under Advanced, else &lt;instance&gt;\SkyWright Backups (decisions row 193). Backups are never pruned.</summary>
+    internal static string BackupRoot(WriteTarget t, EditingSettings s) => s.BackupFolder is { Length: > 0 } f ? f : Path.Combine(t.Folders.InstanceDir, BackupFolder);
+
+    /// <summary>Where backups went before round 6: MO2's overwrite folder. Nothing there is moved or deleted.</summary>
+    internal static string EarlierBackupRoot(WriteTarget t) => Path.Combine(t.Folders.OverwriteDir, BackupFolder);
+
+    /// <summary>Every folder a record of a write under way may stand in for <paramref name="t"/>'s instance: the backup folder
+    /// now, the instance's own, the overwrite folder's of before round 6, and each folder chosen earlier under Advanced.</summary>
+    internal static IReadOnlyList<string> RecordRoots(WriteTarget t, EditingSettings s) =>
+        new[] { BackupRoot(t, s), Path.Combine(t.Folders.InstanceDir, BackupFolder), EarlierBackupRoot(t) }.Concat(s.EarlierBackupFolders ?? [])
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The one sentence refusing <paramref name="folder"/> as the backup folder, else null: not a full path, inside
+    /// MO2's mods, overwrite or profiles folder or the game's Data folder (a backup there would be loaded, or shown to the
+    /// game, beside the plugins), or a folder that cannot be written to. <paramref name="mo2"/> and <paramref name="dataDir"/>
+    /// may be unknown (the Start page before an instance is chosen); the write checks again with all of them.
+    /// <paramref name="plugin"/>: said at a write, which is then not started.</summary>
+    internal static string? BackupFolderRefusal(string folder, SkyWright.Core.Mo2FolderPaths? mo2, string? dataDir, string? plugin = null)
+    {
+        var tail = plugin is null ? "" : $", so nothing was written into {plugin}";
+        const string Fix = "choose another backup folder under Advanced on the Start page";
+        if (!Path.IsPathFullyQualified(folder.Trim())) return $"The backup folder {folder} is not a full path{tail}; {Fix}, such as D:\\SkyWright Backups.";
+        var real = RealPath(folder);
+        var inside = new (string? Dir, string What)[] { (mo2?.ModsDir, "MO2's mods folder"), (mo2?.OverwriteDir, "MO2's overwrite folder"),
+                                                       (mo2?.ProfilesDir, "MO2's profiles folder"), (dataDir, "the game's Data folder") };
+        foreach (var (dir, what) in inside)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) continue;
+            var d = RealPath(dir);
+            if (real.Equals(d, StringComparison.OrdinalIgnoreCase) || real.StartsWith(d + "\\", StringComparison.OrdinalIgnoreCase))
+                return $"The backup folder {folder} is inside {what}, where the game or MO2 would load or show the backups{tail}; {Fix}, outside MO2's mods, overwrite and profiles folders and the game's Data folder.";
+        }
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var probe = Path.Combine(folder, ".skywright-probe-" + Guid.NewGuid().ToString("N"));
+            File.WriteAllBytes(probe, []);
+            File.Delete(probe);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"The backup folder {folder} cannot be written to ({Reason(ex)}){tail}; {Fix}.";
+        }
+        return null;
     }
 
     /// <summary>The SHA-256 of a file's bytes, read shared.</summary>
@@ -278,37 +430,148 @@ internal static class ExistingPlugin
         // another program holding the plugin is checked at the write itself, not when the destination was chosen
         if (OpenNow(path, name) is { } open) throw new InvalidOperationException(open);
         var at = now ?? DateTime.Now;
+        // the backup folder is checked with the instance's own folders at every write (the Start page may not have known them)
+        if (BackupFolderRefusal(BackupRoot(t, s), t.Folders, t.DataDir, name) is { } badFolder) throw new InvalidOperationException(badFolder);
+        var dir = BackupDir(t, s, path);
+        // a standing record of an earlier write into this plugin is dealt with first, in every folder a record may stand in
+        // (the backup folder now and each one before it): its backup is the plugin before that write, so copying it back
+        // would also take away this write
+        foreach (var root in RecordRoots(t, s))
+            if (WriteRecord.Standing(Path.Combine(root, Path.GetFileName(dir)), name) is { } standing) throw new InvalidOperationException(standing);
         var before = Sha(path);
         string? backup = null;
         if (s.AutoBackups)
         {
-            var (b, no) = Backup(path, BackupDir(t, path), at);
+            var (b, no) = Backup(path, dir, at);
             if (no is not null) throw new InvalidOperationException(no);
             backup = b;
         }
+        // the record of the write under way, beside its backup, before the first byte can change: without it a stop could
+        // not be said, so a write whose record cannot be written is not started
+        var record = WriteRecord.PathFor(dir, name);
+        IDisposable held;   // the record stays open, undeletable, until this write ends (WriteRecord.Begin)
+        try { held = WriteRecord.Begin(record, new PluginEditWrite(name, path, backup, before, "", at, refs)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (backup is not null) try { File.Delete(backup); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            throw new InvalidOperationException(RecordUnsaved(name, record, Reason(ex)), ex);
+        }
         // every step from here to the return can meet a plugin whose bytes changed, so each is inside the guard below:
-        // the record kept in case SkyWright stops, the write, the read-back, the hash after it and the words
+        // the caller's note, the write, the read-back, the hash after it and the words
         try
         {
-            beforeWrite?.Invoke(new PluginEditWrite(name, path, backup, before, "", at, refs));
+            beforeWrite?.Invoke(new PluginEditWrite(name, path, backup, before, "", at, refs, record));
             await write(name);   // the core's answer is the caller's log; the modder hears the sentences below
             var read = check is not null ? check(path) : "";
             var after = Sha(path);
             var said = (backup is not null ? $"Backed up {name} to {backup}, then wrote {refs.Count} object(s) into it." : NoBackup(name) + $"\nWrote {refs.Count} object(s) into {name}.")
                        + (read.Length > 0 ? "\n" + read : "");
-            return (said, new PluginEditWrite(name, path, backup, before, after, at, refs));
+            return (said, new PluginEditWrite(name, path, backup, before, after, at, refs, record));
         }
         catch (Exception ex)
         {
+            held.Dispose();   // the failure path below may remove the record
             // nothing changed: the backup of an untouched plugin is taken back, so the folder holds only real ones
             if (Untouched(path, before))
             {
                 if (backup is not null) try { File.Delete(backup); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                DropRecord(record);
                 if (ex is WriterRefusedException) throw new InvalidOperationException(WriterRefused(name), ex);
                 throw;
             }
-            throw AfterChange(name, path, backup, before, at, refs, Reason(ex));
+            throw AfterChange(name, path, backup, before, at, refs, Reason(ex), record);
         }
+        finally { held.Dispose(); }
+    }
+
+    // ---- closing the window during a write (DESIGN.md, "Closing during a write") ----
+
+    /// <summary>The write a close is asked during: into a plugin with a backup (Abort can put it back), into a plugin
+    /// without one (Auto backups off: it cannot), or to a new patch (no plugin of the modder's is touched).</summary>
+    internal enum Underway { BackedUp, NoBackup, Patch }
+
+    /// <summary>The window's question when it is closed while a write into <paramref name="plugin"/> runs: what Abort does
+    /// for that kind of write, and nothing it cannot do.</summary>
+    internal static string CloseDuringWrite(string plugin, Underway kind = Underway.BackedUp, bool scan = false) => kind switch
+    {
+        Underway.NoBackup => $"A write into {plugin} is running, with no backup of it because Auto backups is off. Wait for it to end (the window then closes by itself), or abort it and close now: if the write had already changed {plugin}, SkyWright cannot put it back, and the next scene says what to do.",
+        Underway.Patch => $"A write of the new patch {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: no plugin of yours is put back or changed by that, so when SkyWright starts again check {plugin} and write the edits again if they are not in it.",
+        _ => $"A write into {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: SkyWright then puts {plugin} back from its backup if the write had changed it.",
+    } + (scan ? " If a scan is still running, aborting also tells it and every check it started to stop." : "");
+
+    /// <summary>How long a forced close waits for a write already inside the writer to end: a choice (DESIGN.md), long
+    /// enough for an ordinary write on a slow disk, short enough that a stuck writer cannot hold the window.</summary>
+    internal static readonly TimeSpan ForceCloseLimit = TimeSpan.FromSeconds(15);
+
+    /// <summary>The write the modder aborted before it reached the plugin: its note throws this, so its own failure path
+    /// takes back the backup and the record.</summary>
+    internal static string AbortedBeforeWrite(string plugin) => $"The write into {plugin} was stopped before it reached {plugin}, because you chose to abort the write and close SkyWright, so nothing was written; if SkyWright is still open, write again.";
+
+    /// <summary>After a forced close waited for <paramref name="w"/> (<paramref name="ended"/>: its task ended within the
+    /// limit): the plugin put back from its backup when its bytes differ from before, and checked; the record removed only
+    /// when the write ended and the plugin is verified as before, else kept, so the next scene says it. What happened, as
+    /// the log's sentence, and whether the plugin is as it was. <paramref name="recorded"/>: the write ended whole and was
+    /// recorded in the session (its record already removed).</summary>
+    internal static (string Said, bool Back) ForceEnd(PluginEditWrite? w, bool ended, bool recorded = false, bool whileAsked = false)
+    {
+        // a write that ended while the close question was open: the question promised to put it back (when it could)
+        if (whileAsked && w is not null) return EndedWhileAsked(w, recorded);
+        if (w is null) return ("the write had not made its backup, so nothing was written.", true);
+        bool unchanged = ShaOrNone(w.PluginPath) == w.HashBefore, back = unchanged;
+        string? why = null;
+        if (!back && w.BackupPath is { } b)
+        {
+            try { PutBackFrom(b, w.PluginPath, w.HashBefore); back = true; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { why = Reason(ex); }
+        }
+        var limit = $"{ForceCloseLimit.TotalSeconds:0} s";
+        if (back && ended) WriteRecord.End(w);
+        if (back && ended) return (unchanged ? $"{w.Plugin} is as it was before the aborted write."
+                                             : $"{w.Plugin} was put back from its backup {w.BackupPath} and is as it was before the aborted write.", true);
+        if (unchanged) return ($"{w.Plugin} had not been changed when the write was aborted (it had not ended after {limit}), so nothing was put back; its record {w.Record} stays and the next scene checks {w.Plugin} again.", true);
+        if (back) return ($"{w.Plugin} was put back from its backup {w.BackupPath}, but the write had not ended after {limit}, so its record {w.Record} stays and the next scene checks it again.", true);
+        // not put back: say only what is known of the plugin and of its record
+        var reason = why ?? "no backup was made, because Auto backups is off";
+        var byHand = w.BackupPath is { } bk ? $"copy {bk} over {w.PluginPath} yourself" : $"restore {w.Plugin} from your mod manager (reinstall the mod)";
+        if (ended && recorded)
+            return ($"{w.Plugin} keeps the whole write, which had ended and been recorded before it could be aborted, and it could not be put back ({reason}); to undo it, {byHand}.", false);
+        var left = w.Record is { } r && File.Exists(r) ? $"its record {r} stays and the next scene says what to do" : $"to undo it, {byHand}";
+        return ($"{w.Plugin} is no longer as it was before the aborted write and could not be put back ({reason}), so {left}.", false);
+    }
+
+    /// <summary><see cref="ForceEnd"/> of a write that had ended (<paramref name="recorded"/>: the session holds it) while
+    /// the modder was asked whether to close, and Abort was chosen: put back from its backup as the question promised, its
+    /// record removed; with no backup (the question promised nothing) the plugin keeps the write, and the sentence says so.</summary>
+    static (string Said, bool Back) EndedWhileAsked(PluginEditWrite w, bool recorded)
+    {
+        const string asked = "ended while you were asked whether to close";
+        if (ShaOrNone(w.PluginPath) == w.HashBefore)
+        {
+            WriteRecord.End(w);
+            return ($"{w.Plugin} is as it was before the write into it, which {asked}.", true);
+        }
+        if (w.BackupPath is not { } b)
+            return ($"{w.Plugin} keeps the write into it, which {asked}: no backup was made, because Auto backups is off, so it cannot be put back; " +
+                    (!recorded && w.Record is { } r && File.Exists(r) ? $"its record {r} stays and the next scene says what to do."
+                                                                     : $"to undo it, restore {w.Plugin} from your mod manager (reinstall the mod)."), false);
+        try { PutBackFrom(b, w.PluginPath, w.HashBefore); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ($"{w.Plugin} keeps the write into it, which {asked}, because putting it back from its backup failed ({Reason(ex)}); to undo it, copy {b} over {w.PluginPath} yourself.", false);
+        }
+        WriteRecord.End(w);
+        return ($"{w.Plugin} was put back from its backup {b}: the write into it {asked}, and {w.Plugin} is as it was before that write.", true);
+    }
+
+    /// <summary>The record of the write under way could not be written: the write is not started.</summary>
+    internal static string RecordUnsaved(string plugin, string record, string why) =>
+        $"The record of the write into {plugin} could not be written to {record} ({why}), so the write was not started and nothing was written; make sure that folder can be written to, then try again.";
+
+    /// <summary>The write's own failure path put the plugin back (or never changed it): its record goes. A record that
+    /// cannot be removed stays, so the next scene says a write that did nothing: never the other way round.</summary>
+    static void DropRecord(string record)
+    {
+        try { File.Delete(record); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>What failed, as the words inside a sentence.</summary>
@@ -330,13 +593,14 @@ internal static class ExistingPlugin
     /// <summary>A write failed after the plugin changed: the plugin put back from its backup and checked, and the one
     /// sentence saying so; when there is no backup or the putting back fails, the sentence saying the plugin stays changed,
     /// carrying the write so Revert stays offered for it.</summary>
-    static Exception AfterChange(string name, string path, string? backup, string before, DateTime at, IReadOnlyList<FormKey> refs, string failed)
+    static Exception AfterChange(string name, string path, string? backup, string before, DateTime at, IReadOnlyList<FormKey> refs, string failed, string record)
     {
         if (backup is null)
-            return new PluginLeftChangedException(LeftChangedNoBackup(name, failed), new PluginEditWrite(name, path, null, before, ShaOrNone(path), at, refs));
+            return new PluginLeftChangedException(LeftChangedNoBackup(name, failed), new PluginEditWrite(name, path, null, before, ShaOrNone(path), at, refs, record));
         try
         {
             PutBackFrom(backup, path, before);
+            DropRecord(record);
             return new InvalidOperationException(PutBack(name, failed, backup));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -344,13 +608,18 @@ internal static class ExistingPlugin
             // Revert can only work when the plugin's bytes now are known: it refuses a plugin that changed since
             var now = ShaOrNone(path);
             return new PluginLeftChangedException(now.Length > 0 ? LeftChanged(name, failed, Reason(e), backup, path) : LeftChangedByHand(name, failed, Reason(e), backup, path),
-                                                  new PluginEditWrite(name, path, backup, before, now, at, refs));
+                                                  new PluginEditWrite(name, path, backup, before, now, at, refs, record),
+                                                  byHand: now.Length > 0 ? LeftChangedCopy(name, failed, Reason(e), backup, path) : null);
         }
     }
 
     internal static string LeftChanged(string plugin, string failed, string why, string backup, string path) =>
         $"The write into {plugin} failed ({failed}) and putting it back from its backup failed too ({why}), so {plugin} stays changed; " +
         $"press Revert on one of its objects to try again, or copy {backup} over {path} yourself.";
+    /// <summary><see cref="LeftChanged"/> without its Revert: for a failed write the session could not take either.</summary>
+    internal static string LeftChangedCopy(string plugin, string failed, string why, string backup, string path) =>
+        $"The write into {plugin} failed ({failed}) and putting it back from its backup failed too ({why}), so {plugin} stays changed; " +
+        $"copy {backup} over {path} yourself.";
     internal static string LeftChangedByHand(string plugin, string failed, string why, string backup, string path) =>
         $"The write into {plugin} failed ({failed}) and putting it back from its backup failed too ({why}), so {plugin} stays changed " +
         $"and SkyWright cannot read it to undo the write; close the game, MO2 and any program using it, then copy {backup} over {path} yourself.";
@@ -388,7 +657,12 @@ internal static class ExistingPlugin
     {
         var key = Full(w.PluginPath).ToUpperInvariant();
         if (!Running.TryAdd(key, 0)) throw new InvalidOperationException(Busy(w.Plugin));
-        try { return UndoOnce(w); }
+        try
+        {
+            var said = UndoOnce(w);
+            // reverted: a record of that write still standing (its recording failed) has nothing left to say
+            return WriteRecord.End(w) is { } left ? said + " " + left : said;
+        }
         finally { Running.TryRemove(key, out _); }
     }
 

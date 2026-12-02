@@ -388,6 +388,24 @@ public sealed class ExcludedPluginTouchTests : IDisposable
         Assert.ThrowsAny<Exception>(() => RecordHeaderKeys.Read(Path.Combine(mods, "BrokenMod", BrokenName)));
     }
 
+    /// <summary>Allow editing's master check (round 7 review, should-fix 5): a plugin the index excluded for a record it
+    /// cannot parse still has its header read, so a plugin built on the one written into is found; only a plugin that
+    /// cannot be opened is listed as unread.</summary>
+    [Fact]
+    public void TheMasterCheckReadsTheHeaderOfAParseExcludedPlugin()
+    {
+        var mods = Path.Combine(_root, "inst", "mods");
+        using var resolver = LoadOrderResolver.Build(new[] {
+            Path.Combine(mods, "MasterMod", "HcExMaster.esm"), Path.Combine(mods, "BadMod", BadName),
+            Path.Combine(mods, "LateMod", LateName), Path.Combine(mods, "GarbageMod", GarbageName)
+        });
+        Assert.True(resolver.ExcludedPlugins.ContainsKey(BadName), "the fixture's bad plugin is not excluded");
+        var found = Workbench.ExistingPlugin.BuiltOn(resolver, new[] { "HcExMaster.esm", BadName, LateName, GarbageName }, "HcExMaster.esm");
+        Assert.Contains(BadName, found.On);
+        Assert.DoesNotContain(BadName, found.Unread);
+        Assert.Equal(new[] { GarbageName }, found.Unread);
+    }
+
     [Fact]
     public void AZeroLengthGroupIsRejectedInsteadOfPreventingProgress()
     {

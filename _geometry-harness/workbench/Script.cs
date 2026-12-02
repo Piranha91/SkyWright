@@ -234,7 +234,8 @@ internal sealed class Script
             case "ticks": Ticks(int.Parse(a[1])); break;
             case "commit": Async(() => _h.CommitAsync(a[1] == "dry", a[2])); break;
             // commitinto dry|write <plugin>: the staged edits into an existing plugin (Allow editing), as Write to does
-            case "commitinto": Async(() => _h.CommitIntoAsync(a[1] == "dry", string.Join(' ', a.Skip(2)))); break;
+            // (confirm: a write into a plugin other active plugins are built on, which plain write refuses with its warning)
+            case "commitinto": Async(() => _h.CommitIntoAsync(a[1] == "dry", string.Join(' ', a.Skip(2)), confirmed: a[1] == "confirm")); break;
             // expand <header>: open the expander with that header in the main window (the Start page's Advanced, for a capture)
             case "expand":
             {

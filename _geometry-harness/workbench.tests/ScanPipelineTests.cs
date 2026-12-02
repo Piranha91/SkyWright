@@ -8,7 +8,7 @@ namespace WorkbenchTests;
 /// <summary>The Start page's channel read from a scan's own records: the order, each check's two runs, a level only from a
 /// real counter, the two checks that share a probe told apart, a stopped scan, a failed check, and the page's short lines.
 /// The records have the shape of the recorded 25-minute scan of JK's Skyrim (no-console-windows lane, runs/full1).</summary>
-[Trait("tier", "unit")]
+[Collection("Shell"), Trait("tier", "unit")]   // one test draws the channel, which is the window's (static)
 public sealed class ScanPipelineTests : IDisposable
 {
     readonly string _run = Path.Combine(Path.GetTempPath(), "hc-wb-pipe-" + Guid.NewGuid().ToString("N"), "run");
@@ -55,8 +55,8 @@ public sealed class ScanPipelineTests : IDisposable
         Rec(exe, start + 0.5, end, outcome, stage: stage);
     }
 
-    void Row(string id, string arm, string status, string? detector = null, string? part = null) =>
-        _ledger[$"{id}__{arm}" + (part is null ? "" : "__" + part)] = new { checkId = id, armId = arm, part, status, detector };
+    void Row(string id, string arm, string status, string? detector = null, string? part = null, string? detail = null) =>
+        _ledger[$"{id}__{arm}" + (part is null ? "" : "__" + part)] = new { checkId = id, armId = arm, part, status, detector, detail };
 
     void Pipe(string stage, bool ended = false)
     {
@@ -523,7 +523,8 @@ public sealed class ScanPipelineTests : IDisposable
         var m = Read(915);
         var quest = m.Checks.Single(c => c.Id == "functional.quest-alias-split");
         Assert.Equal("failed", quest.State);
-        Assert.Equal("did not finish", quest.Result);
+        Assert.Equal("ended with an error", quest.Result);
+        Assert.Equal("error", quest.End!.Kind);
         var route = m.Checks.Single(c => c.Id == "geometry.route-cut");
         Assert.Equal("na", route.Without.State);
         Assert.Equal("done", route.State);
@@ -587,12 +588,14 @@ public sealed class ScanPipelineTests : IDisposable
         PlanJson(null, ("environment.lighting", "not-planned", "planned"));
         BlockedRow("environment.lighting", "candidate-01", "blocked(lighting-arrangements)", Light);
         var m = Read(1500, ended: true);
-        foreach (var id in new[] { "records.cell-attributes", "geometry.route-cut" })
+        foreach (var (id, word) in new[] { ("records.cell-attributes", "needed another check to pass"), ("geometry.route-cut", "found no program to run") })
         {
             var c = m.Checks.Single(x => x.Id == id);
             Assert.True(c.State == "failed", $"{id}: {c.State}");
-            Assert.Equal("did not finish", c.Result);
+            Assert.Equal(word, c.Result);
             Assert.Null(c.Why);
+            Assert.DoesNotContain(Pre, c.End!.Sentence);
+            Assert.DoesNotContain(Tool, c.End.Sentence);
         }
         var light = m.Checks.Single(c => c.Id == "environment.lighting");
         Assert.Equal("blocked", light.State);
@@ -601,6 +604,129 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.True(ScanPipeline.RefusedByDesign("blocked(lighting-arrangements)"));
         foreach (var s in new[] { "blocked(prerequisite:x.y)", "blocked(tool-missing)", "blocked(no-target)", "blocked(uncontained)", "blocked(payload-missing)", "blocked(candidate-changed)", "blocked(census-unreadable)", "completed" })
             Assert.False(ScanPipeline.RefusedByDesign(s), s);
+    }
+
+    /// <summary>The owner's rule (2026-12-01): no check reads "did not finish". In one ended scan: a program that ended with
+    /// an error on one setup (its comparison then has nothing to compare: the error is said, the root), a failed prerequisite,
+    /// a missing program, lighting's unreadable plugin header (a failure, not a refusal), and a check the scan never reached
+    /// (review should-fix 4: counted, not left out). Each reads its own words on its tube, its own sentence in its tooltip
+    /// and Details, and the finished line and top strip count them in the same words.</summary>
+    [Fact]
+    public void EveryWayACheckEndsWithoutAResultSaysWhatHappenedAndWhatToTry()
+    {
+        Pipe("bundle", ended: true);
+        var ended = new[] { "geometry.placement-contact", "records.cell-attributes", "geometry.route-cut", "environment.lighting", "functional.quest-alias-split" };
+        foreach (var id in RecordedOrder.Where(i => i is not "geometry.bos-overlay" && !ended.Contains(i)))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
+        Row("geometry.placement-contact", "baseline", "rejected(exit-nonzero)", part: "arm");
+        Row("geometry.placement-contact", "candidate-01", "blocked(no-baseline-measurement)", part: "arm");
+        Row("records.cell-attributes", "baseline", "completed", "no-finding");
+        BlockedRow("records.cell-attributes", "candidate-01", "blocked(prerequisite:loadability.masters-and-order)", "the prerequisite loadability.masters-and-order is failed on this arm");
+        BlockedRow("geometry.route-cut", "baseline", "blocked(tool-missing)", "no Release binary for 'blockprobe' under bin");
+        BlockedRow("geometry.route-cut", "candidate-01", "blocked(tool-missing)", "no Release binary for 'blockprobe' under bin");
+        PlanJson(null, ("environment.lighting", "not-planned", "planned"));
+        BlockedRow("environment.lighting", "candidate-01", "blocked(lighting-arrangements)", "The header of Odd.esp could not be read, so its masters are unknown; check that the file is a plugin and readable.");
+        // functional.quest-alias-split: no row and no record, though the scan ended
+        var m = Read(1500, ended: true);
+        var expect = new Dictionary<string, (string Word, string Starts)>
+        {
+            ["geometry.placement-contact"] = ("ended with an error", "\"Floating or sunken objects\" ended with an error, so it has no result."),
+            ["records.cell-attributes"] = ("needed another check to pass", "\"Reverted cell settings\" needs \"Missing masters and load order\" to "),
+            ["geometry.route-cut"] = ("found no program to run", "\"Blocked NPC paths\" could not run because its program is missing from this SkyWright folder."),
+            ["environment.lighting"] = ("could not read a plugin", "\"Orphaned or blocked lights\" could not read the header of Odd.esp"),
+            ["functional.quest-alias-split"] = ("never started", "The scan ended before it started \"Quest markers and objects\""),
+        };
+        var vague = CheckEndsTests.Vague;
+        foreach (var (id, (word, starts)) in expect)
+        {
+            var c = m.Checks.Single(x => x.Id == id);
+            Assert.True(c.State == "failed", $"{id}: {c.State}");
+            Assert.Equal(word, c.Result);
+            Assert.Null(c.Why);
+            Assert.StartsWith(starts, StartPage.EndedLine(c));
+        }
+        Assert.Equal(m.Planned, m.Done);
+        var line = StartPage.FinishedLine(Mod, m with { Phase = "done" }, 0, 0);
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check ended with an error, 1 needed another check to pass, 1 found no program to run, 1 could not read a plugin and 1 never started.", line);
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            PipelineView.Show(m, Mod, _ => null);
+            foreach (var (id, (word, starts)) in expect) Assert.Contains(starts, PipelineView.TipOf(id));
+            var shown = string.Join(" | ", StartPageWordsTests.Words(PipelineView.Element));
+            foreach (var (_, (word, _)) in expect) Assert.Contains(word, shown);
+            Assert.True(vague.All(v => !shown.Contains(v, StringComparison.OrdinalIgnoreCase)), shown);
+        });
+        Assert.True(vague.All(v => !line.Contains(v, StringComparison.OrdinalIgnoreCase) && !ScanPipeline.TopLine(m with { Phase = "failed" }).Contains(v, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>Review of round 5, should-fix 1: Details' tally said "6 checks found something … 6 checks did not complete"
+    /// under a finished line of 7 checks with clashes, counted from the disposition, and named runcontrol's populations
+    /// ("quest aliases", "candidate refs", "LAND"). It is now counted from the channel's model, as the finished line is, and
+    /// what checks could not judge is said in plain words, read from the real two-mod scan's disposition.</summary>
+    [Fact]
+    public void DetailsTallyAgreesWithTheFinishedLineAndSaysWhatChecksCouldNotJudgePlainly()
+    {
+        // the real scan's channel: 7 checks with clashes, 5 with nothing, 2 stopped, 1 refused here (lane 5, app5b-5)
+        var states = Enumerable.Repeat("clash", 7).Concat(Enumerable.Repeat("nothing", 5)).Concat(new[] { "stopped", "stopped", "blocked" }).ToList();
+        var checks = states.Select((s, i) => new PipeCheck("c" + i, "Check " + i, false, s is "clash" or "nothing" ? "done" : s, new PipeRun("done"), new PipeRun("done"), null,
+            s == "clash" ? "found something" : s == "nothing" ? "nothing found" : s == "blocked" ? "could not run here" : null, s == "clash" ? 5 : s == "nothing" ? 0 : null)).ToList();
+        var m = new PipeModel("done", 4, "done", checks, 15, 15, null, 644);
+        Assert.Equal("7 checks found 35 clashes between JK's Skyrim and your load order; 1 check could not run here and 2 were stopped.", StartPage.FinishedLine(Mod, m, 7, 35));
+        Assert.Equal("Of the 15 checks, 7 found clashes, 5 found nothing, 1 could not run here and 2 were stopped.", StartPage.TallyLine(m, 7));
+        // what the real scan's checks could not judge, from its own disposition
+        var real = new[] { "geometry.object-overlap", "environment.land-seams", "functional.quest-alias-split", "geometry.navmesh-ownership", "geometry.route-cut",
+            "geometry.declared-dependencies", "state.conditional-geometry", "records.contested-fields", "records.cell-attributes", "loadability.masters-and-order" };
+        var unj = Launcher.Unjudged(DispositionFixtures.Real("two-mod-lab-scan"), real);
+        Assert.Contains(unj, u => u.Check == "functional.quest-alias-split");
+        var line = StartPage.UnjudgedLine(unj, "C:\\w\\run\\evaluation\\STATUS.md")!;
+        // review of round 6, should-fix 4: each name is true for everything it counts (the switched objects are 1,434, of
+        // which 29 have no size: the rest are markers, traps, effect volumes and other kinds it does not measure), says what
+        // could not be judged about them, and the page points only to the file that lists them (STATUS.md, not pipeline.log)
+        Assert.StartsWith("What some checks could not judge, so those were not checked for clashes: ", line);
+        Assert.Contains("Overlapping objects: 617 object models it could not read whole (a mesh missing or partly unreadable), 7,670 placed objects whose shape or placement it could not measure and 17 pairs of objects whose exact shapes it could not compare", line);
+        Assert.Contains("Quest markers and objects: 9,492 quest roles it could not tie to one place", line);
+        Assert.Contains("1,434 switched objects it does not measure for overlaps, such as markers, traps and effect volumes, or ones with no size", line);
+        // review of round 7, should-fix 4: the two checks whose population runcontrol calls "rows" say what they could not judge
+        Assert.Contains("Linked objects moved apart: 2,508 links between placed objects it could not judge, such as a link whose object is deleted or has no place or state it can read", line);
+        Assert.Contains($"{ProbeNames.Of("geometry.route-cut")}: 2,656 navmesh triangles near objects that were too small for it to test", line);
+        Assert.DoesNotContain("it does not name", line);
+        Assert.EndsWith(" C:\\w\\run\\evaluation\\STATUS.md lists each by the check's own reason.", line);
+        Assert.DoesNotContain("log", line);
+        foreach (var raw in new[] { "candidate refs", "LAND", "alias", "positional", "base records", "rows" })
+            Assert.DoesNotContain(raw, line);
+        Assert.True(StartPageWordsTests.Banned.All(b => !System.Text.RegularExpressions.Regex.IsMatch(line, $@"\b{b}", System.Text.RegularExpressions.RegexOptions.IgnoreCase)), line);
+    }
+
+    /// <summary>Review of round 5, should-fix 5: one setup refused by design and the other completed reads "could not run
+    /// here" on its tube (state blocked), and its result, which the state tools report, says the same.</summary>
+    [Fact]
+    public void ARefusalBesideACompletedSetupHasTheSameResultAsItsTube()
+    {
+        const string Light = "Without the selected mods the profile loads only what the selection itself needs, so nothing can clash with it.";
+        Pipe("bundle", ended: true);
+        foreach (var id in RecordedOrder.Where(i => i is not "geometry.bos-overlay" and not "environment.lighting"))
+            foreach (var arm in new[] { "baseline", "candidate-01" }) Row(id, arm, "completed", "no-finding");
+        Row("environment.lighting", "baseline", "completed", "no-finding");
+        BlockedRow("environment.lighting", "candidate-01", "blocked(lighting-arrangements)", Light);
+        var light = Read(1500, ended: true).Checks.Single(c => c.Id == "environment.lighting");
+        Assert.Equal("blocked", light.State);
+        Assert.Equal("could not run here", light.Result);
+    }
+
+    /// <summary>Review of round 5, should-fix 8: the bend after a stopped tube stayed grey (app5b-5); a stopped check is over,
+    /// as a finished, refused or failed one is, so the channel has passed it.</summary>
+    [Fact]
+    public void TheChannelHasPassedAStoppedCheck()
+    {
+        var ready = ScanPipeline.Ready(Plan());
+        var m = ready with { Phase = "checking", PrepPart = 4, Checks = ready.Checks.Select(c => c.Id switch
+        {
+            "geometry.route-cut" => c with { State = "stopped" },
+            "functional.quest-alias-split" => c with { State = "running" },
+            _ => c,
+        }).ToList() };
+        Assert.True(PipelineView.Passed(m, "geometry.route-cut"));
+        Assert.False(PipelineView.Passed(m, "functional.quest-alias-split"));
     }
 
     [Fact]
@@ -679,7 +805,90 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("failed", m.Checks.Single(c => c.Id == "records.cell-attributes").State);
         Assert.Equal(m.Planned, m.Done);
         var finished = m with { Phase = "done" };
-        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check did not finish and 1 was stopped.", StartPage.FinishedLine(Mod, finished, 0, 0));
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check closed unexpectedly and 1 was stopped.", StartPage.FinishedLine(Mod, finished, 0, 0));
+    }
+
+    /// <summary>An open record whose process is gone, written as a killed check leaves it.</summary>
+    void Gone(string op, double start, string? parent)
+    {
+        var r = new RunRecord { RunId = $"{op}-{Guid.NewGuid():N}", Op = op, ParentRunId = parent, StartedUtc = _t0.AddSeconds(start),
+            Pid = Environment.ProcessId, ProcessStartUtc = _t0.AddYears(-1), Outcome = RunOutcome.Unknown };
+        File.WriteAllText(Path.Combine(_run, "runlog", "active", r.RunId + ".json"), JsonSerializer.Serialize(r, RunContract.Json));
+    }
+
+    /// <summary>Review of round 6, must-fix 1: the ledger row's own detail reaches the page's sentence, so a check that judged
+    /// nothing names what it could not judge, and is never read as a damaged file.</summary>
+    [Fact]
+    public void TheLedgerRowsDetailReachesTheSentence()
+    {
+        Pipe("evaluate", ended: true);
+        Row("records.cell-attributes", "baseline", "completed", "no-finding");
+        Row("records.cell-attributes", "candidate-01", "rejected(extraction-failed)", detail: "population 'candidate refs' judged 0 with 5896 unjudgeable: zero findings here is zero assessed subjects");
+        var c = Read(1500, ended: true).Checks.Single(x => x.Id == "records.cell-attributes");
+        Assert.Equal("failed", c.State);
+        Assert.Equal("judged-nothing", c.End!.Kind);
+        Assert.Contains("found 5,896 placed objects whose shape or placement it could not measure", c.End.Sentence);
+    }
+
+    /// <summary>Review of round 7, must-fix 2: the sentence names the load order the row it is read from is on. On an equal
+    /// rank the row without the ticked mods is the one shown (ScanPipeline's pick), and then no advice to tick a mod is given.</summary>
+    [Fact]
+    public void ACheckThatJudgedNothingNamesTheLoadOrderOfItsRow()
+    {
+        Pipe("evaluate", ended: true);
+        Row("records.cell-attributes", "baseline", "completed", "no-finding");
+        Row("records.cell-attributes", "candidate-01", "rejected(extraction-failed)", detail: Round8EndsTests.Unjudged);
+        var with = Read(1500, ended: true).Checks.Single(x => x.Id == "records.cell-attributes").End!.Sentence;
+        Assert.StartsWith("On your load order with the ticked mods, \"Reverted cell settings\"", with);
+        Assert.EndsWith("Tick a mod with more for this check to judge, or switch this check off.", with);
+        Row("records.cell-attributes", "baseline", "rejected(extraction-failed)", detail: Round8EndsTests.Unjudged);
+        var both = Read(1500, ended: true).Checks.Single(x => x.Id == "records.cell-attributes").End!.Sentence;
+        Assert.StartsWith("On your load order without the ticked mods, \"Reverted cell settings\"", both);
+        Assert.DoesNotContain("Tick a mod", both);
+    }
+
+    /// <summary>Review of round 7, must-fix 1: "Missing masters and load order" itself refusing the load order with the
+    /// ticked mods says which load order, shows its own refusal line from the row, and never sends the modder to itself.</summary>
+    [Fact]
+    public void ALoadOrderRefusalNamesItsLoadOrderAndShowsTheRefusal()
+    {
+        Pipe("evaluate", ended: true);
+        Row("loadability.masters-and-order", "baseline", "completed", "no-finding");
+        Row("loadability.masters-and-order", "candidate-01", "rejected(illegal-configuration)", detail: Round8EndsTests.Detail(Round8EndsTests.MissingMaster));
+        var c = Read(1500, ended: true).Checks.Single(x => x.Id == "loadability.masters-and-order");
+        Assert.Equal("load-order", c.End!.Kind);
+        Assert.StartsWith("\"Missing masters and load order\" found that the game would not load your load order with the ticked mods as written", c.End.Sentence);
+        Assert.Contains($"Its own words: \"{Round8EndsTests.MissingMaster}\"", c.End.Sentence);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(c.End.Sentence, "Missing masters and load order"));
+    }
+
+    /// <summary>Review of round 6, should-fix 1: runcontrol runs each check's program in a job object that ends it with the
+    /// scan (ChildRunner.cs, kill on job close), so a check whose process is gone once the scan has ended was ended with the
+    /// scan, not a crash; while the scan still runs, a gone process is a crash.</summary>
+    [Fact]
+    public void ACheckCutOffBecauseTheScanEndedIsNotACrash()
+    {
+        Pipe("evaluate");
+        Gone("records.cell-attributes__candidate-01", 900, "evalrun-check-x");
+        Gone("cellattrprobe", 900.5, null);
+        Assert.Equal(CheckEnds.Crashed, Read(960).Checks.Single(x => x.Id == "records.cell-attributes").End!.Kind);
+        Assert.Equal(CheckEnds.ScanEnded, Read(960, ended: true).Checks.Single(x => x.Id == "records.cell-attributes").End!.Kind);
+    }
+
+    /// <summary>Review of round 6, should-fix 3: a check blocked because an earlier one has no passing result says how that
+    /// one ended here: switched off, stopped by the modder, or ended without a result.</summary>
+    [Fact]
+    public void ThePrerequisiteSentenceFollowsTheEarlierChecksState()
+    {
+        Pipe("evaluate", ended: true);
+        Row("records.cell-attributes", "baseline", "blocked(prerequisite:loadability.masters-and-order)", detail: "the prerequisite loadability.masters-and-order has no accepted receipt on this arm");
+        Row("records.cell-attributes", "candidate-01", "blocked(prerequisite:loadability.masters-and-order)");
+        var off = Read(1500, ended: true, off: "loadability.masters-and-order").Checks.Single(x => x.Id == "records.cell-attributes");
+        Assert.Contains("\"Missing masters and load order\" is switched off", off.End!.Sentence);
+        Row("loadability.masters-and-order", "baseline", "rejected(exit-nonzero)");
+        Row("loadability.masters-and-order", "candidate-01", "rejected(exit-nonzero)");
+        var failed = Read(1500, ended: true).Checks.Single(x => x.Id == "records.cell-attributes");
+        Assert.Contains("\"Missing masters and load order\" has no passing result on this load order", failed.End!.Sentence);
     }
 
     /// <summary>Review of round 4, should-fix 2: the finished line never reads clean when checks did not run. When any check
@@ -690,21 +899,28 @@ public sealed class ScanPipelineTests : IDisposable
     {
         PipeModel Scan(params string[] states)
         {
-            var checks = states.Select((s, i) => new PipeCheck("c" + i, "Check " + i, false, s, new PipeRun(s == "done" ? "done" : s), new PipeRun(s == "done" ? "done" : s), null,
-                s == "done" ? "nothing found" : s == "blocked" ? "could not run here" : "did not finish")).ToList();
+            var checks = states.Select((s, i) => (s, i, end: s == "failed" ? CheckEnds.For("failed", "Check " + i) : s == "crashed" ? CheckEnds.For(CheckEnds.Crashed, "Check " + i) : null))
+                .Select(x => new PipeCheck("c" + x.i, "Check " + x.i, false, x.end is null ? x.s : "failed", new PipeRun(x.s == "done" ? "done" : "failed"), new PipeRun(x.s == "done" ? "done" : "failed"), null,
+                    x.s == "done" ? "nothing found" : x.s == "blocked" ? "could not run here" : x.end!.Word, End: x.end)).ToList();
             return new PipeModel("done", 4, "done", checks, checks.Count, checks.Count, null, 900);
         }
         Assert.Equal("No check found a clash between JK's Skyrim and your load order.", StartPage.FinishedLine(Mod, Scan("done", "done"), 0, 0));
-        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check could not run here and 2 did not finish.",
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check could not run here and 2 ended with an error.",
             StartPage.FinishedLine(Mod, Scan("done", "blocked", "failed", "failed"), 0, 0));
-        Assert.Equal("2 checks found 9 clashes between JK's Skyrim and your load order; 1 check did not finish.",
+        Assert.Equal("2 checks found 9 clashes between JK's Skyrim and your load order; 1 check ended with an error.",
             StartPage.FinishedLine(Mod, Scan("done", "done", "failed"), 2, 9));
         Assert.Equal("No check found anything between JK's Skyrim and your load order; 1 check could not run here.",
             StartPage.FinishedLine(Mod, Scan("done", "blocked"), 0, null));
+        // each way of ending is counted in its own words
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check ended with an error and 1 closed unexpectedly.",
+            StartPage.FinishedLine(Mod, Scan("done", "failed", "crashed"), 0, 0));
         // every check refused or failed: nothing ran to the end, and the line does not say none found a clash
         var none = StartPage.FinishedLine(Mod, Scan("blocked", "failed", "failed"), 0, 0);
-        Assert.Equal("None of the 3 checks finished on JK's Skyrim: 1 could not run here and 2 did not finish.", none);
-        Assert.Equal("None of the 2 checks finished on JK's Skyrim: 2 could not run here.", StartPage.FinishedLine(Mod, Scan("blocked", "blocked"), 0, null));
+        Assert.Equal("None of the 3 checks has a result on JK's Skyrim: 1 could not run here and 2 ended with an error.", none);
+        // one check run alone (the real app, app6alone: "None of the 1 checks finished", "Of the 1 checks")
+        Assert.Equal("The one check on JK's Skyrim has no result: it ended with an error.", StartPage.FinishedLine(Mod, Scan("failed"), 0, 0));
+        Assert.Equal("Of the 1 check, 1 ended with an error.", StartPage.TallyLine(Scan("failed"), 0));
+        Assert.Equal("None of the 2 checks has a result on JK's Skyrim: 2 could not run here.", StartPage.FinishedLine(Mod, Scan("blocked", "blocked"), 0, null));
     }
 
     [Fact]

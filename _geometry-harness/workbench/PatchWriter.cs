@@ -212,10 +212,15 @@ internal sealed class PatchWriter : IAsyncDisposable
     /// write is made (<see cref="HousecarlLibrary.CallEditingAsync"/>), never taken from a caller.</summary>
     /// <para><paramref name="nameOf"/>: an object's name as the edit list shows it (the refusals name it so);
     /// <paramref name="beforeWrite"/>: told the write once the backup is made, before the first byte can change.</para>
+    /// <para>A real write into a plugin other active plugins are built on passes <see cref="ExistingPlugin.MasterGate"/>
+    /// here, the one place every write into an existing plugin passes: <paramref name="ask"/> (the window's question) or
+    /// <paramref name="confirmed"/> (a script's confirm) lets it go on; plugins whose masters could not be read are said
+    /// with what is written.</para>
     internal async Task<(string Said, PluginEditWrite? Done)> CommitIntoAsync(IReadOnlyList<PendingEdit> net, string plugin, bool dryRun,
                                                                              CancellationToken ct = default, DateTime? now = null,
                                                                              Func<Mutagen.Bethesda.Plugins.FormKey, string>? nameOf = null,
-                                                                             Action<PluginEditWrite>? beforeWrite = null)
+                                                                             Action<PluginEditWrite>? beforeWrite = null,
+                                                                             bool confirmed = false, Func<string, bool>? ask = null)
     {
         nameOf ??= k => k.ToString();
         var settings = EditingSettings.Current;
@@ -235,6 +240,14 @@ internal sealed class PatchWriter : IAsyncDisposable
         foreach (var e in net)
             if (!winners.TryGetValue(e.Ref, out var winner) || !string.Equals(winner, name, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(ExistingPlugin.NotWinner(nameOf(e.Ref), name, winner is { Length: > 0 } ? winner : null));
+        // a plugin other active plugins are built on: the modder confirms or cancels first (a script must say confirm)
+        string? notRead = null;
+        if (!dryRun)
+        {
+            var found = await Task.Run(() => ExistingPlugin.ReadBuiltOn(Target, plugin), ct);
+            if (ExistingPlugin.MasterGate(name, found, confirmed, ask) is { } stop) throw new InvalidOperationException(stop);
+            notRead = found.On is { } d ? ExistingPlugin.MastersNotRead(name, d.Unread) : null;
+        }
         Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) into the existing plugin '{plugin}' of {Target}");
         var masters = MastersOf(path!);
         string? writersPath = null;   // the file the writer named before the backup; the write refuses under its gate if that moved
@@ -269,7 +282,7 @@ internal sealed class PatchWriter : IAsyncDisposable
                 return t;
             },
             beforeWrite: beforeWrite);
-        return (said, done);
+        return (notRead is null ? said : said + "\n" + notRead, done);
     }
 
     /// <summary>The masters a write into <paramref name="plugin"/> added, in the modder's words, or "" when it added none.</summary>
