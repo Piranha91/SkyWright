@@ -649,30 +649,37 @@ internal static class ProbeRuns
 
     static string Runs(int n) => n == 1 ? "1 run" : $"{n} runs";
 
-    /// <summary>How the runs that did not end well ended, saying only what each record establishes: ChildRunner records
-    /// every non-zero exit as Refused with "exit code K" (ChildRunner.Finish), so that is said as its exit code, never as
-    /// a refusal; a run that failed with its own sentence (RunLog.Fail) ended with an error; a run its deadline or
-    /// containment stopped (Cancelled) was stopped. The last run's own words of each kind, when they say more than the
-    /// exit code.</summary>
+    /// <summary>How the probe's runs that did not end well ended (its own records, Op = its program), saying only what each
+    /// record establishes: RunLog's exit hook records a non-zero exit after the body ran to its end as Refused with
+    /// "exit code K", said as its exit code, never as a refusal; a run that failed with its own sentence (RunLog.Fail)
+    /// ended with an error; an Interrupted run ended before it recorded how; Partial ended with part of its result; a
+    /// Cancelled run was stopped. The last run's words of each kind, when they say more than the exit code.</summary>
     static string Ended(List<RunRecord> bad, int all)
     {
         static string? Code(RunRecord r) =>
             r.Error is { } e && System.Text.RegularExpressions.Regex.Match(e, @"^exit code (-?\d+)$") is { Success: true } m ? m.Groups[1].Value
             : r.ExitCode?.ToString(CultureInfo.InvariantCulture);
-        static string Own(RunRecord r) => r.Error is { Length: > 0 } e && Code(r) is var c && e != $"exit code {c}" ? $" (its own words: {e})" : "";
+        // the words quoted are the last run's of that kind, and say so when there are more (review of round 9, should-fix 2)
+        static string Own(List<RunRecord> rs) => rs[^1].Error is { Length: > 0 } e && Code(rs[^1]) is var c && e != $"exit code {c}"
+            ? $" ({(rs.Count > 1 ? "the last one's" : "its own")} words: {e})" : "";
         static string And(IReadOnlyList<string> xs) => xs.Count == 1 ? xs[0] : string.Join(", ", xs.Take(xs.Count - 1)) + " and " + xs[^1];
+        static string Codes(List<RunRecord> rs) => rs.Select(Code).Distinct().ToList() is var cs && cs.All(c => c is not null)
+            ? $"exit code{(cs.Count > 1 ? "s" : "")} {And(cs.Select(c => c!).ToList())}" : "";
         var exits = bad.Where(r => r.Outcome == RunOutcome.Refused).ToList();
         var stopped = bad.Where(r => r.Outcome != RunOutcome.Refused && r.Status == RunStatus.Cancelled).ToList();
-        var errors = bad.Where(r => r.Outcome != RunOutcome.Refused && r.Status != RunStatus.Cancelled).ToList();
+        // the exit hook's record of a body that had not run to its end, or the store's repair of a run left with no terminal
+        // record (killed at its deadline, stopped, or crashed): the program ended before it recorded how (should-fix 1)
+        var cut = bad.Where(r => r.Outcome == RunOutcome.Unknown && r.Status == RunStatus.Interrupted).ToList();
+        var partial = bad.Where(r => r.Outcome == RunOutcome.Partial && r.Status != RunStatus.Cancelled).ToList();
+        var errors = bad.Except(exits).Except(stopped).Except(cut).Except(partial).ToList();
         var parts = new List<(int N, string Words)>();
         if (exits.Count > 0)
-        {
-            var codes = exits.Select(Code).Distinct().ToList();
-            parts.Add((exits.Count, codes.Any(c => c is null) ? "ended with an exit code other than 0" + Own(exits[^1])
-                : $"ended with exit code{(codes.Count > 1 ? "s" : "")} {And(codes.Select(c => c!).ToList())}" + Own(exits[^1])));
-        }
-        if (errors.Count > 0) parts.Add((errors.Count, "ended with an error" + Own(errors[^1])));
-        if (stopped.Count > 0) parts.Add((stopped.Count, $"{(stopped.Count == 1 ? "was" : "were")} stopped" + Own(stopped[^1])));
+            parts.Add((exits.Count, (Codes(exits) is { Length: > 0 } x ? "ended with " + x : "ended with an exit code other than 0") + Own(exits)));
+        if (errors.Count > 0) parts.Add((errors.Count, "ended with an error" + Own(errors)));
+        if (cut.Count > 0)
+            parts.Add((cut.Count, "ended " + (Codes(cut) is { Length: > 0 } y ? "with " + y + " " : "") + (cut.Count == 1 ? "before it recorded how it ended" : "before they recorded how they ended")));
+        if (partial.Count > 0) parts.Add((partial.Count, $"ended with part of {(partial.Count == 1 ? "its" : "their")} result" + Own(partial)));
+        if (stopped.Count > 0) parts.Add((stopped.Count, $"{(stopped.Count == 1 ? "was" : "were")} stopped" + Own(stopped)));
         return $"{parts[0].N} of {Runs(all)} {parts[0].Words}" + string.Concat(parts.Skip(1).Select((p, i) => (i == parts.Count - 2 ? " and " : ", ") + $"{p.N} {p.Words}"));
     }
 

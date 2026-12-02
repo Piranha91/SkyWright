@@ -59,6 +59,29 @@ public sealed class Round9Tests : IDisposable
         Assert.DoesNotContain("error", mixed);
     }
 
+    /// <summary>Review of round 9, should-fixes 1 and 2. ProbeRuns.Of reads the probe's own records (Op = its program,
+    /// Launcher.cs:747): Refused only from RunLog's exit hook ("exit code K", RunLog.cs:602); Interrupted with Unknown from
+    /// the exit hook when the body had not run to its end (with the code, RunLog.cs:601) or from the store's repair of a
+    /// run with no terminal record (no code, no error: killed at a deadline, stopped, or crashed, RunStore.cs:343-353);
+    /// Error from RunLog.Fail; Partial from viewprobe. An interrupted run is not said to have ended with an error, and
+    /// words quoted after a count above 1 are said to be the last one's.</summary>
+    [Fact]
+    public void AnInterruptedRunIsNoErrorAndAPluralCountQuotesTheLastOnesWords()
+    {
+        var repaired = Line(Store(Run(RunOutcome.Unknown, null, status: RunStatus.Interrupted), Run(RunOutcome.Ok, null, 0)));
+        Assert.StartsWith("1 of 2 runs ended before it recorded how it ended;", repaired);
+        var hook = Line(Store(Run(RunOutcome.Unknown, "process exited without finishing its body", 3, RunStatus.Interrupted)));
+        Assert.StartsWith("1 of 1 run ended with exit code 3 before it recorded how it ended;", hook);
+        Assert.DoesNotContain("error", repaired + hook);
+
+        var two = Line(Store(Run(RunOutcome.Error, "first", 2), Run(RunOutcome.Error, "second", 2)));
+        Assert.StartsWith("2 of 2 runs ended with an error (the last one's words: second);", two);
+        Assert.DoesNotContain("its own words", two);
+
+        var partial = Line(Store(Run(RunOutcome.Partial, "3 meshes could not be read", 0)));
+        Assert.StartsWith("1 of 1 run ended with part of its result (its own words: 3 meshes could not be read);", partial);
+    }
+
     /// <summary>Must-fix 1. A check that judged nothing only on the load order without the ticked mods: Details' list
     /// (Launcher.Unjudged) keeps only the review arm's rows, the load order with the ticked mods, whenever any check has one
     /// there, so this check is not in it; and Details has no list at all while the scan runs or when it made no result
