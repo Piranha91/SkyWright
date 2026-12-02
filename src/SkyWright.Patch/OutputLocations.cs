@@ -21,6 +21,10 @@ internal sealed class OutputLocations
 
     internal OutputLocations(IOutputHost host) => _host = host;
 
+    /// <summary>What a folder without SkyWright's patch mark is, said the same way by name and by path: the absent mark
+    /// does not say who wrote the folder (a navmesh repair's own folder carries none), so neither sentence claims it.</summary>
+    internal const string NoPatchMark = "carries no SkyWright patch mark (another tool's folder, or one SkyWright made for a navmesh repair)";
+
     /// <summary>Serializes a fresh SkyWright folder's check-then-create; taken last, after the write gate and the index lock, and never takes the index lock.</summary>
     internal readonly object FolderAllocationGate = new();
 
@@ -273,8 +277,7 @@ internal sealed class OutputLocations
                 // No fresh stem is handed back — two same-named plugins cannot both be active (#359) — and the
                 // in-place lane is not offered here, staying on the tool that declares it (Aaron, 2026-09-05).
                 throw new InvalidOperationException(ExtendRefusal(
-                    $"mod folder '{cand}' carries no SkyWright patch mark (another tool's folder, or one SkyWright made "
-                    + "for a navmesh repair), so SkyWright will not write into it",
+                    $"mod folder '{cand}' {NoPatchMark}, so SkyWright will not write into it",
                     noFreshRule,
                     OwnedPatchCandidates(roots, needEsp, stem),
                     riderNaming is { } fr

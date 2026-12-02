@@ -267,18 +267,24 @@ public sealed partial class InProcessStrictTests
         // Reopen the actual writer; neither named nor absolute into= may adopt the old marker.
         await using var p = Open(w, mods);
         var edit = new[] { new PendingEdit(TiltedRefWorld.Ref, pose, pose with { Position = new Vec3(620, -256, 64) }) };
+        // An absolute folder without the mark: the sentence states the absent mark and the refusal, and does not say who
+        // wrote the folder (a navmesh repair's own folder carries no patch mark either). One sentence, extend and undo.
+        var byPath = $"the folder '{legacy}' carries no SkyWright patch mark (another tool's folder, or one SkyWright made for a navmesh repair), so SkyWright will not change or undo it; write a new patch instead, or disable or remove that folder in MO2 yourself.";
         foreach (var into in new[] { Path.GetFileName(legacy), legacy })
         {
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CommitAsync(edit, "unused", dryRun: false, into: into));
-            Assert.Contains(into == legacy ? "was not written by SkyWright" : $"cannot extend: mod folder '{into}' carries no SkyWright patch mark", ex.Message);
+            if (into == legacy) Assert.Contains(byPath, ex.Message);
+            else Assert.Contains($"cannot extend: mod folder '{into}' carries no SkyWright patch mark (another tool's folder, or one SkyWright made for a navmesh repair), so SkyWright will not write into it", ex.Message);
+            Assert.DoesNotContain("written by SkyWright", ex.Message);
             Assert.Contains("SkyWright", ex.Message);
             Assert.DoesNotContain("generated=true", ex.Message);
             Assert.DoesNotContain('\n', ex.Message);
             NothingWritten();
         }
-        // the undo says it will not undo a folder it did not write, and what the modder can do instead
+        // the undo says it will not undo a folder without the mark, and what the modder can do instead
         var undo = await Assert.ThrowsAsync<InvalidOperationException>(() => p.RevertWrittenAsync(TiltedRefWorld.Ref, legacy));
-        Assert.Contains($"'{legacy}' was not written by SkyWright (it has no SkyWright patch mark), so SkyWright will not change or undo it; write a new patch instead, or disable or remove that folder in MO2 yourself.", undo.Message);
+        Assert.Contains(byPath, undo.Message);
+        Assert.DoesNotContain("written by SkyWright", undo.Message);
         Assert.DoesNotContain("cannot extend", undo.Message);
         Assert.DoesNotContain('\n', undo.Message);
         NothingWritten();
