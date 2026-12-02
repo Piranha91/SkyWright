@@ -9,8 +9,8 @@ using ViewProbe;
 namespace Workbench;
 
 /// <summary>Item 5's answers for the workbench's write target (its arm's profile): the doors near a reference from
-/// SkyWright's own query (<see cref="DoorsNear"/> over <see cref="ProfileView"/>, the same plugins the houseCARL service
-/// reads); from the houseCARL server the workbench binds, <c>references=</c> for what names a reference, the door's <c>TeleportDestination</c>, a base's record type, and the
+/// SkyWright's own query (<see cref="DoorsNear"/> over <see cref="ProfileView"/>, the same plugins the in-process service
+/// reads); from that service (<see cref="PatchWriter"/>), <c>references=</c> for what names a reference, the door's <c>TeleportDestination</c>, a base's record type, and the
 /// commit's placement check (F4) for the reference as drawn.</summary>
 internal sealed class ServerContextSource : IContextSource
 {
@@ -27,7 +27,7 @@ internal sealed class ServerContextSource : IContextSource
         var text = await (await _writer.ConfigureAwait(false)).CallAsync("housecarl_records", args).ConfigureAwait(false);
         using var doc = JsonDocument.Parse(text);
         if (doc.RootElement.TryGetProperty("truncated", out var cut) && cut.ValueKind == JsonValueKind.True)
-            throw new InvalidOperationException("houseCARL cut its answer short, so it is not read; reopen the scene to read it again.");
+            throw new InvalidOperationException("SkyWright cut its answer short, so it is not read; reopen the scene to read it again.");
         return doc.RootElement.Clone();
     }
 
@@ -44,7 +44,7 @@ internal sealed class ServerContextSource : IContextSource
         var d = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var r in Rows(root, "records"))
         {
-            if (S(r, "error") is { } err) throw new InvalidOperationException($"houseCARL could not read {key}: {err}");
+            if (S(r, "error") is { } err) throw new InvalidOperationException($"SkyWright could not read {key}: {err}");
             foreach (var f in Rows(r, "fields"))
                 if (S(f, "path") is { } p && f.TryGetProperty("value", out var v)) d[p] = v.ValueKind == JsonValueKind.String ? v.GetString()! : v.GetRawText();
         }
@@ -144,12 +144,12 @@ internal sealed class ServerContextSource : IContextSource
         string? type = null; var d = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var r in Rows(root, "records"))
         {
-            if (S(r, "error") is { } err) throw new InvalidOperationException($"houseCARL could not read {key}: {err}");
+            if (S(r, "error") is { } err) throw new InvalidOperationException($"SkyWright could not read {key}: {err}");
             type = S(r, "type");
             foreach (var f in Rows(r, "fields"))
                 if (S(f, "path") is { } p && f.TryGetProperty("value", out var v)) d[p] = v.ValueKind == JsonValueKind.String ? v.GetString()! : v.GetRawText();
         }
-        if (type is null) throw new InvalidOperationException($"houseCARL's answer had no record for {key}; reopen the scene to read it again.");
+        if (type is null) throw new InvalidOperationException($"SkyWright's answer had no record for {key}; reopen the scene to read it again.");
         long raw = d.TryGetValue("MajorRecordFlagsRaw", out var rf) && long.TryParse(rf, out var n) ? n : 0;
         bool navcut = false;
         if (d.TryGetValue("CollisionLayer", out var cl) && uint.TryParse(cl, out var index))
