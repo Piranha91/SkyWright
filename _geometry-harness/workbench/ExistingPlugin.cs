@@ -497,7 +497,7 @@ internal static class ExistingPlugin
         Underway.NoBackup => $"A write into {plugin} is running, with no backup of it because Auto backups is off. Wait for it to end (the window then closes by itself), or abort it and close now: if the write had already changed {plugin}, SkyWright cannot put it back, and the next scene says what to do.",
         Underway.Patch => $"A write of the new patch {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: no plugin of yours is put back or changed by that, so when SkyWright starts again check {plugin} and write the edits again if they are not in it.",
         _ => $"A write into {plugin} is running. Wait for it to end (the window then closes by itself), or abort it and close now: SkyWright then puts {plugin} back from its backup if the write had changed it.",
-    } + (scan ? " A scan is running too: aborting also tells the scan and every check it started to stop." : "");
+    } + (scan ? " If a scan is still running, aborting also tells it and every check it started to stop." : "");
 
     /// <summary>How long a forced close waits for a write already inside the writer to end: a choice (DESIGN.md), long
     /// enough for an ordinary write on a slow disk, short enough that a stuck writer cannot hold the window.</summary>

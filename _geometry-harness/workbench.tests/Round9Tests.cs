@@ -108,7 +108,8 @@ public sealed class Round9Tests : IDisposable
         foreach (var kind in new[] { ExistingPlugin.Underway.BackedUp, ExistingPlugin.Underway.NoBackup, ExistingPlugin.Underway.Patch })
         {
             var q = ExistingPlugin.CloseDuringWrite("Mod.esp", kind, scan: true);
-            Assert.EndsWith(" A scan is running too: aborting also tells the scan and every check it started to stop.", q);
+            Assert.EndsWith(" If a scan is still running, aborting also tells it and every check it started to stop.", q);
+            Assert.DoesNotContain("A scan is running", q);   // the question is built once; the scan may end while it is open
             Assert.DoesNotContain("stops the scan", q);
         }
     }
