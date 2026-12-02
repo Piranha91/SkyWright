@@ -21,19 +21,21 @@ public sealed class RenamedEnvironmentTests
     [Fact]
     public void A_setting_suppressed_for_a_child_is_blanked_under_both_names_and_the_old_only_refusal_stands()
     {
-        // the parent as this machine has it: both names set
-        var parent = new Dictionary<string, string> { ["SKYWRIGHT_HARNESS_CONFIG"] = "machine.json", ["HOUSECARL_HARNESS_CONFIG"] = "machine.json" };
+        // the parent as this machine has it: both names set (old names spelled only by their owner)
+        string oldConfig = RenamedEnvironment.Names["SKYWRIGHT_HARNESS_CONFIG"], oldTable = RenamedEnvironment.Names["SKYWRIGHT_PRIMITIVE_SOLIDITY"];
+        var parent = new Dictionary<string, string> { ["SKYWRIGHT_HARNESS_CONFIG"] = "machine.json", [oldConfig] = "machine.json" };
         var child = new Dictionary<string, string>(parent);
         foreach (var (k, v) in RenamedEnvironment.Suppressed("SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_PRIMITIVE_SOLIDITY")) child[k] = v;
         string? InChild(string name) => child.GetValueOrDefault(name);
         Assert.Null(RenamedEnvironment.Refusal("SKYWRIGHT_HARNESS_CONFIG", InChild));
         Assert.Null(RenamedEnvironment.Refusal("SKYWRIGHT_PRIMITIVE_SOLIDITY", InChild));
         Assert.Equal("", RenamedEnvironment.Read("SKYWRIGHT_HARNESS_CONFIG", InChild));
-        Assert.Equal(["HOUSECARL_HARNESS_CONFIG", "HOUSECARL_PRIMITIVE_SOLIDITY", "SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_PRIMITIVE_SOLIDITY"],
+        Assert.Equal(new[] { oldConfig, oldTable, "SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_PRIMITIVE_SOLIDITY" }.Order(StringComparer.Ordinal),
                      RenamedEnvironment.Suppressed("SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_PRIMITIVE_SOLIDITY").Keys.Order(StringComparer.Ordinal));
+        Assert.All(RenamedEnvironment.Suppressed("SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_PRIMITIVE_SOLIDITY").Values, v => Assert.Equal("", v));
         // the old name alone, nothing suppressed: still refused
-        var oldOnly = new Dictionary<string, string> { ["HOUSECARL_HARNESS_CONFIG"] = "machine.json" };
-        Assert.Equal("HOUSECARL_HARNESS_CONFIG is set but SkyWright now reads SKYWRIGHT_HARNESS_CONFIG; rename the setting and try again.",
+        var oldOnly = new Dictionary<string, string> { [oldConfig] = "machine.json" };
+        Assert.Equal($"{oldConfig} is set but SkyWright now reads SKYWRIGHT_HARNESS_CONFIG; rename the setting and try again.",
                      RenamedEnvironment.Refusal("SKYWRIGHT_HARNESS_CONFIG", n => oldOnly.GetValueOrDefault(n)));
         Assert.Throws<ArgumentException>(() => RenamedEnvironment.Suppressed("SKYWRIGHT_RUNLOG_DIR"));
     }
