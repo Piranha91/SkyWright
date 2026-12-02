@@ -45,8 +45,6 @@ internal static class NoConsoleWindowGuard
     [
         new("_geometry-harness/workbench/SessionLog.cs", "UseShellExecute = true",
             "opens the session log in the user's own text viewer"),
-        new("src/SkyWright.Guards/RegistryGuards.cs", "new ProcessStartInfo(exe) { WorkingDirectory = repo, UseShellExecute = false }",
-            "houseCARL's rulebook generator prints into the guard's own console (its output is not read, so it must reach the terminal)"),
         new("_geometry-harness/runcontrol/ReaderClient.cs", "RedirectStandardInput = true, RedirectStandardOutput = true",
             "the record reader's standard error is the caller's own, as Python's Popen leaves it; a child with no window of its own "
             + "loses an unredirected stream that points at the caller's console (measured), so it shares the caller's console, "

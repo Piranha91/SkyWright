@@ -23,4 +23,10 @@
     <ProjectReference Include="..\SkyWright.Engine\SkyWright.Engine.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The tool-index rule reads each probe's flags from its C# syntax tree (ToolIndexRule.Flags), the same Roslyn
+         version houseCARL's generator used when the rule was taken from it. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+  </ItemGroup>
+
 </Project>

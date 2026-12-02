@@ -127,7 +127,7 @@
     "SeenNotTested": 0,
     "SeenFolderRows": 0
    },
-   "Note": "credited: the population's folders (C:/hc-runs/2026-11-26-repair-disable-nudge/gateb-step1\\d1\\out\\houseCARL - GateBDisabled1); reshaped hosts 0 and dependents 0 judged; relationships 0, class 0"
+   "Note": "credited: the population's folders (<run-folder>/gateb-step1\\d1\\out\\houseCARL - GateBDisabled1); reshaped hosts 0 and dependents 0 judged; relationships 0, class 0"
   },
   {
    "Population": "population scope",
@@ -137,7 +137,7 @@
     "HostOutsidePopulation": 4059,
     "RowOutsidePopulation": 19
    },
-   "Note": "hosts judged only where a host or a dependent is in the plan's population; population 8217cdd6d606 (C:\\hc-runs\\2026-11-26-repair-disable-nudge\\gateb-step1\\d1\\population.json): 1 plugin(s), 1 mod folder(s); 1 delta references, 1 cells, 2 other records, 2 mod files; seeds 1 (S1 delta plugin record 1)"
+   "Note": "hosts judged only where a host or a dependent is in the plan's population; population 8217cdd6d606 (<run-folder>\\gateb-step1\\d1\\population.json): 1 plugin(s), 1 mod folder(s); 1 delta references, 1 cells, 2 other records, 2 mod files; seeds 1 (S1 delta plugin record 1)"
   }
  ],
  "Predicates": [
@@ -160,7 +160,7 @@
    "Detail": "touches nothing within 4u (nearest 128u)"
   }
  ],
- "BaseEmit": "C:/hc-runs/2026-11-26-repair-disable-nudge/gateb-step1\\d1\\contactprobe-unpatched.json",
+ "BaseEmit": "<run-folder>/gateb-step1\\d1\\contactprobe-unpatched.json",
  "Population": "load-time+population:8217cdd6d606",
  "State": "baseline",
  "Configuration": {
@@ -379,10 +379,10 @@
    },
    {
     "Name": "GateBDisabled1.esp",
-    "Path": "C:/hc-runs/2026-11-26-repair-disable-nudge/gateb-step1\\d1\\out\\houseCARL - GateBDisabled1\\GateBDisabled1.esp",
+    "Path": "<run-folder>/gateb-step1\\d1\\out\\houseCARL - GateBDisabled1\\GateBDisabled1.esp",
     "Sha256": "062be8d1c28116661ca0b313b040dec0409afb35bc13059e43797ee00aec0643",
     "Bytes": 11578,
-    "Provider": "C:/hc-runs/2026-11-26-repair-disable-nudge/gateb-step1\\d1\\out\\houseCARL - GateBDisabled1",
+    "Provider": "<run-folder>/gateb-step1\\d1\\out\\houseCARL - GateBDisabled1",
     "MasterFlag": false,
     "LightFlag": false,
     "Masters": [
@@ -398,7 +398,7 @@
     "Kind": "overwrite"
    },
    {
-    "Name": "C:/hc-runs/2026-11-26-repair-disable-nudge/gateb-step1\\d1\\out\\houseCARL - GateBDisabled1",
+    "Name": "<run-folder>/gateb-step1\\d1\\out\\houseCARL - GateBDisabled1",
     "Kind": "mod"
    },
    {

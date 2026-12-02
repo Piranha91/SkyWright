@@ -43,8 +43,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 HARNESS = os.path.dirname(HERE)
 REPO = os.path.dirname(HARNESS)
-# houseCARL owns the coverage manifest; SkyWright reads it from the pinned submodule (never a copy)
-MANIFEST = os.path.join(REPO, "external", "houseCARL", "standards", "housecarl-run-coverage.json")
+# SkyWright's own coverage manifest (it took viewprobe's row from houseCARL's in the split's M3)
+MANIFEST = os.path.join(REPO, "docs", "run-coverage.json")
 
 # The cuts the cost model already uses. Since cell reuse (viewprobe --reuse-cell, ON by default for a static worklist;
 # CellScene.cs) the load-order walk is done ONCE PER CELL and its scene serves every shot there: `find-cell` and

@@ -13,4 +13,4 @@ SkyWright was cut from Piranha's houseCARL fork (branch `piranharim-harness`) at
 
 Commit hashes differ from houseCARL's, because each rewritten commit holds less. To find a commit's houseCARL original, search houseCARL's log for the same subject and date. git's rename detection found no file renamed into these paths from elsewhere, so no file's history starts at a rename.
 
-houseCARL itself is the submodule `external/houseCARL`, at the commit its gitlink names.
+houseCARL itself was the submodule `external/houseCARL` until the decoupling's last stage, its gitlink last at houseCARL commit `0ddd0592`; the commit "Remove the houseCARL submodule" took it out. The code SkyWright took from houseCARL at that commit, and where it now lives, is listed in `THIRD-PARTY-NOTICES.md` under houseCARL.

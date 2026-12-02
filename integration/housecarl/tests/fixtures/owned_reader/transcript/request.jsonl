@@ -5,4 +5,4 @@
 {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "housecarl_asset_status", "arguments": {"asset_paths": ["meshes/reader/fixture.nif", "meshes/reader/absent.nif"], "hash": true, "format": "json"}}}
 {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "housecarl_records", "arguments": {"types": ["STAT"], "format": "json", "limit": 400, "max_chars": 2000000}}}
 {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "housecarl_records", "arguments": {"types": ["STAT"], "format": "json", "limit": 400, "max_chars": 4000}}}
-{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "housecarl_records", "arguments": {"formids": ["000800:ReaderFixture.esp"], "format": "json", "to_file": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\rows.jsonl"}}}
+{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "housecarl_records", "arguments": {"formids": ["000800:ReaderFixture.esp"], "format": "json", "to_file": "<pin-reader-world>\\rows.jsonl"}}}

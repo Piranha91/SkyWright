@@ -153,7 +153,7 @@
   "rendered": 18,
   "truncated": true,
   "spilled": {
-    "path": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\store\\results\\records_20261201-050451_e2-327561ea60f2b66f.jsonl",
+    "path": "<pin-reader-world>\\store\\results\\records_20261201-050451_e2-327561ea60f2b66f.jsonl",
     "reason": "over_inline_ceiling",
     "row_count": 400,
     "total": 400,

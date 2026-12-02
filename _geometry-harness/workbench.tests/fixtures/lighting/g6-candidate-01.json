@@ -100,7 +100,7 @@
     },
     "arrangements": {
       "combined": {
-        "order": "C:\\hc-runs\\2026-11-26-lighting-check\\gate-c\\e2e5\\run\\prepare\\candidates\\candidate-01.json",
+        "order": "<run-folder>\\gate-c\\e2e5\\run\\prepare\\candidates\\candidate-01.json",
         "configuration": "6921cfe9248b (85 plugins, 12 providers, load-time/baseline, candidate:candidate-01.json)",
         "plugins": [
           "Skyrim.esm",
@@ -191,7 +191,7 @@
         ]
       },
       "dependencies": {
-        "order": "C:\\hc-runs\\2026-11-26-lighting-check\\gate-c\\e2e5\\run\\evaluation\\outputs\\environment.lighting\\arrangements\\dependencies.json",
+        "order": "<run-folder>\\gate-c\\e2e5\\run\\evaluation\\outputs\\environment.lighting\\arrangements\\dependencies.json",
         "configuration": "a8d901e226cc (10 plugins, 11 providers, load-time/baseline, candidate:dependencies.json)",
         "plugins": [
           "Skyrim.esm",
@@ -207,7 +207,7 @@
         ]
       },
       "selection": {
-        "order": "C:\\hc-runs\\2026-11-26-lighting-check\\gate-c\\e2e5\\run\\evaluation\\outputs\\environment.lighting\\arrangements\\selection.json",
+        "order": "<run-folder>\\gate-c\\e2e5\\run\\evaluation\\outputs\\environment.lighting\\arrangements\\selection.json",
         "configuration": "0d53f64c16b2 (11 plugins, 12 providers, load-time/baseline, candidate:selection.json)",
         "plugins": [
           "Skyrim.esm",
@@ -224,7 +224,7 @@
         ]
       },
       "rest": {
-        "order": "C:\\hc-runs\\2026-11-26-lighting-check\\gate-c\\e2e5\\run\\evaluation\\outputs\\environment.lighting\\arrangements\\rest.json",
+        "order": "<run-folder>\\gate-c\\e2e5\\run\\evaluation\\outputs\\environment.lighting\\arrangements\\rest.json",
         "configuration": "60c16351a55c (84 plugins, 11 providers, load-time/baseline, candidate:rest.json)",
         "plugins": [
           "Skyrim.esm",

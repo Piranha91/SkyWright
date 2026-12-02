@@ -4,7 +4,8 @@ Captured once on 2026-11-30 from houseCARL pin `0ddd0592`, built by main
 `6211c84879fb787b72e4f088347436ff5d5fbd0a`, before removing its module build.
 `provenance.json` holds the command, private folders, input hashes, loaded package
 hashes and rulebook hash. The retained recorder is `capture-pin-reader.py.txt`;
-its scratch evidence is `C:/hc-runs/2026-11-30-decouple-coord/stage-4/pin-reader/`.
+its scratch evidence stays outside the checkout. The recordings name the capture's
+folder `<pin-reader-world>`, a placeholder for the private folder they were made in.
 It uses the real `evalrecords.Session`, not a substitute transport.
 
 `reader_fixture.py` makes a synthetic 400-record plugin and loose asset copies,

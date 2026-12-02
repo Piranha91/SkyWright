@@ -1,11 +1,9 @@
 <Project>
-  <!-- houseCARL, pinned as the submodule external/houseCARL: the app's server-contract tests and the generator for
-       the run-coverage and tool-index guards still build from there until stage 5. SkyWright's own core and patch layer,
-       src/SkyWright.Core and src/SkyWright.Patch, were taken from it (decoupling stages 2b + 2c), and so was its rulebook
-       generator, src/SkyWright.Rulebook (stage 2d), which scripts\build.ps1 runs into generated\ (SkyWrightRulebook). -->
+  <!-- Nothing here builds from houseCARL. SkyWright's own core and patch layer, src/SkyWright.Core and src/SkyWright.Patch,
+       were taken from it (decoupling stages 2b + 2c), and so were its rulebook generator, src/SkyWright.Rulebook (stage
+       2d), which scripts\build.ps1 runs into generated\ (SkyWrightRulebook), and the run-coverage and tool-index rules in
+       src/SkyWright.Guards (stage 5). -->
   <PropertyGroup>
-    <HousecarlRoot>$(MSBuildThisFileDirectory)external\houseCARL\</HousecarlRoot>
-    <HousecarlSrc>$(HousecarlRoot)src\</HousecarlSrc>
     <!-- SkyWright's own libraries: SkyWright.Engine (the geometry and reach code its probes share) and its tests. -->
     <SkyWrightSrc>$(MSBuildThisFileDirectory)src\</SkyWrightSrc>
     <!-- The rulebook (corpus.json) SkyWright.Rulebook makes; the app and module read the app's Data\ copy. -->
@@ -25,18 +23,11 @@
     <!-- Not CET-compatible: under Mod Organizer 2 its usvfs hooks crash a CET (shadow stack) process at start. See https://mutagen-modding.github.io/Mutagen/best-practices/Mo2-Compatibility -->
     <CETCompat>false</CETCompat>
   </PropertyGroup>
-  <!-- The pinned houseCARL projects still built here (its server, for the app's tests that start it; its
-       generator, for the guards) restore from SkyWright's nuget.config, not the pin's, so no restore reads
-       external/houseCARL/packages: Nifly comes from SkyWright's packages/local, the same package byte for byte. -->
-  <PropertyGroup Condition="$([System.String]::Copy('$(MSBuildProjectDirectory)\').ToUpperInvariant().StartsWith($([System.String]::Copy('$(HousecarlRoot)').ToUpperInvariant())))">
-    <RestoreConfigFile>$(MSBuildThisFileDirectory)nuget.config</RestoreConfigFile>
-  </PropertyGroup>
-
   <!-- The build layout, one folder per configuration: bin\<Configuration>\<the app's .NET version>\ holds SkyWright.exe,
        Probes\<name>\ (every program SkyWright runs), Tools\<name>\ (runcontrol, the guards), Data\ (with the
        rulebook) and Tests\. This file is the ONE owner of where each program goes; the SkyWrightLayout target below writes
        the same names into skywright-layout.json, which the programs (CheckoutLayout.cs) and the Python tools
-       (_geometry-harness/buildlayout.py) read instead of spelling a path. houseCARL's own projects keep their output. -->
+       (_geometry-harness/buildlayout.py) read instead of spelling a path. -->
   <PropertyGroup>
     <SkyWrightConfiguration>$(Configuration)</SkyWrightConfiguration>
     <SkyWrightConfiguration Condition="'$(SkyWrightConfiguration)' == ''">Debug</SkyWrightConfiguration>
@@ -109,21 +100,6 @@
       <_SwBuildFolder Include="$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutDir)').TrimEnd('\'))"
                       Root="$([System.IO.Path]::GetFullPath('$(SkyWrightLayoutRoot)').TrimEnd('\'))"
                       Folders="$(SkyWrightProbes);$(SkyWrightTools);Tests" />
-    </ItemGroup>
-  </Target>
-
-  <!-- For workbench.tests ONLY: houseCARL's server program where the pin's own project builds it, as the assembly
-       metadata HousecarlServerProgram, for the tests that start houseCARL's server the way an AI client does (H5a,
-       H5b). Nothing else in the build learns this path, and no build folder holds the program (BuildLayoutTests). -->
-  <Target Name="SkyWrightTestServerProgram" BeforeTargets="GetAssemblyAttributes" Condition="'$(MSBuildProjectName)' == 'workbench.tests'">
-    <MSBuild Projects="$(HousecarlSrc)housecarl-mcp\housecarl-mcp.csproj" Targets="GetTargetPath" Properties="Configuration=$(SkyWrightConfiguration)">
-      <Output TaskParameter="TargetOutputs" PropertyName="_SwTestServerDll" />
-    </MSBuild>
-    <ItemGroup>
-      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-        <_Parameter1>HousecarlServerProgram</_Parameter1>
-        <_Parameter2>$([System.IO.Path]::ChangeExtension('$(_SwTestServerDll)', '.exe'))</_Parameter2>
-      </AssemblyAttribute>
     </ItemGroup>
   </Target>
 

@@ -1,13 +1,14 @@
 {
   "$comment": [
     "SkyWright's run-coverage manifest: one row per owned automated entry point (probes, the run controller,",
-    "the app, guards, Python tools) and one per supporting script (tests, fixtures). houseCARL's generator checks",
-    "it (run-coverage-guard and tool-index with --root), so the rules have one owner; SkyWright.Guards runs them",
-    "from the pinned submodule. The rows came from houseCARL's manifest when the harness moved (split M3,",
-    "2026-11-24); stageSource values and the adapters are houseCARL's run-event contract",
-    "(external/houseCARL/standards/HOUSECARL_RUN_EVENTS.md).",
-    "toolRoots are the folders the tool index's supporting-path sweep reads; skipDirectories adds the",
-    "submodule, nested worktrees and install output to the folders the run-coverage sweep prunes;",
+    "the app, guards, Python tools) and one per supporting script (tests, fixtures). SkyWright.Guards checks it",
+    "(run-coverage, tool-index); their rules, RunCoverageRule and ToolIndexRule, are SkyWright's own, taken from",
+    "houseCARL's generator in decoupling stage 5. The rows came from houseCARL's manifest when the harness moved (split M3,",
+    "2026-11-24); stageSource values and the adapters are houseCARL's run-event contract (its standard",
+    "HOUSECARL_RUN_EVENTS.md, in houseCARL's own repository; SkyWright's code for it is src/SkyWright.RunLog).",
+    "toolRoots are the folders the tool index's supporting-path sweep reads; skipDirectories adds an older",
+    "checkout's external folder (the houseCARL submodule until decoupling stage 5), nested worktrees and install",
+    "output to the folders the run-coverage sweep prunes;",
     "requiredFlagCoverage names the probes whose flags select modes, so each must declare its flag parser."
   ],
   "schemaVersion": 2,
@@ -7619,7 +7620,7 @@
       "path": "src/SkyWright.Guards/SkyWright.Guards.csproj",
       "adapter": "none",
       "stageSource": "unknown",
-      "exempt": "A check runner, not a workload: each call runs one guard and exits on its verdict. harness-suites starts every suite as a child process the suites' own runners time where they are instrumented; the run-coverage and tool-index guards run houseCARL's instrumented generator.",
+      "exempt": "A check runner, not a workload: each call runs one guard and exits on its verdict. harness-suites starts every suite as a child process the suites' own runners time where they are instrumented; the run-coverage and tool-index guards run their own rules in process.",
       "answers": [
         "Do SkyWright's known-answer suites pass, and do its run-coverage manifest and tool index match the tree?"
       ],
@@ -7631,7 +7632,7 @@
         }
       ],
       "inputs": [
-        "A SkyWright checkout with its build and the houseCARL submodule."
+        "A SkyWright checkout with its build."
       ],
       "outputs": [
         "Per-check PASS/FAIL lines and an exit code."
@@ -7755,7 +7756,7 @@
         }
       ],
       "inputs": [
-        "A SkyWright checkout with the houseCARL submodule, the .NET 10 SDK and the .NET 9 runtime (the rulebook generator and houseCARL's generator for the guards run on it)."
+        "A SkyWright checkout, the .NET 10 SDK and the .NET 9 runtime (the rulebook generator runs on it)."
       ],
       "outputs": [
         "bin/Debug and bin/Release with the app, probes, tools, data and the layout marker."

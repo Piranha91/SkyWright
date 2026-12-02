@@ -184,10 +184,10 @@ public sealed class BuildLayoutTests : IDisposable
         Assert.DoesNotContain("housecarl-mcp", marker["tools"]!.AsArray().Select(n => (string?)n));
     }
 
-    /// <summary>Only these tests know where houseCARL's server program is (the assembly metadata HousecarlServerProgram,
-    /// which Directory.Build.props gives workbench.tests alone): no source of the app, a probe, runcontrol, the shared
-    /// code, the engine or the guards, and no Python tool outside a tests folder, names that program, the pin's build
-    /// output it sits in, or the metadata. Comments count. Rejects app code that would start or read the program by its
+    /// <summary>No source of the app, a probe, runcontrol, the shared code, the engine or the guards, and no Python tool
+    /// outside a tests folder, names houseCARL's server program, the build output it sat in under the old pin, or the
+    /// assembly metadata HousecarlServerProgram through which only these tests once found it (decoupling stage 5 removed
+    /// both; the tests now start a stand-in for the client's server, StateToolsTests H5). Comments count. Rejects app code that would start or read the program by its
     /// path. (A path built from separate pieces that name none of these is not seen; the build check above still holds
     /// no program in reach.)</summary>
     [Fact]
@@ -212,15 +212,5 @@ public sealed class BuildLayoutTests : IDisposable
             }
         }
         Assert.True(hits.Count == 0, "outside the tests, code names houseCARL's server program: " + string.Join("; ", hits));
-    }
-
-    /// <summary>The tests' own entry to houseCARL's server program is the pin's build output, and the program is there.</summary>
-    [Fact]
-    public void The_tests_find_houseCARLs_server_program_in_the_pins_build_output()
-    {
-        var server = TestBuild.Server;
-        var pin = Path.Combine(TestBuild.Layout.Checkout!, "external", "houseCARL", "src", "housecarl-mcp", "bin");
-        Assert.StartsWith(N(pin), N(server), StringComparison.OrdinalIgnoreCase);
-        Assert.True(File.Exists(server), $"houseCARL's server program is not built at {server}; build the solution");
     }
 }

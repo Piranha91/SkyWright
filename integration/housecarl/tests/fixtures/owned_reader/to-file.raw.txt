@@ -9,7 +9,7 @@
   "render_ms": 1,
   "truncated": false,
   "spilled": {
-    "path": "C:\\hc-runs\\2026-11-30-decouple-coord\\stage-4\\pin-reader-world\\rows.jsonl",
+    "path": "<pin-reader-world>\\rows.jsonl",
     "reason": "to_file",
     "row_count": 1,
     "total": 1,
