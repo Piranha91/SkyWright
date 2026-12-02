@@ -34,6 +34,9 @@ import mo2folders  # noqa: E402
 import runlog  # noqa: E402  (on the path through mo2folders; no_window keeps each probe windowless)
 
 CONTROL = HERE / "lab-control.json"
+# The mod-folder prefix the writer gives a new patch (SkyWright.Patch OutputLocations.ModFolderName); the recording
+# reads back, forwards into and undoes the folders that writer made.
+PATCH_FOLDER_PREFIX = "SkyWright - "
 
 
 class Refused(Exception):
@@ -130,8 +133,8 @@ def script(c: dict) -> dict:
     p = paths(c)
     ref = c["edit"]["ref"]
     trial, patch = c["edit"]["trialPatch"], c["edit"]["patch"]
-    trial_esp = "{out}/trial/houseCARL - " + trial + "/" + trial + ".esp"
-    folder = "{out}/output/houseCARL - " + patch
+    trial_esp = "{out}/trial/" + PATCH_FOLDER_PREFIX + trial + "/" + trial + ".esp"
+    folder = "{out}/output/" + PATCH_FOLDER_PREFIX + patch
     placement = {"formids": [ref], "project": {"form": "fields", "fields": ["Placement", "Base"], "depth": 2}, "format": "json"}
     states = ["trial", "output"]
     calls = [
