@@ -1071,6 +1071,7 @@ class Runner:
                         break
                     if self._monitor_cancel.is_set():
                         raise _ObserverError("another monitored job failed")
+                    tree.hold_members()      # so that a tree which ends by itself is confirmed by its own handles
                     code = tree.proc.poll()
                     if code is not None and tree.is_empty():
                         break
@@ -1112,20 +1113,22 @@ class Runner:
                 secs = self.clock.monotonic() - t0
                 if tail_decision is not None:
                     reason = tail_decision["stop"]
+                    # The tree ended by itself; nothing was stopped. Only what a process's own handle confirmed is "gone".
+                    gone, how = tree.ended_confirmed(self.cleanup_seconds)
                     write_log(f"(stopped by {reason} after natural exit {code}, {secs:0.1f}s: "
-                              f"tree confirmed gone; metrics "
+                              f"tree {'confirmed gone' if gone else 'NOT confirmed gone'} ({how}); metrics "
                               f"{json.dumps(tail_decision['metrics'], sort_keys=True)}; no completion)")
                     with child._lock:
                         child.record["stoppedBy"] = reason
-                        child.record["treeStopped"] = True
+                        child.record["treeStopped"] = gone
                         child.record["launchedExitCode"] = code
                         child.record["ownedPid"] = owned_pid
                     child._finish("Cancelled", "Unknown", None,
-                                  f"{reason}: {tail_decision['message']} (tree already empty)")
+                                  f"{reason}: {tail_decision['message']} (tree already empty; {how})")
                     return {"id": job["id"], "exitCode": None, "launchedExitCode": code,
                             "seconds": secs, "runId": child.run_id, "attempt": attempt,
                             "ownedPid": owned_pid, "stopped": "observer", "stopReason": reason,
-                            "metrics": tail_decision["metrics"], "treeStopped": True}
+                            "metrics": tail_decision["metrics"], "treeStopped": gone}
                 write_log(f"(exit {code}, {secs:0.1f}s)")
                 if echo:
                     print(f"   {job['id']:44} exit {code}  {secs:7.1f}s"
@@ -1353,6 +1356,7 @@ class _ProcessTree:
 
     def __init__(self, proc, job=None, how="", refused=None, tree_gone=None):
         self.proc, self.job, self.how, self.refused, self.tree_gone = proc, job, how, refused, tree_gone
+        self.held = {}   # pid -> handle, taken by hold_members while a monitored job runs; closed by close()
 
     @classmethod
     def launch(cls, argv, **kw):
@@ -1434,6 +1438,31 @@ class _ProcessTree:
                 return False
         return bool(self.job and self._job_active() == 0)
 
+    def ended_confirmed(self, allowance):
+        """After the tree ended by itself (the launched process exited, confirmed by its own handle, and the job counts no
+        process left; the count reaches zero a few ms before a dying process is signaled): (True, how) only when every
+        other process the job ever had was held by `hold_members` and its own handle is signaled within `allowance`
+        seconds; otherwise (False, what is known)."""
+        if os.name != "nt" or not self.job:
+            return False, "the launched process exited and its process group is empty; no other exit was confirmed by its own handle"
+        counts = self._job_counts()
+        if counts is None:
+            return False, "the launched process exited, but the job's process counts could not be read"
+        others = counts[0] - 1
+        missed = others - len(self.held)
+        if missed > 0:
+            return False, (f"the launched process exited and the job counted no process left, but {missed} of the {others} "
+                           f"other process(es) it started ended before they could be held, so their exits were not "
+                           f"confirmed by their own handles")
+        k32 = _kernel32()
+        until = time.perf_counter() + allowance
+        for h in self.held.values():
+            ms = max(0, min(2_147_483_647, math.ceil((until - time.perf_counter()) * 1000)))
+            if k32.WaitForSingleObject(h, ms) != 0:
+                return False, (f"the launched process exited and the job counted no process left, but a process it "
+                               f"started had not exited by its own handle within the cleanup allowance")
+        return True, f"all {counts[0]} process(es) of the tree exited, each confirmed by its own handle"
+
     def _job_active(self):
         counts = self._job_counts()
         return None if counts is None else counts[1]
@@ -1448,6 +1477,50 @@ class _ProcessTree:
         # TotalProcesses, ActiveProcesses, TotalTerminatedProcesses (DWORDs)
         return (int.from_bytes(bytes(info[36:40]), "little"), int.from_bytes(bytes(info[40:44]), "little"))
 
+    def _job_pids(self, expected, until):
+        """The process ids the job lists now (its child jobs' too), or None when the whole list could not be read.
+        https://learn.microsoft.com/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list"""
+        import ctypes
+        k = _kernel32()
+        capacity = max(16, expected)
+        width = ctypes.sizeof(ctypes.c_size_t)
+        while True:
+            size = 8 + capacity * width
+            buf = (ctypes.c_ubyte * size)()
+            ok = k.QueryInformationJobObject(self.job, 3, ctypes.byref(buf), size, None)
+            assigned = int.from_bytes(bytes(buf[:4]), "little")
+            listed = int.from_bytes(bytes(buf[4:8]), "little")
+            if ok and listed == assigned and listed <= capacity:
+                return [int.from_bytes(bytes(buf[8 + i * width:8 + (i + 1) * width]), "little") for i in range(listed)]
+            if (ok or ctypes.get_last_error() == 234) and time.perf_counter() < until and capacity < 1_048_576:
+                capacity = max(capacity * 2, assigned)
+                continue
+            return None
+
+    def hold_members(self):
+        """Monitored polling: hold, by its own handle, each process the job lists that is not held yet, bound to this tree
+        by membership in its job (IsProcessInJob on the handle, never a bare process id), so that a tree which ends by
+        itself can be confirmed by those handles (`ended_confirmed`). A process that lives and ends between two polls is
+        never held, and the job's lifetime count then says one was missed."""
+        if os.name != "nt" or not self.job:
+            return
+        import ctypes
+        from ctypes import wintypes
+        k = _kernel32()
+        counts = self._job_counts()
+        pids = None if counts is None else self._job_pids(counts[1], time.perf_counter() + 1.0)
+        for pid in pids or []:
+            if pid == self.proc.pid or pid in self.held:
+                continue
+            h = k.OpenProcess(0x100000 | 0x1000, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
+            if not h:
+                continue                                      # not held: the count says so at the end
+            member = wintypes.BOOL()
+            if k.IsProcessInJob(h, self.job, ctypes.byref(member)) and member.value:
+                self.held[pid] = h                            # a held handle keeps its pid from being reused
+            else:
+                k.CloseHandle(h)
+
     def _hold_job_members(self, held, until):
         """Hold identities before termination removes them from the job's active list.
         The total-created counter fences a child starting during the snapshot/stop. Failure to
@@ -1460,24 +1533,12 @@ class _ProcessTree:
         counts = self._job_counts()
         if counts is None:
             return None, "could not read the job's process counts"
-        capacity = max(16, counts[1])
-        while True:
-            size = 8 + capacity * ctypes.sizeof(ctypes.c_size_t)
-            buf = (ctypes.c_ubyte * size)()
-            ok = k.QueryInformationJobObject(self.job, 3, ctypes.byref(buf), size, None)
-            assigned = int.from_bytes(bytes(buf[:4]), "little")
-            listed = int.from_bytes(bytes(buf[4:8]), "little")
-            if ok and listed == assigned and listed <= capacity:
-                break
-            if (ok or ctypes.get_last_error() == 234) and time.perf_counter() < until and capacity < 1_048_576:
-                capacity = max(capacity * 2, assigned)
-                continue
+        pids = self._job_pids(counts[1], until)
+        if pids is None:
             return counts[0], "could not read the whole job's process list"
-        if listed < counts[1]:
+        if len(pids) < counts[1]:
             return counts[0], "a process left the job before its exit handle could be held"
-        for i in range(listed):
-            width = ctypes.sizeof(ctypes.c_size_t)
-            pid = int.from_bytes(bytes(buf[8 + i * width:8 + (i + 1) * width]), "little")
+        for pid in pids:
             if pid == self.proc.pid:   # Popen already owns this identity, including after its exit
                 continue
             h = k.OpenProcess(0x100000 | 0x1000, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
@@ -1547,6 +1608,12 @@ class _ProcessTree:
         return False, "no job object: the launch was refused, so no tree was contained"
 
     def close(self):
+        held, self.held = self.held, {}
+        for h in held.values():
+            try:
+                _kernel32().CloseHandle(h)
+            except OSError:
+                pass
         if self.job:
             try:
                 _kernel32().CloseHandle(self.job)

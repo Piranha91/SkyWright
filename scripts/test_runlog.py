@@ -139,6 +139,46 @@ def real_tree_stop_checks(store: Path):
                         f"(left: {left})")
 
 
+def monitored_tail_checks(store: Path):
+    """An observer that stops a monitored job after it ended by itself: the record says the tree is gone only when every
+    process the tree had was held by its own handle while it ran and that handle is signaled; otherwise it says what it
+    knows (how many were never held). It never rests a "confirmed gone" on the job's count alone."""
+    if os.name != "nt":
+        return
+    print("\n-- 9f  a stop after a natural exit claims only what the processes' own handles confirm")
+    out = store / "tail-out"
+
+    def after_exit(event):
+        return {"stop": "tail-test", "message": "stopped after it ended", "metrics": {}} \
+            if event.get("kind") == "exited" else None
+
+    def ran(op, job_id, descendant, poll):
+        spawn = (f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {descendant!r}], "
+                 "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)")
+        res = runlog.Runner(op, out_dir=out).run([{"id": job_id, "argv": [sys.executable, "-c", spawn]}],
+                                                 echo=False, observer=after_exit, poll_seconds=poll)[0]
+        log = out / f"{job_id}.txt"
+        text = log.read_text(encoding="utf-8") if log.exists() else ""
+        row = next((x for x in reversed(history()) if x.get("op") == job_id), {})
+        return res, (text.splitlines()[1] if text.count("\n") else text), row
+
+    # every process lives long enough to be held at a 20 ms poll: confirmed by their own handles
+    res, trailer, row = ran("py-tail-held", "tail-held", "import time; time.sleep(0.5)", 0.02)
+    check(res.get("stopped") == "observer" and res.get("treeStopped") is True and row.get("treeStopped") is True
+          and "tree confirmed gone" in trailer and "each confirmed by its own handle" in trailer,
+          f"natural exit, every process held: confirmed gone by their own handles (got treeStopped "
+          f"{res.get('treeStopped')!r}, RunLog {row.get('treeStopped')!r}; trailer {trailer!r})")
+    # a descendant that starts and ends between two 2 s polls is never held: not confirmed, and the trailer says why
+    res, trailer, row = ran("py-tail-missed", "tail-missed", "pass", 2.0)
+    check(res.get("stopped") == "observer" and res.get("treeStopped") is False,
+          f"natural exit, a descendant never held: NOT confirmed gone (got treeStopped {res.get('treeStopped')!r})")
+    check("NOT confirmed gone" in trailer and "not confirmed by their own handles" in trailer,
+          f"natural exit, a descendant never held: the trailer says what is known, not 'tree confirmed gone' "
+          f"(got {trailer!r})")
+    check(row.get("treeStopped") is False, f"natural exit, a descendant never held: RunLog records treeStopped False "
+                                          f"(got {row.get('treeStopped')!r})")
+
+
 def check(condition, label):
     print(("  PASS  " if condition else "  FAIL  ") + label)
     if not condition:
@@ -1335,6 +1375,7 @@ def main():
         deadline_review_checks(store)
         process_exit_confirmation_checks()
         real_tree_stop_checks(store)
+        monitored_tail_checks(store)
 
         # ---- 9c monitored runner RED ------------------------------------------
         monitored_runner_red_checks(store)
