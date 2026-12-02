@@ -42,7 +42,7 @@ public sealed class Round8EndsTests
             + $"Its own words: \"{CannotEnable}\" Install the mod that provides that plugin, or switch it on once in Mod Organizer 2 so your load order lists it, then check again; its log (Details says where) holds the rest.", ce.Sentence);
 
         var pm = CheckEnds.For("rejected(illegal-configuration)", T, detail: Detail(ProfileMismatch), side: CheckEnds.With);
-        Assert.Equal("\"Overlapping objects\" was given a load order built on another Mod Organizer 2 profile than the one this scan reads, so it has no result. "
+        Assert.Equal("\"Overlapping objects\" was given a load order that does not say it was built on the Mod Organizer 2 profile this scan reads, so it has no result. "
             + $"Its own words: \"{ProfileMismatch}\" This comes from how the scan was set up, not from your mods: check again, and if it happens again, send its log (Details says where).", pm.Sentence);
 
         // no refusal line in the row (the log had none Validator could quote): what the row establishes, and where to read why

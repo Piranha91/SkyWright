@@ -82,4 +82,20 @@ public sealed class Round9Tests : IDisposable
         foreach (var side in new[] { CheckEnds.With, CheckEnds.Without, null })
             Assert.DoesNotContain("Details", CheckEnds.For("rejected(extraction-failed)", t, detail: Round8EndsTests.Unjudged, side: side).Sentence);
     }
+
+    /// <summary>Should-fix 4(a). Both lines HarnessOrderCli.ProfileMismatch writes (a candidate that names no BaseProfile,
+    /// and one whose BaseProfile is another profile) get one sentence, true of each: the load order does not say it was
+    /// built on the profile the scan reads. Neither says which profile it was built on.</summary>
+    [Fact]
+    public void BothProfileMismatchLinesGetASentenceTrueOfEach()
+    {
+        // the two lines as HarnessOrderCli.ProfileMismatch writes them (scopeprobe puts "REFUSED: " ahead)
+        const string Other = "REFUSED: PROFILE MISMATCH - candidate BaseProfile 'Other' does not match --profile 'Lab' ('c.json'), so its plugins and mod folders would be resolved through the lists of profile 'Lab', not the profile it was built on; run with --profile 'Other', or rebuild the candidate on profile 'Lab', then run again.";
+        foreach (var line in new[] { Round8EndsTests.ProfileMismatch, Other })
+        {
+            var s = CheckEnds.For("rejected(illegal-configuration)", "Overlapping objects", detail: Round8EndsTests.Detail(line), side: CheckEnds.With).Sentence;
+            Assert.StartsWith("\"Overlapping objects\" was given a load order that does not say it was built on the Mod Organizer 2 profile this scan reads, so it has no result. Its own words: ", s);
+            Assert.DoesNotContain("built on another", s);
+        }
+    }
 }

@@ -406,7 +406,7 @@ internal static class CheckEnds
         string s = Setup(side);
         string own = line is null ? "" : $" Its own words: \"{line}\"" + (line.Length > 0 && ".!?…".Contains(line[^1]) ? "" : ".");
         if (line is not null && line.Contains(ProfileMismatchMark, StringComparison.Ordinal))
-            return new("load-order", Word, $"{t} was given a load order built on another Mod Organizer 2 profile than the one this scan reads, so it has no result.{own} This comes from how the scan was set up, not from your mods: check again, and if it happens again, send its log (Details says where).");
+            return new("load-order", Word, $"{t} was given a load order that does not say it was built on the Mod Organizer 2 profile this scan reads, so it has no result.{own} This comes from how the scan was set up, not from your mods: check again, and if it happens again, send its log (Details says where).");
         if (line is not null && line.Contains(CannotEnableMark, StringComparison.Ordinal))
             return new("load-order", Word, $"{t} could not set up {s}, because a plugin it was to switch on is not installed or has no place in your load order, so it has no result.{own} Install the mod that provides that plugin, or switch it on once in Mod Organizer 2 so your load order lists it, then check again; {Rest}");
         if (line is not null && line.Contains(MissingMasterMark, StringComparison.Ordinal))
