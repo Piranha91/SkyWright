@@ -205,7 +205,7 @@ internal static class ScanPipeline
         }
 
         var checks = new List<PipeCheck>();
-        var reasons = new Dictionary<string, (string Reason, string? Detail)>(StringComparer.Ordinal);
+        var reasons = new Dictionary<string, (string Reason, string? Detail, string? Side)>(StringComparer.Ordinal);
         foreach (var p in InFileOrder(plan, ledger, pf.SweepProbes, all))
         {
             if (p.Bypass is not null) { checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, "bypass", PipeRun.Waiting, PipeRun.Waiting, p.Bypass)); continue; }
@@ -267,14 +267,17 @@ internal static class ScanPipeline
             if (state == "failed")
             {
                 // the reason where the trouble began: a setup's own reason before one that only lacks the other setup's result
-                string? endDetail = null;
+                // and which of the two load orders that reason is on: the one without the ticked mods (picked first on an
+                // equal rank) or the one with them, from the row itself
+                string? endDetail = null, side = null;
                 if (endReason is null)
                 {
                     var from = new[] { without, with }.Where(r => r.End is not null).OrderBy(r => CheckEnds.Rank(r.End!)).FirstOrDefault();
                     (endReason, endDetail) = (from?.End ?? "failed", from?.EndDetail);
+                    side = from is null ? null : ReferenceEquals(from, without) ? CheckEnds.Without : CheckEnds.With;
                 }
-                reasons[p.Id] = (endReason, endDetail);
-                end = CheckEnds.For(endReason, p.Name, unreadable, endDetail);
+                reasons[p.Id] = (endReason, endDetail, side);
+                end = CheckEnds.For(endReason, p.Name, unreadable, endDetail, side: side);
             }
             // the result says what the tube says: a refusal reads "could not run here" also beside a setup that completed
             string? result = state switch { "failed" => end!.Word, "blocked" => "could not run here", "done" => Result(rows), _ => null };
@@ -291,7 +294,7 @@ internal static class ScanPipeline
                 : earlier.State == "bypass" ? "off"
                 : earlier.State == "stopped" ? "stopped"
                 : earlier.State is "failed" or "blocked" ? "failed" : null;
-            if (firstState is not null) checks[k] = c with { End = CheckEnds.For(why.Reason, c.Name, null, why.Detail, firstState) };
+            if (firstState is not null) checks[k] = c with { End = CheckEnds.For(why.Reason, c.Name, null, why.Detail, firstState, why.Side) };
         }
         int doneCount = checks.Count(c => c.State is "done" or "failed" or "blocked" || c.State == "stopped" && stoppedChecks?.Contains(c.Id, StringComparer.OrdinalIgnoreCase) == true);
         int planned2 = checks.Count(c => c.State != "bypass");

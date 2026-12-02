@@ -179,6 +179,10 @@ internal static class CheckEnds
 {
     internal const string Crashed = "crashed", NotReached = "not-reached", ScanEnded = "scan-ended";
 
+    /// <summary>Which of the two load orders a scan compares a reason is on (<see cref="For"/>'s side): the modder's load
+    /// order without the ticked mods (the plan's baseline arm) or with them.</summary>
+    internal const string Without = "without", With = "with";
+
     /// <summary>Each reason the scan writes, by its kind. <c>blocked(prerequisite:ID)</c> is keyed without its ID.</summary>
     internal static readonly IReadOnlyDictionary<string, string> Kinds = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -250,8 +254,9 @@ internal static class CheckEnds
         note is not null && System.Text.RegularExpressions.Regex.Match(note, @"^The header of (.+?) could not be read") is { Success: true } m ? m.Groups[1].Value : null;
 
     /// <summary>The page's words on check <paramref name="title"/> ending with <paramref name="reason"/>. <paramref name="plugin"/>:
-    /// the plugin whose header could not be read (<see cref="UnreadableHeader"/>), which makes it that failure.</summary>
-    internal static CheckEnd For(string reason, string title, string? plugin = null, string? detail = null, string? firstState = null)
+    /// the plugin whose header could not be read (<see cref="UnreadableHeader"/>), which makes it that failure.
+    /// <paramref name="side"/>: the load order the row is on (<see cref="Without"/> or <see cref="With"/>), null when unknown.</summary>
+    internal static CheckEnd For(string reason, string title, string? plugin = null, string? detail = null, string? firstState = null, string? side = null)
     {
         string t = $"\"{title}\"";
         const string Log = "the scan's log (named under Details)";
@@ -272,11 +277,10 @@ internal static class CheckEnds
         if (kind == "not-built" && d.StartsWith("this adapter does not accept the ", StringComparison.Ordinal))
             return new("not-for-setup", "cannot measure this setup", $"{t} cannot measure one of the load orders this scan compares, so it has no result. Nothing needs fixing; switch it off if you do not want it in the scan.");
         const string Nothing = " Nothing needs repairing: tick a mod with more for this check to judge, or switch this check off.";
-        string masters = $"\"{ProbeNames.Of("loadability.masters-and-order")}\"";
         return kind switch
         {
             "error" => new("error", "ended with an error", $"{t} ended with an error, so it has no result. Its program stopped with an error or left a result the scan could not accept; its log (Details says where) holds what it printed: try \"Run only this check\", and if it fails again, send that log."),
-            "load-order" => new("load-order", "found a load order that does not load", $"{t} found that the game would not load this load order as written (for example a plugin whose master is missing or loads after it), so it has no result. {masters} shows what is wrong: fix that in your load order, then check again."),
+            "load-order" => LoadOrder(t, Refusal(d), side),
             "refused" => new("refused", "refused what it was given", $"{t} refused what it was given (its log names why, for example a missing master or a plugin it cannot enable), so it has no result. Read the refusal in its log (Details says where), fix what it names, then check again."),
             "judged-nothing" => new("judged-nothing", "could judge nothing", Unjudged(d) is { Count: > 0 } u
                 ? $"In the ticked mods, {t} found {u.Count.ToString("N0", CultureInfo.InvariantCulture)} {(u.Population is { } p && ProbeNames.Population(p) is { } words ? words : "things it could not judge")}, and judged none of them, so it has no result.{Nothing}"
@@ -319,6 +323,70 @@ internal static class CheckEnds
                 : new("occlusion-continue", "could not continue", $"{t} could not continue its saved search, because the files the search saved could not be read (they are missing or damaged). Start a new search from Details."),
             _ => new("unknown", "ended without a result", $"{t} ended without a result; the scan's own reason: {reason}."),
         };
+    }
+
+    /// <summary>The load order a row is on, in the modder's words.</summary>
+    static string Setup(string? side) => side switch
+    {
+        Without => "your load order without the ticked mods",
+        With => "your load order with the ticked mods",
+        _ => "this load order",
+    };
+
+    /// <summary>The refusal markers runcontrol's Validator looks for at the start of a log line (Validator.RefusedRe), as the
+    /// order readers print them (OrderMasters.Sentence, HarnessOrderCli.EnableRefusal and ProfileMismatch).</summary>
+    internal const string MissingMasterMark = "MISSING MASTER", CannotEnableMark = "CANNOT ENABLE", ProfileMismatchMark = "PROFILE MISMATCH";
+
+    /// <summary>Where runcontrol's detail on rejected(illegal-configuration) quotes the check's refusal line (Validator.cs).</summary>
+    internal const string RefusalAnchor = "the child's refusal: ";
+
+    /// <summary>rejected(illegal-configuration): the check refused the load order itself (exit 2, a refusal marker, no
+    /// output; Validator.cs), which covers a missing master, a plugin it could not switch on, a load order made on another
+    /// profile and any other refusal. Said by the check's own refusal line (<paramref name="line"/>, from the row's detail)
+    /// and on which load order; that the game would not load it is said only for a missing master.</summary>
+    static CheckEnd LoadOrder(string t, string? line, string? side)
+    {
+        const string Word = "refused the load order", Rest = "its log (Details says where) holds the rest.";
+        string s = Setup(side);
+        string own = line is null ? "" : $" Its own words: \"{line}\"" + (line.Length > 0 && ".!?…".Contains(line[^1]) ? "" : ".");
+        if (line is not null && line.Contains(ProfileMismatchMark, StringComparison.Ordinal))
+            return new("load-order", Word, $"{t} was given a load order built on another Mod Organizer 2 profile than the one this scan reads, so it has no result.{own} This comes from how the scan was set up, not from your mods: check again, and if it happens again, send its log (Details says where).");
+        if (line is not null && line.Contains(CannotEnableMark, StringComparison.Ordinal))
+            return new("load-order", Word, $"{t} could not set up {s}, because a plugin it was to switch on is not installed or has no place in your load order, so it has no result.{own} Install the mod that provides that plugin, or switch it on once in Mod Organizer 2 so your load order lists it, then check again; {Rest}");
+        if (line is not null && line.Contains(MissingMasterMark, StringComparison.Ordinal))
+            return new("load-order", Word, $"{t} found that the game would not load {s} as written, because a plugin in it needs a master that is not loaded, so it has no result.{own} "
+                + (side == Without ? "If the master it names comes with a ticked mod, a plugin you did not tick needs that mod: tick that plugin's mod too, or fix what it names in your load order, then check again; "
+                                   : "Fix that in your load order, then check again; ") + Rest);
+        return new("load-order", Word, $"{t} refused {s}, so it has no result.{own} Its log (Details says where) says why: fix what it names, then check again.");
+    }
+
+    /// <summary>The check's own refusal line that runcontrol's detail on rejected(illegal-configuration) quotes after
+    /// <see cref="RefusalAnchor"/> (Python's repr of the line's first 300 characters, Validator.cs), unquoted; "…" ends a
+    /// line cut there; null when the detail quotes none.</summary>
+    internal static string? Refusal(string? detail)
+    {
+        int at = detail?.IndexOf(RefusalAnchor, StringComparison.Ordinal) ?? -1;
+        if (at < 0) return null;
+        var q = detail![(at + RefusalAnchor.Length)..];
+        if (q.Length < 2 || q[0] is not ('\'' or '"') || q[^1] != q[0]) return null;
+        var sb = new System.Text.StringBuilder();
+        for (int i = 1; i < q.Length - 1; i++)
+        {
+            char c = q[i];
+            if (c != '\\' || i + 1 >= q.Length - 1) { sb.Append(c); continue; }
+            char e = q[++i];
+            int hex = e switch { 'x' => 2, 'u' => 4, 'U' => 8, _ => 0 };
+            if (hex > 0 && i + hex < q.Length - 1 && int.TryParse(q.AsSpan(i + 1, hex), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var cp))
+            {
+                sb.Append(cp is >= 0x20 and not 0x7F and <= 0x10FFFF and not (>= 0xD800 and <= 0xDFFF) ? char.ConvertFromUtf32(cp) : " ");
+                i += hex;
+            }
+            else sb.Append(e switch { 't' or 'n' or 'r' => ' ', _ => e });
+        }
+        var line = sb.ToString().Trim();
+        if (line.Length == 0) return null;
+        // Validator keeps the line's first 300 characters as Python counts them (code points)
+        return line.EnumerateRunes().Count() >= 300 ? line + "…" : line;
     }
 
     /// <summary>What a check that judged nothing could not judge, from runcontrol's detail on rejected(extraction-failed)

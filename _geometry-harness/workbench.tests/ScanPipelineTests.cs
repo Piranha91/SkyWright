@@ -827,6 +827,21 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Contains("found 5,896 placed objects whose shape or placement it could not measure", c.End.Sentence);
     }
 
+    /// <summary>Review of round 7, must-fix 1: "Missing masters and load order" itself refusing the load order with the
+    /// ticked mods says which load order, shows its own refusal line from the row, and never sends the modder to itself.</summary>
+    [Fact]
+    public void ALoadOrderRefusalNamesItsLoadOrderAndShowsTheRefusal()
+    {
+        Pipe("evaluate", ended: true);
+        Row("loadability.masters-and-order", "baseline", "completed", "no-finding");
+        Row("loadability.masters-and-order", "candidate-01", "rejected(illegal-configuration)", detail: Round8EndsTests.Detail(Round8EndsTests.MissingMaster));
+        var c = Read(1500, ended: true).Checks.Single(x => x.Id == "loadability.masters-and-order");
+        Assert.Equal("load-order", c.End!.Kind);
+        Assert.StartsWith("\"Missing masters and load order\" found that the game would not load your load order with the ticked mods as written", c.End.Sentence);
+        Assert.Contains($"Its own words: \"{Round8EndsTests.MissingMaster}\"", c.End.Sentence);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(c.End.Sentence, "Missing masters and load order"));
+    }
+
     /// <summary>Review of round 6, should-fix 1: runcontrol runs each check's program in a job object that ends it with the
     /// scan (ChildRunner.cs, kill on job close), so a check whose process is gone once the scan has ended was ended with the
     /// scan, not a crash; while the scan still runs, a gone process is a crash.</summary>

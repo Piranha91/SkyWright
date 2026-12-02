@@ -44,8 +44,8 @@ public sealed class CheckEndsTruthTests
     {
         var order = CheckEnds.For("rejected(illegal-configuration)", T);
         Assert.Equal("load-order", order.Kind);
-        Assert.Equal("found a load order that does not load", order.Word);
-        Assert.Equal("\"Overlapping objects\" found that the game would not load this load order as written (for example a plugin whose master is missing or loads after it), so it has no result. \"Missing masters and load order\" shows what is wrong: fix that in your load order, then check again.", order.Sentence);
+        Assert.Equal("refused the load order", order.Word);
+        Assert.Equal("\"Overlapping objects\" refused this load order, so it has no result. Its log (Details says where) says why: fix what it names, then check again.", order.Sentence);
         var refused = CheckEnds.For("rejected(refused)", T);
         Assert.Equal("refused", refused.Kind);
         Assert.Equal("refused what it was given", refused.Word);
