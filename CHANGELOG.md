@@ -5,6 +5,8 @@ most one more saying how to check it.
 
 ## Unreleased
 
+- **Compacting a plugin keeps its author and description, including line breaks, whether writing a new copy or replacing it.** Run `CompactHeaderTests` in `workbench.tests`.
+
 - **SkyWright's owned tool settings use `SKYWRIGHT_*`, and an old-only override names its replacement instead of selecting a different build or skipping a check.** Explicitly selected run-log stores keep their existing precedence; installed houseCARL server and catalogue settings keep their own names.
 - **New patches use `SkyWright - <name>` folders and the `[SkyWright]` generated marker; the old `[houseCARL]` marker cannot authorize extending or undoing a patch.**
 
