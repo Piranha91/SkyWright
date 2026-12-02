@@ -17081,6 +17081,10 @@
    ],
    "env": [
     [
+     "SKYWRIGHT_DATA_DIR",
+     "<ROOT\\>\\data"
+    ],
+    [
      "HOUSECARL_DATA_DIR",
      "<ROOT\\>\\data"
     ],

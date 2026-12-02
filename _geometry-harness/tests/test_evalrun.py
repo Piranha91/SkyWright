@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent
 HARNESS = HERE.parent
 sys.path.append(str(HARNESS))
 import buildlayout  # noqa: E402  where the build put each program
+import renamed_environment  # the one old/new setting map
 FIXT = HERE / "fixtures" / "evalrun"          # tracked: the generator, the fakes, the expectations
 EXPECTED = FIXT / "expected"
 GEN = FIXT / "_generated"                     # generated per run; never tracked (set in main())
@@ -41,12 +42,12 @@ CONTROLLER = (shlex.split(os.environ["EVALRUN_CONTROLLER_CMD"], posix=False) if 
               else [str(RUNCONTROL)])
 PYTHON_VERBS = {"enrich"}
 # conflictdiff is built from this checkout's source into the run's temp folder once per run (use_conflictdiff), so
-# a stale binary is never tested; HOUSECARL_EVALRUN_TEST_HARNESS names a build folder to use as given instead
+# a stale binary is never tested; SKYWRIGHT_TEST_HARNESS names a build folder to use as given instead
 # (reproducing an old run). Never a silent skip - a failed build or a missing binary fails the run and says so.
 # REAL_HARNESS is the build folder the controller is told the programs sit under (--harness): this checkout's build,
 # or the fake build use_conflictdiff makes, whose marker puts conflictdiff where buildlayout.program_under says.
 DIFF_NAME = "conflictdiff.exe" if os.name == "nt" else "conflictdiff"
-REAL_HARNESS = Path(os.environ.get("HOUSECARL_EVALRUN_TEST_HARNESS") or buildlayout.root())
+REAL_HARNESS = Path(buildlayout.environment("SKYWRIGHT_TEST_HARNESS") or buildlayout.root())
 DIFF_EXE = buildlayout.program_under(REAL_HARNESS, "conflictdiff")
 DIFF_SOURCE: str | None = None                # set by use_conflictdiff(): where this run's conflictdiff came from
 
@@ -1851,7 +1852,7 @@ def case_21(tmp):
     budget_min = 0.3
     budget_s = budget_min * 60
     nav = "geometry.navmesh-ownership"
-    evidence_dir = os.environ.get("HOUSECARL_DEADLINE_EVIDENCE_DIR")
+    evidence_dir = buildlayout.environment("SKYWRIGHT_DEADLINE_EVIDENCE_DIR")
 
     run = tmp / case
     slow = tmp / "deadline-slowprobe.py"
@@ -2093,7 +2094,7 @@ def case_22(tmp):
     budget_min = 0.3
     budget_s = budget_min * 60
     nav = "geometry.navmesh-ownership"
-    evidence_dir = os.environ.get("HOUSECARL_DEADLINE_EVIDENCE_DIR")
+    evidence_dir = buildlayout.environment("SKYWRIGHT_DEADLINE_EVIDENCE_DIR")
 
     run = tmp / case
     probe = tmp / "deadline-earlyexit-probe.py"
@@ -2276,10 +2277,10 @@ sys.exit(0 if complete else 1)
 
 
 def scope_exe_20(tmp: Path) -> tuple[Path, str]:
-    """The scopeprobe case 20 runs: HOUSECARL_EVALRUN_TEST_HARNESS's build as given, or a build of this checkout's
+    """The scopeprobe case 20 runs: SKYWRIGHT_TEST_HARNESS's build as given, or a build of this checkout's
     scopeprobe into an empty folder under `tmp` (a failed build cannot leave an older binary to be tested)."""
     name = "scopeprobe.exe" if os.name == "nt" else "scopeprobe"
-    explicit = os.environ.get("HOUSECARL_EVALRUN_TEST_HARNESS")
+    explicit = buildlayout.environment("SKYWRIGHT_TEST_HARNESS")
     if explicit:
         return buildlayout.program_under(explicit, "scopeprobe"), f"explicit harness {explicit}"
     csproj = HARNESS / "scopeprobe" / "scopeprobe.csproj"
@@ -2586,17 +2587,17 @@ CASES["case-24"] = case_24
 
 
 def use_conflictdiff(tmp: Path) -> None:
-    """Choose this run's conflictdiff, once: the tree HOUSECARL_EVALRUN_TEST_HARNESS names, used as given, or else a
+    """Choose this run's conflictdiff, once: the tree SKYWRIGHT_TEST_HARNESS names, used as given, or else a
     build of this checkout's conflictdiff into `tmp`. The build's output folder starts empty, so a failed build
     cannot leave an older binary to be tested. Raises SystemExit with one sentence when the build fails."""
     global REAL_HARNESS, DIFF_EXE, DIFF_SOURCE
     if DIFF_SOURCE is not None:
         return
-    explicit = os.environ.get("HOUSECARL_EVALRUN_TEST_HARNESS")
+    explicit = buildlayout.environment("SKYWRIGHT_TEST_HARNESS")
     if explicit:
         REAL_HARNESS = Path(explicit)
         DIFF_EXE = buildlayout.program_under(REAL_HARNESS, "conflictdiff")
-        DIFF_SOURCE = (f"  conflictdiff source: explicit harness HOUSECARL_EVALRUN_TEST_HARNESS={explicit} "
+        DIFF_SOURCE = (f"  conflictdiff source: explicit harness SKYWRIGHT_TEST_HARNESS={explicit} "
                        f"(not rebuilt from this checkout's source)")
         return
     csproj = HARNESS / "conflictdiff" / "conflictdiff.csproj"
@@ -2618,7 +2619,7 @@ def use_conflictdiff(tmp: Path) -> None:
         tail = "\n".join(log.strip().splitlines()[-15:])
         raise SystemExit((tail + "\n" if tail else "") +
                          f"  FAIL  conflictdiff did not build from {csproj} ({why}); the suite will not test an "
-                         f"older binary - fix the build or set HOUSECARL_EVALRUN_TEST_HARNESS to the tree to test.")
+                         f"older binary - fix the build or set SKYWRIGHT_TEST_HARNESS to the tree to test.")
     REAL_HARNESS, DIFF_EXE = harness, out / DIFF_NAME
     DIFF_SOURCE = f"  conflictdiff source: built from {csproj} into {out} for this run"
 
@@ -2756,7 +2757,7 @@ def _copy_project(csproj: Path, checkout: Path, root: Path, props: dict, done: s
 
 
 def _suite_copy(root: Path) -> Path:
-    """A minimal checkout copy: this suite, buildlayout.py, the build's root settings (nuget.config,
+    """A minimal checkout copy: this suite, buildlayout.py and its setting reader, the build's root settings (nuget.config,
     Directory.Build.props) and conflictdiff's project with what its csproj needs to build, read from the csproj
     itself (its Compile items and its ProjectReferences, transitively; see _copy_project), so a project that moves
     needs no change here. Nothing else: no build folder, no other program. Returns the copy's `_geometry-harness`."""
@@ -2765,6 +2766,7 @@ def _suite_copy(root: Path) -> Path:
     (h / "tests").mkdir(parents=True)
     shutil.copy2(Path(__file__).resolve(), h / "tests" / "test_evalrun.py")
     shutil.copy2(HARNESS / "buildlayout.py", h / "buildlayout.py")
+    shutil.copy2(HARNESS / "renamed_environment.py", h / "renamed_environment.py")
     _copy_project(HARNESS / "conflictdiff" / "conflictdiff.csproj", checkout, root, _build_props(checkout), set())
     for name in ("nuget.config", "Directory.Build.props"):
         if (checkout / name).exists():
@@ -2775,8 +2777,8 @@ def _suite_copy(root: Path) -> Path:
 def case_46(tmp):
     """Lane C (2026-10-10, task 2026-10-09-evalreport-r4-overlap-fixture-failures, decision B2). The suite never
     tests a conflictdiff older than its own source. In a copy of the checkout with a planted stale conflictdiff on
-    the harness path: with no HOUSECARL_EVALRUN_TEST_HARNESS the suite builds conflictdiff from the copy's source
-    for this run and says so, never the plant; an explicit HOUSECARL_EVALRUN_TEST_HARNESS is honoured and labelled
+    the harness path: with no SKYWRIGHT_TEST_HARNESS the suite builds conflictdiff from the copy's source
+    for this run and says so, never the plant; an explicit SKYWRIGHT_TEST_HARNESS is honoured and labelled
     as explicit; and when the build fails the suite refuses in one sentence instead of falling back to the plant."""
     import re
     from datetime import datetime
@@ -2808,9 +2810,10 @@ def case_46(tmp):
                       encoding="utf-8")
 
     def suite(explicit: Path | None):
-        env = {k: v for k, v in os.environ.items() if k != "HOUSECARL_EVALRUN_TEST_HARNESS"}
+        env = {k: v for k, v in os.environ.items() if k not in
+               ("SKYWRIGHT_TEST_HARNESS", renamed_environment.NAMES["SKYWRIGHT_TEST_HARNESS"])}
         if explicit is not None:
-            env["HOUSECARL_EVALRUN_TEST_HARNESS"] = str(explicit)
+            env["SKYWRIGHT_TEST_HARNESS"] = str(explicit)
         env["PYTHONIOENCODING"] = "utf-8"
         r = subprocess.run([sys.executable, str(driver), str(h / "tests"), str(stub)], capture_output=True,
                            text=True, encoding="utf-8", errors="replace", env=env, timeout=900)
@@ -2849,9 +2852,9 @@ def case_46(tmp):
     code, out, rows = suite(copy_build)
     exe = rows.get(exe_name)
     check(exe is not None and exe[0] == planted / exe_name and exe[1] == plant_sha,
-          f"{case}: an explicit HOUSECARL_EVALRUN_TEST_HARNESS is used as given (header names "
+          f"{case}: an explicit SKYWRIGHT_TEST_HARNESS is used as given (header names "
           f"{exe[0] if exe else None})")
-    check(f"conflictdiff source: explicit harness HOUSECARL_EVALRUN_TEST_HARNESS={copy_build}" in out,
+    check(f"conflictdiff source: explicit harness SKYWRIGHT_TEST_HARNESS={copy_build}" in out,
           f"{case}: the header labels the explicit harness and says it was not built from this checkout")
 
     # 3. The build fails: one-sentence refusal, no fallback to the plant, no case runs.
@@ -3058,7 +3061,8 @@ def _build_probe(tmp: Path, probe: str):
 def _run_fixture_probe(exe: Path, args: list, root: Path):
     env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(root / "runlog"))
     env.setdefault("WB_CORPUS", str(buildlayout.piece("corpus")))   # a probe built into a temp folder has no build marker
-    env.pop("HOUSECARL_HARNESS_CONFIG", None)
+    env.pop("SKYWRIGHT_HARNESS_CONFIG", None)
+    env.pop(renamed_environment.NAMES["SKYWRIGHT_HARNESS_CONFIG"], None)
     return subprocess.run([str(exe)] + [str(a) for a in args], capture_output=True, text=True, encoding="utf-8",
                           errors="replace", env=env, timeout=600)
 
@@ -3206,7 +3210,8 @@ def _build_probe(tmp: Path, probe: str):
 def _run_fixture_probe(exe: Path, args: list, root: Path):
     env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(root / "runlog"))
     env.setdefault("WB_CORPUS", str(buildlayout.piece("corpus")))   # a probe built into a temp folder has no build marker
-    env.pop("HOUSECARL_HARNESS_CONFIG", None)
+    env.pop("SKYWRIGHT_HARNESS_CONFIG", None)
+    env.pop(renamed_environment.NAMES["SKYWRIGHT_HARNESS_CONFIG"], None)
     return subprocess.run([str(exe)] + [str(a) for a in args], capture_output=True, text=True, encoding="utf-8",
                           errors="replace", env=env, timeout=600)
 
@@ -3679,7 +3684,7 @@ def case_560(tmp):
           f"{case}: names.json carries refs and bases, what the body rule needs ({list(doc)[:10]})")
     check(doc.get("unread") == {"objects": [], "bases": []},
           f"{case}: names.json lists nothing unread ({doc.get('unread')!r})")
-    expect(st.get("reader"), "HOUSECARL_RECORD_READER_CMD", f"{case}: the statement says where the reader came from",
+    expect(st.get("reader"), "SKYWRIGHT_RECORD_READER_CMD", f"{case}: the statement says where the reader came from",
            "C560")
     expect(evalrun(["verify-bundle", bundle]).returncode, 0, f"{case}: the bundle verifies", "C560")
     # C567 (the report reads these names with no hand step) is the houseCARL integration module's suite
@@ -3815,29 +3820,31 @@ def case_565(tmp):
 
 
 def case_566(tmp):
-    """C566: the reader default: --reader-cmd, else HOUSECARL_RECORD_READER_CMD; with neither, one sentence saying to
+    """C566: the reader default: --reader-cmd, else SKYWRIGHT_RECORD_READER_CMD; with neither, one sentence saying to
     name a reader (SkyWright's build holds no houseCARL program to fall back on), never a reader found elsewhere."""
     import importlib.util
     case = "case-566-reader-default"
     spec = importlib.util.spec_from_file_location("evalrun_case566", EVALRUN)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    saved = os.environ.get("HOUSECARL_RECORD_READER_CMD")
+    names = ("SKYWRIGHT_RECORD_READER_CMD", renamed_environment.NAMES["SKYWRIGHT_RECORD_READER_CMD"])
+    saved = {name: os.environ.pop(name, None) for name in names}
     try:
-        os.environ["HOUSECARL_RECORD_READER_CMD"] = "from-env"
+        os.environ["SKYWRIGHT_RECORD_READER_CMD"] = "from-env"
         expect(mod.default_reader_cmd("from-flag"), ("from-flag", "--reader-cmd"), f"{case}: the flag wins", "C566")
-        expect(mod.default_reader_cmd(None), ("from-env", "HOUSECARL_RECORD_READER_CMD"),
+        expect(mod.default_reader_cmd(None), ("from-env", "SKYWRIGHT_RECORD_READER_CMD"),
                f"{case}: the variable is next", "C566")
-        os.environ.pop("HOUSECARL_RECORD_READER_CMD")
+        os.environ.pop("SKYWRIGHT_RECORD_READER_CMD")
         cmd, why = mod.default_reader_cmd(None)
         check(cmd is None and "--reader-cmd" in why and why.endswith(".") and why.count(". ") == 0,
               f"{case}: with no reader named, one sentence saying to name one ({cmd!r}, {why!r})")
         check(not hasattr(mod, "server_exe"), f"{case}: the controller has no build server to fall back on")
     finally:
-        if saved is None:
-            os.environ.pop("HOUSECARL_RECORD_READER_CMD", None)
-        else:
-            os.environ["HOUSECARL_RECORD_READER_CMD"] = saved
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 CASES["case-560"] = case_560
@@ -4000,7 +4007,7 @@ CASES["case-801"] = case_801
 
 # ------------------------------------------------------- the measured primitive table in a plan: cases 1730-1733
 # stateprobe decides collision-marker primitives only when it is given station Q's table (--primitive-solidity). The plan
-# finds it (the flag, else HOUSECARL_PRIMITIVE_SOLIDITY, else `primitiveSolidity` in the file HOUSECARL_HARNESS_CONFIG
+# finds it (the flag, else SKYWRIGHT_PRIMITIVE_SOLIDITY, else `primitiveSolidity` in the file SKYWRIGHT_HARNESS_CONFIG
 # names), freezes a copy with its sha256, and the state check passes the copy; with none it says so and runs without.
 
 SL_TABLE = [{"kind": "base", "value": "000804:MxRoom.esm", "layer": "none", "verdict": "solid", "stops": ["player", "items"],
@@ -4011,7 +4018,9 @@ def _sl_plan_run(tmp: Path, name: str, env_over: dict, run_it: bool = True, betw
     d = GEN / "cases" / P25_CASE
     run = tmp / name
     scen = d / "scenario.json"
-    env = {k: v for k, v in os.environ.items() if k not in ("HOUSECARL_HARNESS_CONFIG", "HOUSECARL_PRIMITIVE_SOLIDITY")}
+    absent = {"SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_PRIMITIVE_SOLIDITY"}
+    absent.update(renamed_environment.NAMES[n] for n in tuple(absent))
+    env = {k: v for k, v in os.environ.items() if k not in absent}
     env.update(env_over)
     env["EVALRUN_FAKE_SCENARIO"] = str(scen)
     args = ["plan", "--registry", GEN / "registry" / "fixture-check-registry.json", "--scope", d / "scope.json",
@@ -4047,7 +4056,7 @@ def case_1730(tmp):
     Rejects: an evaluation that never passes the table, or passes the live file rather than the plan's copy."""
     case = "case-1730-primitive-table-frozen"
     table = _sl_table(tmp, case)
-    run, p, r = _sl_plan_run(tmp, case, {"HOUSECARL_HARNESS_CONFIG": str(_sl_config(tmp, case, table))})
+    run, p, r = _sl_plan_run(tmp, case, {"SKYWRIGHT_HARNESS_CONFIG": str(_sl_config(tmp, case, table))})
     expect(p.returncode, 0, f"{case}: the plan is made ({p.stdout[-300:]} {p.stderr[-300:]})")
     rec = ((load(run / "plan.json") or {}).get("inputs") or {}).get("primitiveSolidity") or {}
     frozen = run / str(rec.get("file") or "missing")
@@ -4076,7 +4085,7 @@ def case_1731(tmp):
 def case_1732(tmp):
     """The config names a table that is not there: the plan refuses in one sentence. Rejects: a silent fall-through to no table."""
     case = "case-1732-primitive-table-missing"
-    run, p, r = _sl_plan_run(tmp, case, {"HOUSECARL_HARNESS_CONFIG": str(_sl_config(tmp, case, tmp / "no-such-table.json"))}, run_it=False)
+    run, p, r = _sl_plan_run(tmp, case, {"SKYWRIGHT_HARNESS_CONFIG": str(_sl_config(tmp, case, tmp / "no-such-table.json"))}, run_it=False)
     out = (p.stdout + p.stderr)
     check(p.returncode != 0 and "no-such-table.json" in out and "primitive" in out.lower() and not (run / "plan.json").exists(),
           f"{case}: the plan refuses and names the missing table (exit {p.returncode}: {out.strip()[-300:]})")
@@ -4093,7 +4102,7 @@ def case_1733(tmp):
         if rec.get("file"):
             (run / rec["file"]).write_text(json.dumps(SL_TABLE + [dict(SL_TABLE[0], layer="L_STATIC")]), encoding="utf-8")
 
-    run, p, r = _sl_plan_run(tmp, case, {"HOUSECARL_HARNESS_CONFIG": str(_sl_config(tmp, case, table))}, between=damage)
+    run, p, r = _sl_plan_run(tmp, case, {"SKYWRIGHT_HARNESS_CONFIG": str(_sl_config(tmp, case, table))}, between=damage)
     ent = _sl_state_entries(run)
     check(ent and all(execution_of(e) == "blocked(primitive-table-changed)" for e in ent) and not _w2_state_cmds(run),
           f"{case}: a changed copy blocks the state check and launches nothing ({[execution_of(e) for e in ent]})")
@@ -4215,7 +4224,7 @@ def main(cases: dict | None = None, argv: list[str] | None = None) -> int:
     os.environ.setdefault("SKYWRIGHT_RUNLOG_DIR", str(tmp / "runlog"))
     os.environ["PYTHONIOENCODING"] = "utf-8"
     # every bundle the suite makes runs its names step with the stand-in reader, never a built houseCARL server
-    os.environ["HOUSECARL_RECORD_READER_CMD"] = f"{sys.executable} {FIXT / 'fake_records_mcp.py'}"
+    os.environ["SKYWRIGHT_RECORD_READER_CMD"] = f"{sys.executable} {FIXT / 'fake_records_mcp.py'}"
     try:
         use_conflictdiff(tmp)
     except SystemExit as ex:
@@ -4224,7 +4233,7 @@ def main(cases: dict | None = None, argv: list[str] | None = None) -> int:
         return 1
     if not DIFF_EXE.exists():
         print(f"  FAIL  conflictdiff is not built at {DIFF_EXE} - build it (dotnet build -c Release) or set "
-              f"HOUSECARL_EVALRUN_TEST_HARNESS to a tree that has it. The real diff is not optional here.")
+              f"SKYWRIGHT_TEST_HARNESS to a tree that has it. The real diff is not optional here.")
         shutil.rmtree(tmp, ignore_errors=True)
         return 1
     print(DIFF_SOURCE)

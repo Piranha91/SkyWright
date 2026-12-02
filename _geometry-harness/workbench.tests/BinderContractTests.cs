@@ -218,7 +218,7 @@ public sealed class BinderContractTests : IDisposable
         Assert.Equal(Canon(asArray, _w.Root), Canon(asJson, _w.Root));
         // a bare string where the tool takes a list is refused before houseCARL runs, naming the parameter, on one line
         var bare = Assert.Throws<InvalidOperationException>(() => Call("housecarl_records", Placement(Ref)));
-        Assert.StartsWith("houseCARL's housecarl_records could not be given its formids (", bare.Message);
+        Assert.StartsWith("SkyWright's housecarl_records could not be given its formids (", bare.Message);
         Assert.EndsWith("); this is a fault in SkyWright.", bare.Message);
         Assert.DoesNotContain('\n', bare.Message);
     }
@@ -319,7 +319,7 @@ public sealed class BinderContractTests : IDisposable
     {
         var o = Path.Combine(_w.Root, "out");
         Directory.CreateDirectory(o);
-        var folder = Path.Combine(o, "houseCARL - WbBinder");
+        var folder = Path.Combine(o, "SkyWright - WbBinder");
         var steps = new List<string>
         {
             "== apply dry run\n" + Transcript(() => Call("housecarl_apply", new() { ["ops"] = Move(70f), ["patch"] = "WbBinder", ["out_path"] = o, ["dry_run"] = true })),

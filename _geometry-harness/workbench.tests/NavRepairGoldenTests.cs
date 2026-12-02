@@ -33,7 +33,7 @@ public sealed class NavRepairGoldenTests
             var preview = await desk.PreviewAsync(Row());
             Assert.Null(preview.Set);
             var r = await desk.WriteAsync(Row(), "WbGolden");
-            var esp = Path.GetFullPath(Path.Combine(w.Output, "houseCARL - WbGolden", "WbGolden.esp"));
+            var esp = Path.GetFullPath(Path.Combine(w.Output, "SkyWright - WbGolden", "WbGolden.esp"));
             Assert.Equal(esp, Path.GetFullPath(r.Patch), ignoreCase: true);
             Assert.True(r.ReadBackHolds, r.ReadBack);
             Assert.Empty(r.Forwarded);

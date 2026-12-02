@@ -146,7 +146,7 @@ public sealed class OutputWriteTests : IClassFixture<TiltedRefWorld>
         await using var c = await Server();
         var (err, text) = await Call(c, "housecarl_apply", new() { ["ops"] = Move(70f), ["patch"] = "WbOut", ["out_path"] = o });
         Assert.False(err, "housecarl_apply refused: " + text);
-        Assert.True(File.Exists(Path.Combine(o, "houseCARL - WbOut", "WbOut.esp")), $"no patch at {o}\\houseCARL - WbOut\\WbOut.esp; the server said: {text}");
+        Assert.True(File.Exists(Path.Combine(o, "SkyWright - WbOut", "WbOut.esp")), $"no patch at {o}\\SkyWright - WbOut\\WbOut.esp; the server said: {text}");
         Assert.Empty(PatchesUnderMods("WbOut"));
     }
 
@@ -157,7 +157,7 @@ public sealed class OutputWriteTests : IClassFixture<TiltedRefWorld>
         await using var c = await Server();
         var (err, text) = await Call(c, "housecarl_apply", new() { ["ops"] = Move(71f), ["patch"] = "WbModsOut", ["out_path"] = mods });
         Assert.False(err, "housecarl_apply refused: " + text);
-        Assert.True(File.Exists(Path.Combine(mods, "houseCARL - WbModsOut", "WbModsOut.esp")), text);
+        Assert.True(File.Exists(Path.Combine(mods, "SkyWright - WbModsOut", "WbModsOut.esp")), text);
         Assert.False(File.Exists(Path.Combine(mods, "WbModsOut.esp")), "the plugin was written loose into the mods folder");
     }
 
@@ -165,7 +165,7 @@ public sealed class OutputWriteTests : IClassFixture<TiltedRefWorld>
     public async Task B3b_a_second_write_and_an_undo_reach_the_same_patch_in_the_output_folder()
     {
         var o = Path.Combine(_w.Root, "out-" + Guid.NewGuid().ToString("N")[..6]);
-        var folder = Path.Combine(o, "houseCARL - WbTwice");
+        var folder = Path.Combine(o, "SkyWright - WbTwice");
         await using var c = await Server();
         var first = await Call(c, "housecarl_apply", new() { ["ops"] = Move(72f), ["patch"] = "WbTwice", ["out_path"] = o });
         Assert.False(first.Error, first.Text);
@@ -189,10 +189,10 @@ public sealed class OutputWriteTests : IClassFixture<TiltedRefWorld>
         await using var c = await Server();
         var (err, text) = await Call(c, "housecarl_apply", new() { ["ops"] = Move(74f), ["into"] = foreign });
         // the server answers some refusals as text starting "error:" without the error flag; either counts as refused
-        Assert.True(err || text.TrimStart().StartsWith("error:"), "a write into a folder without houseCARL's ownership marker was accepted: " + text);
+        Assert.True(err || text.TrimStart().StartsWith("error:"), "a write into a folder without SkyWright's ownership marker was accepted: " + text);
         // and it is refused as that folder, by its path, for lacking the marker; not as an unknown patch name
         Assert.Contains(foreign, text, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("marker", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no SkyWright patch mark", text, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("not ours", File.ReadAllText(Path.Combine(foreign, "Foreign.esp")));
     }
 
@@ -562,7 +562,7 @@ public sealed class LauncherProcessTests
 
 /// <summary>the run's work folder (bundle, logs, candidates,
 /// re-checks) never goes under the instance's mods folder or anywhere MO2 would list it as a mod; only a patch's own new
-/// "houseCARL - name" folder may land there. WorkFolderRule.Check(work, instance, profile, game) returns null or one
+/// "SkyWright - name" folder may land there. WorkFolderRule.Check(work, instance, profile, game) returns null or one
 /// sentence; the default work folder is outside the instance.</summary>
 public sealed class WorkFolderRuleTests : IDisposable
 {
@@ -1032,7 +1032,7 @@ public sealed class ManualWriteTests
         await using var writer = await Start(w, o);
         var pose = new ViewProbe.RefPlacementEdit.Pose(TiltedRefWorld.Pos, TiltedRefWorld.Rot, 1f);
         var answer = await writer.CommitAsync(new[] { new PendingEdit(TiltedRefWorld.Ref, pose, pose with { Position = new SkyWright.Engine.Vec3(600f, -256f, 64f) }) }, "WbManual", dryRun: false);
-        Assert.True(File.Exists(Path.Combine(o, "houseCARL - WbManual", "WbManual.esp")), $"no patch under the Output Folder {o}: {answer}");
+        Assert.True(File.Exists(Path.Combine(o, "SkyWright - WbManual", "WbManual.esp")), $"no patch under the Output Folder {o}: {answer}");
         var after = Listing(w.Instance, game);
         var changed = before.Keys.Union(after.Keys).Where(k => !before.TryGetValue(k, out var b) || !after.TryGetValue(k, out var a) || b != a).ToList();
         Assert.True(changed.Count == 0, $"the commit changed the instance or the game folder: {string.Join("; ", changed.Take(5))}");
@@ -1066,7 +1066,7 @@ public sealed class ManualWriteTests
             });
             Assert.False(said.TrimStart().StartsWith("error:"), said);
         }
-        var folder = Path.Combine(o, "houseCARL - WbRe");
+        var folder = Path.Combine(o, "SkyWright - WbRe");
         Assert.True(File.Exists(Path.Combine(folder, "WbRe.esp")));
         // a bundle of one overlap receipt on arm candidate-01, its candidate the profile as it is
         var bundle = Path.Combine(w.Root, "bundle");

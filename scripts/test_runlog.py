@@ -21,6 +21,9 @@ import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "_geometry-harness"))
+from renamed_environment import read as environment
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runlog                                                    # noqa: E402
 
@@ -498,7 +501,7 @@ def deadline_checks(store: Path):
     import time
     allowance = getattr(runlog, "DEADLINE_CLEANUP_S", 15.0)
     # the deadline is an absolute time.perf_counter() value (the Runner's documented scale)
-    evidence = os.environ.get("HOUSECARL_DEADLINE_EVIDENCE_DIR")
+    evidence = environment("SKYWRIGHT_DEADLINE_EVIDENCE_DIR")
 
     def make_runner(op, deadline, **kw):
         try:
@@ -640,7 +643,7 @@ def deadline_tree_gap_checks(store: Path):
     print("\n-- 9c  the deadline covers the launch window and descendants that outlive the launched process")
     import time
     allowance = getattr(runlog, "DEADLINE_CLEANUP_S", 15.0)
-    evidence = os.environ.get("HOUSECARL_DEADLINE_EVIDENCE_DIR")
+    evidence = environment("SKYWRIGHT_DEADLINE_EVIDENCE_DIR")
     spawner = store / "early-spawner.py"
     spawner.write_text(EARLY_SPAWNER, encoding="utf-8")
     out = store / "deadline-out"
@@ -835,7 +838,7 @@ def deadline_review_checks(store: Path):
     print("\n-- 9d  the tree dies with its controller; unconfirmed stops say so; stops carry no exit code")
     import time
     allowance = getattr(runlog, "DEADLINE_CLEANUP_S", 15.0)
-    evidence = os.environ.get("HOUSECARL_DEADLINE_EVIDENCE_DIR")
+    evidence = environment("SKYWRIGHT_DEADLINE_EVIDENCE_DIR")
     spawner = store / "spawner.py"
     spawner.write_text(SPAWNER, encoding="utf-8")
     early = store / "early-spawner.py"
@@ -1188,10 +1191,10 @@ def main():
         check(runlog._compat_key("x", None, 1, h, {}) == "74079f5a61e7"
               and runlog._compat_key("viewprobe", "scan", 1, h, {"concurrency": 2, "storage": "ssd"}) == "4ebf8a988702",
               "the comparability key matches the C# known answers")
-        check(runlog._short("housecarl-runlog/examplehost", 10) == "8f859e4e72"
-              and runlog.opaque_id("C:/Some/Instance") == "a8e9cab0a4",
+        check(runlog._short("skywright-runlog/examplehost", 10) == "9ecd770381"
+              and runlog.opaque_id("C:/Some/Instance") == "e600095354",
               "...as do the machine-id and input-id hashes")
-        check(runlog._host()["machine"] == runlog._short("housecarl-runlog/" + (platform.node() or "unknown").strip().lower(), 10),
+        check(runlog._host()["machine"] == runlog._short("skywright-runlog/" + (platform.node() or "unknown").strip().lower(), 10),
               "...and this machine's id is the lower-cased name's hash, as RunPaths.Host makes it")
 
         print()

@@ -12,14 +12,14 @@ fomodprobe that ignored --json and exited 0 with no hit list. fomodprobe must al
 
 Builds the three probes (and patchprobe) from this checkout into a temporary folder (never an older binary), writes a tiny scratch
 machine - two MO2 instances, a download pool of two 7-Zip archives, hand-written plugin headers - and runs each REAL
-probe against it with HOUSECARL_SEARCH_ROOTS / HOUSECARL_MO2_INSTANCE / HOUSECARL_MO2_PROFILE /
-HOUSECARL_DOWNLOAD_POOL / HOUSECARL_SEVENZIP set for that run only, so no real instance or pool is read. Each run
+probe against it with SKYWRIGHT_SEARCH_ROOTS / SKYWRIGHT_MO2_INSTANCE / SKYWRIGHT_MO2_PROFILE /
+SKYWRIGHT_DOWNLOAD_POOL / SKYWRIGHT_SEVENZIP set for that run only, so no real instance or pool is read. Each run
 prints that environment and the instances the probe says it found. Asserts every planted hit is listed with the
 sha256 of the planted bytes, that a hit with no hash says why, and that the counts are real totals. A second pool
 of seven archives checks that poolprobe writes its hits and unjudgeable items in the same documented order at any
 --jobs.
 
-Needs dotnet and 7-Zip (HOUSECARL_SEVENZIP, or `sevenZip` in the file HOUSECARL_HARNESS_CONFIG names). A missing tool
+Needs dotnet and 7-Zip (SKYWRIGHT_SEVENZIP, or `sevenZip` in the file SKYWRIGHT_HARNESS_CONFIG names). A missing tool
 is a FAILURE, never a skip. Exits 1 on failure.
 """
 from __future__ import annotations
@@ -66,10 +66,10 @@ def plugin(masters: list[str], tag: str = "") -> bytes:
 
 
 def seven_zip() -> str | None:
-    env = os.environ.get("HOUSECARL_SEVENZIP", "").strip()
+    env = buildlayout.environment("SKYWRIGHT_SEVENZIP", "").strip()
     if env:
         return env
-    cfg = os.environ.get("HOUSECARL_HARNESS_CONFIG", "").strip()
+    cfg = buildlayout.environment("SKYWRIGHT_HARNESS_CONFIG", "").strip()
     if cfg and Path(cfg).exists():
         try:
             return (json.loads(Path(cfg).read_text(encoding="utf-8")) or {}).get("sevenZip")
@@ -179,8 +179,8 @@ def machine(root: Path, sz: str) -> dict:
     (pool / "pool-patch.7z.meta").write_text("[General]\nname=A and B patch\nmodName=A B Patch\n", encoding="utf-8")
     archive("fomod.7z", {"fomod/ModuleConfig.xml": FOMOD_XML.encode("utf-8"), "core/Core.esp": planted["Core.esp"],
                          "opt/BPatch.esp": planted["BPatch.esp"]})
-    env = {"HOUSECARL_SEARCH_ROOTS": str(roots), "HOUSECARL_MO2_INSTANCE": str(target), "HOUSECARL_MO2_PROFILE": "P",
-           "HOUSECARL_DOWNLOAD_POOL": str(pool), "HOUSECARL_SEVENZIP": sz,
+    env = {"SKYWRIGHT_SEARCH_ROOTS": str(roots), "SKYWRIGHT_MO2_INSTANCE": str(target), "SKYWRIGHT_MO2_PROFILE": "P",
+           "SKYWRIGHT_DOWNLOAD_POOL": str(pool), "SKYWRIGHT_SEVENZIP": sz,
            "SKYWRIGHT_RUNLOG_DIR": str(root / "runlog")}
     return {"planted": planted, "env": env, "root": root, "roots": roots, "target": target, "other": other}
 
@@ -188,8 +188,8 @@ def machine(root: Path, sz: str) -> dict:
 def run(exe: Path, args: list, m: dict, label: str):
     env = dict(os.environ, **m["env"])
     print(f"\n--- {label}: {exe.name} {' '.join(str(a) for a in args)}")
-    for k in ("HOUSECARL_SEARCH_ROOTS", "HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_DOWNLOAD_POOL",
-              "HOUSECARL_SEVENZIP"):
+    for k in ("SKYWRIGHT_SEARCH_ROOTS", "SKYWRIGHT_MO2_INSTANCE", "SKYWRIGHT_MO2_PROFILE", "SKYWRIGHT_DOWNLOAD_POOL",
+              "SKYWRIGHT_SEVENZIP"):
         print(f"    env {k}={env[k]}")
     t0 = time.perf_counter()
     r = subprocess.run([str(exe)] + [str(a) for a in args], env=env, capture_output=True, text=True,
@@ -285,7 +285,7 @@ def pool_order(exe: Path, m: dict, out: Path, sz: str) -> None:
                  ("pool-patch.7z", "PoolPatch.esp")]
     want_unj = [("Broken.7z", "7-Zip could not list the archive"), ("a-broken.7z", "7-Zip could not list the archive"),
                 ("1 plugin(s)", "MalformedDataException"), ("1 plugin(s)", "zero-byte file")]
-    mo = dict(m, env=dict(m["env"], HOUSECARL_DOWNLOAD_POOL=str(pool)))
+    mo = dict(m, env=dict(m["env"], SKYWRIGHT_DOWNLOAD_POOL=str(pool)))
     first = None
     for i, jobs in enumerate((1, 2, 8, 8, 8)):
         label = f"poolprobe order, --jobs {jobs} (run {i + 1})"
@@ -382,8 +382,8 @@ def fomod_order(exe: Path, m: dict, out: Path, sz: str) -> None:
     want = [("A-hub.7z", "Inactive", "opt\\InPatch.esp", "B-hub", "INACTIVE"), ("A-hub.7z", "Only", "opt\\OnlyPatch.esp", "B-hub", "ABSENT"),
             ("b-hub.7z", "A patch", "opt\\X1.esp", "a-hub", "ABSENT"), ("b-hub.7z", "A patch", "opt\\Y2.esp", "a-hub", "ABSENT"),
             ("b-hub.7z", "Z patch", "opt\\ZPatch.esp", "a-hub", "ABSENT")]
-    mo = dict(m, env=dict(m["env"], HOUSECARL_SEARCH_ROOTS=str(root / "roots"), HOUSECARL_MO2_INSTANCE=str(inst),
-                          HOUSECARL_MO2_PROFILE="P", HOUSECARL_DOWNLOAD_POOL=str(pool)))
+    mo = dict(m, env=dict(m["env"], SKYWRIGHT_SEARCH_ROOTS=str(root / "roots"), SKYWRIGHT_MO2_INSTANCE=str(inst),
+                          SKYWRIGHT_MO2_PROFILE="P", SKYWRIGHT_DOWNLOAD_POOL=str(pool)))
     first = None
     for i, jobs in enumerate((1, 2, 8, 8)):
         label = f"fomodprobe order, --jobs {jobs} (run {i + 1})"
@@ -411,7 +411,7 @@ def fomod_order(exe: Path, m: dict, out: Path, sz: str) -> None:
 def main() -> int:
     sz = seven_zip()
     if not sz or not Path(sz).exists():
-        print(f"  FAIL  7-Zip not found ({sz!r}); set HOUSECARL_SEVENZIP")
+        print(f"  FAIL  7-Zip not found ({sz!r}); set SKYWRIGHT_SEVENZIP")
         return 1
     tmp = Path(tempfile.mkdtemp(prefix="hc-discovery-test-"))
     try:
@@ -467,9 +467,9 @@ def main() -> int:
         # launcher until they left the app's registry, 9D-2; the module's probes now say it themselves)
         empty_cfg = tmp / "empty-harness.json"
         empty_cfg.write_text("{}", encoding="utf-8")
-        for probe, unset, word in (("patchfind", "HOUSECARL_SEARCH_ROOTS", "search roots"),
-                                   ("poolprobe", "HOUSECARL_DOWNLOAD_POOL", "download pool")):
-            bare = {**m, "env": {**m["env"], unset: "", "HOUSECARL_HARNESS_CONFIG": str(empty_cfg)}}
+        for probe, unset, word in (("patchfind", "SKYWRIGHT_SEARCH_ROOTS", "search roots"),
+                                   ("poolprobe", "SKYWRIGHT_DOWNLOAD_POOL", "download pool")):
+            bare = {**m, "env": {**m["env"], unset: "", "SKYWRIGHT_HARNESS_CONFIG": str(empty_cfg)}}
             r, _ = run(exes[probe], ["--json", out / f"{probe}-unset.json"] + (["--pair", "A.esp", "B.esp"] if probe == "patchfind" else []),
                        bare, f"{probe} with {unset} empty")
             check(r.returncode == 2 and not (out / f"{probe}-unset.json").exists() and word in (r.stdout + r.stderr).lower(),

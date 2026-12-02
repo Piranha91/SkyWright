@@ -133,11 +133,11 @@ def run_row(c: dict):
                 Path(ledger_dir).mkdir(parents=True, exist_ok=True)
                 (Path(ledger_dir) / f"{op}.txt").write_text("$ import\n(exit 0, 0.1s)\n\n", encoding="utf-8")
             return {"exitCode": next(imports)}
-        saved, saved_env = EP.child, os.environ.get("HOUSECARL_RECORD_READER_CMD")
+        saved, saved_env = EP.child, os.environ.get("SKYWRIGHT_RECORD_READER_CMD")
         if c["envReader"] is None:
-            os.environ.pop("HOUSECARL_RECORD_READER_CMD", None)
+            os.environ.pop("SKYWRIGHT_RECORD_READER_CMD", None)
         else:
-            os.environ["HOUSECARL_RECORD_READER_CMD"] = c["envReader"]
+            os.environ["SKYWRIGHT_RECORD_READER_CMD"] = c["envReader"]
         out, refusal, got = io.StringIO(), None, (None, [])
         EP.child = child
         try:
@@ -148,9 +148,9 @@ def run_row(c: dict):
         finally:
             EP.child = saved
             if saved_env is None:
-                os.environ.pop("HOUSECARL_RECORD_READER_CMD", None)
+                os.environ.pop("SKYWRIGHT_RECORD_READER_CMD", None)
             else:
-                os.environ["HOUSECARL_RECORD_READER_CMD"] = saved_env
+                os.environ["SKYWRIGHT_RECORD_READER_CMD"] = saved_env
         record = (sdir / "records.json").read_text(encoding="utf-8") if (sdir / "records.json").is_file() else None
         folders = sorted(EP.fwd(p.relative_to(run)) for p in sdir.rglob("*") if p.is_dir())
         why = (wrong[0] if wrong else None) or same("refusal", refusal, c["refusal"]) or same("children", started, c["started"]) \
@@ -354,7 +354,7 @@ def case_default_reader():
     # Only command selection changed; imports, outputs and all other launch arguments stay the same.
     argv = row["started"][0]["argv"]
     with patch.dict(os.environ):
-        os.environ.pop("HOUSECARL_RECORD_READER_CMD", None)
+        os.environ.pop("SKYWRIGHT_RECORD_READER_CMD", None)
         argv[argv.index("--reader-cmd") + 1] = SW.reader_command()
         return run_row(row)
 

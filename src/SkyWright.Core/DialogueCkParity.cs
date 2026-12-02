@@ -68,12 +68,12 @@ public static class DialogueCkParity
             gaps.Add(new CkParityGap("CNAM (FavorLevel)",
                 "every CK-authored INFO carries the CNAM (FavorLevel) subrecord; an INFO missing it crashes the "
                 + "Creation Kit the moment its owning topic is opened in the dialogue editor (the game itself tolerates "
-                + "it). houseCARL's create tools auto-fill it — set FavorLevel (e.g. None) to populate it."));
+                + "it). SkyWright's create tools auto-fill it — set FavorLevel (e.g. None) to populate it."));
 
         if (!HasResponseFlags(info))
             gaps.Add(new CkParityGap("ENAM (response Flags)",
                 "every CK-authored INFO carries the ENAM (response flags + reset-hours) subrecord; an INFO missing it "
-                + "crashes the Creation Kit when its owning topic is opened. houseCARL's create tools auto-fill it — "
+                + "crashes the Creation Kit when its owning topic is opened. SkyWright's create tools auto-fill it — "
                 + "set the response Flags to populate it."));
 
         return gaps;
@@ -119,14 +119,14 @@ public static class DialogueCkParity
             gaps.Add(new CkParityGap("DNAM",
                 $"every CK-authored DialogView carries the DNAM byte subrecord (0x{ViewDnamHex}); a bare DLVW (with "
                 + "BNAM-less topics) crashes the Creation Kit's Dialogue Views editor (FlowchartX64 null-deref — the "
-                + "game itself tolerates it). houseCARL's create tools auto-fill it — " + ToolNames.Apply + " ops=[{formid:'"
+                + "game itself tolerates it). SkyWright's create tools auto-fill it — " + ToolNames.Apply + " ops=[{formid:'"
                 + view.FormKey + "', field_path:'DNAM', value:'" + ViewDnamHex + "'}] to populate it."));
 
         if (!HasEnam(view))
             gaps.Add(new CkParityGap("ENAM",
                 $"every CK-authored DialogView carries the ENAM byte subrecord (0x{ViewEnamHex}), pairing with DNAM "
                 + "for Creation Kit Dialogue Views parity; a bare DLVW crashes the CK's Dialogue Views editor (the "
-                + "game itself tolerates it). houseCARL's create tools auto-fill it — " + ToolNames.Apply + " ops=[{formid:'"
+                + "game itself tolerates it). SkyWright's create tools auto-fill it — " + ToolNames.Apply + " ops=[{formid:'"
                 + view.FormKey + "', field_path:'ENAM', value:'" + ViewEnamHex + "'}] to populate it."));
 
         return gaps;
@@ -187,7 +187,7 @@ public static class DialogueCkParity
             gaps.Add(new CkParityGap("TNAM (Category)",
                 "every CK-authored DialogBranch carries the TNAM (Category) subrecord (~all vanilla branches carry "
                 + "Player); a branch missing it differs structurally from a CK-authored one (byte-parity only — no "
-                + "confirmed crash). houseCARL's create tools auto-fill it — set Category (e.g. Player) to populate it."));
+                + "confirmed crash). SkyWright's create tools auto-fill it — set Category (e.g. Player) to populate it."));
 
         if (!HasFlags(branch))
             gaps.Add(new CkParityGap("DNAM (Flags)",
@@ -196,7 +196,7 @@ public static class DialogueCkParity
                 + "are published to the player's dialogue menu — a nameless Say()-only topic renders as a selectable "
                 + "\"...\". This is an in-game defect, not a byte-parity nit: the record is byte-valid and only "
                 + "misbehaves once loaded. Set Flags to populate it: TopLevel for a menu entry the player can pick, or "
-                + "0 for a scripted Say() topic that must stay hidden. houseCARL's create tools do not guess — they "
+                + "0 for a scripted Say() topic that must stay hidden. SkyWright's create tools do not guess — they "
                 + "refuse a new branch that passes no Flags."));
 
         return gaps;
@@ -297,7 +297,7 @@ public static class DialogueCkParity
         if (!HasNextAliasID(quest))
             gaps.Add(new CkParityGap("ANAM (NextAliasID)",
                 "every CK-authored Quest carries the ANAM (next-alias-ID counter) subrecord; a quest missing it "
-                + "differs structurally from a CK-authored one (byte-parity only — no confirmed crash). houseCARL's "
+                + "differs structurally from a CK-authored one (byte-parity only — no confirmed crash). SkyWright's "
                 + "create tools auto-fill it — set NextAliasID (the next alias ID the CK would hand out) to populate it."));
 
         int idx = 0;
@@ -307,7 +307,7 @@ public static class DialogueCkParity
                 gaps.Add(new CkParityGap($"Objectives[{idx}] (Index {objective.Index}) FNAM (Flags)",
                     "every CK-authored quest objective carries the FNAM (flags) subrecord (vanilla objectives carry 0); "
                     + "an objective missing it differs structurally from a CK-authored one (byte-parity only — no "
-                    + "confirmed crash). houseCARL's create tools auto-fill it — set the objective's Flags to populate it."));
+                    + "confirmed crash). SkyWright's create tools auto-fill it — set the objective's Flags to populate it."));
             idx++;
         }
 
@@ -318,12 +318,12 @@ public static class DialogueCkParity
                 gaps.Add(new CkParityGap($"Aliases[{aidx}] (ID {alias.ID}) FNAM (Flags)",
                     "every CK-authored quest alias carries the FNAM (flags) subrecord (value 0 when no alias flags are "
                     + "set); an alias missing it differs structurally from a CK-authored one (byte-parity only — no "
-                    + "confirmed crash). houseCARL's create tools auto-fill it — set the alias's Flags to populate it."));
+                    + "confirmed crash). SkyWright's create tools auto-fill it — set the alias's Flags to populate it."));
             if (IsReferenceAlias(alias) && !HasAliasVoiceTypes(alias))
                 gaps.Add(new CkParityGap($"Aliases[{aidx}] (ID {alias.ID}) VTCK (VoiceTypes)",
                     "every CK-authored quest REFERENCE alias carries the VTCK (voice-types) subrecord (a null link, "
                     + "0x00000000, when no voice type is set); a reference alias missing it differs structurally from a "
-                    + "CK-authored one (byte-parity only — no confirmed crash). houseCARL's create tools auto-fill it — "
+                    + "CK-authored one (byte-parity only — no confirmed crash). SkyWright's create tools auto-fill it — "
                     + "set the alias's VoiceTypes to populate it."));
             aidx++;
         }

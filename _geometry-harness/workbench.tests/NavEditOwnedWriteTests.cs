@@ -36,7 +36,7 @@ public sealed class NavEditOwnedWriteTests : IDisposable
         return mod;
     }
 
-    void NoStage() => Assert.False(Directory.Exists(Path.Combine(_root, ".housecarl-tmp")));
+    void NoStage() => Assert.False(Directory.Exists(Path.Combine(_root, ".skywright-tmp")));
 
     [Theory]
     [InlineData("Plain text", false)]

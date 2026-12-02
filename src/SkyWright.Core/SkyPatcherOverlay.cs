@@ -1056,7 +1056,7 @@ public static class SkyPatcherOverlay
                 if (map.DonorType is { } dt && v.Address is not { IsFormId: true }
                     && resolver.ResolveEditorId(v.Raw, dt) is not null)
                     warnings.Add($"{where}: '{opKey}={v.Raw}' — '{v.Raw}' is a {dt}, not a {map.FormType}. " +
-                        $"'{opKey}=<donor {dt}>' copies the donor's {map.Path} at runtime — a donor-copy houseCARL does not " +
+                        $"'{opKey}=<donor {dt}>' copies the donor's {map.Path} at runtime — a donor-copy SkyWright does not " +
                         $"statically model (like copyVisualStyle); the INI line is valid, but its post-state is NOT computed here.");
                 else
                     warnings.Add($"{where}: '{opKey}={v.Raw}' — does not resolve to a {map.FormType} in the active order; " +

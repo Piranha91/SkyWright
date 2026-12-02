@@ -45,7 +45,7 @@ upload is required. Optional prose revisions retain the checks and limitations i
 [--rows-per-group N] [--figures-per-finding N] [--location-scope ARM=FILE ...]
 [--sibling-bundle DIR ...] [--order-setup ARM@PLAN=ROWS ...]`
 
-The compiler first runs `runcontrol verify-bundle DIR` (the built-in controller: `HOUSECARL_RUNCONTROL`, else this
+The compiler first runs `runcontrol verify-bundle DIR` (the built-in controller: `SKYWRIGHT_RUNCONTROL`, else this
 checkout's build) as a subprocess; the `verify.json` it writes is the
 authority and is copied to `OUT/verify.json`. It refuses, by name, exit 2, nothing compiled:
 

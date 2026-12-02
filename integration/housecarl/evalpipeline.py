@@ -57,6 +57,7 @@ import mo2folders  # noqa: E402  the Core owner of configured MO2 folders
 ROOT = HERE.parent.parent  # the checkout this driver sits in (integration/housecarl/ is two folders down)
 from runlog import Run, Runner  # noqa: E402
 import buildlayout  # noqa: E402  where the build put runcontrol and viewprobe
+from renamed_environment import read as environment  # noqa: E402
 # shared with the record capture and bundle enrichment outside the module: the same objects (evalbase)
 from evalbase import (Refusal, sha256_file, fwd, _header_fields, plugin_header, plugin_records,  # noqa: E402,F401
                       RUNCONTROL_ENV, runcontrol_exe, verify_bundle_argv)
@@ -305,10 +306,10 @@ def build_data_identity(root: Path | None, what: str):
 
 def controller_identities(machine: dict) -> dict:
     """runcontrol and evalcontrol as the stages' children run them, and the build data they read: runcontrol from the
-    machine file, else HOUSECARL_RUNCONTROL, else the layout (evalbase.runcontrol_exe's order, which children inherit
+    machine file, else SKYWRIGHT_RUNCONTROL, else the layout (evalbase.runcontrol_exe's order, which children inherit
     through `child`); evalcontrol from the machine file or the module's build, and the module's build as well when it
     differs (evalreport's verify starts that one)."""
-    named = (machine or {}).get("runcontrol") or (os.environ.get(RUNCONTROL_ENV) or "").strip()
+    named = (machine or {}).get("runcontrol") or (environment(RUNCONTROL_ENV) or "").strip()
     rc = Path(named) if named else buildlayout.runcontrol()
     out = {"runcontrol": program_identity("runcontrol", rc),
            "runcontrol-data": build_data_identity(_layout_root(rc), "runcontrol")}

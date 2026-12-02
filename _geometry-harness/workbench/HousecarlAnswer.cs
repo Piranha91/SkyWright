@@ -26,7 +26,7 @@ internal static class HousecarlAnswer
 
     /// <summary>The answer, or a refusal as one sentence that keeps houseCARL's reason.</summary>
     internal static string Checked(string tool, string answer) =>
-        Refusal(answer) is { } why ? throw new InvalidOperationException($"houseCARL refused {What(tool)}: {why}") : answer;
+        Refusal(answer) is { } why ? throw new InvalidOperationException($"SkyWright refused {What(tool)}: {why}") : answer;
 
     /// <summary>What the call was, in the modder's words.</summary>
     static string What(string tool) => tool switch

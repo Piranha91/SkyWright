@@ -36,7 +36,7 @@ public static class ReservedOwnRecords
         try { (count, first) = Find(pluginPath); }
         catch (Exception ex)
         {
-            return $"refused — houseCARL could not read '{pluginFileName}' to check it for records of its own below " +
+            return $"refused — SkyWright could not read '{pluginFileName}' to check it for records of its own below " +
                    $"0x{FormIdRange.EngineReservedFloor:X} ({ex.GetType().Name}: {ex.Message}), so NOTHING was written; close any " +
                    "program holding the file (xEdit, the Creation Kit) and re-call, or check the file loads in xEdit.";
         }
@@ -44,6 +44,6 @@ public static class ReservedOwnRecords
         var shown = string.Join(", ", first.Select(FormIdToken.Of)) + (count > Shown ? $", … (+{count - Shown} more)" : "");
         return $"refused — '{pluginFileName}' defines {count} record(s) of its own below 0x{FormIdRange.EngineReservedFloor:X} " +
                $"({shown}) with a header version below 1.71, the engine-reserved range vanilla and Creation Club masters use, " +
-               $"so houseCARL does not edit it in place and NOTHING was written. {laneClause}";
+               $"so SkyWright does not edit it in place and NOTHING was written. {laneClause}";
     }
 }

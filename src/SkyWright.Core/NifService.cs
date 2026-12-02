@@ -46,7 +46,7 @@ public static class NifService
             if (rc != 0)
                 return new NifInspectOutcome(null,
                     $"NiflySharp could not parse this mesh (Load returned {rc}) — it may be truncated, not a NIF, or a " +
-                    "format the library rejects. If NifSkope opens it, it is a valid-but-nonstandard file houseCARL will not guess at.");
+                    "format the library rejects. If NifSkope opens it, it is a valid-but-nonstandard file SkyWright will not guess at.");
         }
         catch (Exception ex)
         {
@@ -79,7 +79,7 @@ public static class NifService
                    "whatever ships it (the mod, or the game files for a vanilla mesh) or open it in NifSkope to see where it breaks.";
         if (m.Contains("boolean", StringComparison.OrdinalIgnoreCase))
             return "NiflySharp refused this mesh: a boolean field holds a non-0/1 byte, which the library rejects strictly " +
-                   "(some exporters write it). The file is otherwise a valid SE mesh — NifSkope can open it — and houseCARL " +
+                   "(some exporters write it). The file is otherwise a valid SE mesh — NifSkope can open it — and SkyWright " +
                    $"will not hand-patch around the strict read. ({ex.GetType().Name}: {m})";
         return $"NiflySharp threw while parsing this mesh — {ex.GetType().Name}: {m}";
     }
@@ -583,7 +583,7 @@ public static class NifService
 
                 // GATE A — THE LAYOUT, the same scope claim the read path makes; it can only refuse, never fabricate.
                 if (shader.Type != ShaderHelper.ShaderGameType.SK)
-                    return ($"shape '{op.Target}' carries a {shader.Type} shader layout, not Skyrim's — houseCARL models the Skyrim "
+                    return ($"shape '{op.Target}' carries a {shader.Type} shader layout, not Skyrim's — SkyWright models the Skyrim "
                           + $"shader layout only, and some of these values address a field a {shader.Type} stream never carries "
                           + "(the write would be accepted and change nothing). Refusing. Nothing was written.", null, null, null, null, false);
 
@@ -591,8 +591,8 @@ public static class NifService
                 var bt = shader.GetType();
                 var w = ReallyWrites(bt, prop);
                 if (!w.Writable && w.UnknownTypeName is { } badType)
-                    return ($"this NiflySharp version exposes {WireName(prop)} on a {bt.Name} as a {badType}, which houseCARL has no "
-                          + "marshalling for — the value IS settable, but houseCARL will not write a shape it cannot convert "
+                    return ($"this NiflySharp version exposes {WireName(prop)} on a {bt.Name} as a {badType}, which SkyWright has no "
+                          + "marshalling for — the value IS settable, but SkyWright will not write a shape it cannot convert "
                           + "correctly. Refusing rather than guess (Q3). Please file this: it means the bundled library changed "
                           + "the value's type. Nothing was written.", null, null, null, null, false);
                 if (!w.Writable)

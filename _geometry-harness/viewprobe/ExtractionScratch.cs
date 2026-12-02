@@ -64,22 +64,22 @@ static class ExtractionScratch
     // ----------------------------------------------------------------- where
 
     /// <summary>The parent every process's root is created under. Resolved the way houseCARL's run store
-    /// resolved its own (houseCARL's names until the names stage): an explicit data directory first,
+    /// resolves its own: an explicit data directory first,
     /// then the platform's per-user state directory. Never beside the exe — the installed binaries
     /// are the one place this must not be.</summary>
     public static string BaseDir()
     {
-        var dataDir = Environment.GetEnvironmentVariable("HOUSECARL_DATA_DIR");
+        var dataDir = SkyWright.RunLog.RenamedEnvironment.Read("SKYWRIGHT_DATA_DIR");
         if (!string.IsNullOrWhiteSpace(dataDir)) return Path.Combine(dataDir.Trim(), "viewprobe-extract");
         if (OperatingSystem.IsWindows())
         {
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (!string.IsNullOrWhiteSpace(local)) return Path.Combine(local, "houseCARL", "viewprobe-extract");
+            if (!string.IsNullOrWhiteSpace(local)) return Path.Combine(local, "SkyWright", "viewprobe-extract");
         }
         var xdg = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
-        if (!string.IsNullOrWhiteSpace(xdg)) return Path.Combine(xdg, "housecarl", "viewprobe-extract");
+        if (!string.IsNullOrWhiteSpace(xdg)) return Path.Combine(xdg, "skywright", "viewprobe-extract");
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return Path.Combine(home, ".local", "state", "housecarl", "viewprobe-extract");
+        return Path.Combine(home, ".local", "state", "skywright", "viewprobe-extract");
     }
 
     // ----------------------------------------------------------------- claim
@@ -95,10 +95,12 @@ static class ExtractionScratch
             if (_root is not null) return _root;
             try { return ClaimCore(); }
             catch (ExtractionScratchException) { throw; }
+            catch (InvalidOperationException ex) when (SkyWright.RunLog.RenamedEnvironment.Refusal("SKYWRIGHT_DATA_DIR") is not null)
+            { throw ExtractionScratchExit.Fail(ex.Message); }
             catch (Exception ex)
             {
                 // A SCRATCH THAT CANNOT BE CREATED IS A REFUSAL TO RENDER, NOT A CRASH. The data
-                // directory is the caller's to choose (HOUSECARL_DATA_DIR), so "it is a file", "it
+                // directory is the caller's to choose (SKYWRIGHT_DATA_DIR), so "it is a file", "it
                 // is read-only" and "the disk is full" are things a person does by accident and is
                 // owed a sentence about - not a stack trace behind a runtime crash code. The
                 // alternative to failing here is extracting into the folder beside the exe, which

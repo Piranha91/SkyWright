@@ -103,7 +103,7 @@ sealed class RouteWalk
         }
     }
 
-    /// <summary>HOUSECARL_WINSTATE_DUMP: the wanted cells' references and the floor filing, for an independent reader.</summary>
+    /// <summary>SKYWRIGHT_WINSTATE_DUMP: the wanted cells' references and the floor filing, for an independent reader.</summary>
     public void Dump()
     {
         if (!WinStateDump.Asked) return;

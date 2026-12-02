@@ -14,7 +14,7 @@ that only served an AI-side evaluation are refused, naming where they went.
     B3  runcontrol import-results, bundle --media and switchflip-outcome are refused in one sentence saying they are the
         houseCARL integration module's now (exit 2), never run and never a usage error
 
-The controller is HOUSECARL_RUNCONTROL, else this checkout's build (buildlayout.runcontrol()). Each case works on a copy
+The controller is SKYWRIGHT_RUNCONTROL, else this checkout's build (buildlayout.runcontrol()). Each case works on a copy
 (verify-bundle writes verify.json into the folder it checks). Exit 0: every case passed; 1: a case failed.
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import buildlayout  # noqa: E402
 
-RUNCONTROL = os.environ.get("HOUSECARL_RUNCONTROL") or str(buildlayout.runcontrol())
+RUNCONTROL = buildlayout.environment("SKYWRIGHT_RUNCONTROL") or str(buildlayout.runcontrol())
 OLD_LAB = HERE / "fixtures" / "old-bundles" / "lab-record-rows"
 failed = 0
 

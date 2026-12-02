@@ -22,6 +22,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Did two renderer runs produce the same frames, masks, reports and other declared artifacts?](#tool-renderequiv) — `renderequiv`
 - [Do SkyWright's known-answer suites pass, and do its run-coverage manifest and tool index match the tree?](#tool-skywright.guards) — `SkyWright.Guards`
 - [Do a whole-order pass's leads name the records stage unassessed until the module's record pass reads it, and hold its rows after?](#tool-integration-housecarl-tests-test_orderpass_records.py) — `integration/housecarl/tests/test_orderpass_records.py`
+- [Do actual selectors and commands refuse old-only settings, use new settings, and preserve legacy data?](#tool-_geometry-harness-tests-test_renamed_environment.py) — `_geometry-harness/tests/test_renamed_environment.py`
 - [Do adjacent cells disagree at their landscape height or texture boundary?](#tool-seamprobe) — `seamprobe`
 - [Do all eight retained-data workbench checks pass on pinned inputs without skips?](#tool-_geometry-harness-workbench.tests-test_real_data.py) — `_geometry-harness/workbench.tests/test_real_data.py`
 - [Do contactprobe's anchor, surface, volume and motion outputs name the solid rule their results depend on, and say none when no solid rule applied?](#tool-_geometry-harness-tests-test_contact_solid_rule.py) — `_geometry-harness/tests/test_contact_solid_rule.py`
@@ -73,6 +74,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does a vignette's capture camera pass the measured state's camera checks (inside test, the sightlines of the participants that setup places) in every other state it renders, try the next pose of the chain when one fails, refuse naming the state and the object when none passes, and keep its single camera when every state is clear?](#tool-integration-housecarl-tests-test_capture_every_state.py) — `integration/housecarl/tests/test_capture_every_state.py`
 - [Does an evaluation plan run the same way from any working folder?](#tool-_geometry-harness-tests-test_plan_paths.py) — `_geometry-harness/tests/test_plan_paths.py`
 - [Does an exterior camera station stand on navmesh at its own level, eye at that level plus the eye height, while interiors keep one floor?](#tool-integration-housecarl-tests-test_exterior_stations.py) — `integration/housecarl/tests/test_exterior_stations.py`
+- [Does an owned setting name an old-only value that must refuse before a default is chosen?](#tool-renamed-environment) — `renamed-environment`
 - [Does any record of a plugin file refer to a given object (its FormID through the plugin's masters, compressed records and script properties included)?](#tool-refscan) — `refscan`
 - [Does blockprobe --rows write every route-cut row its listing states, uncapped, with the passage share the rule states?](#tool-_geometry-harness-tests-test_route_cut_rows.py) — `_geometry-harness/tests/test_route_cut_rows.py`
 - [Does buildlayout.py's fallback marker equal the one the build writes, and do its paths exist in that build?](#tool-_geometry-harness-tests-test_buildlayout.py) — `_geometry-harness/tests/test_buildlayout.py`
@@ -1047,7 +1049,7 @@ Source: [_geometry-harness/tests/test_editkinds.py](../_geometry-harness/tests/t
 
 **Are effect-shader shapes (clouds, glow, flames) left out of viewprobe's inside and clear queries on a real render, while a mixed mesh keeps its solid body?**
 
-Qualify changes to viewprobe --inside-at or --clear-at shape selection; needs HOUSECARL_FIXTURE_GAME (else NOT RUN, exit 3).
+Qualify changes to viewprobe --inside-at or --clear-at shape selection; needs SKYWRIGHT_FIXTURE_GAME (else NOT RUN, exit 3).
 
 Inputs: CfFixture.esp from viewprobe --write-capture-fixture (cell CfCloud), a Skyrim SE game folder's archives.
 
@@ -1062,7 +1064,7 @@ Source: [_geometry-harness/tests/test_effect_shapes.py](../_geometry-harness/tes
 
 **Does viewprobe judge a shape solid by its own data rather than by an effects\ folder, on a real render: lit effects meshes solid, hidden and refraction shapes not, an unreadable effects mesh counted?**
 
-Qualify changes to which shapes --inside-at, --clear-at or the planes report treat as solid; needs HOUSECARL_FIXTURE_GAME (else NOT RUN, exit 3).
+Qualify changes to which shapes --inside-at, --clear-at or the planes report treat as solid; needs SKYWRIGHT_FIXTURE_GAME (else NOT RUN, exit 3).
 
 Inputs: CfFixture.esp from viewprobe --write-capture-fixture (cells CfFxLit, CfFxMissing, CfCloud), a Skyrim SE game folder's archives.
 
@@ -1167,7 +1169,7 @@ Source: [_geometry-harness/tests/test_imported_reference_accounting.py](../_geom
 
 **Does viewprobe --route-solve report the ledge, enable/disable, unknown-type and held cross-mesh link counts, and name the held links when a pair has no path?**
 
-Qualify changes to viewprobe's route-solve graph line or no-path refusal; needs HOUSECARL_FIXTURE_GAME (else NOT RUN, exit 3).
+Qualify changes to viewprobe's route-solve graph line or no-path refusal; needs SKYWRIGHT_FIXTURE_GAME (else NOT RUN, exit 3).
 
 Inputs: CfFixture.esp from viewprobe --write-capture-fixture (cells CfLedge, CfCutaway), a Skyrim SE game folder's archives.
 
@@ -1452,7 +1454,7 @@ Source: [_geometry-harness/tests/test_plan_view_mesh_gaps.py](../_geometry-harne
 
 **Do viewprobe's point queries (--nav-at, --clear-at, --inside-at, --refs-at) answer or refuse in one sentence, never print nothing, on a run without an eye or with a malformed value?**
 
-Qualify changes to how viewprobe parses or answers the point queries; needs HOUSECARL_FIXTURE_GAME (else NOT RUN, exit 3).
+Qualify changes to how viewprobe parses or answers the point queries; needs SKYWRIGHT_FIXTURE_GAME (else NOT RUN, exit 3).
 
 Inputs: CfFixture.esp from viewprobe --write-capture-fixture (cell CfCutaway), a Skyrim SE game folder's archives.
 
@@ -1474,6 +1476,21 @@ Inputs: PopulationFixture, written by overlapprobe --self-test; the Release over
 Outputs: Assertion results for: Do overlapprobe, contactprobe (default pass and --empty-space) and stateprobe with --population keep exactly the whole-order rows of the plan's population, in both arms?
 
 Source: [_geometry-harness/tests/test_population_scope.py](../_geometry-harness/tests/test_population_scope.py) — `Known answers for the plan's population (P25)`
+
+
+<a id="tool-_geometry-harness-tests-test_renamed_environment.py"></a>
+
+### _geometry-harness/tests/test_renamed_environment.py
+
+**Do actual selectors and commands refuse old-only settings, use new settings, and preserve legacy data?**
+
+Qualify the harness/config, runcontrol, private reader and visibility-mask setting cutover.
+
+Inputs: Owned Release builds and temporary input folders; controlled old-only, new-only and both-name environments.
+
+Outputs: Assertions for selected paths, plain refusal exits, mask verification counts/output bytes and unchanged legacy settings.
+
+Source: [_geometry-harness/tests/test_renamed_environment.py](../_geometry-harness/tests/test_renamed_environment.py) — `Renamed settings through their real selectors and command boundaries; no game or provider.`
 
 
 <a id="tool-_geometry-harness-tests-test_replay_command.py"></a>
@@ -1570,7 +1587,7 @@ Source: [_geometry-harness/tests/test_route_cut_rows.py](../_geometry-harness/te
 
 **Is viewprobe --route-solve's path taut through the navmesh, with no corner emitted twice and every interior corner inset?**
 
-Qualify changes to the funnel, the channel straightening or the corner inset (NavGraph.Funnel, TautPath, InsetCorners); needs HOUSECARL_FIXTURE_GAME (else NOT RUN, exit 3).
+Qualify changes to the funnel, the channel straightening or the corner inset (NavGraph.Funnel, TautPath, InsetCorners); needs SKYWRIGHT_FIXTURE_GAME (else NOT RUN, exit 3).
 
 Inputs: CfFixture.esp from viewprobe --write-capture-fixture (cell CfLedgeGap), a Skyrim SE game folder's archives.
 
@@ -1585,7 +1602,7 @@ Source: [_geometry-harness/tests/test_route_geometry.py](../_geometry-harness/te
 
 **Does viewprobe --route-solve accept a solved leg that drops down a walked ledge, across the ledge's plan gap, and still refuse a leg that really leaves the mesh?**
 
-Qualify changes to viewprobe's solved-leg sampling or the shared corner inset (NavGraph.ChannelTriangleAt, LedgeStep, InsetCorners); needs HOUSECARL_FIXTURE_GAME (else NOT RUN, exit 3).
+Qualify changes to viewprobe's solved-leg sampling or the shared corner inset (NavGraph.ChannelTriangleAt, LedgeStep, InsetCorners); needs SKYWRIGHT_FIXTURE_GAME (else NOT RUN, exit 3).
 
 Inputs: CfFixture.esp from viewprobe --write-capture-fixture (cells CfLedge, CfLedgeGap), a Skyrim SE game folder's archives.
 
@@ -2018,15 +2035,15 @@ Modifiers (do not select a separate mode):
 - `--bos` — Set bos for this invocation; consult the linked parser for accepted values.
 - `--exclude` — Set exclude for this invocation; consult the linked parser for accepted values.
 - `--flags` — Set flags for this invocation; consult the linked parser for accepted values.
-- `--game` — Refused: blockprobe reads the game folder from HOUSECARL_GAME_PATH (or the harness config); the argument exits 2 with that sentence.
+- `--game` — Refused: blockprobe reads the game folder from SKYWRIGHT_GAME_PATH (or the harness config); the argument exits 2 with that sentence.
 - `--geometry` — Set geometry for this invocation; consult the linked parser for accepted values.
-- `--instance` — Refused: blockprobe reads the instance from HOUSECARL_MO2_INSTANCE (or the harness config); the argument exits 2 with that sentence.
+- `--instance` — Refused: blockprobe reads the instance from SKYWRIGHT_MO2_INSTANCE (or the harness config); the argument exits 2 with that sentence.
 - `--list` — Set list for this invocation; consult the linked parser for accepted values.
 - `--moved-ref-selftest` — Set moved ref selftest for this invocation; consult the linked parser for accepted values.
 - `--near` — --near FORMKEY: the per-reference arm (Gate E, a nudge's proof): judge only that reference and every reference held in its cell (and, outdoors, the eight around it) whose route window (its box grown 256 u in plan) reaches it, the navcut boxes there too; the targets name the plugin that places it. The rows file's Judged list gives each one's verdict and Near says what was asked.
 - `--near-file` — --near-file FILE (Gate D, a batch nudge's proof): --near for several references in one run; FILE is JSON [{key, alsoAt: [[x,y,z]]}]. The set is the union of each reference's --near set over the cells holding any of them, and each Judged row's NearOf names the listed references whose route window admitted it. Does not combine with --near or --also-at.
 - `--order` — Set order for this invocation; consult the linked parser for accepted values.
-- `--profile` — Refused: blockprobe reads the profile from HOUSECARL_MO2_PROFILE (or the harness config); the argument exits 2 with that sentence.
+- `--profile` — Refused: blockprobe reads the profile from SKYWRIGHT_MO2_PROFILE (or the harness config); the argument exits 2 with that sentence.
 - `--rows` — --rows FILE: also write every listed route-cut row (Blocked, LikelyBlocked, NoLine, Unjudgeable; objects and navcut boxes) to FILE as JSON, uncapped by --list (blockprobe/RouteCutRows.cs); the route-cut check's adapter passes it. Since Gate E the file also lists every reference the run judged with its verdict (Judged: the six, NotMeasured or NotJudged with the reason), so a reference judged fine is told from one never tested.
 - `--self-test` — Run the known-answer self-test over the probe's synthetic fixtures (the per-reference decisions, and --near on RouteCutFixture's near fixture run as a child process); exit 0 when every case passes.
 - `--space-read-selftest` — Run the moved-reference known answers through the prepared world reader over synthetic fixtures; no live load order is read.
@@ -2541,7 +2558,7 @@ Modifiers (do not select a separate mode):
 
 Compare proposed compatibility fixes against the same baseline before choosing a candidate.
 
-Inputs: Candidate patch set, the MO2 instance (-Instance or HOUSECARL_MO2_INSTANCE; never the harness config) and configured probe paths.
+Inputs: Candidate patch set, the MO2 instance (-Instance or SKYWRIGHT_MO2_INSTANCE; never the harness config) and configured probe paths.
 
 Outputs: Per-patch before/after conflict results.
 
@@ -2572,7 +2589,7 @@ Modifiers (do not select a separate mode):
 - `--cells` — Only the doors in these cells (editor ids or FormKeys, comma-separated): an instrument run.
 - `--emit` — Write the conflict file here (required); OUT.json.doors.json beside it.
 - `--game` — Game directory (else the harness config, only for its own instance).
-- `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
 - `--profile` — MO2 profile name (else the harness config, only for its own instance).
 - `--self-test` — Run the known answers on a synthetic order and exit.
@@ -2651,7 +2668,7 @@ Source: [_geometry-harness/eulerprobe/Program.cs](../_geometry-harness/eulerprob
 
 Read a plugin's TES4 header, find the built-in controller, or build the bundle check's command from a Python tool.
 
-Inputs: A plugin file, a machine file's runcontrol, or HOUSECARL_RUNCONTROL.
+Inputs: A plugin file, a machine file's runcontrol, or SKYWRIGHT_RUNCONTROL.
 
 Outputs: A header dict, the controller's path, or the verify-bundle command; Refusal with one sentence.
 
@@ -2813,7 +2830,7 @@ Modifiers (do not select a separate mode):
 - `--overwrite` — the instance's resolved overwrite folder, included in capture reuse keys; omit for an intentionally isolated view
 - `--profile-dir` — the base profile, whose INIs every view copies
 - `--reader-cmd` — record reader command; defaults to SkyWright's read-only reader
-- `--reader-data` — a private HOUSECARL_DATA_DIR for the reader
+- `--reader-data` — a private SKYWRIGHT_DATA_DIR for the owned reader (also supplied as HOUSECARL_DATA_DIR to an external reader)
 - `--run` — the evaluation's run folder (plan.json)
 - `--summary-to` — for one arm of a capture running several: write its result here and leave the capture's own files to the parent
 - `--workers` — how many arms read at once: 1 (the default) in this process, a number as a ceiling, or auto from available memory; the choice and every attempt are in capture-workers.json
@@ -3096,7 +3113,7 @@ Modifiers (do not select a separate mode):
 - `--bundle` — enrich: the bundle to add derived evidence to (a copy, for retained evidence)
 - `--kind` — enrich: record-rows (lost edits from the record imports' transcripts) or names (in-game and mod names)
 - `--mod-name` — enrich names: a mod's declared ordinary name, PLUGIN=NAME (repeatable)
-- `--reader-cmd` — enrich names: the houseCARL MCP server command line the records are read with (default: HOUSECARL_RECORD_READER_CMD; with neither the names step is refused)
+- `--reader-cmd` — enrich names: the houseCARL MCP server command line the records are read with (default: SKYWRIGHT_RECORD_READER_CMD; with neither the names step is refused)
 - `--reader-env` — enrich names: KEY=VALUE for the reader's environment; absent, a private instance with no setup plugin active is made
 - `--sweep` — enrich order-geometry: an ordersweep out folder over the measured order and its reversal (repeatable; a probe is taken from the first folder that ran it)
 
@@ -3346,7 +3363,7 @@ Modifiers (do not select a separate mode):
 - `--flags` — Floor candidates by the record's initially-disabled flag alone instead of the load-time enable chain.
 - `--game` — Game directory (else the harness config, only for its own instance).
 - `--heading` — line: yaw in degrees (0 = +Y, clockwise) of the line read through --at.
-- `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
 - `--json` — reach: write the per-subject navmesh distances to this path (required by reach); clear: write the per-point clearances to this path.
 - `--moved-ref-selftest` — Set moved ref selftest for this invocation; consult the linked parser for accepted values.
 - `--order` — With --winning: walk this candidate configuration (CandidateFile) instead of the profile's order.
@@ -3698,7 +3715,7 @@ Source: [integration/housecarl/tests/test_capture_every_state.py](../integration
 
 **Does a buried clash read as buried in the reel and the report, and does a top-down hide what covers the pair from above by the cutaway's rule?**
 
-Qualify changes to capture_points, capture_acquire, shotplan --top-down-only, viewprobe --hide/--protect/--contacts-of/--occluders-of/--coverage-of, the capture reuse rule or the buried-clash words; render cases need HOUSECARL_FIXTURE_GAME (else NOT RUN, exit 3); --code-only runs the code cases alone and exits 0 when they pass.
+Qualify changes to capture_points, capture_acquire, shotplan --top-down-only, viewprobe --hide/--protect/--contacts-of/--occluders-of/--coverage-of, the capture reuse rule or the buried-clash words; render cases need SKYWRIGHT_FIXTURE_GAME (else NOT RUN, exit 3); --code-only runs the code cases alone and exits 0 when they pass.
 
 Inputs: CfFixture.esp from viewprobe --write-capture-fixture, a Skyrim SE game folder's archives.
 
@@ -4002,7 +4019,7 @@ Source: [integration/housecarl/tests/test_exterior_stations.py](../integration/h
 
 **Does the planner refuse a camera eye inside a solid of any thickness on a real render, and accept one beside a thin wall?**
 
-Qualify changes to viewprobe --inside-at (its rays or facing) or shotplan's inside test; needs HOUSECARL_FIXTURE_GAME (else NOT RUN, exit 3).
+Qualify changes to viewprobe --inside-at (its rays or facing) or shotplan's inside test; needs SKYWRIGHT_FIXTURE_GAME (else NOT RUN, exit 3).
 
 Inputs: CfFixture.esp from viewprobe --write-capture-fixture (cells CfThick, CfThickWalls), a Skyrim SE game folder's archives.
 
@@ -4679,7 +4696,7 @@ Source: [integration/housecarl/tests/test_switchflip_provider.py](../integration
 
 Qualify a change to switchflip.py or switchflip_outcome.py around runcontrol failures.
 
-Inputs: switchflip.py and an unset or missing HOUSECARL_RUNCONTROL.
+Inputs: switchflip.py and an unset or missing SKYWRIGHT_RUNCONTROL.
 
 Outputs: Assertion results for: Does the live driver keep a launch's cleanup when the reading rule's owner cannot be asked?
 
@@ -5114,7 +5131,7 @@ Modifiers (do not select a separate mode):
 - `--check` — Automatically scope selected mods' source/holder worlds and measure proven candidates under one allowance; emit a portable held result with possible witnesses, partial coverage and a continuation checkpoint.
 - `--directed` — Read an occlprobe/directed-request/1 request naming plane cells, relevant worlds and explicit child footprints; search finite live viewpoints with lazy model reads and no route survey. Results are geometry candidates, not rendered findings.
 - `--game` — Game directory (else the harness config, only for its own instance).
-- `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config).
 - `--measure-directed` — Measure exact proven candidates during directed search under the same allowance; use the existing renderer, full blocker population and explicit subject selection, retain completed immutable reports for continuation, and keep game admission held.
 - `--occlusion-rule` — The occlusion rule file the renders use (A10); required.
 - `--official-files-as-mods` — An instrument flag: each of the game's own files is a mod of its own (Bethesda's files against each other).
@@ -5415,7 +5432,7 @@ Modifiers (do not select a separate mode):
 - `--game` — Game directory (else the harness config, only for its own instance).
 - `--geometry-manifest` — Write the scoped geometry manifest to this path; needs --responsible-pair or a scene capture (--scene-id).
 - `--historical-pairs` — A complete pair crosswalk (pairs[]) whose reference identities are carried into the geometry manifest.
-- `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
 - `--json` — Write every judged row to this path, for spot-checks.
 - `--list` — How many conflict groups the console summary lists (integer, default 25).
 - `--max-triangle-pairs` — Work cap per pair: triangle pairs tested before the pair is reported unresolved (default 2,000,000).
@@ -5968,7 +5985,7 @@ Modifiers (do not select a separate mode):
 - `--check` — The registry id of the record check to run (required): loadability.dangling-references, loadability.missing-assets, records.contested-fields, records.cell-attributes or records.registration-and-dialogue.
 - `--emit` — Write the conflict file here (required).
 - `--game` — Game directory (else the harness config, only for its own instance).
-- `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
 - `--instrument` — The three lost-edit checks only (a form list compared as one value): the earlier Python capture's rule (the selection's plugins as the only losers, each against the plugin beneath it, no between-mods clause), a known answer; never in the registry, never a scan.
 - `--order` — Read this candidate configuration (CandidateFile) instead of the profile's order.
 - `--population` — The plan's population file: its plugins and mod folders are the selection; without it every plugin is.
@@ -6034,6 +6051,21 @@ Inputs: A plugin file whose bytes match the bundle's recorded sha256, and the ob
 Outputs: Per object, the records that refer to it (type, FormID, subrecord), recorded in the prediction's referenceReads.
 
 Source: [_geometry-harness/refscan.py](../_geometry-harness/refscan.py) — `Read-only scan of one plugin file for records that refer to given objects`
+
+
+<a id="tool-renamed-environment"></a>
+
+### renamed-environment
+
+**Does an owned setting name an old-only value that must refuse before a default is chosen?**
+
+Read a renamed SkyWright setting; keep external settings and the selected-store policy with their existing owners.
+
+Inputs: The current process environment and the exact renamed-setting table.
+
+Outputs: The selected new value, or one refusal sentence naming both settings.
+
+Source: [_geometry-harness/renamed_environment.py](../_geometry-harness/renamed_environment.py) — `Renamed SkyWright settings: refuse an old-only value before choosing a default.`
 
 
 <a id="tool-renderagree"></a>
@@ -6394,7 +6426,7 @@ Start the owned read-only JSON-RPC reader for an external caller; the app names 
 
 Selector: `record-reader`
 
-Inputs: JSON-RPC lines on stdin and explicit HouseCarl__DataDir, HouseCarl__ModsDir, HouseCarl__ProfileDir, HOUSECARL_DATA_DIR; optional instance and overwrite folders.
+Inputs: JSON-RPC lines on stdin and explicit HouseCarl__DataDir, HouseCarl__ModsDir, HouseCarl__ProfileDir, SKYWRIGHT_DATA_DIR; optional instance and overwrite folders.
 
 Outputs: JSON-RPC replies on stdout; only housecarl_records, housecarl_check and housecarl_asset_status are allowed, with file-backed reads preserved; EOF disposes the service.
 
@@ -6496,7 +6528,7 @@ Modifiers (do not select a separate mode):
 - `--out` — the run folder, for run and status (arms takes it and reads nothing from it); for plan, the new evaluation folder; for bundle, the bundle folder (default RUN/bundle); for verify-bundle and population, the file to write
 - `--pairs-self-test` — Run the pair planning, differential sweep, and finalized-row known answers without a live load-order read.
 - `--population-from` — plan: use another plan's population.json byte for byte; refused unless it names every plugin and mod folder this plan's own population needs
-- `--primitive-solidity` — plan: station Q's measured primitive table for stateprobe (else HOUSECARL_PRIMITIVE_SOLIDITY, else primitiveSolidity in the harness config); the plan freezes a copy
+- `--primitive-solidity` — plan: station Q's measured primitive table for stateprobe (else SKYWRIGHT_PRIMITIVE_SOLIDITY, else primitiveSolidity in the harness config); the plan freezes a copy
 - `--probe-args` — plan: extra arguments every probe gets, split on spaces; frozen into the plan
 - `--probe-cmd` — plan: NAME=<argv prefix>, a program standing in for a probe (fixtures); frozen into the plan (repeatable)
 - `--profile` — plan: the profile whose mod folders rank the plugin copies outside an arm's view
@@ -7108,7 +7140,7 @@ Modifiers (do not select a separate mode):
 - `--cells` — Only these cells (editor ids or FormKeys, comma-separated): an instrument run.
 - `--emit` — Write the conflict file here (required); OUT.json.reach.json beside it.
 - `--game` — Game directory (else the harness config, only for its own instance).
-- `--instance` — MO2 instance directory (else HOUSECARL_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
 - `--no-mirror` — An instrument flag: also judge rows the winning navmesh's own author had in the editor (measuring the reach rule alone).
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
 - `--primitive-solidity` — Station Q's measured primitive table; without it a nearby primitive is a bound only.
@@ -7358,6 +7390,7 @@ Modifiers (do not select a separate mode):
 
 - `--allow` — the allow-list file (default tier2/allow.json)
 - `--baseline-head` — the head baseline A was recorded at, for a recording that does not name it (allow entries apply only to their baseline head)
+- `--map-owned-names-from` — map only the recorder's two generated output folder components, exact metadata comment/section and reply labels from A at this exact recorded head; report every mapping and keep all other bytes strict
 - `--self-test` — the comparer's own checks, synthetic and on RECORDING when given
 
 <a id="tool-tier2-record"></a>

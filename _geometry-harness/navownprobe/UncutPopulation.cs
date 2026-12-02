@@ -56,7 +56,7 @@ sealed class UncutPopulation
         }
     }
 
-    /// <summary>HOUSECARL_WINSTATE_DUMP: the candidates that were counted, for an independent reader.</summary>
+    /// <summary>SKYWRIGHT_WINSTATE_DUMP: the candidates that were counted, for an independent reader.</summary>
     public void Dump()
     {
         if (!WinStateDump.Asked) return;

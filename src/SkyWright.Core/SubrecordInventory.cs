@@ -145,7 +145,7 @@ public static class SubrecordInventory
 
     /// <summary>The refusal when the check itself cannot run on a file, so nothing is written unchecked.</summary>
     public static string CouldNotRun(string fileName, string why) =>
-        $"refused: houseCARL's round-trip check could not run on '{fileName}' ({why}), so it cannot tell whether rewriting " +
+        $"refused: SkyWright's round-trip check could not run on '{fileName}' ({why}), so it cannot tell whether rewriting " +
         $"that file would drop subrecords; '{fileName}' is UNTOUCHED — check the file in xEdit, close anything that holds " +
         "it open, and retry.";
 
@@ -299,7 +299,7 @@ public static class SubrecordInventory
             if (named.Contains(r.FormKey)) types.TryAdd(r.FormKey, RecordNaming.StripOverlay(r.GetType().Name));
         string Name(RecordDiff d) => (types.TryGetValue(d.Key, out var t) ? t : d.Signature) + " " + FormIdToken.Of(d.Key);
         string Sigs(RecordDiff d) => string.Join(", ", d.Lost.Select(x => Shape(d, x)));
-        var who = $"houseCARL (Mutagen {MutagenVersion})";
+        var who = $"SkyWright (Mutagen {MutagenVersion})";
         if (losses.Count == 1)
             return $"refused: {who} cannot write {Name(losses[0])} back as the file holds it, so rewriting '{fileName}' " +
                    $"would drop or resize its {Sigs(losses[0])} (#961); '{fileName}' is UNTOUCHED — {remedy.One}.";

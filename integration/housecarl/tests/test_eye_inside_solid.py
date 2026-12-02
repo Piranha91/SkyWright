@@ -5,7 +5,7 @@
 The REAL viewprobe `--inside-at` on CfFixture.esp (viewprobe/CaptureFixture.cs, cells CfThick, CfThickWalls and CfTower), laid out
 as an MO2 instance over a Skyrim SE game's own archives (tests/capture_fixture_lab.py), judged by the REAL shotplan
 `inside_verdict` at the planner's defaults. IS4 runs the real capture_acquire on a pair walled in by walls about 300 u thick.
-Without game data (HOUSECARL_FIXTURE_GAME or `fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
+Without game data (SKYWRIGHT_FIXTURE_GAME or `fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
 
 Why: from inside a solid its back faces are culled, so a camera there sees out through it and the picture shows what
 no player can see. The old rule counted faces within 96 u, so a solid thicker than that passed an eye nearer one face.

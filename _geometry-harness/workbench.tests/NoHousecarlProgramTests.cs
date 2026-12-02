@@ -34,7 +34,7 @@ public sealed class NoHousecarlProgramTests
         {
             var after = Drawn with { Position = new Vec3(640f, -256f, 64f) };
             Assert.Contains("wrote ", await p.CommitAsync(new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after) }, "WbNoProg", dryRun: false));
-            var esp = Path.Combine(o, "houseCARL - WbNoProg", "WbNoProg.esp");
+            var esp = Path.Combine(o, "SkyWright - WbNoProg", "WbNoProg.esp");
             Assert.Equal(640f, (await p.ReadPlacementAsync(TiltedRefWorld.Ref.ToString(), source: esp)).Pos.X, 3);
             Assert.Contains("removed", await p.RevertWrittenAsync(TiltedRefWorld.Ref, Path.GetDirectoryName(esp)!));
         }

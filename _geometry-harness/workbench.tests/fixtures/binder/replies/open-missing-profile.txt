@@ -1,2 +1,2 @@
 reply:
-error: housecarl_records failed unexpectedly — InvalidOperationException: No active plugins resolved from the MO2 profile. <folders>… This is an internal houseCARL failure (the arguments bound fine), not bad input. Retry once — a transient mid-refresh hiccup self-heals on the next call; if it persists, capture this exact message in a bug report.
+error: housecarl_records failed unexpectedly — InvalidOperationException: No active plugins resolved from the MO2 profile. <folders>… This is an internal SkyWright failure (the arguments bound fine), not bad input. Retry once — a transient mid-refresh hiccup self-heals on the next call; if it persists, capture this exact message in a bug report.

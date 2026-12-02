@@ -6,12 +6,12 @@ preflight, so the tests need a real MO2 target and a real candidate file; they s
 those are absent.
 
 Point them at a target with:
-    HOUSECARL_MO2_INSTANCE, HOUSECARL_MO2_PROFILE, HOUSECARL_GAME_PATH  (as any probe needs)
-    HOUSECARL_TEST_CANDIDATE  -> an explicit-Mods candidate .json that passes --scene-preflight
+    SKYWRIGHT_MO2_INSTANCE, SKYWRIGHT_MO2_PROFILE, SKYWRIGHT_GAME_PATH  (as any probe needs)
+    SKYWRIGHT_TEST_CANDIDATE  -> an explicit-Mods candidate .json that passes --scene-preflight
 
 Optionally, to check imported-identity accounting against a real captured pair:
-    HOUSECARL_TEST_SCOPE_MANIFEST     -> a manifest used as --scene-scope-from
-    HOUSECARL_TEST_CAPTURED_MANIFEST  -> a manifest captured while importing that scope
+    SKYWRIGHT_TEST_SCOPE_MANIFEST     -> a manifest used as --scene-scope-from
+    SKYWRIGHT_TEST_CAPTURED_MANIFEST  -> a manifest captured while importing that scope
 
 The contract under test: a reusable scope must declare at least one explicit bound. overlapprobe
 emits exactly two kinds -- scene.discovery.seedReferences[] and scene.discovery.cells[] -- and
@@ -38,11 +38,11 @@ except ImportError:  # the file still runs standalone; see the __main__ block be
 HARNESS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(str(HARNESS))
 import buildlayout  # noqa: E402  where the build put each program
-# HOUSECARL_TEST_OVERLAPPROBE runs the cases against another build (a baseline or a sabotage arm).
-EXE = os.environ.get("HOUSECARL_TEST_OVERLAPPROBE") or str(buildlayout.program("overlapprobe"))
-CANDIDATE = os.environ.get("HOUSECARL_TEST_CANDIDATE")
+# SKYWRIGHT_TEST_OVERLAPPROBE runs the cases against another build (a baseline or a sabotage arm).
+EXE = buildlayout.environment("SKYWRIGHT_TEST_OVERLAPPROBE") or str(buildlayout.program("overlapprobe"))
+CANDIDATE = buildlayout.environment("SKYWRIGHT_TEST_CANDIDATE")
 
-SKIP_REASON = ("needs a built overlapprobe and HOUSECARL_TEST_CANDIDATE pointing at a real "
+SKIP_REASON = ("needs a built overlapprobe and SKYWRIGHT_TEST_CANDIDATE pointing at a real "
                "candidate that passes --scene-preflight")
 UNAVAILABLE = not os.path.exists(EXE) or not CANDIDATE or not os.path.exists(CANDIDATE or "")
 if pytest is not None:
@@ -298,12 +298,12 @@ def test_empty_population_without_a_bound_is_refused(tmp_path):
 
 # --- imported identities must be accounted for, not merely retained -------------------------
 
-SCOPE_MANIFEST = os.environ.get("HOUSECARL_TEST_SCOPE_MANIFEST")
-CAPTURED_MANIFEST = os.environ.get("HOUSECARL_TEST_CAPTURED_MANIFEST")
+SCOPE_MANIFEST = buildlayout.environment("SKYWRIGHT_TEST_SCOPE_MANIFEST")
+CAPTURED_MANIFEST = buildlayout.environment("SKYWRIGHT_TEST_CAPTURED_MANIFEST")
 ACCOUNTING_AVAILABLE = bool(SCOPE_MANIFEST and CAPTURED_MANIFEST
                             and os.path.exists(SCOPE_MANIFEST or "")
                             and os.path.exists(CAPTURED_MANIFEST or ""))
-ACCOUNTING_SKIP = "set HOUSECARL_TEST_SCOPE_MANIFEST and HOUSECARL_TEST_CAPTURED_MANIFEST"
+ACCOUNTING_SKIP = "set SKYWRIGHT_TEST_SCOPE_MANIFEST and SKYWRIGHT_TEST_CAPTURED_MANIFEST"
 
 
 class _Skip(Exception):

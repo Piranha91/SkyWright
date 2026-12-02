@@ -16,7 +16,7 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     string _profileName;                           // the active profile (instance mode: from selected_profile)
     string _overwriteDir = "";                     // MO2's overwrite layer, derived from an instance or explicitly supplied
     bool _configured;                              // false ⇒ tools return the trained prompt instead of resolving
-    readonly UserConfigStore _store;               // the sole owner of houseCARL.user.json (MO2 instance dir + tool paths)
+    readonly UserConfigStore _store;               // the sole owner of SkyWright.user.json (MO2 instance dir + tool paths)
     readonly InPlaceConsent _inPlaceConsent;       // the in-place consent over _store; writes and assets take it through the door
     InPlaceConsent ILoadOrderHost.InPlaceConsent => _inPlaceConsent;
     readonly int _maxPlugins;
@@ -280,7 +280,7 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         => _assetLayers.NifSet(relPath, ops, sourceProvider, patchName, into, inPlace, acknowledge);
     public PlaceOutcome PlaceAssets(IReadOnlyList<PlaceRequest> requests, string? patchName, string? into) => _assetLayers.PlaceAssets(requests, patchName, into);
 
-    /// <summary>The auto-spill results directory: <c>results</c> beside houseCARL.user.json.</summary>
+    /// <summary>The auto-spill results directory: <c>results</c> beside SkyWright.user.json.</summary>
     internal string ResultsDir { get; }
 
     /// <summary>The records render bounds in force on this service; production keeps the default, a test lowers its own world's.</summary>
@@ -478,7 +478,7 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
         // The headline case: MO2's left pane says yes, its right pane says no.
         if (unticked)
             return $"'{fn}' IS installed, but it is UNTICKED in plugins.txt (MO2's right pane), so the game does not " +
-                   "load it and houseCARL does not read it. Tick it in MO2 and re-sort — or, to read the file as-is " +
+                   "load it and SkyWright does not read it. Tick it in MO2 and re-sort — or, to read the file as-is " +
                    "without loading it, use " + ToolNames.Records + $" with source=\"{fn}\" and something to select — " +
                    "types=[…] to scan the file, or formids=[…] for named records (source= names the version to read, " +
                    "it is not a selection). It resolves a plugin wherever it lives, in the order or on disk, and the " +
@@ -536,7 +536,7 @@ public sealed partial class LoadOrderService : IDisposable, IAssetHost, ICheckHo
     static string ProfileHeldNote(ProfileUnreadableException held) =>
         $"the load order changed on disk and could not be re-read — '{Path.GetFileName(held.ProfilePath)}' is held " +
         "open by another process (MO2 holds these while it re-sorts), so this answer is off the build from BEFORE " +
-        "that change. houseCARL re-reads on the next call; run this again once the file is free.";
+        "that change. SkyWright re-reads on the next call; run this again once the file is free.";
 
     /// <summary>Drop the asset resolver so the next asset query rebuilds it — the active mod/archive SET changed. Caller holds <see cref="_gate"/>.</summary>
     void InvalidateAssetResolver() { _assetResolver?.Dispose(); _assetResolver = null; }

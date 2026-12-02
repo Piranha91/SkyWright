@@ -66,7 +66,7 @@ def sha(b: bytes) -> str:
 
 def clean_env() -> dict:
     env = {k: v for k, v in os.environ.items()
-           if k not in ("HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH")}
+           if k not in ("SKYWRIGHT_MO2_INSTANCE", "SKYWRIGHT_MO2_PROFILE", "SKYWRIGHT_GAME_PATH")}
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 

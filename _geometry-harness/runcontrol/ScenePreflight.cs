@@ -19,7 +19,7 @@ public static class ScenePreflight
     public static Dictionary<string, string> ChildEnv(PyDict opts)
     {
         var env = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (name, key) in new[] { ("HOUSECARL_MO2_INSTANCE", "instance"), ("HOUSECARL_MO2_PROFILE", "profile"), ("HOUSECARL_GAME_PATH", "game") })
+        foreach (var (name, key) in new[] { ("SKYWRIGHT_MO2_INSTANCE", "instance"), ("SKYWRIGHT_MO2_PROFILE", "profile"), ("SKYWRIGHT_GAME_PATH", "game") })
             if (Py.Truthy(opts.Get(key))) env[name] = PyText.Str(opts[key]);
         return env;
     }
@@ -33,7 +33,7 @@ public static class ScenePreflight
     }
 
     static string? Instance(PyDict opts) =>
-        Py.Truthy(opts.Get("instance")) ? PyText.Str(opts["instance"]) : Environment.GetEnvironmentVariable("HOUSECARL_MO2_INSTANCE") is { Length: > 0 } e ? e : null;
+        Py.Truthy(opts.Get("instance")) ? PyText.Str(opts["instance"]) : SkyWright.RunLog.RenamedEnvironment.Read("SKYWRIGHT_MO2_INSTANCE", refusal: why => new Refusal(why)) is { Length: > 0 } e ? e : null;
 
     /// <summary>Records each arm's verdict on it as `scenePreflight` and returns (refusals, notes): one line per arm
     /// the probe refused, and lines for the plan's output. A mesh-gap refusal gates only an arm in sceneArms (a planned

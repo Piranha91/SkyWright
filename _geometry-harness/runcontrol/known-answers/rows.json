@@ -1569,7 +1569,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -2173,7 +2173,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -2711,7 +2711,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -3075,7 +3075,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -4085,7 +4085,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -4375,9 +4375,9 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_INSTANCE": "I:/inst",
-      "HOUSECARL_MO2_PROFILE": "Default",
-      "HOUSECARL_GAME_PATH": "G:/game"
+      "SKYWRIGHT_MO2_INSTANCE": "I:/inst",
+      "SKYWRIGHT_MO2_PROFILE": "Default",
+      "SKYWRIGHT_GAME_PATH": "G:/game"
      },
      "result": {
       "id": "ordersweep",
@@ -5026,7 +5026,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -5931,7 +5931,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -6146,7 +6146,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -6430,7 +6430,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -6532,7 +6532,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -6635,7 +6635,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -6972,7 +6972,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -7265,7 +7265,7 @@
       "<seconds>"
      ],
      "env": {
-      "HOUSECARL_MO2_PROFILE": "Default"
+      "SKYWRIGHT_MO2_PROFILE": "Default"
      },
      "result": {
       "id": "ordersweep",
@@ -7789,6 +7789,8 @@
       "--reader-cmd",
       "\"R:/reader.exe\" --stdio",
       "--reader-env",
+      "SKYWRIGHT_DATA_DIR=<ROOT/>/run/names-instance/data",
+      "--reader-env",
       "HOUSECARL_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
       "HouseCarl__DataDir=<ROOT/>/run/names-instance/Data",
@@ -7865,6 +7867,8 @@
       "<ROOT/>/run/bundle/evidence",
       "--reader-cmd",
       "\"R:/reader.exe\" --stdio",
+      "--reader-env",
+      "SKYWRIGHT_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
       "HOUSECARL_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
@@ -7943,6 +7947,8 @@
       "<ROOT/>/run/bundle/evidence",
       "--reader-cmd",
       "\"R:/reader.exe\" --stdio",
+      "--reader-env",
+      "SKYWRIGHT_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
       "HOUSECARL_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
@@ -8083,6 +8089,8 @@
       "--reader-cmd",
       "\"R:/reader.exe\" --stdio",
       "--reader-env",
+      "SKYWRIGHT_DATA_DIR=<ROOT/>/run/names-instance/data",
+      "--reader-env",
       "HOUSECARL_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
       "HouseCarl__DataDir=<ROOT/>/run/names-instance/Data",
@@ -8141,6 +8149,8 @@
       "--reader-cmd",
       "\"R:/reader.exe\" --stdio",
       "--reader-env",
+      "SKYWRIGHT_DATA_DIR=<ROOT/>/run/names-instance/data",
+      "--reader-env",
       "HOUSECARL_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
       "HouseCarl__DataDir=<ROOT/>/run/names-instance/Data",
@@ -8198,6 +8208,8 @@
       "<ROOT/>/run/bundle/evidence",
       "--reader-cmd",
       "\"R:/reader.exe\" --stdio",
+      "--reader-env",
+      "SKYWRIGHT_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
       "HOUSECARL_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
@@ -8288,6 +8300,8 @@
       "--out",
       "<ROOT/>/run/bundle/evidence",
       "--reader-env",
+      "SKYWRIGHT_DATA_DIR=<ROOT/>/run/names-instance/data",
+      "--reader-env",
       "HOUSECARL_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
       "HouseCarl__DataDir=<ROOT/>/run/names-instance/Data",
@@ -8362,6 +8376,8 @@
       "--reader-cmd",
       "E:/env-reader.exe",
       "--reader-env",
+      "SKYWRIGHT_DATA_DIR=<ROOT/>/run/names-instance/data",
+      "--reader-env",
       "HOUSECARL_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
       "HouseCarl__DataDir=<ROOT/>/run/names-instance/Data",
@@ -8428,6 +8444,8 @@
       "<ROOT/>/run/bundle/evidence",
       "--reader-cmd",
       "\"R:/reader.exe\" --stdio",
+      "--reader-env",
+      "SKYWRIGHT_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
       "HOUSECARL_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
@@ -8503,6 +8521,8 @@
       "--reader-cmd",
       "\"R:/reader.exe\" --stdio",
       "--reader-env",
+      "SKYWRIGHT_DATA_DIR=<ROOT/>/run/names-instance/data",
+      "--reader-env",
       "HOUSECARL_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
       "HouseCarl__DataDir=<ROOT/>/run/names-instance/Data",
@@ -8576,6 +8596,8 @@
       "<ROOT/>/run/bundle/evidence",
       "--reader-cmd",
       "\"R:/reader.exe\" --stdio",
+      "--reader-env",
+      "SKYWRIGHT_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",
       "HOUSECARL_DATA_DIR=<ROOT/>/run/names-instance/data",
       "--reader-env",

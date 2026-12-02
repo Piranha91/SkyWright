@@ -556,7 +556,7 @@ static class RouteStationMode
             }
         }
 
-        /// <summary>HOUSECARL_WINSTATE_DUMP: the floor filing and the planes after the pass, for an independent reader.</summary>
+        /// <summary>SKYWRIGHT_WINSTATE_DUMP: the floor filing and the planes after the pass, for an independent reader.</summary>
         public void DumpWinState()
         {
             if (!HarnessShared.WinStateDump.Asked) return;

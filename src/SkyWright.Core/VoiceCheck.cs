@@ -156,7 +156,7 @@ public static class VoiceCheck
         if (speaker is not INpcGetter npc)
         {
             undetermined.Add(new VoiceUndetermined(info.FormKey, topicEdid,
-                $"Speaker {speakerFk.Value} resolves to a non-NPC record — houseCARL derives the voice type from an NPC's Voice, so it can't compute a voice path here; verify the audio yourself."));
+                $"Speaker {speakerFk.Value} resolves to a non-NPC record — SkyWright derives the voice type from an NPC's Voice, so it can't compute a voice path here; verify the audio yourself."));
             return;
         }
         var voiceFk = NonNull(npc.Voice.FormKeyNullable);

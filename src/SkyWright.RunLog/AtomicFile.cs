@@ -15,7 +15,7 @@ public static class AtomicFile
     /// <summary>Atomically write <paramref name="bytes"/> to <paramref name="finalPath"/> via a sibling temp; throws on any failure, leaving the prior file byte-intact.</summary>
     public static void WriteAllBytes(string finalPath, byte[] bytes)
     {
-        var staged = finalPath + ".houseCARL-tmp";                 // sibling of the target ⇒ same volume ⇒ Commit's invariant holds
+        var staged = finalPath + ".skywright-tmp";                 // sibling of the target ⇒ same volume ⇒ Commit's invariant holds
         try { if (File.Exists(staged)) File.Delete(staged); } catch { /* a stuck temp surfaces on the write below */ }
         try
         {

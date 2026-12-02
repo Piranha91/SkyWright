@@ -198,8 +198,8 @@ public static partial class SelfTestFinalize
                 var started = new List<object?>();
                 var exits = L(c["exits"]);
                 var saved = ChildLaunch.RunJob;
-                string? before = Environment.GetEnvironmentVariable("HOUSECARL_RECORD_READER_CMD");
-                Environment.SetEnvironmentVariable("HOUSECARL_RECORD_READER_CMD", (string?)c["envReader"]);
+                string? before = Environment.GetEnvironmentVariable("SKYWRIGHT_RECORD_READER_CMD");
+                Environment.SetEnvironmentVariable("SKYWRIGHT_RECORD_READER_CMD", (string?)c["envReader"]);
                 string? refusal = null, deadlines = null;
                 (PyDict? bound, List<string> outputs) got = (null, []);
                 ChildLaunch.RunJob = (op, dir, deadline, job) =>
@@ -215,7 +215,7 @@ public static partial class SelfTestFinalize
                 finally
                 {
                     ChildLaunch.RunJob = saved;
-                    Environment.SetEnvironmentVariable("HOUSECARL_RECORD_READER_CMD", before);
+                    Environment.SetEnvironmentVariable("SKYWRIGHT_RECORD_READER_CMD", before);
                 }
                 string instance = t.At("run/names-instance");
                 object? listed = !Directory.Exists(instance) ? null

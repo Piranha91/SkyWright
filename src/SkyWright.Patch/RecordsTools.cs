@@ -868,7 +868,7 @@ public static partial class RecordsTools
                 // the index's own line above says the same words about a different universe.
                 if (rev.LenientRecords is { Count: > 0 } lenientRev)
                     headerLine += $"\nof the candidates this walk judged, {lenientRev.Count} winner record(s) were read leniently — part of their "
-                                + "content is encoded in a way Mutagen refuses, so the walk judged them on what houseCARL could still decode: "
+                                + "content is encoded in a way Mutagen refuses, so the walk judged them on what SkyWright could still decode: "
                                 + string.Join("; ", lenientRev.Take(3))
                                 + (lenientRev.Count > 3 ? $"; and {lenientRev.Count - 3} more" : "")
                                 + $". Read one with {ToolNames.Records} formids=[the FormID] to see the marked row.";

@@ -6,7 +6,7 @@ Two kinds of case.
 
 RENDER CASES (CF1-CF12, CF14-CF16, CF25-CF27, CF29) run the REAL viewprobe (--vp; default the in-tree production build), the REAL capture_points,
 capture_acquire and shotplan on CfFixture.esp (viewprobe/CaptureFixture.cs), laid out as an MO2 instance over a Skyrim SE
-game's own archives (tests/capture_fixture_lab.py). The game folder is HOUSECARL_FIXTURE_GAME or `fixtureGame` in the
+game's own archives (tests/capture_fixture_lab.py). The game folder is SKYWRIGHT_FIXTURE_GAME or `fixtureGame` in the
 harness config. Without it these cases are NOT RUN, the run says so and exits 3: never a pass.
 
 CODE CASES (CF13, CF20-CF24, CF28) call the real evalpipeline, reel_plan, capture_acquire and evalreport functions on

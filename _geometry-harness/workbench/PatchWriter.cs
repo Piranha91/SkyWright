@@ -5,10 +5,10 @@ namespace Workbench;
 
 /// <summary>Where the houseCARL server reads and writes: an explicit game Data folder, MO2 mods folder and profile
 /// folder (the server's explicit-paths mode), so the profile is never whatever MO2 last had selected; and the Output
-/// Folder a new patch's houseCARL folder goes in (null: the instance's mods folder, the server's default lane).</summary>
+/// Folder a new patch's SkyWright folder goes in (null: the instance's mods folder, the server's default lane).</summary>
 internal sealed record WriteTarget(string Instance, string Profile, string DataDir, string? Output = null)
 {
-    /// <summary>The folder new patches' houseCARL folders are made in.</summary>
+    /// <summary>The folder new patches' SkyWright folders are made in.</summary>
     internal string PatchRoot => Output ?? ModsDir;
     internal string Game => Path.GetDirectoryName(Path.GetFullPath(DataDir.TrimEnd('\\', '/')))!;
     internal SkyWright.Core.Mo2FolderPaths Folders { get; } = SkyWright.Core.Mo2Instance.Folders(Instance);
@@ -45,7 +45,7 @@ internal sealed class PatchWriter : IAsyncDisposable
         if (OutputFolderRule.Check(target.PatchRoot, target.Instance, target.Profile, target.Game) is { } why)
             throw new InvalidOperationException($"writes to {target} are refused: {why}");
         if (!File.Exists(corpusPath))
-            throw new InvalidOperationException($"the houseCARL rulebook is not at '{corpusPath}'; run scripts\\build.ps1 -Rulebook, or set WB_CORPUS.");
+            throw new InvalidOperationException($"the SkyWright rulebook is not at '{corpusPath}'; run scripts\\build.ps1 -Rulebook, or set WB_CORPUS.");
         if (!Directory.Exists(target.ProfileDir))
             throw new InvalidOperationException($"the profile folder '{target.ProfileDir}' does not exist; name a profile of that instance.");
     }
@@ -56,7 +56,7 @@ internal sealed class PatchWriter : IAsyncDisposable
     {
         Preflight(target, corpusPath);
         var lib = HousecarlLibrary.Open(target, dataDir, corpusPath);
-        log($"houseCARL in process: {HousecarlLibrary.AssemblyPath} ({HousecarlLibrary.Identity}); writes go to {target}");
+        log($"SkyWright in process: {HousecarlLibrary.AssemblyPath} ({HousecarlLibrary.Identity}); writes go to {target}");
         return new PatchWriter(lib, target, HousecarlLibrary.AssemblyPath, HousecarlLibrary.Identity, log);
     }
 
@@ -120,7 +120,7 @@ internal sealed class PatchWriter : IAsyncDisposable
             else if (path == "Placement.Rotation") rot = Parse(v);
         }
         if (pos is null || rot is null)
-            throw new InvalidOperationException($"houseCARL's answer for {formKey} carried no Placement.Position and Placement.Rotation; reopen the scene to read it again.");
+            throw new InvalidOperationException($"SkyWright's answer for {formKey} carried no Placement.Position and Placement.Rotation; reopen the scene to read it again.");
         return (pos.Value, rot.Value);
 
         static SkyWright.Engine.Vec3 Parse(JsonElement v)
@@ -361,15 +361,15 @@ internal sealed class PatchWriter : IAsyncDisposable
         }, ct);
         using var doc = JsonDocument.Parse(text);
         if (!doc.RootElement.TryGetProperty("records", out var recs))
-            throw new InvalidOperationException("houseCARL's records answer carried no records; reopen the scene to read it again.");
+            throw new InvalidOperationException("SkyWright's records answer carried no records; reopen the scene to read it again.");
         if (doc.RootElement.TryGetProperty("truncated", out var cut) && cut.ValueKind == JsonValueKind.True)
-            throw new InvalidOperationException($"houseCARL cut its records answer for {chunk.Length} references short; reopen the scene to read it again.");
+            throw new InvalidOperationException($"SkyWright cut its records answer for {chunk.Length} references short; reopen the scene to read it again.");
         foreach (var r in recs.EnumerateArray())
         {
             var fid = r.TryGetProperty("formid", out var f) ? f.GetString() : null;
             if (fid is null || !Mutagen.Bethesda.Plugins.FormKey.TryFactory(fid, out var k)) continue;
             if (r.TryGetProperty("error", out var err))
-                throw new InvalidOperationException($"houseCARL could not read {fid}: {err.GetString()}");
+                throw new InvalidOperationException($"SkyWright could not read {fid}: {err.GetString()}");
             var fields = new List<FieldValue>();
             if (r.TryGetProperty("fields", out var fs))
                 foreach (var x in fs.EnumerateArray())
@@ -379,7 +379,7 @@ internal sealed class PatchWriter : IAsyncDisposable
         }
         }
         foreach (var k in list)
-            if (!result.ContainsKey(k)) throw new InvalidOperationException($"houseCARL's answer had no row for {k}; reopen the scene to read it again.");
+            if (!result.ContainsKey(k)) throw new InvalidOperationException($"SkyWright's answer had no row for {k}; reopen the scene to read it again.");
         return result;
     }
 
@@ -402,7 +402,7 @@ internal sealed class PatchWriter : IAsyncDisposable
         foreach (var (k, drawn) in refs)
         {
             if (PlacementOf(read[k].Fields) is not { } pr)
-                throw new InvalidOperationException($"houseCARL's answer for {k} carried no Placement.Position and Placement.Rotation; reopen the scene to read it again.");
+                throw new InvalidOperationException($"SkyWright's answer for {k} carried no Placement.Position and Placement.Rotation; reopen the scene to read it again.");
             if (Mismatch(k, pr.Pos, pr.Rot, drawn) is { } why) throw new InvalidOperationException(why);
         }
     }

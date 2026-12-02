@@ -221,7 +221,7 @@ public static class StageBodies
                 "--select", string.Join(",", select), "--review-arm", "candidate-01", .. where]);
             if (Py.Truthy(ev.Get("primitiveSolidity"))) argv.AddRange(["--primitive-solidity", PyText.Str(ev["primitiveSolidity"])]);
             // never this machine's harness config: a manual run on another machine would get another table or none
-            else env = new() { ["HOUSECARL_HARNESS_CONFIG"] = "", ["HOUSECARL_PRIMITIVE_SOLIDITY"] = "" };
+            else env = new() { ["SKYWRIGHT_HARNESS_CONFIG"] = "", ["SKYWRIGHT_PRIMITIVE_SOLIDITY"] = "" };
         }
         else
             argv = ChildLaunch.Controller("plan", ["--registry", PyOrder.Fwd(Checkout.Registry), "--scope", Py.S(Py.D(scopes["combined"])["scope"]),

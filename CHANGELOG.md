@@ -5,6 +5,9 @@ most one more saying how to check it.
 
 ## Unreleased
 
+- **SkyWright's owned tool settings use `SKYWRIGHT_*`, and an old-only override names its replacement instead of selecting a different build or skipping a check.** Explicitly selected run-log stores keep their existing precedence; installed houseCARL server and catalogue settings keep their own names.
+- **New patches use `SkyWright - <name>` folders and the `[SkyWright]` generated marker; the old `[houseCARL]` marker cannot authorize extending or undoing a patch.**
+
 - **With Allow editing on (Advanced, on the Start page; off by default), Write to can write your fixes into the mod's own plugin instead of a new patch, and with Auto backups on (the default) SkyWright first saves a checked copy in `overwrite\SkyWright Backups`.** The game's own files, plugins outside the load order or the instance's mod folders (a junctioned folder counts where it leads), read-only or open files, and objects a later plugin wins stay refused; a write that fails after changing the plugin puts it back from the backup at once; Revert returns the plugin to its backup, the newest write first.
 - **While a write runs, Undo, staging a move and Revert are refused until it ends, with a sentence saying to wait for it, and SkyWright refuses a write into a plugin when the file it would change is not the one SkyWright reads and backed up (the same plugin name in two places), even if MO2 changes the profile during the write.** If SkyWright stops in the middle of a write into a plugin, the next start says so and names the backup to copy back.
 - **The Start tab keeps the opened profile's folders while MO2 updates its settings, so refreshing the checks cannot crash on a locked settings file.** Reopening refreshes the folders together; a failed profile read or Output Folder recheck says what to try.

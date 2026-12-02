@@ -360,7 +360,7 @@ def private_instance(root: Path) -> dict:
     (root / "profile" / "plugins.txt").write_text("*PrivateInstanceAnchor.esp" + chr(10), encoding="utf-8")
     (root / "profile" / "loadorder.txt").write_text("PrivateInstanceAnchor.esp" + chr(10), encoding="utf-8")
     (root / "profile" / "modlist.txt").write_text("", encoding="utf-8")
-    return {"HOUSECARL_DATA_DIR": str(root / "data"), "HouseCarl__DataDir": str(root / "Data"),
+    return {"SKYWRIGHT_DATA_DIR": str(root / "data"), "HOUSECARL_DATA_DIR": str(root / "data"), "HouseCarl__DataDir": str(root / "Data"),
             "HouseCarl__ModsDir": str(root / "mods"), "HouseCarl__ProfileDir": str(root / "profile")}
 
 

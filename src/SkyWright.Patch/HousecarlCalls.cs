@@ -49,7 +49,7 @@ public static class HousecarlCalls
                                        string[]? instanceRoots = null, string? overwriteDir = null)
     {
         HousecarlRulebook.Use(corpusPath);
-        var store = new UserConfigStore(Path.Combine(dataDir, "houseCARL.user.json"));
+        var store = new UserConfigStore(Path.Combine(dataDir, "SkyWright.user.json"));
         var svc = LoadOrderService.WithExplicitPaths(gameData, modsDir, profileDir, 0, store, instanceRoots, overwriteDir);
         Directory.CreateDirectory(dataDir);
         return svc;
@@ -95,11 +95,11 @@ public static class HousecarlCalls
     static string Call(LoadOrderService svc, string tool, IReadOnlyDictionary<string, object?> args, bool editing, CancellationToken ct)
     {
         if (!Tools.TryGetValue(tool, out var method))
-            throw new InvalidOperationException($"houseCARL's {tool} is not one this program calls in process; this is a fault in SkyWright.");
+            throw new InvalidOperationException($"SkyWright's {tool} is not one this program calls in process; this is a fault in SkyWright.");
         var ps = method.GetParameters();
         var unknown = args.Keys.Where(k => ps.All(p => p.Name != k)).ToList();
         if (unknown.Count > 0)
-            throw new InvalidOperationException($"houseCARL's {tool} was called with {string.Join(", ", unknown)}, which it does not take; this is a fault in SkyWright.");
+            throw new InvalidOperationException($"SkyWright's {tool} was called with {string.Join(", ", unknown)}, which it does not take; this is a fault in SkyWright.");
         // a plugin's own file is written only through InvokeEditing (the app's Allow editing route); every other call is a new patch
         if (!editing && (args.ContainsKey("in_place") || args.ContainsKey("acknowledge")))
             throw new InvalidOperationException(InPlaceRefusal(tool, args.TryGetValue("in_place", out var named) ? named : null));
@@ -107,7 +107,7 @@ public static class HousecarlCalls
         var missing = ps.Where(p => p.ParameterType != typeof(LoadOrderService) && p.ParameterType != typeof(CancellationToken) && !p.HasDefaultValue
                                     && (!args.TryGetValue(p.Name!, out var v) || v is null || v is JsonElement { ValueKind: JsonValueKind.Null })).Select(p => p.Name).ToList();
         if (missing.Count > 0)
-            throw new InvalidOperationException($"houseCARL's {tool} needs {string.Join(", ", missing)}, which the call did not give; this is a fault in SkyWright.");
+            throw new InvalidOperationException($"SkyWright's {tool} needs {string.Join(", ", missing)}, which the call did not give; this is a fault in SkyWright.");
         var options = ArgumentOptions;
         var values = ps.Select(p =>
         {
@@ -117,7 +117,7 @@ public static class HousecarlCalls
                 return p.HasDefaultValue ? p.DefaultValue : null;
             try { return JsonSerializer.SerializeToElement(v, options).Deserialize(p.ParameterType, options); }
             catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
-            { throw new InvalidOperationException($"houseCARL's {tool} could not be given its {p.Name} ({OneLine(ex.Message)}); this is a fault in SkyWright."); }
+            { throw new InvalidOperationException($"SkyWright's {tool} could not be given its {p.Name} ({OneLine(ex.Message)}); this is a fault in SkyWright."); }
         }).ToArray();
         try { return (string)method.Invoke(null, values)!; }
         catch (TargetInvocationException ex) when (ex.InnerException is not null) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex.InnerException); throw; }
@@ -126,13 +126,13 @@ public static class HousecarlCalls
     /// <summary>A fingerprint of houseCARL's code: the SHA-256 of each assembly file's bytes, hashed together in order
     /// (the files' names are shown, not hashed). It changes whenever either assembly's bytes change, so a decision or a
     /// bundle keyed on it sees a new houseCARL build.</summary>
-    public static string IdentityOf(params string[] assemblies) => NamedIdentityOf("in-process houseCARL", assemblies);
+    public static string IdentityOf(params string[] assemblies) => NamedIdentityOf("in-process SkyWright", assemblies);
 
     /// <summary>The same content identity, labelled by the transport that exposes it.</summary>
     public static string NamedIdentityOf(string label, params string[] assemblies)
     {
         if (assemblies.FirstOrDefault(a => string.IsNullOrEmpty(a) || !File.Exists(a)) is { } bad)
-            throw new InvalidOperationException($"houseCARL's code is not a file this program can read ('{bad}'), so what reads and writes cannot be named; reinstall SkyWright.");
+            throw new InvalidOperationException($"SkyWright's code is not a file this program can read ('{bad}'), so what reads and writes cannot be named; reinstall SkyWright.");
         var hashes = assemblies.Select(a => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(a))).ToLowerInvariant()).ToList();
         var whole = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", hashes)))).ToLowerInvariant();
         return $"{label} {whole[..16]} ({string.Join(", ", assemblies.Select((a, i) => $"{Path.GetFileName(a)} {hashes[i][..12]}"))})";

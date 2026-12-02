@@ -64,8 +64,8 @@ sha256 is recorded in every plan; a plan whose registry hash no longer matches c
 `manual`, `unsupported`. The AI-side kinds (`media`, `mcp-only`, `live-import`, `author-reading`, `patchfind`) are the
 integration module's: [`AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md). `patchprobe` is retired and
 appears only in older bundles (§8). A kind that runs a child carries `commonFlags` (whether
-the probe accepts `--instance/--profile/--game`; every child also receives them through `HOUSECARL_MO2_INSTANCE`,
-`HOUSECARL_MO2_PROFILE`, `HOUSECARL_GAME_PATH`) and, for a `json`/`text` output, a `result` (§4.5). A kind that runs no child
+the probe accepts `--instance/--profile/--game`; every child also receives them through `SKYWRIGHT_MO2_INSTANCE`,
+`SKYWRIGHT_MO2_PROFILE`, `SKYWRIGHT_GAME_PATH`) and, for a `json`/`text` output, a `result` (§4.5). A kind that runs no child
 carries `output: null`. A probe whose emit judges a population other than the arm's declares it (`adapter.population`,
 `adapter.state`): driftprobe, seamprobe and waterprobe today.
 An `ordersweep-probe` row that can be scoped to the plan's population declares `populationFlag: "--population"`
@@ -872,7 +872,7 @@ rows, and the sentence says so; the module derives them on its own bundle, see
 
 **The names step of `bundle`.** `runcontrol bundle` runs the `names` enrichment on the bundle it has just written (after
 the bundle verifies), so every bundle carries what the report's body rule needs without a hand step. The reader is
-`--reader-cmd`, else the command line in `HOUSECARL_RECORD_READER_CMD`, else this checkout's built server
+`--reader-cmd`, else the command line in `SKYWRIGHT_RECORD_READER_CMD`, else this checkout's built server
 (houseCARL's records tool compiled into `runcontrol`, run in process with no program started); `--reader-env` and `--mod-name` are passed through as
 for `enrich`. `--no-names` skips the step. Whatever happens, the manifest says so in `enrichmentStatus.names`
 `{status, sentence, reader, counts, seconds}`: `enriched` (every object the rows name and every base read),

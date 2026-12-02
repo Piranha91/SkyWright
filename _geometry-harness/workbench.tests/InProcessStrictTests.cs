@@ -61,14 +61,14 @@ public sealed partial class InProcessStrictTests
         var o = NewOut(w.Root);
         var after = Drawn with { Position = new Vec3(700f, -300f, 90f), Rotation = RefPlacementEdit.Turned(TiltedRefWorld.Rot, System.Numerics.Vector3.UnitZ, 0.6f) };
         await using (var p = Open(w, o)) await p.CommitAsync(new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after) }, "WbStrict", dryRun: false);
-        var esp = Path.Combine(o, "houseCARL - WbStrict", "WbStrict.esp");
+        var esp = Path.Combine(o, "SkyWright - WbStrict", "WbStrict.esp");
         Assert.Empty(PatchFaults(esp, TiltedRefWorld.Ref, after));
         // the check rejects a wrong answer: the same patch against another staged pose
         Assert.NotEmpty(PatchFaults(esp, TiltedRefWorld.Ref, after with { Position = new Vec3(700f, -300f, 91f) }));
         Assert.NotEmpty(PatchFaults(esp, TiltedRefWorld.Ref, after with { Rotation = TiltedRefWorld.Rot }));
     }
 
-    /// <summary>The Output Folder rule as the files show it: the patch lands at Output\houseCARL - name\name.esp with its
+    /// <summary>The Output Folder rule as the files show it: the patch lands at Output\SkyWright - name\name.esp with its
     /// marker, and nothing else anywhere changes (instance, game, Output); a refused folder gets nothing. Rejects a write
     /// that also touches the instance or the game folder.</summary>
     [Fact]
@@ -83,11 +83,11 @@ public sealed partial class InProcessStrictTests
             await p.CommitAsync(new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, Drawn with { Position = new Vec3(600, -256, 64) }) }, "WbWhere", dryRun: false);
             var mid = Listing(w.Instance, game, o);
             var wrote = Changed(before, mid);
-            Assert.Equal(new[] { Path.Combine(o, "houseCARL - WbWhere", "meta.ini"), Path.Combine(o, "houseCARL - WbWhere", "WbWhere.esp") }.Order(StringComparer.OrdinalIgnoreCase), wrote, StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(new[] { Path.Combine(o, "SkyWright - WbWhere", "meta.ini"), Path.Combine(o, "SkyWright - WbWhere", "WbWhere.esp") }.Order(StringComparer.OrdinalIgnoreCase), wrote, StringComparer.OrdinalIgnoreCase);
             foreach (var bad in new[] { w.Instance, w.DataDir, Path.Combine(w.Instance, "mods", "WorldMod"), game })
             {
                 var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => p.CallAsync("housecarl_apply", new() { ["ops"] = new[] { new Dictionary<string, object?> { ["formid"] = TiltedRefWorld.Ref.ToString(), ["field_path"] = "Placement.Position", ["value"] = "1,2,3" } }, ["patch"] = "WbBad", ["out_path"] = bad }));
-                Assert.StartsWith("houseCARL refused the write: ", refused.Message);
+                Assert.StartsWith("SkyWright refused the write: ", refused.Message);
             }
             Assert.Empty(Changed(mid, Listing(w.Instance, game, o)));
         }
@@ -149,7 +149,7 @@ public sealed partial class InProcessStrictTests
         using var w = new TiltedRefWorld();
         var o = NewOut(w.Root);
         var after = Drawn with { Position = new Vec3(640f, -256f, 64f) };
-        var esp = Path.Combine(o, "houseCARL - WbUndo", "WbUndo.esp");
+        var esp = Path.Combine(o, "SkyWright - WbUndo", "WbUndo.esp");
         await using var p = Open(w, o);
         await p.CommitAsync(new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after) }, "WbUndo", dryRun: false);
         static int Overrides(string f, FormKey k) { using var m = SkyrimMod.CreateFromBinaryOverlay(f, SkyrimRelease.SkyrimSE); return m.EnumerateMajorRecords<IPlacedObjectGetter>().Count(r => r.FormKey == k); }
@@ -178,7 +178,7 @@ public sealed partial class InProcessStrictTests
         var stored = new Decision(w.Instance, "Default", "geometry.object-overlap", "k", "intentional", "r", DateTimeOffset.UtcNow, row, objects, p.ReaderBuild);
         var same = Decisions.Compare(stored, row, objects, p.ReaderBuild);
         Assert.DoesNotContain("reader changed", same.Sentence);
-        var other = Decisions.Compare(stored, row, objects, "in-process houseCARL 0000000000000000 (another build)");
+        var other = Decisions.Compare(stored, row, objects, "in-process SkyWright 0000000000000000 (another build)");
         Assert.Contains("reader changed", other.Sentence);
     }
 
@@ -199,7 +199,7 @@ public sealed partial class InProcessStrictTests
 
         // the same read-back on a copy of the patch with L5's navmesh removed (houseCARL's remove, into the copy)
         var folder = Path.GetDirectoryName(r.Patch)!;
-        var copy = Path.Combine(w.Output, "houseCARL - WbStrictRepairCopy");
+        var copy = Path.Combine(w.Output, "SkyWright - WbStrictRepairCopy");
         Directory.CreateDirectory(copy);
         foreach (var f in Directory.GetFiles(folder)) File.Copy(f, Path.Combine(copy, Path.GetFileName(f) == "WbStrictRepair.esp" ? "WbStrictRepairCopy.esp" : Path.GetFileName(f)));
         var navmesh = JsonNode.Parse(File.ReadAllText(preview.Plan))!["plans"]!.AsArray().Select(x => (string)x!["source"]!).First();

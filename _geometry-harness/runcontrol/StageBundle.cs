@@ -7,10 +7,10 @@ public static class StageBundle
     /// <summary>Where a run's bundle is written.</summary>
     public static string BundleDir(RunContext ctx) => PyPath.Join(ctx.Out, "bundle", "evidence");
 
-    /// <summary>The record reader program the machine file (readerCmd) or HOUSECARL_RECORD_READER_CMD names, or null.</summary>
+    /// <summary>The record reader program the machine file (readerCmd) or SKYWRIGHT_RECORD_READER_CMD names, or null.</summary>
     public static string? NamedReader(RunContext ctx)
     {
-        object? cmd = Py.Truthy(ctx.Machine.Get("readerCmd")) ? ctx.Machine["readerCmd"] : Environment.GetEnvironmentVariable("HOUSECARL_RECORD_READER_CMD");
+        object? cmd = Py.Truthy(ctx.Machine.Get("readerCmd")) ? ctx.Machine["readerCmd"] : SkyWright.RunLog.RenamedEnvironment.Read("SKYWRIGHT_RECORD_READER_CMD", refusal: why => new Refusal(why));
         return Py.Truthy(cmd) ? PyText.Str(cmd) : null;
     }
 

@@ -15,7 +15,7 @@ and the live check opted in by flag". Synthetic launch receipts only; a recorded
 tracked tree.
 
 conflictdiff is built from this checkout's source once per run (test_evalrun.use_conflictdiff), or taken as given
-from the tree named by HOUSECARL_EVALRUN_TEST_HARNESS; a failed build fails the run.
+from the tree named by SKYWRIGHT_TEST_HARNESS; a failed build fails the run.
 """
 from __future__ import annotations
 

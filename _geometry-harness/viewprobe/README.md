@@ -623,7 +623,7 @@ all knowledge.
 | `VP_FLY_OCCLUSION=off\|on\|diff` | set the occlusion preview before the capture — the `O` key's effect, headlessly |
 | `VP_OCCL_TINT_ALL=1` | the occlusion preview's POSITIVE CONTROL: every drawn ref counts as culled, so `--occlusion diff` must come out washed red and `on` must come out empty. A well-placed plane's cull changes no pixel (its shadow lies inside the shadow of the wall it stands in), which looks exactly like a preview that failed; this is what tells them apart |
 | `VP_RESIDENT_TELEMETRY_OUT=<file>` | on a static worklist: at the end of every cell, on every exit path, append one JSON line to the file — the cell's index and target, how its shot loop ended, its shot and render-pass counts, and (with reuse on) the resident texture cache's budget and repoll counter at that moment. The record describes how the shot loop ended, not how the cell tore down: it is written before the cell's graphics owners are disposed. Nothing per shot, nothing printed; a failed append prints one line and the run exits 2. Hand it a fresh file: lines are appended |
-| `HOUSECARL_VERIFY_MASK_CACHE=1` | with `--planes-report`: re-encode every visibility mask the per-view cache serves from memory and compare it to what was cached, print the counts, and FAIL the run on a mismatch rather than writing a mask it cannot confirm. The cache's correctness is an argument about the key (see *Research preview and report*); this is the switch that puts the argument to a real render |
+| `SKYWRIGHT_VERIFY_MASK_CACHE=1` | with `--planes-report`: re-encode every visibility mask the per-view cache serves from memory and compare it to what was cached, print the counts, and FAIL the run on a mismatch rather than writing a mask it cannot confirm. The cache's correctness is an argument about the key (see *Research preview and report*); this is the switch that puts the argument to a real render |
 
 ---
 
@@ -635,23 +635,23 @@ run produces should land back in it.
 **Target resolution** (`_shared/HarnessTarget.cs`, shared by every probe), first hit wins:
 
 1. the probe's own flags — `--instance`, `--profile`, `--game`, `--roots`;
-2. environment — `HOUSECARL_MO2_INSTANCE`, `HOUSECARL_MO2_PROFILE`, `HOUSECARL_GAME_PATH`,
-   `HOUSECARL_DOWNLOAD_POOL`, `HOUSECARL_SEVENZIP`, `HOUSECARL_SEARCH_ROOTS`;
-3. a JSON config, which `HOUSECARL_HARNESS_CONFIG` names (there is no search for one: the probes run from a
+2. environment — `SKYWRIGHT_MO2_INSTANCE`, `SKYWRIGHT_MO2_PROFILE`, `SKYWRIGHT_GAME_PATH`,
+   `SKYWRIGHT_DOWNLOAD_POOL`, `SKYWRIGHT_SEVENZIP`, `SKYWRIGHT_SEARCH_ROOTS`;
+3. a JSON config, which `SKYWRIGHT_HARNESS_CONFIG` names (there is no search for one: the probes run from a
    build folder, `bin\<Configuration>\...`, and never look around it). Copy `harness.local.example.json` to start.
 4. nothing → exit 2, naming every way to set it.
 
 **The instance is never a default.** The config's `instance` is not used when a run names none: a
-probe given no `--instance` (and no `HOUSECARL_MO2_INSTANCE` for that run) exits 2 with
+probe given no `--instance` (and no `SKYWRIGHT_MO2_INSTANCE` for that run) exits 2 with
 `refused: instance-not-explicit`, before it reads anything. The config's `game` and `profile`
 belong to the config's own instance and are used only when the run's instance is that one (same
 path after normalising); for any other instance they are withheld and the probe refuses with
 `game-not-for-this-instance` / `profile-not-for-this-instance` unless the run names them itself.
-`HOUSECARL_MO2_INSTANCE` counts only when set for the run: a value equal to the one persisted at
+`SKYWRIGHT_MO2_INSTANCE` counts only when set for the run: a value equal to the one persisted at
 User or Machine level refuses with `instance-env-persistent`.
 
 **Keep the config outside this checkout.** A file naming your MO2 instance, profile and drive
-layout is a fact about your mod setup, not about the tool; `HOUSECARL_HARNESS_CONFIG` exists so it
+layout is a fact about your mod setup, not about the tool; `SKYWRIGHT_HARNESS_CONFIG` exists so it
 can live with that setup.
 
 Windows paths in that JSON want **forward slashes** — a lone backslash is an invalid JSON escape,
@@ -676,9 +676,9 @@ wrong. Nothing in the console said so.
 (`ExtractionScratch.cs`). Where that folder lives, first hit wins — the same order the run store
 uses, and never inside the installed binaries:
 
-1. `HOUSECARL_DATA_DIR\viewprobe-extract`
-2. `%LOCALAPPDATA%\houseCARL\viewprobe-extract` (Windows)
-3. `$XDG_STATE_HOME/housecarl/viewprobe-extract`, else `~/.local/state/housecarl/viewprobe-extract`
+1. `SKYWRIGHT_DATA_DIR\viewprobe-extract`
+2. `%LOCALAPPDATA%\SkyWright\viewprobe-extract` (Windows)
+3. `$XDG_STATE_HOME/skywright/viewprobe-extract`, else `~/.local/state/skywright/viewprobe-extract`
 
 **Nothing is held between runs.** The folder belongs to one process; no other process may use it,
 and it is gone when that process exits. It is a scratch, not a cache, so a run's cost is what it
@@ -705,8 +705,8 @@ The path the limit applies to is the extracted one, and it is built like this:
 
 So the budget for an asset's own path is `259 − len(scratch root) − 31`. At the default location on
 a normal Windows profile that leaves comfortably over a hundred characters, and an ordinary game
-asset path is well under that. **`HOUSECARL_DATA_DIR` is what can spend it**: point it somewhere
-deep and ordinary assets stop being read. To shorten it, set `HOUSECARL_DATA_DIR` to a short
+asset path is well under that. **`SKYWRIGHT_DATA_DIR` is what can spend it**: point it somewhere
+deep and ordinary assets stop being read. To shorten it, set `SKYWRIGHT_DATA_DIR` to a short
 directory — near the root of a drive, for instance — or unset it and take the default.
 
 `viewprobe --asset-path-budget <path>…` prints what the tool thinks of a path: its length, whether
@@ -1428,7 +1428,7 @@ than saved unlabelled.
 **Their known answers** are `../tests/test_capture_fallbacks.py`, on the fixture `viewprobe --write-capture-fixture DIR`
 writes (`CaptureFixture.cs`: interior cells of vanilla meshes with written navmeshes, and a second plugin for a
 without-the-mod setup), laid out by `../tests/capture_fixture_lab.py` over a Skyrim SE game folder's own archives
-(`HOUSECARL_FIXTURE_GAME`, or `fixtureGame` in the harness config; without it the render cases report NOT RUN).
+(`SKYWRIGHT_FIXTURE_GAME`, or `fixtureGame` in the harness config; without it the render cases report NOT RUN).
 
 ## Interactive fly-through (`--interactive`)
 
@@ -2622,7 +2622,7 @@ means a mask that matches. The implication runs one way: two different depth buf
 the same mask, and then the cache simply misses the repeat and encodes it, which costs what today
 costs. The cache is created beside the depth buffers it is keyed on and dies with them, so a
 process rendering several views cannot carry one view's pictures into another.
-`HOUSECARL_VERIFY_MASK_CACHE=1` re-encodes every cache hit and compares it, prints the counts, and
+`SKYWRIGHT_VERIFY_MASK_CACHE=1` re-encodes every cache hit and compares it, prints the counts, and
 fails the run rather than writing a mask it cannot confirm; `--mask-evidence-selftest <dir>` runs
 the mechanism over built buffers and prints what it measured.
 

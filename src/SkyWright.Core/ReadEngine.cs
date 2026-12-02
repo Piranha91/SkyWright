@@ -376,8 +376,7 @@ public static class ReadEngine
         if (ModeledFieldIndex.Diagnose(typeName, segName) is not { } v)
             return ModeledFieldIndex.Unavailable is { } cause
                 ? $"{NoFieldPrefix}{segName}: {cause}, so it cannot tell a mistyped name from a field {typeName} lacks; " +
-                  "reinstall the houseCARL plugin (in a dev build, put the generated corpus.json beside the server or set " +
-                  "HouseCarl:CorpusPath) and restart the server)"
+                  "reinstall SkyWright (or run scripts/build.ps1 -Rulebook for a development build) and restart SkyWright)"
                 : $"{NoFieldPrefix}{segName})";
 
         if (v.OnOwner)

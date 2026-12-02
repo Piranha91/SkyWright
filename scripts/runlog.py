@@ -216,7 +216,7 @@ def _short(text: str, n: int) -> str:
 def opaque_id(path: str | None) -> str:
     """A stable opaque id for an input path. History can tell one load order from another
     without the store carrying anyone's drive layout."""
-    return "" if not path else _short("housecarl-input/" + str(path).strip().lower(), 10)
+    return "" if not path else _short("skywright-input/" + str(path).strip().lower(), 10)
 
 
 def _host() -> dict:
@@ -229,7 +229,7 @@ def _host() -> dict:
     except Exception:
         machine = "unknown"
     return {
-        "machine": _short("housecarl-runlog/" + machine, 10),
+        "machine": _short("skywright-runlog/" + machine, 10),
         "os": {"nt": "windows"}.get(os.name, sys.platform.replace("darwin", "macos")),
         "cores": os.cpu_count() or 0,
         "runtime": f"python {platform.python_version()}",
@@ -381,7 +381,7 @@ def _append_line(path: Path, line: str, shared: bool = False) -> str | None:
 def _write_atomic(path: Path, text: str) -> str | None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + ".houseCARL-tmp")
+        tmp = path.with_suffix(path.suffix + ".skywright-tmp")
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)             # atomic on both platforms we run on
         return None

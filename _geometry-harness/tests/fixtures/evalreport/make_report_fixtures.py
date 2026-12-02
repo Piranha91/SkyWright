@@ -22,7 +22,7 @@ Cases (EXPECTED.md section 1):
                                   houseCARL integration module's suite passes the hook; without one there is no R7)
 
 Builds conflictdiff from this checkout's source into the output folder (test_evalrun.use_conflictdiff), unless
-HOUSECARL_EVALRUN_TEST_HARNESS names a tree to use as given.
+SKYWRIGHT_TEST_HARNESS names a tree to use as given.
 """
 from __future__ import annotations
 
@@ -321,7 +321,7 @@ def generate(root: Path, only: str | None = None, ai_hook=None) -> dict:
     T.use_conflictdiff(root)                  # a no-op when the calling suite already chose this run's conflictdiff
     if not T.DIFF_EXE.exists():
         raise SystemExit(f"conflictdiff is not built at {T.DIFF_EXE} - build it or set "
-                         f"HOUSECARL_EVALRUN_TEST_HARNESS to a tree that has it.")
+                         f"SKYWRIGHT_TEST_HARNESS to a tree that has it.")
     index = {}
     for case, fixture_case in CASES.items():
         if only and not case.startswith(only) and not only.startswith(case) and not (

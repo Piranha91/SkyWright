@@ -175,7 +175,7 @@ internal sealed class WorldIndex : IDisposable
         try { return Program.Corpus(); }
         catch (InvalidOperationException)
         {
-            throw new InvalidOperationException("the houseCARL rulebook (corpus.json) was not found, so record types cannot be named; set WB_CORPUS to its path.");
+            throw new InvalidOperationException("the SkyWright rulebook (corpus.json) was not found, so record types cannot be named; set WB_CORPUS to its path.");
         }
     }
 
@@ -184,7 +184,7 @@ internal sealed class WorldIndex : IDisposable
     {
         var full = Path.GetFullPath(corpusPath);
         if (!File.Exists(full))
-            throw new InvalidOperationException($"the houseCARL rulebook is not at '{full}', so record types cannot be named; run scripts\\build.ps1 -Rulebook, or set WB_CORPUS to corpus.json.");
+            throw new InvalidOperationException($"the SkyWright rulebook is not at '{full}', so record types cannot be named; run scripts\\build.ps1 -Rulebook, or set WB_CORPUS to corpus.json.");
         var written = File.GetLastWriteTimeUtc(full);
         lock (SignatureGate)
         {

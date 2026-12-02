@@ -279,14 +279,14 @@ def case_107_an_unreadable_program_is_never_unchanged_and_never_a_traceback():
 
 
 def case_108_the_stage_is_bound_to_the_runcontrol_its_children_run():
-    """No runcontrol in the machine file, HOUSECARL_RUNCONTROL names one: the children run that one, so it is bound."""
+    """No runcontrol in the machine file, SKYWRIGHT_RUNCONTROL names one: the children run that one, so it is bound."""
     with tempfile.TemporaryDirectory() as t:
         fb = fake_build(Path(t))
         m = machine_of(fb, "viewprobe", "evalcontrol")
-        got = run_pipeline(t, m, 2, env={"HOUSECARL_RUNCONTROL": str(fb["runcontrol"])},
+        got = run_pipeline(t, m, 2, env={"SKYWRIGHT_RUNCONTROL": str(fb["runcontrol"])},
                            between=lambda i: (fb["runcontrol"].parent / "runcontrol.dll").write_bytes(b"IL changed"))
     assert got[1][1] == AFTER_BUNDLE, (
-        f"the runcontrol HOUSECARL_RUNCONTROL names changed and the second run ran {got[1][1]}: the stages are bound to "
+        f"the runcontrol SKYWRIGHT_RUNCONTROL names changed and the second run ran {got[1][1]}: the stages are bound to "
         f"another runcontrol than the one their children run")
 
 

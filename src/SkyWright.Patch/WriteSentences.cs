@@ -53,14 +53,14 @@ internal static class WriteSentences
         $"  [re-read as {bytes} opaque byte(s) only, structure NOT checked — a blob's layout follows its record's FormVersion]";
 
     // ---- artifact headers (text lane; json states these as typed fields) -----------------------------
-    [MustState("your ORIGINAL file was rewritten", "no houseCARL backup or undo")]
+    [MustState("your ORIGINAL file was rewritten", "no SkyWright backup or undo")]
     internal const string InPlaceRewritten = "your ORIGINAL file was rewritten; " + NoBackupOrUndo;
 
-    [MustState("your ORIGINAL file rewritten", "no houseCARL backup or undo")]
+    [MustState("your ORIGINAL file rewritten", "no SkyWright backup or undo")]
     internal const string InPlaceWouldRewrite = "your ORIGINAL file rewritten; " + NoBackupOrUndo;
 
-    [MustState("no houseCARL backup or undo")]
-    internal const string NoBackupOrUndo = "no houseCARL backup or undo";
+    [MustState("no SkyWright backup or undo")]
+    internal const string NoBackupOrUndo = "no SkyWright backup or undo";
 
     // ---- the runtime-config reminder (merge + compact) -----------------------------------------------
     // Each states only what THIS operation did, and never another runtime system's addressing grammar.
@@ -160,7 +160,7 @@ internal static class WriteSentences
 
     // ---- place_asset: naming which copy to read ------------------------------------------------------
     [MustState("will not guess which copy is correct")]
-    internal const string PlaceSourceWillNotGuess = "houseCARL will not guess which copy is correct";
+    internal const string PlaceSourceWillNotGuess = "SkyWright will not guess which copy is correct";
 
     internal static string PlaceSourceAmbiguous(string rel, IReadOnlyList<string> providerNames) =>
         $"{providerNames.Count} providers supply '{rel}' — {PlaceSourceWillNotGuess}. "
@@ -184,7 +184,7 @@ internal static class WriteSentences
 
     [MustState("MO2 mod folder of that name")]
     internal const string PlaceSourceDiskFolderSearched =
-        "houseCARL also looked in the MO2 mod folder of that name, and read neither a loose copy there nor one inside "
+        "SkyWright also looked in the MO2 mod folder of that name, and read neither a loose copy there nor one inside "
       + "that folder's own archives";
 
     [MustState("may merely be unscanned")]
@@ -195,16 +195,16 @@ internal static class WriteSentences
 
     [MustState("no MO2 mod folder of that name")]
     internal const string PlaceSourceNoSuchFolder =
-        "houseCARL also looked under MO2's mods folder, and there is no MO2 mod folder of that name";
+        "SkyWright also looked under MO2's mods folder, and there is no MO2 mod folder of that name";
 
     [MustState("named, never pathed")]
     internal const string PlaceSourceNotAFolderName =
         "a provider is named, never pathed — this carries a separator, a drive, a '..' or a trailing dot or space, so "
-      + "it is not a name houseCARL looks for on disk at all";
+      + "it is not a name SkyWright looks for on disk at all";
 
     [MustState("could not be read")]
     internal const string PlaceSourceFolderUnreadable =
-        "houseCARL also looked in the MO2 mod folder of that name, and something there could not be read";
+        "SkyWright also looked in the MO2 mod folder of that name, and something there could not be read";
 
     [MustState("active load order already provides")]
     internal const string PlaceSourceReservedName =
@@ -237,11 +237,11 @@ internal static class WriteSentences
 
     [MustState("NOT enabled in MO2")]
     internal const string OffOrderModFolder =
-        "a mod folder that is NOT enabled in MO2 — you named it, so houseCARL read it off disk";
+        "a mod folder that is NOT enabled in MO2 — you named it, so SkyWright read it off disk";
 
     internal static string PlaceSourceOffOrder(string provider, bool ownerEnabled = false) => ownerEnabled
         ? $"read from '{provider}', out of a root archive the engine does NOT load (no active plugin binds it) — you "
-        + "named the mod, so houseCARL looked inside its own archives; the bytes are that mod's, and nothing about "
+        + "named the mod, so SkyWright looked inside its own archives; the bytes are that mod's, and nothing about "
         + "that archive has to change for the copy just placed"
         : $"read from '{provider}', {OffOrderModFolder}; the bytes are that mod's, and enabling it is not required "
         + "for the copy just placed";
@@ -258,7 +258,7 @@ internal static class WriteSentences
     // ---- the into=-extend refusals -------------------------------------------------------------------
     [MustState("will not create a patch here", "only drops a record the patch ITSELF already carries")]
     internal const string RemoveNoFreshPatch =
-        "houseCARL will not create a patch here, since a removal only drops a record the patch ITSELF already carries";
+        "SkyWright will not create a patch here, since a removal only drops a record the patch ITSELF already carries";
 
 
     /// <summary>Sentences the SAME outcome must carry on BOTH transports, as whole invariant strings.</summary>
@@ -271,13 +271,13 @@ internal static class WriteSentences
         [MustState("runs NOTHING in game")]
         internal const string ScriptStake = "a bound script that is unwired or uncompiled runs NOTHING in game";
 
-        [MustState("houseCARL does not author world content")]
+        [MustState("SkyWright does not author world content")]
         internal const string CellStake =
-            "a created cell is a valid, correctly-placed record but EMPTY — houseCARL does not author world content";
+            "a created cell is a valid, correctly-placed record but EMPTY — SkyWright does not author world content";
 
         [MustState("does NOT check grid-occupancy", "engine behavior undefined", "OVERRIDE it instead of creating a new one")]
         internal const string GridOccupancy =
-            "houseCARL does NOT check grid-occupancy — a NEW exterior cell at a grid your load order already fills "
+            "SkyWright does NOT check grid-occupancy — a NEW exterior cell at a grid your load order already fills "
           + "collides (engine behavior undefined). To change an existing cell, OVERRIDE it instead of creating a new one.";
 
         [MustState("allocates the records AGAIN", "second full patch", "prior contents discarded")]

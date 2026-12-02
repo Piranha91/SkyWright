@@ -7,7 +7,7 @@ The REAL viewprobe on CfFixture.esp's cell CfLedgeGap (viewprobe/LedgeLinkFixtur
 game's own archives (tests/capture_fixture_lab.py): L (z 0, x -256..0, y -128..128) with the squares x -128..-64,
 y -64..64 deleted to make a notch; U (z 200, x 48..304) dropping to L by Ledge Down links across a 48 u plan gap. Every
 grid is 64 u squares, so a corner left on the mesh boundary sits on the 64 u lattice (U's lattice starts at x 48).
-Without game data (HOUSECARL_FIXTURE_GAME or `fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
+Without game data (SKYWRIGHT_FIXTURE_GAME or `fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
 
     C2300  U (176,0) to L (-224,0), the drop then round the notch: no two consecutive corners are equal, and every
            interior corner is inset (at least 3 u from its grid's nearest vertex)

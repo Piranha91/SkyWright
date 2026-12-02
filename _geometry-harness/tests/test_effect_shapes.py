@@ -7,7 +7,7 @@ effect-shader cloud shape and an effect-shader editor marker) at scale 0.1 on th
 vanilla burning campfire (lit logs and stones; effect-shader flames, glow and smoke) at (600,0,0). Laid out as an MO2
 instance over a Skyrim SE game's own archives (tests/capture_fixture_lab.py) and judged by the REAL shotplan parsers.
 A player can stand inside a cloud and cannot stand on one; a campfire's stones stay solid. Without game data
-(HOUSECARL_FIXTURE_GAME or `fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
+(SKYWRIGHT_FIXTURE_GAME or `fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
 
     C1710  an eye inside the cloud: the cloud is listed "effect-only, not solid", is no enclosing row, the eye is clear
     C1711  `--clear-at` straight down from above the cloud: the first surface below is the floor, not the cloud

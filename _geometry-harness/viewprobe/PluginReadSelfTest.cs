@@ -220,8 +220,11 @@ internal static class PluginReadSelfTest
         foreach (var a in extraArgs) psi.ArgumentList.Add(a);
         foreach (var a in new[] { "--instance", inst, "--game", game, "--profile", "P" }) psi.ArgumentList.Add(a);
         if (dumpTo is not null) { psi.ArgumentList.Add("--winning-refs-dump"); psi.ArgumentList.Add(dumpTo); }
-        foreach (var v in new[] { "HOUSECARL_HARNESS_CONFIG", "HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH" })
+        foreach (var v in new[] { "SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_MO2_INSTANCE", "SKYWRIGHT_MO2_PROFILE", "SKYWRIGHT_GAME_PATH" })
+        {
             psi.Environment.Remove(v);
+            psi.Environment.Remove(SkyWright.RunLog.RenamedEnvironment.Names[v]);
+        }
         psi.Environment["SKYWRIGHT_RUNLOG_DIR"] = Path.Combine(armDir, "runlog");
         if (env is not null) foreach (var (k, v) in env) psi.Environment[k] = v;
         using var p = Process.Start(psi)!;

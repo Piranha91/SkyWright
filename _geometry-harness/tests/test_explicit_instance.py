@@ -3,7 +3,7 @@
     python _geometry-harness/tests/test_explicit_instance.py
 
 A probe that resolves a load order never takes the MO2 instance from the harness config file. The instance comes
-from the probe's own --instance flag or from HOUSECARL_MO2_INSTANCE set for that run; with neither, the probe refuses
+from the probe's own --instance flag or from SKYWRIGHT_MO2_INSTANCE set for that run; with neither, the probe refuses
 with the named reason `instance-not-explicit` before it reads anything. The config's `game` and `profile` describe
 the config's own instance, so they are used only when the explicit instance IS that instance; for any other instance
 they are withheld and the probe refuses with `game-not-for-this-instance` / `profile-not-for-this-instance` unless the
@@ -31,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 HARNESS = HERE.parent
 sys.path.append(str(HARNESS))
 import buildlayout  # noqa: E402  where the build put each program
+import renamed_environment  # the one old/new setting map
 FAILURES, PASSED = [], []
 
 REFUSALS = ("instance-not-explicit", "instance-env-persistent", "game-not-for-this-instance",
@@ -47,10 +48,10 @@ def exe(name: str) -> Path:
 
 
 def run(probe: str, args: list[str], tmp: Path, env_extra: dict[str, str] | None = None) -> tuple[int, str]:
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_GAME_PATH",
-                        "HOUSECARL_HARNESS_TEST_PERSISTED_INSTANCE")}
-    env["HOUSECARL_HARNESS_CONFIG"] = str(tmp / "harness.json")
+    absent = {'SKYWRIGHT_MO2_INSTANCE', 'SKYWRIGHT_MO2_PROFILE', 'SKYWRIGHT_TEST_PERSISTED_INSTANCE', 'SKYWRIGHT_GAME_PATH'}
+    absent.update(renamed_environment.NAMES[n] for n in tuple(absent))
+    env = {k: v for k, v in os.environ.items() if k not in absent}
+    env["SKYWRIGHT_HARNESS_CONFIG"] = str(tmp / "harness.json")
     env["SKYWRIGHT_RUNLOG_DIR"] = str(tmp / "runlog")
     env.update(env_extra or {})
     try:
@@ -96,8 +97,8 @@ def main() -> int:
         code, out = run("switchprobe", ["--instance", spelled], tmp)
         check(not refusals_in(out) and "load order:" in out, "K2 switchprobe: --instance = config instance (other spelling) -> config game/profile used, no refusal",
               f"exit {code}\n{out[-1500:]}")
-        code, out = run("geoprobe", [], tmp, {"HOUSECARL_MO2_INSTANCE": cfg_inst.as_posix()})
-        check(not refusals_in(out), "K2 geoprobe: HOUSECARL_MO2_INSTANCE = config instance -> config game/profile used, no refusal",
+        code, out = run("geoprobe", [], tmp, {"SKYWRIGHT_MO2_INSTANCE": cfg_inst.as_posix()})
+        check(not refusals_in(out), "K2 geoprobe: SKYWRIGHT_MO2_INSTANCE = config instance -> config game/profile used, no refusal",
               f"exit {code}\n{out[-1500:]}")
 
         # K3 — another instance with no game: the config's game belongs to the config's instance and is withheld.
@@ -106,9 +107,9 @@ def main() -> int:
         check(code == 2 and refusals_in(out) == ["game-not-for-this-instance"],
               "K3 switchprobe: other --instance, no --game -> refused game-not-for-this-instance",
               f"exit {code}\n{out[-1500:]}")
-        code, out = run("geoprobe", [], tmp, {"HOUSECARL_MO2_INSTANCE": other_inst.as_posix()})
+        code, out = run("geoprobe", [], tmp, {"SKYWRIGHT_MO2_INSTANCE": other_inst.as_posix()})
         check(code == 2 and refusals_in(out) == ["game-not-for-this-instance"],
-              "K3 geoprobe: other HOUSECARL_MO2_INSTANCE, no game -> refused game-not-for-this-instance",
+              "K3 geoprobe: other SKYWRIGHT_MO2_INSTANCE, no game -> refused game-not-for-this-instance",
               f"exit {code}\n{out[-1500:]}")
 
         # K4 — another instance with a game but no profile: the config's profile is withheld the same way.
@@ -122,9 +123,9 @@ def main() -> int:
                                         "--profile", "OtherProf"], tmp)
         check(not refusals_in(out) and "load order:" in out, "K5 switchprobe: --instance, --game, --profile all given -> no refusal",
               f"exit {code}\n{out[-1500:]}")
-        code, out = run("geoprobe", [], tmp, {"HOUSECARL_MO2_INSTANCE": other_inst.as_posix(),
-                                               "HOUSECARL_GAME_PATH": other_game.as_posix(),
-                                               "HOUSECARL_MO2_PROFILE": "OtherProf"})
+        code, out = run("geoprobe", [], tmp, {"SKYWRIGHT_MO2_INSTANCE": other_inst.as_posix(),
+                                               "SKYWRIGHT_GAME_PATH": other_game.as_posix(),
+                                               "SKYWRIGHT_MO2_PROFILE": "OtherProf"})
         check(not refusals_in(out), "K5 geoprobe: instance, game, profile all in the environment -> no refusal",
               f"exit {code}\n{out[-1500:]}")
 
@@ -156,7 +157,7 @@ def main() -> int:
         # K7 — a probe that requires its GAME before its instance (corridorprobe) and is given neither: the refusal
         # still names the missing instance, not the game. The unchanged tree read the config's game folder.
         code, out = run("corridorprobe", ["map", "SomeCell"], tmp)
-        check(code == 2 and refusals_in(out) == ["instance-not-explicit"] and "HOUSECARL_GAME_PATH" in out,
+        check(code == 2 and refusals_in(out) == ["instance-not-explicit"] and "SKYWRIGHT_GAME_PATH" in out,
               "K7 corridorprobe: game required first, no instance -> refused instance-not-explicit (and says how to name the game)",
               f"exit {code}\n{out[-1500:]}")
 
@@ -165,33 +166,33 @@ def main() -> int:
         # caught by the game/profile withholding). The unchanged tree read the config's instance.
         (tmp / "harness.json").write_text(json.dumps({"instance": cfg_inst.as_posix()}), encoding="utf-8")
         for probe in ("switchprobe", "geoprobe"):
-            code, out = run(probe, [], tmp, {"HOUSECARL_GAME_PATH": other_game.as_posix(),
-                                             "HOUSECARL_MO2_PROFILE": "CfgProf"})
+            code, out = run(probe, [], tmp, {"SKYWRIGHT_GAME_PATH": other_game.as_posix(),
+                                             "SKYWRIGHT_MO2_PROFILE": "CfgProf"})
             check(code == 2 and refusals_in(out) == ["instance-not-explicit"],
                   f"K9 {probe}: game and profile named, instance not -> refused instance-not-explicit",
                   f"exit {code}\n{out[-1500:]}")
 
-        # K10 — HOUSECARL_MO2_INSTANCE counts only when set for THIS run. A value equal to the one persisted at User or
+        # K10 — SKYWRIGHT_MO2_INSTANCE counts only when set for THIS run. A value equal to the one persisted at User or
         # Machine level is a default by another name: refused instance-env-persistent. The persisted value is faked
-        # through the HOUSECARL_HARNESS_TEST_PERSISTED_INSTANCE seam (it can only add a persisted value), so nothing is
+        # through the SKYWRIGHT_TEST_PERSISTED_INSTANCE seam (it can only add a persisted value), so nothing is
         # written to the registry. The tree before this rule accepted it.
-        run_env = {"HOUSECARL_MO2_INSTANCE": other_inst.as_posix(), "HOUSECARL_GAME_PATH": other_game.as_posix(),
-                   "HOUSECARL_MO2_PROFILE": "OtherProf"}
+        run_env = {"SKYWRIGHT_MO2_INSTANCE": other_inst.as_posix(), "SKYWRIGHT_GAME_PATH": other_game.as_posix(),
+                   "SKYWRIGHT_MO2_PROFILE": "OtherProf"}
         for level in ("User", "Machine"):
             code, out = run("geoprobe", [], tmp, {**run_env,
-                                                  "HOUSECARL_HARNESS_TEST_PERSISTED_INSTANCE": f"{level}={other_inst.as_posix()}"})
+                                                  "SKYWRIGHT_TEST_PERSISTED_INSTANCE": f"{level}={other_inst.as_posix()}"})
             check(code == 2 and refusals_in(out) == ["instance-env-persistent"] and "--instance" in out,
                   f"K10 geoprobe: instance variable equals the {level}-level value -> refused instance-env-persistent",
                   f"exit {code}\n{out[-1500:]}")
         # K11 — the per-run handoff (evalrun's child_env) keeps working: a persisted value that differs from the run's.
         code, out = run("geoprobe", [], tmp, {**run_env,
-                                              "HOUSECARL_HARNESS_TEST_PERSISTED_INSTANCE": f"User={cfg_inst.as_posix()}"})
+                                              "SKYWRIGHT_TEST_PERSISTED_INSTANCE": f"User={cfg_inst.as_posix()}"})
         check(not refusals_in(out), "K11 geoprobe: run value differs from the persisted one -> accepted, no refusal",
               f"exit {code}\n{out[-1500:]}")
         # K12 — --instance on the command line wins over a persisted variable: no refusal.
         code, out = run("switchprobe", ["--instance", other_inst.as_posix(), "--game", other_game.as_posix(),
                                         "--profile", "OtherProf"], tmp,
-                        {**run_env, "HOUSECARL_HARNESS_TEST_PERSISTED_INSTANCE": f"User={other_inst.as_posix()}"})
+                        {**run_env, "SKYWRIGHT_TEST_PERSISTED_INSTANCE": f"User={other_inst.as_posix()}"})
         check(not refusals_in(out) and "load order:" in out,
               "K12 switchprobe: --instance given, variable persisted -> flag used, no refusal", f"exit {code}\n{out[-1500:]}")
 

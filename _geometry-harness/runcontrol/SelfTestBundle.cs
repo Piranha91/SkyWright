@@ -110,7 +110,7 @@ public static partial class SelfTestFinalize
             if (wire?.Env is { } env && !args.Contains("--reader-env"))
             {
                 // the default instance: the four variables, and the instance built before the reader starts
-                if (string.Join(",", env.Keys) != "HOUSECARL_DATA_DIR,HouseCarl__DataDir,HouseCarl__ModsDir,HouseCarl__ProfileDir") return $"reader environment: {string.Join(",", env.Keys)}";
+                if (string.Join(",", env.Keys) != "SKYWRIGHT_DATA_DIR,HOUSECARL_DATA_DIR,HouseCarl__DataDir,HouseCarl__ModsDir,HouseCarl__ProfileDir") return $"reader environment: {string.Join(",", env.Keys)}";
             }
             else if (wire?.Env is { } given && PyJson.Dumps(given) != "{\"HouseCarl__DataDir\": \"names-instance/Data\", \"HOUSECARL_DATA_DIR\": \"names-instance/data\"}")
                 return $"reader environment: {PyJson.Dumps(given)}";

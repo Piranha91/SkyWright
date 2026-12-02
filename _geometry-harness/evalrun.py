@@ -7,7 +7,7 @@ What this is for. An evaluation is planned, run, finalized and bundled by the bu
 rules, and `runcontrol verify-bundle`, which recomputes every hash from the bundle-relative paths. One command stays here
 until it is ported: `enrich`, which adds evidence derived after measurement to a bundle (record rows, names, the reversed
 order's record view, an order sweep's geometry); it checks the bundle with `runcontrol verify-bundle` before and after it
-writes (HOUSECARL_RUNCONTROL, else this checkout's build).
+writes (SKYWRIGHT_RUNCONTROL, else this checkout's build).
 `configuration_fingerprint` gives the Python tools that need the configuration identity its owner's answer: it asks
 `runcontrol fingerprint` (`_shared/Configuration.cs`'s ConfigurationIdentity.Compute); no Python spells the rule.
 `docs/evaluation-bundle.md` is the contract.
@@ -30,6 +30,7 @@ sys.path.insert(0, str(HERE.parent / "scripts"))
 from runlog import Run, no_window  # noqa: E402
 
 sys.path.insert(0, str(HERE))
+from renamed_environment import read as environment  # noqa: E402
 
 # Exit codes, spelled once.
 EXIT_OK = 0
@@ -232,16 +233,16 @@ def verify_quiet(d: Path) -> tuple[int | None, str | None]:
 
 
 #: The names enrichment's record reader when --reader-cmd names none (a command line, as --reader-cmd takes).
-READER_ENV = "HOUSECARL_RECORD_READER_CMD"
+READER_ENV = "SKYWRIGHT_RECORD_READER_CMD"
 
 
 def default_reader_cmd(explicit: str | None) -> tuple[str | None, str]:
-    """The record reader the names enrichment starts: --reader-cmd, else HOUSECARL_RECORD_READER_CMD. Returns (command,
+    """The record reader the names enrichment starts: --reader-cmd, else SKYWRIGHT_RECORD_READER_CMD. Returns (command,
     where it came from), or (None, one sentence why none). SkyWright's build holds no houseCARL program (the app and
     runcontrol run houseCARL's code in process), so without a named reader this controller has none to start."""
     if explicit:
         return explicit, "--reader-cmd"
-    env = (os.environ.get(READER_ENV) or "").strip()
+    env = (environment(READER_ENV) or "").strip()
     if env:
         return env, READER_ENV
     return None, (f"no record reader was given; pass --reader-cmd (or set {READER_ENV}) with the houseCARL server "
@@ -309,7 +310,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--reader-cmd", help="names: the houseCARL MCP server command line to read records with (default: "
                                         f"{READER_ENV}; with neither the names step is refused)")
     p.add_argument("--reader-env", action="append", metavar="KEY=VALUE",
-                   help="names: an environment variable for the reader, such as a private HOUSECARL_DATA_DIR")
+                   help="names: an environment variable for the reader, such as SKYWRIGHT_DATA_DIR (HOUSECARL_DATA_DIR for an external reader)")
     p.add_argument("--mod-name", action="append", metavar="PLUGIN=NAME", help="names: a mod's declared ordinary name")
     p.set_defaults(fn=cmd_enrich)
     return ap

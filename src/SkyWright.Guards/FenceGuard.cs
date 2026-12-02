@@ -135,6 +135,121 @@ internal static class FenceGuard
 
     static readonly string[] SkillNames = ["evaluation-reporting", "world-edit-compatibility"];
 
+    // These are external contracts, retained history, or the named owners/tests of refusal. No whole test tree
+    // is exempt: a new old-name read in a different file fails, and removing the last use makes an entry stale.
+    static readonly Crossing[] RetainedNames =
+    [
+        new("_geometry-harness/differential-sweep.ps1", ["HOUSECARL_MO2_INSTANCE"], "old-only instance refusal before starting a sweep", "retained"),
+        new("src/SkyWright.RunLog/RunStore.cs", [".houseCARL-tmp"], "sweeps abandoned legacy snapshot temps only in the selected active store", "retained"),
+        new("src/SkyWright.Engine.Tests/RunStoreBoundTests.cs", [".houseCARL-tmp"], "old snapshot temps are swept and recent temps remain", "retained"),
+        new("SkyWright.sln", ["path:external/houseCARL"], "three existing pinned projects needed by external-server tests/generator", "stage 5"),
+        new("_geometry-harness/workbench.tests/ExistingPluginWriteTests.cs", ["path:houseCARL"], "banned-word assertion proves owned replies never expose the old tool label", "retained"),
+        new("_geometry-harness/_shared/HousecarlLaunch.cs", ["WB_HOUSECARL_LAUNCH"], "installed external server launch contract", "retained"),
+        new("_geometry-harness/bundleenrich.py", ["HOUSECARL_DATA_DIR", "HOUSECARL_NEXUS_CATALOG_DIR"], "external reader environment and catalogue", "retained"),
+        new("_geometry-harness/evalrun.py", ["HOUSECARL_DATA_DIR"], "help explicitly identifies the external reader setting", "retained"),
+        new("_geometry-harness/runcontrol/NamesEnrichment.cs", ["HOUSECARL_DATA_DIR", "HOUSECARL_NEXUS_CATALOG_DIR"], "external catalogue location", "retained"),
+        new("_geometry-harness/runcontrol/PrivateInstance.cs", ["HOUSECARL_DATA_DIR"], "explicit environment producer supports the external reader too", "retained"),
+        new("_geometry-harness/runcontrol/Program.cs", ["WB_HOUSECARL_LAUNCH"], "external server client launch", "retained"),
+        new("_geometry-harness/runcontrol/RecordReader.cs", ["HOUSECARL_DATA_DIR"], "passes old-only setting to the owned reader's specific refusal", "retained"),
+        new("_geometry-harness/runcontrol/SelfTestBundle.cs", ["HOUSECARL_DATA_DIR", "HOUSECARL_NEXUS_CATALOG_DIR"], "external reader/catalogue and dual environment producer assertions", "retained"),
+        new("_geometry-harness/runcontrol/SelfTestBundleDefault.cs", ["HOUSECARL_NEXUS_CATALOG_DIR"], "external catalogue fixture", "retained"),
+        new("_geometry-harness/runcontrol/SelfTestIdentity.cs", ["HOUSECARL_DATA_DIR", "HOUSECARL_EVAL_SETTINGS"], "negative control proves module settings do not affect the owned identity", "retained"),
+        new("_geometry-harness/runcontrol/known-answers/bundle.json", ["HOUSECARL_DATA_DIR"], "expected explicit external-reader environment", "retained"),
+        new("_geometry-harness/runcontrol/known-answers/rows.json", ["HOUSECARL_DATA_DIR"], "expected explicit external-reader environment", "retained"),
+        new("_geometry-harness/tests/fixtures/old-bundles/lab-record-rows/plan.json", ["HOUSECARL_PRIMITIVE_SOLIDITY"], "hashed historical bundle checked without rewriting it", "retained"),
+        new("_geometry-harness/tests/fixtures/old-bundles/lab-record-rows/registry/check-registry.json", ["HOUSECARL_GAME_PATH", "HOUSECARL_MO2_INSTANCE", "HOUSECARL_MO2_PROFILE", "HOUSECARL_PRIMITIVE_SOLIDITY"], "hashed historical bundle checked without rewriting it", "retained"),
+        new("_geometry-harness/tests/test_evalrun.py", ["HOUSECARL_EVAL_SETTINGS"], "negative module-setting control", "retained"),
+        new("_geometry-harness/tests/test_plan_paths.py", ["HOUSECARL_EVAL_SETTINGS"], "negative module-setting control", "retained"),
+        new("_geometry-harness/tests/test_extraction_scratch.py", ["HOUSECARL_DATA_DIR"], "real old-only scratch refusal and legacy preservation proof", "retained"),
+        new("_geometry-harness/workbench.tests/ManualModeTests.cs", ["WB_HOUSECARL_LAUNCH"], "external launch tests", "retained"),
+        new("_geometry-harness/workbench.tests/StateToolsTests.cs", ["HOUSECARL_DATA_DIR", "WB_HOUSECARL_LAUNCH", "houseCARL.user.json"], "tests start the actual pinned external server", "retained"),
+        new("_geometry-harness/workbench.tests/test_real_data.py", ["HOUSECARL_RUNLOG_DIR"], "coordinator-owned runner isolates both owned and external stores", "coordinator migrates after unit 4"),
+        new("_geometry-harness/workbench/Launcher.cs", ["WB_HOUSECARL_LAUNCH"], "external server launch", "retained"),
+        new("docs/run-coverage.json", ["HOUSECARL_DATA_DIR", "HOUSECARL_REEL_FONT", "HOUSECARL_RUN_EVENTS", "WB_HOUSECARL_LAUNCH"], "external reader/module/launch contracts and pinned run-event standard provenance", "retained"),
+        new("scripts/runlog.py", ["HOUSECARL_DATA_DIR", "HOUSECARL_RUNLOG_DIR", "HOUSECARL_SESSION_ID"], "accepted selected-store refusal/notice policy owner", "retained"),
+        new("scripts/test_runlog_store.py", ["HOUSECARL_DATA_DIR", "HOUSECARL_RUNLOG_DIR", "HOUSECARL_SESSION_ID"], "selected-store and untouched legacy-store policy tests", "retained"),
+        new("src/SkyWright.Engine.Tests/RunLogMoveTests.cs", ["HOUSECARL_SESSION_ID"], "isolates the historical run-log oracle from inherited external session", "retained"),
+        new("src/SkyWright.Engine.Tests/RunStoreBoundTests.cs", ["HOUSECARL_RUNLOG_DIR", "HOUSECARL_SESSION_ID"], "selected-store refusal/notice tests", "retained"),
+        new("src/SkyWright.Engine.Tests/RunStoreLocationTests.cs", ["HOUSECARL_DATA_DIR", "HOUSECARL_RUNLOG_DIR", "HOUSECARL_SESSION_ID"], "selected-store and untouched legacy-store policy tests", "retained"),
+        new("src/SkyWright.RunLog/RunPaths.cs", ["HOUSECARL_DATA_DIR", "HOUSECARL_RUNLOG_DIR", "HOUSECARL_SESSION_ID"], "accepted selected-store refusal/notice policy owner", "retained"),
+        new("src/SkyWright.RunLog/RenamedEnvironment.cs", global::SkyWright.RunLog.RenamedEnvironment.Names.Values.ToArray(), "one C# old-name refusal table", "retained"),
+        new("_geometry-harness/renamed_environment.py", global::SkyWright.RunLog.RenamedEnvironment.Names.Values.ToArray(), "one Python old-name refusal table", "retained"),
+        new("src/SkyWright.Engine.Tests/RenamedEnvironmentTests.cs", ["HOUSECARL_RECORD_READER_CMD", "HOUSECARL_RUNLOG_DIR", "HOUSECARL_SESSION_ID", "WB_HOUSECARL_LAUNCH"], "refusal and external/selected-store boundary tests", "retained"),
+        new("_geometry-harness/tests/test_renamed_environment.py", ["HOUSECARL_DATA_DIR", "HOUSECARL_EVALRUN_TEST_HARNESS", "HOUSECARL_HARNESS_CONFIG", "HOUSECARL_MO2_INSTANCE", "HOUSECARL_RUNCONTROL", "HOUSECARL_TEST_OVERLAPPROBE", "HOUSECARL_VERIFY_MASK_CACHE", "houseCARL.user.json"], "real command/selector refusal and untouched legacy settings proof", "retained"),
+        new("Directory.Build.props", ["path:external/houseCARL", "path:integration/housecarl"], "explicit pinned build input and integration-module output layout", "pin input leaves in stage 5"),
+        new("scripts/build.ps1", ["path:external/houseCARL", "path:integration/housecarl"], "explicit pinned generator and separate integration-module build", "pin input leaves in stage 5"),
+        new("docs/run-coverage.json", ["path:external/houseCARL", "path:integration/housecarl"], "pinned standard provenance and named module entry points", "retained"),
+        new("src/SkyWright.Guards/HarnessSuitesGuard.cs", ["path:integration/housecarl"], "existing observer of the module's own suites", "retained"),
+        new("src/SkyWright.Guards/RegistryGuards.cs", ["path:houseCARL"], "existing pinned generator path component", "stage 5"),
+        new("_geometry-harness/_shared/HousecarlLaunch.cs", ["path:housecarl"], "installed client's external server key, not an owned data folder", "retained"),
+        new("_geometry-harness/bundleenrich.py", ["path:houseCARL"], "external Nexus catalogue root", "retained"),
+        new("_geometry-harness/runcontrol/NamesEnrichment.cs", ["path:houseCARL"], "external Nexus catalogue root", "retained"),
+        new("_geometry-harness/runcontrol/SelfTestIdentity.cs", ["HOUSECARL_", "path:user/houseCARL", "path:user/houseCARL/houseCARL.evaluation.json", "path:with %LOCALAPPDATA%/houseCARL"], "clears inherited external settings and plants ignored module settings in the legacy root", "retained"),
+        new("_geometry-harness/runcontrol/SelfTestPlan.cs", ["HOUSECARL_"], "removes inherited external settings from a controlled child", "retained"),
+        new("_geometry-harness/tests/fixtures/old-bundles/lab-record-rows/plan.json", ["path:S:/Dev/houseCARL/_claude/runs/2026-10-03-reach-refusals-to-zero/data/primitive-solidity.json", "path:primitiveSolidity in S:/Dev/houseCARL/_claude/harness/harness.local.json"], "exact paths in the hashed historical bundle", "retained"),
+        new("_geometry-harness/tests/test_evalrun.py", ["path:houseCARL"], "plants the ignored module settings folder", "retained"),
+        new("_geometry-harness/tests/test_extraction_scratch.py", ["HOUSECARL_", "path:houseCARL"], "sanitizes child settings and seeds untouched legacy scratch", "retained"),
+        new("_geometry-harness/tests/test_run_records.py", ["path:houseCARL"], "existing pinned coverage-manifest path component", "stage 5"),
+        new("_geometry-harness/workbench.tests/BuildLayoutTests.cs", ["path:houseCARL"], "asserts the test-only server is the pinned external build", "retained"),
+        new("_geometry-harness/workbench.tests/InProcessNamesTests.cs", ["path:houseCARL"], "external server's initialize name in the comparison transcript", "retained"),
+        new("_geometry-harness/workbench.tests/LauncherUiTests.cs", ["path:houseCARL"], "visible external-server mode label", "retained"),
+        new("_geometry-harness/workbench.tests/ProbeHelpTests.cs", ["path:houseCARL"], "banned visible word plant, not an output folder", "retained"),
+        new("_geometry-harness/workbench.tests/StateToolsTests.cs", ["path:housecarl"], "explicit external-server mode", "retained"),
+        new("_geometry-harness/workbench.tests/test_real_data.py", ["HOUSECARL_"], "coordinator-owned runner removes inherited settings before choosing isolated stores", "retained"),
+        new("_geometry-harness/workbench/HousecarlMode.cs", ["path:housecarl"], "explicit external-server mode token", "retained"),
+        new("_geometry-harness/workbench/Launcher.cs", ["path:housecarl"], "explicit external-server mode token", "retained"),
+        new("_geometry-harness/workbench/LauncherView.cs", ["path:housecarl"], "explicit external-server mode token", "retained"),
+        new("_geometry-harness/workbench/NavRepairLane.cs", ["path:houseCARL"], "existing internal patch-route discriminator; ownership still uses the marker owner", "retained"),
+        new("scripts/runlog.py", ["path:houseCARL"], "legacy-store refusal owner", "retained"),
+        new("scripts/test_runlog_store.py", ["path:houseCARL"], "seeded legacy-store preservation proof", "retained"),
+        new("src/SkyWright.Engine.Tests/RunStoreLocationTests.cs", ["path:houseCARL"], "seeded legacy-store preservation proof", "retained"),
+        new("src/SkyWright.RunLog/RunPaths.cs", ["path:houseCARL"], "legacy-store refusal owner", "retained"),
+        new("src/SkyWright.Patch/ReadSentences.cs", ["path:https:/github.com/Avick3110/houseCARL/blob/main/docs/dialogue.md", "path:https:/github.com/Avick3110/houseCARL/blob/main/docs/facegen.md"], "links to the original external documentation", "retained"),
+        new("_geometry-harness/tests/test_renamed_environment.py", ["HOUSECARL_"], "sanitizes inherited settings before real old-only/new-only/both command tests", "retained"),
+    ];
+
+    internal static IEnumerable<Finding> OldNamesIn(string rel, string kind, string text)
+    {
+        var literals = kind switch
+        {
+            ".py" => PythonParts(text).Literals,
+            ".cs" or ".json" => CSharpParts(text).Literals,
+            _ => text.Split('\n').Select((s, i) => (Line: i + 1, Text: s))
+                .Where(x => !x.Text.TrimStart().StartsWith('#')).ToList(),
+        };
+        foreach (var (line, value) in literals)
+        {
+            foreach (Match match in Regex.Matches(value, @"(?:WB_)?HOUSECARL_[A-Z0-9_]*|houseCARL\.user\.json|\.house[cC][aA][rR][lL]-tmp|housecarl-(?:runlog|input)/"))
+                yield return new(rel, line, match.Value, "old app spelling");
+            // A path assembled from components is detected too (a literal "houseCARL"). The two existing source
+            // roots get stable tokens; every other path or component is listed by its complete normalized literal.
+            string path = Regex.Replace(value.Replace('\\', '/'), "/+", "/");
+            if (!Regex.IsMatch(path, @"(?:^|/)housecarl(?:/|$)|housecarl-data", RegexOptions.IgnoreCase)) continue;
+            string name = Regex.IsMatch(path, @"integration/housecarl(?:/|$)", RegexOptions.IgnoreCase) ? "integration/housecarl"
+                : Regex.IsMatch(path, @"external/housecarl(?:/|$)", RegexOptions.IgnoreCase) ? "external/houseCARL" : path;
+            yield return new(rel, line, "path:" + name, "old data path or component");
+        }
+    }
+
+    // Scope: executable/config inputs outside the integration module; Markdown and module settings require review.
+    internal static (List<Finding> Findings, List<string> Problems) ScanNames(string root, string module, Crossing[] retained)
+    {
+        var found = new List<Finding>();
+        foreach (var file in Walk(root, Path.Combine(root, module)))
+        {
+            string rel = Norm(Path.GetRelativePath(root, file)), kind = Path.GetExtension(file).ToLowerInvariant();
+            // The observer itself must spell every token it detects and every exact exception above.
+            if (rel == "src/SkyWright.Guards/FenceGuard.cs" || !Read.Contains(kind)) continue;
+            found.AddRange(OldNamesIn(rel, kind, File.ReadAllText(file)));
+        }
+        var problems = new List<string>();
+        foreach (var entry in retained)
+            foreach (var name in entry.Names)
+                if (!found.Any(f => Same(f.File, entry.File) && f.Name == name))
+                    problems.Add($"the retained old name {entry.File} [{name}] matches nothing; remove its stale exception");
+        return (found, problems);
+    }
+
     public static int RunGuard(string[] args)
     {
         Console.WriteLine("================================================================");
@@ -178,6 +293,14 @@ internal static class FenceGuard
         foreach (var f in inside.Except(insideListed)) Check(false, SkillSentence(f, inside: true));
         var plantLines = outside.Where(f => ListedIn(SkyWright.TestPlants, f)).ToList();
         int skillNamed = outsideListed.Count - plantLines.Count + insideListed.Count;
+        Console.WriteLine("  name scope executable/config inputs outside integration/housecarl; Markdown and module settings require separate review");
+        Console.WriteLine("  name observer src/SkyWright.Guards/FenceGuard.cs — defines the forbidden spellings and exact exceptions");
+        foreach (var retained in RetainedNames)
+            Console.WriteLine($"  retained  {retained.File} [{string.Join(", ", retained.Names)}] — {retained.Why}; {retained.Step}");
+        var (oldNames, nameProblems) = ScanNames(repo, SkyWright.Module, RetainedNames);
+        foreach (var p in nameProblems) Check(false, p);
+        foreach (var f in oldNames.Where(f => !ListedIn(RetainedNames, f)))
+            Check(false, $"{f.File}:{f.Line} uses {f.Name}; use the SkyWright name or record this exact external/history/test boundary with its reason.");
         Console.WriteLine(fail == 0
             ? $"\n  fence: holds ({listed.Count} references on the named crossing list; {skillNamed} reads on the named skill lists; "
               + $"{(SkyWright.TestPlants ?? []).Length} test plant ({plantLines.Count} lines), not a read)"
@@ -664,6 +787,24 @@ internal static class FenceGuard
             Touch("app/clean.py", "\"\"\"tool.py is mentioned in a docstring\"\"\"\n# and import tool in a comment\nimport base\nx = 'base.py'\n");
             Touch("app/Clean.cs", "// tool.py in a comment\n/* probe too */ var s = \"base.py\";\n");
             var cfg = new Config("mod/m", [], [], SkillReadsInside: []);
+            Touch("app/old-setting.py", "chosen = 'HOUSECARL_RUNCONTROL'\n");
+            var (oldNames, _) = ScanNames(root, "mod/m", []);
+            yield return (oldNames.Any(f => f.File == "app/old-setting.py" && f.Line == 1 && f.Name == "HOUSECARL_RUNCONTROL"), "a planted old app setting fails through the real source traversal");
+            File.Delete(Path.Combine(root, "app/old-setting.py"));
+            foreach (var (file, source, name) in new[]
+            {
+                ("app/old-prefix.py", "key = 'HOUSECARL_' + suffix\n", "HOUSECARL_"),
+                ("app/old-path.cs", "var p = @\"C:\\state\\houseCARL\\viewprobe-extract\";\n", "path:C:/state/houseCARL/viewprobe-extract"),
+                ("app/old-component.cs", "var p = Path.Combine(local, \"houseCARL\", \"runs\");\n", "path:houseCARL"),
+            })
+            {
+                Touch(file, source);
+                var (planted, _) = ScanNames(root, "mod/m", []);
+                yield return (planted.Any(f => f.File == file && f.Name == name), "a planted old prefix/path/component fails: " + file);
+                File.Delete(Path.Combine(root, file));
+            }
+            var (cleanNames, _) = ScanNames(root, "mod/m", []);
+            yield return (cleanNames.Count == 0, "removing the planted old setting restores the name fence");
             var (f0, p0, _) = Scan(root, cfg);
             yield return (f0.Count == 0 && p0.Count == 0, "a tree whose outside mentions the module only in comments and docstrings, and whose module imports outside code, holds: " + Describe(f0, p0));
 

@@ -43,10 +43,10 @@ public sealed class DoorsNearPanelTests
             Assert.Equal(new[] { DoorWorld.DoorA.ToString() }, (await src.DoorsNearCountedAsync(DoorWorld.House, ContextRead.DoorRadius)).Doors);
             var patch = ModKey.FromNameAndExtension("HcWbDoorsPatch.esp");
             var added = new FormKey(patch, 0x800);
-            var dir = Path.Combine(w.Instance, "mods", "houseCARL - HcWbDoorsPatch");
+            var dir = Path.Combine(w.Instance, "mods", "SkyWright - HcWbDoorsPatch");
             Directory.CreateDirectory(dir);
             WritePatch(Path.Combine(dir, patch.FileName), (added, new P3Float(0, 150, 0)));
-            File.AppendAllText(Path.Combine(w.Instance, "profiles", "Default", "modlist.txt"), "+houseCARL - HcWbDoorsPatch\r\n");
+            File.AppendAllText(Path.Combine(w.Instance, "profiles", "Default", "modlist.txt"), "+SkyWright - HcWbDoorsPatch\r\n");
             File.AppendAllText(Path.Combine(w.Instance, "profiles", "Default", "plugins.txt"), "*" + patch.FileName + "\r\n");
             File.AppendAllText(Path.Combine(w.Instance, "profiles", "Default", "loadorder.txt"), patch.FileName + "\r\n");
             var enabled = (await src.DoorsNearCountedAsync(DoorWorld.House, ContextRead.DoorRadius)).Doors;

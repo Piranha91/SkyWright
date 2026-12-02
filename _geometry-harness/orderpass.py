@@ -133,7 +133,7 @@ def main(argv=None, resolve=None):
         targets = [p["name"] for p in m["plugins"] if not p["baseGame"] and (p["interior"] or p["exterior"]) and not p["error"]]
         cap = a.route_cap_targets or len(targets)
         (out / "route-targets.json").write_text(json.dumps({"reached": targets[:cap], "notReached": targets[cap:]}, indent=1), encoding="utf-8")
-        route_env = {"HOUSECARL_MO2_INSTANCE": a.instance, "HOUSECARL_MO2_PROFILE": a.profile, "HOUSECARL_MO2_GAME": a.game, "HOUSECARL_GAME_PATH": a.game}
+        route_env = {"SKYWRIGHT_MO2_INSTANCE": a.instance, "SKYWRIGHT_MO2_PROFILE": a.profile, "SKYWRIGHT_GAME_PATH": a.game}
         run("route", "blockprobe", (["--order", a.order] if a.order else []) + targets[:cap] + ["--rows", str(out / "route.json")], env=route_env)
         records_stage(a, out, m, stages, record, save)
     finally:

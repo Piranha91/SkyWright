@@ -29,8 +29,8 @@ public sealed class HousecarlLibraryTests : IClassFixture<TiltedRefWorld>
         await using var w = Open(o);
         var after = Drawn with { Position = new Vec3(640f, -256f, 64f) };
         var answer = await w.CommitAsync(new[] { new PendingEdit(TiltedRefWorld.Ref, Drawn, after) }, "WbLib", dryRun: false);
-        var esp = Path.Combine(o, "houseCARL - WbLib", "WbLib.esp");
-        Assert.True(File.Exists(esp), $"no patch at {esp}; houseCARL said: {answer}");
+        var esp = Path.Combine(o, "SkyWright - WbLib", "WbLib.esp");
+        Assert.True(File.Exists(esp), $"no patch at {esp}; SkyWright said: {answer}");
         var (pos, _) = await w.ReadPlacementAsync(TiltedRefWorld.Ref.ToString(), source: esp);
         Assert.Equal(640f, pos.X, 3);
         var said = await w.RevertWrittenAsync(TiltedRefWorld.Ref, Path.GetDirectoryName(esp)!);
@@ -76,7 +76,7 @@ public sealed class HousecarlLibraryTests : IClassFixture<TiltedRefWorld>
         var lib = HousecarlLibrary.Open(Target(Output()), Path.Combine(_w.Root, "hcdata-closed"), TestCorpus.Path);
         lib.Dispose();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => lib.CallAsync(ToolNames.Records, new Dictionary<string, object?> { ["formids"] = new[] { TiltedRefWorld.Ref.ToString() } }));
-        Assert.Equal("houseCARL's housecarl_records was called after its profile was closed; open the profile again.", ex.Message);
+        Assert.Equal("SkyWright's housecarl_records was called after its profile was closed; open the profile again.", ex.Message);
     }
 
     /// <summary>What the server's argument shim did that a typed call cannot need: every parameter of the five tools has
@@ -96,7 +96,7 @@ public sealed class HousecarlLibraryTests : IClassFixture<TiltedRefWorld>
         Assert.Equal("SkyWright was asked to write into HcWbWorld.esm itself outside Write to; it writes into a plugin only from Write to in an " +
                      "edit scene with Allow editing on (under Advanced on the Start page), so write a new patch instead.", inPlace.Message);
         var bare = Assert.Throws<InvalidOperationException>(() => lib.Invoke(ToolNames.Records, new Dictionary<string, object?> { ["formids"] = TiltedRefWorld.Ref.ToString() }));
-        Assert.StartsWith("houseCARL's housecarl_records could not be given its formids (", bare.Message);
+        Assert.StartsWith("SkyWright's housecarl_records could not be given its formids (", bare.Message);
         Assert.DoesNotContain('\n', bare.Message);
         // a nested part houseCARL marks required (an op's formid) is houseCARL's own refusal, in one answer
         var said = lib.Invoke(ToolNames.Apply, new Dictionary<string, object?> { ["ops"] = new[] { new Dictionary<string, object?> { ["field_path"] = "Placement.Position", ["value"] = "1,2,3" } }, ["patch"] = "WbShim", ["dry_run"] = true });
@@ -107,9 +107,9 @@ public sealed class HousecarlLibraryTests : IClassFixture<TiltedRefWorld>
     public void An_assembly_that_is_not_a_file_is_one_sentence_and_the_builds_two_assemblies_are_files()
     {
         var ex = Assert.Throws<InvalidOperationException>(() => HousecarlLibrary.IdentityOf(""));
-        Assert.Equal("houseCARL's code is not a file this program can read (''), so what reads and writes cannot be named; reinstall SkyWright.", ex.Message);
+        Assert.Equal("SkyWright's code is not a file this program can read (''), so what reads and writes cannot be named; reinstall SkyWright.", ex.Message);
         Assert.True(File.Exists(typeof(SkyWright.Patch.LoadOrderService).Assembly.Location) && File.Exists(typeof(SkyWright.Core.WriteEngine).Assembly.Location),
-                    "the build's houseCARL assemblies are not files beside it");
+                    "the build's SkyWright assemblies are not files beside it");
     }
 
     [Fact]
@@ -143,6 +143,6 @@ public sealed class HousecarlLibraryTests : IClassFixture<TiltedRefWorld>
         Assert.Equal(HousecarlLibrary.IdentityOf(a), HousecarlLibrary.IdentityOf(b));
         using (var f = File.Open(b, FileMode.Open, FileAccess.ReadWrite)) { f.Seek(-1, SeekOrigin.End); int last = f.ReadByte(); f.Seek(-1, SeekOrigin.End); f.WriteByte((byte)(last ^ 0xFF)); }
         Assert.NotEqual(HousecarlLibrary.IdentityOf(a), HousecarlLibrary.IdentityOf(b));
-        Assert.StartsWith("in-process houseCARL ", HousecarlLibrary.Identity);
+        Assert.StartsWith("in-process SkyWright ", HousecarlLibrary.Identity);
     }
 }

@@ -138,7 +138,7 @@
  },
  "q42DemoBundle": {
   "path": null,
-  "env": "HOUSECARL_EVALRUN_DEMO_BUNDLE",
+  "env": "SKYWRIGHT_EVALRUN_DEMO_BUNDLE",
   "copiedFirst": true,
   "whyCopied": "verify-bundle WRITES verify.json into the directory it verifies, so the original Q42 artifact is never verified in place",
   "exit": 3,
