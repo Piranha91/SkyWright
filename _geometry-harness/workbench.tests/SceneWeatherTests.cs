@@ -42,7 +42,7 @@ public class SceneWeatherTests : IDisposable
         SceneWeather.Weathers.Clear(); SceneWeather.WeatherIds.Clear(); SceneWeather.RegionWeathers.Clear();
         SceneWeather.CellRegions.Clear(); SceneWeather.ClimateWeathers.Clear();
         SceneWeather.Requested = null; SceneWeather.Auto = true; SceneWeather.WorldClimate = null;
-        SceneWeather.Current = null; SceneWeather.ImageSpaceOff = false; SceneWeather.ExteriorOnly = false; SceneWeather.CloudsOn = false;
+        SceneWeather.Current = null; SceneWeather.ImageSpaceOff = false; SceneWeather.ExteriorOnly = false; SceneWeather.CloudsOn = SceneWeather.CloudsDefault;
     }
 
     public void Dispose() => Reset();
@@ -123,9 +123,10 @@ public class SceneWeatherTests : IDisposable
     {
         Order();
         SceneWeather.Resolve(interior: false, Cell);
-        string off = SceneWeather.Token;                      // the default: no clouds
-        SceneWeather.CloudsOn = true;
-        string on = SceneWeather.Token;
+        string on = SceneWeather.Token;                       // the default: clouds drawn
+        Assert.True(SceneWeather.CloudsDefault, "the sky's clouds are off by default; Piranha 2026-12-04 turned them on");
+        SceneWeather.CloudsOn = false;
+        string off = SceneWeather.Token;
         Assert.True(off != on, $"the sky with and without its clouds share an identity: {off}");
         Assert.EndsWith("+clouds-off", off);
         Assert.EndsWith("+clouds-on", on);
@@ -222,10 +223,12 @@ public class SceneWeatherTests : IDisposable
             Assert.Equal("area", Workbench.LauncherSettings.Load(path).Settings!.Weather);
             Assert.Null(Workbench.LauncherSettings.Save(path, s with { Weather = null }));
             Assert.DoesNotContain("weather", File.ReadAllText(path));        // Clear, the default, writes nothing
+            Assert.Null(Workbench.LauncherSettings.Save(path, s with { Weather = null, Clouds = false }));
+            Assert.False(Workbench.LauncherSettings.Load(path).Settings!.Clouds);   // turned off: remembered as off
             Assert.Null(Workbench.LauncherSettings.Save(path, s with { Weather = null, Clouds = true }));
-            Assert.True(Workbench.LauncherSettings.Load(path).Settings!.Clouds);
+            Assert.True(Workbench.LauncherSettings.Load(path).Settings!.Clouds);    // a file an older workbench wrote
             Assert.Null(Workbench.LauncherSettings.Save(path, s with { Weather = null, Clouds = null }));
-            Assert.DoesNotContain("clouds", File.ReadAllText(path));         // clouds off, the default, writes nothing
+            Assert.DoesNotContain("clouds", File.ReadAllText(path));         // clouds on, the default, writes nothing
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

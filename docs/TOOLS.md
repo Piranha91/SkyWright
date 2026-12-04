@@ -8497,7 +8497,7 @@ Modifiers (do not select a separate mode):
 - `--cells` — Set cells for this invocation; consult the linked parser for accepted values.
 - `--clear-bounds` — Set clear bounds for this invocation; consult the linked parser for accepted values.
 - `--clear-reach` — Set clear reach for this invocation; consult the linked parser for accepted values.
-- `--clouds` — Draw the weather's cloud layers in the sky: on or off (default off; the dome, sun, moons and stars stay).
+- `--clouds` — Draw the weather's cloud layers in the sky, each on its card of the game's clouds.nif: on or off (default on; off keeps the dome, sun, moons and stars).
 - `--conflicts` — Set conflicts for this invocation; consult the linked parser for accepted values.
 - `--depth-measurement` — With --planes-report: the same depth measurement without appearance work (only alpha-tested diffuses load; masks only for shapes with visible pixels).
 - `--depth-measurement-selftest` — Known answers for the depth-measurement mode's texture keep rule and mask rule; needs no instance or GL context.

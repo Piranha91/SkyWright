@@ -730,8 +730,8 @@ static class TexturedScene
                 renderer.SkyGradient = new SkyGradient(skyKeys.Select(k => new SkyGradientKey(k.El, new GlVec3(k.Color.X, k.Color.Y, k.Color.Z))).ToArray());
                 if (!SceneWeather.SkyGiven) renderer.ClearColor = renderer.SkyGradient.At(20f);
                 Console.WriteLine($"   weather sky: gradient of {skyKeys.Length} keys, horizon {skyKeys[0].Color:0.000}, 20 deg {renderer.SkyGradient.At(20f):0.000}, zenith {skyKeys[^1].Color:0.000}");
-                // The sky itself (SceneSky.cs): the dome by the gradient, the weather's cloud layers (--clouds on; off by
-                // default), the climate's sun, and the moons and stars at night. VP_SKY_OFF=1 keeps the plain background.
+                // The sky itself (SceneSky.cs): the dome by the gradient, the weather's cloud layers (on by default;
+                // --clouds off leaves them out), the climate's sun, and the moons and stars at night. VP_SKY_OFF=1 keeps the plain background.
                 if (Environment.GetEnvironmentVariable("VP_SKY_OFF") != "1")
                 {
                     // the cards the game draws each cloud layer on (meshes\sky\clouds.nif), read only when clouds are drawn
