@@ -283,27 +283,18 @@ order does not define either crashes its cell's load when its worldspace's large
 it loaded in game and draws nothing (measured 2026-11-16). Either way, remove it.
 
 **Search a patch hub's files by name, rather than reading a truncated list.** Most one-off patches
-live on a hub page holding hundreds of uploaded files, and `housecarl_nexus_mod files=true` has to
-cut that list to stay bounded. Put the hub in the local catalogue once — `housecarl_nexus_catalog
-add=<id>` — and then:
-
-- `housecarl_nexus_file_search terms='Second Great War|SGW'` finds the files whose names carry that
-  mod, across every catalogued hub, with the aliases you supply (the tool ships none: the community
-  spellings are yours to give). It never fetches, and it names the hubs it searched and any you
-  asked for that are not in the store.
-- `housecarl_nexus_catalog page=<id> offset=… limit=…` reads that hub's COMPLETE file list a window
-  at a time — the way to see an archived or optional variant the summary cut.
-
-Showing or seeding a page asks Nexus each time by default; the stored copy is served only when Nexus
-does not answer, and the answer's first line says which happened. The search never asks — it reads the
-store — so seed a hub before searching it, and read the coverage section for hubs it could not read.
+live on a hub page holding hundreds of uploaded files. Finding a patch on Nexus is not SkyWright's
+work: use SkySteward's `patch-discovery` skill, which keeps the hub pages in its Nexus catalogue
+(`nexuscatalog catalog add=<id>`), searches their file names and archive listings with the aliases
+you supply (`nexuscatalog search`), and records the search with what it could not read. That
+record is the patch-search file the review reel reads; the `evaluation-reporting` skill says how
+to pass it.
 
 **A hit is a lead, not a verdict.** The source exposes no per-file requirements at all, so the other
 mod names in a filename ("… - PCE - Second Great War - SFCO Patch" also names PCE and SFCO) are
 things to VERIFY against the load order, never resolved requirements. Two files that both match are
-two candidates; nothing collapses them. And when a page's own description says to use another mod
-instead, the catalogue reports that sentence with the page it points at — note it, then check that
-page yourself, because the author says which PAGE replaces this one and never which file.
+two candidates; nothing collapses them. Whether a page's own description says to use another mod
+instead is something you read on that page (SkySteward's `author-reading` skill); no search reports it.
 
 Locating a download proves neither that it applies to this load order nor that it repairs the
 conflict you found. The file still has to be adjudicated like any other plugin: what it contests,
@@ -312,8 +303,8 @@ which order it needs, and whether its own requirements are installed.
 **Read the patch's page for a stated load order before inferring one.** Patch authors often state
 the order their patch was built for ("Load order: A, then B, then this patch"; "load after";
 "must load before"), and some name the symptom the other order produces. That statement is the
-primary source on ordering; what the files show is the fallback. `housecarl_nexus_mod` with
-`description=true` returns the page text, by id or URL. When it states an order: evaluate and
+primary source on ordering; what the files show is the fallback. Read the page with SkySteward's
+`author-reading` skill, which prepares the whole page text and checks your quotations. When it states an order: evaluate and
 recommend that order, record where it came from (the page, the date you read it, and the versions
 the statement names or the patch's own version), and report anything the files disagree with as
 a disagreement between the author and the records, never by silently overriding the author. Check

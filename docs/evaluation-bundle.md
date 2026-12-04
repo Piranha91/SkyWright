@@ -14,8 +14,8 @@ from those reads, supplied media) is the houseCARL integration module's:
 describe them now point there.
 
 Related contracts: houseCARL's run-event contract (`standards/HOUSECARL_RUN_EVENTS.md` in houseCARL's own repository:
-lifecycle, timing, the run store) and its Nexus catalogue (`standards/HOUSECARL_NEXUS_CATALOG.md`: discovery
-evidence), and, in this checkout, `_geometry-harness/_shared/ConflictReport.cs` (findings, coverage, row identity),
+lifecycle, timing, the run store), SkySteward's Nexus page catalogue (`docs/NEXUS-CATALOG.md` in SkySteward's own
+repository: the stored pages mod names are read from, and the patch-search record's evidence), and, in this checkout, `_geometry-harness/_shared/ConflictReport.cs` (findings, coverage, row identity),
 `_geometry-harness/_shared/Configuration.cs` (`ConfigurationIdentity`, `CandidateFile`), `conflictdiff` (the credit
 rule and the verdict line), `_geometry-harness/ordersweep.py` (the candidate sweep and its classification). This
 document adds links between those; it does not define a second finding, configuration or elapsed time.

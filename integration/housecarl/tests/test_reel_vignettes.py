@@ -80,7 +80,7 @@ POLICY = {
     "stillReasons": {"effect": "effect", "record": "record", "cell": "cell", "state": "state", "navmesh": "navmesh",
                      "captureRefused": "captureRefused", "notDrawn": "notDrawn", "leftNotLoser": "leftNotLoser"},
     "actorTypes": ["Npc"], "disabledZ": -30000.0, "showValuesFields": ["Description", "Name"],
-    "patchSearch": {"requiredTools": ["housecarl_nexus_mod", "housecarl_nexus_file_search"]},
+    "patchSearch": {"requiredTools": ["nexuscatalog catalog", "nexuscatalog search"]},
     "noInGameEffectFields": ["EditorID"],
     "sequence": ["without", "with", "highlight"],
     "holdSeconds": {"without": 2.5, "with": 2.5, "highlightMin": 4.0, "stillPause": 1.5, "loadOrderPage": 6.0},
@@ -1665,34 +1665,6 @@ def case_gaps():
 
 
 # ------------------------------------------------------------------------------------------ mod names (item 36)
-NEXUS_STUB = r'''
-import json, os, sys
-from pathlib import Path
-marker, mode = sys.argv[1], sys.argv[2]
-Path(marker).write_text("started", encoding="utf-8")
-if mode == "exit":
-    sys.exit(3)
-store = Path(os.environ["HOUSECARL_NEXUS_CATALOG_DIR"])
-for line in sys.stdin:
-    m = json.loads(line)
-    if "id" not in m:
-        continue
-    if m["method"] == "initialize":
-        res = {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "stub", "version": "1"}}
-    elif mode == "ok":
-        mid = m["params"]["arguments"]["add"]
-        page = store / "pages" / mid
-        page.mkdir(parents=True, exist_ok=True)
-        (page / "snapshot.json").write_text(json.dumps({"modId": int(mid), "name": "Environs - Master Plugin",
-                                                       "readDate": "2026-11-09", "sourceUrl": "stub"}), encoding="utf-8")
-        res = {"content": [{"type": "text", "text": "added page " + mid}], "isError": False}
-    else:
-        res = {"content": [{"type": "text", "text": "error: Nexus did not answer (HTTP 503)"}], "isError": True}
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": res}) + "\n")
-    sys.stdout.flush()
-'''
-
-
 def names_fixture(tmp: Path, target_meta: bool = True, footprint: bool = False):
     """The synthetic evaluation as a bundle whose plugins sit in MO2 mod folders, and a Nexus catalogue: Target in the
     lab-style folder "R2 SUP - Target Mod" (meta.ini modid 901, page held), Alpha in a folder with no meta.ini, Beta in a
@@ -1722,22 +1694,17 @@ def names_fixture(tmp: Path, target_meta: bool = True, footprint: bool = False):
         {"kind": "enrichment", "enrichment": "names", "path": "names.json"}]}), encoding="utf-8")
     sp = tmp / "patch-search.json"
     sp.write_text(json.dumps(search), encoding="utf-8")
-    stub = tmp / "nexus_stub.py"
-    stub.write_text(NEXUS_STUB, encoding="utf-8")
-    return pres, bundle, store, sp, stub
+    return pres, bundle, store, sp
 
 
-def names_reel(tmp: Path, mode=None, stub_mode=None, mod_name=(), **fx):
-    """evalreport.reel_block on the fixture: (reel, the plan folder, the stub's start marker, the catalogue)."""
+def names_reel(tmp: Path, mod_name=(), **fx):
+    """evalreport.reel_block on the fixture: (reel, the plan folder, the catalogue)."""
     import argparse as ap_
     import evalreport
-    pres, bundle, store, sp, stub = names_fixture(tmp, **fx)
+    pres, bundle, store, sp = names_fixture(tmp, **fx)
     out = tmp / "plan"
     out.mkdir()
-    marker = tmp / "stub-started.txt"
-    a = ap_.Namespace(mod_name=list(mod_name), patch_search=str(sp), capture_results=[], captures_final=False,
-                      nexus_names=mode or "offline",
-                      nexus_reader_cmd=f'"{sys.executable}" "{stub}" "{marker}" {stub_mode or "ok"}')
+    a = ap_.Namespace(mod_name=list(mod_name), patch_search=str(sp), capture_results=[], captures_final=False)
     old = os.environ.get("HOUSECARL_NEXUS_CATALOG_DIR")
     os.environ["HOUSECARL_NEXUS_CATALOG_DIR"] = str(store)
     try:
@@ -1747,14 +1714,14 @@ def names_reel(tmp: Path, mode=None, stub_mode=None, mod_name=(), **fx):
             os.environ.pop("HOUSECARL_NEXUS_CATALOG_DIR", None)
         else:
             os.environ["HOUSECARL_NEXUS_CATALOG_DIR"] = old
-    return reel, out, marker, store
+    return reel, out, store
 
 
 def case_names():
     def said(reel):
         return " ".join(str(c.get("narration") or "") for c in reel.get("chapters") or [])
     with tempfile.TemporaryDirectory(prefix="hc-reel-names-") as t:
-        reel, out, marker, store = names_reel(Path(t))
+        reel, out, store = names_reel(Path(t))
         mn = reel.get("modNames") or {}
         tgt = mn.get("Target.esp") or {}
         check("NX1-nexus-over-folder", reel.get("status") == "planned" and tgt.get("name") == "Target Mod On Nexus"
@@ -1777,42 +1744,19 @@ def case_names():
         cited = reel.get("modNamesEvidence") or {}
         check("NX4-evidence", ev.is_file() and (dt_.get("metaIni") or {}).get("sha256") == sha256(meta)
               and (dt_.get("catalogue") or {}).get("sha256") == sha256(snap)
-              and cited.get("sha256") == (sha256(ev) if ev.is_file() else None) and not marker.exists(),
+              and cited.get("sha256") == (sha256(ev) if ev.is_file() else None),
               f"evidence/mod-names.json beside the reel holds the meta.ini and catalogue page each name rests on, by "
               f"hash, and the reel cites it ({ev.is_file()}, {cited})")
-        check("NX6-offline-no-call", not marker.exists() and doc.get("mode") == "offline" and doc.get("fetches") == [],
-              "names read offline start no server and record no fetch")
+        check("NX6-offline-no-call", doc.get("mode") == "offline" and doc.get("fetches") == []
+              and doc.get("transcript") == [] and not any(v.get("fetched") for v in (doc.get("mods") or {}).values()),
+              "names are read from the stored pages only, and the evidence records no fetch")
     with tempfile.TemporaryDirectory(prefix="hc-reel-names-") as t:
-        reel, out, marker, store = names_reel(Path(t), mod_name=["Target.esp=Declared Target"])
+        reel, out, store = names_reel(Path(t), mod_name=["Target.esp=Declared Target"])
         tgt = (reel.get("modNames") or {}).get("Target.esp") or {}
         check("NX2-declared-wins", tgt.get("name") == "Declared Target" and tgt.get("source") == "declared"
               and "Declared Target" in said(reel), f"a --mod-name still wins over the Nexus name ({tgt})")
     with tempfile.TemporaryDirectory(prefix="hc-reel-names-") as t:
-        reel, out, marker, store = names_reel(Path(t), mode="fetch", stub_mode="ok")
-        pa = (reel.get("modNames") or {}).get("Alpha - Target patch.esp") or {}
-        doc = json.loads((out / "evidence" / "mod-names.json").read_text(encoding="utf-8")) \
-            if (out / "evidence" / "mod-names.json").is_file() else {}
-        f_ = next((f for f in doc.get("fetches") or [] if f.get("modId") == 91160), {})
-        tr = doc.get("transcript") or []
-        ok_ok = (reel.get("status") == "planned" and pa.get("name") == "Environs - Master Plugin"
-                 and pa.get("source") == "nexus-catalogue" and pa.get("fetched") is True and f_.get("ok") is True
-                 and f_.get("time") and (f_.get("args") or {}).get("add") == "91160" and len(tr) == 2
-                 and all(Path(x["path"]).is_file() and sha256(Path(x["path"])) == x["sha256"] for x in tr)
-                 and [f.get("modId") for f in doc.get("fetches") or []] == [91160])
-    with tempfile.TemporaryDirectory(prefix="hc-reel-names-") as t:
-        reel2, out2, _, _ = names_reel(Path(t), mode="fetch", stub_mode="fail")
-        pf = (reel2.get("modNames") or {}).get("Alpha - Target patch.esp") or {}
-    with tempfile.TemporaryDirectory(prefix="hc-reel-names-") as t:
-        reel3, _, _, _ = names_reel(Path(t), mode="fetch", stub_mode="exit")
-        px = (reel3.get("modNames") or {}).get("Alpha - Target patch.esp") or {}
-    check("NX5-fetch", ok_ok and reel2.get("status") == "planned" and pf.get("source") == "mo2-folder"
-          and "HTTP 503" in str(pf.get("reason")) and reel3.get("status") == "planned"
-          and px.get("source") == "mo2-folder" and "could not start" in str(px.get("reason")),
-          f"fetch mode asks the catalogue once for the missing page (91160), records the fetch with its time, result "
-          f"and transcript, and a failed fetch or server leaves the folder name with the failure as its reason without "
-          f"stopping the reel ({pa}; {pf.get('reason')!r}; {px.get('reason')!r})")
-    with tempfile.TemporaryDirectory(prefix="hc-reel-names-") as t:
-        reel, out, marker, store = names_reel(Path(t), target_meta=False, footprint=True)
+        reel, out, store = names_reel(Path(t), target_meta=False, footprint=True)
         tgt = (reel.get("modNames") or {}).get("Target.esp") or {}
         check("NX7-target-footprint", tgt.get("name") == "Target Mod On Nexus" and tgt.get("nexusId") == 901,
               f"an evaluated mod's Nexus id from the scope is used when its folder has no meta.ini ({tgt})")
@@ -2357,17 +2301,15 @@ CODE_SABOTAGE = {
         '"file": str(f["name"]).strip()}', '"file": f}')]),
     # item 36: the reel's mod names
     "code-names-folder-first": ("names", "NX1-nexus-over-folder", [("integration/housecarl/modnames.py",
-        'e.update(name=nm, source="nexus-catalogue", catalogue=src, fetched=nid in by_id)', "e.update(catalogue=src, fetched=nid in by_id)")]),
+        'e.update(name=nm, source="nexus-catalogue", catalogue=src, fetched=False)', "e.update(catalogue=src, fetched=False)")]),
     "code-names-declared-last": ("names", "NX2-declared-wins", [("integration/housecarl/modnames.py",
         "        if declared.get(plugin):\n", "        if declared.get(plugin) and plugin not in folders:\n")]),
     "code-names-no-reason": ("names", "NX3-reason", [("integration/housecarl/modnames.py",
         'e["reason"] = f"mod folder {folder.name!r} has no meta.ini, so no Nexus mod id is known"', 'e["reason"] = None')]),
     "code-names-unhashed": ("names", "NX4-evidence", [("integration/housecarl/modnames.py",
         'e["metaIni"] = {"path": str(meta), "sha256": _sha(meta),', 'e["metaIni"] = {"path": str(meta), "sha256": None,')]),
-    "code-names-fetch-offline": ("names", "NX5-fetch", [("integration/housecarl/modnames.py",
-        'if mode == "fetch" else []', "if False else []")]),
     "code-names-offline-calls": ("names", "NX6-offline-no-call", [("integration/housecarl/modnames.py",
-        'if mode == "fetch" else []', 'if mode in ("fetch", "offline") else []')]),
+        '"mods": names, "fetches": [], "transcript": []}', '"mods": names, "fetches": [{}], "transcript": []}')]),
     "code-names-footprint-dropped": ("names", "NX7-target-footprint", [("integration/housecarl/modnames.py",
         "        nid = footprint.get(plugin)\n", "        nid = None\n")]),
     "code-probe-dropped": ("capture", "N9-probe-argv", [("integration/housecarl/capture_acquire.py",

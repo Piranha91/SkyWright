@@ -36,11 +36,10 @@ def check(name: str, ok: bool, msg: str) -> bool:
 def reel_with(tmp: Path, captures: list[str]):
     """reel_block on the names fixture with these --capture-results files: ("planned", reel) or ("refused", reason)."""
     import evalreport
-    pres, bundle, store, sp, stub = TRV.names_fixture(tmp)
+    pres, bundle, store, sp = TRV.names_fixture(tmp)
     out = tmp / "plan"
     out.mkdir()
-    a = argparse.Namespace(mod_name=[], patch_search=str(sp), capture_results=list(captures), captures_final=False,
-                           nexus_names="offline", nexus_reader_cmd=None)
+    a = argparse.Namespace(mod_name=[], patch_search=str(sp), capture_results=list(captures), captures_final=False)
     old = os.environ.get("HOUSECARL_NEXUS_CATALOG_DIR")
     os.environ["HOUSECARL_NEXUS_CATALOG_DIR"] = str(store)
     try:

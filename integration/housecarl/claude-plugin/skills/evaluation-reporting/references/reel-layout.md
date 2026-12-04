@@ -109,14 +109,17 @@ recorded as `narrationOverlaid` in `reel-map.json` and must be listed with its r
 
 ## The patch search
 
-`--patch-search` is the recorded Nexus search (`scene-policy.json` `vignettes.patchSearch`): for each pair the reel
-speaks about, both Nexus pages with files and description (`housecarl_nexus_mod`) and a search of every catalogued
-page for a file naming both mods (`housecarl_nexus_file_search`), each query with its tool, arguments, response
-hash and date. The file also carries `knownAnswer`: the same search run for a patch known to exist (the evaluation's
-supplied patch), with `found`. "No patch exists for these two mods." is said only when the known answer was found and
-the pair has no `unreadSources` (a description the tool cut short, for example); otherwise "No patch for these two
-mods was found." houseCARL's Nexus tools read file names and descriptions, not archive content listings, so a patch
-shipped as a FOMOD option inside a hub is invisible to them.
+`--patch-search` is the recorded Nexus search (`scene-policy.json` `vignettes.patchSearch`). SkyWright reads this
+file and does not make it: it is SkySteward's patch-search record (made by that project's `patch-discovery`
+skill). For each pair the reel speaks about it holds a query that read each mod's Nexus
+page into the catalogue (`nexuscatalog catalog`) and a search of every catalogued page for a file naming both mods
+(`nexuscatalog search`), each query with its tool, arguments, response hash and date. A file recorded before
+2026-12-04 names the same two steps `housecarl_nexus_mod` and `housecarl_nexus_file_search`, and is still read. The
+file also carries `knownAnswer`: the same search run for a patch known to exist (the evaluation's supplied patch),
+with `found`. "No patch exists for these two mods." is said only when the known answer was found and the pair has no
+`unreadSources` (an archive listing that was not read, for example); otherwise "No patch for these two mods was
+found." The search matches file names, file descriptions and the archive listings the catalogue holds; a page's own
+description is not searched, so what an author says about patches is read from the page, not from this file.
 
 ## Stills
 

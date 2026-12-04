@@ -54,8 +54,10 @@
     "navmeshSequenceWhy": "A navmesh vignette is item 24's two states at one top-down camera, both in the setup with the mod: the winning linked navmeshes (red where a link points past its target's triangles), then the source's earlier version. The control in the setup without the mod is evidence only: it gates the capture and is said in one clause, never shown (Gate A, 2026-11-12: its frame differs from the historical one by 0.4-3.3% of pixels and neither has red).",
     "holdSeconds": {"without": 2.5, "with": 2.5, "highlightMin": 4.0, "stillPause": 1.5, "loadOrderPage": 6.0, "pageMin": 4.0, "maxSilence": 3.0, "silenceNoiseDb": -40},
     "patchSearch": {
-      "about": "The recorded Nexus search the patch sentences rest on (evalreport plan --patch-search FILE). For every mod pair the reel speaks about, each mod's Nexus page (main and optional files) is read with housecarl_nexus_mod, and housecarl_nexus_file_search is run for each mod's name over the patch hubs. Each query records its tool, arguments, a sha256 of the response and the date. A pair whose queries do not cover this refuses the reel, naming the pair.",
-      "requiredTools": ["housecarl_nexus_mod", "housecarl_nexus_file_search"]
+      "about": "The recorded Nexus search the patch sentences rest on (evalreport plan --patch-search FILE). SkyWright does not make this search: it is SkySteward's patch-search record (skysteward/patchsearch.py, docs/PATCH-DISCOVERY.md in that project), handed to the plan as a file. For every mod pair the reel speaks about, the record holds a query that read each mod's Nexus page into the catalogue (nexuscatalog catalog) and a file search for each mod's name over the catalogued pages (nexuscatalog search). Each query records its tool, arguments, a sha256 of the response and the date. A pair whose queries do not cover this refuses the reel, naming the pair.",
+      "requiredTools": ["nexuscatalog catalog", "nexuscatalog search"],
+      "earlierToolsAbout": "A search recorded before 2026-12-04 was made through a houseCARL server and names the same two steps by that server's tools. Either name covers the step, so an earlier evaluation's reel still plans from its own record.",
+      "earlierTools": {"nexuscatalog catalog": ["housecarl_nexus_mod"], "nexuscatalog search": ["housecarl_nexus_file_search"]}
     }
   },
   "camera": {

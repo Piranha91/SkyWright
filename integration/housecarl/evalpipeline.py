@@ -830,10 +830,12 @@ def report_plan_argv(ctx, res, out: Path, captures=(), ai: Path | None = None, f
         argv += ["--declare-patch", k]
     for p, n in (ctx.entry.get("modNames") or {}).items():
         argv += ["--mod-name", f"{p}={n}"]
-    # Stored names are read offline unless this entry explicitly requests a provider fetch.
-    nexus_names = ctx.entry.get("nexusNames") or "offline"
-    argv += ["--nexus-names", nexus_names]
-    # An explicit fetch resolves the same installed houseCARL launch as the app; readerCmd is for records only.
+    # Stored names are read from the catalogue folder on disk. Fetching a missing page through a houseCARL server was
+    # removed with the server's catalogue tool: an entry that still asks for it is refused, never read as offline.
+    if (ctx.entry.get("nexusNames") or "offline") != "offline":
+        raise Refusal(f"the entry's nexusNames is {ctx.entry.get('nexusNames')!r}, and this pipeline no longer fetches "
+                      "Nexus pages; add the missing pages to the catalogue with SkySteward's nexuscatalog, then remove "
+                      "nexusNames from the entry (or set it to \"offline\") and run again.")
     if ctx.entry.get("patchSearch"):
         argv += ["--patch-search", ctx.entry["patchSearch"]]
     # the precedent stage's census of each patch's own edits, where that stage wrote it
@@ -1740,7 +1742,7 @@ def patch_search_refusal(ctx, res: dict, through: str) -> str | None:
     import reel_plan
     policy = (read_json(SCENE_POLICY) or {}).get("vignettes") or {}
     said = "; ".join(" and ".join(p) for p in pairs)
-    how = ("record them with patch_search.py and name the file in the entry's patchSearch, or run with --through "
+    how = ("record them with SkySteward's patchsearch.py and name the file in the entry's patchSearch, or run with --through "
            "a stage before report-plan")
     sp = ctx.entry.get("patchSearch")
     if not sp:

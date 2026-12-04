@@ -189,7 +189,8 @@ by rule (`SW/integration/housecarl/reel_plan.py`, called by `evalreport plan`); 
 5. **Patches.** A supplied patch speaks only about clashes of its own pair (its masters include both plugins): "Get
    <patch>; it fixes this." Each patch case is a pool of phrasings in `reel.words.patch`; the k-th sentence of a case
    takes phrasing k mod the pool's size, so a reel never repeats a phrasing back to back and is the same every time. Otherwise the reel reads the recorded Nexus patch search (`evalreport plan
-   --patch-search`): a listed file is named; "No patch exists for these two mods." is said only when that search,
+   --patch-search`), which SkyWright does not make: record it with SkySteward's `patch-discovery` skill
+   and pass the file. A listed file is named; "No patch exists for these two mods." is said only when that search,
    run the same way, found its own known-answer patch and read every source for the pair; otherwise "No patch for
    these two mods was found." Never say a patch "was not compared". Without a patch-search file the reel plan refuses
    and the report still compiles.
@@ -203,10 +204,11 @@ by rule (`SW/integration/housecarl/reel_plan.py`, called by `evalreport plan`); 
    could not judge, areas not measured) is in the report's gap sections and listed in the plan's `movedToReport`.
 
 Text appears only on the generated stills; evidence frames carry none (viewprobe `--report-mode`). Mod names come
-from `evalreport plan --mod-name PLUGIN=NAME`, else the mod's Nexus page name in houseCARL's Nexus catalogue, else the
-MO2 mod folder's name with the reason no Nexus name was found. The Nexus id comes from the scope, else the folder's
-meta.ini. The pipeline defaults to offline; an entry with `nexusNames: "fetch"` explicitly requests
-`--nexus-names fetch`, which asks for a page the catalogue lacks once. Each lookup is kept
+from `evalreport plan --mod-name PLUGIN=NAME`, else the mod's Nexus page name in the Nexus page catalogue folder the
+caller names (`HOUSECARL_NEXUS_CATALOG_DIR`), else the MO2 mod folder's name with the reason no Nexus name was found.
+The Nexus id comes from the scope, else the folder's meta.ini. Only stored pages are read: nothing here asks Nexus.
+To name a mod whose page the catalogue lacks, add the page with SkySteward's `nexuscatalog catalog add=<id>` and plan
+again; an entry that still sets `nexusNames: "fetch"` is refused. Each lookup is kept
 in the plan's `evidence/mod-names.json`, and the evidence index says each name's source in plain words. With no folder,
 the reel plan refuses naming the plugin, and a raw plugin file name is never spoken.
 

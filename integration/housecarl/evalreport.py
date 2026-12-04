@@ -11711,8 +11711,8 @@ def reel_block(plan: dict, bundle: Path, sibling: Path | None, pr: dict, a, out:
 
 def resolve_mod_names(bundle: Path, siblings, a, out: Path) -> tuple[dict, dict]:
     """Each mod's name, for the report and the reel alike: declared (the bundle's names or --mod-name), else its Nexus
-    page's (the catalogue, read offline or fetched when asked), else its MO2 folder's with the reason no Nexus name was
-    found; the lookups are kept beside the reel (modnames.py)."""
+    page's (read from the catalogue folder the caller names; nothing is fetched), else its MO2 folder's with the reason
+    no Nexus name was found; the lookups are kept beside the reel (modnames.py)."""
     import modnames
     b = Bundle(bundle)
     names_row = next((e for e in b.enrichment() if e.get("enrichment") == "names"), None)
@@ -11724,12 +11724,10 @@ def resolve_mod_names(bundle: Path, siblings, a, out: Path) -> tuple[dict, dict]
             raise InputRefused(f"mod-name-invalid: --mod-name takes PLUGIN=NAME, got {pair!r}")
         k, v = pair.split("=", 1)
         declared[k.strip()] = v.strip()
-    nexus_mode = getattr(a, "nexus_names", None) or "offline"
-    reader_ = getattr(a, "nexus_reader_cmd", None)
     mod_names, names_doc = modnames.resolve([b.plan] + [x.plan for x in sbs],
                                             ((b.scope or {}).get("targets") or [])
                                             + [t for x in sbs for t in ((x.scope or {}).get("targets") or [])],
-                                            declared, nexus_mode, reader_, out / "evidence" / "mod-names")
+                                            declared)
     return mod_names, names_doc
 
 
@@ -13483,13 +13481,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="the recorded Nexus patch search the review reel's patch sentences rest on (scene-policy.json "
                         "vignettes.patchSearch); without it the reel plan is refused and the report still compiles")
     p.add_argument("--mod-name", action="append", default=[], metavar="PLUGIN=NAME",
-                   help="the name the review reel speaks for a plugin's mod, over its Nexus page's name and its MO2 mod folder")
-    p.add_argument("--nexus-names", choices=("offline", "fetch"), default="offline",
-                   help="the review reel's mod names from houseCARL's Nexus catalogue: offline reads the stored pages only; "
-                        "fetch also asks Nexus once (housecarl_nexus_catalog add=) for each page the catalogue lacks, and "
-                        "records each fetch in evidence/mod-names.json; a failed fetch leaves the folder name with its reason")
-    p.add_argument("--nexus-reader-cmd", default=None, metavar="CMD",
-                   help="the houseCARL provider --nexus-names fetch asks through (default: the app's installed client launch)")
+                   help="the name the review reel speaks for a plugin's mod, over its Nexus page's name and its MO2 mod "
+                        "folder. A Nexus name is read from the stored pages of the catalogue folder the caller names "
+                        "(HOUSECARL_NEXUS_CATALOG_DIR) and is never fetched here; evidence/mod-names.json says where each "
+                        "name came from")
     p.add_argument("--captures-final", action="store_true",
                    help="the capture stage is closed: the review reel pictures only clashes with captured frames and "
                         "says in one sentence when a kind has none (the report's own plan after the last capture round)")

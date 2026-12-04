@@ -4317,9 +4317,7 @@
         "--sibling-bundle": "name a bundle of the same order without the patch, once per evaluation; its setups attribute the prediction when one matches the setup without the patch plugin for plugin and hash for hash (per check the adapter, probe build and rows match), or, for a further sibling, are that setup with plugins left out under the same population and scope (per check the adapter, probe build and recorded configuration match, and a sibling holding the setup itself joined that check); refused when no sibling holds the setup itself, or a sibling can stand in for nothing",
         "--verify-copy": "no effect: plan never writes into a bundle it reads; kept so recorded commands still run",
         "--patch-search": "the recorded Nexus patch search the review reel's patch sentences rest on; without it the reel plan is refused and the report still compiles",
-        "--mod-name": "the name the review reel speaks for a plugin's mod (PLUGIN=NAME), over its Nexus page's name and its MO2 mod folder",
-        "--nexus-names": "the review reel's mod names from the Nexus catalogue: offline reads stored pages only, fetch also asks once for each page the catalogue lacks and records each fetch in evidence/mod-names.json",
-        "--nexus-reader-cmd": "the houseCARL provider --nexus-names fetch asks through (default: the app's installed client launch)",
+        "--mod-name": "the name the review reel speaks for a plugin's mod (PLUGIN=NAME), over its Nexus page's name and its MO2 mod folder; a Nexus name is read from the stored pages of the catalogue folder the caller names and is never fetched",
         "--capture-results": "capture_acquire.py capture results: a refused vignette becomes a still, its reason on the closing",
         "--also-bundle": "name a further evaluation of the same mods (repeatable); the report names it with the setups it measured, and its results are not joined into the counts",
         "--captures-final": "the capture stage is closed: the review reel pictures only clashes with captured frames and says in one sentence when a kind has none",
@@ -4640,7 +4638,7 @@
       "path": "integration/housecarl/modnames.py",
       "adapter": "none",
       "stageSource": "unknown",
-      "exempt": "A library, not an entry point: evalreport plan imports it inside its own Run (evalreport-plan); its one child, the houseCARL server it asks for a missing Nexus page with --nexus-names fetch, is that run's work. test_reel_vignettes.py --case names covers it.",
+      "exempt": "A library, not an entry point: evalreport plan imports it inside its own Run (evalreport-plan). It reads files only and starts nothing. test_reel_vignettes.py --case names covers it.",
       "answers": [
         "Where does the review reel get each mod's name, and how does it say a name is not the Nexus one?",
         "How is a plugin matched to its Nexus mod page from the MO2 meta.ini and the Nexus catalogue?"
@@ -4653,7 +4651,7 @@
         }
       ],
       "inputs": [
-        "The evaluation's plans (where each plugin was read), the scope's targets, declared names, the Nexus catalogue store and optionally a houseCARL server."
+        "The evaluation's plans (where each plugin was read), the scope's targets, declared names and the Nexus page catalogue folder the caller names."
       ],
       "outputs": [
         "Each plugin's name and source, and the evidence document evalreport writes to evidence/mod-names.json."
@@ -7549,44 +7547,6 @@
           ]
         }
       ]
-    },
-    {
-      "id": "patchsearch",
-      "kind": "script",
-      "lang": "python",
-      "path": "integration/housecarl/patchsearch.py",
-      "adapter": "python",
-      "stageSource": "counted",
-      "note": "Talks to the houseCARL server it is given and writes only its --out folder; housecarl_nexus_catalog add= and housecarl_nexus_mod may ask Nexus (the catalogue's own request budget). unreadSources is always written: an answer whose coverage cannot be read is a 'not known' row, never an empty list.",
-      "answers": [
-        "How do I record a Nexus patch search for one plugin pair, with every request and response kept, in the shape the review reel and report read?",
-        "Which archive listings did a patch search not read, and which plugin inside a hub file did it match?"
-      ],
-      "useWhen": "Before evalreport plan --patch-search: record each mod pair's search, with its known answer, so the reel's patch sentences rest on what was read.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/patchsearch.py",
-          "anchor": "Record a Nexus patch search for one plugin pair through the houseCARL server"
-        }
-      ],
-      "inputs": [
-        "A houseCARL server command, the two mods' plugins, Nexus ids and search terms, optionally a known answer and an existing search to merge."
-      ],
-      "outputs": [
-        "patch-search.json (pairs with hits and their archive paths, unreadSources, the known answer, the server build) and every query's request, response and hash."
-      ],
-      "flagCoverage": {
-        "parser": "argparse",
-        "path": "integration/housecarl/patchsearch.py"
-      },
-      "modifiers": {
-        "--known": "The search's own known answer: PLUGIN_A,PLUGIN_B=PATCH.esp=PAGEID.",
-        "--merge": "An existing patch-search.json whose pairs and known answer are kept.",
-        "--no-catalog-add": "Do not read the pair's own pages' archive listings first.",
-        "--out": "The folder the search is written to.",
-        "--pair": "PLUGIN=MODID=TERMS, once per mod of the pair.",
-        "--reader-cmd": "Explicit houseCARL provider command; defaults to the app's installed client launch."
-      }
     },
     {
       "id": "navedit",

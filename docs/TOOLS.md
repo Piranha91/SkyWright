@@ -283,7 +283,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How do I prepare local narration audio for the diagnostic reel?](#tool-evalspeech) — `evalspeech`
 - [How do I produce Markdown, HTML, PDF, and an evidence index from the presentation plan?](#tool-evalreport.report) — `evalreport.report`
 - [How do I read a whole-order pass's record stage (the lost edits between its mods) with houseCARL's record reader, and get the leads again?](#tool-orderpass_records) — `orderpass_records`
-- [How do I record a Nexus patch search for one plugin pair, with every request and response kept, in the shape the review reel and report read?](#tool-patchsearch) — `patchsearch`
 - [How do I render a plane-patch group's kept gazes in one arm under the campaign memory caps, one process at a time?](#tool-planeassess.render) — `planeassess.render`
 - [How do I render a review-reel vignette's without, with and highlight frames at its acquired camera?](#tool-capture-acquire.capture) — `capture-acquire.capture`
 - [How do I render the presentation as a diagnostic video reel?](#tool-evalreel.render) — `evalreel.render`
@@ -397,7 +396,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which Mutagen members expose the quest-to-objective-to-alias dependency graph?](#tool-questprobe) — `questprobe`
 - [Which NIF transform and collision types and members exist in the pinned Nifly API?](#tool-niflyprobe) — `niflyprobe`
 - [Which agent runs the model an evaluation's models.* setting names?](#tool-evalsettings.route) — `evalsettings.route`
-- [Which archive listings did a patch search not read, and which plugin inside a hub file did it match?](#tool-patchsearch) — `patchsearch`
 - [Which arms and load orders does an entry derive?](#tool-runcontrol.arms) — `runcontrol.arms`
 - [Which base-object swaps apply, and how do the parsed rules compare with the game's log?](#tool-bosprobe) — `bosprobe`
 - [Which bounded alternative load orders satisfy the stated constraints?](#tool-orderprobe) — `orderprobe`
@@ -3061,10 +3059,8 @@ Modifiers (do not select a separate mode):
 - `--location-scope` — bind a scopeprobe location-contributor document to an arm; repeat for multiple arms
 - `--manifest` — Set manifest for this invocation; consult the linked parser for accepted values.
 - `--max-pages` — Set max pages for this invocation; consult the linked parser for accepted values.
-- `--mod-name` — the name the review reel speaks for a plugin's mod (PLUGIN=NAME), over its Nexus page's name and its MO2 mod folder
+- `--mod-name` — the name the review reel speaks for a plugin's mod (PLUGIN=NAME), over its Nexus page's name and its MO2 mod folder; a Nexus name is read from the stored pages of the catalogue folder the caller names and is never fetched
 - `--mode` — Set mode for this invocation; consult the linked parser for accepted values.
-- `--nexus-names` — the review reel's mod names from the Nexus catalogue: offline reads stored pages only, fetch also asks once for each page the catalogue lacks and records each fetch in evidence/mod-names.json
-- `--nexus-reader-cmd` — the houseCARL provider --nexus-names fetch asks through (default: the app's installed client launch)
 - `--no-print` — skip the browser; print.status is not-rendered
 - `--order-setup` — bind the record lane's rows measured on the setup without the patch with its plugins in another order (ARM@PLAN=ROWS); changes lost there between a pair whose order differs are said as a load-order risk
 - `--out` — Set out for this invocation; consult the linked parser for accepted values.
@@ -4972,7 +4968,7 @@ Modifiers (do not select a separate mode):
 
 Resolve the names the review reel speaks: declared, else the Nexus catalogue page of the plugin's mod, else its MO2 folder with the reason.
 
-Inputs: The evaluation's plans (where each plugin was read), the scope's targets, declared names, the Nexus catalogue store and optionally a houseCARL server.
+Inputs: The evaluation's plans (where each plugin was read), the scope's targets, declared names and the Nexus page catalogue folder the caller names.
 
 Outputs: Each plugin's name and source, and the evidence document evalreport writes to evidence/mod-names.json.
 
@@ -5568,32 +5564,6 @@ Modifiers (do not select a separate mode):
 - `--pair` — Refused in one sentence: finding the patches for a pair is the houseCARL integration module's patchfind.
 - `--roots` — Set roots for this invocation; consult the linked parser for accepted values.
 - `--verify` — Set verify for this invocation; consult the linked parser for accepted values.
-
-<a id="tool-patchsearch"></a>
-
-### patchsearch
-
-**How do I record a Nexus patch search for one plugin pair, with every request and response kept, in the shape the review reel and report read?**
-
-**Which archive listings did a patch search not read, and which plugin inside a hub file did it match?**
-
-Before evalreport plan --patch-search: record each mod pair's search, with its known answer, so the reel's patch sentences rest on what was read.
-
-Inputs: A houseCARL server command, the two mods' plugins, Nexus ids and search terms, optionally a known answer and an existing search to merge.
-
-Outputs: patch-search.json (pairs with hits and their archive paths, unreadSources, the known answer, the server build) and every query's request, response and hash.
-
-Source: [integration/housecarl/patchsearch.py](../integration/housecarl/patchsearch.py) — `Record a Nexus patch search for one plugin pair through the houseCARL server`
-
-
-Modifiers (do not select a separate mode):
-
-- `--known` — The search's own known answer: PLUGIN_A,PLUGIN_B=PATCH.esp=PAGEID.
-- `--merge` — An existing patch-search.json whose pairs and known answer are kept.
-- `--no-catalog-add` — Do not read the pair's own pages' archive listings first.
-- `--out` — The folder the search is written to.
-- `--pair` — PLUGIN=MODID=TERMS, once per mod of the pair.
-- `--reader-cmd` — Explicit houseCARL provider command; defaults to the app's installed client launch.
 
 <a id="tool-placeprobe"></a>
 
