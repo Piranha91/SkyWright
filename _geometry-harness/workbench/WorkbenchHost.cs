@@ -1711,7 +1711,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             return words() + "; this scene cannot be re-lit, so the weather applies to the next scene opened";
         var clock = Stopwatch.StartNew();
         SceneWeather.Resolve(SceneWeather.LastTarget.Interior, SceneWeather.LastTarget.Cell);
-        TexturedScene.ApplyLighting(_renderer, SceneWeather.StudioSky, session.Textures);
+        TexturedScene.ApplyLighting(_renderer, SceneWeather.StudioSky, session.Textures, session.Assets.Cache);
         Invalidate("weather");
         string said = words() + $" ({clock.ElapsedMilliseconds} ms, no cell rebuilt)";   // said after the choice resolved
         Say(said);

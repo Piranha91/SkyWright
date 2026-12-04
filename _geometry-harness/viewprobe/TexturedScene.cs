@@ -680,7 +680,7 @@ static class TexturedScene
     /// sky, sun, ambient, fog and image space when a weather lights the frame. A shot sets them on its renderer; the app sets
     /// them again on its live renderer when its Weather choice changes, with no cell rebuilt (nothing here touches a mesh).
     /// <paramref name="skyColor"/>: the studio background (the --sky colour).</summary>
-    internal static void ApplyLighting(GlRenderer renderer, Vector3 skyColor, GlTextureManager textures)
+    internal static void ApplyLighting(GlRenderer renderer, Vector3 skyColor, GlTextureManager textures, AssetCache assets)
     {
         SceneWeather.StudioSky = skyColor;
         // The sky. GlRenderer.Render() clears the frame AGAIN with its own ClearColor, so this
@@ -734,8 +734,10 @@ static class TexturedScene
                 // default), the climate's sun, and the moons and stars at night. VP_SKY_OFF=1 keeps the plain background.
                 if (Environment.GetEnvironmentVariable("VP_SKY_OFF") != "1")
                 {
-                    renderer.Sky = SceneSky.Settings(sw, renderer.SkyGradient, GlWorldFactory.LoaderFor(textures), SceneWeather.CloudsOn);
-                    Console.WriteLine($"   weather sky: {SceneSky.Describe(sw, SceneWeather.CloudsOn)}");
+                    // the cards the game draws each cloud layer on (meshes\sky\clouds.nif), read only when clouds are drawn
+                    var cards = SceneWeather.CloudsOn && sw.Clouds.Count > 0 ? SceneSky.CloudCards(assets) : null;
+                    renderer.Sky = SceneSky.Settings(sw, renderer.SkyGradient, GlWorldFactory.LoaderFor(textures), SceneWeather.CloudsOn, cards);
+                    Console.WriteLine($"   weather sky: {SceneSky.Describe(sw, SceneWeather.CloudsOn, cards)}");
                 }
             }
             // Diagnostics for the colour balance (README, VP_WEATHER_*): drop the fog, or scale the ambient.
@@ -1032,7 +1034,7 @@ static class TexturedScene
             renderer.ShadowBounds = null;
             renderer.PointLights.Clear();
             renderer.EnableAmbientOcclusion = false;
-            ApplyLighting(renderer, skyColor, textures);
+            ApplyLighting(renderer, skyColor, textures, cache);
         }
         var meshes = new List<GlMesh>();
         var borrowedNpcMeshes = new List<GlMesh>();

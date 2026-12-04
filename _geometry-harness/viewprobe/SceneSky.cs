@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using SkyRender;
 using GlVec2 = OpenTK.Mathematics.Vector2;
 using GlVec3 = OpenTK.Mathematics.Vector3;
@@ -20,9 +21,21 @@ internal static class SceneSky
 
     static GlVec3 G(System.Numerics.Vector3 v) => new(v.X, v.Y, v.Z);
 
+    // The cloud cards each asset cache's load order gives (a mod may replace clouds.nif), read once per cache; a null
+    // entry is a read that failed, kept so the failure is not retried every relight.
+    static readonly ConditionalWeakTable<AssetCache, StrongBox<SkyCloudCards?>> CardsByCache = new();
+
+    /// <summary>The cards the game draws cloud layers on (meshes\sky\clouds.nif, through the load order), or null when the
+    /// file cannot be found or read.</summary>
+    internal static SkyCloudCards? CloudCards(AssetCache cache) => CardsByCache.GetValue(cache, c => new StrongBox<SkyCloudCards?>(
+        c.ResolveAssetPath(SkyCloudCards.GamePath) is { } path && NifFileLoader.TryReadBytes(path, c.Resolver) is { } bytes
+            ? SkyCloudCards.FromNif(bytes) : null)).Value;
+
     /// <summary>The sky SkyRender draws for <paramref name="w"/>; with <paramref name="clouds"/> false it gets no cloud layers
-    /// (SkySettings.Clouds empty: DrawSkyClouds draws nothing) and keeps the dome, sun, moons and stars.</summary>
-    internal static SkySettings Settings(SceneWeather w, SkyGradient? gradient, Func<string, int?> loadTexture, bool clouds)
+    /// (SkySettings.Clouds empty: DrawSkyClouds draws nothing) and keeps the dome, sun, moons and stars. Each cloud layer
+    /// is drawn on its card of <paramref name="cards"/> (SkyRender 4.2), as the game draws it; with no cards each layer is
+    /// laid over the whole sky, which stacks a clear weather's thin layers into heavy cloud.</summary>
+    internal static SkySettings Settings(SceneWeather w, SkyGradient? gradient, Func<string, int?> loadTexture, bool clouds, SkyCloudCards? cards)
     {
         bool night = w.Slot == "night";
         var sky = SceneWeather.WorldClimate is { } k && SceneWeather.ClimateSkies.TryGetValue(k, out var c) ? c : default;
@@ -33,7 +46,8 @@ internal static class SceneSky
         {
             LoadTexture = loadTexture,
             Gradient = gradient,
-            Clouds = !clouds ? [] : w.Clouds.Select(l => new SkyCloudLayer(Tex(l.Texture), G(l.Color), l.Alpha, new GlVec2(l.XSpeed, l.YSpeed))).ToList(),
+            Clouds = !clouds ? [] : w.Clouds.Select(l => new SkyCloudLayer(Tex(l.Texture), G(l.Color), l.Alpha, new GlVec2(l.XSpeed, l.YSpeed)) { Card = l.Layer }).ToList(),
+            CloudCards = clouds ? cards : null,
             Sun = night ? null : new SkySun(sky.Sun is { } s ? Tex(s) : null, sky.Glare is { } gl ? Tex(gl) : null, G(w.SunColor)),
             Moons = moons,
             Stars = night ? new SkyStars(@"textures\sky\skystars.dds", 1f) : null,
@@ -47,13 +61,16 @@ internal static class SceneSky
         return p.StartsWith(@"textures\", StringComparison.OrdinalIgnoreCase) ? p : @"textures\" + p;
     }
 
-    internal static string Describe(SceneWeather w, bool clouds)
+    internal static string Describe(SceneWeather w, bool clouds, SkyCloudCards? cards)
     {
         var sky = SceneWeather.WorldClimate is { } k && SceneWeather.ClimateSkies.TryGetValue(k, out var c) ? c : default;
-        // each layer as drawn (VP_SKY_LAYERS=1): its texture, alpha at the slot, and colour
+        // each layer as drawn (VP_SKY_LAYERS=1): its texture, card, alpha at the slot, and colour
+        string Card(int i) => cards is not null && i < cards.Cards.Count ? $"card {i} {cards.Cards[i].Name}" : "whole sky";
         string layers = Environment.GetEnvironmentVariable("VP_SKY_LAYERS") == "1"
-            ? " [" + string.Join("; ", w.Clouds.Select(l => $"{System.IO.Path.GetFileName(l.Texture)} alpha {l.Alpha:0.##} colour {l.Color:0.00}")) + "]" : "";
-        string drawn = clouds ? $"{w.Clouds.Count} cloud layer(s){layers}" : $"no clouds (--clouds on draws the weather's {w.Clouds.Count} layer(s){layers})";
+            ? " [" + string.Join("; ", w.Clouds.Select(l => $"{System.IO.Path.GetFileName(l.Texture)} on {Card(l.Layer)} alpha {l.Alpha:0.##} colour {l.Color:0.00}")) + "]" : "";
+        string onCards = cards is not null ? $" on the {cards.Cards.Count} cards of {SkyCloudCards.GamePath}"
+            : $" over the whole sky, heavier than the game draws them: {SkyCloudCards.GamePath} could not be read; check that the game's Skyrim - Meshes0.bsa (or a mod's clouds.nif) is in the load order";
+        string drawn = clouds ? $"{w.Clouds.Count} cloud layer(s){(w.Clouds.Count > 0 ? onCards : "")}{layers}" : $"no clouds (--clouds on draws the weather's {w.Clouds.Count} layer(s){layers})";
         return $"drawn: {drawn}, " + (w.Slot == "night"
             ? $"stars, moons {(sky.Masser ? "Masser " : "")}{(sky.Secunda ? "Secunda" : "")}(at stand-in places)"
             : $"sun {(sky.Sun ?? "(no climate texture)")}");
