@@ -61,8 +61,8 @@ sha256 is recorded in every plan; a plan whose registry hash no longer matches c
 ```
 
 **Adapter kinds** (closed): `scopeprobe`, `ordersweep-probe`, `probe-emit`, `probe-json`, `probe-target`, `derived`,
-`manual`, `unsupported`. The AI-side kinds (`media`, `mcp-only`, `live-import`, `author-reading`, `patchfind`) are the
-integration module's: [`AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md). `patchprobe` is retired and
+`manual`, `unsupported`. The AI-side kinds (`media`, `mcp-only`, `live-import`, `patchfind`, and `author-reading` in bundles an earlier
+SkyWright made) are the integration module's: [`AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md). `patchprobe` is retired and
 appears only in older bundles (§8). A kind that runs a child carries `commonFlags` (whether
 the probe accepts `--instance/--profile/--game`; every child also receives them through `SKYWRIGHT_MO2_INSTANCE`,
 `SKYWRIGHT_MO2_PROFILE`, `SKYWRIGHT_GAME_PATH`) and, for a `json`/`text` output, a `result` (§4.5). A kind that runs no child

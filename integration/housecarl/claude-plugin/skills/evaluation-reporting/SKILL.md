@@ -353,8 +353,8 @@ about a planned camera admits its frames.
 
 ### Reading author requirements and advice
 
-Author advice is optional. Use the [author-reading skill](../author-reading/SKILL.md)
-when the user's question calls for it. It owns whole-page reading, quote verification
-and optional import. Name each unsaved or unread target and neighbour page as
+Author advice is not part of a SkyWright evaluation. When the user's question calls for it,
+read the pages with SkySteward's `author-reading` skill, which owns whole-page reading and
+quote verification, and report that reading beside the evaluation. Name each unsaved or unread target and neighbour page as
 unassessed; continue the evaluation without blocking completion on this work.
 Preserve the exact AI-reading label, unresolved claims and import refusal reasons.

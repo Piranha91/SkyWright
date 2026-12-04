@@ -48,7 +48,9 @@ sys.path.insert(0, str(HERE))
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is: its tools and run log on sys.path
 from runlog import Run, no_window  # noqa: E402
 import evalsettings  # noqa: E402
-from authorreading import LABEL as AUTHOR_READING_LABEL  # noqa: E402
+#: the label of an author reading an earlier SkyWright imported; a bundle made then still shows it (SkyWright no longer
+#: imports one: reading a mod's pages is SkySteward's work, reported beside an evaluation)
+AUTHOR_READING_LABEL = "AI reading of the author's page"
 import recordrows  # noqa: E402
 import recordenrich  # noqa: E402
 import refscan  # noqa: E402

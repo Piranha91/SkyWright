@@ -80,8 +80,8 @@ public static class OverlayEvaluate
                     if (ImportRows.Gate(ex, run, plan, check, arm["armId"]) is { } g)
                         ex.Account(check, arm, g.status, "blocked-prerequisite", g.detail);
                     else ex.Account(check, arm, "author-reading", null,
-                        "author advice is unassessed: prepare the whole saved pages with pagetext, read them with the driving model, "
-                        + "then import the quoted reading with evalcontrol import; a saved page alone does not complete this check");
+                        "author advice is unassessed here: SkyWright no longer reads or imports author pages, so read them with "
+                        + "SkySteward's author-reading skill and report that reading beside this evaluation; plan the run again to drop this row");
                 }
                 else if (Ev.Eq(st, "planned") && ModuleRows.LaunchKinds.Contains(kind)) LaunchRow(ex, run, plan, check, arm);
                 else throw new Refusal($"{Ev.Str(check["checkId"])}: adapter kind {PyText.Repr(kind)} is not one evalcontrol evaluates.");

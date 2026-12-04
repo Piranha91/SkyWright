@@ -232,23 +232,23 @@ ADVICE = "patch.author-advice"
 
 
 def advice_oracles(tmp):
-    """A page alone cannot complete advice: the overlay leaves the row open for a verified reading import."""
+    """SkyWright plans no author-reading row: reading a mod's pages is SkySteward's work, reported beside an evaluation."""
     for case in ("case-01-geometry-and-quest", "case-02-select-three-probes", "case-04-blocked-and-budget"):
         run = tmp / f"advice-{case}"
         ER.full_run(run, case, plan_extra=RECORD_EXTRAS.get(case))
         ai = overlay(run)
-        ER.assert_plan(load(ai / "plan.json") or {}, {"plan": {"checks": {ADVICE: {"applicability": "yes", "status": "author-reading"}}}}, case)
-        if case == "case-01-geometry-and-quest":
-            ER.assert_ledger(load(ai / "ledger.json") or {},
-                             {"ledger": {f"{ADVICE}__baseline": {"execution": "author-reading", "detector": None, "rejection": None}}}, case)
+        planned = [c.get("checkId") or c.get("id") for c in (load(ai / "plan.json") or {}).get("checks") or []]
+        assert planned and ADVICE not in planned, f"{case}: the overlay plan still holds {ADVICE} (or holds no check at all): {planned}"
+        entries = (load(ai / "ledger.json") or {}).get("entries") or {}
+        assert not any(str(k).startswith(ADVICE) for k in entries), f"{case}: the overlay ledger still accounts {ADVICE}: {sorted(entries)}"
 
 
 def case_803(tmp):
-    """The report's author advice (evalreport reads the disposition's discovery block: each advice row's rules and
-    stated clashes) on a joined bundle. Since patch.author-advice left the app's registry its receipts and the advice
-    rows are the overlay's: the overlay's finalize writes the discovery block, and evalreport's Bundle._join must carry
-    it. The wrong answer it rejects: the joined bundle keeps the app's block, whose advice is empty, and the report
-    silently states no advice."""
+    """The report's discovery block on a joined bundle. The overlay's finalize writes it (an app disposition holds
+    none), and evalreport's Bundle._join must carry it. The wrong answer it rejects: the joined bundle keeps the app's
+    side, which has no block, and the report silently states nothing found. A new plan has no author-advice row (reading
+    a mod's pages is SkySteward's work), so the block's advice list is empty; an earlier bundle's advice rows are read
+    by the same join."""
     import importlib.util
     case = "case-803-report-reads-overlay-advice"
     run = tmp / case
@@ -257,8 +257,9 @@ def case_803(tmp):
     aib = ai / "bundle"
     r = evalcontrol(["bundle", "--run", ai, "--out", aib], cwd=run)
     expect(r.returncode, 0, f"{case}: premise - the overlay bundles")
-    rows = [(a.get("checkId"), a.get("armId")) for a in ((load(ai / "disposition.json") or {}).get("discovery") or {}).get("advice") or []]
-    expect(rows, [("patch.author-advice", "baseline")], f"{case}: premise - the overlay's disposition carries its explicitly unread author-advice row")
+    block = (load(ai / "disposition.json") or {}).get("discovery")
+    check(isinstance(block, dict) and len(block) > 1, f"{case}: premise - the overlay's disposition carries a discovery block: {sorted(block or {})}")
+    expect((block or {}).get("advice"), [], f"{case}: a new plan has no author-advice row, so the block's advice list is empty")
     spec = importlib.util.spec_from_file_location("evalreport_case_803", SW.MODULE / "evalreport.py")
     er = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(er)
@@ -266,12 +267,11 @@ def case_803(tmp):
     er.AI_BUNDLES[str(app.resolve())] = aib.resolve()
     joined = er.Bundle(app)
     check(joined.overlay is not None, f"{case}: premise - the app bundle is read joined with its overlay")
-    got = [(a.get("checkId"), a.get("armId")) for a in (joined.disposition.get("discovery") or {}).get("advice") or []]
-    expect(got, [("patch.author-advice", "baseline")], f"{case}: the joined bundle's discovery advice is the overlay's", "author advice")
+    expect(joined.disposition.get("discovery"), block, f"{case}: the joined bundle's discovery block is the overlay's", "discovery block")
     er.AI_BUNDLES.clear()
     # since 9D-2 an app disposition holds no discovery block at all (the overlay's finalize writes it): no block, no advice
-    alone = (er.Bundle(app).disposition.get("discovery") or {}).get("advice") or []
-    expect(alone, [],f"{case}: the app bundle read alone holds no advice (the premise of the overlay read)", "author advice")
+    alone = er.Bundle(app).disposition.get("discovery")
+    check(not alone, f"{case}: the app bundle read alone holds no discovery block (the premise of the overlay read): {alone}")
 
 
 def case_51(tmp):

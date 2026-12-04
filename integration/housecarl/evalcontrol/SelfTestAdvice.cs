@@ -15,7 +15,7 @@ public static partial class SelfTest
             using var locked = new FileStream(t.At("inst/ModOrganizer.ini"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             var plan = new PyDict { ["options"] = new PyDict { ["instance"] = t.At("inst") },
                 ["targets"] = new List<object?> { new PyDict { ["nexusId"] = 9001L } },
-                ["checks"] = new List<object?> { new PyDict { ["checkId"] = "reading", ["adapter"] = new PyDict { ["kind"] = AuthorReadingImport.Kind },
+                ["checks"] = new List<object?> { new PyDict { ["checkId"] = "reading", ["adapter"] = new PyDict { ["kind"] = ModuleRows.AuthorReadingKind },
                     ["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline" } } } } };
             var row = D(ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict()).Single());
             return Ev.Str(row.Get("statementsNote")).Contains("Neighbour page identities could not be recovered")
@@ -67,13 +67,13 @@ public static partial class SelfTest
             var claims = new List<object?> { new PyDict { ["interpretation"] = "The model reads a conditional clash",
                 ["conditionResult"] = new PyDict { ["state"] = "unknown" }, ["resolution"] = new PyDict { ["status"] = "cannot-be-resolved" } } };
             var pages = new List<object?> { new PyDict { ["pageId"] = 9001L, ["availability"] = "available", ["reading"] = "read" } };
-            t.Write("report.json", PyJson.Utf8(PyJson.Dumps(new PyDict { ["label"] = AuthorReadingImport.Label,
+            t.Write("report.json", PyJson.Utf8(PyJson.Dumps(new PyDict { ["label"] = ModuleRows.AuthorReadingLabel,
                 ["readingStatus"] = "read", ["claims"] = claims, ["pages"] = pages, ["rules"] = new List<object?>(), ["clashes"] = new List<object?>() })));
             var rec = ModuleRows.AdviceStatements(t.Root, new PyDict { ["outputs"] = new List<object?> { new PyDict { ["path"] = "report.json" } } });
             var gone = ModuleRows.AdviceStatements(t.Root, new PyDict());
             var plan = new PyDict { ["targets"] = new List<object?> { new PyDict { ["nexusId"] = 9001L } },
                 ["checks"] = new List<object?> { new PyDict { ["checkId"] = "reading",
-                ["adapter"] = new PyDict { ["kind"] = AuthorReadingImport.Kind }, ["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline" } } } } };
+                ["adapter"] = new PyDict { ["kind"] = ModuleRows.AuthorReadingKind }, ["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline" } } } } };
             var missing = ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict());
             return SameJson("claims", rec.Get("claims"), claims) ?? SameJson("pages", rec.Get("pages"), pages)
                 ?? (gone.Get("rules") is null && Ev.Eq(gone.Get("readingStatus"), "not-read")

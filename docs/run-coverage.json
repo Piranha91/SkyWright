@@ -7819,78 +7819,6 @@
         "--map-owned-names-from": "map only the recorder's two generated output folder components, exact metadata comment/section and reply labels from A at this exact recorded head; report every mapping and keep all other bytes strict",
         "--self-test": "the comparer's own checks, synthetic and on RECORDING when given"
       }
-    },
-    {
-      "id": "pagetext",
-      "kind": "csharp-exe",
-      "path": "integration/housecarl/pagetext/pagetext.csproj",
-      "adapter": "csharp",
-      "stageSource": "counted",
-      "note": "Offline saved-page preparation only, with full cleaned text, lossless numbered passages, source provenance and optional profile facts; never author interpretation.",
-      "answers": [
-        "What are the complete words and source identity of these saved author pages?"
-      ],
-      "useWhen": "Prepare whole target and neighbour pages for a model to read, without a provider or network.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/pagetext/Program.cs",
-          "anchor": "// PAGETEXT — full saved page text"
-        }
-      ],
-      "inputs": [
-        "Explicit full saved JSON archives or a named read-only catalogue; optional explicit profile folders."
-      ],
-      "outputs": [
-        "pages.json, full description-ID.txt and optional profile-facts.json; unavailable pages remain explicit and readingStatus stays not-read."
-      ],
-      "flagCoverage": {
-        "parser": "csharp-args",
-        "path": "integration/housecarl/pagetext/Program.cs"
-      },
-      "modifiers": {
-        "--mod": "Target page id or Nexus URL.",
-        "--page": "Full saved JSON archive; ID=FILE for a named neighbour.",
-        "--with": "Neighbour page id, repeatable.",
-        "--catalog": "Explicit read-only catalogue; exact origin only.",
-        "--out": "New or empty evidence folder outside input trees.",
-        "--instance": "Explicit MO2 instance for factual resolution; requires profile and game.",
-        "--profile": "Profile name within the instance.",
-        "--game": "Game folder for profile facts; no game starts."
-      }
-    },
-    {
-      "id": "authorreading",
-      "kind": "script",
-      "lang": "python",
-      "path": "integration/housecarl/authorreading.py",
-      "adapter": "python",
-      "stageSource": "counted",
-      "answers": [
-        "Do the model claims quote the exact saved page, and do their proposed references and conditions match the named profile facts?"
-      ],
-      "useWhen": "Verify a recorded whole-page model reading, or record explicitly that a page has not been read.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/authorreading.py",
-          "anchor": "Verify model-authored page claims against exact passages and named profile facts."
-        }
-      ],
-      "inputs": [
-        "pagetext pages.json, optional model claims and hash-bound profile facts."
-      ],
-      "outputs": [
-        "An AI-labelled reading report and advisory rules from verified resolved applicable claims."
-      ],
-      "flagCoverage": {
-        "path": "integration/housecarl/authorreading.py",
-        "parser": "argparse"
-      },
-      "modifiers": {
-        "--facts": "Current profile facts exported by pagetext.",
-        "--claims": "The model reading with exact quotes and proposed identities; absent means not read.",
-        "--pages": "The complete pagetext page document.",
-        "--out": "A new or empty folder for the verified report and rules."
-      }
     }
   ],
   "supportingEntries": [
@@ -11583,27 +11511,6 @@
       ]
     },
     {
-      "id": "integration/housecarl/tests/test_advice_archive.py",
-      "path": "integration/housecarl/tests/test_advice_archive.py",
-      "kind": "script",
-      "answers": [
-        "Does pagetext refuse wrong, stale or incomplete saved-page identities without source-store writes?"
-      ],
-      "useWhen": "Qualify the offline raw-archive input contract and its original source dates.",
-      "inputs": [
-        "Authored synthetic full provider archives and controlled scratch catalogue snapshots; the built pagetext."
-      ],
-      "outputs": [
-        "Identity and date refusals, explicit unavailable-page states, and source-store byte checks."
-      ],
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/test_advice_archive.py",
-          "anchor": "Full synthetic page archives: provider identity"
-        }
-      ]
-    },
-    {
       "id": "integration/housecarl/tests/test_record_reference.py",
       "path": "integration/housecarl/tests/test_record_reference.py",
       "kind": "script",
@@ -11684,48 +11591,6 @@
         {
           "path": "integration/housecarl/tests/HousecarlIntegration.Tests/RecordReaderTransportTests.cs",
           "anchor": "public sealed class RecordReaderTransportTests"
-        }
-      ]
-    },
-    {
-      "id": "integration/housecarl/tests/test_pagetext.py",
-      "path": "integration/housecarl/tests/test_pagetext.py",
-      "kind": "script",
-      "answers": [
-        "Are whole saved pages preserved with exact Unicode passage coverage and factual profile provenance?"
-      ],
-      "useWhen": "Qualify saved-page validation, full text and profile-fact export without a model, network or server.",
-      "inputs": [
-        "Synthetic long Unicode pages and a synthetic MO2 profile."
-      ],
-      "outputs": [
-        "Assertions for exact text bytes, stable spans, page identity, absent evidence and active plugin resolution."
-      ],
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/test_pagetext.py",
-          "anchor": "Whole saved pages and factual profile inputs"
-        }
-      ]
-    },
-    {
-      "id": "integration/housecarl/tests/test_authorreading.py",
-      "path": "integration/housecarl/tests/test_authorreading.py",
-      "kind": "script",
-      "answers": [
-        "Does the verifier reject invented quotes and stale evidence while preserving unknown conditions and unread pages?"
-      ],
-      "useWhen": "Qualify quote integrity, model attribution, factual resolution and missing-reading accounting.",
-      "inputs": [
-        "Synthetic page text, model claims and profile facts."
-      ],
-      "outputs": [
-        "Assertions for exact quote spans, stale source refusal, advisory rules and explicit unavailable states."
-      ],
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/test_authorreading.py",
-          "anchor": "Quote integrity, explicit missing readings and profile checks for model-authored claims."
         }
       ]
     }

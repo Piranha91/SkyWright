@@ -274,40 +274,6 @@
       "manualDecisionAllowed": false
     },
     {
-      "id": "patch.author-advice",
-      "family": "patch",
-      "title": "AI reading of the author's requirements and load order",
-      "required": false,
-      "discretionaryReading": true,
-      "applicability": {
-        "trigger": {
-          "nexusId": true
-        },
-        "note": "A Nexus id identifies the target page. A saved page alone is not a reading; missing pages and readings remain unassessed."
-      },
-      "prerequisites": [],
-      "appPrerequisites": [
-        "loadability.masters-and-order"
-      ],
-      "inputs": {
-        "arms": "baseline",
-        "states": "baseline"
-      },
-      "adapter": {
-        "kind": "author-reading",
-        "exe": null,
-        "args": [],
-        "reverse": false,
-        "output": null
-      },
-      "evidence": {
-        "strength": "AI reading with verified quotations",
-        "claim": null,
-        "limits": "An AI reads the full target and neighbour pages. Code verifies quotations, source hashes, profile references and decidable conditions; it does not judge the interpretation. Resolved applicable order claims become advisory rules. Missing pages or readings remain unassessed."
-      },
-      "manualDecisionAllowed": false
-    },
-    {
       "id": "patch.discovery-installed",
       "family": "patch",
       "title": "Patches already installed in this instance that cover the target's contested pairs",

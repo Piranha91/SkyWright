@@ -14,8 +14,8 @@ public static class AiList
     /// <summary>The adapter kinds an AI-side row may have. media: supplied pictures and clips, assessed at bundle;
     /// mcp-only: a check only houseCARL's record tools read, left open by the plan for `evalcontrol import`;
     /// live-import: a check a live game driver measures (the live switch check), planned only when opted in, open
-    /// until `evalcontrol import` binds the driver's export; author-reading: an imported AI reading with verified
-    /// quotations and profile references, never an automatic prose detector; patchfind: a patch-finding
+    /// until `evalcontrol import` binds the driver's export; author-reading: the kind of a row earlier lists had
+    /// (an imported AI reading), named here only so that a plan made then is still accounted; patchfind: a patch-finding
     /// probe of this module's build (patchfind, fomodprobe, poolprobe) writing a schema-1 hit list, run as a
     /// child.</summary>
     public static readonly Registry.Vocabulary Vocabulary = new(

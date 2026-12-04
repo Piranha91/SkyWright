@@ -14,7 +14,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Are effect-shader shapes (clouds, glow, flames) left out of viewprobe's inside and clear queries on a real render, while a mixed mesh keeps its solid body?](#tool-_geometry-harness-tests-test_effect_shapes.py) — `_geometry-harness/tests/test_effect_shapes.py`
 - [Are planes reports streamed with identical bytes and atomic publication?](#tool-_geometry-harness-tests-test_report_sink.py) — `_geometry-harness/tests/test_report_sink.py`
 - [Are the report's artifacts, links, and page counts still valid?](#tool-evalreport.verify) — `evalreport.verify`
-- [Are whole saved pages preserved with exact Unicode passage coverage and factual profile provenance?](#tool-integration-housecarl-tests-test_pagetext.py) — `integration/housecarl/tests/test_pagetext.py`
 - [At which station gazes is a plane the patch changed in view and within reach, and which edits can a render decide?](#tool-planeassess.scope) — `planeassess.scope`
 - [Can I isolate the render surface of the named reference?](#tool-viewprobe.ref-surface) — `viewprobe.ref-surface`
 - [Can anything in the load order enable this disabled reference, including a singleton with no enable parent?](#tool-switchprobe.targets) — `switchprobe.targets`
@@ -45,7 +44,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do the geometry probes leave out activators and doors whose base record has no model, set editor markers aside by name, and keep a marker carrying a collision primitive unjudged?](#tool-_geometry-harness-tests-test_modelless_activators_doors.py) — `_geometry-harness/tests/test_modelless_activators_doors.py`
 - [Do the island box rule and flag rule hold on every navmesh info map entry of the base game?](#tool-_geometry-harness-tests-navi_floor.py) — `_geometry-harness/tests/navi_floor.py`
 - [Do the load-order and geometry rules pass their constructed known-answer cases?](#tool-proofprobe) — `proofprobe`
-- [Do the model claims quote the exact saved page, and do their proposed references and conditions match the named profile facts?](#tool-authorreading) — `authorreading`
 - [Do the module entry points default to the owned reader and preserve explicit command precedence?](#tool-integration-housecarl-tests-test_reader_defaults.py) — `integration/housecarl/tests/test_reader_defaults.py`
 - [Do the report and reel give a verdict and next step per patch, say unfinished testing first, name one patch per outcome, show every produced picture, and plan the reel's counts, labels, pages and closing in the report's terms?](#tool-integration-housecarl-tests-test_reader_rules.py) — `integration/housecarl/tests/test_reader_rules.py`
 - [Do the report and reel retain shared record flags and names, patch-search provenance, AI reading claims and absent readings, and joined sibling media?](#tool-integration-housecarl-tests-test_report_reel_batch_2.py) — `integration/housecarl/tests/test_report_reel_batch_2.py`
@@ -110,7 +108,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does overlap attribution satisfy the independent acceptance controls?](#tool-_geometry-harness-tests-test_overlap_attribution_contract.py) — `_geometry-harness/tests/test_overlap_attribution_contract.py`
 - [Does overlap triage preserve locality, counterpart identity and incomplete reviews?](#tool-integration-housecarl-tests-test_overlap_triage.py) — `integration/housecarl/tests/test_overlap_triage.py`
 - [Does overlapprobe --reverse-of give the full reverse's emit, and refuse a baseline emit that is not this run's own?](#tool-_geometry-harness-tests-test_reverse_reconcile.py) — `_geometry-harness/tests/test_reverse_reconcile.py`
-- [Does pagetext refuse wrong, stale or incomplete saved-page identities without source-store writes?](#tool-integration-housecarl-tests-test_advice_archive.py) — `integration/housecarl/tests/test_advice_archive.py`
 - [Does patch.candidate-qualification qualify a supplied patch by its bytes without discovery, and read not-applicable on a plan with no supplied patch?](#tool-_geometry-harness-tests-test_candidate_qualification.py) — `_geometry-harness/tests/test_candidate_qualification.py`
 - [Does planeassess class plane edits, read placed primitives and test the frustum and rule shapes correctly?](#tool-_geometry-harness-planeassess-test_planeassess.py) — `_geometry-harness/planeassess/test_planeassess.py`
 - [Does reading a capture's arms side by side keep each arm's evidence its own, choose workers from memory, and report failure, stop and resume as one worker does?](#tool-integration-housecarl-tests-test_records_parallel.py) — `integration/housecarl/tests/test_records_parallel.py`
@@ -206,7 +203,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the surface-crossing primitive match hand-built known answers?](#tool-crossprobe) — `crossprobe`
 - [Does the unreadable mesh classification diagnostic satisfy its expected contract?](#tool-viewprobe.unreadable-asset-smoke) — `viewprobe.unreadable-asset-smoke`
 - [Does the unreadable plugin refusal diagnostic satisfy its expected contract?](#tool-viewprobe.plugin-read-selftest) — `viewprobe.plugin-read-selftest`
-- [Does the verifier reject invented quotes and stale evidence while preserving unknown conditions and unread pages?](#tool-integration-housecarl-tests-test_authorreading.py) — `integration/housecarl/tests/test_authorreading.py`
 - [Does the visibility mask evidence diagnostic satisfy its expected contract?](#tool-viewprobe.mask-evidence-selftest) — `viewprobe.mask-evidence-selftest`
 - [Does the winning reference selection diagnostic satisfy its expected contract?](#tool-viewprobe.winning-refs-selftest) — `viewprobe.winning-refs-selftest`
 - [Does this camera point sit inside placed physical geometry?](#tool-viewprobe.inside-at) — `viewprobe.inside-at`
@@ -338,7 +334,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Is viewprobe --route-solve's path taut through the navmesh, with no corner emitted twice and every interior corner inset?](#tool-_geometry-harness-tests-test_route_geometry.py) — `_geometry-harness/tests/test_route_geometry.py`
 - [Was the geometry behind an occlusion panel moved, removed or replaced by the other mod?](#tool-leftbehindprobe) — `leftbehindprobe`
 - [What appears or disappears when an enable-parent switch flips?](#tool-viewprobe.state) — `viewprobe.state`
-- [What are the complete words and source identity of these saved author pages?](#tool-pagetext) — `pagetext`
 - [What are the depth values behind this rendered frame?](#tool-viewprobe.depth-dump) — `viewprobe.depth-dump`
 - [What are the widths of these navmesh corridors, and how do live paths compare with the route rule?](#tool-corridorprobe) — `corridorprobe`
 - [What character appearance and runtime outfit occupy this pose?](#tool-viewprobe.npc) — `viewprobe.npc`
@@ -1986,28 +1981,6 @@ Outputs: Unittest assertions for preflight refusal, output containment, exact ei
 Source: [_geometry-harness/workbench.tests/test_real_data_runner.py](../_geometry-harness/workbench.tests/test_real_data_runner.py) — `Failure controls for the real-data launcher; no lab data or dotnet needed`
 
 
-<a id="tool-authorreading"></a>
-
-### authorreading
-
-**Do the model claims quote the exact saved page, and do their proposed references and conditions match the named profile facts?**
-
-Verify a recorded whole-page model reading, or record explicitly that a page has not been read.
-
-Inputs: pagetext pages.json, optional model claims and hash-bound profile facts.
-
-Outputs: An AI-labelled reading report and advisory rules from verified resolved applicable claims.
-
-Source: [integration/housecarl/authorreading.py](../integration/housecarl/authorreading.py) — `Verify model-authored page claims against exact passages and named profile facts.`
-
-
-Modifiers (do not select a separate mode):
-
-- `--claims` — The model reading with exact quotes and proposed identities; absent means not read.
-- `--facts` — Current profile facts exported by pagetext.
-- `--out` — A new or empty folder for the verified report and rules.
-- `--pages` — The complete pagetext page document.
-
 <a id="tool-blockprobe"></a>
 
 ### blockprobe
@@ -3644,21 +3617,6 @@ Outputs: Assertion results or generated fixture data for: Which commands stand i
 Source: [integration/housecarl/tests/module_fakes.py](../integration/housecarl/tests/module_fakes.py) — `The module's own fixture stand-ins, for its suites: the 'evalcontrol plan' arguments that stand in each probe the`
 
 
-<a id="tool-integration-housecarl-tests-test_advice_archive.py"></a>
-
-### integration/housecarl/tests/test_advice_archive.py
-
-**Does pagetext refuse wrong, stale or incomplete saved-page identities without source-store writes?**
-
-Qualify the offline raw-archive input contract and its original source dates.
-
-Inputs: Authored synthetic full provider archives and controlled scratch catalogue snapshots; the built pagetext.
-
-Outputs: Identity and date refusals, explicit unavailable-page states, and source-store byte checks.
-
-Source: [integration/housecarl/tests/test_advice_archive.py](../integration/housecarl/tests/test_advice_archive.py) — `Full synthetic page archives: provider identity`
-
-
 <a id="tool-integration-housecarl-tests-test_alpha_card_capture.py"></a>
 
 ### integration/housecarl/tests/test_alpha_card_capture.py
@@ -3672,21 +3630,6 @@ Inputs: capture_acquire with its viewprobe call answered by a stand-in and its t
 Outputs: One GREEN, RED or CRASH line per case (C1890-C1899, C1930-C1933, C1935-C1939, C1960-C1961).
 
 Source: [integration/housecarl/tests/test_alpha_card_capture.py](../integration/housecarl/tests/test_alpha_card_capture.py) — `Known answers for the interim alpha-card capture rule and the stale image key`
-
-
-<a id="tool-integration-housecarl-tests-test_authorreading.py"></a>
-
-### integration/housecarl/tests/test_authorreading.py
-
-**Does the verifier reject invented quotes and stale evidence while preserving unknown conditions and unread pages?**
-
-Qualify quote integrity, model attribution, factual resolution and missing-reading accounting.
-
-Inputs: Synthetic page text, model claims and profile facts.
-
-Outputs: Assertions for exact quote spans, stale source refusal, advisory rules and explicit unavailable states.
-
-Source: [integration/housecarl/tests/test_authorreading.py](../integration/housecarl/tests/test_authorreading.py) — `Quote integrity, explicit missing readings and profile checks for model-authored claims.`
 
 
 <a id="tool-integration-housecarl-tests-test_capture_acquire.py"></a>
@@ -4263,21 +4206,6 @@ Inputs: Synthetic plugin, assets and protected input snapshots; pinned tool bodi
 Outputs: Assertion results; a mismatch or changed protected input fails the suite.
 
 Source: [integration/housecarl/tests/test_owned_reader.py](../integration/housecarl/tests/test_owned_reader.py) — `Known answers for SkyWright's read-only stdio reader`
-
-
-<a id="tool-integration-housecarl-tests-test_pagetext.py"></a>
-
-### integration/housecarl/tests/test_pagetext.py
-
-**Are whole saved pages preserved with exact Unicode passage coverage and factual profile provenance?**
-
-Qualify saved-page validation, full text and profile-fact export without a model, network or server.
-
-Inputs: Synthetic long Unicode pages and a synthetic MO2 profile.
-
-Outputs: Assertions for exact text bytes, stable spans, page identity, absent evidence and active plugin resolution.
-
-Source: [integration/housecarl/tests/test_pagetext.py](../integration/housecarl/tests/test_pagetext.py) — `Whole saved pages and factual profile inputs`
 
 
 <a id="tool-integration-housecarl-tests-test_patch_clash_pictures.py"></a>
@@ -5492,32 +5420,6 @@ Modifiers (do not select a separate mode):
 - `--world-read` — With --nudge-scope only: on (the default, or SKYWRIGHT_WORLD_READ) reads the neighbourhood from the shared world read's prepared files instead of indexing every reference of the load order, and writes the same file byte for byte; off indexes every reference as before. One line says which; --state, --force-enable, --scene-cell, a swapper line giving a base an absolute position, or a plugin holding a reference twice read every plugin instead, said in one line.
 - `--world-read-cache` — With --nudge-scope only: the folder of the world read's prepared files (default SKYWRIGHT_WORLD_READ_CACHE, else %LOCALAPPDATA%/SkyWright/world-read); the app passes its own world-read folder so its views and the probe share one set.
 - `--write-contact-scope-fixture` — DIR: write the synthetic plugin and mesh fixture for test_contact_scope_closure.py; --restore-support restores the giant support and --base-only makes its shape change a base-record edit. Test-only; no installed load order is changed.
-
-<a id="tool-pagetext"></a>
-
-### pagetext
-
-**What are the complete words and source identity of these saved author pages?**
-
-Prepare whole target and neighbour pages for a model to read, without a provider or network.
-
-Inputs: Explicit full saved JSON archives or a named read-only catalogue; optional explicit profile folders.
-
-Outputs: pages.json, full description-ID.txt and optional profile-facts.json; unavailable pages remain explicit and readingStatus stays not-read.
-
-Source: [integration/housecarl/pagetext/Program.cs](../integration/housecarl/pagetext/Program.cs) — `// PAGETEXT — full saved page text`
-
-
-Modifiers (do not select a separate mode):
-
-- `--catalog` — Explicit read-only catalogue; exact origin only.
-- `--game` — Game folder for profile facts; no game starts.
-- `--instance` — Explicit MO2 instance for factual resolution; requires profile and game.
-- `--mod` — Target page id or Nexus URL.
-- `--out` — New or empty evidence folder outside input trees.
-- `--page` — Full saved JSON archive; ID=FILE for a named neighbour.
-- `--profile` — Profile name within the instance.
-- `--with` — Neighbour page id, repeatable.
 
 <a id="tool-patchfind"></a>
 

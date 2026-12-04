@@ -74,6 +74,8 @@ public static partial class SelfTest
     // The disposition and STATUS.md cases of the imported-evidence block (known-answers/finalize-imports.json: moved
     // from runcontrol's finalize.json with the block, answers unchanged): runcontrol's disposition over the recorded
     // run, then this module's block and STATUS.md section, as `evalcontrol finalize` adds them.
+    const string EarlierAuthorAdviceRow = @"{""id"": ""patch.author-advice"", ""family"": ""patch"", ""title"": ""AI reading of the author's requirements and load order"", ""required"": false, ""discretionaryReading"": true, ""applicability"": {""trigger"": {""nexusId"": true}, ""note"": ""A Nexus id identifies the target page. A saved page alone is not a reading; missing pages and readings remain unassessed.""}, ""prerequisites"": [], ""appPrerequisites"": [""loadability.masters-and-order""], ""inputs"": {""arms"": ""baseline"", ""states"": ""baseline""}, ""adapter"": {""kind"": ""author-reading"", ""exe"": null, ""args"": [], ""reverse"": false, ""output"": null}, ""evidence"": {""strength"": ""AI reading with verified quotations"", ""claim"": null, ""limits"": ""An AI reads the full target and neighbour pages. Code verifies quotations, source hashes, profile references and decidable conditions; it does not judge the interpretation. Resolved applicable order claims become advisory rules. Missing pages or readings remain unassessed.""}, ""manualDecisionAllowed"": false}";
+
     static void ImportedEvidenceCases(PyDict ka)
     {
         foreach (string shape in new[] { "optional absent", "optional unknown", "required absent", "required unknown", "default caller unknown", "unlisted kind unknown", "damaged credited evidence" })
@@ -82,7 +84,9 @@ public static partial class SelfTest
                 using var t = new Temp("optional");
                 BuildTree(t, ka["base"]);
                 var plan = D(PyJson.LoadEvalFile(t.At("plan.json")));
-                var check = D(Py.Copy(Registry.CheckById(Registry.Load(AiList.Shipped), "patch.author-advice")));
+                // The row an earlier list shipped for an author reading (no list has it now): a plan made then
+                // still carries it, and the discretionary-reading rule is what accounts it.
+                var check = D(PyJson.Loads(EarlierAuthorAdviceRow));
                 check["checkId"] = check["id"];
                 check["applicability"] = shape.Contains("unknown") ? "unknown" : "yes";
                 check["applicabilityEvidence"] = "synthetic scope unavailable";
@@ -108,7 +112,7 @@ public static partial class SelfTest
                     D(ledger.Doc["entries"])[key] = new PyDict { ["checkId"] = check["id"], ["armId"] = "baseline", ["status"] = "completed", ["detector"] = "catalogue" };
                     bad[key] = "changed-output";
                 }
-                var kinds = shape == "default caller unknown" ? null : AiList.NonBlockingOptionalKinds();
+                var kinds = shape == "default caller unknown" ? null : new[] { ModuleRows.AuthorReadingKind };
                 var disp = Disposition.Build(t.Root, plan, ledger, receipts, badKeys: bad,
                     neverCompleting: AiList.NeverCompletingKinds, nonBlockingOptionalKinds: kinds);
                 var ev = D(disp["evaluation"]);

@@ -107,15 +107,29 @@ public static class ModuleRows
         return ids.ToList();
     }
 
+    /// <summary>SkyWright no longer imports an author reading: reading a mod's pages is SkySteward's work, reported
+    /// beside an evaluation. The kind and the label stay so that a run folder an earlier SkyWright made still shows
+    /// the reading it credited, and a plan made then is still accounted.</summary>
+    public const string AuthorReadingKind = "author-reading";
+    public const string AuthorReadingLabel = "AI reading of the author's page";
+
+    /// <summary>What an earlier SkyWright kept of an import it did not credit. Diagnostic evidence only.</summary>
+    static PyDict? UncreditedAttempt(string run, PyDict plan, string cid, string aid)
+    {
+        var attempt = PyJson.LoadEvalFile(Path.Combine(run, "imports", Ledger.Key(cid, aid, null) + "-attempt.json")) as PyDict;
+        return attempt is not null && Ev.Eq(attempt.Get("planId"), plan.Get("planId"))
+            && Ev.Eq(attempt.Get("checkId"), cid) && Ev.Eq(attempt.Get("armId"), aid) ? attempt : null;
+    }
+
     /// <summary>Preserve the verified report, including unresolved claims, quotations and page availability.</summary>
     public static PyDict AdviceStatements(string run, PyDict receipt)
     {
         var output = Ev.Items(receipt.Get("outputs")).OfType<PyDict>().FirstOrDefault();
         object? doc = output?.Get("path") is string path ? PyJson.LoadEvalFile(PyPath.Join(run, path)) : null;
-        if (doc is not PyDict d || !Ev.Eq(d.Get("label"), AuthorReadingImport.Label))
+        if (doc is not PyDict d || !Ev.Eq(d.Get("label"), AuthorReadingLabel))
             return Unread("The verified reading report is unavailable; author advice is unassessed.");
         return new PyDict {
-            ["label"] = AuthorReadingImport.Label, ["readingStatus"] = d.Get("readingStatus"),
+            ["label"] = AuthorReadingLabel, ["readingStatus"] = d.Get("readingStatus"),
             ["model"] = d.Get("model"), ["pages"] = d.Get("pages"), ["claims"] = d.Get("claims"),
             ["rules"] = (long)Ev.Items(d.Get("rules")).Count(), ["clashCount"] = (long)Ev.Items(d.Get("clashes")).Count(),
             ["clashes"] = d.Get("clashes"), ["statementsNote"] = d.Get("note")
@@ -123,7 +137,7 @@ public static class ModuleRows
     }
 
     static PyDict Unread(string why) => new() {
-        ["label"] = AuthorReadingImport.Label, ["readingStatus"] = "not-read", ["rules"] = null, ["clashCount"] = null,
+        ["label"] = AuthorReadingLabel, ["readingStatus"] = "not-read", ["rules"] = null, ["clashCount"] = null,
         ["claims"] = new List<object?>(), ["clashes"] = new List<object?>(), ["pages"] = new List<object?>(), ["statementsNote"] = why
     };
 
@@ -132,7 +146,7 @@ public static class ModuleRows
     {
         var advice = new List<object?>();
         foreach (var check in Ev.Items(plan.Get("checks")).OfType<PyDict>()
-            .Where(c => Ev.Eq(Ev.OrEmpty(c.Get("adapter")).Get("kind"), AuthorReadingImport.Kind)))
+            .Where(c => Ev.Eq(Ev.OrEmpty(c.Get("adapter")).Get("kind"), AuthorReadingKind)))
         foreach (var arm in Ev.Items(check.Get("arms")).OfType<PyDict>())
         {
             string cid = Ev.Str(check.Get("checkId")), aid = Ev.Str(arm.Get("armId"));
@@ -158,14 +172,14 @@ public static class ModuleRows
             }).ToList();
             if (Ev.Eq(check.Get("applicability"), "unknown"))
                 unread["statementsNote"] += " Applicability is unknown: " + Ev.Str(check.Get("applicabilityEvidence")) + ".";
-            if (!accepted && !badKeys.ContainsKey(key) && AuthorReadingImport.UncreditedAttempt(run, plan, cid, aid) is { } attempt)
+            if (!accepted && !badKeys.ContainsKey(key) && UncreditedAttempt(run, plan, cid, aid) is { } attempt)
             {
                 unread["pages"] = attempt.Get("pages");
                 unread["statementsNote"] = "Reading attempt not credited: " + Ev.Str(attempt.Get("reason"))
                     + "; page availability is from that attempt and author advice remains unassessed.";
             }
             var row = new PyDict {
-                ["checkId"] = cid, ["armId"] = aid, ["provenance"] = AuthorReadingImport.Kind,
+                ["checkId"] = cid, ["armId"] = aid, ["provenance"] = AuthorReadingKind,
                 ["staleness"] = "The saved page's read date describes its source age, not when this AI reading was made."
             }.Update(accepted ? AdviceStatements(run, r!) : unread);
             advice.Add(row);

@@ -27,8 +27,8 @@ public static class ImportedEvidence
                 ["checkId"] = e["checkId"], ["armId"] = e["armId"], ["receiptId"] = r.Get("receiptId"), ["origin"] = origin,
                 ["capturedUtc"] = imp.Get("capturedUtc"),
             };
-            if (Ev.OrEmpty(r.Get("adapter")).Get("kind") is AuthorReadingImport.Kind)
-                row["reading"] = AuthorReadingImport.Label;
+            if (Ev.OrEmpty(r.Get("adapter")).Get("kind") is ModuleRows.AuthorReadingKind)
+                row["reading"] = ModuleRows.AuthorReadingLabel;
             if (origin == "reused")
             {
                 row["reusedFrom"] = imp.Get("reusedFrom");

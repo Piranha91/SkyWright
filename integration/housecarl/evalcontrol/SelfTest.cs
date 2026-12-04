@@ -31,7 +31,6 @@ public static partial class SelfTest
         RecordsVerifyCases(Load("records-verify.json"));
         LiveCases(Load("live.json"));
         AdviceCases();
-        AuthorReadingCases();
         DiscoveryCases(Load("discovery.json"));
         EvaluateCases(Load("evaluate.json"));
         ImportedEvidenceCases(Load("finalize-imports.json"));
