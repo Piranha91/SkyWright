@@ -10,8 +10,9 @@
     <SkyWrightRulebook>$(MSBuildThisFileDirectory)generated\corpus.json</SkyWrightRulebook>
     <!-- The SkyRender package version every program builds on. A build can override it (for example
          -p:SkyRenderVersion=4.2.0-preview.1 to test a prerelease from a local feed). 4.1.0 is the floor: the cut-out
-         tint, live distant LOD, the sky pass and ResidentTextureCache.KeyFor are used without a version gate. -->
-    <SkyRenderVersion Condition="'$(SkyRenderVersion)' == ''">4.1.0</SkyRenderVersion>
+         tint, live distant LOD, the sky pass and ResidentTextureCache.KeyFor are used without a version gate. 4.2.0
+         (nuget.org) is the pin: it adds the game's cloud cards (SkyCloudCards) and the GPU names in RenderTimings. -->
+    <SkyRenderVersion Condition="'$(SkyRenderVersion)' == ''">4.2.0</SkyRenderVersion>
     <!-- The same code builds to the same bytes in one build folder: no '+<commit>' suffix on the informational version
          (the SDK's default), so a rebuild after a commit that changes no code keeps every program's package identity
          (toolidentity). Which commit built a program is recorded in its provenance\build.json instead (below). -->
