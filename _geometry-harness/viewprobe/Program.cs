@@ -685,9 +685,9 @@ for (int i = argStart; i < args.Length; i++)
     else if (args[i] == "--weather" && i + 1 < args.Length) { ViewProbe.SceneWeather.Requested = args[++i]; ViewProbe.SceneWeather.Auto = true; }
     else if (args[i] == "--clouds")
     {
-        // --clouds on|off (SceneWeather.CloudsOn): the weather's cloud layers in the sky; off by default
+        // --clouds on|off (SceneWeather.CloudsOn): the weather's cloud layers in the sky; on by default
         string c = i + 1 < args.Length ? args[++i].ToLowerInvariant() : "";
-        if (c is not ("on" or "off")) { Console.Error.WriteLine("--clouds takes on or off (off, the default, draws the sky without the weather's clouds)."); return 2; }
+        if (c is not ("on" or "off")) { Console.Error.WriteLine("--clouds takes on or off (on, the default, draws the weather's clouds; off draws the sky without them)."); return 2; }
         ViewProbe.SceneWeather.CloudsOn = c == "on";
     }
     else if (args[i] == "--weather-slot" && i + 1 < args.Length) ViewProbe.SceneWeather.RequestedSlot = args[++i].ToLowerInvariant();

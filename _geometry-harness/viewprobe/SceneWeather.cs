@@ -86,9 +86,14 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
     /// <summary>The studio background the last <see cref="TexturedScene.ApplyLighting"/> was given (the --sky colour).</summary>
     internal static V3 StudioSky = new(0.70f, 0.82f, 0.92f);
 
-    /// <summary>--clouds on|off: the sky draws the weather's cloud layers (default off, Piranha 2026-11-29: the clouds
-    /// distract; the dome, sun, moons and stars stay). Off passes SkyRender no cloud layers.</summary>
-    internal static bool CloudsOn;
+    /// <summary>Whether the sky draws the weather's clouds when nothing asks otherwise: on (Piranha 2026-12-04, once
+    /// SkyRender 4.2 drew each layer on the game's cloud card; off from 2026-11-29, when the layers covered the whole sky
+    /// and stacked into storm cloud).</summary>
+    internal const bool CloudsDefault = true;
+
+    /// <summary>--clouds on|off: the sky draws the weather's cloud layers (default <see cref="CloudsDefault"/>). Off passes
+    /// SkyRender no cloud layers; the dome, sun, moons and stars stay.</summary>
+    internal static bool CloudsOn = CloudsDefault;
 
     /// <summary>The weather this frame is lit by, as it joins every identity a picture is reused or compared by: the
     /// record's FormKey and slot, whether its clouds are drawn (<c>+clouds-on</c> / <c>+clouds-off</c>; with the sky off,

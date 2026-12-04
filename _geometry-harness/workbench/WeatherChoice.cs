@@ -23,8 +23,10 @@ internal static class WeatherChoice
         SceneWeather.ExteriorOnly = true;                 // an interior keeps its own cell lighting
     }
 
-    /// <summary>The Clouds toggle: whether the sky draws the weather's cloud layers (viewprobe's --clouds; off by default).</summary>
+    /// <summary>The Clouds toggle: whether the sky draws the weather's cloud layers (viewprobe's --clouds; on by default).</summary>
     internal static bool Clouds => SceneWeather.CloudsOn;
+    /// <summary>The Clouds toggle's default (SceneWeather.CloudsDefault): the settings file records only a change from it.</summary>
+    internal const bool CloudsDefault = SceneWeather.CloudsDefault;
     internal static void SetClouds(bool on) => SceneWeather.CloudsOn = on;
 
     /// <summary>What the list offers, in its order: Clear, the area's own weather, then every weather of the load order by

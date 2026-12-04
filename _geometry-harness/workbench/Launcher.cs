@@ -347,7 +347,7 @@ internal sealed class Launcher : IAsyncDisposable
     {
         if (Mode != "free" || Instance is null) return;
         SettingsNote = LauncherSettings.Save(SettingsPath, new LauncherSettings(Instance, Profile, Game, Output, WorkFolderChosen ? WorkFolder : null,
-            Weather: WeatherChoice.Current, Clouds: WeatherChoice.Clouds ? true : null));
+            Weather: WeatherChoice.Current, Clouds: WeatherChoice.Clouds == WeatherChoice.CloudsDefault ? null : WeatherChoice.Clouds));
     }
 
     /// <summary>The view's Weather choice or Clouds toggle changed: written with the rest (free mode only, as the rest is).</summary>
@@ -372,7 +372,7 @@ internal sealed class Launcher : IAsyncDisposable
             try { WeatherChoice.Set(s.Weather); said.Add($"weather {s.Weather}"); }
             catch (InvalidOperationException ex) { said.Add("the saved weather was not set: " + ex.Message.TrimEnd('.')); }
         }
-        if (s.Clouds == true) { WeatherChoice.SetClouds(true); said.Add("clouds shown"); }
+        if (s.Clouds is bool clouds) { WeatherChoice.SetClouds(clouds); said.Add(clouds ? "clouds shown" : "clouds hidden"); }
         try { said.Add(await OpenProfileAsync("free", s.Instance, s.Profile, s.Game)); }
         catch (InvalidOperationException ex) { SettingsNote ??= gone; return "the saved instance could not be opened: " + ex.Message + (gone is null ? "" : " " + gone); }
         if (s.Output is not null) { try { said.Add(SetOutput(s.Output)); } catch (InvalidOperationException ex) { said.Add("the saved Output Folder was not set: " + ex.Message.TrimEnd('.')); } }

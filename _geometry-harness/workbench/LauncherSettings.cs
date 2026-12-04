@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Workbench;
 
 /// <summary>What free mode remembers between sessions: the MO2 instance, the profile, the game folder, the Output Folder
-/// and a chosen Work Folder, and the view's Weather choice and Clouds toggle (WeatherChoice.cs; absent for Clear and for clouds off). Kept in <see cref="FileName"/> beside the workbench's exe. <c>Controller</c> is the run engine
+/// and a chosen Work Folder, and the view's Weather choice and Clouds toggle (WeatherChoice.cs; absent for Clear and for the default clouds, on; false when the clouds were turned off). Kept in <see cref="FileName"/> beside the workbench's exe. <c>Controller</c> is the run engine
 /// an older workbench remembered (python or csharp): it is read only to say that the choice is gone, and never written.</summary>
 internal sealed record LauncherSettings(string? Instance, string? Profile, string? Game, string? Output, string? WorkFolder,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Controller = null,

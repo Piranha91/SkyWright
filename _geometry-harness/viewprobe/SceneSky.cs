@@ -70,7 +70,7 @@ internal static class SceneSky
             ? " [" + string.Join("; ", w.Clouds.Select(l => $"{System.IO.Path.GetFileName(l.Texture)} on {Card(l.Layer)} alpha {l.Alpha:0.##} colour {l.Color:0.00}")) + "]" : "";
         string onCards = cards is not null ? $" on the {cards.Cards.Count} cards of {SkyCloudCards.GamePath}"
             : $" over the whole sky, heavier than the game draws them: {SkyCloudCards.GamePath} could not be read; check that the game's Skyrim - Meshes0.bsa (or a mod's clouds.nif) is in the load order";
-        string drawn = clouds ? $"{w.Clouds.Count} cloud layer(s){(w.Clouds.Count > 0 ? onCards : "")}{layers}" : $"no clouds (--clouds on draws the weather's {w.Clouds.Count} layer(s){layers})";
+        string drawn = clouds ? $"{w.Clouds.Count} cloud layer(s){(w.Clouds.Count > 0 ? onCards : "")}{layers}" : $"no clouds (--clouds off; on draws the weather's {w.Clouds.Count} layer(s){layers})";
         return $"drawn: {drawn}, " + (w.Slot == "night"
             ? $"stars, moons {(sky.Masser ? "Masser " : "")}{(sky.Secunda ? "Secunda" : "")}(at stand-in places)"
             : $"sun {(sky.Sun ?? "(no climate texture)")}");
