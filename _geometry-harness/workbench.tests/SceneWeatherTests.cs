@@ -137,6 +137,32 @@ public class SceneWeatherTests : IDisposable
     }
 
     [Fact]
+    public void Each_cloud_layer_is_drawn_on_its_own_card()
+    {
+        // layers 0 and 2 enabled, 1 skipped: each keeps its WTHR index, which names its card of clouds.nif
+        var w = W("X", Clear) with
+        {
+            Clouds = [(@"textures\sky\a.dds", V3.One, 0.5f, 0f, 0f, 0), (@"textures\sky\c.dds", V3.One, 1f, 0f, 0f, 2)],
+        };
+        var cards = new SkyRender.SkyCloudCards([
+            new("01_CDUpper_04", [], []), new("01_CDUpper_04_E", [], []), new("01_CDUpper_04_W", [], [])]);
+
+        var on = SceneSky.Settings(w, null, _ => null, clouds: true, cards);
+        Assert.Equal(new int?[] { 0, 2 }, on.Clouds.Select(l => l.Card).ToArray());
+        Assert.Same(cards, on.CloudCards);
+        Assert.Contains("on the 3 cards of", SceneSky.Describe(w, true, cards));
+
+        // with clouds off no layer and no card reaches the sky
+        var off = SceneSky.Settings(w, null, _ => null, clouds: false, cards);
+        Assert.Empty(off.Clouds);
+        Assert.Null(off.CloudCards);
+
+        // with the cards unreadable the layers cover the whole sky, and the log says so in a sentence
+        Assert.Null(SceneSky.Settings(w, null, _ => null, clouds: true, cards: null).CloudCards);
+        Assert.Contains("could not be read", SceneSky.Describe(w, true, null));
+    }
+
+    [Fact]
     public void An_order_without_the_clear_weather_takes_the_areas_and_says_so()
     {
         Order(withClear: false);

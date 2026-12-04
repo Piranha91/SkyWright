@@ -37,8 +37,9 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
     /// <summary>The record this was read from (null only for a value made in a test).</summary>
     internal FormKey? Key { get; init; }
     /// <summary>The weather's enabled cloud layers in draw order, at the slot's time of day: each texture (a game path under
-    /// textures\), its colour and alpha, and its scroll speed (the WTHR's raw units, per layer as the engine stores them).</summary>
-    internal IReadOnlyList<(string Texture, V3 Color, float Alpha, float XSpeed, float YSpeed)> Clouds { get; init; } = Array.Empty<(string, V3, float, float, float)>();
+    /// textures\), its colour and alpha, its scroll speed (the WTHR's raw units, per layer as the engine stores them), and
+    /// its index in the WTHR (0..31), which names the card of meshes\sky\clouds.nif the game draws it on.</summary>
+    internal IReadOnlyList<(string Texture, V3 Color, float Alpha, float XSpeed, float YSpeed, int Layer)> Clouds { get; init; } = Array.Empty<(string, V3, float, float, float, int)>();
     /// <summary>The slot's sun disc colour and sun glare colour.</summary>
     internal V3 SunColor { get; init; }
     internal V3 SunGlareColor { get; init; }
@@ -314,13 +315,13 @@ internal sealed record SceneWeather(string Name, string Slot, V3 SkyUpper, V3 Su
         var ambSlot = slot switch { "sunrise" => amb.Sunrise, "sunset" => amb.Sunset, "night" => amb.Night, _ => amb.Day };
         bool night = slot == "night";
         // the cloud layers: a texture slot per layer, enabled ones only, at the slot's time of day
-        var clouds = new List<(string, V3, float, float, float)>();
+        var clouds = new List<(string, V3, float, float, float, int)>();
         for (int i = 0; i < Math.Min(w.CloudTextures.Count, w.Clouds.Count); i++)
         {
             var layer = w.Clouds[i];
             if (layer.Enabled != true || layer.Colors is null || w.CloudTextures[i]?.DataRelativePath.Path is not { Length: > 0 } tex) continue;
             float alpha = layer.Alphas is { } a ? slot switch { "sunrise" => a.Sunrise, "sunset" => a.Sunset, "night" => a.Night, _ => a.Day } : 1f;
-            clouds.Add((tex, Pick(layer.Colors), alpha, layer.XSpeed ?? 0f, layer.YSpeed ?? 0f));
+            clouds.Add((tex, Pick(layer.Colors), alpha, layer.XSpeed ?? 0f, layer.YSpeed ?? 0f, i));
         }
         var isp = w.ImageSpaces;
         var ispKey = isp is null ? null : (slot switch { "sunrise" => isp.Sunrise, "sunset" => isp.Sunset, "night" => isp.Night, _ => isp.Day }).FormKeyNullable;
