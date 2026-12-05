@@ -88,37 +88,15 @@ public static class EvaluateRun
         return Exit.Ok;
     }
 
-    /// <summary>The order checks run in: a topological pass over the prerequisites in which, among the checks whose
-    /// prerequisites are already scheduled, required ones go first and registry order breaks ties. A cycle, or a
-    /// prerequisite no check has, cannot stall it: what remains is appended in registry order.</summary>
+    /// <summary>The order the plan's checks run in. The rule is the engine library's
+    /// (<see cref="SkyWright.Engine.ScanSchedule"/>), which the app also draws a planned scan with; a prerequisite that is
+    /// not a string counts as met.</summary>
     public static List<PyDict> Schedule(PyDict plan)
     {
         var checks = PyValue.Iter(plan["checks"]).Select(PyValue.Dict).ToList();
-        var byId = new Dictionary<string, PyDict>(StringComparer.Ordinal);
-        var order = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (int i = 0; i < checks.Count; i++)
-        {
-            string id = Ev.Str(checks[i]["checkId"]);
-            byId[id] = checks[i];   // a repeated id keeps its last check and its last place, as a Python dict does
-            order[id] = i;
-        }
-        var pending = new HashSet<string>(byId.Keys, StringComparer.Ordinal);
-        var done = new HashSet<string>(StringComparer.Ordinal);
-        var scheduled = new List<PyDict>();
-        while (pending.Count > 0)
-        {
-            var ready = pending.Where(cid => Ev.Items(byId[cid].Get("prerequisites")).All(pre => pre is not string p || done.Contains(p) || !byId.ContainsKey(p))).ToList();
-            if (ready.Count == 0)
-            {
-                scheduled.AddRange(pending.OrderBy(cid => order[cid]).Select(cid => byId[cid]));
-                break;
-            }
-            string next = ready.OrderBy(cid => PyValue.Truthy(byId[cid].Get("required")) ? 0 : 1).ThenBy(cid => order[cid]).First();
-            scheduled.Add(byId[next]);
-            pending.Remove(next);
-            done.Add(next);
-        }
-        return scheduled;
+        var rows = checks.Select(c => new SkyWright.Engine.ScheduledCheck(Ev.Str(c["checkId"]), PyValue.Truthy(c.Get("required")),
+            Ev.Items(c.Get("prerequisites")).OfType<string>().ToList())).ToList();
+        return SkyWright.Engine.ScanSchedule.Order(rows).Select(i => checks[i]).ToList();
     }
 
     /// <summary>Every row of the plan settled: reused, accounted by its plan status, or measured. The swept checks are

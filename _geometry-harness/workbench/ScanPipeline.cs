@@ -49,9 +49,10 @@ internal static class ScanPipeline
 {
     static readonly string[] Prep = { "census", "prepare", "scope", "plan" };
 
-    /// <summary>The channel's order before a scan: the registry's (the order the tiles use), the sweep's checks drawn as
-    /// one block at the place of the first. The order a scan really runs them in is runcontrol's rule (EvaluateRun.Schedule);
-    /// it is not copied here: once a scan has written its files, <see cref="Read"/> draws the order they state.</summary>
+    /// <summary>The channel's order before a scan is planned: the registry's (the order the tiles use), the sweep's checks
+    /// drawn as one block at the place of the first. Which checks a scan requires, and so the order it runs them in, is
+    /// decided in its plan: once plan.json exists, <see cref="Read"/> draws that order (<see cref="SkyWright.Engine.ScanSchedule"/>,
+    /// the rule runcontrol runs it by) from the first moment.</summary>
     internal static List<Launcher.RegistryCheck> RegistryOrder(IReadOnlyList<Launcher.RegistryCheck> reg)
     {
         var order = reg.ToList();
@@ -65,10 +66,11 @@ internal static class ScanPipeline
 
     /// <summary>The checks in the order the scan's own files state: the evaluation ledger's rows, which runcontrol writes
     /// as its schedule reaches each check (a check it does not run included, at its place); then checks whose records have
-    /// started but have no row yet, in the order their first record starts; then the rest in the order given (the
-    /// registry's). The sweep's checks stay one block, at the place of the first of them, its lanes in the order plan.json
+    /// started but have no row yet, in the order their first record starts; then the rest in the order the plan runs them
+    /// (<paramref name="schedule"/>, empty before the plan exists), then in the order given (the registry's). The sweep's checks stay one block, at the place of the first of them, its lanes in the order plan.json
     /// names the sweep's probes (<c>ordersweepProbes</c>).</summary>
-    static List<PipePlanned> InFileOrder(IReadOnlyList<PipePlanned> plan, IReadOnlyList<Row> ledger, IReadOnlyList<string> sweepProbes, IReadOnlyList<RunRecord> all)
+    static List<PipePlanned> InFileOrder(IReadOnlyList<PipePlanned> plan, IReadOnlyList<Row> ledger, IReadOnlyList<string> sweepProbes, IReadOnlyList<RunRecord> all,
+        IReadOnlyList<string> schedule)
     {
         var rank = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var r in ledger) if (!rank.ContainsKey(r.Check)) rank[r.Check] = rank.Count;
@@ -82,6 +84,8 @@ internal static class ScanPipeline
         int next = ledger.Count + 1;
         foreach (var (p, t) in plan.Where(p => !rank.ContainsKey(p.Id)).Select(p => (p, First(p))).Where(x => x.Item2 is not null).OrderBy(x => x.Item2))
             rank[p.Id] = next++;
+        var onChannel = plan.Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var id in schedule) if (onChannel.Contains(id) && !rank.ContainsKey(id)) rank[id] = next++;
         foreach (var p in plan) if (!rank.ContainsKey(p.Id)) rank[p.Id] = next++;
         int Lane(PipePlanned p) => p.Exe is { } e && sweepProbes.Select((x, i) => (x, i)).FirstOrDefault(x => string.Equals(x.x, e, StringComparison.OrdinalIgnoreCase)) is { x: not null } hit ? hit.i : int.MaxValue;
         var lanes = plan.Where(p => p.Sweep).Select((p, i) => (p, i)).OrderBy(x => Lane(x.p)).ThenBy(x => x.i).Select(x => x.p).ToList();
@@ -206,7 +210,7 @@ internal static class ScanPipeline
 
         var checks = new List<PipeCheck>();
         var reasons = new Dictionary<string, (string Reason, string? Detail, string? Side)>(StringComparer.Ordinal);
-        foreach (var p in InFileOrder(plan, ledger, pf.SweepProbes, all))
+        foreach (var p in InFileOrder(plan, ledger, pf.SweepProbes, all, pf.Schedule))
         {
             if (p.Bypass is not null) { checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, "bypass", PipeRun.Waiting, PipeRun.Waiting, p.Bypass)); continue; }
             var rows = ledger.Where(r => r.Check == p.Id).ToList();
@@ -366,8 +370,10 @@ internal static class ScanPipeline
 
     /// <summary>What the channel reads from plan.json: the setups the plan measures each check on (arms whose plan status
     /// is planned), the arms that are the setup without the selected mods (kind baseline), what each setup is in the plan's
-    /// own words, and the sweep's probes in its order. Before the plan exists: nothing, and the arm "baseline".</summary>
-    sealed record PlanRead(Dictionary<string, HashSet<string>> Arms, HashSet<string> BaselineArms, IReadOnlyList<string> SweepProbes, string? WithoutSetup, string? WithSetup);
+    /// own words, the sweep's probes in its order, and the checks' ids in the order the scan runs them
+    /// (<see cref="SkyWright.Engine.ScanSchedule"/>). Before the plan exists: nothing, and the arm "baseline".</summary>
+    sealed record PlanRead(Dictionary<string, HashSet<string>> Arms, HashSet<string> BaselineArms, IReadOnlyList<string> SweepProbes, string? WithoutSetup, string? WithSetup,
+        IReadOnlyList<string> Schedule);
 
     static PlanRead ReadPlan(string path)
     {
@@ -375,7 +381,9 @@ internal static class ScanPipeline
         var baseArms = new HashSet<string>(StringComparer.Ordinal);
         var sweep = new List<string>();
         string? without = null, with = null;
-        PlanRead Done() => new(map, baseArms.Count > 0 ? baseArms : new HashSet<string>(StringComparer.Ordinal) { "baseline" }, sweep, without, with);
+        var scheduled = new List<SkyWright.Engine.ScheduledCheck>();
+        IReadOnlyList<string> order = Array.Empty<string>();
+        PlanRead Done() => new(map, baseArms.Count > 0 ? baseArms : new HashSet<string>(StringComparer.Ordinal) { "baseline" }, sweep, without, with, order);
         if (!File.Exists(path)) return Done();
         try
         {
@@ -398,8 +406,13 @@ internal static class ScanPipeline
                 if (c.TryGetProperty("arms", out var a) && a.ValueKind == JsonValueKind.Array)
                     foreach (var r in a.EnumerateArray())
                         if (r.TryGetProperty("armId", out var id) && r.TryGetProperty("status", out var s) && s.GetString() == "planned") set.Add(id.GetString()!);
-                map[c.GetProperty("checkId").GetString()!] = set;
+                string cid = c.GetProperty("checkId").GetString()!;
+                map[cid] = set;
+                var pre = c.TryGetProperty("prerequisites", out var pl) && pl.ValueKind == JsonValueKind.Array
+                    ? pl.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList() : new List<string>();
+                scheduled.Add(new(cid, c.TryGetProperty("required", out var rq) && rq.ValueKind == JsonValueKind.True, pre));
             }
+            order = SkyWright.Engine.ScanSchedule.Ids(scheduled);
         }
         catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException) { }
         return Done();
