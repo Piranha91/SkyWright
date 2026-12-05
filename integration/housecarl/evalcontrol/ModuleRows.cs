@@ -3,12 +3,20 @@ using RunControl;
 
 namespace EvalControl;
 
-/// <summary>Module probe launch rules, factual page neighbours and verified AI readings carried into the disposition.</summary>
+/// <summary>What an earlier SkyWright's rows left behind (a patch-finding probe's receipts, an AI reading), still read
+/// and accounted; factual page neighbours and verified AI readings carried into the disposition.</summary>
 public static class ModuleRows
 {
-    /// <summary>The adapter kinds of the list whose check launches its probe as a child, added to runcontrol's own
-    /// wherever runcontrol binds and checks a program's identity.</summary>
-    public static readonly IReadOnlySet<string> LaunchKinds = new HashSet<string>(StringComparer.Ordinal) { "patchfind" };
+    /// <summary>The adapter kind of the rows that launched a patch-finding probe of this module's build. No row of the
+    /// list launches a program now: finding patches is SkySteward's work, reported beside an evaluation. The kind stays
+    /// so that a run folder an earlier SkyWright made is still verified against the probe its plan froze, wherever
+    /// runcontrol binds and checks a program's identity, and so that a plan made then is still accounted.</summary>
+    public static readonly IReadOnlySet<string> EarlierLaunchKinds = new HashSet<string>(StringComparer.Ordinal) { "patchfind" };
+
+    /// <summary>What a row of that kind is accounted with.</summary>
+    public const string NoPatchSearch = "patch discovery is unassessed here: SkyWright no longer searches an instance, its installers or its "
+        + "downloads for patches, so search with SkySteward's patch-discovery tools and report what they find beside this "
+        + "evaluation; plan the run again to drop this row";
 
     /// <summary>The module's build folder (integration\housecarl\bin\&lt;Configuration&gt;\), where its probes are, from the
     /// metadata its build wrote (Directory.Build.props owns the layout).</summary>
@@ -17,44 +25,6 @@ public static class ModuleRows
         string rel = typeof(ModuleRows).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == "HousecarlIntegrationBuild").Value!;
         return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, rel));
     }
-
-    public static readonly IReadOnlyDictionary<string, GenericRows.Placeholder> Placeholders =
-        new Dictionary<string, GenericRows.Placeholder>(StringComparer.Ordinal) { ["{pair}"] = PairPlaceholder };
-
-    public const string PairSourceNone = "no geometry check ran on the review arm, so there is no clash to take a plugin pair from; select "
-                                         + "overlap, contact or navmesh ownership with patch discovery.";
-
-    /// <summary>patch.discovery-installed's --pair list (moved from runcontrol's GenericRows with the row): the reference
-    /// arm runs once with the plan-wide set, another arm with the moves it makes; the pairs the review arm's clashes
-    /// name are read where the app scan measured them (ModuleDiscovery.AppSource).</summary>
-    static (string status, string why)? PairPlaceholder(Executor ex, PyDict plan, PyDict check, PyDict arm, List<string> args)
-    {
-        var (folder, output) = ModuleDiscovery.AppSource(ex.Run, plan);
-        // the reference arm runs once with the plan-wide set; another arm runs with the moves that arm makes
-        object? review = plan.Get("reviewArm");
-        bool reference = Ev.Eq(arm["armId"], review) || (!PyValue.Truthy(review) && Ev.Eq(arm["kind"], "baseline"));
-        var pairs = reference ? ModuleDiscovery.AllPlanPairs(folder, plan, output) : ModuleDiscovery.TargetPairs(plan, arm);
-        if (pairs.Count == 0 && !reference) pairs = ModuleDiscovery.AllPlanPairs(folder, plan, output);
-        if (pairs.Count == 0)
-            return ("blocked(no-pair-source)",
-                PyValue.Truthy(review) ? PairSourceNone
-                    : "the candidate manifest records no move involving a target plugin, so there is no plugin pair for this check to verify");
-        string flag = "--pair";
-        if (args.Count > 0 && args[^1].StartsWith("--", StringComparison.Ordinal))
-        {
-            flag = args[^1];
-            args.RemoveAt(args.Count - 1);
-        }
-        foreach (var (a, b) in pairs) args.AddRange([flag, a, b]);
-        return null;
-    }
-
-    public static readonly IReadOnlyList<GenericRows.Placeholder> ArgvRules = [];
-
-    public static readonly IReadOnlyList<GenericRows.OutputsRule> OutputRules = [];
-
-    /// <summary>One planned row of a module probe, by runcontrol's generic row with this module's rules.</summary>
-    public static void Run(Executor ex, PyDict check, PyDict arm) => GenericRows.Run(ex, check, arm, Placeholders, ArgvRules, OutputRules);
 
     /// <summary>The first target's Nexus id the scope records, or null.</summary>
     public static object? PlanNexusId(PyDict plan)
@@ -107,15 +77,29 @@ public static class ModuleRows
         return ids.ToList();
     }
 
+    /// <summary>SkyWright no longer imports an author reading: reading a mod's pages is SkySteward's work, reported
+    /// beside an evaluation. The kind and the label stay so that a run folder an earlier SkyWright made still shows
+    /// the reading it credited, and a plan made then is still accounted.</summary>
+    public const string AuthorReadingKind = "author-reading";
+    public const string AuthorReadingLabel = "AI reading of the author's page";
+
+    /// <summary>What an earlier SkyWright kept of an import it did not credit. Diagnostic evidence only.</summary>
+    static PyDict? UncreditedAttempt(string run, PyDict plan, string cid, string aid)
+    {
+        var attempt = PyJson.LoadEvalFile(Path.Combine(run, "imports", Ledger.Key(cid, aid, null) + "-attempt.json")) as PyDict;
+        return attempt is not null && Ev.Eq(attempt.Get("planId"), plan.Get("planId"))
+            && Ev.Eq(attempt.Get("checkId"), cid) && Ev.Eq(attempt.Get("armId"), aid) ? attempt : null;
+    }
+
     /// <summary>Preserve the verified report, including unresolved claims, quotations and page availability.</summary>
     public static PyDict AdviceStatements(string run, PyDict receipt)
     {
         var output = Ev.Items(receipt.Get("outputs")).OfType<PyDict>().FirstOrDefault();
         object? doc = output?.Get("path") is string path ? PyJson.LoadEvalFile(PyPath.Join(run, path)) : null;
-        if (doc is not PyDict d || !Ev.Eq(d.Get("label"), AuthorReadingImport.Label))
+        if (doc is not PyDict d || !Ev.Eq(d.Get("label"), AuthorReadingLabel))
             return Unread("The verified reading report is unavailable; author advice is unassessed.");
         return new PyDict {
-            ["label"] = AuthorReadingImport.Label, ["readingStatus"] = d.Get("readingStatus"),
+            ["label"] = AuthorReadingLabel, ["readingStatus"] = d.Get("readingStatus"),
             ["model"] = d.Get("model"), ["pages"] = d.Get("pages"), ["claims"] = d.Get("claims"),
             ["rules"] = (long)Ev.Items(d.Get("rules")).Count(), ["clashCount"] = (long)Ev.Items(d.Get("clashes")).Count(),
             ["clashes"] = d.Get("clashes"), ["statementsNote"] = d.Get("note")
@@ -123,7 +107,7 @@ public static class ModuleRows
     }
 
     static PyDict Unread(string why) => new() {
-        ["label"] = AuthorReadingImport.Label, ["readingStatus"] = "not-read", ["rules"] = null, ["clashCount"] = null,
+        ["label"] = AuthorReadingLabel, ["readingStatus"] = "not-read", ["rules"] = null, ["clashCount"] = null,
         ["claims"] = new List<object?>(), ["clashes"] = new List<object?>(), ["pages"] = new List<object?>(), ["statementsNote"] = why
     };
 
@@ -132,7 +116,7 @@ public static class ModuleRows
     {
         var advice = new List<object?>();
         foreach (var check in Ev.Items(plan.Get("checks")).OfType<PyDict>()
-            .Where(c => Ev.Eq(Ev.OrEmpty(c.Get("adapter")).Get("kind"), AuthorReadingImport.Kind)))
+            .Where(c => Ev.Eq(Ev.OrEmpty(c.Get("adapter")).Get("kind"), AuthorReadingKind)))
         foreach (var arm in Ev.Items(check.Get("arms")).OfType<PyDict>())
         {
             string cid = Ev.Str(check.Get("checkId")), aid = Ev.Str(arm.Get("armId"));
@@ -158,14 +142,14 @@ public static class ModuleRows
             }).ToList();
             if (Ev.Eq(check.Get("applicability"), "unknown"))
                 unread["statementsNote"] += " Applicability is unknown: " + Ev.Str(check.Get("applicabilityEvidence")) + ".";
-            if (!accepted && !badKeys.ContainsKey(key) && AuthorReadingImport.UncreditedAttempt(run, plan, cid, aid) is { } attempt)
+            if (!accepted && !badKeys.ContainsKey(key) && UncreditedAttempt(run, plan, cid, aid) is { } attempt)
             {
                 unread["pages"] = attempt.Get("pages");
                 unread["statementsNote"] = "Reading attempt not credited: " + Ev.Str(attempt.Get("reason"))
                     + "; page availability is from that attempt and author advice remains unassessed.";
             }
             var row = new PyDict {
-                ["checkId"] = cid, ["armId"] = aid, ["provenance"] = AuthorReadingImport.Kind,
+                ["checkId"] = cid, ["armId"] = aid, ["provenance"] = AuthorReadingKind,
                 ["staleness"] = "The saved page's read date describes its source age, not when this AI reading was made."
             }.Update(accepted ? AdviceStatements(run, r!) : unread);
             advice.Add(row);

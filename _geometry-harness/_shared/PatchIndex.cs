@@ -4,7 +4,7 @@ using Mutagen.Bethesda.Skyrim;
 
 namespace HarnessShared;
 
-/// <summary>The sweep patchprobe's --verify and the houseCARL integration module's patchfind share (moved verbatim from
+/// <summary>The sweep patchprobe's --verify uses, and SkySteward's patchfind carries a copy of (moved verbatim from
 /// patchprobe's Program.cs, sections 1-3, in step 3 of the SkyWright / houseCARL boundary): every MO2 instance under the
 /// search roots with its active plugins, every plugin of every instance indexed by each master and by each master pair it
 /// reconciles, and the download pool's archives by name. It prints what patchprobe printed; a caller that records

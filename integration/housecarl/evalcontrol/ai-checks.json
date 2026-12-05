@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "registryVersion": 1,
   "skill": "world-edit-compatibility",
-  "about": "The checks only an AI-side evaluation fills: rows SkyWright's own scan never measures (record reads through houseCARL's tools, supplied media, a live game's switch flips, and the discovery of existing patches). evalcontrol plans them as an overlay on a finished app scan, over the app plan's arms, and checks them with runcontrol's own rules for receipts, ledgers, plans and bundles; this list moved out of SkyWright's data/check-registry.json (registryVersion 5) in step 3 of the SkyWright / houseCARL boundary. Same schema as that registry, validated against this module's adapter vocabulary. appPrerequisites names checks of the app plan that must be settled on an arm (read from the bound app bundle's ledger) before a row here is measured or imported on it.",
+  "about": "The checks only an AI-side evaluation fills: rows SkyWright's own scan never measures (record reads through houseCARL's tools, supplied media, and a live game's switch flips). Finding existing patches is SkySteward's work, reported beside an evaluation. evalcontrol plans them as an overlay on a finished app scan, over the app plan's arms, and checks them with runcontrol's own rules for receipts, ledgers, plans and bundles; this list moved out of SkyWright's data/check-registry.json (registryVersion 5) in step 3 of the SkyWright / houseCARL boundary. Same schema as that registry, validated against this module's adapter vocabulary. appPrerequisites names checks of the app plan that must be settled on an arm (read from the bound app bundle's ledger) before a row here is measured or imported on it.",
   "families": [
     {
       "id": "loadability",
@@ -18,11 +18,6 @@
       "id": "runtime",
       "title": "Runtime and presentation evidence",
       "packetRow": "Runtime/presentation evidence"
-    },
-    {
-      "id": "patch",
-      "title": "Patch and order evaluation",
-      "packetRow": "Patch/order evaluation"
     }
   ],
   "checks": [
@@ -270,157 +265,6 @@
         "strength": "engine-observation",
         "claim": null,
         "limits": "A run of the game under the evaluated order, in the conditions the flip plan lists (the cell loaded or not, immediate or settled). It needs a scratch game instance and is never inferable from records. A completion is 'no failure under those conditions' and never 'safe'. A finding needs at least two measured failures on the arm; one failure beside one completion is unsettled. Contention on the machine confounds timing-sensitive failures, so every launch records its idle measurement. The verdict is about the order; which record causes a failure is a separate isolation question. No claim-ledger row exists yet."
-      },
-      "manualDecisionAllowed": false
-    },
-    {
-      "id": "patch.author-advice",
-      "family": "patch",
-      "title": "AI reading of the author's requirements and load order",
-      "required": false,
-      "discretionaryReading": true,
-      "applicability": {
-        "trigger": {
-          "nexusId": true
-        },
-        "note": "A Nexus id identifies the target page. A saved page alone is not a reading; missing pages and readings remain unassessed."
-      },
-      "prerequisites": [],
-      "appPrerequisites": [
-        "loadability.masters-and-order"
-      ],
-      "inputs": {
-        "arms": "baseline",
-        "states": "baseline"
-      },
-      "adapter": {
-        "kind": "author-reading",
-        "exe": null,
-        "args": [],
-        "reverse": false,
-        "output": null
-      },
-      "evidence": {
-        "strength": "AI reading with verified quotations",
-        "claim": null,
-        "limits": "An AI reads the full target and neighbour pages. Code verifies quotations, source hashes, profile references and decidable conditions; it does not judge the interpretation. Resolved applicable order claims become advisory rules. Missing pages or readings remain unassessed."
-      },
-      "manualDecisionAllowed": false
-    },
-    {
-      "id": "patch.discovery-installed",
-      "family": "patch",
-      "title": "Patches already installed in this instance that cover the target's contested pairs",
-      "required": true,
-      "applicability": {
-        "trigger": {
-          "masters": true
-        },
-        "note": "A patch is a plugin mastering both sides of a pair; with no masters there is no pair to patch."
-      },
-      "prerequisites": [],
-      "appPrerequisites": [
-        "loadability.masters-and-order"
-      ],
-      "inputs": {
-        "arms": "all",
-        "states": "baseline"
-      },
-      "adapter": {
-        "kind": "patchfind",
-        "exe": "patchfind",
-        "args": [
-          "--pair",
-          "{pair}"
-        ],
-        "reverse": false,
-        "output": "json",
-        "result": {
-          "kind": "discovery",
-          "findings": "counts.hits",
-          "judged": "counts.judged",
-          "unjudgeable": "counts.unjudgeable"
-        },
-        "commonFlags": false
-      },
-      "evidence": {
-        "strength": "record-fact",
-        "claim": "FOMOD / POOL / PATCH COVERAGE",
-        "limits": "patchfind writes its hit list with --json (schema 1, patchfind/DiscoveryHits.cs): every plugin that masters an asked pair, with the sha256 of its file, and each download matched only by name with no hash and the reason. patch.candidate-qualification reads it. It runs per ARM because A-10(g) derives its --pair arguments from the arm itself -- the plugin pairs whose relative order flips between the baseline and that candidate -- so a baseline-only run would leave patch.candidate-qualification, which runs on every arm, blocked for want of an input on every candidate. patchfind itself reads the machine's installed plugins and takes no --order; only the pairs it is asked about change per arm. It searches the configured roots only; roots not configured are sources not searched and are listed as such. A hit is a candidate, never a verified repair."
-      },
-      "manualDecisionAllowed": false
-    },
-    {
-      "id": "patch.discovery-fomod",
-      "family": "patch",
-      "title": "Installer options that fit this order and were not taken",
-      "required": false,
-      "applicability": {
-        "trigger": {
-          "always": true
-        },
-        "note": "Any installed mod may have a FOMOD with an unchosen compatibility option; nothing in the target's footprint predicts it."
-      },
-      "prerequisites": [],
-      "inputs": {
-        "arms": "baseline",
-        "states": "baseline"
-      },
-      "adapter": {
-        "kind": "patchfind",
-        "exe": "fomodprobe",
-        "args": [],
-        "reverse": false,
-        "output": "json",
-        "result": {
-          "kind": "discovery",
-          "findings": "counts.hits",
-          "judged": "counts.judged",
-          "unjudgeable": "counts.unjudgeable"
-        },
-        "commonFlags": false
-      },
-      "evidence": {
-        "strength": "record-fact",
-        "claim": "FOMOD / POOL / PATCH COVERAGE",
-        "limits": "fomodprobe has no --order: it reads the instance's own installers, so it runs on the baseline profile only. With --json it writes its hit list (schema 1): one hit per plugin an unselected option delivers, with the sha256 of that archive entry, its condition plugins and its tier. Optional, because an unchosen installer option is a lead, not a defect in the evaluated order. Requires the download pool and 7z paths from the harness config; absent, it refuses."
-      },
-      "manualDecisionAllowed": false
-    },
-    {
-      "id": "patch.discovery-pool",
-      "family": "patch",
-      "title": "Downloads in the local pool that were never installed anywhere and whose masters are present",
-      "required": false,
-      "applicability": {
-        "trigger": {
-          "always": true
-        },
-        "note": "The pool is a property of the machine, not of the target; it is searched or it is not."
-      },
-      "prerequisites": [],
-      "inputs": {
-        "arms": "baseline",
-        "states": "baseline"
-      },
-      "adapter": {
-        "kind": "patchfind",
-        "exe": "poolprobe",
-        "args": [],
-        "reverse": false,
-        "output": "json",
-        "result": {
-          "kind": "discovery",
-          "findings": "counts.hits",
-          "judged": "counts.judged",
-          "unjudgeable": "counts.unjudgeable"
-        },
-        "commonFlags": false
-      },
-      "evidence": {
-        "strength": "record-fact",
-        "claim": "FOMOD / POOL / PATCH COVERAGE",
-        "limits": "poolprobe has no --order: baseline profile only. With --json it writes its hit list (schema 1): each patch-shaped plugin in a never-installed archive, one hit per archive version, with the sha256 of the extracted bytes. A downloadable hit remains UNQUALIFIED until its actual payload has been evaluated in an arm (patch.candidate-qualification)."
       },
       "manualDecisionAllowed": false
     }

@@ -25,7 +25,7 @@ public static class OverlayEvaluate
         if (EvalStore.RequestRefusal(plan) is { } outdated) throw new Refusal(outdated);
         if (IdentityChecks.ContractRefusal(plan) is { } noContract) throw new Refusal(noContract);
         string probeBuild = ModuleRows.ProbeBuild();
-        var (changed, measured) = ToolPreflight.Check(run, plan, null, ModuleRows.LaunchKinds, probeBuild);
+        var (changed, measured) = ToolPreflight.Check(run, plan, null, ModuleRows.EarlierLaunchKinds, probeBuild);
         if (changed != null) throw new Refusal(changed);
         if (EvalStore.PremiseRefusal(plan) is { } premise) throw new Refusal(premise);
         var ledger = ImportRows.OverlayLedger(run, plan);
@@ -37,7 +37,7 @@ public static class OverlayEvaluate
             ledger.OpenInvocation("run", parent.RunId, null);
             var ex = new Executor(run, plan, ledger, false)
             {
-                ParentRunId = parent.RunId, Preflight = measured, ProbeHarness = probeBuild, MoreLaunchKinds = ModuleRows.LaunchKinds,
+                ParentRunId = parent.RunId, Preflight = measured, ProbeHarness = probeBuild, MoreLaunchKinds = ModuleRows.EarlierLaunchKinds,
                 MoreCatalogueKinds = AiList.Vocabulary.ResultKinds,
             };
             ledger.HealInterrupted();
@@ -80,24 +80,20 @@ public static class OverlayEvaluate
                     if (ImportRows.Gate(ex, run, plan, check, arm["armId"]) is { } g)
                         ex.Account(check, arm, g.status, "blocked-prerequisite", g.detail);
                     else ex.Account(check, arm, "author-reading", null,
-                        "author advice is unassessed: prepare the whole saved pages with pagetext, read them with the driving model, "
-                        + "then import the quoted reading with evalcontrol import; a saved page alone does not complete this check");
+                        "author advice is unassessed here: SkyWright no longer reads or imports author pages, so read them with "
+                        + "SkySteward's author-reading skill and report that reading beside this evaluation; plan the run again to drop this row");
                 }
-                else if (Ev.Eq(st, "planned") && ModuleRows.LaunchKinds.Contains(kind)) LaunchRow(ex, run, plan, check, arm);
+                // a row an earlier list had (its plan status "planned" then, the kind's own name in a plan made now)
+                else if (ModuleRows.EarlierLaunchKinds.Contains(kind) && (Ev.Eq(st, "planned") || Ev.Eq(st, kind)))
+                {
+                    if (ImportRows.Gate(ex, run, plan, check, arm["armId"]) is { } g)
+                        ex.Account(check, arm, g.status, "blocked-prerequisite", g.detail);
+                    else ex.Account(check, arm, "blocked(no-patch-search)", null, ModuleRows.NoPatchSearch);
+                }
                 else throw new Refusal($"{Ev.Str(check["checkId"])}: adapter kind {PyText.Repr(kind)} is not one evalcontrol evaluates.");
                 advance();
             }
         }
-    }
-
-    /// <summary>A planned row of a module probe: held until its app prerequisites are settled on this arm in the
-    /// bound app bundle (by runcontrol's own rule), and its own prerequisites in this overlay; then launched by
-    /// runcontrol's generic row with this module's rules (ModuleRows).</summary>
-    static void LaunchRow(Executor ex, string run, PyDict plan, PyDict check, PyDict arm)
-    {
-        if (ImportRows.Gate(ex, run, plan, check, arm["armId"]) is { } g)
-            ex.Account(check, arm, g.status, "blocked-prerequisite", g.detail);
-        else ModuleRows.Run(ex, check, arm);
     }
 
     /// <summary>An opted-in live row (moved from runcontrol's evaluate with the check): not applicable when the arm's
@@ -152,44 +148,37 @@ public static class OverlayFinalize
         return PyOrder.SortedByCodePoint(families).Cast<object?>().ToList();
     }
 
-    /// <summary>The overlay's discovery block (moved from runcontrol's disposition with the discovery rows): what the
-    /// module's probes searched and found, each relevant hit qualified by runcontrol's byte rule over the plugins the
-    /// app scan's accepted receipts consumed (DerivedRows.Qualify, never a second rule), the app's supplied files as its
-    /// qualification receipt states them, and the author's advice. A report reads it on a joined bundle.</summary>
+    /// <summary>What an evaluation searches for patches, which is nothing: named so that an empty list of candidates is
+    /// never read as "no patch exists".</summary>
+    public static readonly string[] PatchSourcesNotSearched =
+    [
+        "the Nexus network API (this runner never fetches)",
+        "the plugins installed in this instance and in other MO2 instances, the options of installers already run, and "
+        + "the download folder: SkyWright no longer searches them; SkySteward's patch-discovery tools do, and what they "
+        + "find is reported beside this evaluation",
+    ];
+
+    /// <summary>The overlay's discovery block: the app's supplied files as its qualification receipt states them, and
+    /// the author's advice an earlier SkyWright credited. No patch search is made here, and the block says so. A
+    /// report reads it on a joined bundle.</summary>
     static PyDict DiscoveryBlock(PyDict disposition, string run, PyDict plan, PyDict receipts, PyDict badKeys)
     {
-        var (app, output) = ModuleDiscovery.AppSource(run, plan);
-        var appReceipts = Receipts.ReadReceipts(app);
-        var relevant = ModuleDiscovery.RelevantPlugins(app, plan, output);
-        var searched = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var r in receipts.Select(kv => PyValue.Dict(kv.Value)))
-        {
-            var ad = Ev.OrEmpty(r.Get("adapter"));
-            if (ad.Get("kind") is string k && ModuleRows.LaunchKinds.Contains(k) && ad.Get("exe") is string exe
-                && PyValue.Truthy(Ev.OrEmpty(r.Get("validation")).Get("accepted")))
-                searched.Add(exe);
-        }
+        var appReceipts = Receipts.ReadReceipts(AppFolder(run, plan));
         // the app's qualification receipt: the first one whose derived block carries candidates (the supplied files)
         var qualified = appReceipts.Select(kv => PyValue.Dict(kv.Value)).FirstOrDefault(r => PyValue.Truthy(Ev.OrEmpty(r.Get("derived")).Get("candidates")));
-        var (hitRows, notRelevant, unreadable, hitsNotSearched) = ModuleDiscovery.DiscoveryHitRows(run, plan, receipts, DerivedRows.ConsumedBy(appReceipts), relevant);
-        var notSearched = new List<object?> { "the Nexus network API (this runner never fetches; author readings are imported with saved page evidence)" };
-        notSearched.AddRange(hitsNotSearched);
-        var candidates = qualified != null ? Ev.Items(Ev.OrEmpty(qualified.Get("derived")).Get("candidates")).ToList() : new List<object?>();
-        candidates.AddRange(hitRows);
         var catalogues = Ev.Items(disposition.Get("catalogues"));
-        var block = new PyDict
+        return new PyDict
         {
-            ["sourcesSearched"] = PyOrder.SortedByCodePoint(searched).Cast<object?>().ToList(),
-            ["sourcesNotSearched"] = notSearched,
-            ["notRelevant"] = notRelevant,
-            ["candidates"] = candidates,
+            ["sourcesSearched"] = new List<object?>(),
+            ["sourcesNotSearched"] = PatchSourcesNotSearched.Cast<object?>().ToList(),
+            ["candidates"] = qualified != null ? Ev.Items(Ev.OrEmpty(qualified.Get("derived")).Get("candidates")).ToList() : new List<object?>(),
             ["advice"] = ModuleRows.Advice(run, plan, receipts, badKeys),
             ["listings"] = catalogues.Where(c => Ev.Eq(Ev.G(c, "kind"), "discovery")).ToList(),
-            ["relevance"] = ModuleDiscovery.Relevance(run, plan, receipts, relevant),
-            ["note"] = "a Nexus hit is a lead: a downloadable file stays unqualified until its actual payload was in an evaluated arm",
+            ["note"] = "a candidate is a lead: a file stays unqualified until its actual payload was in an evaluated arm",
         };
-        // a hit list that cannot be read as written: said, never read as no hit
-        if (unreadable.Count > 0) block["inconclusive"] = unreadable;
-        return block;
     }
+
+    /// <summary>Where the app scan's receipts are: an overlay reads its bound app bundle; any other run its own folder.</summary>
+    static string AppFolder(string run, PyDict plan) =>
+        plan.Get(OverlayPlan.Key) is PyDict bound ? PyPath.Resolve(PyPath.Join(run, Ev.Str(bound.Get("appBundle")))) : run;
 }

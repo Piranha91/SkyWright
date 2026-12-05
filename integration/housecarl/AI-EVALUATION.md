@@ -11,9 +11,12 @@ skill (`integration/housecarl/claude-plugin/skills/`).
 **Where the checks are today.** The record import (§1), the live receipts' rule (§2) and the media rule are applied
 by this module's `evalcontrol` (`import`, `bundle --media`) on the AI-side overlay.
 
-**What else is this module's.** `evalcontrol evaluate` runs the module's probes as children: the launch kind
-`patchfind` covers `patchfind`, `fomodprobe` and `poolprobe` (each writes a schema-1 hit list); their results are
-of the result kind `discovery`, read as a catalogue. `author-reading` is optional and remains unassessed until a quoted AI reading is imported. The same evaluate blocks an
+**What else is this module's.** `evalcontrol evaluate` launches no program: no row of the list runs one. Finding
+patches (in the instance, in other MO2 instances, in installers already run and in the download folder) and reading
+author pages are SkySteward's work, reported beside an evaluation; the overlay's `discovery` block names those
+sources as not searched, so an empty candidate list is never read as "no patch exists". The kinds `patchfind` and
+`author-reading` stay known only so that a run folder an earlier SkyWright made is still verified and accounted: a
+row of either kind is accounted unassessed. The same evaluate blocks an
 accepted import whose prerequisite fails later and keeps the cause of one no longer credited. `evalcontrol finalize`
 adds the `importedEvidence` block and its STATUS.md section, the media line and the families of the record imports
 and the media row; a manual decision on an `mcp-only` row never completes it; `evalcontrol bundle` hard-links the
@@ -301,16 +304,13 @@ small changes cannot add up.
 
 ## Author readings
 
-`patch.author-advice` is an optional `author-reading` import on the baseline arm, supported by the
-[author-reading skill](claude-plugin/skills/author-reading/SKILL.md). It is not required for evaluation completion.
-This policy applies to new plans. Existing frozen plans keep their recorded required flags; create a new plan to
-adopt optional author reading rather than editing old plans or evidence.
-When useful, prepare the full saved target and neighbour
-pages with `pagetext`, read their whole descriptions and requirements, and record model claims under the
-[reading contract](pagetext/AUTHOR-READING.md). The same contract gives the import document and command.
-Code verifies quotations and named profile facts; it never interprets author prose. An unresolved mention or condition
-stays in the report. The report labels this evidence **AI reading of the author's page**, includes quotations, sources,
-conditions and resolutions, and distinguishes an unavailable page from an available page with no reading.
+A SkyWright evaluation does not read author pages, and a new plan has no row for it. Reading a mod's pages, checking
+the quotations and resolving what they name belongs to SkySteward (its `author-reading` skill and
+`docs/AUTHOR-READING.md`); report that reading beside the evaluation. `evalcontrol import` refuses an author reading
+and says so.
+An evaluation an earlier SkyWright made may hold a `patch.author-advice` row of the kind `author-reading`: its
+credited reading is still shown, labelled **AI reading of the author's page**, with its quotations, sources,
+conditions and resolutions, and a row left open is accounted unassessed. Plan the run again to drop the row.
 Every known target and neighbour page not saved or not read is named unassessed, even without an import.
 Partial imports credit only read pages; missing pages and refused readings never block evaluation completion.
 A manual completion cannot replace this import. Neither page preparation nor this import fetches from a provider.

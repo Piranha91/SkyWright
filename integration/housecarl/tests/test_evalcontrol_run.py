@@ -22,7 +22,6 @@ sys.path.insert(0, str(HERE.parent))  # the module's folder
 import skywright_paths as SW  # noqa: E402  where SkyWright's checkout is
 sys.path.append(str(SW.HARNESS / "tests"))  # SkyWright's own suites and fixtures the module's suites reuse
 import test_evalrun as ER  # noqa: E402
-import module_fakes  # noqa: E402  the module's own probe stand-ins
 
 ORACLES = HERE / "fixtures" / "evalcontrol-run"
 EVALCONTROL = SW.tool("evalcontrol")
@@ -38,26 +37,16 @@ def evalcontrol(args, cwd: Path | None = None):
     return r
 
 
-def overlay(run: Path, scenario: Path | None = None) -> Path:
-    """The overlay over a finished, bundled app run: planned, evaluated and finalized under run/ai. `scenario` is the
-    fake probes' scenario file (EVALRUN_FAKE_SCENARIO) for the module's fakes; without it every module probe is `ok`."""
+def overlay(run: Path) -> Path:
+    """The overlay over a finished, bundled app run: planned, evaluated and finalized under run/ai. No row of the
+    module's list launches a program, so no scenario reaches it."""
     ai = run / "ai"
-    old = os.environ.get("EVALRUN_FAKE_SCENARIO")
-    if scenario is not None:
-        os.environ["EVALRUN_FAKE_SCENARIO"] = str(scenario)
-    try:
-        _overlay_steps(run, ai)
-    finally:
-        if scenario is not None:
-            if old is None:
-                os.environ.pop("EVALRUN_FAKE_SCENARIO", None)
-            else:
-                os.environ["EVALRUN_FAKE_SCENARIO"] = old
+    _overlay_steps(run, ai)
     return ai
 
 
 def _overlay_steps(run: Path, ai: Path) -> None:
-    for what, args in (("plan", ["plan", "--app", run, "--app-bundle", run / "bundle", "--out", ai, *module_fakes.probe_cmds()]),
+    for what, args in (("plan", ["plan", "--app", run, "--app-bundle", run / "bundle", "--out", ai]),
                        ("evaluate", ["evaluate", "--run", ai]), ("finalize", ["finalize", "--run", ai])):
         r = evalcontrol(args, cwd=run)
         if r.returncode != 0:
@@ -116,10 +105,16 @@ def case_10(tmp):
          "state": "baseline", "configurationFingerprint": fp, "fingerprintSource": "asserted"},
     ], indent=1), encoding="utf-8")
     ai = overlay(run)
-    # moved from the app suite's case 10 (9D-2): the discovery block is the overlay's; the trim plans no qualification
-    # and the scenario gives the module's discovery probes no hit, so no candidate row
-    expect(ER.field(load(ai / "disposition.json") or {}, "discovery", default={}).get("candidates"), [],
-           f"{case}: discovery.candidates is empty (no qualification ran)")
+    # moved from the app suite's case 10 (9D-2): the discovery block is the overlay's; the trim plans no qualification,
+    # so no candidate row. No patch search is made in an evaluation, and the block says so: an empty candidate list
+    # beside an empty not-searched list would read as "no patch exists"
+    block = ER.field(load(ai / "disposition.json") or {}, "discovery", default={})
+    expect(block.get("candidates"), [], f"{case}: discovery.candidates is empty (no qualification ran)")
+    expect(block.get("sourcesSearched"), [], f"{case}: the block names no patch source as searched")
+    check(any("SkySteward" in str(s) for s in block.get("sourcesNotSearched") or []),
+          f"{case}: the block says the instance, the installers and the downloads were not searched, and who searches them")
+    plan_rows = [c.get("checkId") for c in (load(ai / "plan.json") or {}).get("checks") or []]
+    expect([c for c in plan_rows if str(c).startswith("patch.")], [], f"{case}: a new overlay plan has no patch-discovery row")
     aib = ai / "bundle"
     evalcontrol(["bundle", "--run", ai, "--out", aib, "--media", mediajson], cwd=run)
     man = load(aib / "manifest.json") or {}
@@ -174,7 +169,7 @@ def c1933(tmp):
     for f in (pinned / "plan.json", pinned / "bundle" / "plan.json"):
         f.write_bytes(body)
     (pinned / "plan.sha256").write_text(hashlib.sha256(body).hexdigest(), encoding="utf-8")
-    r = evalcontrol(["plan", "--app", pinned, "--app-bundle", pinned / "bundle", "--out", pinned / "ai", *module_fakes.probe_cmds()], cwd=pinned)
+    r = evalcontrol(["plan", "--app", pinned, "--app-bundle", pinned / "bundle", "--out", pinned / "ai"], cwd=pinned)
     said = (r.stderr + r.stdout).strip()
     expect(r.returncode, 2, "C1933: an app plan pinning an input the overlay does not know is refused (exit)")
     check("population" in said and said.count("\n") == 0,
@@ -232,23 +227,23 @@ ADVICE = "patch.author-advice"
 
 
 def advice_oracles(tmp):
-    """A page alone cannot complete advice: the overlay leaves the row open for a verified reading import."""
+    """SkyWright plans no author-reading row: reading a mod's pages is SkySteward's work, reported beside an evaluation."""
     for case in ("case-01-geometry-and-quest", "case-02-select-three-probes", "case-04-blocked-and-budget"):
         run = tmp / f"advice-{case}"
         ER.full_run(run, case, plan_extra=RECORD_EXTRAS.get(case))
         ai = overlay(run)
-        ER.assert_plan(load(ai / "plan.json") or {}, {"plan": {"checks": {ADVICE: {"applicability": "yes", "status": "author-reading"}}}}, case)
-        if case == "case-01-geometry-and-quest":
-            ER.assert_ledger(load(ai / "ledger.json") or {},
-                             {"ledger": {f"{ADVICE}__baseline": {"execution": "author-reading", "detector": None, "rejection": None}}}, case)
+        planned = [c.get("checkId") or c.get("id") for c in (load(ai / "plan.json") or {}).get("checks") or []]
+        assert planned and ADVICE not in planned, f"{case}: the overlay plan still holds {ADVICE} (or holds no check at all): {planned}"
+        entries = (load(ai / "ledger.json") or {}).get("entries") or {}
+        assert not any(str(k).startswith(ADVICE) for k in entries), f"{case}: the overlay ledger still accounts {ADVICE}: {sorted(entries)}"
 
 
 def case_803(tmp):
-    """The report's author advice (evalreport reads the disposition's discovery block: each advice row's rules and
-    stated clashes) on a joined bundle. Since patch.author-advice left the app's registry its receipts and the advice
-    rows are the overlay's: the overlay's finalize writes the discovery block, and evalreport's Bundle._join must carry
-    it. The wrong answer it rejects: the joined bundle keeps the app's block, whose advice is empty, and the report
-    silently states no advice."""
+    """The report's discovery block on a joined bundle. The overlay's finalize writes it (an app disposition holds
+    none), and evalreport's Bundle._join must carry it. The wrong answer it rejects: the joined bundle keeps the app's
+    side, which has no block, and the report silently states nothing found. A new plan has no author-advice row (reading
+    a mod's pages is SkySteward's work), so the block's advice list is empty; an earlier bundle's advice rows are read
+    by the same join."""
     import importlib.util
     case = "case-803-report-reads-overlay-advice"
     run = tmp / case
@@ -257,8 +252,9 @@ def case_803(tmp):
     aib = ai / "bundle"
     r = evalcontrol(["bundle", "--run", ai, "--out", aib], cwd=run)
     expect(r.returncode, 0, f"{case}: premise - the overlay bundles")
-    rows = [(a.get("checkId"), a.get("armId")) for a in ((load(ai / "disposition.json") or {}).get("discovery") or {}).get("advice") or []]
-    expect(rows, [("patch.author-advice", "baseline")], f"{case}: premise - the overlay's disposition carries its explicitly unread author-advice row")
+    block = (load(ai / "disposition.json") or {}).get("discovery")
+    check(isinstance(block, dict) and len(block) > 1, f"{case}: premise - the overlay's disposition carries a discovery block: {sorted(block or {})}")
+    expect((block or {}).get("advice"), [], f"{case}: a new plan has no author-advice row, so the block's advice list is empty")
     spec = importlib.util.spec_from_file_location("evalreport_case_803", SW.MODULE / "evalreport.py")
     er = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(er)
@@ -266,41 +262,46 @@ def case_803(tmp):
     er.AI_BUNDLES[str(app.resolve())] = aib.resolve()
     joined = er.Bundle(app)
     check(joined.overlay is not None, f"{case}: premise - the app bundle is read joined with its overlay")
-    got = [(a.get("checkId"), a.get("armId")) for a in (joined.disposition.get("discovery") or {}).get("advice") or []]
-    expect(got, [("patch.author-advice", "baseline")], f"{case}: the joined bundle's discovery advice is the overlay's", "author advice")
+    expect(joined.disposition.get("discovery"), block, f"{case}: the joined bundle's discovery block is the overlay's", "discovery block")
     er.AI_BUNDLES.clear()
     # since 9D-2 an app disposition holds no discovery block at all (the overlay's finalize writes it): no block, no advice
-    alone = (er.Bundle(app).disposition.get("discovery") or {}).get("advice") or []
-    expect(alone, [],f"{case}: the app bundle read alone holds no advice (the premise of the overlay read)", "author advice")
+    alone = er.Bundle(app).disposition.get("discovery")
+    check(not alone, f"{case}: the app bundle read alone holds no discovery block (the premise of the overlay read): {alone}")
 
 
-def case_51(tmp):
-    """Moved from the app suite with the discovery probes (9D-2), same name. The held red arm of task
-    2026-10-14-discovery-hits-get-no-qualification-row, end to end: case 10's fixture on the trim with the derivation
-    (patch.candidate-qualification), the app run bundled, then the overlay, whose fake patchfind writes the --json hit
-    list (fixtures/evalcontrol-run/case-51-discovery-end-to-end.json); the catalogue hit CommunityPatch.esp (masters
-    the fixture target, bytes f00d..., in no arm) is exactly one row of the overlay's discovery block, unqualified, its
-    why naming its hash."""
-    case = "case-51-discovery-end-to-end"
+def earlier_patch_row(tmp):
+    """A list an earlier SkyWright shipped had rows that ran a patch-finding probe of this module. No row launches a
+    program now. Planned from a list that still carries one (fixtures/evalcontrol-run/earlier-patch-row.json), the row
+    is recorded by its kind and never launched, and evaluate accounts it unassessed in a sentence that says who searches
+    for patches. The wrong answers it rejects: a launch of a program that is not there, or a row settled or dropped,
+    which a reader takes as "no patch found"."""
+    case = "earlier-patch-row"
+    cid = "patch.discovery-installed"
     run = tmp / case
-    expect(ER.do_plan(run, "case-10-discovery-media", registry="fixture-check-registry-derived.json").returncode, 0,
-           f"{case}: plan exit")
-    _, _, _, scen = ER.case_paths("case-10-discovery-media")
-    expect(ER.evalrun(["run", "--run", run], scen).returncode, 0, f"{case}: run exit")
-    expect(ER.evalrun(["finalize", "--run", run], scen).returncode, 0, f"{case}: finalize exit")
-    ER.evalrun(["bundle", "--run", run], scen)
-    doc = load(scen) or {}
-    doc.setdefault("arms", {})["patchfind"] = (load(ORACLES / f"{case}.json") or {})["patchfindArm"]
-    scen51 = tmp / f"{case}-scenario.json"
-    scen51.write_text(json.dumps(doc, indent=1), encoding="utf-8")
-    ai = overlay(run, scen51)
-    disp = load(ai / "disposition.json") or {}
-    rows = [r for r in (ER.field(disp, "discovery", default={}).get("candidates") or [])
-            if r.get("file") == "CommunityPatch.esp"]
-    expect([r.get("qualification") for r in rows], ["unqualified"],
-           f"{case}: CommunityPatch.esp is one row, unqualified", "D7")
-    check(bool(rows) and ("f00d" + "0" * 8) in (rows[0].get("why") or ""),
-          f"{case}: its why names the hash compared ({(rows[0].get('why') if rows else None)!r})")
+    ER.full_run(run, "case-01-geometry-and-quest")
+    earlier = load(ORACLES / f"{case}.json")
+    listed = load(EVALCONTROL.parent / "ai-checks.json")
+    check(cid not in [c.get("id") for c in listed["checks"]], f"{case}: premise - the shipped list has no {cid} row")
+    listed["families"].append(earlier["family"])
+    listed["checks"].append({**earlier["check"], "appPrerequisites": []})
+    list_file = tmp / f"{case}-list.json"
+    list_file.write_text(json.dumps(listed, indent=1), encoding="utf-8")
+    ai = run / "ai"
+    r = evalcontrol(["plan", "--app", run, "--app-bundle", run / "bundle", "--out", ai, "--list", list_file], cwd=run)
+    expect(r.returncode, 0, f"{case}: a list with the earlier row is planned")
+    plan = load(ai / "plan.json") or {}
+    row = next((c for c in plan.get("checks") or [] if c.get("checkId") == cid), {})
+    statuses = sorted({a.get("status") for a in row.get("arms") or []})
+    expect(statuses, ["patchfind"], f"{case}: the plan records the row by its kind on every arm, never as a row to launch")
+    expect(sorted(((plan.get("toolIdentity") or {}).get("programs") or {})), ["controller"],
+           f"{case}: the plan freezes no probe for it")
+    expect(evalcontrol(["evaluate", "--run", ai], cwd=run).returncode, 0, f"{case}: the overlay evaluates")
+    entries = [e for e in ((load(ai / "ledger.json") or {}).get("entries") or {}).values() if e.get("checkId") == cid]
+    check(bool(entries) and len(entries) == len(row.get("arms") or []), f"{case}: every arm of the row is accounted ({len(entries)})")
+    expect(sorted({e.get("status") for e in entries}), ["blocked(no-patch-search)"], f"{case}: accounted unassessed, never completed")
+    notes = [((load(p) or {}).get("result") or {}).get("note") or "" for p in sorted((ai / "receipts").glob(f"{cid}__*.json"))]
+    check(bool(notes) and all("SkySteward" in n and "unassessed" in n for n in notes),
+          f"{case}: each receipt says patch discovery is unassessed here and who searches ({notes[:1]})")
 
 
 def _copy_pair(tmp: Path, bundle: Path, tag: str) -> tuple[Path, Path]:
@@ -342,8 +343,9 @@ def _rehash(ov: Path, rel: str) -> None:
 def overlay_verify(tmp):
     """Gate A finding A6 (T4/T6): what `evalcontrol verify` checks of an overlay and the app bundle it is bound to, each
     on a copy of one recorded overlay (one record import credited): an overlay over another app bundle is refused by its
-    binding; an edited import receipt, a module probe's receipt for a row not planned for it and a probe role bound to
-    another program are faults this module finds (runcontrol's hashes made to pass); a media item stating no app
+    binding; an edited import receipt, and a receipt that says a patch-finding probe wrote it (the kind an earlier
+    SkyWright's rows had) for a row not planned for one, are faults this module finds (runcontrol's hashes made to
+    pass); a media item stating no app
     fingerprint is unassessed; aiEvaluation is decided here and evalreport adopts it, never recomputing it."""
     import evalrun_record_cases as RC
     case = "overlay-verify"
@@ -379,29 +381,16 @@ def overlay_verify(tmp):
     check(code != 0 and _kinds(v) == ["disposition-stale", "import-source-changed"],
           f"{case}: an edited import receipt is the module's fault import-source-changed (exit {code}, defects {_kinds(v)})")
 
-    # a module probe's receipt moved to a row the overlay plan did not plan for that probe
-    probe = next(p for p in sorted((bundle / "receipts").glob("patch.discovery-installed__*.json")))
+    # a receipt that says a patch-finding probe wrote it, the kind an earlier SkyWright's rows had (no row launches a
+    # program now): the overlay plan planned no such row for it
     ov, _ = _copy_pair(tmp, bundle, f"{case}-unplanned")
-    rel = f"receipts/{probe.name}"
     rc = load(ov / rel)
-    rc["checkId"] = cid
+    rc["adapter"] = {"kind": "patchfind", "exe": "patchfind"}
     (ov / rel).write_text(json.dumps(rc, indent=1), encoding="utf-8")
     _rehash(ov, rel)
     code, v = _verify(ov, tmp)
-    check(code != 0 and _kinds(v) == ["disposition-stale", "receipt-not-planned"],
+    check(code != 0 and "receipt-not-planned" in _kinds(v),
           f"{case}: a probe receipt for a row not planned for it is receipt-not-planned (exit {code}, defects {_kinds(v)})")
-
-    # a probe role bound to another program than the one the overlay plan froze
-    ov, _ = _copy_pair(tmp, bundle, f"{case}-role")
-    rc = load(ov / rel)
-    progs = (rc.get("consumed") or {}).get("programs") or {}
-    role = next(k for k in progs if k != "controller")
-    progs[role]["digest"] = "folder:" + "e" * 64
-    (ov / rel).write_text(json.dumps(rc, indent=1), encoding="utf-8")
-    _rehash(ov, rel)
-    code, v = _verify(ov, tmp)
-    check(code != 0 and _kinds(v) == ["disposition-stale", "tool-identity-mismatch"],
-          f"{case}: a probe role bound to another program is a fault (exit {code}, defects {_kinds(v)})")
 
     # in an overlay every row is this module's: a receipt of a kind neither SkyWright nor this module writes is a fault
     ov, _ = _copy_pair(tmp, bundle, f"{case}-foreign-row")
@@ -429,19 +418,9 @@ def overlay_verify(tmp):
           and not [e for e in mman.get("evidence") or [] if e.get("kind") == "media"],
           f"{case}: a media item with no app fingerprint is unassessed, not evidence")
 
-    # the app's own plan freezes no identity for a module probe; the overlay's freezes each it launches
-    app_run = tmp / f"{case}-run"
-    app_programs = ((load(app_run / "plan.json") or {}).get("toolIdentity") or {}).get("programs") or {}
+    # the overlay launches no program of its own, so its plan freezes the controller's identity and no other
     ov_programs = ((load(run / "plan.json") or {}).get("toolIdentity") or {}).get("programs") or {}
-    module = {"probe:patchfind", "probe:fomodprobe", "probe:poolprobe"}
-    expect(sorted(module & set(app_programs)), [], f"{case}: runcontrol's own plan holds no identity for a module probe")
-    check(bool(module & set(ov_programs)), f"{case}: the overlay plan freezes its module probes ({sorted(module & set(ov_programs))})")
-    # evalcontrol plan --probe-cmd stands in only this module's own probes, refused in one sentence otherwise
-    r = evalcontrol(["plan", "--app", app_run, "--app-bundle", app_run / "ai-app-bundle", "--out", tmp / f"{case}-ai2",
-                     "--probe-cmd", "contactprobe=python fake.py"], cwd=tmp)
-    expect((r.returncode, r.stderr.strip()), (2, "REFUSED: --probe-cmd contactprobe: no row of ai-checks.json launches a "
-           "probe of that name, and the overlay stands in only its own probes (runcontrol's --probe-cmd stands in the app's)."),
-           f"{case}: evalcontrol plan --probe-cmd refuses a probe that is not the module's")
+    expect(sorted(ov_programs), ["controller"], f"{case}: the overlay plan freezes the controller alone")
 
     # aiEvaluation has one owner: evalreport takes the pair's completeness from verify, never recomputing it
     sys.path.insert(0, str(HERE.parent))
@@ -486,7 +465,7 @@ def old_combined(tmp):
     check("aiEvaluation" not in v, f"{case}: runcontrol's verify.json states no AI-side evaluation")
 
 
-CASES = {"overlay-verify": overlay_verify, "old-combined": old_combined, "case-10": case_10, "case-51": case_51, "C1933": c1933, "plan-oracles": plan_oracles, "record-oracles": record_oracles,
+CASES = {"overlay-verify": overlay_verify, "old-combined": old_combined, "case-10": case_10, "earlier-patch-row": earlier_patch_row, "C1933": c1933, "plan-oracles": plan_oracles, "record-oracles": record_oracles,
          "case-803": case_803, "advice-oracles": advice_oracles}
 
 

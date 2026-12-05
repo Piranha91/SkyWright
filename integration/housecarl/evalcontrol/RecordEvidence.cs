@@ -64,7 +64,7 @@ public static class RecordEvidence
     {
         if (path.StartsWith("receipts/", StringComparison.Ordinal))
             return Ev.OrEmpty(Ev.OrEmpty(PyJson.LoadEvalFile(PyPath.Join(d, path))).Get("adapter")).Get("kind") is string k
-                && (ModuleRows.LaunchKinds.Contains(k) || k == ImportKind);
+                && (ModuleRows.EarlierLaunchKinds.Contains(k) || k == ImportKind);
         var e = Ev.Items(manifest.Get("evidence")).Select(PyValue.Dict).FirstOrDefault(x => Ev.Eq(x.Get("path"), path));
         return e != null && Ev.Eq(e.Get("kind"), "enrichment") && e.Get("enrichment") is string ek && EnrichmentKinds.Contains(ek);
     }
@@ -76,7 +76,7 @@ public static class RecordEvidence
         if (path.StartsWith("receipts/", StringComparison.Ordinal))
         {
             var rec = Ev.OrEmpty(PyJson.LoadEvalFile(PyPath.Join(d, path)));
-            if (Ev.OrEmpty(rec.Get("adapter")).Get("kind") is string mk && ModuleRows.LaunchKinds.Contains(mk))
+            if (Ev.OrEmpty(rec.Get("adapter")).Get("kind") is string mk && ModuleRows.EarlierLaunchKinds.Contains(mk))
             {
                 // a module probe's receipt (runcontrol checked its acceptance, outputs and chain, and the controller's
                 // identity): the row it answers was planned for that probe on that arm, and the probe it rests on is the
@@ -85,7 +85,7 @@ public static class RecordEvidence
                 if (planned == null || !Ev.Eq(Ev.OrEmpty(planned.Get("adapter")).Get("kind"), mk)
                     || !Ev.Items(planned.Get("arms")).Select(PyValue.Dict).Any(a => Ev.Eq(a.Get("armId"), rec.Get("armId")) && Ev.Eq(a.Get("status"), "planned")))
                     defect("receipt-not-planned", path, $"the receipt of {mk} answers {Ev.Str(rec.Get("checkId"))} on {Ev.Str(rec.Get("armId"))}, which the overlay plan did not plan for that probe");
-                foreach (var x in IdentityChecks.Defects(plan, rec, ModuleRows.LaunchKinds).Where(x => x.Role != "controller"))
+                foreach (var x in IdentityChecks.Defects(plan, rec, ModuleRows.EarlierLaunchKinds).Where(x => x.Role != "controller"))
                     defect(x.Kind, path, $"the {x.Role} {x.Program} is bound as {Ev.Str(x.Found)}; the overlay plan froze {Ev.Str(x.Recorded)}");
                 return;
             }

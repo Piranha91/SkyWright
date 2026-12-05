@@ -44,16 +44,19 @@ class Refused(ValueError):
 def pair_search_gap(search: dict | None, pair, policy: dict) -> str | None:
     """The pair as said in a refusal ("A and B") when the recorded patch search does not cover it: no entry for the pair
     (names matched without case), or its queries lack a tool the skill requires (scene-policy.json
-    vignettes.patchSearch.requiredTools). None when it is covered. The one coverage rule: the reel plan and evalpipeline's
-    check before a run both ask it."""
+    vignettes.patchSearch.requiredTools). A search recorded by the earlier recorder names the same two steps by the
+    houseCARL tools that did them; `earlierTools` lists those names for each required one, and either covers it. None
+    when it is covered. The one coverage rule: the reel plan and evalpipeline's check before a run both ask it."""
     need = set((policy.get("patchSearch") or {}).get("requiredTools") or [])
+    earlier = (policy.get("patchSearch") or {}).get("earlierTools") or {}
     want = frozenset(str(m).lower() for m in pair)
     entry = None
     for e in (search or {}).get("pairs") or []:
         if frozenset(str(x).lower() for x in e.get("pair") or []) == want:
             entry = e                                  # the last entry for a pair stands, as the plan's lookup reads it
     tools = {q.get("tool") for q in (entry or {}).get("queries") or []}
-    return None if entry is not None and need <= tools else " and ".join(pair)
+    covered = all(t in tools or tools & set(earlier.get(t) or []) for t in need)
+    return None if entry is not None and covered else " and ".join(pair)
 
 
 def pair_search_refusal(gaps: list[str], policy: dict, what: str = "the patch-search file") -> str:
@@ -611,7 +614,7 @@ def unread_sources(entry: dict):
 
 def flat_hit(hit: dict) -> dict:
     """A patch-search hit with its file's name at `file` and the file's own fields (status, category, version, fileId)
-    beside it: housecarl_nexus_file_search records the file as an object, a hand-curated search as its name. A hit
+    beside it: a file search's own answer records the file as an object, a curated search as its name. A hit
     whose file has no name is refused, never said raw."""
     f = hit.get("file")
     if isinstance(f, dict):

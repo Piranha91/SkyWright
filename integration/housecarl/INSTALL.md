@@ -9,7 +9,6 @@ claude-plugin/
   skills/world-edit-compatibility/   run a world-edit compatibility evaluation with SkyWright
   skills/evaluation-reporting/       turn its bundle into a report and a narrated reel
   skills/driving-skywright/          drive SkyWright's app through its two workbench tools
-  skills/author-reading/            optionally read saved author pages and import a quoted assessment
   agents/model-claude-*.md           the agents an evaluation's models.* settings route a step to
 ```
 
@@ -40,9 +39,9 @@ reference, read 2026-11-25); each step names what it rests on.
    This version documents no permanent install.
 
 4. **Check it loaded:** `claude --plugin-dir <...>\claude-plugin plugin list` shows `skywright@inline` under
-   "Session-only plugins", and `claude --plugin-dir <...>\claude-plugin plugin details skywright` lists its four
+   "Session-only plugins", and `claude --plugin-dir <...>\claude-plugin plugin details skywright` lists its three
    skills and three agents. In a session the skills are `/skywright:world-edit-compatibility`,
-   `/skywright:evaluation-reporting`, `/skywright:driving-skywright` and `/skywright:author-reading` (or loaded by Claude
+   `/skywright:evaluation-reporting` and `/skywright:driving-skywright` (or loaded by Claude
    when a request matches their descriptions), and the agents `skywright:model-claude-haiku-5-5`, `skywright:model-claude-sonnet-5-5` and
    `skywright:model-claude-opus-5-5`, the names `evalsettings.py route` gives. Not yet shown: when this module was
    delivered, an agent of the plugin was listed but never invoked by its full name, since the Claude Code CLI on the

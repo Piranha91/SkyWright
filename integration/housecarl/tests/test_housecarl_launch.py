@@ -1,7 +1,5 @@
 """Installed provider resolution through the app's owner, without starting any installed provider."""
 import json
-import contextlib
-import io
 import os
 import subprocess
 import sys
@@ -13,8 +11,6 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import skywright_paths as SW
 import evalrecords as ER
-import modnames
-import patchsearch
 
 
 class HousecarlLaunchTests(unittest.TestCase):
@@ -91,9 +87,6 @@ class HousecarlLaunchTests(unittest.TestCase):
             with self.assertRaises(ValueError) as refused:
                 self.locate()
             self.assertEqual("no configured provider; set WB_HOUSECARL_LAUNCH and retry.", str(refused.exception))
-            rows = modnames.fetch_pages([44], None, self.root / "catalog", None)
-            self.assertNotIn("REFUSED:", rows[0]["result"])
-            self.assertEqual(1, rows[0]["result"].count("retry"))
 
     def test_malformed_resolver_output_has_a_plain_descriptor_refusal(self):
         for output in ("{bad", "[]", "{}", '{"command": 7, "args": [], "env": {}, "from": "fixture"}',
@@ -101,41 +94,6 @@ class HousecarlLaunchTests(unittest.TestCase):
             with self.subTest(output=output), patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output, "")):
                 with self.assertRaisesRegex(ValueError, "launch descriptor is malformed;.*retry"):
                     self.locate()
-
-    def test_path_command_has_unknown_build_instead_of_checkout_identity(self):
-        with patch.object(patchsearch.subprocess, "run") as git:
-            git.return_value.returncode = 0
-            git.return_value.stdout = "this-is-the-unrelated-checkout-head"
-            got = patchsearch.build_identity(Path("dotnet"))
-        self.assertIsNone(got["commit"])
-        self.assertIn("unknown", got["commitNote"])
-        self.assertTrue(all(value is None for value in got["sha256"].values()))
-        git.assert_not_called()
-
-    def test_absolute_host_without_server_dlls_has_unknown_build(self):
-        host = self.root / "dotnet.exe"
-        host.write_bytes(b"synthetic host, never launched")
-        with patch.object(patchsearch.subprocess, "run") as git:
-            git.return_value.returncode = 0
-            git.return_value.stdout = "unrelated-host-checkout"
-            got = patchsearch.build_identity(host)
-        self.assertIsNone(got["commit"])
-        self.assertIn("build identity is unknown", got["commitNote"])
-        self.assertTrue(all(value is None for value in got["sha256"].values()))
-        git.assert_not_called()
-
-    def test_patch_search_records_descriptor_without_environment_values(self):
-        launch = {"cmd": 'dotnet "a folder/provider.dll"', "argv": ["dotnet", "a folder/provider.dll"],
-                  "env": {"API_KEY": "private-test-value"}, "from": "controlled descriptor"}
-        with patch.object(SW, "housecarl_launch", return_value=launch), patch.object(ER, "Session") as session, contextlib.redirect_stdout(io.StringIO()):
-            session.return_value.req = [{}]
-            session.return_value.call.return_value = {"result": {"content": [{"text": '{"hits":[],"coverage":{"contentsUnread":[]}}'}]}}
-            self.assertEqual(0, patchsearch.main(["--out", str(self.root / "search"), "--pair", "A.esp=44=A", "--pair", "B.esp=45=B"]))
-        doc = json.loads((self.root / "search" / "patch-search.json").read_text(encoding="utf-8"))
-        self.assertEqual(launch["from"], doc["provider"])
-        self.assertEqual({"command": "dotnet", "args": ["a folder/provider.dll"], "from": launch["from"]}, doc["providerLaunch"])
-        self.assertNotIn("private-test-value", json.dumps(doc))
-        self.assertIsNone(doc["build"]["commit"])
 
     def test_real_session_keeps_structured_args_and_environment_removals(self):
         stub = self.root / "provider stub.py"
@@ -161,27 +119,6 @@ for line in sys.stdin:
             session.close()
         self.assertEqual(0, session.p.returncode)
         self.assertTrue(session.p.stdout.closed)
-
-    def test_absent_provider_is_unavailable_and_explicit_fetch_uses_its_environment(self):
-        with patch.object(SW, "housecarl_launch", side_effect=ValueError("no configured provider; set WB_HOUSECARL_LAUNCH")):
-            rows = modnames.fetch_pages([44], None, self.root / "catalog", None)
-            self.assertFalse(rows[0]["ok"])
-            self.assertIn("unavailable", rows[0]["result"])
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err):
-                code = patchsearch.main(["--out", str(self.root / "search"), "--pair", "A.esp=44=A", "--pair", "B.esp=45=B"])
-            self.assertEqual(2, code)
-            self.assertIn("provider unavailable", err.getvalue())
-            self.assertEqual(1, err.getvalue().count("REFUSED:"))
-            self.assertFalse((self.root / "search").exists())
-        launch = {"cmd": "fixture", "argv": ["fixture", "two words"], "env": {"SW_KEEP": "passed"}, "from": "fixture descriptor"}
-        with patch.object(SW, "housecarl_launch", return_value=launch), patch.object(ER, "Session") as session:
-            session.return_value.call.return_value = {"result": {"content": []}}
-            modnames.fetch_pages([44], None, self.root / "catalog", None)
-            self.assertEqual(launch["argv"], session.call_args.args[0])
-            self.assertEqual("passed", session.call_args.args[1]["SW_KEEP"])
-            self.assertEqual(str(self.root / "catalog"), session.call_args.args[1]["HOUSECARL_NEXUS_CATALOG_DIR"])
-            session.return_value.close.assert_called_once()
 
 
 if __name__ == "__main__":

@@ -52,7 +52,7 @@ def read(a, out: Path, m: dict) -> dict:
             return memo[n]
         view = out / "records-view"
         view.mkdir(exist_ok=True)
-        folders = mo2folders.folders(a.instance, program=SW.program("poolprobe"))
+        folders = mo2folders.folders(a.instance, program=SW.program("lookprobe"))
         ini = folders["profiles"] / a.profile
         modlist = json.loads(Path(a.order).read_text(encoding="utf-8"))["Mods"] if a.order else m["folders"]
         ER.write_view(view, {"plugins": plugins, "mods": modlist}, ini)

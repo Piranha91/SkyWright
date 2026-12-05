@@ -13,6 +13,17 @@ public static partial class SelfTest
     static void EvaluateCases(PyDict ka)
     {
         foreach (var c in L(ka["execute"]).Select(D)) EvaluateCase(c);
+        // a receipt an earlier SkyWright's patch-finding row wrote (known-answers/discovery.json's roles row, kept when the
+        // rows went): its kind still binds the program that emitted it, through the kinds this module adds; runcontrol's
+        // own roles give the same receipt the controller only
+        Case("model: receipt_roles of an earlier module launch kind", () =>
+        {
+            var receipt = D(PyJson.Loads("{\"adapter\": {\"kind\": \"patchfind\", \"exe\": \"conflictdiff\"}}"));
+            List<object?> Pairs(IEnumerable<KeyValuePair<string, object?>> roles) => roles.Select(kv => (object?)new List<object?> { kv.Key, kv.Value }).ToList();
+            return SameJson("the module's kinds", Pairs(Receipts.ReceiptRoles(receipt, ModuleRows.EarlierLaunchKinds)),
+                       PyJson.Loads("[[\"emitter\", \"helper:conflictdiff\"], [\"controller\", \"controller\"]]"))
+                   ?? SameJson("runcontrol's own roles", Pairs(Receipts.ReceiptRoles(receipt)), PyJson.Loads("[[\"controller\", \"controller\"]]"));
+        });
         // runcontrol's disposition counts only its unsupported and manual checks since the import rows moved; an
         // overlay's adds its record imports and its media row (OverlayFinalize.Amend)
         Case("finalize: an overlay's families unsupported or manual add its record imports and its media row", () =>
@@ -74,6 +85,8 @@ public static partial class SelfTest
     // The disposition and STATUS.md cases of the imported-evidence block (known-answers/finalize-imports.json: moved
     // from runcontrol's finalize.json with the block, answers unchanged): runcontrol's disposition over the recorded
     // run, then this module's block and STATUS.md section, as `evalcontrol finalize` adds them.
+    const string EarlierAuthorAdviceRow = @"{""id"": ""patch.author-advice"", ""family"": ""patch"", ""title"": ""AI reading of the author's requirements and load order"", ""required"": false, ""discretionaryReading"": true, ""applicability"": {""trigger"": {""nexusId"": true}, ""note"": ""A Nexus id identifies the target page. A saved page alone is not a reading; missing pages and readings remain unassessed.""}, ""prerequisites"": [], ""appPrerequisites"": [""loadability.masters-and-order""], ""inputs"": {""arms"": ""baseline"", ""states"": ""baseline""}, ""adapter"": {""kind"": ""author-reading"", ""exe"": null, ""args"": [], ""reverse"": false, ""output"": null}, ""evidence"": {""strength"": ""AI reading with verified quotations"", ""claim"": null, ""limits"": ""An AI reads the full target and neighbour pages. Code verifies quotations, source hashes, profile references and decidable conditions; it does not judge the interpretation. Resolved applicable order claims become advisory rules. Missing pages or readings remain unassessed.""}, ""manualDecisionAllowed"": false}";
+
     static void ImportedEvidenceCases(PyDict ka)
     {
         foreach (string shape in new[] { "optional absent", "optional unknown", "required absent", "required unknown", "default caller unknown", "unlisted kind unknown", "damaged credited evidence" })
@@ -82,7 +95,9 @@ public static partial class SelfTest
                 using var t = new Temp("optional");
                 BuildTree(t, ka["base"]);
                 var plan = D(PyJson.LoadEvalFile(t.At("plan.json")));
-                var check = D(Py.Copy(Registry.CheckById(Registry.Load(AiList.Shipped), "patch.author-advice")));
+                // The row an earlier list shipped for an author reading (no list has it now): a plan made then
+                // still carries it, and the discretionary-reading rule is what accounts it.
+                var check = D(PyJson.Loads(EarlierAuthorAdviceRow));
                 check["checkId"] = check["id"];
                 check["applicability"] = shape.Contains("unknown") ? "unknown" : "yes";
                 check["applicabilityEvidence"] = "synthetic scope unavailable";
@@ -108,7 +123,7 @@ public static partial class SelfTest
                     D(ledger.Doc["entries"])[key] = new PyDict { ["checkId"] = check["id"], ["armId"] = "baseline", ["status"] = "completed", ["detector"] = "catalogue" };
                     bad[key] = "changed-output";
                 }
-                var kinds = shape == "default caller unknown" ? null : AiList.NonBlockingOptionalKinds();
+                var kinds = shape == "default caller unknown" ? null : new[] { ModuleRows.AuthorReadingKind };
                 var disp = Disposition.Build(t.Root, plan, ledger, receipts, badKeys: bad,
                     neverCompleting: AiList.NeverCompletingKinds, nonBlockingOptionalKinds: kinds);
                 var ev = D(disp["evaluation"]);
@@ -228,35 +243,6 @@ public static partial class SelfTest
             if (!Ev.Eq(parts["appEvaluation"], appEval) || !Ev.Eq(parts["overlayEvaluation"], overlayEval)) bad.Add($"{what}: the parts are not the inputs");
         }
         return bad.Count == 0 ? null : string.Join("; ", bad);
-    });
-
-    // a module probe's frozen identity is its build folder's (runcontrol's package rule over this module's build): it
-    // changes when the probe's dll changes and its exe does not
-    static void ProbeIdentityCase() => Case("plan: a module probe's frozen identity changes when its dll changes, its exe untouched", () =>
-    {
-        string build = ModuleRows.ProbeBuild();
-        var frozen = PlanIdentity.Measure(new PyDict(), build, "probe:patchfind");
-        string folder = Path.GetDirectoryName(PlanIdentity.ProbeExe(build, "patchfind"))!;
-        if (!Ev.Eq(frozen.Get("state"), "present")) return $"this build has no patchfind probe at {folder}";
-        using var t = new Temp();
-        string copy = t.At("patchfind");
-        Directory.CreateDirectory(copy);
-        foreach (string f in Directory.GetFiles(folder)) File.Copy(f, PyPath.Join(copy, Path.GetFileName(f)));
-        if (Directory.Exists(PyPath.Join(folder, "runtimes")))
-            foreach (string f in Directory.GetFiles(PyPath.Join(folder, "runtimes"), "*", SearchOption.AllDirectories))
-            {
-                string to = PyPath.Join(copy, Path.GetRelativePath(folder, f));
-                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                File.Copy(f, to);
-            }
-        var same = ToolIdentity.Package(copy);
-        if (!Ev.Eq(same["digest"], frozen["digest"])) return "a copy of the probe's folder does not measure as the frozen identity";
-        string exe = PyPath.Join(copy, "patchfind.exe"), dll = PyPath.Join(copy, "patchfind.dll");
-        string exeBefore = Hashing.Sha256File(exe);
-        File.AppendAllText(dll, " ");
-        var changed = ToolIdentity.Package(copy);
-        return Hashing.Sha256File(exe) != exeBefore ? "the exe changed"
-            : Ev.Eq(changed["digest"], frozen["digest"]) ? "the identity did not change when the dll did" : null;
     });
 
     // The folders brought to a recorded state: files under the overlay it does not list removed, files whose bytes

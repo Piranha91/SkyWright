@@ -190,7 +190,7 @@ def plugin_masters(path: Path) -> list[str]:
 
 def source_plugins(instance: Path, profile: str, game: Path) -> dict:
     """Active plugin name -> file, through the profile's enabled mods (highest priority wins) and the game's Data."""
-    resolved = mo2folders.configuration(instance, profile, game, program=SW.program("poolprobe"))
+    resolved = mo2folders.configuration(instance, profile, game, program=SW.program("lookprobe"))
     order = resolved["order"]
     if order["Warnings"]:
         raise ValueError("; ".join(order["Warnings"]))
@@ -231,7 +231,7 @@ def read_edits(s, ER, EK, plugin, plugs, scope_rules):
 
 
 def read_assets(s, inst, mod):
-    mod_dir = mo2folders.folders(inst, program=SW.program("poolprobe"))["mods"] / mod if mod else None
+    mod_dir = mo2folders.folders(inst, program=SW.program("lookprobe"))["mods"] / mod if mod else None
     if not mod_dir or not mod_dir.is_dir():
         return {"complete": False, "overrides": [], "note": "the mod folder was not found in the source instance"}
     paths = loose_assets(mod_dir)
@@ -287,7 +287,7 @@ def run_census(a) -> int:
             d = json.loads(js.read_text(encoding="utf-8-sig"))
             for t in d.get("targets") or []:
                 scopes[t["name"]] = (d, t)
-        folders = mo2folders.folders(inst, program=SW.program("poolprobe"))
+        folders = mo2folders.folders(inst, program=SW.program("lookprobe"))
         env = {"HouseCarl__DataDir": fwd(game / "Data"), "HouseCarl__ModsDir": fwd(folders["mods"]),
                "HouseCarl__ProfileDir": fwd(folders["profiles"] / a.profile), "HOUSECARL_DATA_DIR": fwd(out / "reader-data"),
                "SKYWRIGHT_DATA_DIR": fwd(out / "reader-data"),

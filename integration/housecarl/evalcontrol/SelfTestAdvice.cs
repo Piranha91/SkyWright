@@ -15,7 +15,7 @@ public static partial class SelfTest
             using var locked = new FileStream(t.At("inst/ModOrganizer.ini"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             var plan = new PyDict { ["options"] = new PyDict { ["instance"] = t.At("inst") },
                 ["targets"] = new List<object?> { new PyDict { ["nexusId"] = 9001L } },
-                ["checks"] = new List<object?> { new PyDict { ["checkId"] = "reading", ["adapter"] = new PyDict { ["kind"] = AuthorReadingImport.Kind },
+                ["checks"] = new List<object?> { new PyDict { ["checkId"] = "reading", ["adapter"] = new PyDict { ["kind"] = ModuleRows.AuthorReadingKind },
                     ["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline" } } } } };
             var row = D(ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict()).Single());
             return Ev.Str(row.Get("statementsNote")).Contains("Neighbour page identities could not be recovered")
@@ -67,13 +67,13 @@ public static partial class SelfTest
             var claims = new List<object?> { new PyDict { ["interpretation"] = "The model reads a conditional clash",
                 ["conditionResult"] = new PyDict { ["state"] = "unknown" }, ["resolution"] = new PyDict { ["status"] = "cannot-be-resolved" } } };
             var pages = new List<object?> { new PyDict { ["pageId"] = 9001L, ["availability"] = "available", ["reading"] = "read" } };
-            t.Write("report.json", PyJson.Utf8(PyJson.Dumps(new PyDict { ["label"] = AuthorReadingImport.Label,
+            t.Write("report.json", PyJson.Utf8(PyJson.Dumps(new PyDict { ["label"] = ModuleRows.AuthorReadingLabel,
                 ["readingStatus"] = "read", ["claims"] = claims, ["pages"] = pages, ["rules"] = new List<object?>(), ["clashes"] = new List<object?>() })));
             var rec = ModuleRows.AdviceStatements(t.Root, new PyDict { ["outputs"] = new List<object?> { new PyDict { ["path"] = "report.json" } } });
             var gone = ModuleRows.AdviceStatements(t.Root, new PyDict());
             var plan = new PyDict { ["targets"] = new List<object?> { new PyDict { ["nexusId"] = 9001L } },
                 ["checks"] = new List<object?> { new PyDict { ["checkId"] = "reading",
-                ["adapter"] = new PyDict { ["kind"] = AuthorReadingImport.Kind }, ["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline" } } } } };
+                ["adapter"] = new PyDict { ["kind"] = ModuleRows.AuthorReadingKind }, ["arms"] = new List<object?> { new PyDict { ["armId"] = "baseline" } } } } };
             var missing = ModuleRows.Advice(t.Root, plan, new PyDict(), new PyDict());
             return SameJson("claims", rec.Get("claims"), claims) ?? SameJson("pages", rec.Get("pages"), pages)
                 ?? (gone.Get("rules") is null && Ev.Eq(gone.Get("readingStatus"), "not-read")
@@ -83,41 +83,5 @@ public static partial class SelfTest
                     && Ev.Eq(absent.Get("reading"), "not-read")
                     ? null : "an absent reading was dropped or turned into zero advice");
         });
-    }
-
-    // ---- the patch discovery command line: runcontrol's generic row with this module's rules (the harness of runcontrol's
-    // GenericCases, for the two answers these cases record: a launch, or how the row is accounted)
-
-    static void ModuleGenericCases(PyDict ka)
-    {
-        foreach (var c in L(ka["generic"]).Select(D))
-            Case($"generic row: {S(c["name"])}", () =>
-            {
-                using var t = new Temp();
-                BuildTree(t, c["tree"]);
-                var plan = D(PyJson.LoadEvalFile(t.At("plan.json")));
-                var ex = new Executor(t.Root, plan, new Ledger(t.Root, plan) { RunId = "run-2" }, resume: false)
-                    { ParentRunId = "parent-2", MoreCatalogueKinds = AiList.Vocabulary.ResultKinds };
-                var check = L(ex.Plan["checks"]).Select(D).First(x => S(x["checkId"]) == S(c["check"]));
-                PyDict? launch = null;
-                var real = EvalStore.UtcNow;
-                int n = 0;
-                EvalStore.UtcNow = () => { n++; return $"2026-01-01T00:{n / 60:00}:{n % 60:00}Z"; };
-                try
-                {
-                    GenericRows.Build(ex, check, ex.Arm(c["arm"]), (argv, outputs, states) =>
-                            launch = new PyDict { ["argv"] = Py.Objs(argv), ["outputs"] = Py.Objs(outputs), ["states"] = states },
-                        ModuleRows.Placeholders, ModuleRows.ArgvRules, ModuleRows.OutputRules);
-                }
-                finally { EvalStore.UtcNow = real; }
-                var want = D(c["want"]);
-                if (launch != null)
-                    return want.ContainsKey("launch") ? SameJson("launch", t.Mask(launch), want["launch"]) : $"launched {PyJson.Dumps(launch["argv"])}, Python accounted {PyJson.Dumps(want["account"])}";
-                if (!want.ContainsKey("account")) return "accounted, where Python launched " + PyJson.Dumps(want["launch"]);
-                var e = ex.Ledger.Entry(c["check"], c["arm"], null)!;
-                var r = D(PyJson.LoadEvalFile(t.At($"receipts/{Ledger.Key(c["check"], c["arm"], null)}.json")));
-                string note = t.Mask(S(D(r["result"])["note"]))!;
-                return SameJson("account", new PyDict { ["status"] = e["status"], ["cause"] = e["cause"], ["note"] = note }, want["account"]);
-            });
     }
 }

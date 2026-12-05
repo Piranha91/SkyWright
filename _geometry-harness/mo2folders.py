@@ -1,6 +1,6 @@
 """Read MO2 folder settings through SkyWright.Core's read-only CLI bridge.
 
-Python owns no INI parser or default-layout rule. Module callers pass their poolprobe
+Python owns no INI parser or default-layout rule. Module callers pass their lookprobe
 from their build marker; app callers use orderprobe from SkyWright's marker.
 """
 from __future__ import annotations

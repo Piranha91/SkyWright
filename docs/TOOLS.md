@@ -14,7 +14,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Are effect-shader shapes (clouds, glow, flames) left out of viewprobe's inside and clear queries on a real render, while a mixed mesh keeps its solid body?](#tool-_geometry-harness-tests-test_effect_shapes.py) — `_geometry-harness/tests/test_effect_shapes.py`
 - [Are planes reports streamed with identical bytes and atomic publication?](#tool-_geometry-harness-tests-test_report_sink.py) — `_geometry-harness/tests/test_report_sink.py`
 - [Are the report's artifacts, links, and page counts still valid?](#tool-evalreport.verify) — `evalreport.verify`
-- [Are whole saved pages preserved with exact Unicode passage coverage and factual profile provenance?](#tool-integration-housecarl-tests-test_pagetext.py) — `integration/housecarl/tests/test_pagetext.py`
 - [At which station gazes is a plane the patch changed in view and within reach, and which edits can a render decide?](#tool-planeassess.scope) — `planeassess.scope`
 - [Can I isolate the render surface of the named reference?](#tool-viewprobe.ref-surface) — `viewprobe.ref-surface`
 - [Can anything in the load order enable this disabled reference, including a singleton with no enable parent?](#tool-switchprobe.targets) — `switchprobe.targets`
@@ -30,7 +29,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do explicit houseCARL operations reuse the app launch resolver and keep arguments and environment intact?](#tool-integration-housecarl-tests-test_housecarl_launch.py) — `integration/housecarl/tests/test_housecarl_launch.py`
 - [Do motionprobe sweep and lightprobe outputs name the solid rule their results depend on, and say none when no solid rule applied?](#tool-_geometry-harness-tests-test_solid_rule_named.py) — `_geometry-harness/tests/test_solid_rule_named.py`
 - [Do overlapprobe, contactprobe (default pass and --empty-space) and stateprobe with --population keep exactly the whole-order rows of the plan's population, in both arms?](#tool-_geometry-harness-tests-test_population_scope.py) — `_geometry-harness/tests/test_population_scope.py`
-- [Do patchfind, poolprobe and fomodprobe list every discovered patch with the sha256 of its bytes?](#tool-integration-housecarl-tests-test_discovery_probes.py) — `integration/housecarl/tests/test_discovery_probes.py`
 - [Do placed obstacles cut walkable routes in this plugin or cell?](#tool-blockprobe) — `blockprobe`
 - [Do quest targets and their supporting placement relationships still match the winning world?](#tool-driftprobe) — `driftprobe`
 - [Do real renderer run records report their stages and workload correctly?](#tool-_geometry-harness-tests-test_run_records.py) — `_geometry-harness/tests/test_run_records.py`
@@ -45,7 +43,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do the geometry probes leave out activators and doors whose base record has no model, set editor markers aside by name, and keep a marker carrying a collision primitive unjudged?](#tool-_geometry-harness-tests-test_modelless_activators_doors.py) — `_geometry-harness/tests/test_modelless_activators_doors.py`
 - [Do the island box rule and flag rule hold on every navmesh info map entry of the base game?](#tool-_geometry-harness-tests-navi_floor.py) — `_geometry-harness/tests/navi_floor.py`
 - [Do the load-order and geometry rules pass their constructed known-answer cases?](#tool-proofprobe) — `proofprobe`
-- [Do the model claims quote the exact saved page, and do their proposed references and conditions match the named profile facts?](#tool-authorreading) — `authorreading`
 - [Do the module entry points default to the owned reader and preserve explicit command precedence?](#tool-integration-housecarl-tests-test_reader_defaults.py) — `integration/housecarl/tests/test_reader_defaults.py`
 - [Do the report and reel give a verdict and next step per patch, say unfinished testing first, name one patch per outcome, show every produced picture, and plan the reel's counts, labels, pages and closing in the report's terms?](#tool-integration-housecarl-tests-test_reader_rules.py) — `integration/housecarl/tests/test_reader_rules.py`
 - [Do the report and reel retain shared record flags and names, patch-search provenance, AI reading claims and absent readings, and joined sibling media?](#tool-integration-housecarl-tests-test_report_reel_batch_2.py) — `integration/housecarl/tests/test_report_reel_batch_2.py`
@@ -110,7 +107,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does overlap attribution satisfy the independent acceptance controls?](#tool-_geometry-harness-tests-test_overlap_attribution_contract.py) — `_geometry-harness/tests/test_overlap_attribution_contract.py`
 - [Does overlap triage preserve locality, counterpart identity and incomplete reviews?](#tool-integration-housecarl-tests-test_overlap_triage.py) — `integration/housecarl/tests/test_overlap_triage.py`
 - [Does overlapprobe --reverse-of give the full reverse's emit, and refuse a baseline emit that is not this run's own?](#tool-_geometry-harness-tests-test_reverse_reconcile.py) — `_geometry-harness/tests/test_reverse_reconcile.py`
-- [Does pagetext refuse wrong, stale or incomplete saved-page identities without source-store writes?](#tool-integration-housecarl-tests-test_advice_archive.py) — `integration/housecarl/tests/test_advice_archive.py`
 - [Does patch.candidate-qualification qualify a supplied patch by its bytes without discovery, and read not-applicable on a plan with no supplied patch?](#tool-_geometry-harness-tests-test_candidate_qualification.py) — `_geometry-harness/tests/test_candidate_qualification.py`
 - [Does planeassess class plane edits, read placed primitives and test the frustum and rule shapes correctly?](#tool-_geometry-harness-planeassess-test_planeassess.py) — `_geometry-harness/planeassess/test_planeassess.py`
 - [Does reading a capture's arms side by side keep each arm's evidence its own, choose workers from memory, and report failure, stop and resume as one worker does?](#tool-integration-housecarl-tests-test_records_parallel.py) — `integration/housecarl/tests/test_records_parallel.py`
@@ -206,7 +202,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does the surface-crossing primitive match hand-built known answers?](#tool-crossprobe) — `crossprobe`
 - [Does the unreadable mesh classification diagnostic satisfy its expected contract?](#tool-viewprobe.unreadable-asset-smoke) — `viewprobe.unreadable-asset-smoke`
 - [Does the unreadable plugin refusal diagnostic satisfy its expected contract?](#tool-viewprobe.plugin-read-selftest) — `viewprobe.plugin-read-selftest`
-- [Does the verifier reject invented quotes and stale evidence while preserving unknown conditions and unread pages?](#tool-integration-housecarl-tests-test_authorreading.py) — `integration/housecarl/tests/test_authorreading.py`
 - [Does the visibility mask evidence diagnostic satisfy its expected contract?](#tool-viewprobe.mask-evidence-selftest) — `viewprobe.mask-evidence-selftest`
 - [Does the winning reference selection diagnostic satisfy its expected contract?](#tool-viewprobe.winning-refs-selftest) — `viewprobe.winning-refs-selftest`
 - [Does this camera point sit inside placed physical geometry?](#tool-viewprobe.inside-at) — `viewprobe.inside-at`
@@ -244,15 +239,11 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How can I substitute bosprobe in evaluation-controller fixture tests?](#tool-_geometry-harness-tests-fixtures-evalrun-fakeprobes-bosprobe.py) — `_geometry-harness/tests/fixtures/evalrun/fakeprobes/bosprobe.py`
 - [How can I substitute contactprobe in evaluation-controller fixture tests?](#tool-_geometry-harness-tests-fixtures-evalrun-fakeprobes-contactprobe.py) — `_geometry-harness/tests/fixtures/evalrun/fakeprobes/contactprobe.py`
 - [How can I substitute driftprobe in evaluation-controller fixture tests?](#tool-_geometry-harness-tests-fixtures-evalrun-fakeprobes-driftprobe.py) — `_geometry-harness/tests/fixtures/evalrun/fakeprobes/driftprobe.py`
-- [How can I substitute fomodprobe in the AI-side overlay's fixture tests?](#tool-integration-housecarl-tests-fixtures-fakeprobes-fomodprobe.py) — `integration/housecarl/tests/fixtures/fakeprobes/fomodprobe.py`
 - [How can I substitute navownprobe in evaluation-controller fixture tests?](#tool-_geometry-harness-tests-fixtures-evalrun-fakeprobes-navownprobe.py) — `_geometry-harness/tests/fixtures/evalrun/fakeprobes/navownprobe.py`
 - [How can I substitute overlapprobe in evaluation-controller fixture tests?](#tool-_geometry-harness-tests-fixtures-evalrun-fakeprobes-overlapprobe.py) — `_geometry-harness/tests/fixtures/evalrun/fakeprobes/overlapprobe.py`
-- [How can I substitute patchfind in the AI-side overlay's fixture tests?](#tool-integration-housecarl-tests-fixtures-fakeprobes-patchfind.py) — `integration/housecarl/tests/fixtures/fakeprobes/patchfind.py`
-- [How can I substitute poolprobe in the AI-side overlay's fixture tests?](#tool-integration-housecarl-tests-fixtures-fakeprobes-poolprobe.py) — `integration/housecarl/tests/fixtures/fakeprobes/poolprobe.py`
 - [How can I substitute scopeprobe in evaluation-controller fixture tests?](#tool-_geometry-harness-tests-fixtures-evalrun-fakeprobes-scopeprobe.py) — `_geometry-harness/tests/fixtures/evalrun/fakeprobes/scopeprobe.py`
 - [How can I substitute stateprobe in evaluation-controller fixture tests?](#tool-_geometry-harness-tests-fixtures-evalrun-fakeprobes-stateprobe.py) — `_geometry-harness/tests/fixtures/evalrun/fakeprobes/stateprobe.py`
 - [How can I substitute switchprobe in evaluation-controller fixture tests?](#tool-_geometry-harness-tests-fixtures-evalrun-fakeprobes-switchprobe.py) — `_geometry-harness/tests/fixtures/evalrun/fakeprobes/switchprobe.py`
-- [How can I substitute the module's discovery probes (patchfind, poolprobe, fomodprobe) in the AI-side overlay's fixture tests?](#tool-integration-housecarl-tests-fixtures-fakeprobes-discovery_fake.py) — `integration/housecarl/tests/fixtures/fakeprobes/discovery_fake.py`
 - [How can I synthesize a local WAV from text using a Windows voice?](#tool-evalreel-speech) — `evalreel-speech`
 - [How can I write the hand-derived expected evaluation outputs in a consistent schema?](#tool-_geometry-harness-tests-fixtures-evalrun-expected-make_expected.py) — `_geometry-harness/tests/fixtures/evalrun/expected/make_expected.py`
 - [How can a caller read records, checks and assets over stdio without a houseCARL server?](#tool-runcontrol.record-reader) — `runcontrol.record-reader`
@@ -283,7 +274,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How do I prepare local narration audio for the diagnostic reel?](#tool-evalspeech) — `evalspeech`
 - [How do I produce Markdown, HTML, PDF, and an evidence index from the presentation plan?](#tool-evalreport.report) — `evalreport.report`
 - [How do I read a whole-order pass's record stage (the lost edits between its mods) with houseCARL's record reader, and get the leads again?](#tool-orderpass_records) — `orderpass_records`
-- [How do I record a Nexus patch search for one plugin pair, with every request and response kept, in the shape the review reel and report read?](#tool-patchsearch) — `patchsearch`
 - [How do I render a plane-patch group's kept gazes in one arm under the campaign memory caps, one process at a time?](#tool-planeassess.render) — `planeassess.render`
 - [How do I render a review-reel vignette's without, with and highlight frames at its acquired camera?](#tool-capture-acquire.capture) — `capture-acquire.capture`
 - [How do I render the presentation as a diagnostic video reel?](#tool-evalreel.render) — `evalreel.render`
@@ -326,7 +316,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [How many renders can fit side by side given measured process needs and current memory?](#tool-renderlimit) — `renderlimit`
 - [How much Havok collision can be decoded, and how does its unit scale compare with render geometry?](#tool-collprobe) — `collprobe`
 - [Is a clash that appears only with the supplied patches loaded pictured with them loaded, beside the setup without them, and said as such in the reel and the report; is one world-state check's new clashes counted once; and does a terrain station's label reach the picture's caption and reel note?](#tool-integration-housecarl-tests-test_patch_clash_pictures.py) — `integration/housecarl/tests/test_patch_clash_pictures.py`
-- [Is a compatibility patch installed or available elsewhere on this machine?](#tool-patchfind) — `patchfind`
 - [Is a navmesh clash item 24's camera can draw pictured in the review reel as a vignette of its two navmesh states, bound to its capture request, captured by the pipeline with its control in the setup without the mod, refused without a clean control at the same camera, held for its narration, shown as one report figure with its own captions, and said with the control's result and no form key?](#tool-integration-housecarl-tests-test_navmesh_reel.py) — `integration/housecarl/tests/test_navmesh_reel.py`
 - [Is a same-named plugin from another folder planned and reported as itself, not as the measured copy?](#tool-integration-housecarl-tests-test_same_name_variant.py) — `integration/housecarl/tests/test_same_name_variant.py`
 - [Is a selection whose only effect is its meshes evaluated in place: do object overlap and placement contact apply when a selected folder's mesh wins for a placed object and differs (with a plugin that places nothing or none), does a mesh-only mod get its new crossings, and is the scope line built from the mesh reach?](#tool-_geometry-harness-tests-test_asset_only_selection.py) — `_geometry-harness/tests/test_asset_only_selection.py`
@@ -339,7 +328,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Is viewprobe --route-solve's path taut through the navmesh, with no corner emitted twice and every interior corner inset?](#tool-_geometry-harness-tests-test_route_geometry.py) — `_geometry-harness/tests/test_route_geometry.py`
 - [Was the geometry behind an occlusion panel moved, removed or replaced by the other mod?](#tool-leftbehindprobe) — `leftbehindprobe`
 - [What appears or disappears when an enable-parent switch flips?](#tool-viewprobe.state) — `viewprobe.state`
-- [What are the complete words and source identity of these saved author pages?](#tool-pagetext) — `pagetext`
 - [What are the depth values behind this rendered frame?](#tool-viewprobe.depth-dump) — `viewprobe.depth-dump`
 - [What are the widths of these navmesh corridors, and how do live paths compare with the route rule?](#tool-corridorprobe) — `corridorprobe`
 - [What character appearance and runtime outfit occupy this pose?](#tool-viewprobe.npc) — `viewprobe.npc`
@@ -397,7 +385,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which Mutagen members expose the quest-to-objective-to-alias dependency graph?](#tool-questprobe) — `questprobe`
 - [Which NIF transform and collision types and members exist in the pinned Nifly API?](#tool-niflyprobe) — `niflyprobe`
 - [Which agent runs the model an evaluation's models.* setting names?](#tool-evalsettings.route) — `evalsettings.route`
-- [Which archive listings did a patch search not read, and which plugin inside a hub file did it match?](#tool-patchsearch) — `patchsearch`
 - [Which arms and load orders does an entry derive?](#tool-runcontrol.arms) — `runcontrol.arms`
 - [Which base-object swaps apply, and how do the parsed rules compare with the game's log?](#tool-bosprobe) — `bosprobe`
 - [Which bounded alternative load orders satisfy the stated constraints?](#tool-orderprobe) — `orderprobe`
@@ -409,14 +396,12 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which clashes between mods did a whole-order pass find for an added mod, at a place, or between two plugins, and where do I look first?](#tool-orderleads) — `orderleads`
 - [Which clashes does the review reel show, as vignettes or data stills, and what does it say about each?](#tool-reel-plan) — `reel-plan`
 - [Which code adds evidence derived after measurement to an evaluation bundle, and how is it verified?](#tool-bundleenrich) — `bundleenrich`
-- [Which commands stand in the module's own probes when its suites plan the AI-side overlay?](#tool-integration-housecarl-tests-module_fakes.py) — `integration/housecarl/tests/module_fakes.py`
 - [Which conflicts did a candidate patch remove, preserve or introduce?](#tool-conflictdiff) — `conflictdiff`
 - [Which contact and route findings change in the selected state?](#tool-stateprobe.selected) — `stateprobe.selected`
 - [Which contact or route findings appear or disappear when a world-state switch flips?](#tool-stateprobe) — `stateprobe`
 - [Which dangling-reference findings are already present in the base-game floor?](#tool-floorprobe) — `floorprobe`
 - [Which declared placement dependencies lost or moved their hosts?](#tool-depprobe) — `depprobe`
 - [Which doors does a plugin's version of a navmesh record link (its door triangles)?](#tool-pluginread) — `pluginread`
-- [Which downloaded archives contain compatibility patches that were never installed?](#tool-poolprobe) — `poolprobe`
 - [Which effective inputs identify this renderer configuration?](#tool-viewprobe.config-identity) — `viewprobe.config-identity`
 - [Which enable-parent switches and trigger bindings affect this cell?](#tool-switchprobe.census) — `switchprobe.census`
 - [Which enable-parent switches gate this cell, and which bound scripts or quest stages flip them?](#tool-switchprobe) — `switchprobe`
@@ -428,7 +413,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Which helpers do the evaluation tools on both sides of the houseCARL integration fence share?](#tool-evalbase) — `evalbase`
 - [Which installed houseCARL command, arguments and environment does the client name?](#tool-runcontrol.housecarl-launch) — `runcontrol.housecarl-launch`
 - [Which installed plugins should one new mod be evaluated against, and why is each other plugin left out?](#tool-selectprobe) — `selectprobe`
-- [Which installer patch options were offered but not selected?](#tool-fomodprobe) — `fomodprobe`
 - [Which items did one mod add to a form list, or quest, dialogue, location and package fields did it change, that a later mod's plugin, not made with it, undoes?](#tool-recordprobe) — `recordprobe`
 - [Which kinds of edit does a patch make to a record, in the fixed vocabulary (ADD, DISABLE, MOVE, ENABLE-PARENT, FIELD:<name> and the rest)?](#tool-editkinds) — `editkinds`
 - [Which leads does a pass hold for this mod, this cell or these two plugins?](#tool-orderleads.read) — `orderleads.read`
@@ -1988,28 +1972,6 @@ Outputs: Unittest assertions for preflight refusal, output containment, exact ei
 Source: [_geometry-harness/workbench.tests/test_real_data_runner.py](../_geometry-harness/workbench.tests/test_real_data_runner.py) — `Failure controls for the real-data launcher; no lab data or dotnet needed`
 
 
-<a id="tool-authorreading"></a>
-
-### authorreading
-
-**Do the model claims quote the exact saved page, and do their proposed references and conditions match the named profile facts?**
-
-Verify a recorded whole-page model reading, or record explicitly that a page has not been read.
-
-Inputs: pagetext pages.json, optional model claims and hash-bound profile facts.
-
-Outputs: An AI-labelled reading report and advisory rules from verified resolved applicable claims.
-
-Source: [integration/housecarl/authorreading.py](../integration/housecarl/authorreading.py) — `Verify model-authored page claims against exact passages and named profile facts.`
-
-
-Modifiers (do not select a separate mode):
-
-- `--claims` — The model reading with exact quotes and proposed identities; absent means not read.
-- `--facts` — Current profile facts exported by pagetext.
-- `--out` — A new or empty folder for the verified report and rules.
-- `--pages` — The complete pagetext page document.
-
 <a id="tool-blockprobe"></a>
 
 ### blockprobe
@@ -2706,7 +2668,6 @@ Modifiers (do not select a separate mode):
 - `--media` — bundle: the supplied pictures and clips (media item schema 2), each checked against the configurations the app scan's accepted receipts measured
 - `--opt-in` — plan: plan an opt-in check of the list (repeatable; the live switch check is the list's one)
 - `--out` — plan: the new overlay run folder; bundle: the overlay bundle folder; verify: the verify.json to write
-- `--probe-cmd` — plan: stand in one of the module's own probes with a command (NAME=COMMAND, repeatable), for a suite; a name no row of the list launches is refused
 - `--rebuild-ledger` — evaluate: rebuild the ledger from the journal and the receipts first (runcontrol's rule)
 - `--registry` — bundle: the list file the overlay plan froze, when it has moved
 - `--run` — evaluate, import, finalize, bundle: the overlay run folder
@@ -3061,10 +3022,8 @@ Modifiers (do not select a separate mode):
 - `--location-scope` — bind a scopeprobe location-contributor document to an arm; repeat for multiple arms
 - `--manifest` — Set manifest for this invocation; consult the linked parser for accepted values.
 - `--max-pages` — Set max pages for this invocation; consult the linked parser for accepted values.
-- `--mod-name` — the name the review reel speaks for a plugin's mod (PLUGIN=NAME), over its Nexus page's name and its MO2 mod folder
+- `--mod-name` — the name the review reel speaks for a plugin's mod (PLUGIN=NAME), over its Nexus page's name and its MO2 mod folder; a Nexus name is read from the stored pages of the catalogue folder the caller names and is never fetched
 - `--mode` — Set mode for this invocation; consult the linked parser for accepted values.
-- `--nexus-names` — the review reel's mod names from the Nexus catalogue: offline reads stored pages only, fetch also asks once for each page the catalogue lacks and records each fetch in evidence/mod-names.json
-- `--nexus-reader-cmd` — the houseCARL provider --nexus-names fetch asks through (default: the app's installed client launch)
 - `--no-print` — skip the browser; print.status is not-rendered
 - `--order-setup` — bind the record lane's rows measured on the setup without the patch with its plugins in another order (ARM@PLAN=ROWS); changes lost there between a pair whose order differs are said as a load-order risk
 - `--out` — Set out for this invocation; consult the linked parser for accepted values.
@@ -3397,28 +3356,6 @@ Outputs: Base-game floor counts for interpreting findings.
 Source: [_geometry-harness/floorprobe/Program.cs](../_geometry-harness/floorprobe/Program.cs) — `// FLOOR MEASUREMENT for the dangling-reference split`
 
 
-<a id="tool-fomodprobe"></a>
-
-### fomodprobe
-
-**Which installer patch options were offered but not selected?**
-
-Audit an installed mod whose optional compatibility selections may have been skipped during setup.
-
-Inputs: Installed mod metadata and installer option definitions.
-
-Outputs: Offered patch options and recorded selection differences.
-
-Source: [integration/housecarl/fomodprobe/Program.cs](../integration/housecarl/fomodprobe/Program.cs) — `// FOMOD OPTIONS NEVER SELECTED — what the installer offered you and you did not take.`
-
-
-Modifiers (do not select a separate mode):
-
-- `--jobs` — Set jobs for this invocation; consult the linked parser for accepted values.
-- `--json` — PATH: write the hit list (schema 1, patchfind/DiscoveryHits.cs): one hit per plugin an unselected option delivers, with the sha256 of that archive entry, its conditions and tier, and the added extraction time.
-- `--list` — Set list for this invocation; consult the linked parser for accepted values.
-- `--mod` — Set mod for this invocation; consult the linked parser for accepted values.
-
 <a id="tool-geoprobe"></a>
 
 ### geoprobe
@@ -3528,66 +3465,6 @@ Outputs: Assertion results or generated fixture data for: How can a test stand i
 Source: [integration/housecarl/tests/fixtures/evalsettings/stub_opener.py](../integration/housecarl/tests/fixtures/evalsettings/stub_opener.py) — `The browser stand-in for test_evalsettings.py: 'evalsettings.py ensure|window --opener THIS' runs 'python THIS URL'.`
 
 
-<a id="tool-integration-housecarl-tests-fixtures-fakeprobes-discovery_fake.py"></a>
-
-### integration/housecarl/tests/fixtures/fakeprobes/discovery_fake.py
-
-**How can I substitute the module's discovery probes (patchfind, poolprobe, fomodprobe) in the AI-side overlay's fixture tests?**
-
-Supply controlled patch-discovery hit lists while testing the overlay's discovery rows and their qualification.
-
-Inputs: Controlled fixtures for patchfind, poolprobe and fomodprobe (the scenario's arms.<probe> entry).
-
-Outputs: The probe's --json hit list (schema 1).
-
-Source: [integration/housecarl/tests/fixtures/fakeprobes/discovery_fake.py](../integration/housecarl/tests/fixtures/fakeprobes/discovery_fake.py) — `Fixture stand-in for the module's discovery probes (patchfind, poolprobe, fomodprobe; moved with them from SkyWright's`
-
-
-<a id="tool-integration-housecarl-tests-fixtures-fakeprobes-fomodprobe.py"></a>
-
-### integration/housecarl/tests/fixtures/fakeprobes/fomodprobe.py
-
-**How can I substitute fomodprobe in the AI-side overlay's fixture tests?**
-
-Route the overlay's fomodprobe invocation to discovery_fake.py's controlled hit list.
-
-Inputs: Controlled fixtures for fomodprobe.
-
-Outputs: Assertion results or generated fixture data for: How can I substitute fomodprobe in the AI-side overlay's fixture tests?
-
-Source: [integration/housecarl/tests/fixtures/fakeprobes/fomodprobe.py](../integration/housecarl/tests/fixtures/fakeprobes/fomodprobe.py) — `Fixture stand-in for fomodprobe, the module's probe -- see discovery_fake.py.`
-
-
-<a id="tool-integration-housecarl-tests-fixtures-fakeprobes-patchfind.py"></a>
-
-### integration/housecarl/tests/fixtures/fakeprobes/patchfind.py
-
-**How can I substitute patchfind in the AI-side overlay's fixture tests?**
-
-Route the overlay's patchfind invocation to discovery_fake.py's controlled hit list.
-
-Inputs: Controlled fixtures for patchfind.
-
-Outputs: Assertion results or generated fixture data for: How can I substitute patchfind in the AI-side overlay's fixture tests?
-
-Source: [integration/housecarl/tests/fixtures/fakeprobes/patchfind.py](../integration/housecarl/tests/fixtures/fakeprobes/patchfind.py) — `Fixture stand-in for patchfind, the module's probe -- see discovery_fake.py.`
-
-
-<a id="tool-integration-housecarl-tests-fixtures-fakeprobes-poolprobe.py"></a>
-
-### integration/housecarl/tests/fixtures/fakeprobes/poolprobe.py
-
-**How can I substitute poolprobe in the AI-side overlay's fixture tests?**
-
-Route the overlay's poolprobe invocation to discovery_fake.py's controlled hit list.
-
-Inputs: Controlled fixtures for poolprobe.
-
-Outputs: Assertion results or generated fixture data for: How can I substitute poolprobe in the AI-side overlay's fixture tests?
-
-Source: [integration/housecarl/tests/fixtures/fakeprobes/poolprobe.py](../integration/housecarl/tests/fixtures/fakeprobes/poolprobe.py) — `Fixture stand-in for poolprobe, the module's probe -- see discovery_fake.py.`
-
-
 <a id="tool-integration-housecarl-tests-fixtures-owned_reader-reader_fixture.py"></a>
 
 ### integration/housecarl/tests/fixtures/owned_reader/reader_fixture.py
@@ -3633,36 +3510,6 @@ Outputs: The lock file while the job runs and idle_lock.log take and release lin
 Source: [integration/housecarl/tests/fixtures/standin_hold.py](../integration/housecarl/tests/fixtures/standin_hold.py) — `A stand-in for the machine's slot command in tests`
 
 
-<a id="tool-integration-housecarl-tests-module_fakes.py"></a>
-
-### integration/housecarl/tests/module_fakes.py
-
-**Which commands stand in the module's own probes when its suites plan the AI-side overlay?**
-
-A module suite plans the overlay over the shipped list: pass module_fakes.probe_cmds() so no suite launches the module build's real patch-discovery probes.
-
-Inputs: The module's fakes under integration/housecarl/tests/fixtures/fakeprobes.
-
-Outputs: Assertion results or generated fixture data for: Which commands stand in the module's own probes when its suites plan the AI-side overlay?
-
-Source: [integration/housecarl/tests/module_fakes.py](../integration/housecarl/tests/module_fakes.py) — `The module's own fixture stand-ins, for its suites: the 'evalcontrol plan' arguments that stand in each probe the`
-
-
-<a id="tool-integration-housecarl-tests-test_advice_archive.py"></a>
-
-### integration/housecarl/tests/test_advice_archive.py
-
-**Does pagetext refuse wrong, stale or incomplete saved-page identities without source-store writes?**
-
-Qualify the offline raw-archive input contract and its original source dates.
-
-Inputs: Authored synthetic full provider archives and controlled scratch catalogue snapshots; the built pagetext.
-
-Outputs: Identity and date refusals, explicit unavailable-page states, and source-store byte checks.
-
-Source: [integration/housecarl/tests/test_advice_archive.py](../integration/housecarl/tests/test_advice_archive.py) — `Full synthetic page archives: provider identity`
-
-
 <a id="tool-integration-housecarl-tests-test_alpha_card_capture.py"></a>
 
 ### integration/housecarl/tests/test_alpha_card_capture.py
@@ -3676,21 +3523,6 @@ Inputs: capture_acquire with its viewprobe call answered by a stand-in and its t
 Outputs: One GREEN, RED or CRASH line per case (C1890-C1899, C1930-C1933, C1935-C1939, C1960-C1961).
 
 Source: [integration/housecarl/tests/test_alpha_card_capture.py](../integration/housecarl/tests/test_alpha_card_capture.py) — `Known answers for the interim alpha-card capture rule and the stale image key`
-
-
-<a id="tool-integration-housecarl-tests-test_authorreading.py"></a>
-
-### integration/housecarl/tests/test_authorreading.py
-
-**Does the verifier reject invented quotes and stale evidence while preserving unknown conditions and unread pages?**
-
-Qualify quote integrity, model attribution, factual resolution and missing-reading accounting.
-
-Inputs: Synthetic page text, model claims and profile facts.
-
-Outputs: Assertions for exact quote spans, stale source refusal, advisory rules and explicit unavailable states.
-
-Source: [integration/housecarl/tests/test_authorreading.py](../integration/housecarl/tests/test_authorreading.py) — `Quote integrity, explicit missing readings and profile checks for model-authored claims.`
 
 
 <a id="tool-integration-housecarl-tests-test_capture_acquire.py"></a>
@@ -3798,21 +3630,6 @@ Inputs: Synthetic capture-results files.
 Outputs: Assertion results for: Does evalreport's reel refuse a capture-results file it cannot read, and still plan without one?
 
 Source: [integration/housecarl/tests/test_capture_results_unreadable.py](../integration/housecarl/tests/test_capture_results_unreadable.py) — `evalreport's reel refuses a --capture-results file it cannot read`
-
-
-<a id="tool-integration-housecarl-tests-test_discovery_probes.py"></a>
-
-### integration/housecarl/tests/test_discovery_probes.py
-
-**Do patchfind, poolprobe and fomodprobe list every discovered patch with the sha256 of its bytes?**
-
-Qualify a change to a discovery probe's --json hit list or to integration/housecarl/patchfind/DiscoveryHits.cs.
-
-Inputs: The three probes built from the module's folder (and SkyWright's patchprobe, for its --json refusal); a scratch machine of two MO2 instances, a two-archive pool and a seven-archive ordering pool, selected by environment variables; 7-Zip.
-
-Outputs: Assertion results for: Do patchfind, poolprobe and fomodprobe list every discovered patch with the sha256 of its bytes?
-
-Source: [integration/housecarl/tests/test_discovery_probes.py](../integration/housecarl/tests/test_discovery_probes.py) — `Known answers for the discovery probes' machine-readable hit list ('--json'): patchfind, poolprobe, fomodprobe.`
 
 
 <a id="tool-integration-housecarl-tests-test_evalcontrol_run.py"></a>
@@ -4267,21 +4084,6 @@ Inputs: Synthetic plugin, assets and protected input snapshots; pinned tool bodi
 Outputs: Assertion results; a mismatch or changed protected input fails the suite.
 
 Source: [integration/housecarl/tests/test_owned_reader.py](../integration/housecarl/tests/test_owned_reader.py) — `Known answers for SkyWright's read-only stdio reader`
-
-
-<a id="tool-integration-housecarl-tests-test_pagetext.py"></a>
-
-### integration/housecarl/tests/test_pagetext.py
-
-**Are whole saved pages preserved with exact Unicode passage coverage and factual profile provenance?**
-
-Qualify saved-page validation, full text and profile-fact export without a model, network or server.
-
-Inputs: Synthetic long Unicode pages and a synthetic MO2 profile.
-
-Outputs: Assertions for exact text bytes, stable spans, page identity, absent evidence and active plugin resolution.
-
-Source: [integration/housecarl/tests/test_pagetext.py](../integration/housecarl/tests/test_pagetext.py) — `Whole saved pages and factual profile inputs`
 
 
 <a id="tool-integration-housecarl-tests-test_patch_clash_pictures.py"></a>
@@ -4893,7 +4695,7 @@ Source: [_geometry-harness/missdiag.py](../_geometry-harness/missdiag.py) — `M
 
 Read the folder configuration through SkyWright.Core's owner before resolving an instance or constructing capture inputs.
 
-Inputs: The instance path, optional profile and game, and a built orderprobe or explicitly supplied poolprobe.
+Inputs: The instance path, optional profile and game, and a built orderprobe or explicitly supplied lookprobe.
 
 Outputs: Resolved folder paths and optional configuration metadata, or a refusal naming what to check.
 
@@ -4972,7 +4774,7 @@ Modifiers (do not select a separate mode):
 
 Resolve the names the review reel speaks: declared, else the Nexus catalogue page of the plugin's mod, else its MO2 folder with the reason.
 
-Inputs: The evaluation's plans (where each plugin was read), the scope's targets, declared names, the Nexus catalogue store and optionally a houseCARL server.
+Inputs: The evaluation's plans (where each plugin was read), the scope's targets, declared names and the Nexus page catalogue folder the caller names.
 
 Outputs: Each plugin's name and source, and the evidence document evalreport writes to evidence/mod-names.json.
 
@@ -5497,62 +5299,13 @@ Modifiers (do not select a separate mode):
 - `--world-read-cache` — With --nudge-scope only: the folder of the world read's prepared files (default SKYWRIGHT_WORLD_READ_CACHE, else %LOCALAPPDATA%/SkyWright/world-read); the app passes its own world-read folder so its views and the probe share one set.
 - `--write-contact-scope-fixture` — DIR: write the synthetic plugin and mesh fixture for test_contact_scope_closure.py; --restore-support restores the giant support and --base-only makes its shape change a base-record edit. Test-only; no installed load order is changed.
 
-<a id="tool-pagetext"></a>
-
-### pagetext
-
-**What are the complete words and source identity of these saved author pages?**
-
-Prepare whole target and neighbour pages for a model to read, without a provider or network.
-
-Inputs: Explicit full saved JSON archives or a named read-only catalogue; optional explicit profile folders.
-
-Outputs: pages.json, full description-ID.txt and optional profile-facts.json; unavailable pages remain explicit and readingStatus stays not-read.
-
-Source: [integration/housecarl/pagetext/Program.cs](../integration/housecarl/pagetext/Program.cs) — `// PAGETEXT — full saved page text`
-
-
-Modifiers (do not select a separate mode):
-
-- `--catalog` — Explicit read-only catalogue; exact origin only.
-- `--game` — Game folder for profile facts; no game starts.
-- `--instance` — Explicit MO2 instance for factual resolution; requires profile and game.
-- `--mod` — Target page id or Nexus URL.
-- `--out` — New or empty evidence folder outside input trees.
-- `--page` — Full saved JSON archive; ID=FILE for a named neighbour.
-- `--profile` — Profile name within the instance.
-- `--with` — Neighbour page id, repeatable.
-
-<a id="tool-patchfind"></a>
-
-### patchfind
-
-**Is a compatibility patch installed or available elsewhere on this machine?**
-
-Check existing local compatibility options before deciding to author a new patch (the module's patch finder; verifying a candidate is SkyWright's patchprobe --verify).
-
-Inputs: Target plugin pair and configured installed/download locations.
-
-Outputs: Installed or available compatibility-patch evidence.
-
-Source: [integration/housecarl/patchfind/Program.cs](../integration/housecarl/patchfind/Program.cs) — `// PATCH AVAILABILITY — "is there a patch for this anywhere on this machine?" (patchfind: the houseCARL integration`
-
-
-Modifiers (do not select a separate mode):
-
-- `--json` — PATH: write the hit list (schema 1, patchfind/DiscoveryHits.cs) for --pair and the survey: each plugin with the sha256 of its file, each download matched by name with no hash and the reason; refused with --verify.
-- `--list` — Set list for this invocation; consult the linked parser for accepted values.
-- `--pair` — Set pair for this invocation; consult the linked parser for accepted values.
-- `--roots` — Set roots for this invocation; consult the linked parser for accepted values.
-- `--verify` — Refused in one sentence: whether a candidate covers a detector's conflicting records is SkyWright's patchprobe --verify.
-
 <a id="tool-patchprobe"></a>
 
 ### patchprobe
 
 **Does a named compatibility patch cover the exact records a detector reported in conflict?**
 
-Verify a candidate patch against a detector's --emit conflicts before calling a clash fixed (finding patches for a pair is the houseCARL integration module's patchfind).
+Verify a candidate patch against a detector's --emit conflicts before calling a clash fixed (finding patches for a pair is SkySteward's patchfind).
 
 Inputs: A detector's --emit conflicts file and configured installed/download locations.
 
@@ -5563,37 +5316,11 @@ Source: [_geometry-harness/patchprobe/Program.cs](../_geometry-harness/patchprob
 
 Modifiers (do not select a separate mode):
 
-- `--json` — Refused in one sentence: the discovery hit list is the houseCARL integration module's patchfind.
+- `--json` — Refused in one sentence: the discovery hit list is SkySteward's patchfind.
 - `--list` — Set list for this invocation; consult the linked parser for accepted values.
-- `--pair` — Refused in one sentence: finding the patches for a pair is the houseCARL integration module's patchfind.
+- `--pair` — Refused in one sentence: finding the patches for a pair is SkySteward's patchfind.
 - `--roots` — Set roots for this invocation; consult the linked parser for accepted values.
 - `--verify` — Set verify for this invocation; consult the linked parser for accepted values.
-
-<a id="tool-patchsearch"></a>
-
-### patchsearch
-
-**How do I record a Nexus patch search for one plugin pair, with every request and response kept, in the shape the review reel and report read?**
-
-**Which archive listings did a patch search not read, and which plugin inside a hub file did it match?**
-
-Before evalreport plan --patch-search: record each mod pair's search, with its known answer, so the reel's patch sentences rest on what was read.
-
-Inputs: A houseCARL server command, the two mods' plugins, Nexus ids and search terms, optionally a known answer and an existing search to merge.
-
-Outputs: patch-search.json (pairs with hits and their archive paths, unreadSources, the known answer, the server build) and every query's request, response and hash.
-
-Source: [integration/housecarl/patchsearch.py](../integration/housecarl/patchsearch.py) — `Record a Nexus patch search for one plugin pair through the houseCARL server`
-
-
-Modifiers (do not select a separate mode):
-
-- `--known` — The search's own known answer: PLUGIN_A,PLUGIN_B=PATCH.esp=PAGEID.
-- `--merge` — An existing patch-search.json whose pairs and known answer are kept.
-- `--no-catalog-add` — Do not read the pair's own pages' archive listings first.
-- `--out` — The folder the search is written to.
-- `--pair` — PLUGIN=MODID=TERMS, once per mod of the pair.
-- `--reader-cmd` — Explicit houseCARL provider command; defaults to the app's installed client launch.
 
 <a id="tool-placeprobe"></a>
 
@@ -5887,28 +5614,6 @@ Outputs: Per navmesh, its triangle count and edge links; per cell, its DATA flag
 
 Source: [_geometry-harness/pluginread.py](../_geometry-harness/pluginread.py) — `Read-only reads of record data the record imports do not carry`
 
-
-<a id="tool-poolprobe"></a>
-
-### poolprobe
-
-**Which downloaded archives contain compatibility patches that were never installed?**
-
-Search the download cache when a compatibility option may be available without another download.
-
-Inputs: Configured download archive pool and target mod identities.
-
-Outputs: Archive-contained patch candidates.
-
-Source: [integration/housecarl/poolprobe/Program.cs](../integration/housecarl/poolprobe/Program.cs) — `// DOWNLOADS NEVER INSTALLED — the patches you already own and have never unpacked.`
-
-
-Modifiers (do not select a separate mode):
-
-- `--jobs` — Set jobs for this invocation; consult the linked parser for accepted values.
-- `--json` — PATH: write the hit list (schema 1, patchfind/DiscoveryHits.cs): each patch-shaped plugin in a never-installed archive, one hit per archive version, with the sha256 of the extracted bytes.
-- `--list` — Set list for this invocation; consult the linked parser for accepted values.
-- `--max` — Set max for this invocation; consult the linked parser for accepted values.
 
 <a id="tool-proofprobe"></a>
 

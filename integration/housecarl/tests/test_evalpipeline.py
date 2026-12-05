@@ -249,10 +249,16 @@ def case_57_the_report_stage_plans_with_the_capture_closed():
         assert "--captures-final" in closed, f"the report stage's plan says the capture is closed, got {closed}"
         assert "--captures-final" not in EP.report_plan_argv(ctx, {"keys": []}, out / "p"), \
             "a plan inside the capture rounds still asks for captures"
-        assert closed[closed.index("--nexus-names") + 1] == "offline", "an entry with no fetch request must stay offline"
+        assert "--nexus-names" not in closed, "the plan is never asked to fetch a name: it reads stored pages only"
+        ctx.entry["nexusNames"] = "offline"
+        assert "--nexus-names" not in EP.report_plan_argv(ctx, {"keys": []}, out / "p"), "an entry that says offline plans as before"
         ctx.entry["nexusNames"] = "fetch"
-        requested = EP.report_plan_argv(ctx, {"keys": []}, out / "p")
-        assert requested[requested.index("--nexus-names") + 1] == "fetch", "an explicit fetch request must remain available"
+        try:
+            EP.report_plan_argv(ctx, {"keys": []}, out / "p")
+        except EP.Refusal as ex:
+            assert "no longer fetches" in str(ex) and "nexuscatalog" in str(ex), f"the refusal says what to do instead, got {ex}"
+        else:
+            raise AssertionError("an entry that asks for a fetch must be refused, never planned as if it had said offline")
     assert "final=True" in inspect.getsource(EP.stage_report), "the report stage plans with the capture closed"
 
 
@@ -819,7 +825,9 @@ def case_2327_the_disk_forecast_uses_measured_figures_names_them_and_keeps_the_f
 
 # ---- C2324: patch-search pairs recorded before a subject runs (item 39 follow-up 5) ----
 
-TOOLS2 = ["housecarl_nexus_mod", "housecarl_nexus_file_search"]
+TOOLS2 = ["nexuscatalog catalog", "nexuscatalog search"]
+#: the same two steps as a search recorded through a houseCARL server named them (scene-policy.json earlierTools)
+TOOLS2_EARLIER = ["housecarl_nexus_mod", "housecarl_nexus_file_search"]
 
 
 def _search_doc(t: Path, pairs: dict) -> str:
@@ -850,6 +858,13 @@ def case_2324_a_run_through_report_plan_needs_every_partner_pair_searched_before
         ctx.entry = {"patchSearch": _search_doc(t, {("PA.esp", "S.esp"): TOOLS2, ("PB.esp", "s.esp"): TOOLS2,
                                                      ("PBm.esp", "S.esp"): TOOLS2})}
         assert EP.patch_search_refusal(ctx, res, "deliver") is None, "a covered entry (any case) must pass"
+        ctx.entry = {"patchSearch": _search_doc(t, {("PA.esp", "S.esp"): TOOLS2_EARLIER, ("PB.esp", "S.esp"): TOOLS2,
+                                                     ("PBm.esp", "S.esp"): [TOOLS2[0], TOOLS2_EARLIER[1]]})}
+        assert EP.patch_search_refusal(ctx, res, "deliver") is None,             "a search recorded by the earlier recorder covers the same two steps under its own tool names"
+        ctx.entry = {"patchSearch": _search_doc(t, {("PA.esp", "S.esp"): TOOLS2, ("PB.esp", "S.esp"): TOOLS2_EARLIER[:1],
+                                                     ("PBm.esp", "S.esp"): TOOLS2})}
+        why = EP.patch_search_refusal(ctx, res, "deliver")
+        assert why and "PB.esp and S.esp" in why and "nexuscatalog search" in why,             f"an earlier record that lacks a step is still a gap, named with the tools now required: {why}"
         ctx.entry = {}
         assert EP.patch_search_refusal(ctx, res, "scenes") is None, "a run that stops before report-plan is not checked"
         calls = []

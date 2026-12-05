@@ -16,6 +16,6 @@ The app and recordprobe's main view supply instance provenance; recordprobe's ow
 
 Runtime consumers pass the resolved folders to `Mo2LoadOrder`. The shared PatchIndex and module pool/FOMOD tools use its composition reader, including the S43 plugins.txt decoder. `modlist.txt` and `loadorder.txt` decode strictly as UTF-8 or the encoding named by a Unicode BOM; malformed bytes name the file and refuse instead of replacing characters.
 
-Python calls the read-only `--mo2-folders-json INSTANCE` bridge in orderprobe or the integration module's poolprobe. Optional `--profile NAME --game DIR` also returns the composition and resolved order. The bridge starts no game or index, and Python owns no separate INI parser or portable-layout rule. Errors are a sentence and exit code 2.
+Python calls the read-only `--mo2-folders-json INSTANCE` bridge in orderprobe or the integration module's lookprobe. Optional `--profile NAME --game DIR` also returns the composition and resolved order. The bridge starts no game or index, and Python owns no separate INI parser or portable-layout rule. Errors are a sentence and exit code 2.
 
 S70 tests cover independently relocated folders, invalid explicit settings, default folders, output refusals, actual binder writes, Unicode paths, strict profile decoding, and both compiled bridge entry points. S72 adds plugin and loose-asset overwrite winners through the app, factories and replay routes, missing-then-created instance overwrite, unchanged files after explicit-path refusals, and isolated controls.

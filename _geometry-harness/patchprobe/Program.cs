@@ -51,7 +51,7 @@ for (int i = 0; i < args.Length; i++)
 {
     if (args[i] is "--pair" or "--json")
     {
-        Console.Error.WriteLine($"{args[i]} is not patchprobe's: finding the patches on this machine for a pair, or listing them as a hit list, is the houseCARL integration module's; patchprobe verifies a candidate against a detector's conflicts (--verify FILE).");
+        Console.Error.WriteLine($"{args[i]} is not patchprobe's: finding the patches on this machine for a pair, or listing them as a hit list, is SkySteward's patchfind; patchprobe verifies a candidate against a detector's conflicts (--verify FILE).");
         return 2;
     }
     else if (args[i] == "--list" && i + 1 < args.Length) listN = int.Parse(args[++i]);
@@ -60,7 +60,7 @@ for (int i = 0; i < args.Length; i++)
 }
 if (verifyFiles.Count == 0)
 {
-    Console.Error.WriteLine("patchprobe needs --verify FILE (a detector's --emit output): it verifies whether a candidate covers the records that conflict; finding patches for a pair is the houseCARL integration module's.");
+    Console.Error.WriteLine("patchprobe needs --verify FILE (a detector's --emit output): it verifies whether a candidate covers the records that conflict; finding patches for a pair is SkySteward's patchfind.");
     return 2;
 }
 roots = HarnessTarget.RequireRoots(roots, "--roots");
