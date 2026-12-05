@@ -74,6 +74,8 @@ public sealed class ScanPipelineTests : IDisposable
     readonly Dictionary<string, (string Arm, string Status)[]> _planArms = new();
     string[]? _sweepProbes;
     bool _plan;
+    // each check's required flag and prerequisites, written only when a test gives them (the plan's schedule reads them)
+    readonly Dictionary<string, (bool Required, string[] Prerequisites)> _planOrder = new();
 
     void PlanJson(string[]? sweepProbes = null, params (string Id, string BaselineStatus, string CandidateStatus)[] checks)
     {
@@ -95,7 +97,12 @@ public sealed class ScanPipelineTests : IDisposable
                     new { armId = "baseline", kind = "baseline", provenance = new { arm = "without-selection", role = "the profile without the selected mods" } },
                     new { armId = "candidate-01", kind = "candidate", provenance = new { arm = "combined", role = "the profile as it is" } },
                 },
-                checks = _planArms.Select(kv => new { checkId = kv.Key, arms = kv.Value.Select(a => new { armId = a.Arm, status = a.Status }).ToArray() }).ToArray(),
+                checks = _planArms.Select(kv =>
+                {
+                    var c = new Dictionary<string, object> { ["checkId"] = kv.Key, ["arms"] = kv.Value.Select(a => new { armId = a.Arm, status = a.Status }).ToArray() };
+                    if (_planOrder.TryGetValue(kv.Key, out var o)) { c["required"] = o.Required; c["prerequisites"] = o.Prerequisites; }
+                    return c;
+                }).ToArray(),
                 ordersweepProbes = _sweepProbes ?? new[] { "contactprobe", "navownprobe", "overlapprobe", "seamprobe", "waterprobe" },
             }));
         return ScanPipeline.Read(_run, Plan(off), _t0.AddSeconds(now), ended, stopped, found);
@@ -947,5 +954,54 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("Stopping the scan and every check it started.", l.Main());
         Assert.Equal("aborted", l.RunState);
         Assert.Throws<InvalidOperationException>(() => l.SetSwitch("geometry.route-cut", false));   // a running scan's switches stay
+    }
+
+    /// <summary>From the moment a scan is planned the channel draws its checks in the order the scan runs them, and that
+    /// order does not change while it runs: the order with only plan.json equals the order once every row is settled, the
+    /// rows written as runcontrol's Execute writes them (the plan's schedule, the sweep's checks together at the first's
+    /// place). The required flags and prerequisites are a real plan's (scope-arg-list e2e, 2026-11-27), where "Reverted
+    /// record changes" is not required and so runs after every required check, not third as the registry lists it.</summary>
+    [Fact]
+    public void A_planned_scan_is_drawn_in_its_run_order_from_the_start()
+    {
+        var notRequired = new HashSet<string> { "loadability.dangling-references", "loadability.missing-assets", "records.contested-fields",
+            "records.cell-attributes", "geometry.stranded-object", "geometry.declared-dependencies", "environment.occlusion", "environment.lighting" };
+        var planned = Plan();
+        foreach (var c in planned)
+        {
+            _planArms[c.Id] = new[] { ("baseline", "planned"), ("candidate-01", "planned") };
+            _planOrder[c.Id] = (!notRequired.Contains(c.Id), c.Id == "loadability.masters-and-order" ? Array.Empty<string>()
+                : c.Id == "state.conditional-geometry" ? new[] { "state.switch-census" } : new[] { "loadability.masters-and-order" });
+        }
+        _plan = true;
+        Pipe("plan");
+        var atStart = Read(5).Checks.Select(c => c.Id).ToList();
+
+        var schedule = SkyWright.Engine.ScanSchedule.Ids(planned.Select(c => new SkyWright.Engine.ScheduledCheck(c.Id, _planOrder[c.Id].Required, _planOrder[c.Id].Prerequisites)).ToList());
+        // mid-scan: each check read once started with no row yet, once with only its baseline row, and once settled
+        bool swept = false;
+        double t = 10;
+        foreach (var id in schedule)
+        {
+            var c = planned.Single(p => p.Id == id);
+            if (c.Sweep && swept) continue;
+            var unit = c.Sweep ? planned.Where(p => p.Sweep).ToList() : new List<PipePlanned> { c };
+            if (!c.Sweep)
+            {
+                Rec($"{c.Id}__baseline", t, null, parent: "evalrun-check-x");
+                Assert.Equal(atStart, Read(t + 1).Checks.Select(x => x.Id).ToList());
+            }
+            foreach (var settled in unit) Row(settled.Id, "baseline", "measured");
+            Assert.Equal(atStart, Read(t + 2).Checks.Select(x => x.Id).ToList());
+            foreach (var settled in unit) Row(settled.Id, "candidate-01", "measured");
+            Assert.Equal(atStart, Read(t + 3).Checks.Select(x => x.Id).ToList());
+            swept |= c.Sweep;
+            t += 10;
+        }
+        var atEnd = Read(1500, ended: true).Checks.Select(c => c.Id).ToList();
+
+        Assert.Equal(atEnd, atStart);
+        Assert.True(atStart.IndexOf("records.contested-fields") > atStart.IndexOf("functional.quest-alias-split"),
+            "a check the plan does not require runs after the required ones");
     }
 }
