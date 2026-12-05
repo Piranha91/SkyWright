@@ -635,30 +635,20 @@ all knowledge.
 This repo is the TOOL. Nothing about any particular mod list is compiled into it, and nothing a
 run produces should land back in it.
 
-**Target resolution** (`_shared/HarnessTarget.cs`, shared by every probe), first hit wins:
+**Target inputs** (`_shared/HarnessTarget.cs`, shared by every probe): the caller supplies the
+instance, profile and game with the probe's `--instance`, `--profile` and `--game` flags, or the
+`SKYWRIGHT_MO2_INSTANCE`, `SKYWRIGHT_MO2_PROFILE` and `SKYWRIGHT_GAME_PATH` environment entries for
+that run. Flags take precedence. A missing required input refuses before reading a load order.
 
-1. the probe's own flags — `--instance`, `--profile`, `--game`, `--roots`;
-2. environment — `SKYWRIGHT_MO2_INSTANCE`, `SKYWRIGHT_MO2_PROFILE`, `SKYWRIGHT_GAME_PATH`,
-   `SKYWRIGHT_DOWNLOAD_POOL`, `SKYWRIGHT_SEVENZIP`, `SKYWRIGHT_SEARCH_ROOTS`;
-3. a JSON config, which `SKYWRIGHT_HARNESS_CONFIG` names (there is no search for one: the probes run from a
-   build folder, `bin\<Configuration>\...`, and never look around it). Copy `harness.local.example.json` to start.
-4. nothing → exit 2, naming every way to set it.
+No harness configuration file is searched for or read. Both `HOUSECARL_HARNESS_CONFIG` and
+`SKYWRIGHT_HARNESS_CONFIG` are ignored, whether they name valid, malformed or missing files.
+A runner may keep its own settings, but must pass the operation's inputs explicitly.
+`SKYWRIGHT_MO2_INSTANCE` equal to a value persisted at User or Machine level is refused as
+`instance-env-persistent`; it must be a selection for the current run, or be supplied by flag.
 
-**The instance is never a default.** The config's `instance` is not used when a run names none: a
-probe given no `--instance` (and no `SKYWRIGHT_MO2_INSTANCE` for that run) exits 2 with
-`refused: instance-not-explicit`, before it reads anything. The config's `game` and `profile`
-belong to the config's own instance and are used only when the run's instance is that one (same
-path after normalising); for any other instance they are withheld and the probe refuses with
-`game-not-for-this-instance` / `profile-not-for-this-instance` unless the run names them itself.
-`SKYWRIGHT_MO2_INSTANCE` counts only when set for the run: a value equal to the one persisted at
-User or Machine level refuses with `instance-env-persistent`.
-
-**Keep the config outside this checkout.** A file naming your MO2 instance, profile and drive
-layout is a fact about your mod setup, not about the tool; `SKYWRIGHT_HARNESS_CONFIG` exists so it
-can live with that setup.
-
-Windows paths in that JSON want **forward slashes** — a lone backslash is an invalid JSON escape,
-and the parser error for it is unhelpful enough that the loader adds its own hint.
+The measured primitive-solidity table is also an explicit input: `runcontrol plan --primitive-solidity`
+(or the pipeline entry's `evaluation.primitiveSolidity`). The plan freezes and hashes the table.
+If it is omitted, collision-marker primitives remain unjudged and the plan states that limitation.
 
 **Output belongs outside too.** `--out` takes a directory; point it at your own working area.
 Renders are large (a five-cell set runs to hundreds of MB) and every one of them is a picture of
@@ -1431,7 +1421,7 @@ than saved unlabelled.
 **Their known answers** are `../tests/test_capture_fallbacks.py`, on the fixture `viewprobe --write-capture-fixture DIR`
 writes (`CaptureFixture.cs`: interior cells of vanilla meshes with written navmeshes, and a second plugin for a
 without-the-mod setup), laid out by `../tests/capture_fixture_lab.py` over a Skyrim SE game folder's own archives
-(`SKYWRIGHT_FIXTURE_GAME`, or `fixtureGame` in the harness config; without it the render cases report NOT RUN).
+(`SKYWRIGHT_FIXTURE_GAME`,; without it the render cases report NOT RUN).
 
 ## Interactive fly-through (`--interactive`)
 

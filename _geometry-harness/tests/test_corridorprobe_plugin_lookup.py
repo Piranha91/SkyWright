@@ -78,10 +78,8 @@ def main() -> int:
         (prof / "loadorder.txt").write_text(head + "Skyrim.esm\nInData.esp\nModPlug.esp\nDamaged.esp\n", encoding="utf-8")
         (prof / "plugins.txt").write_text(head + "*InData.esp\n*ModPlug.esp\n*Damaged.esp\n", encoding="utf-8")
         (inst / "ModOrganizer.ini").write_text(f"[General]\ngamePath=@ByteArray({game})\n", encoding="utf-8")
-        (tmp / "harness.json").write_text(json.dumps({"instance": inst.as_posix(), "profile": "P", "game": game.as_posix()}),
-                                          encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if not k.startswith("SKYWRIGHT_MO2") and k != "SKYWRIGHT_GAME_PATH"}
-        env.update({"SKYWRIGHT_HARNESS_CONFIG": str(tmp / "harness.json"), "SKYWRIGHT_RUNLOG_DIR": str(tmp / "runlog"),
+        env.update({"SKYWRIGHT_RUNLOG_DIR": str(tmp / "runlog"),
                     "SKYWRIGHT_MO2_INSTANCE": inst.as_posix(), "SKYWRIGHT_MO2_PROFILE": "P",
                     "SKYWRIGHT_GAME_PATH": game.as_posix()})
 

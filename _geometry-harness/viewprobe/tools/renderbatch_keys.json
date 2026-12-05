@@ -1,9 +1,9 @@
 {
   "schema": "viewprobe-renderbatch-invalidation-keys-v1",
-  "strategyRows": 201,
+  "strategyRows": 199,
   "operationalRows": 3,
   "expectedCounts": {
-    "process": 47,
+    "process": 45,
     "configuration": 15,
     "cell": 39,
     "shot": 90,
@@ -1118,13 +1118,6 @@
       "verified": "read"
     },
     {
-      "name": "harness.local.json",
-      "surface": "input-file",
-      "invalidates": "process",
-      "changesGeometry": true,
-      "verified": "read"
-    },
-    {
       "name": "the game data folder",
       "surface": "input-file",
       "invalidates": "process",
@@ -1189,13 +1182,6 @@
     },
     {
       "name": "SKYWRIGHT_GAME_PATH",
-      "surface": "environment",
-      "invalidates": "process",
-      "changesGeometry": true,
-      "verified": "read"
-    },
-    {
-      "name": "SKYWRIGHT_HARNESS_CONFIG",
       "surface": "environment",
       "invalidates": "process",
       "changesGeometry": true,

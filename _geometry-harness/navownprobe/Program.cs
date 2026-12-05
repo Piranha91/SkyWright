@@ -67,8 +67,7 @@ using SkyWright.RunLog;
 // Defaults are the live VR instance; --instance / --game / --profile point every path at
 // another MO2 layout — the SE conflict-testing lab's pre-flight runs exist so a finding is
 // confirmed to reproduce in a minimal test order BEFORE anyone launches the game on it.
-// Nothing is compiled in — see _shared/HarnessTarget.cs. Flags win over the environment and
-// over harness.local.json; Require() runs AFTER them, so a run that passes --instance never
+// Nothing is compiled in — see _shared/HarnessTarget.cs. Flags win over the environment supplied for this run; Require() runs AFTER them, so a run that passes --instance never
 // trips it, and a run that configures nothing fails with guidance instead of walking a
 // directory that isn't there.
 using var __run = RunLog.BeginProcess("navownprobe", args);

@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT / "_geometry-harness"))
 import toolidentity                                            # noqa: E402  the texture policy's variables
 
 KEY_TABLE = HERE / "renderbatch_keys.json"
-LEVEL_COUNTS = {"process": 47, "configuration": 15, "cell": 39, "shot": 90, "none": 10}
+LEVEL_COUNTS = {"process": 45, "configuration": 15, "cell": 39, "shot": 90, "none": 10}
 
 
 def sha256(path):
@@ -52,7 +52,7 @@ def load_key_table(path=KEY_TABLE):
     strategy = [r for r in rows if not r.get("operational")]
     operational = [r for r in rows if r.get("operational")]
     counts = {level: sum(r.get("invalidates") == level for r in strategy) for level in LEVEL_COUNTS}
-    if len(strategy) != 201 or counts != LEVEL_COUNTS:
+    if len(strategy) != 199 or counts != LEVEL_COUNTS:
         raise ValueError(f"invalidation key table is incomplete: {len(strategy)} rows, {counts}")
     identities = [(r.get("surface"), r.get("name")) for r in rows]
     if len(set(identities)) != len(identities):

@@ -210,7 +210,6 @@ public static class StageBodies
         string reachFile = PyPath.Join(ctx.Out, "scope", MeshReachStage.FileName);
         if (File.Exists(reachFile)) where = [.. where, "--mesh-reach", PyOrder.Fwd(reachFile)];
         List<string> argv;
-        IReadOnlyDictionary<string, string>? env = null;
         if (ctx.InPlace != null)
         {
             var (select, depth) = InPlaceResolve.Select(ctx);
@@ -219,19 +218,17 @@ public static class StageBodies
             argv = ChildLaunch.Controller("plan", ["--registry", PyOrder.Fwd(Checkout.Registry), .. scope, "--candidates", candidates,
                 "--depth", depth, "--budget-minutes", budget, "--max-candidates", PyText.Str((long)scopes.Count), "--out", PyOrder.Fwd(run),
                 "--select", string.Join(",", select), "--review-arm", "candidate-01", .. where]);
-            if (Py.Truthy(ev.Get("primitiveSolidity"))) argv.AddRange(["--primitive-solidity", PyText.Str(ev["primitiveSolidity"])]);
-            // never this machine's harness config: a manual run on another machine would get another table or none;
-            // the old names are blanked too, or a machine that still sets them would have the child refused as old-only
-            else env = SkyWright.RunLog.RenamedEnvironment.Suppressed("SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_PRIMITIVE_SOLIDITY");
+
         }
         else
             argv = ChildLaunch.Controller("plan", ["--registry", PyOrder.Fwd(Checkout.Registry), "--scope", Py.S(Py.D(scopes["combined"])["scope"]),
                 "--candidates", candidates, "--depth", PyText.Str(ev.ContainsKey("depth") ? ev["depth"] : "deep"), "--budget-minutes", budget,
                 "--max-candidates", PyText.Str((long)scopes.Count), "--out", PyOrder.Fwd(run), .. where]);
+        if (Py.Truthy(ev.Get("primitiveSolidity"))) argv.AddRange(["--primitive-solidity", PyText.Str(ev["primitiveSolidity"])]);
         foreach (object? o in Py.ListOrEmpty(ev.Get("optIn"))) argv.AddRange(["--opt-in", PyText.Str(o)]);
         // a measuring choice the entry states: no reverse comparison (the AI-driven evaluation folds its settings in here)
         if (ev.Get("reverseComparison") is false) argv.Add("--no-reverse");
-        var r = ChildLaunch.Run(ctx, PyPath.Join(sdir, "commands"), "plan", argv, env: env);
+        var r = ChildLaunch.Run(ctx, PyPath.Join(sdir, "commands"), "plan", argv);
         string planFile = PyPath.Join(run, "plan.json");
         if (r.ExitCode != 0 || !File.Exists(planFile))
             throw new Refusal($"evalrun plan refused or failed (exit {ChildLaunch.ExitText(r)}); its sentence is in {PyOrder.Fwd(PyPath.Join(sdir, "commands"))}.");

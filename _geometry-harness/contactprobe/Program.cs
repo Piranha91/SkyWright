@@ -144,8 +144,7 @@ using SkyWright.RunLog;
 //                   Budgets apply cooperatively to the review stage; asset decode/grid construction can overrun
 //                   a deadline before the next check. No contact/penetration result is a compatibility verdict.
 
-// Nothing is compiled in — see _shared/HarnessTarget.cs. Flags win over the environment and over
-// harness.local.json; Require() runs AFTER them.
+// Nothing is compiled in — see _shared/HarnessTarget.cs. Flags win over the environment supplied for this run; Require() runs AFTER them.
 if (args.Contains("--help") || args.Contains("-h"))
 {
     Console.WriteLine("""

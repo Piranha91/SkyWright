@@ -94,7 +94,7 @@ def candidate(path: Path, base_profile: str, plugins: list[str], mods: list[str]
 
 def run(probe: str, args: list[str], tmp: Path, prof: str, inst: Path, game: Path, work: Path) -> tuple[int, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("SKYWRIGHT_MO2") and k != "SKYWRIGHT_GAME_PATH"}
-    env.update({"SKYWRIGHT_HARNESS_CONFIG": str(tmp / "harness.json"), "SKYWRIGHT_RUNLOG_DIR": str(tmp / "runlog"),
+    env.update({"SKYWRIGHT_RUNLOG_DIR": str(tmp / "runlog"),
                 "SKYWRIGHT_MO2_INSTANCE": inst.as_posix(), "SKYWRIGHT_MO2_PROFILE": prof,
                 "SKYWRIGHT_GAME_PATH": game.as_posix()})
     work.mkdir(parents=True, exist_ok=True)
@@ -171,8 +171,6 @@ def main() -> int:
         plugin(inst / "mods" / "ModG" / "Off.esp", ["Base.esm"])
         (inst / "overwrite").mkdir(parents=True)
         (inst / "ModOrganizer.ini").write_text(f"[General]\ngamePath=@ByteArray({str(game)})\n", encoding="utf-8")
-        (tmp / "harness.json").write_text(json.dumps({"instance": inst.as_posix(), "profile": "Good",
-                                                      "game": game.as_posix()}), encoding="utf-8")
         order = ["Base.esm", "Parent.esp", "Off.esp", "Child.esp"]
         ticked = ["*Parent.esp", "Off.esp", "*Child.esp"]
         profile(inst, "Good", ["+ModG", "+ModC", "+ModP"], order, ticked)

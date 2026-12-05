@@ -3061,8 +3061,6 @@ def _build_probe(tmp: Path, probe: str):
 def _run_fixture_probe(exe: Path, args: list, root: Path):
     env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(root / "runlog"))
     env.setdefault("WB_CORPUS", str(buildlayout.piece("corpus")))   # a probe built into a temp folder has no build marker
-    env.pop("SKYWRIGHT_HARNESS_CONFIG", None)
-    env.pop(renamed_environment.NAMES["SKYWRIGHT_HARNESS_CONFIG"], None)
     return subprocess.run([str(exe)] + [str(a) for a in args], capture_output=True, text=True, encoding="utf-8",
                           errors="replace", env=env, timeout=600)
 
@@ -3210,8 +3208,6 @@ def _build_probe(tmp: Path, probe: str):
 def _run_fixture_probe(exe: Path, args: list, root: Path):
     env = dict(os.environ, SKYWRIGHT_RUNLOG_DIR=str(root / "runlog"))
     env.setdefault("WB_CORPUS", str(buildlayout.piece("corpus")))   # a probe built into a temp folder has no build marker
-    env.pop("SKYWRIGHT_HARNESS_CONFIG", None)
-    env.pop(renamed_environment.NAMES["SKYWRIGHT_HARNESS_CONFIG"], None)
     return subprocess.run([str(exe)] + [str(a) for a in args], capture_output=True, text=True, encoding="utf-8",
                           errors="replace", env=env, timeout=600)
 
@@ -4007,25 +4003,25 @@ CASES["case-801"] = case_801
 
 # ------------------------------------------------------- the measured primitive table in a plan: cases 1730-1733
 # stateprobe decides collision-marker primitives only when it is given station Q's table (--primitive-solidity). The plan
-# finds it (the flag, else SKYWRIGHT_PRIMITIVE_SOLIDITY, else `primitiveSolidity` in the file SKYWRIGHT_HARNESS_CONFIG
-# names), freezes a copy with its sha256, and the state check passes the copy; with none it says so and runs without.
+# takes it only from --primitive-solidity, freezes a copy with its sha256, and the state check passes the copy;
+# with none it says so and runs without.
 
 SL_TABLE = [{"kind": "base", "value": "000804:MxRoom.esm", "layer": "none", "verdict": "solid", "stops": ["player", "items"],
              "evidence": "fixture"}]
 
 
-def _sl_plan_run(tmp: Path, name: str, env_over: dict, run_it: bool = True, between=None):
+def _sl_plan_run(tmp: Path, name: str, env_over: dict, run_it: bool = True, between=None, table=None):
     d = GEN / "cases" / P25_CASE
     run = tmp / name
     scen = d / "scenario.json"
-    absent = {"SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_PRIMITIVE_SOLIDITY"}
-    absent.update(renamed_environment.NAMES[n] for n in tuple(absent))
-    env = {k: v for k, v in os.environ.items() if k not in absent}
+    env = dict(os.environ)
     env.update(env_over)
     env["EVALRUN_FAKE_SCENARIO"] = str(scen)
     args = ["plan", "--registry", GEN / "registry" / "fixture-check-registry.json", "--scope", d / "scope.json",
             "--candidates", d / "candidates", "--out", run, "--harness", REAL_HARNESS, "--states", "baseline,fixture-switched",
             "--select", "state.switch-census,state.conditional-geometry"] + probe_cmds()
+    if table is not None:
+        args += ["--primitive-solidity", table]
     p = subprocess.run(CONTROLLER + [str(a) for a in args], capture_output=True, text=True, env=env, timeout=300)
     if between and (run / "plan.json").exists():
         between(run)
@@ -4040,23 +4036,17 @@ def _sl_table(tmp: Path, name: str) -> Path:
     return f
 
 
-def _sl_config(tmp: Path, name: str, table: Path) -> Path:
-    cfg = tmp / f"{name}-harness.json"
-    cfg.write_text(json.dumps({"primitiveSolidity": str(table).replace("\\", "/")}), encoding="utf-8")
-    return cfg
-
-
 def _sl_state_entries(run: Path) -> list:
     led = ledger_entries(load(run / "ledger.json") or {})
     return [v for k, v in led.items() if k.startswith("state.conditional-geometry__")]
 
 
 def case_1730(tmp):
-    """The harness config names the table: the plan freezes a copy with its sha256 and every stateprobe launch gets it.
+    """The caller supplies the table: the plan freezes a copy with its sha256 and every stateprobe launch gets it.
     Rejects: an evaluation that never passes the table, or passes the live file rather than the plan's copy."""
     case = "case-1730-primitive-table-frozen"
     table = _sl_table(tmp, case)
-    run, p, r = _sl_plan_run(tmp, case, {"SKYWRIGHT_HARNESS_CONFIG": str(_sl_config(tmp, case, table))})
+    run, p, r = _sl_plan_run(tmp, case, {}, table=table)
     expect(p.returncode, 0, f"{case}: the plan is made ({p.stdout[-300:]} {p.stderr[-300:]})")
     rec = ((load(run / "plan.json") or {}).get("inputs") or {}).get("primitiveSolidity") or {}
     frozen = run / str(rec.get("file") or "missing")
@@ -4074,8 +4064,8 @@ def case_1731(tmp):
     run, p, r = _sl_plan_run(tmp, case, {})
     expect(p.returncode, 0, f"{case}: the plan is made without a table ({p.stderr[-300:]})")
     rec = ((load(run / "plan.json") or {}).get("inputs") or {}).get("primitiveSolidity") or {}
-    check(rec.get("given") is False and "primitiveSolidity" in str(rec.get("why") or ""),
-          f"{case}: the plan records that no table was given, and where it looked ({rec})")
+    check(rec.get("given") is False and "--primitive-solidity" in str(rec.get("why") or ""),
+          f"{case}: the plan records that no table was given, and how to supply one ({rec})")
     check("no primitive table" in p.stdout.lower(), f"{case}: the plan's console says no primitive table was given")
     cmds = _w2_state_cmds(run)
     check(cmds and not any("--primitive-solidity" in c for c in cmds),
@@ -4083,12 +4073,17 @@ def case_1731(tmp):
 
 
 def case_1732(tmp):
-    """The config names a table that is not there: the plan refuses in one sentence. Rejects: a silent fall-through to no table."""
+    """The caller names a table that is not there: the plan refuses in one sentence. Rejects: a silent fall-through to no table."""
     case = "case-1732-primitive-table-missing"
-    run, p, r = _sl_plan_run(tmp, case, {"SKYWRIGHT_HARNESS_CONFIG": str(_sl_config(tmp, case, tmp / "no-such-table.json"))}, run_it=False)
+    run, p, r = _sl_plan_run(tmp, case, {}, run_it=False, table=tmp / "no-such-table.json")
     out = (p.stdout + p.stderr)
     check(p.returncode != 0 and "no-such-table.json" in out and "primitive" in out.lower() and not (run / "plan.json").exists(),
           f"{case}: the plan refuses and names the missing table (exit {p.returncode}: {out.strip()[-300:]})")
+
+    blank_run, blank_plan, _ = _sl_plan_run(tmp, case + "-blank", {}, run_it=False, table=" ")
+    check(blank_plan.returncode != 0 and "--primitive-solidity" in blank_plan.stderr
+          and not (blank_run / "plan.json").exists(),
+          f"{case}: an explicitly blank table path refuses instead of silently omitting the table")
 
 
 def case_1733(tmp):
@@ -4102,7 +4097,7 @@ def case_1733(tmp):
         if rec.get("file"):
             (run / rec["file"]).write_text(json.dumps(SL_TABLE + [dict(SL_TABLE[0], layer="L_STATIC")]), encoding="utf-8")
 
-    run, p, r = _sl_plan_run(tmp, case, {"SKYWRIGHT_HARNESS_CONFIG": str(_sl_config(tmp, case, table))}, between=damage)
+    run, p, r = _sl_plan_run(tmp, case, {}, between=damage, table=table)
     ent = _sl_state_entries(run)
     check(ent and all(execution_of(e) == "blocked(primitive-table-changed)" for e in ent) and not _w2_state_cmds(run),
           f"{case}: a changed copy blocks the state check and launches nothing ({[execution_of(e) for e in ent]})")

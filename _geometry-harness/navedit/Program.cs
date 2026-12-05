@@ -64,7 +64,7 @@ using Mutagen.Bethesda.Skyrim;
 //   {"navmeshes": ["0E6430:Skyrim.esm", "0E6431:Skyrim.esm"], "use_version": "Mod.esp"}       (R10: exactly this set)
 //   An added triangle's corners index the navmesh's vertices, then the added ones (n, n+1, ...). A removed triangle's
 //   place is taken by the navmesh's last triangle (highest removal first); added triangles are appended after the kept ones.
-// The profile comes from the flags, then the environment and harness.local.json (_shared/HarnessTarget.cs), as for the
+// The profile comes from the flags, then the environment supplied for this run (_shared/HarnessTarget.cs), as for the
 // other probes.
 
 if (args.Length >= 1 && args[0] == "--selftest") return NavEditSelfTest.Run();

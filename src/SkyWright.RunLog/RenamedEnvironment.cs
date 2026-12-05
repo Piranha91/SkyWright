@@ -6,7 +6,6 @@ public static class RenamedEnvironment
 {
     public static IReadOnlyDictionary<string, string> Names { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["SKYWRIGHT_HARNESS_CONFIG"] = "HOUSECARL_HARNESS_CONFIG",
         ["SKYWRIGHT_MO2_INSTANCE"] = "HOUSECARL_MO2_INSTANCE",
         ["SKYWRIGHT_MO2_PROFILE"] = "HOUSECARL_MO2_PROFILE",
         ["SKYWRIGHT_GAME_PATH"] = "HOUSECARL_GAME_PATH",
@@ -14,7 +13,6 @@ public static class RenamedEnvironment
         ["SKYWRIGHT_DOWNLOAD_POOL"] = "HOUSECARL_DOWNLOAD_POOL",
         ["SKYWRIGHT_SEVENZIP"] = "HOUSECARL_SEVENZIP",
         ["SKYWRIGHT_FIXTURE_GAME"] = "HOUSECARL_FIXTURE_GAME",
-        ["SKYWRIGHT_PRIMITIVE_SOLIDITY"] = "HOUSECARL_PRIMITIVE_SOLIDITY",
         ["SKYWRIGHT_RECORD_READER_CMD"] = "HOUSECARL_RECORD_READER_CMD",
         ["SKYWRIGHT_RUNCONTROL"] = "HOUSECARL_RUNCONTROL",
         ["SKYWRIGHT_WINSTATE_DUMP"] = "HOUSECARL_WINSTATE_DUMP",

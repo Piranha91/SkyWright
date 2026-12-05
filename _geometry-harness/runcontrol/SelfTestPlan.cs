@@ -268,17 +268,9 @@ public static partial class SelfTest
                       ?? (row.ContainsKey("stderrHead") ? SameText("stderr, up to the runtime's own words", stderr[..Math.Min(stderr.Length, head.Length)], head) : SameText("stderr", stderr, head))
                       ?? Same("files written", Listing(got.Run), string.Join(" ", Strings(row["written"])));
         if (why != null || !row.ContainsKey("planGz")) return why;
-        // Keep the recorded compressed plan and its supplied registry text intact. Only the planner's own
-        // primitive-table setting diagnostics changed; canonical ids, source hashes and output files still compare.
+        // Recorded plans retain their supplied registry text; the explicit-input contract updates only
+        // the primitive-table input and diagnostic fields in the known answers.
         var expected = D(PyJson.Loads(Gunzip(row["planGz"])));
-        var expectedSolidity = D(D(expected["inputs"])["primitiveSolidity"]);
-        foreach (string field in new[] { "why", "source" })
-            if (expectedSolidity.Get(field) is string value)
-            {
-                foreach (string name in new[] { "SKYWRIGHT_PRIMITIVE_SOLIDITY", "SKYWRIGHT_HARNESS_CONFIG" })
-                    value = value.Replace(SkyWright.RunLog.RenamedEnvironment.Names[name], name, StringComparison.Ordinal);
-                expectedSolidity[field] = value;
-            }
         string expectedPlan = PyJson.Dumps(expected, indent: 1, ensureAscii: false);
         string planFile = PyPath.Join(got.Run, "plan.json");
         byte[] raw = File.ReadAllBytes(planFile);
@@ -444,19 +436,15 @@ public static partial class SelfTest
             using var t = new Temp();
             var (inst, game) = World(t, ShadowMods, ShadowEnabled, ShadowPlugins);
             var (job, outcome) = PlanStage(t, InPlaceEntry(inst, game, ["Sel"], ["geometry.object-overlap"]));
-            if (job?.Env == null) return "the plan child was given no environment: " + outcome;
-            string blanked = string.Join(" ", job.Env.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}='{kv.Value}'"));
+            if (job == null) return outcome;
+            if (job.Env != null) return "the plan child should not need environment overrides";
             using var t2 = new Temp();
             (inst, game) = World(t2, ShadowMods, ShadowEnabled, ShadowPlugins);
             var entry = InPlaceEntry(inst, game, ["Sel"], ["geometry.object-overlap"]);
             D(entry["evaluation"]).Update(Json("{\"primitiveSolidity\": \"Q:/table.json\", \"budgetMinutes\": 12.5, \"optIn\": [\"runtime.state-switch-flip\"]}"));
             var (named, outcome2) = PlanStage(t2, entry);
-            // both settings blanked under their new and old names (the old ones spelled only by their owner)
-            var owner = SkyWright.RunLog.RenamedEnvironment.Names;
-            string want = string.Join(" ", new[] { "SKYWRIGHT_HARNESS_CONFIG", "SKYWRIGHT_PRIMITIVE_SOLIDITY" }.SelectMany(n => new[] { n, owner[n] })
-                                                .Order(StringComparer.Ordinal).Select(n => $"{n}=''"));
             return named == null ? outcome2
-                : Same("blanked", blanked, want)
+                : Same("omitted table", Flag(job, "--primitive-solidity"), "(absent)")
                   ?? Same("named table", Flag(named, "--primitive-solidity") + (named.Env == null ? " and no environment" : " and an environment"), "Q:/table.json and no environment")
                   ?? Same("budget", Flag(named, "--budget-minutes"), "12.5") ?? Same("opt in", Flag(named, "--opt-in"), "runtime.state-switch-flip");
         });
@@ -466,7 +454,7 @@ public static partial class SelfTest
             // paths that do not exist: a child that read either name would refuse the plan for the missing file
             var both = new Dictionary<string, string?>();
             foreach (var (name, path) in new[] { ("SKYWRIGHT_HARNESS_CONFIG", t.At("machine/absent-config.json")), ("SKYWRIGHT_PRIMITIVE_SOLIDITY", t.At("machine/table.json")) })
-                both[name] = both[SkyWright.RunLog.RenamedEnvironment.Names[name]] = path;
+                both[name] = both[name.Replace("SKYWRIGHT_", "HOUSECARL_", StringComparison.Ordinal)] = path;
             var got = InPlaceThroughPlan(t, t.At("run"), InPlaceEntry("", "", ["Sel"], ["geometry.object-overlap"]), both);
             string logs = t.At("run/plan/commands");
             string child = string.Join(" | ", (Directory.Exists(logs) ? Directory.GetFiles(logs) : []).SelectMany(File.ReadAllLines)
@@ -476,13 +464,12 @@ public static partial class SelfTest
             var solidity = D(D(got.plan["inputs"])["primitiveSolidity"]);
             return solidity.Get("given") is false ? null : $"the plan child read a primitive table: {PyJson.Dumps(solidity)}";
         });
-        Case("case b17c with only the old harness-config name set and nothing blanked, plan still refuses it in the rename sentence", () =>
+        Case("case b17c an inherited houseCARL harness setting does not affect planning", () =>
         {
-            string old = SkyWright.RunLog.RenamedEnvironment.Names["SKYWRIGHT_HARNESS_CONFIG"];
-            var got = PlanOnce(IdentityRow(IdentityArgv(), new() { [old] = "<ROOT\\>\\machine\\absent-config.json" }), Environment.ProcessPath!);
-            string want = SkyWright.RunLog.RenamedEnvironment.Refusal("SKYWRIGHT_HARNESS_CONFIG", n => n == old ? "set" : null)!;
-            return got.exit == Exit.Refused && got.stderr.Contains(want, StringComparison.Ordinal) ? null
-                : $"plan with only {old} set exited {got.exit}: {got.stderr.Trim()}";
+            var got = PlanOnce(IdentityRow(IdentityArgv(), new() { ["HOUSECARL_HARNESS_CONFIG"] = "missing-config.json" }), Environment.ProcessPath!);
+            if (got.exit != Exit.Ok) return $"plan exited {got.exit}: {got.stderr.Trim()}";
+            var table = D(D(D(PyJson.Loads(got.plan!))["inputs"])["primitiveSolidity"]);
+            return table.Get("given") is false ? null : "an ambient setting selected a table";
         });
         Case("case b6b an asset-only selection plans without a scope", () =>
         {

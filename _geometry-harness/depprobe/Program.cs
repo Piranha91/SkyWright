@@ -57,8 +57,7 @@ using SkyWright.RunLog;
 //   --bos on|off    apply the Base Object Swapper layer (*_SWAP.ini) so every ref is judged by the base the game loads
 //                   (default on; _shared/BosHook.cs); off = the record bases
 
-// Nothing is compiled in — see _shared/HarnessTarget.cs. Flags win over the environment and over
-// harness.local.json; Require() runs AFTER them.
+// Nothing is compiled in — see _shared/HarnessTarget.cs. Flags win over the environment supplied for this run; Require() runs AFTER them.
 using var __run = RunLog.BeginProcess("depprobe", args);
 // Known answers for the by-name population split over a synthetic order (_shared/BaseGameFixture.cs).
 if (args.Length >= 1 && args[0] == "--self-test") return DepSelfTest.Run();

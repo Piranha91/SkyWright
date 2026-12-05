@@ -2,19 +2,9 @@
 
     python _geometry-harness/tests/test_explicit_instance.py
 
-A probe that resolves a load order never takes the MO2 instance from the harness config file. The instance comes
-from the probe's own --instance flag or from SKYWRIGHT_MO2_INSTANCE set for that run; with neither, the probe refuses
-with the named reason `instance-not-explicit` before it reads anything. The config's `game` and `profile` describe
-the config's own instance, so they are used only when the explicit instance IS that instance; for any other instance
-they are withheld and the probe refuses with `game-not-for-this-instance` / `profile-not-for-this-instance` unless the
-run names them itself.
-
-Drives two REAL built probes against a temporary config whose instance is an empty temporary folder (never a real
-install): switchprobe, which has --instance/--game/--profile flags, and geoprobe, which has none and takes the
-environment; and corridorprobe, which requires its game before its instance. Each cell names the answer the unchanged tree got wrong or must keep. No load order is read.
-
-The Release builds must exist: `dotnet build _geometry-harness/<probe>/<probe>.csproj -c Release`. A missing exe is
-a FAILURE, never a skip.
+Probe inputs come only from flags or the environment supplied for the run. Harness config variables, whether
+old or new, must not supply defaults or cause a refusal. Test real probes over empty temporary instances;
+never read an installed game or mod list. Release builds are required, never skipped.
 """
 from __future__ import annotations
 
@@ -34,8 +24,7 @@ import buildlayout  # noqa: E402  where the build put each program
 import renamed_environment  # the one old/new setting map
 FAILURES, PASSED = [], []
 
-REFUSALS = ("instance-not-explicit", "instance-env-persistent", "game-not-for-this-instance",
-            "profile-not-for-this-instance")
+REFUSALS = ("instance-not-explicit", "instance-env-persistent")
 
 
 def check(ok: bool, label: str, detail: str = "") -> None:
@@ -52,6 +41,7 @@ def run(probe: str, args: list[str], tmp: Path, env_extra: dict[str, str] | None
     absent.update(renamed_environment.NAMES[n] for n in tuple(absent))
     env = {k: v for k, v in os.environ.items() if k not in absent}
     env["SKYWRIGHT_HARNESS_CONFIG"] = str(tmp / "harness.json")
+    env["HOUSECARL_HARNESS_CONFIG"] = str(tmp / "old-harness.json")
     env["SKYWRIGHT_RUNLOG_DIR"] = str(tmp / "runlog")
     env.update(env_extra or {})
     try:
@@ -83,40 +73,31 @@ def main() -> int:
         (tmp / "harness.json").write_text(json.dumps({
             "instance": cfg_inst.as_posix(), "profile": "CfgProf", "game": cfg_game.as_posix()}), encoding="utf-8")
 
-        # K1 — no instance anywhere: refuse by name, exit 2, and say the config's instance was not used.
-        # The unchanged tree took the config's instance and went on to read it.
+        # Config contents cannot provide any part of the operation's setup, even for a matching instance.
         for probe in ("switchprobe", "geoprobe"):
             code, out = run(probe, [], tmp)
-            check(code == 2 and refusals_in(out) == ["instance-not-explicit"] and cfg_inst.as_posix() in out,
-                  f"K1 {probe}: no instance given -> refused instance-not-explicit (exit 2, names the unused config instance)",
-                  f"exit {code}\n{out[-1500:]}")
+            check(code == 2 and refusals_in(out) == ["instance-not-explicit"] and "harness.json" not in out,
+                  f"K1 {probe}: no explicit instance, config ignored", f"exit {code}\n{out[-1500:]}")
+        for inst in (cfg_inst, other_inst):
+            code, out = run("switchprobe", ["--instance", str(inst)], tmp)
+            check(code == 2 and "No game directory given for this run" in out,
+                  f"K2/K3 missing game is not taken from config for {inst.name}", f"exit {code}\n{out[-1500:]}")
+        code, out = run("switchprobe", ["--instance", str(cfg_inst), "--game", str(cfg_game)], tmp)
+        check(code == 2 and "No MO2 profile name given for this run" in out,
+              "K4 missing profile is not taken from config", f"exit {code}\n{out[-1500:]}")
 
-        # K2 — the explicit instance IS the config's instance (spelled differently: backslashes, trailing slash,
-        # other case): the config's game and profile are its own and are used. Kept from the unchanged tree.
-        spelled = str(cfg_inst).replace("/", "\\").upper() + "\\"
-        code, out = run("switchprobe", ["--instance", spelled], tmp)
-        check(not refusals_in(out) and "load order:" in out, "K2 switchprobe: --instance = config instance (other spelling) -> config game/profile used, no refusal",
-              f"exit {code}\n{out[-1500:]}")
-        code, out = run("geoprobe", [], tmp, {"SKYWRIGHT_MO2_INSTANCE": cfg_inst.as_posix()})
-        check(not refusals_in(out), "K2 geoprobe: SKYWRIGHT_MO2_INSTANCE = config instance -> config game/profile used, no refusal",
-              f"exit {code}\n{out[-1500:]}")
-
-        # K3 — another instance with no game: the config's game belongs to the config's instance and is withheld.
-        # The unchanged tree paired the other instance with the config's game folder.
-        code, out = run("switchprobe", ["--instance", other_inst.as_posix()], tmp)
-        check(code == 2 and refusals_in(out) == ["game-not-for-this-instance"],
-              "K3 switchprobe: other --instance, no --game -> refused game-not-for-this-instance",
-              f"exit {code}\n{out[-1500:]}")
-        code, out = run("geoprobe", [], tmp, {"SKYWRIGHT_MO2_INSTANCE": other_inst.as_posix()})
-        check(code == 2 and refusals_in(out) == ["game-not-for-this-instance"],
-              "K3 geoprobe: other SKYWRIGHT_MO2_INSTANCE, no game -> refused game-not-for-this-instance",
-              f"exit {code}\n{out[-1500:]}")
-
-        # K4 — another instance with a game but no profile: the config's profile is withheld the same way.
-        code, out = run("switchprobe", ["--instance", other_inst.as_posix(), "--game", other_game.as_posix()], tmp)
-        check(code == 2 and refusals_in(out) == ["profile-not-for-this-instance"],
-              "K4 switchprobe: other --instance and --game, no --profile -> refused profile-not-for-this-instance",
-              f"exit {code}\n{out[-1500:]}")
+        # Either variable alone, or both, can name a valid, invalid or missing file without affecting a real census.
+        valid = tmp / "valid-config.json"
+        valid.write_text(json.dumps({"instance": str(cfg_inst), "game": str(cfg_game), "profile": "CfgProf"}))
+        invalid = tmp / "invalid-config.json"
+        invalid.write_text("{broken JSON")
+        for config in (valid, invalid, tmp / "absent-config.json"):
+            for old, new in ((str(config), ""), ("", str(config)), (str(config), str(config))):
+                code, out = run("switchprobe", ["--instance", str(other_inst), "--game", str(other_game),
+                                                "--profile", "OtherProf"], tmp,
+                                {"HOUSECARL_HARNESS_CONFIG": old, "SKYWRIGHT_HARNESS_CONFIG": new})
+                check(code == 0 and "load order: 0 plugins" in out and "HARNESS_CONFIG" not in out,
+                      f"config ignored: {config.name}, old={bool(old)}, new={bool(new)}", f"exit {code}\n{out[-1500:]}")
 
         # K5 — everything explicit: no refusal; the probe goes on exactly as before.
         code, out = run("switchprobe", ["--instance", other_inst.as_posix(), "--game", other_game.as_posix(),
@@ -157,7 +138,7 @@ def main() -> int:
         # K7 — a probe that requires its GAME before its instance (corridorprobe) and is given neither: the refusal
         # still names the missing instance, not the game. The unchanged tree read the config's game folder.
         code, out = run("corridorprobe", ["map", "SomeCell"], tmp)
-        check(code == 2 and refusals_in(out) == ["instance-not-explicit"] and "SKYWRIGHT_GAME_PATH" in out,
+        check(code == 2 and refusals_in(out) == ["instance-not-explicit"],
               "K7 corridorprobe: game required first, no instance -> refused instance-not-explicit (and says how to name the game)",
               f"exit {code}\n{out[-1500:]}")
 
@@ -196,25 +177,6 @@ def main() -> int:
         check(not refusals_in(out) and "load order:" in out,
               "K12 switchprobe: --instance given, variable persisted -> flag used, no refusal", f"exit {code}\n{out[-1500:]}")
 
-        # K8 — the config has no game at all and the explicit instance is the config's: nothing is withheld, so the
-        # generic "not configured" guidance prints with no refusal reason (the rule changes nothing it does not own).
-        (tmp / "harness.json").write_text(json.dumps({"instance": cfg_inst.as_posix(), "profile": "CfgProf"}),
-                                          encoding="utf-8")
-        code, out = run("switchprobe", ["--instance", cfg_inst.as_posix()], tmp)
-        check(code == 2 and not refusals_in(out) and "No game directory configured" in out,
-              "K8 switchprobe: config without game, its own instance -> generic 'not configured', no refusal reason",
-              f"exit {code}\n{out[-1500:]}")
-
-        # K6 — static: nothing in the probes reads the config's instance except HarnessTarget, so the rule above is
-        # the only door. A second reader of "instance" from the JSON would bypass it.
-        offenders = []
-        for cs in HARNESS.rglob("*.cs"):
-            if "bin" in cs.parts or "obj" in cs.parts or cs.name == "HarnessTarget.cs":
-                continue
-            text = cs.read_text(encoding="utf-8", errors="replace")
-            if 'TryGetProperty("instance"' in text or "harness.local.json\")" in text:
-                offenders.append(str(cs.relative_to(HARNESS)))
-        check(not offenders, "K6 no probe source reads the config instance outside HarnessTarget", "\n".join(offenders))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

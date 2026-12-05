@@ -15,7 +15,7 @@ navownprobe [--instance DIR --game DIR --profile NAME] [--order FILE | --enable 
 navownprobe --moved-ref-selftest
 ```
 
-The instance, game and profile come from the flags, then the environment, then the harness configuration
+The instance, game and profile come from the flags, then the environment supplied for this run
 (`_shared/HarnessTarget.cs`). An argument the probe does not know is refused by name with exit 2 before anything is read.
 A misspelt flag does not fall back to the default report.
 

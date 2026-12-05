@@ -2,7 +2,7 @@
 
 The plugin comes from `viewprobe --write-capture-fixture` (viewprobe/CaptureFixture.cs): interior cells whose STAT bases name
 vanilla meshes. The meshes and textures are read from the game's own `Skyrim - *.bsa` archives, so the game folder is an
-input: SKYWRIGHT_FIXTURE_GAME, else `fixtureGame` in the file SKYWRIGHT_HARNESS_CONFIG names. Neither set, or the folder
+input: SKYWRIGHT_FIXTURE_GAME supplied by the test runner. When it is not supplied, or the folder
 lacks the archives: `game_folder()` returns None with the reason, and the tests report NOT RUN (never a pass).
 """
 from __future__ import annotations
@@ -52,15 +52,7 @@ def game_folder() -> tuple[Path | None, str]:
     raw = environment("SKYWRIGHT_FIXTURE_GAME", "").strip()
     src = "SKYWRIGHT_FIXTURE_GAME"
     if not raw:
-        cfg = environment("SKYWRIGHT_HARNESS_CONFIG", "").strip()
-        if cfg and Path(cfg).is_file():
-            try:
-                raw = str(json.loads(Path(cfg).read_text(encoding="utf-8")).get("fixtureGame") or "").strip()
-                src = f"fixtureGame in {cfg}"
-            except (OSError, ValueError):
-                raw = ""
-    if not raw:
-        return None, "no game data: set SKYWRIGHT_FIXTURE_GAME (or fixtureGame in the harness config) to a Skyrim SE game folder"
+        return None, "no game data: set SKYWRIGHT_FIXTURE_GAME to a Skyrim SE game folder"
     game = Path(raw)
     missing = [a for a in ARCHIVES[:3] if not (game / "Data" / a).is_file()]
     if missing:

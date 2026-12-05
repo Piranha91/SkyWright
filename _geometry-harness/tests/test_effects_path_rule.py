@@ -4,8 +4,7 @@
 
 The REAL viewprobe on CfFixture.esp (viewprobe/CaptureFixture.cs), laid out over a Skyrim SE game's own archives
 (tests/capture_fixture_lab.py) and judged by the REAL shotplan parsers. Cell CfFxLit holds vanilla meshes from an
-effects\\ folder; CfCloud holds the vanilla burning campfire. Without game data (SKYWRIGHT_FIXTURE_GAME or
-`fixtureGame` in the harness config) the cases are NOT RUN, exit 3.
+effects\\ folder; CfCloud holds the vanilla burning campfire. Without game data (SKYWRIGHT_FIXTURE_GAME) the cases are NOT RUN, exit 3.
 
     C1720  the frozen Falmer statue (lit shapes): an eye inside it is enclosed by it and refused
     C1721  the ice sheet (one lit shape, z 100): the ray down from above stops on the ice, not on the floor

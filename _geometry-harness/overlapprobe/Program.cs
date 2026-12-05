@@ -96,8 +96,7 @@ using SkyWright.RunLog;
 //                   (default on; _shared/BosHook.cs); off = the record bases
 
 // Defaults are the configured instance; --instance / --game / --profile point every path at another
-// MO2 layout. Nothing is compiled in — see _shared/HarnessTarget.cs. Flags win over the environment
-// and over harness.local.json; Require() runs AFTER them.
+// MO2 layout. Nothing is compiled in — see _shared/HarnessTarget.cs. Flags win over the environment supplied for this run; Require() runs AFTER them.
 if (args.Contains("--help") || args.Contains("-h"))
 {
     Console.WriteLine("""

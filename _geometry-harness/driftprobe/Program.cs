@@ -57,8 +57,7 @@ using SkyWright.RunLog;
 // Defaults are the live VR instance; --instance / --game / --profile point every path at
 // another MO2 layout — the SE conflict-testing lab's pre-flight runs exist so a finding is
 // confirmed to reproduce in a minimal test order BEFORE anyone launches the game on it.
-// Nothing is compiled in — see _shared/HarnessTarget.cs. Flags win over the environment and
-// over harness.local.json; Require() runs AFTER them, so a run that passes --instance never
+// Nothing is compiled in — see _shared/HarnessTarget.cs. Flags win over the environment supplied for this run; Require() runs AFTER them, so a run that passes --instance never
 // trips it, and a run that configures nothing fails with guidance instead of walking a
 // directory that isn't there.
 using var __run = RunLog.BeginProcess("driftprobe", args);
@@ -554,7 +553,7 @@ if (split.Count > 0)
             // Source 2 — the author's own statement of purpose, cached offline by MO2 beside the
             // plugin's winning file. Only the finding's movers are ever read (a description is
             // median ~4.5 KB and one mod in four has none). Both sides go through GetFullPath:
-            // GetDirectoryName normalizes separators, and a harness config written with forward
+            // GetDirectoryName normalizes separators, and an input path written with forward
             // slashes made every mover read as "no MO2 mod folder" until the roots matched.
             var moverDir = Path.GetDirectoryName(Path.GetFullPath(paths[m]));
             string? metaPath = moverDir is not null

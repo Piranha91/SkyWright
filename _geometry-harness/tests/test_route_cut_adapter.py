@@ -84,8 +84,6 @@ def case_455(tmp: Path):
         (inst / "profiles" / "P" / f).write_text("", encoding="utf-8")
     env = dict(os.environ, SKYWRIGHT_MO2_INSTANCE=str(inst), SKYWRIGHT_MO2_PROFILE="P", SKYWRIGHT_GAME_PATH=str(game),
                SKYWRIGHT_RUNLOG_DIR=str(tmp / "runlog"))
-    env.pop("SKYWRIGHT_HARNESS_CONFIG", None)
-    env.pop(renamed_environment.NAMES["SKYWRIGHT_HARNESS_CONFIG"], None)
 
     def run(*args):
         r = subprocess.run([str(exe), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",

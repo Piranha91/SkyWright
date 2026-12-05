@@ -91,8 +91,8 @@ def campaign_views(root):
 
 def main():
     table = rb.load_key_table()
-    check(len([x for x in table['options'] if not x.get('operational')]) == 201,
-          "scrubbed table contains all 201 strategy rows")
+    check(len([x for x in table['options'] if not x.get('operational')]) == 199,
+          "scrubbed table contains all 199 strategy rows")
     check(len([x for x in table['options'] if x.get('operational')]) == 3,
           "new selection/progress flags are explicitly classified")
     strategy=[x for x in table['options'] if not x.get('operational')]
@@ -106,7 +106,7 @@ def main():
         campaign.append(row)
     groups=rb.group_campaign(campaign,table)
     check(sorted(len(g['items']) for g in groups)==[1,1,1,2],
-          "all 201 keys group at their declared process/configuration/cell levels")
+          "all 199 keys group at their declared process/configuration/cell levels")
     bad=dict(campaign[0]); bad['identity']=dict(identity); bad['identity'].pop(next(iter(identity)))
     try: rb.group_campaign([bad],table); complete=False
     except ValueError: complete=True

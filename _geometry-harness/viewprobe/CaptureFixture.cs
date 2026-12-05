@@ -11,7 +11,7 @@ namespace ViewProbe;
 // THE CAPTURE-FALLBACK FIXTURE (`viewprobe --write-capture-fixture DIR`, read by tests/test_capture_fallbacks.py, which runs
 // the REAL viewprobe, capture_points, capture_acquire and shotplan on it). Test-only, written with Mutagen. One plugin,
 // CfFixture.esp, no masters: its own STAT bases name VANILLA meshes, which the test resolves from a Skyrim SE game's own
-// archives (the game folder comes from the environment or the harness config; absent, the test reports "not run").
+// archives (the game folder comes from the environment supplied by the test runner; absent, the test reports "not run").
 //
 // Every cell is interior, floored with a 7 x 7 tiling of ImpExtFloorChunk01 350 u apart (overlapping, top at z 0) and,
 // except CfNoNav, navmeshed with a flat 64 u grid at z 0 from -1280 to 1280. The pair is A (crate) and B. A "wall" is the

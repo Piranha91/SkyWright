@@ -96,21 +96,35 @@ class RenamedConsumers(unittest.TestCase):
             self.assertGreater(doc["verifyOnHealthyCache"]["verified"], 0)
             self.assertGreater(doc["verifyCatchesALyingKey"]["mismatches"], 0)
 
-    def test_harness_old_config_is_refused_before_default_selection(self):
+    def test_harness_config_names_are_ignored_before_input_validation(self):
         old, new = "HOUSECARL_HARNESS_CONFIG", "SKYWRIGHT_HARNESS_CONFIG"
         cfg = self.root / "harness.json"
-        cfg.write_text(json.dumps({"instance": str(self.root), "game": str(self.root / "game"), "profile": "Named"}))
+        cfg.write_text("{invalid JSON that must never be parsed")
         argv = [buildlayout.program("geoprobe")]
-        # Instance is deliberately absent. A valid new config must reach the existing explicit-instance refusal.
-        self.refusal(self.run_command(argv, {old: str(cfg)}), old, new, 2)
-        for extra in ({new: str(cfg)}, {old: "absent-old.json", new: str(cfg)}):
+        for extra in ({old: str(cfg)}, {new: str(cfg)}, {old: "absent-old.json", new: str(cfg)}):
             result = self.run_command(argv, extra)
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertIn("instance-not-explicit", result.stderr)
-            self.assertIn(str(cfg), result.stderr)
-            self.assertIn(str(self.root), result.stderr)
-            self.assertNotIn("absent-old.json", result.stderr)
-            self.assertNotIn("HOUSECARL_HARNESS_CONFIG", result.stderr)
+            self.assertNotIn(str(cfg), result.stderr)
+            self.assertNotIn("HARNESS_CONFIG", result.stderr)
+
+    def test_capture_fixture_uses_only_the_game_supplied_by_its_runner(self):
+        from unittest.mock import patch
+        sys.path.insert(0, str(HARNESS / "tests"))
+        import capture_fixture_lab as fixture
+        game = self.root / "game"
+        (game / "Data").mkdir(parents=True)
+        for archive in fixture.ARCHIVES[:3]:
+            (game / "Data" / archive).touch()
+        config = self.root / "fixture-config.json"
+        config.write_text(json.dumps({"fixtureGame": str(game)}))
+        ambient = {"SKYWRIGHT_HARNESS_CONFIG": str(config), "HOUSECARL_HARNESS_CONFIG": str(config)}
+        with patch.dict(os.environ, self.env | ambient, clear=True):
+            selected, why = fixture.game_folder()
+            self.assertIsNone(selected)
+            self.assertIn("set SKYWRIGHT_FIXTURE_GAME", why)
+        with patch.dict(os.environ, self.env | ambient | {"SKYWRIGHT_FIXTURE_GAME": str(game)}, clear=True):
+            self.assertEqual(fixture.game_folder(), (game, "SKYWRIGHT_FIXTURE_GAME"))
 
     def test_private_reader_old_data_refuses_new_data_opens_and_legacy_bytes_stay(self):
         legacy = self.root / "legacy"

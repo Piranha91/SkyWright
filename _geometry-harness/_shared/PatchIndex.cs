@@ -45,7 +45,7 @@ public sealed class PatchIndex
     };
 
     // Compare as normalised full paths: the configured target may carry forward slashes or a trailing separator
-    // (harness.local.json is hand-written), the discovered directory never does.
+    // (the supplied path may be hand-written), the discovered directory never does.
     public static string Norm(string d) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(d));
 
     /// <summary>The sweep, or null when the target instance is not among the instances found (said on stderr).</summary>

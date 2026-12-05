@@ -39,7 +39,7 @@ using Image = SixLabors.ImageSharp.Image;
 //                  [--angles a,b,c] [--elev N] [--no-nav] [--ref FORMID]
 
 // WHERE THIS POINTS. Nothing is compiled in — see _shared/HarnessTarget.cs for the resolution
-// order (flags, then environment, then harness.local.json). --instance / --game / --profile aim
+// order (flags, then the environment supplied for this run). --instance / --game / --profile aim
 // the render at a different MO2 layout, which is how a field-test shot shows the exact state the
 // tester will see rather than the state of whatever list happens to be configured. Require() runs
 // AFTER the flags, so passing --instance never trips it.

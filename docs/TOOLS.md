@@ -30,6 +30,7 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Do motionprobe sweep and lightprobe outputs name the solid rule their results depend on, and say none when no solid rule applied?](#tool-_geometry-harness-tests-test_solid_rule_named.py) — `_geometry-harness/tests/test_solid_rule_named.py`
 - [Do overlapprobe, contactprobe (default pass and --empty-space) and stateprobe with --population keep exactly the whole-order rows of the plan's population, in both arms?](#tool-_geometry-harness-tests-test_population_scope.py) — `_geometry-harness/tests/test_population_scope.py`
 - [Do placed obstacles cut walkable routes in this plugin or cell?](#tool-blockprobe) — `blockprobe`
+- [Do probes require explicit run inputs and ignore old and new harness configuration files?](#tool-_geometry-harness-tests-test_explicit_instance.py) — `_geometry-harness/tests/test_explicit_instance.py`
 - [Do quest targets and their supporting placement relationships still match the winning world?](#tool-driftprobe) — `driftprobe`
 - [Do real renderer run records report their stages and workload correctly?](#tool-_geometry-harness-tests-test_run_records.py) — `_geometry-harness/tests/test_run_records.py`
 - [Do shotplan's camera conventions and INI resolution match their known answers?](#tool-_geometry-harness-viewprobe-tools-test_shotplan_camera.py) — `_geometry-harness/viewprobe/tools/test_shotplan_camera.py`
@@ -87,7 +88,6 @@ Not drawn / missing object / enable parent / initially disabled: start with [vie
 - [Does every imported reference receive exactly one accounting disposition?](#tool-_geometry-harness-tests-test_imported_reference_accounting.py) — `_geometry-harness/tests/test_imported_reference_accounting.py`
 - [Does every probe refuse a --enable it cannot place or an --order candidate built on another profile, in one sentence?](#tool-_geometry-harness-tests-test_order_input_refusal.py) — `_geometry-harness/tests/test_order_input_refusal.py`
 - [Does every probe refuse, in one sentence, a load order whose plugin lacks a master?](#tool-_geometry-harness-tests-test_missing_master_refusal.py) — `_geometry-harness/tests/test_missing_master_refusal.py`
-- [Does every probe refuse, with a named reason, when no MO2 instance is given instead of falling back to the harness config's instance?](#tool-_geometry-harness-tests-test_explicit_instance.py) — `_geometry-harness/tests/test_explicit_instance.py`
 - [Does extraction scratch preserve other files and refuse failures consistently?](#tool-_geometry-harness-tests-test_extraction_scratch.py) — `_geometry-harness/tests/test_extraction_scratch.py`
 - [Does flipping a mod's script-driven enable switches crash or stall the game under this load order?](#tool-switchflip) — `switchflip`
 - [Does hiding these objects remove anything a clashing object touches or rests on?](#tool-viewprobe.protect) — `viewprobe.protect`
@@ -1092,13 +1092,13 @@ Source: [_geometry-harness/tests/test_evalrun_population_verb.py](../_geometry-h
 
 ### _geometry-harness/tests/test_explicit_instance.py
 
-**Does every probe refuse, with a named reason, when no MO2 instance is given instead of falling back to the harness config's instance?**
+**Do probes require explicit run inputs and ignore old and new harness configuration files?**
 
 Qualify a change to HarnessTarget or to how a probe resolves its instance, game or profile.
 
-Inputs: Release builds of switchprobe, geoprobe and corridorprobe; a temporary harness config naming empty folders.
+Inputs: Release builds of switchprobe, geoprobe and corridorprobe; temporary empty instances and valid, malformed and missing config files.
 
-Outputs: Assertion results for: Does every probe refuse, with a named reason, when no MO2 instance is given instead of falling back to the harness config's instance?
+Outputs: Assertion results for: Do probes require explicit run inputs and ignore old and new harness configuration files?
 
 Source: [_geometry-harness/tests/test_explicit_instance.py](../_geometry-harness/tests/test_explicit_instance.py) — `Known answers for the explicit-instance rule in '_shared/HarnessTarget.cs'.`
 
@@ -1998,15 +1998,15 @@ Modifiers (do not select a separate mode):
 - `--bos` — Set bos for this invocation; consult the linked parser for accepted values.
 - `--exclude` — Set exclude for this invocation; consult the linked parser for accepted values.
 - `--flags` — Set flags for this invocation; consult the linked parser for accepted values.
-- `--game` — Refused: blockprobe reads the game folder from SKYWRIGHT_GAME_PATH (or the harness config); the argument exits 2 with that sentence.
+- `--game` — Refused: blockprobe reads the game folder from SKYWRIGHT_GAME_PATH for this run; the argument exits 2 with that sentence.
 - `--geometry` — Set geometry for this invocation; consult the linked parser for accepted values.
-- `--instance` — Refused: blockprobe reads the instance from SKYWRIGHT_MO2_INSTANCE (or the harness config); the argument exits 2 with that sentence.
+- `--instance` — Refused: blockprobe reads the instance from SKYWRIGHT_MO2_INSTANCE for this run; the argument exits 2 with that sentence.
 - `--list` — Set list for this invocation; consult the linked parser for accepted values.
 - `--moved-ref-selftest` — Set moved ref selftest for this invocation; consult the linked parser for accepted values.
 - `--near` — --near FORMKEY: the per-reference arm (Gate E, a nudge's proof): judge only that reference and every reference held in its cell (and, outdoors, the eight around it) whose route window (its box grown 256 u in plan) reaches it, the navcut boxes there too; the targets name the plugin that places it. The rows file's Judged list gives each one's verdict and Near says what was asked.
 - `--near-file` — --near-file FILE (Gate D, a batch nudge's proof): --near for several references in one run; FILE is JSON [{key, alsoAt: [[x,y,z]]}]. The set is the union of each reference's --near set over the cells holding any of them, and each Judged row's NearOf names the listed references whose route window admitted it. Does not combine with --near or --also-at.
 - `--order` — Set order for this invocation; consult the linked parser for accepted values.
-- `--profile` — Refused: blockprobe reads the profile from SKYWRIGHT_MO2_PROFILE (or the harness config); the argument exits 2 with that sentence.
+- `--profile` — Refused: blockprobe reads the profile from SKYWRIGHT_MO2_PROFILE for this run; the argument exits 2 with that sentence.
 - `--rows` — --rows FILE: also write every listed route-cut row (Blocked, LikelyBlocked, NoLine, Unjudgeable; objects and navcut boxes) to FILE as JSON, uncapped by --list (blockprobe/RouteCutRows.cs); the route-cut check's adapter passes it. Since Gate E the file also lists every reference the run judged with its verdict (Judged: the six, NotMeasured or NotJudged with the reason), so a reference judged fine is told from one never tested.
 - `--self-test` — Run the known-answer self-test over the probe's synthetic fixtures (the per-reference decisions, and --near on RouteCutFixture's near fixture run as a child process); exit 0 when every case passes.
 - `--space-read-selftest` — Run the moved-reference known answers through the prepared world reader over synthetic fixtures; no live load order is read.
@@ -2521,7 +2521,7 @@ Modifiers (do not select a separate mode):
 
 Compare proposed compatibility fixes against the same baseline before choosing a candidate.
 
-Inputs: Candidate patch set, the MO2 instance (-Instance or SKYWRIGHT_MO2_INSTANCE; never the harness config) and configured probe paths.
+Inputs: Candidate patch set, the MO2 instance (-Instance or SKYWRIGHT_MO2_INSTANCE supplied for this run) and configured probe paths.
 
 Outputs: Per-patch before/after conflict results.
 
@@ -2551,10 +2551,10 @@ Modifiers (do not select a separate mode):
 - `--base` — An earlier doorprobe emit: each of its rows re-asked under this order (Predicates).
 - `--cells` — Only the doors in these cells (editor ids or FormKeys, comma-separated): an instrument run.
 - `--emit` — Write the conflict file here (required); OUT.json.doors.json beside it.
-- `--game` — Game directory (else the harness config, only for its own instance).
-- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
+- `--game` — Game directory (supplied for this run).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE supplied for this run; otherwise instance-not-explicit).
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
-- `--profile` — MO2 profile name (else the harness config, only for its own instance).
+- `--profile` — MO2 profile name (supplied for this run).
 - `--self-test` — Run the known answers on a synthetic order and exit.
 - `--world-read` — on (default) reads compact prepared source/far/enable histories with no geometry; off retains the whole-order comparison and descriptive navmesh diagnostics.
 - `--world-read-cache` — Folder for the shared prepared world files (else SKYWRIGHT_WORLD_READ_CACHE).
@@ -3321,15 +3321,15 @@ Modifiers (do not select a separate mode):
 - `--depth` — How far below the navmesh a floor may lie before it reads as a drop (NavmeshFloor default).
 - `--every` — line: spacing (u) of the readings along the line (default 16).
 - `--flags` — Floor candidates by the record's initially-disabled flag alone instead of the load-time enable chain.
-- `--game` — Game directory (else the harness config, only for its own instance).
+- `--game` — Game directory (supplied for this run).
 - `--heading` — line: yaw in degrees (0 = +Y, clockwise) of the line read through --at.
-- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE supplied for this run; otherwise instance-not-explicit).
 - `--json` — reach: write the per-subject navmesh distances to this path (required by reach); clear: write the per-point clearances to this path.
 - `--moved-ref-selftest` — Set moved ref selftest for this invocation; consult the linked parser for accepted values.
 - `--order` — With --winning: walk this candidate configuration (CandidateFile) instead of the profile's order.
 - `--own` — An exterior cell's floor from its own references and LAND only, without the 3x3 neighbourhood.
 - `--plugin` — The one plugin read without --winning (default Skyrim.esm).
-- `--profile` — MO2 profile name (else the harness config, only for its own instance).
+- `--profile` — MO2 profile name (supplied for this run).
 - `--reach` — How far above the navmesh a floor may lie, the step height (NavmeshFloor default).
 - `--span` — line: how far (u) the line runs each way from --at (default 384).
 - `--split` — Triangles longer than this (u) are read at four interior points instead of the centroid.
@@ -4612,15 +4612,15 @@ Modifiers (do not select a separate mode):
 - `--combined` — --check: the combined order file (everything); --order names it too.
 - `--dependencies` — --check: the dependencies' order file (what both sides stand on).
 - `--dump-arrangements` — --check: also write each arrangement's readings of the scenes read, as housecarl.light/1, into this folder.
-- `--game` — Game directory (else the harness config).
+- `--game` — Game directory (supplied for this run).
 - `--geometry` — Read the enabled references' render models and add the light readings (facing, leak, point-in-solid, per-shape counts).
-- `--instance` — MO2 instance directory (else the harness config).
+- `--instance` — MO2 instance directory (supplied for this run).
 - `--json` — Write the per-cell references, lights and readings to this path (required).
 - `--list-interiors` — List every interior cell of the order with its placed-light counts instead of measuring.
 - `--max-mb` — Stop with exit 3 when private bytes pass this many MB at a checkpoint (0, the default, is no cap).
 - `--measurement-mode` — With --check, demand (default) measures only facts the rule requests; full retains the original diagnostic measurements for comparison or rollback. Findings and coverage must agree.
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order; under --check it names the combined arrangement (runcontrol hands it so).
-- `--profile` — MO2 profile name (else the harness config).
+- `--profile` — MO2 profile name (supplied for this run).
 - `--rest` — --check: the rest's order file (the dependencies plus the rest of the load order).
 - `--scenes-file` — --check: read these scenes instead of the ones both sides touch (interior editor ids, or WORLDSPACE-FORMKEY@x,y).
 - `--selection` — --check: the selection's order file (the dependencies plus the selected mods).
@@ -4644,7 +4644,7 @@ Source: [integration/housecarl/lookprobe/Program.cs](../integration/housecarl/lo
 Modifiers (do not select a separate mode):
 
 - `--game` — The game folder whose Data the order reads; required.
-- `--instance` — The MO2 instance directory; required, never defaulted from the harness config.
+- `--instance` — The MO2 instance directory; required for this run.
 - `--order` — Evaluate a candidate order file instead of the profile (_shared/HarnessOrderCli.cs).
 - `--out` — Write the looks as JSON to FILE; refused under the instance or the game folder.
 - `--profile` — The MO2 profile name; required.
@@ -4904,7 +4904,7 @@ Source: [integration/housecarl/nearprobe/Program.cs](../integration/housecarl/ne
 Modifiers (do not select a separate mode):
 
 - `--game` — The game folder whose Data the order reads; required.
-- `--instance` — The MO2 instance directory; required, never defaulted from the harness config.
+- `--instance` — The MO2 instance directory; required for this run.
 - `--of` — A reference to look near, XXXXXX:Plugin.esp (repeatable), or @ and the absolute path of a housecarl_records to_file= result naming them.
 - `--order` — Evaluate a candidate order file instead of the profile (_shared/HarnessOrderCli.cs).
 - `--profile` — The MO2 profile name; required.
@@ -4948,15 +4948,15 @@ Modifiers (do not select a separate mode):
 - `--audit-views` — Replay one to 128 explicit plane/content/eye requests through the attribution owner, with bounded record closure, model hashes and diagnostic counterfactual steps; no station survey or render, and no legal-station or visible-loss claim.
 - `--check` — Automatically scope selected mods' source/holder worlds and measure proven candidates under one allowance; emit a portable held result with possible witnesses, partial coverage and a continuation checkpoint.
 - `--directed` — Read an occlprobe/directed-request/1 request naming plane cells, relevant worlds and explicit child footprints; search finite live viewpoints with lazy model reads and no route survey. Results are geometry candidates, not rendered findings.
-- `--game` — Game directory (else the harness config, only for its own instance).
-- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config).
+- `--game` — Game directory (supplied for this run).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE supplied for this run).
 - `--measure-directed` — Measure exact proven candidates during directed search under the same allowance; use the existing renderer, full blocker population and explicit subject selection, retain completed immutable reports for continuation, and keep game admission held.
 - `--occlusion-rule` — The occlusion rule file the renders use (A10); required.
 - `--official-files-as-mods` — An instrument flag: each of the game's own files is a mod of its own (Bethesda's files against each other).
 - `--only-planes` — An instrument flag: test only the planes a file names (plane FormKeys, one a line).
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
 - `--out` — Write the geometry result here (required).
-- `--profile` — MO2 profile name (else the harness config, only for its own instance).
+- `--profile` — MO2 profile name (supplied for this run).
 - `--render-driver-selftest` — Run synthetic directed checks plus the real controller package lookup and measured-mode continuation; needs built viewprobe/runcontrol siblings, starts no GPU renderer or game.
 - `--resume` — Continue a directed .work.jsonl checkpoint under identical configuration, scope, state, rule, camera policy and build; revalidate all consumed model providers and bytes first.
 - `--self-test` — Run the probe's known answers (plane recognition, mod labels, station files) and exit.
@@ -5247,10 +5247,10 @@ Modifiers (do not select a separate mode):
 - `--flags` — Population by the record's initially-disabled flag alone instead of the load-time enable chain.
 - `--force-enable` — --force-enable FORMKEY[,FORMKEY...] reads each listed initially-disabled singleton (no enable parent, not itself an enable parent) as enabled after load in every arm, labelled 'enabled by hand (its enabler is not sourced by the switch census)'; a switch member, an enable-parented or already-enabled reference is refused by name (exit 2). The output names every forced reference (forcedEnabled). Default off: outputs unchanged.
 - `--frac` — Refused: actual-shape discovery has no box fraction gate.
-- `--game` — Game directory (else the harness config, only for its own instance).
+- `--game` — Game directory (supplied for this run).
 - `--geometry-manifest` — Write the scoped geometry manifest to this path; needs --responsible-pair or a scene capture (--scene-id).
 - `--historical-pairs` — A complete pair crosswalk (pairs[]) whose reference identities are carried into the geometry manifest.
-- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE supplied for this run; otherwise instance-not-explicit).
 - `--json` — Write every judged row to this path, for spot-checks.
 - `--list` — How many conflict groups the console summary lists (integer, default 25).
 - `--max-triangle-pairs` — Work cap per pair: triangle pairs tested before the pair is reported unresolved (default 2,000,000).
@@ -5274,7 +5274,7 @@ Modifiers (do not select a separate mode):
 - `--pose-confirmations` — With --reach-rules, a JSON list of {modelPath, sha256, evidence}: a model whose animation the files cannot settle, matched by path and exact bytes, is read at its stored pose, labelled as confirmed by in-game comparison. An entry may carry locals ({node: {T, R[9] rows, S}}: a confirmed non-stored pose such as a graph start state), a label, and a pose {clip, sweep "loop" or [t0, t1], label}: a confirmed clip read alone from the behaviour graph and swept on those bytes. No entry, no change.
 - `--prepared-cache-mib` — N: the pair sweep prepares each candidate's world soup once and keeps it within about N MiB, least recently used first out (default 2048; 0 prepares every pair afresh). Results do not depend on it.
 - `--primitive-solidity` — With --reach-rules primitive, a JSON list of measured primitive verdicts {kind (base or baseType), value, layer (editor id or none), verdict (solid or not_solid), stops, evidence}: a Box or PortalBox primitive the default rule refuses is decided by the matching (base, layer) entry; an unknown kind or verdict, or an entry without evidence, refuses the list.
-- `--profile` — MO2 profile name (else the harness config, only for its own instance).
+- `--profile` — MO2 profile name (supplied for this run).
 - `--reach` — Every enabled record without a render box gains a reach object: a world box guaranteed to hold its geometry (stored pose, swept region, or a switch node's every child), uncertified with labels and per-part boxes where a wind-swayed shape or the particle model enters, refused with the reason otherwise, no_geometry when it has neither model nor primitive. Default off: the manifest is unchanged.
 - `--reach-rules` — With --reach, physics,graph,switch,book,skin,particles,primitive,rest,clipnames,transfer,blend,missingseq,path,emitter,gravity,absent,approx: modelling rules and readers that turn reach refusals into labelled regions, never certified. physics: a body pinned by a constraint to a massless body swings within the file's limits; a free body is dropped straight down, rigidly, to first contact with a supporting body of a reference enabled in the state (COLL CollidesWith; not trigger or sensor layers; a Static base held, labelled as measured on one model in the lab; one load-settle rule: an object drops only if the engine settles it at cell load, otherwise it rests where placed until disturbed, the exemptions read as data from --settle-exemptions, default load-settle-exemptions.json beside the exe); rows gain drop {distance, placed, landed, supportId}. graph: binding member paths decide, reference-pose generators and missing sequences with no transform source are read. switch: animated switch children swept, Tree_Anim labelled. book: BOOK bases and Statics a BOOK names as InventoryArt read closed (stored pose). skin: a skin whose two weight sources (NiSkinData, the skin partition) disagree only on vertices no triangle draws is read; one that disagrees on drawn vertices is posed under both sources, labelled (renderer's source untested); a drawn vertex with no weight under one source still refuses. particles: emitter and modifier-active controller blocks do not make an emitter move (only transform blocks do); the particle extent is read per axis from the file's modifiers (particle_model_v2: speed and lifetime with variations; planar gravity along its axis in the gravity object's frame, World Aligned holding both readings; spherical forces, bombs and any collider on every axis; drag read per second along its axis, the weakest reading; the largest particle size from the scale, LOD and grow-fade multipliers with a turned quad's corner), labelled, never certified; an unknown modifier or force type refuses by name. primitive: a primitive on a model-less activator reads no_geometry whatever its stated layer (not solid, measured in the lab: stations T and AD); other bases keep the refusal. rest (needs physics): a settling body with no support below is an outcome, drop lost (no_geometry; enabled after load, the placed box with both readings; measured in the lab: the engine keeps it falling and returns it to its placed height every few seconds), an exempt body records its gap to the support below (rest-gap, not applied) or floats; a landed body's region is grown by its tilt margin (drop.tiltMargin) and the drop records how far its render mesh reaches below its collision (drop.renderBelowCollision); its drops and supports read every collision shape grown by its Havok radius (convex hulls, boxes, compressed meshes), as the physics drop now does with or without rest; a body that overlaps a support at placement and is pushed off it is refused by name when it settles (it moves on load; where it comes to rest is not read; drop.lowerBound marks the reader's drop as a lower bound only for push causes a lab station measured), a push down through an up-facing surface or a deep near-tie downward push (an impalement) keeps no drop and gives drop.pushDepth / drop.pushUpDepth, an exempt body keeps its region with the same marks on its gap, and a drop that reads longer with the radius than without it is refused with the radius-off drop (drop.shellCore); a render-boxed MoveableStatic with a free body carries its drop; carryable Lights join reachLoose. Adds reachLoose (item-type references, report only). Default off: the manifest is unchanged. Part 3b keys: primitive also reads the measured (base, layer) table from --primitive-solidity, which decides a stated layer or another base: a solid entry reads certified (the box is geometry, measured), a not-solid entry no_geometry; a scaled reference, an unnamed layer or a shape other than Box and PortalBox (the shapes measured) keeps the refusal; clipnames: a behaviour clip path resolves through the character's clip list; blend: a graph blend is bounded by its blend envelope; missingseq: a graph naming a missing sequence holds the stored pose and every sequence in the file; path: a NiPathInterpolator node is bounded by its path's control-polygon hull grown by the subtree radius; emitter: a moving particle emitter is bounded by its swept origins grown by the particle offset box; transfer: a refused graph model takes a stored-pose confirmation from a confirmed model with identical graph files; gravity: settled-gravity observations from --settled-gravity; absent: a model missing from every provider reads no_geometry when --absent-models holds a measurement for it; approx: a measured approximation from --measured-approximations is a labelled part beside the file bound, and the region holds it. Particle extents use particle_model_v3 (gravity x 1.6, turbulence, drag per 1/30 s, controller keys, a support plane under the emitter when supports are known).
 - `--reach-shapes` — With --reach, FILE: one JSON line per reach region that holds a particle part or a measured approximation, {formid, region, shapes}: the same region read again with particles set aside (the render shapes alone; particles are runtime state, not a body). The manifest is unchanged.
@@ -5705,12 +5705,12 @@ Modifiers (do not select a separate mode):
 
 - `--check` — The registry id of the record check to run (required): loadability.dangling-references, loadability.missing-assets, records.contested-fields, records.cell-attributes or records.registration-and-dialogue.
 - `--emit` — Write the conflict file here (required).
-- `--game` — Game directory (else the harness config, only for its own instance).
-- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
+- `--game` — Game directory (supplied for this run).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE supplied for this run; otherwise instance-not-explicit).
 - `--instrument` — The three lost-edit checks only (a form list compared as one value): the earlier Python capture's rule (the selection's plugins as the only losers, each against the plugin beneath it, no between-mods clause), a known answer; never in the registry, never a scan.
 - `--order` — Read this candidate configuration (CandidateFile) instead of the profile's order.
 - `--population` — The plan's population file: its plugins and mod folders are the selection; without it every plugin is.
-- `--profile` — MO2 profile name (else the harness config, only for its own instance).
+- `--profile` — MO2 profile name (supplied for this run).
 - `--self-test` — Run the known answers and exit.
 - `--write-self-test-emit` — Write the self-test's cross-mod emit into a folder, for runcontrol's self-test, and exit.
 
@@ -6249,7 +6249,7 @@ Modifiers (do not select a separate mode):
 - `--out` — the run folder, for run and status (arms takes it and reads nothing from it); for plan, the new evaluation folder; for bundle, the bundle folder (default RUN/bundle); for verify-bundle and population, the file to write
 - `--pairs-self-test` — Run the pair planning, differential sweep, and finalized-row known answers without a live load-order read.
 - `--population-from` — plan: use another plan's population.json byte for byte; refused unless it names every plugin and mod folder this plan's own population needs
-- `--primitive-solidity` — plan: station Q's measured primitive table for stateprobe (else SKYWRIGHT_PRIMITIVE_SOLIDITY, else primitiveSolidity in the harness config); the plan freezes a copy
+- `--primitive-solidity` — plan: station Q's measured primitive table for stateprobe (explicit input only); the plan freezes a copy
 - `--probe-args` — plan: extra arguments every probe gets, split on spaces; frozen into the plan
 - `--probe-cmd` — plan: NAME=<argv prefix>, a program standing in for a probe (fixtures); frozen into the plan (repeatable)
 - `--profile` — plan: the profile whose mod folders rank the plugin copies outside an arm's view
@@ -6860,12 +6860,12 @@ Modifiers (do not select a separate mode):
 - `--base` — An earlier strandprobe emit: each of its rows re-measured under this order (Predicates).
 - `--cells` — Only these cells (editor ids or FormKeys, comma-separated): an instrument run.
 - `--emit` — Write the conflict file here (required); OUT.json.reach.json beside it.
-- `--game` — Game directory (else the harness config, only for its own instance).
-- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE; never the harness config: refused instance-not-explicit).
+- `--game` — Game directory (supplied for this run).
+- `--instance` — MO2 instance directory (else SKYWRIGHT_MO2_INSTANCE supplied for this run; otherwise instance-not-explicit).
 - `--no-mirror` — An instrument flag: also judge rows the winning navmesh's own author had in the editor (measuring the reach rule alone).
 - `--order` — Walk this candidate configuration (CandidateFile) instead of the profile's order.
 - `--primitive-solidity` — Station Q's measured primitive table; without it a nearby primitive is a bound only.
-- `--profile` — MO2 profile name (else the harness config, only for its own instance).
+- `--profile` — MO2 profile name (supplied for this run).
 - `--self-test` — Run the known answers on a synthetic order and exit.
 - `--write-ks09-emits` — Write the self-test's KS09 emits (baseline, arm, reverse) into a folder, for runcontrol's self-test, and exit.
 
