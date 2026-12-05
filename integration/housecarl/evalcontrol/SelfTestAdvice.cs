@@ -84,40 +84,4 @@ public static partial class SelfTest
                     ? null : "an absent reading was dropped or turned into zero advice");
         });
     }
-
-    // ---- the patch discovery command line: runcontrol's generic row with this module's rules (the harness of runcontrol's
-    // GenericCases, for the two answers these cases record: a launch, or how the row is accounted)
-
-    static void ModuleGenericCases(PyDict ka)
-    {
-        foreach (var c in L(ka["generic"]).Select(D))
-            Case($"generic row: {S(c["name"])}", () =>
-            {
-                using var t = new Temp();
-                BuildTree(t, c["tree"]);
-                var plan = D(PyJson.LoadEvalFile(t.At("plan.json")));
-                var ex = new Executor(t.Root, plan, new Ledger(t.Root, plan) { RunId = "run-2" }, resume: false)
-                    { ParentRunId = "parent-2", MoreCatalogueKinds = AiList.Vocabulary.ResultKinds };
-                var check = L(ex.Plan["checks"]).Select(D).First(x => S(x["checkId"]) == S(c["check"]));
-                PyDict? launch = null;
-                var real = EvalStore.UtcNow;
-                int n = 0;
-                EvalStore.UtcNow = () => { n++; return $"2026-01-01T00:{n / 60:00}:{n % 60:00}Z"; };
-                try
-                {
-                    GenericRows.Build(ex, check, ex.Arm(c["arm"]), (argv, outputs, states) =>
-                            launch = new PyDict { ["argv"] = Py.Objs(argv), ["outputs"] = Py.Objs(outputs), ["states"] = states },
-                        ModuleRows.Placeholders, ModuleRows.ArgvRules, ModuleRows.OutputRules);
-                }
-                finally { EvalStore.UtcNow = real; }
-                var want = D(c["want"]);
-                if (launch != null)
-                    return want.ContainsKey("launch") ? SameJson("launch", t.Mask(launch), want["launch"]) : $"launched {PyJson.Dumps(launch["argv"])}, Python accounted {PyJson.Dumps(want["account"])}";
-                if (!want.ContainsKey("account")) return "accounted, where Python launched " + PyJson.Dumps(want["launch"]);
-                var e = ex.Ledger.Entry(c["check"], c["arm"], null)!;
-                var r = D(PyJson.LoadEvalFile(t.At($"receipts/{Ledger.Key(c["check"], c["arm"], null)}.json")));
-                string note = t.Mask(S(D(r["result"])["note"]))!;
-                return SameJson("account", new PyDict { ["status"] = e["status"], ["cause"] = e["cause"], ["note"] = note }, want["account"]);
-            });
-    }
 }

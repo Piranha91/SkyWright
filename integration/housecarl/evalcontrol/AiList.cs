@@ -15,9 +15,8 @@ public static class AiList
     /// mcp-only: a check only houseCARL's record tools read, left open by the plan for `evalcontrol import`;
     /// live-import: a check a live game driver measures (the live switch check), planned only when opted in, open
     /// until `evalcontrol import` binds the driver's export; author-reading: the kind of a row earlier lists had
-    /// (an imported AI reading), named here only so that a plan made then is still accounted; patchfind: a patch-finding
-    /// probe of this module's build (patchfind, fomodprobe, poolprobe) writing a schema-1 hit list, run as a
-    /// child.</summary>
+    /// (an imported AI reading), and patchfind the kind of the rows that ran a patch-finding probe of this module's
+    /// build: both named here only so that a plan made then is still accounted.</summary>
     public static readonly Registry.Vocabulary Vocabulary = new(
         AdapterKinds: new HashSet<string>(StringComparer.Ordinal) { "media", "mcp-only", "live-import", "author-reading", "patchfind" },
         KindsNeedingReason: new HashSet<string>(StringComparer.Ordinal) { "mcp-only" },
@@ -28,8 +27,9 @@ public static class AiList
         EvidenceStrengths: new HashSet<string>(StringComparer.Ordinal) { "supplied-media", "record-fact", "engine-observation", "AI reading with verified quotations" });
 
     /// <summary>The kinds the overlay plan records by their own name and never runs: an mcp-only or live-import row
-    /// waits for an import. (A media row is planned and accounted at evaluate, then assessed by bundle --media.)</summary>
-    public static readonly string[] NeverRunKinds = ["mcp-only", "live-import", "author-reading"];
+    /// waits for an import, and a row of an earlier kind is only accounted. (A media row is planned and accounted at
+    /// evaluate, then assessed by bundle --media.)</summary>
+    public static readonly string[] NeverRunKinds = ["mcp-only", "live-import", "author-reading", "patchfind"];
 
     /// <summary>The kinds on which a manual decision never satisfies completion: a record reader's judgement is
     /// imported, never decided by hand.</summary>

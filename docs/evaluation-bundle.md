@@ -61,7 +61,7 @@ sha256 is recorded in every plan; a plan whose registry hash no longer matches c
 ```
 
 **Adapter kinds** (closed): `scopeprobe`, `ordersweep-probe`, `probe-emit`, `probe-json`, `probe-target`, `derived`,
-`manual`, `unsupported`. The AI-side kinds (`media`, `mcp-only`, `live-import`, `patchfind`, and `author-reading` in bundles an earlier
+`manual`, `unsupported`. The AI-side kinds (`media`, `mcp-only`, `live-import`, and `patchfind` and `author-reading` in bundles an earlier
 SkyWright made) are the integration module's: [`AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md). `patchprobe` is retired and
 appears only in older bundles (§8). A kind that runs a child carries `commonFlags` (whether
 the probe accepts `--instance/--profile/--game`; every child also receives them through `SKYWRIGHT_MO2_INSTANCE`,
@@ -241,7 +241,7 @@ check or an import), never copied from the plan.
 | `manual` | never run: execution `manual`; a `decisions/` file is read at finalize | as `inputs.arms` |
 | `unsupported` | never run; **accounted**, with `unsupportedReason` | as `inputs.arms` |
 
-The AI-side kinds (`author-reading`, `patchfind`, `media`, `mcp-only`, `live-import`) are run or accounted by the
+The AI-side kinds (`media`, `mcp-only`, `live-import`, and the earlier `author-reading` and `patchfind`) are accounted by the
 integration module: [`AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md).
 
 The probe-specific FLAGS live in `adapter.args` as registry data, with placeholders the controller fills:
@@ -515,7 +515,7 @@ or — for a `text` output — `regex:<pattern>` with a named group `n`, applied
   not defects (a switch census, a dependency census). A `catalogue`
   **satisfies completion**, and the disposition lists it under `evaluation.completedCatalogues`
   `[{checkId, armId, count, unit, kind}]` — **never** under `findings` and never under `completedNullChecks`.
-  The result kind `discovery` (patch discovery, the author's advice) is the integration module's:
+  The result kind `discovery` (patch discovery and the author's advice, in bundles an earlier SkyWright made) is the integration module's:
   [`AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md).
 
 The registry validator (`Registry.Validate`) refuses a `json`/`text` adapter with no `result`, except kind `scopeprobe`, whose
@@ -801,7 +801,7 @@ path exists (hashes recorded). Listed with strength `attributed-decision`. A dec
 `unassessed` names, always: states not explored, candidates held back (this plan's and `candidates.json`'s own
 `Budget`), populations with unjudgeable counts per coverage line, families unsupported or manual, the scope's own
 `unmeasured` extents, and runtime observations. `explicitDecisions` carries `--select` / `--exclude`.
-Media, patch discovery and the author's advice are the integration module's, and its own disposition carries them:
+Media is the integration module's, and its own disposition carries it, with the patch sources an evaluation does not search:
 [`AI-EVALUATION.md`](../integration/housecarl/AI-EVALUATION.md).
 
 `STATUS.md` is the **review index, not the report**: findings per check and arm, completed null checks, missing
@@ -1071,8 +1071,8 @@ SkyWright's `docs/run-coverage.json`.
 - **It cannot observe the engine.** No game is launched. Runtime, appearance, performance and crash behaviour are
   accounted as checks it does not run (`unsupported` or `manual`), never inferred from static checks; supplied media
   is the module's.
-- **It cannot fetch.** It opens no network connection; patch discovery and the author's advice, which read a stored
-  catalogue offline, are the module's.
+- **It cannot fetch.** It opens no network connection. Patch discovery and the author's advice are SkySteward's work,
+  reported beside an evaluation.
 - **It cannot stage a supplied patch's payload.** A supplied arm is ESP-only, and says so on the arm, in the
   disposition and in STATUS.md.
 - **It cannot resolve a supplied plugin without the instance the probes read.** The measured scope states no

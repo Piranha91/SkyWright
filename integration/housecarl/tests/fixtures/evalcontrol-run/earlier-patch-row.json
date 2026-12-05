@@ -1,0 +1,51 @@
+{
+ "about": "The row an earlier SkyWright's list had for patches already installed (ai-checks.json before the patch-finding probes left), with its family: test_evalcontrol_run.py's earlier-patch-row case plans a list that still carries it. No shipped list has it now.",
+ "family": {
+  "id": "patch",
+  "title": "Patch and order evaluation",
+  "packetRow": "Patch/order evaluation"
+ },
+ "check": {
+  "id": "patch.discovery-installed",
+  "family": "patch",
+  "title": "Patches already installed in this instance that cover the target's contested pairs",
+  "required": true,
+  "applicability": {
+   "trigger": {
+    "masters": true
+   },
+   "note": "A patch is a plugin mastering both sides of a pair; with no masters there is no pair to patch."
+  },
+  "prerequisites": [],
+  "appPrerequisites": [
+   "loadability.masters-and-order"
+  ],
+  "inputs": {
+   "arms": "all",
+   "states": "baseline"
+  },
+  "adapter": {
+   "kind": "patchfind",
+   "exe": "patchfind",
+   "args": [
+    "--pair",
+    "{pair}"
+   ],
+   "reverse": false,
+   "output": "json",
+   "result": {
+    "kind": "discovery",
+    "findings": "counts.hits",
+    "judged": "counts.judged",
+    "unjudgeable": "counts.unjudgeable"
+   },
+   "commonFlags": false
+  },
+  "evidence": {
+   "strength": "record-fact",
+   "claim": "FOMOD / POOL / PATCH COVERAGE",
+   "limits": "patchfind writes its hit list with --json (schema 1, patchfind/DiscoveryHits.cs): every plugin that masters an asked pair, with the sha256 of its file, and each download matched only by name with no hash and the reason. patch.candidate-qualification reads it. It runs per ARM because A-10(g) derives its --pair arguments from the arm itself -- the plugin pairs whose relative order flips between the baseline and that candidate -- so a baseline-only run would leave patch.candidate-qualification, which runs on every arm, blocked for want of an input on every candidate. patchfind itself reads the machine's installed plugins and takes no --order; only the pairs it is asked about change per arm. It searches the configured roots only; roots not configured are sources not searched and are listed as such. A hit is a candidate, never a verified repair."
+  },
+  "manualDecisionAllowed": false
+ }
+}

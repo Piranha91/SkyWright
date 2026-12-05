@@ -784,7 +784,7 @@ public sealed class StateToolsTests : IAsyncLifetime
     // ---- manual mode: to_file, statuses, refusals ----
 
     // M7h (patch discovery greyed when this machine names no search roots or download pool) left with the patch
-    // discovery rows for the houseCARL integration module (9D-2): its test_discovery_probes.py "M7h: ..." checks.
+    // discovery rows (9D-2), which no evaluation has now: finding patches is SkySteward's work.
 
     [Fact]
     public async Task M7i_an_unmanaged_modlist_entry_is_listed_but_cannot_be_ticked()

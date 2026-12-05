@@ -301,7 +301,7 @@ def profile_priority_refusal(instance: str, profile: str, earm: dict) -> str | N
             if str(v.get("kind")).lower() == "mod"]
     if not mods:
         return None
-    path = mo2folders.folders(instance, program=SW.program("poolprobe"))["profiles"] / profile / "modlist.txt"
+    path = mo2folders.folders(instance, program=SW.program("lookprobe"))["profiles"] / profile / "modlist.txt"
     try:
         lines = path.read_text(encoding="utf-8-sig").splitlines()
     except OSError:
@@ -676,7 +676,7 @@ def cmd_launch(a) -> int:
             if not alive():
                 break
 
-    profile_dir = mo2folders.folders(instance, program=SW.program("poolprobe"))["profiles"] / profile
+    profile_dir = mo2folders.folders(instance, program=SW.program("lookprobe"))["profiles"] / profile
     mo2_pid, video = None, False
     try:
         if db._exe_running(*db.MO2_EXES):

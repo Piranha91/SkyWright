@@ -146,8 +146,8 @@ if (args.Length >= 2 && args[0] == "--only" && args[1] == "sweptnear")
     return fail == 0 ? 0 : 1;
 }
 
-// The FOMOD decision model's section (and its helpers) moved with fomodprobe to the houseCARL integration module:
-// its cases run there by name (HousecarlIntegration.Tests, FomodProofTests).
+// The FOMOD decision model's section (and its helpers) left with fomodprobe, which is SkySteward's now: its cases
+// run there by name (SkySteward.Tests, FomodProofTests).
 
 // ---------------------------------------------------------------------------------------
 // The detector cores (_shared/DetectorModel.cs) — the decisions the probes run on, frozen.

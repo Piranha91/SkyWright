@@ -11,9 +11,12 @@ skill (`integration/housecarl/claude-plugin/skills/`).
 **Where the checks are today.** The record import (§1), the live receipts' rule (§2) and the media rule are applied
 by this module's `evalcontrol` (`import`, `bundle --media`) on the AI-side overlay.
 
-**What else is this module's.** `evalcontrol evaluate` runs the module's probes as children: the launch kind
-`patchfind` covers `patchfind`, `fomodprobe` and `poolprobe` (each writes a schema-1 hit list); their results are
-of the result kind `discovery`, read as a catalogue. No row reads author pages: that is SkySteward's work (below). The same evaluate blocks an
+**What else is this module's.** `evalcontrol evaluate` launches no program: no row of the list runs one. Finding
+patches (in the instance, in other MO2 instances, in installers already run and in the download folder) and reading
+author pages are SkySteward's work, reported beside an evaluation; the overlay's `discovery` block names those
+sources as not searched, so an empty candidate list is never read as "no patch exists". The kinds `patchfind` and
+`author-reading` stay known only so that a run folder an earlier SkyWright made is still verified and accounted: a
+row of either kind is accounted unassessed. The same evaluate blocks an
 accepted import whose prerequisite fails later and keeps the cause of one no longer credited. `evalcontrol finalize`
 adds the `importedEvidence` block and its STATUS.md section, the media line and the families of the record imports
 and the media row; a manual decision on an `mcp-only` row never completes it; `evalcontrol bundle` hard-links the

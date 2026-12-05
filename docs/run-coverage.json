@@ -251,8 +251,7 @@
         "--search": "bundle: the candidate search the overlay plan froze, when it has moved",
         "--file": "import: the import document (schema 1) to bind to one arm the overlay left open: a record reader's evidence or a live game driver's export (switchflip.py export)",
         "--rebuild-ledger": "evaluate: rebuild the ledger from the journal and the receipts first (runcontrol's rule)",
-        "--list": "plan: a list of the same schema in place of the shipped ai-checks.json, validated the same way (a suite's trim)",
-        "--probe-cmd": "plan: stand in one of the module's own probes with a command (NAME=COMMAND, repeatable), for a suite; a name no row of the list launches is refused"
+        "--list": "plan: a list of the same schema in place of the shipped ai-checks.json, validated the same way (a suite's trim)"
       }
     },
     {
@@ -837,40 +836,6 @@
       ]
     },
     {
-      "id": "fomodprobe",
-      "kind": "csharp-exe",
-      "path": "integration/housecarl/fomodprobe/fomodprobe.csproj",
-      "adapter": "csharp",
-      "stageSource": "single-stage",
-      "linksContract": true,
-      "answers": [
-        "Which installer patch options were offered but not selected?"
-      ],
-      "useWhen": "Audit an installed mod whose optional compatibility selections may have been skipped during setup.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/fomodprobe/Program.cs",
-          "anchor": "// FOMOD OPTIONS NEVER SELECTED — what the installer offered you and you did not take."
-        }
-      ],
-      "inputs": [
-        "Installed mod metadata and installer option definitions."
-      ],
-      "outputs": [
-        "Offered patch options and recorded selection differences."
-      ],
-      "flagCoverage": {
-        "parser": "csharp-args",
-        "path": "integration/housecarl/fomodprobe/Program.cs"
-      },
-      "modifiers": {
-        "--json": "PATH: write the hit list (schema 1, patchfind/DiscoveryHits.cs): one hit per plugin an unselected option delivers, with the sha256 of that archive entry, its conditions and tier, and the added extraction time.",
-        "--jobs": "Set jobs for this invocation; consult the linked parser for accepted values.",
-        "--list": "Set list for this invocation; consult the linked parser for accepted values.",
-        "--mod": "Set mod for this invocation; consult the linked parser for accepted values."
-      }
-    },
-    {
       "id": "geoprobe",
       "kind": "csharp-exe",
       "path": "_geometry-harness/geoprobe/geoprobe.csproj",
@@ -1243,40 +1208,6 @@
       }
     },
     {
-      "id": "patchfind",
-      "kind": "csharp-exe",
-      "path": "integration/housecarl/patchfind/patchfind.csproj",
-      "adapter": "csharp",
-      "stageSource": "counted",
-      "answers": [
-        "Is a compatibility patch installed or available elsewhere on this machine?"
-      ],
-      "useWhen": "Check existing local compatibility options before deciding to author a new patch (the module's patch finder; verifying a candidate is SkyWright's patchprobe --verify).",
-      "evidence": [
-        {
-          "path": "integration/housecarl/patchfind/Program.cs",
-          "anchor": "// PATCH AVAILABILITY — \"is there a patch for this anywhere on this machine?\" (patchfind: the houseCARL integration"
-        }
-      ],
-      "inputs": [
-        "Target plugin pair and configured installed/download locations."
-      ],
-      "outputs": [
-        "Installed or available compatibility-patch evidence."
-      ],
-      "flagCoverage": {
-        "parser": "csharp-args",
-        "path": "integration/housecarl/patchfind/Program.cs"
-      },
-      "modifiers": {
-        "--json": "PATH: write the hit list (schema 1, patchfind/DiscoveryHits.cs) for --pair and the survey: each plugin with the sha256 of its file, each download matched by name with no hash and the reason; refused with --verify.",
-        "--list": "Set list for this invocation; consult the linked parser for accepted values.",
-        "--pair": "Set pair for this invocation; consult the linked parser for accepted values.",
-        "--roots": "Set roots for this invocation; consult the linked parser for accepted values.",
-        "--verify": "Refused in one sentence: whether a candidate covers a detector's conflicting records is SkyWright's patchprobe --verify."
-      }
-    },
-    {
       "id": "patchprobe",
       "kind": "csharp-exe",
       "path": "_geometry-harness/patchprobe/patchprobe.csproj",
@@ -1285,7 +1216,7 @@
       "answers": [
         "Does a named compatibility patch cover the exact records a detector reported in conflict?"
       ],
-      "useWhen": "Verify a candidate patch against a detector's --emit conflicts before calling a clash fixed (finding patches for a pair is the houseCARL integration module's patchfind).",
+      "useWhen": "Verify a candidate patch against a detector's --emit conflicts before calling a clash fixed (finding patches for a pair is SkySteward's patchfind).",
       "evidence": [
         {
           "path": "_geometry-harness/patchprobe/Program.cs",
@@ -1303,9 +1234,9 @@
         "path": "_geometry-harness/patchprobe/Program.cs"
       },
       "modifiers": {
-        "--json": "Refused in one sentence: the discovery hit list is the houseCARL integration module's patchfind.",
+        "--json": "Refused in one sentence: the discovery hit list is SkySteward's patchfind.",
         "--list": "Set list for this invocation; consult the linked parser for accepted values.",
-        "--pair": "Refused in one sentence: finding the patches for a pair is the houseCARL integration module's patchfind.",
+        "--pair": "Refused in one sentence: finding the patches for a pair is SkySteward's patchfind.",
         "--roots": "Set roots for this invocation; consult the linked parser for accepted values.",
         "--verify": "Set verify for this invocation; consult the linked parser for accepted values."
       }
@@ -1339,39 +1270,6 @@
       "modifiers": {
         "--cell": "Set cell for this invocation; consult the linked parser for accepted values.",
         "--ref": "Set ref for this invocation; consult the linked parser for accepted values."
-      }
-    },
-    {
-      "id": "poolprobe",
-      "kind": "csharp-exe",
-      "path": "integration/housecarl/poolprobe/poolprobe.csproj",
-      "adapter": "csharp",
-      "stageSource": "counted",
-      "answers": [
-        "Which downloaded archives contain compatibility patches that were never installed?"
-      ],
-      "useWhen": "Search the download cache when a compatibility option may be available without another download.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/poolprobe/Program.cs",
-          "anchor": "// DOWNLOADS NEVER INSTALLED — the patches you already own and have never unpacked."
-        }
-      ],
-      "inputs": [
-        "Configured download archive pool and target mod identities."
-      ],
-      "outputs": [
-        "Archive-contained patch candidates."
-      ],
-      "flagCoverage": {
-        "parser": "csharp-args",
-        "path": "integration/housecarl/poolprobe/Program.cs"
-      },
-      "modifiers": {
-        "--json": "PATH: write the hit list (schema 1, patchfind/DiscoveryHits.cs): each patch-shaped plugin in a never-installed archive, one hit per archive version, with the sha256 of the extracted bytes.",
-        "--jobs": "Set jobs for this invocation; consult the linked parser for accepted values.",
-        "--list": "Set list for this invocation; consult the linked parser for accepted values.",
-        "--max": "Set max for this invocation; consult the linked parser for accepted values."
       }
     },
     {
@@ -7629,7 +7527,7 @@
       "path": "_geometry-harness/mo2folders.py",
       "adapter": "none",
       "stageSource": "unknown",
-      "exempt": "Imported read-only settings bridge, not a scan or standalone command: calls orderprobe or the caller's poolprobe once with --mo2-folders-json and a 30-second timeout. The caller owns its run; this bridge reads folder configuration and refuses an unavailable or incomplete answer without starting a workload.",
+      "exempt": "Imported read-only settings bridge, not a scan or standalone command: calls orderprobe or the caller's lookprobe once with --mo2-folders-json and a 30-second timeout. The caller owns its run; this bridge reads folder configuration and refuses an unavailable or incomplete answer without starting a workload.",
       "answers": [
         "How do Python callers obtain an MO2 instance's configured mods, profiles and overwrite folders without copying its INI rules?"
       ],
@@ -7641,7 +7539,7 @@
         }
       ],
       "inputs": [
-        "The instance path, optional profile and game, and a built orderprobe or explicitly supplied poolprobe."
+        "The instance path, optional profile and game, and a built orderprobe or explicitly supplied lookprobe."
       ],
       "outputs": [
         "Resolved folder paths and optional configuration metadata, or a refusal naming what to check."
@@ -7975,90 +7873,6 @@
       ],
       "outputs": [
         "Assertion results or generated fixture data for: How can I make controlled fake detectors emit the real conflict-file format?"
-      ]
-    },
-    {
-      "id": "integration/housecarl/tests/fixtures/fakeprobes/discovery_fake.py",
-      "path": "integration/housecarl/tests/fixtures/fakeprobes/discovery_fake.py",
-      "kind": "script",
-      "answers": [
-        "How can I substitute the module's discovery probes (patchfind, poolprobe, fomodprobe) in the AI-side overlay's fixture tests?"
-      ],
-      "useWhen": "Supply controlled patch-discovery hit lists while testing the overlay's discovery rows and their qualification.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/fixtures/fakeprobes/discovery_fake.py",
-          "anchor": "Fixture stand-in for the module's discovery probes (patchfind, poolprobe, fomodprobe; moved with them from SkyWright's"
-        }
-      ],
-      "inputs": [
-        "Controlled fixtures for patchfind, poolprobe and fomodprobe (the scenario's arms.<probe> entry)."
-      ],
-      "outputs": [
-        "The probe's --json hit list (schema 1)."
-      ]
-    },
-    {
-      "id": "integration/housecarl/tests/fixtures/fakeprobes/patchfind.py",
-      "path": "integration/housecarl/tests/fixtures/fakeprobes/patchfind.py",
-      "kind": "script",
-      "answers": [
-        "How can I substitute patchfind in the AI-side overlay's fixture tests?"
-      ],
-      "useWhen": "Route the overlay's patchfind invocation to discovery_fake.py's controlled hit list.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/fixtures/fakeprobes/patchfind.py",
-          "anchor": "Fixture stand-in for patchfind, the module's probe -- see discovery_fake.py."
-        }
-      ],
-      "inputs": [
-        "Controlled fixtures for patchfind."
-      ],
-      "outputs": [
-        "Assertion results or generated fixture data for: How can I substitute patchfind in the AI-side overlay's fixture tests?"
-      ]
-    },
-    {
-      "id": "integration/housecarl/tests/fixtures/fakeprobes/poolprobe.py",
-      "path": "integration/housecarl/tests/fixtures/fakeprobes/poolprobe.py",
-      "kind": "script",
-      "answers": [
-        "How can I substitute poolprobe in the AI-side overlay's fixture tests?"
-      ],
-      "useWhen": "Route the overlay's poolprobe invocation to discovery_fake.py's controlled hit list.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/fixtures/fakeprobes/poolprobe.py",
-          "anchor": "Fixture stand-in for poolprobe, the module's probe -- see discovery_fake.py."
-        }
-      ],
-      "inputs": [
-        "Controlled fixtures for poolprobe."
-      ],
-      "outputs": [
-        "Assertion results or generated fixture data for: How can I substitute poolprobe in the AI-side overlay's fixture tests?"
-      ]
-    },
-    {
-      "id": "integration/housecarl/tests/fixtures/fakeprobes/fomodprobe.py",
-      "path": "integration/housecarl/tests/fixtures/fakeprobes/fomodprobe.py",
-      "kind": "script",
-      "answers": [
-        "How can I substitute fomodprobe in the AI-side overlay's fixture tests?"
-      ],
-      "useWhen": "Route the overlay's fomodprobe invocation to discovery_fake.py's controlled hit list.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/fixtures/fakeprobes/fomodprobe.py",
-          "anchor": "Fixture stand-in for fomodprobe, the module's probe -- see discovery_fake.py."
-        }
-      ],
-      "inputs": [
-        "Controlled fixtures for fomodprobe."
-      ],
-      "outputs": [
-        "Assertion results or generated fixture data for: How can I substitute fomodprobe in the AI-side overlay's fixture tests?"
       ]
     },
     {
@@ -8662,27 +8476,6 @@
       ],
       "outputs": [
         "Assertion results or generated fixture data for: Does narration preparation enforce its contracts without model weights or network access?"
-      ]
-    },
-    {
-      "id": "integration/housecarl/tests/test_discovery_probes.py",
-      "path": "integration/housecarl/tests/test_discovery_probes.py",
-      "kind": "script",
-      "answers": [
-        "Do patchfind, poolprobe and fomodprobe list every discovered patch with the sha256 of its bytes?"
-      ],
-      "useWhen": "Qualify a change to a discovery probe's --json hit list or to integration/housecarl/patchfind/DiscoveryHits.cs.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/test_discovery_probes.py",
-          "anchor": "Known answers for the discovery probes' machine-readable hit list (`--json`): patchfind, poolprobe, fomodprobe."
-        }
-      ],
-      "inputs": [
-        "The three probes built from the module's folder (and SkyWright's patchprobe, for its --json refusal); a scratch machine of two MO2 instances, a two-archive pool and a seven-archive ordering pool, selected by environment variables; 7-Zip."
-      ],
-      "outputs": [
-        "Assertion results for: Do patchfind, poolprobe and fomodprobe list every discovered patch with the sha256 of its bytes?"
       ]
     },
     {
@@ -11403,27 +11196,6 @@
       ],
       "outputs": [
         "Assertion results for: Does the live driver keep a launch's cleanup when the reading rule's owner cannot be asked?"
-      ]
-    },
-    {
-      "id": "integration/housecarl/tests/module_fakes.py",
-      "path": "integration/housecarl/tests/module_fakes.py",
-      "kind": "script",
-      "answers": [
-        "Which commands stand in the module's own probes when its suites plan the AI-side overlay?"
-      ],
-      "useWhen": "A module suite plans the overlay over the shipped list: pass module_fakes.probe_cmds() so no suite launches the module build's real patch-discovery probes.",
-      "evidence": [
-        {
-          "path": "integration/housecarl/tests/module_fakes.py",
-          "anchor": "The module's own fixture stand-ins, for its suites: the `evalcontrol plan` arguments that stand in each probe the"
-        }
-      ],
-      "inputs": [
-        "The module's fakes under integration/housecarl/tests/fixtures/fakeprobes."
-      ],
-      "outputs": [
-        "Assertion results or generated fixture data for: Which commands stand in the module's own probes when its suites plan the AI-side overlay?"
       ]
     },
     {

@@ -601,7 +601,7 @@ def capture_records(ctx, res: dict, sdir: Path, run: Path | None = None) -> tupl
         raise Refusal(str(ex))
     n = len(list(sdir.glob("capture-*")))
     cap = sdir / f"capture-{n + 1:02d}"
-    folders = mo2folders.folders(ctx.instance, program=SW.program("poolprobe"))
+    folders = mo2folders.folders(ctx.instance, program=SW.program("lookprobe"))
     argv = [capture_python(ctx), fwd(HERE / "evalrecords.py"), "capture", "--run", fwd(run),
             *[x for a in open_arms for x in ("--arm", a)],
             "--baseline-from", fwd(ctx.out / "prepare" / "preparation.json"), "--reader-cmd", reader_cmd(ctx),

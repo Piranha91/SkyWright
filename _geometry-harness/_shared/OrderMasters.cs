@@ -13,8 +13,8 @@ namespace HarnessShared;
 //
 // Not in Mo2LoadOrder.Build: that is core, shared with the MCP server, whose errors check loads such an order on purpose
 // and reports the missing master as its finding. Exempt probes, each for its own reason in its own header: floorgapprobe
-// --plugin without --winning (one plugin by path), floorprobe (a missing-master finder), patchprobe and poolprobe (patch
-// applicability is their output).
+// --plugin without --winning (one plugin by path), floorprobe (a missing-master finder), patchprobe (patch
+// applicability is its output).
 
 /// <summary>One loaded plugin whose declared masters are not all in the loaded set.</summary>
 public sealed record MasterGap(string Plugin, IReadOnlyList<string> Masters);

@@ -21,6 +21,8 @@ using Mutagen.Bethesda.Skyrim;
 //        lookprobe --self-test
 
 if (args.Length > 0 && args[0] == "--self-test") return LookSelfTest.Run();
+// the read-only MO2 folders question the module's Python tools ask of this build (mo2folders.py): no run record
+if (HarnessTarget.ConfigurationJson(args, out var configurationExit)) return configurationExit;
 using var __run = RunLog.BeginProcess("lookprobe", args);
 
 string? instance = null, profile = null, game = null, order = null, outFile = null, textFile = null;
