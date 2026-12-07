@@ -131,7 +131,7 @@ internal static class FindingReaders
                 {
                     int i = 0;
                     foreach (var e in List(r, "jointFlips"))
-                        rows.Add(Note("joint flip", $"quest stage {S(e, "stage")} flips {string.Join(", ", List(e, "switches").Select(Text))}", "context",
+                        rows.Add(Note("joint flip", $"{FindingWords.QuestStage(S(e, "stage"))} flips {string.Join(", ", List(e, "switches").Select(Text))}", "context",
                                       "a joint flip is a quest stage, not a place", $"flip:{i++}"));
                 }
                 Unreadable("unreadable", "a record the probe could not read names no place");
@@ -228,12 +228,22 @@ internal static class FindingWords
     /// list; never its whole sentence, which is behind the row's toggle (correction 5).</summary>
     static string Untied(FindingRow r)
     {
+        // a joint flip names its quest and stage, never its place in the probe's list (correction 8)
+        if (r.Kind == "joint flip" && System.Text.RegularExpressions.Regex.Match(r.Summary, @"^quest (.+), stage (\d+) flips") is { Success: true } js)
+            return $"Switched together by quest {js.Groups[1].Value}, stage {js.Groups[2].Value}";
         string title = KindTitle(r.Kind);
         var key = System.Text.RegularExpressions.Regex.Match(r.Summary, @"\b[0-9A-Fa-f]{6}:[^\s:;,()\[\]]+\.(?:esm|esp|esl)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if (key.Success) return $"{title} {key.Value}";
         // the reader's part key ends ":N" for the Nth entry of a list (FindingReaders' Note rows), counted from 0
         var at = System.Text.RegularExpressions.Regex.Match(r.Identity, @":(\d+)$");
         return at.Success && int.TryParse(at.Groups[1].Value, out var n) ? $"{title} {n + 1}" : title;
+    }
+
+    /// <summary>switchprobe's joint-flip key ("QuestEditorID:stage") in words: "quest SwQ, stage 10".</summary>
+    internal static string QuestStage(string? key)
+    {
+        int c = key?.LastIndexOf(':') ?? -1;
+        return c > 0 && int.TryParse(key![(c + 1)..], out var n) ? $"quest {key[..c]}, stage {n}" : $"quest stage {key}";
     }
 
     /// <summary>An object as the lists name it: its base's EditorID and the plugin of its FormKey, else its FormKey (the

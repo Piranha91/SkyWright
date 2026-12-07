@@ -393,6 +393,9 @@ public sealed class FindingReaderTests : IDisposable
         Role(rows[0], "finding");
         NotClickable(rows[1]);
         Role(rows[1], "context");
+        // correction 8: the row names its quest and stage, not its place in the probe's list
+        Assert.StartsWith("quest C01, stage 30 flips", (string)Contract.Prop(rows[1], "Summary")!);
+        Assert.Equal("Switched together by quest C01, stage 30", FindingWords.Participants((FindingRow)rows[1]));
     }
 
     [Fact]
