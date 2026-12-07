@@ -132,7 +132,8 @@ internal static class Shell
         if (Window is not null) return Window;
         _app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         Theme.Apply(_app);                                   // dark by default
-        ScrollViewer.SetHorizontalScrollBarVisibility(ConflictList, ScrollBarVisibility.Auto);
+        // the rows wrap at the panel's edge instead of being cut there (correction 11)
+        ScrollViewer.SetHorizontalScrollBarVisibility(ConflictList, ScrollBarVisibility.Disabled);
         VirtualizingPanel.SetIsVirtualizing(Records, true);
         ConflictList.SelectionChanged += (_, _) =>
         {
@@ -550,7 +551,7 @@ internal static class Shell
                     "header" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },
                     "section" => SectionItem(it.Text),
                     "row" => RowItem((ReviewEntry)it.Tag!, underKind: true),
-                    "finding" => new ListBoxItem { Content = it.Text, Tag = it.Tag, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
+                    "finding" => new ListBoxItem { Content = Wrapped(it.Text.TrimStart()), Tag = it.Tag, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                     "fold" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontStyle = FontStyles.Italic, Foreground = Brushes.LightSkyBlue },
                     _ => new ListBoxItem { Content = it.Text, FontStyle = FontStyles.Italic, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                 });
@@ -573,11 +574,15 @@ internal static class Shell
         new() { Content = text, FontWeight = FontWeights.SemiBold, Foreground = Theme.Brush(Theme.Text), Focusable = false, IsHitTestVisible = false,
                 Margin = new Thickness(0, 4, 0, 0) };
 
+    /// <summary>A row's words under its section: indented, and wrapped at the panel's edge, every line under the first
+    /// (correction 11).</summary>
+    static TextBlock Wrapped(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 0, 0, 0) };
+
     static ListBoxItem RowItem(ReviewEntry e, bool underKind = false)
     {
         var r = e.Row;
         string decided = e.Decision is { } d ? $"\n   {d.Verdict}: {d.Reason} — {e.Standing.Sentence}" : "";
-        var item = new ListBoxItem { Content = (underKind ? "   " + RowParticipants(r) : RowLabel(r)) + decided, Tag = r, ToolTip = RowText(r) };
+        var item = new ListBoxItem { Content = underKind ? Wrapped(RowParticipants(r) + decided) : RowLabel(r) + decided, Tag = r, ToolTip = RowText(r) };
         if (r.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
         if (e.Standing.Standing == Standing.Reconsider) item.Foreground = Brushes.Salmon;
         else if (e.Decision is not null) item.Foreground = Brushes.DarkGray;
