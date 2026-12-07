@@ -407,6 +407,32 @@ public sealed class CandidateProfileWriteTests : IDisposable
         }
     }
 
+    /// <summary>Round 3, point 6: each write's own gate line refuses on a changed profile, not only a new patch's: the write
+    /// into a plugin (CommitIntoAsync), a repair through the writer (housecarl_apply), and a set repair (WriteSetAsync,
+    /// before navedit is started). Nothing is written by any of them.</summary>
+    [Fact]
+    public async Task A_changed_profile_refuses_the_write_into_a_plugin_a_repairs_apply_and_a_set_repair()
+    {
+        var target = Opened();
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "OffMaster.esm", "Sewers.esp" });
+        const string want = "the load order of profile 'Test Drive' changed since the check (OffMaster.esm switched off), so nothing was written; run the check again, then write.";
+        await using (var writer = PatchWriter.OpenInProcess(target, Path.Combine(_root, "writer-gates"), TestCorpus.Path, _ => { }))
+        {
+            var into = await Assert.ThrowsAsync<InvalidOperationException>(() => writer.CommitIntoAsync(
+                new[] { new PendingEdit(Ref, Before, Before with { Position = new Vec3(40, 50, 60) }) }, "Sewers.esp", dryRun: false));
+            Assert.Equal(want, into.Message);
+            var apply = await Assert.ThrowsAsync<InvalidOperationException>(() => writer.CallAsync("housecarl_apply", new Dictionary<string, object?> { ["patch"] = "RepairPatch" }));
+            Assert.Equal(want, apply.Message);
+        }
+        var navedit = Path.Combine(_root, "navedit-stand-in.cmd");
+        File.WriteAllText(navedit, "@echo navedit stand-in ran\r\n@exit /b 9\r\n");
+        var preview = new RepairPreview("r", "000A05:OffMaster.esm", Path.Combine(_root, "plan.json"), "emit", "cand", Array.Empty<RepairEntry>(), Array.Empty<string>(), new System.Text.Json.Nodes.JsonArray(), "s");
+        var set = await Assert.ThrowsAsync<InvalidOperationException>(() => NavRepairLane.WriteSetAsync(preview, target, "SetPatch", navedit, "probe", Path.Combine(_root, "set-work")));
+        Assert.Equal(want, set.Message);
+        Assert.False(Directory.Exists(Path.Combine(_root, "set-work")), "navedit was started");
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Output));
+    }
+
     /// <summary>Switching on the mod the check added (MO2 had it off) is no change from the check's order: the write goes ahead.</summary>
     [Fact]
     public async Task Switching_on_the_mod_the_check_added_still_writes()

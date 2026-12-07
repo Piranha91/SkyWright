@@ -115,10 +115,10 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
 
     /// <summary>A desk on the fixture writing under <paramref name="output"/>, counting every houseCARL writer it starts.</summary>
     /// <paramref name="probe"/> and <paramref name="navedit"/>, when given, are read at each call, as the desk reads its inputs.
-    (RepairDesk Desk, Func<int> WritersStarted) Desk(string output, string tag, Func<string>? probe = null, Func<string>? navedit = null, string? staged = null)
+    (RepairDesk Desk, Func<int> WritersStarted) Desk(string output, string tag, Func<string>? probe = null, Func<string>? navedit = null, string? staged = null, WriteTarget? target = null)
     {
         int started = 0;
-        var desk = new RepairDesk(() => (_w.Candidate, new WriteTarget(_w.Instance, "P", _w.DataDir, output) { OrderProfileDir = staged }, probe?.Invoke() ?? NavRepairWorld.Probe, Path.Combine(_w.Root, "work-" + tag)),
+        var desk = new RepairDesk(() => (_w.Candidate, target ?? new WriteTarget(_w.Instance, "P", _w.DataDir, output) { OrderProfileDir = staged }, probe?.Invoke() ?? NavRepairWorld.Probe, Path.Combine(_w.Root, "work-" + tag)),
                                   t => { started++; return Task.FromResult(PatchWriter.OpenInProcess(t, Path.Combine(_w.Root, "hc-" + tag), TestCorpus.Path, _ => { })); },
                                   navedit ?? (() => NavRepairLane.NaveditExe(TestBuild.Layout.Root)));
         return (desk, () => started);
@@ -301,9 +301,17 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
     {
         var output = Path.Combine(_w.Root, "out-tbstaged"); Directory.CreateDirectory(output);
         var prof = Path.Combine(_w.Instance, "profiles", "P");
-        var staged = Path.Combine(_w.Root, "staged", "P"); Directory.CreateDirectory(staged);
-        foreach (var f in Directory.EnumerateFiles(prof)) File.Copy(f, Path.Combine(staged, Path.GetFileName(f)), true);
-        var (desk, _) = Desk(output, "tbstaged", staged: staged);
+        // round 3, point 6: the target the app makes when results open (Program.ResultsTarget), on a bundle of the fixture's order
+        var bundle = Path.Combine(_w.Root, "bundle-tbstaged");
+        Directory.CreateDirectory(Path.Combine(bundle, "candidates"));
+        File.Copy(_w.Candidate, Path.Combine(bundle, "candidates", "candidate-00-baseline.json"), true);
+        File.WriteAllText(Path.Combine(bundle, "plan.json"), "{\"arms\": [{\"armId\": \"baseline\", \"kind\": \"baseline\", \"candidateFile\": \"candidate-00-baseline.json\"}]}");
+        WriteTarget? opened = null;
+        ShellCollection.Ui.Value.Invoke(() => opened = Workbench.Program.ResultsTarget(new WriteTarget(_w.Instance, "P", _w.DataDir, output),
+            Path.Combine(bundle, "candidates", "candidate-00-baseline.json"), Path.Combine(_w.Root, "work-tbstaged-open")));
+        Assert.Null(opened!.WriteRefusal);
+        Assert.NotNull(opened.OrderProfileDir);
+        var (desk, _) = Desk(output, "tbstaged", target: opened);
         await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
         await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
         await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavTr")));
