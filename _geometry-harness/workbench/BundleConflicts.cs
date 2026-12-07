@@ -374,7 +374,11 @@ internal sealed class BundleConflicts
                         var rn = names?.Ref(x.FormKey);
                         string? why = rn is null ? "the names read did not reach this reference, so its cell is not known" : rn.Value.Cell is null ? "the bundle records no cell for this reference" : null;
                         var summary = summaries.GetValueOrDefault(x.Id) ?? x.Kind;
-                        return new FindingRow(check, x.Kind, x.A ?? "", x.B ?? "", summary, x.FormKey, rn?.Cell, why, "finding", x.Id, x.Physical) { BaseType = rn?.BaseType };
+                        return new FindingRow(check, x.Kind, x.A ?? "", x.B ?? "", summary, x.FormKey, rn?.Cell, why, "finding", x.Id, x.Physical)
+                        {
+                            BaseType = rn?.BaseType, RefBaseEditorId = rn?.BaseEditorId,
+                            OtherKey = x.Other, OtherBaseEditorId = x.Other is { } o ? names?.Ref(o)?.BaseEditorId : null,
+                        };
                     }).ToList();
                 }
                 else

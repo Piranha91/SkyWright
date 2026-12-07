@@ -296,6 +296,10 @@ public sealed class ReviewSpeedPart2Round2Tests
         static FindingRow F(string kind, string a, string b, string summary, string key) => new("x", kind, a, b, summary, key, null, null, "finding", "id");
         Assert.Equal("WRScafGuardTowerBase01Test (259CA7:SurWR.esp)  ·  SurWR.esp / SkyrimSewers.esp", FindingWords.Participants(F("STATE-CONTACT@2BA380:SurWR.esp@Unknown", "SurWR.esp", "SkyrimSewers.esp",
             "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves — Sunk", "259CA7:SurWR.esp")));
+        // correction 12: a row that holds both objects (a conflict file's Alternative) names both, as an Overlap row does
+        Assert.Equal("LoadScreenRock (SurWR.esp)  ·  RockCliff05 (Skyrim.esm)", FindingWords.Participants(F("STATE-CONTACT@01B6A6:Skyrim.esm@Unknown", "SurWR.esp", "Skyrim.esm",
+            "Contact StateConditional under CWGarrisonEnableMarkerImperialFortGreymoor (Skyrim.esm): 26E2C0:SurWR.esp [Static LoadScreenRock] leaves — Holds", "26E2C0:SurWR.esp")
+            with { OtherKey = "022E47:Skyrim.esm", OtherBaseEditorId = "RockCliff05" }));
         Assert.Equal("PortImpGate01 (00599A:SkyrimSewers.esp)", FindingWords.Participants(F("Blocked", "", "",
             @"Blocked: 00599A:SkyrimSewers.esp (Dungeons\Imperial\PortcullisKit\PortImpGate01.nif): cuts the path line", "00599A:SkyrimSewers.esp")));
         Assert.Equal("navmesh 04C167:Skyrim.esm  ·  Skyrim.esm / SkyrimSewers.esp", FindingWords.Participants(F("EDGE-IDX", "Skyrim.esm", "SkyrimSewers.esp",

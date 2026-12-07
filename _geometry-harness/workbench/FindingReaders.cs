@@ -16,6 +16,11 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     internal string? Source { get; init; }
     internal bool? NewOnArm { get; init; }
     internal string EvidenceStrength { get; init; } = "unknown";
+    /// <summary>The second object a conflict-file row names (its Alternative), and both objects' base EditorIDs from the
+    /// bundle's names, when known: a row that holds two objects names both, as an Overlap row does (correction 12).</summary>
+    internal string? OtherKey { get; init; }
+    internal string? RefBaseEditorId { get; init; }
+    internal string? OtherBaseEditorId { get; init; }
 }
 
 /// <summary>One reader per json-output probe (D4, "Expand into rows"), each unpacking its result into one row per entry,
@@ -181,6 +186,9 @@ internal static class FindingWords
 
     internal static string Participants(FindingRow r)
     {
+        // a row that holds both objects names them as a clash row does; its mods are in its sentence
+        if (r.RefKey is { } a && r.OtherKey is { } b)
+            return $"{Object(a, r.RefBaseEditorId ?? EditorIdIn(a, r.Summary))}  ·  {Object(b, r.OtherBaseEditorId ?? EditorIdIn(b, r.Summary))}";
         string mods = r.A.Length > 0 && r.B.Length > 0 && !string.Equals(r.A, r.B, StringComparison.OrdinalIgnoreCase) ? $"{r.A} / {r.B}"
                     : r.A.Length > 0 ? r.A : r.B;
         string? who = r.RefKey is { } k ? Named(k, r.Summary) : null;
@@ -198,6 +206,18 @@ internal static class FindingWords
         // the reader's part key ends ":N" for the Nth entry of a list (FindingReaders' Note rows), counted from 0
         var at = System.Text.RegularExpressions.Regex.Match(r.Identity, @":(\d+)$");
         return at.Success && int.TryParse(at.Groups[1].Value, out var n) ? $"{title} {n + 1}" : title;
+    }
+
+    /// <summary>An object as the lists name it: its base's EditorID and the plugin of its FormKey, else its FormKey (the
+    /// one spelling clash rows and finding rows share).</summary>
+    internal static string Object(string key, string? editorId) =>
+        editorId is { Length: > 0 } ? $"{editorId} ({key[(key.IndexOf(':') + 1)..]})" : key;
+
+    /// <summary>The EditorID a row's sentence gives right after <paramref name="key"/> ("[Static EditorID]"), or null.</summary>
+    static string? EditorIdIn(string key, string summary)
+    {
+        int i = summary.IndexOf(key, StringComparison.Ordinal);
+        return i >= 0 && System.Text.RegularExpressions.Regex.Match(summary[(i + key.Length)..], @"^ \[\w+ ([^\]]+)\]") is { Success: true } m ? m.Groups[1].Value : null;
     }
 
     /// <summary>A reference by what its row's own sentence calls it: "[Static EditorID]" or "(path\model.nif)" right after

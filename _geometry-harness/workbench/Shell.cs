@@ -121,12 +121,9 @@ internal static class Shell
 
     /// <summary>A row under its kind's section (item 26): its rank and the two objects that clash, each by its base's
     /// EditorID and the plugin of its FormKey; the rest is in its tooltip.</summary>
-    internal static string RowParticipants(RankedRow r)
-    {
-        static string Obj(string key, string? edid) => edid is { Length: > 0 } ? $"{edid} ({key[(key.IndexOf(':') + 1)..]})" : key;
-        return $"{r.Rank}. {Obj(r.Row.RefKey, r.Row.RefBaseEditorId)}"
-               + (r.Row.OtherKey is { } o ? $"  ·  {Obj(o, r.Row.OtherBaseEditorId)}" : "");
-    }
+    internal static string RowParticipants(RankedRow r) =>
+        $"{r.Rank}. {FindingWords.Object(r.Row.RefKey, r.Row.RefBaseEditorId)}"
+        + (r.Row.OtherKey is { } o ? $"  ·  {FindingWords.Object(o, r.Row.OtherBaseEditorId)}" : "");
 
     internal const double MinWidth = 420 + 360, MinHeight = 480;   // the tabs' width plus a 360-wide view; device-independent units
 
