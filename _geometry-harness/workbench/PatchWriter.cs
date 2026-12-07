@@ -217,12 +217,15 @@ internal sealed class PatchWriter : IAsyncDisposable
         var args = ApplyArgs(net, patchName, dryRun, into, outPath, choices);
         Log($"{(dryRun ? "dry run" : "WRITE")} of {net.Count} edit(s) ({net.Count(e => e.Disable)} disable(s)) to {Target}, {(into is not null ? $"into '{into}'" : $"new patch '{patchName}'")}");
         var answer = await CallAsync("housecarl_apply", args, ct);
-        if (!dryRun && net.Any(e => e.Disable))
+        if (dryRun) return answer;
+        var plugin = patchName.EndsWith(".esp", StringComparison.OrdinalIgnoreCase) ? patchName : patchName + ".esp";
+        var folder = into ?? Recheck.PatchFolder(outPath ?? Target.PatchRoot, plugin);
+        var file = into is not null ? Directory.EnumerateFiles(into, "*.esp").FirstOrDefault() ?? Path.Combine(into, plugin) : Path.Combine(folder, plugin);
+        // the written file's masters, read back, against what the profile loads now (round 2, point 3)
+        if (File.Exists(file) && PatchMasters.OffAfterWrite(MastersOf(file), Target) is { } offMasters) answer += "\n" + offMasters;
+        if (net.Any(e => e.Disable))
         {
             // the read-back by a reader that is not the writer: Mutagen, against the winner in the target's load order
-            var plugin = patchName.EndsWith(".esp", StringComparison.OrdinalIgnoreCase) ? patchName : patchName + ".esp";
-            var folder = into ?? Recheck.PatchFolder(outPath ?? Target.PatchRoot, plugin);
-            var file = into is not null ? Directory.EnumerateFiles(into, "*.esp").FirstOrDefault() ?? Path.Combine(into, plugin) : Path.Combine(folder, plugin);
             var order = Target.LoadOrder().OrderedPaths;
             foreach (var e in net.Where(e => e.Disable)) DisableReadBack.Check(order, file, e.Ref);
             answer += $"\nread back by Mutagen from {file}: {net.Count(e => e.Disable)} disable(s), each the winner's flags with 0x800 added, in the winner's group, every other field equal.";
@@ -335,7 +338,8 @@ internal sealed class PatchWriter : IAsyncDisposable
                 if (!dryRun && SkyWright.Core.PluginEditNote.SaysNoRoom(raw, name)) noNote = SkyWright.Core.PluginEditNote.NoRoom(name);
                 return raw;
             }, now,
-            check: written => ReadBackInto(written, net) + (MastersNote(name, masters, MastersOf(written)) is { Length: > 0 } m ? "\n" + m : ""),
+            check: written => ReadBackInto(written, net) + (MastersNote(name, masters, MastersOf(written)) is { Length: > 0 } m ? "\n" + m : "")
+                              + (PatchMasters.OffAfterWrite(MastersOf(written), Target) is { } offMasters ? "\n" + offMasters : ""),
             writerTarget: async name =>
             {
                 var t = await _library.InPlaceTargetAsync(name, ct);
@@ -585,6 +589,21 @@ internal static class PatchMasters
         var on = new HashSet<string>(profile.ActivePluginNames, StringComparer.OrdinalIgnoreCase);
         on.UnionWith(profile.ImplicitPluginNames);
         return scenePlugins.Where(p => !on.Contains(p)).ToList();
+    }
+
+    /// <summary>After a write: the written plugin's <paramref name="masters"/>, read back from the file, that the target's
+    /// own profile neither enables nor loads by itself (round 2, point 3), in one sentence; null when it loads them all. A
+    /// master can come from more than the moved object's own plugin: an override's base, a carried parent.</summary>
+    internal static string? OffAfterWrite(IReadOnlyList<string> masters, WriteTarget t)
+    {
+        SkyWright.Core.Mo2Composition comp;
+        try { comp = SkyWright.Core.Mo2LoadOrder.ReadComposition(t.OwnProfileDir); }
+        catch (IOException ex)
+        { return $"profile '{t.Profile}' could not be read to check the patch's masters ({ex.Message.TrimEnd('.')}); check in MO2 that {string.Join(", ", masters)} are enabled before playing."; }
+        var off = OffInProfile(masters, comp);
+        if (off.Count == 0) return null;
+        bool one = off.Count == 1;
+        return $"the patch needs {string.Join(", ", off)}, which profile '{t.Profile}' has switched off: enable {(one ? "it" : "them")} in MO2 before playing.";
     }
 
     /// <summary>The line the Edits status shows when a staged edit moves an object of a plugin MO2 has switched off; null

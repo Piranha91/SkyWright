@@ -30,6 +30,8 @@ public sealed class CandidateProfileWriteTests : IDisposable
     static readonly ModKey Base = ModKey.FromNameAndExtension("OffMaster.esm");
     static readonly ModKey Sewers = ModKey.FromNameAndExtension("Sewers.esp");
     static readonly FormKey Ref = new(Sewers, 0x802);
+    // a reference the master defines (as a vanilla one) whose winning override, in Sewers.esp, points at Sewers.esp's own base
+    static readonly FormKey VanillaRef = new(Base, 0x802);
     static readonly RefPlacementEdit.Pose Before = new(new Vec3(10, 20, 30), new Vec3(0, 0, 0), 1);
 
     public CandidateProfileWriteTests()
@@ -37,17 +39,29 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Directory.CreateDirectory(Data); Directory.CreateDirectory(Profile); Directory.CreateDirectory(Output);
         var b = new SkyrimMod(Base, SkyrimRelease.SkyrimSE);
         b.Statics.Add(new Static(new FormKey(Base, 0x800), SkyrimRelease.SkyrimSE) { EditorID = "CpStatic" });
+        var vanillaCell = new Cell(new FormKey(Base, 0x801), SkyrimRelease.SkyrimSE) { EditorID = "CpVanilla", Flags = Cell.Flag.IsInteriorCell };
+        var vanilla = new PlacedObject(VanillaRef, SkyrimRelease.SkyrimSE)
+        {
+            EditorID = "CpVanillaRef", Base = new FormLinkNullable<IPlaceableObjectGetter>(new FormKey(Base, 0x800)),
+            Placement = new Placement { Position = new P3Float(10, 20, 30), Rotation = new P3Float(0, 0, 0) },
+        };
+        vanillaCell.Temporary.Add(vanilla);
+        PutCell(b, vanillaCell);
         Save(b, "BaseMod");
         var s = new SkyrimMod(Sewers, SkyrimRelease.SkyrimSE);
+        s.Statics.Add(new Static(new FormKey(Sewers, 0x803), SkyrimRelease.SkyrimSE) { EditorID = "CpSewersGrate" });
         var cell = new Cell(new FormKey(Sewers, 0x801), SkyrimRelease.SkyrimSE) { EditorID = "CpSewers", Flags = Cell.Flag.IsInteriorCell };
         cell.Temporary.Add(new PlacedObject(Ref, SkyrimRelease.SkyrimSE)
         {
             EditorID = "CpGate", Base = new FormLinkNullable<IPlaceableObjectGetter>(new FormKey(Base, 0x800)),
             Placement = new Placement { Position = new P3Float(10, 20, 30), Rotation = new P3Float(0, 0, 0) },
         });
-        var block = new CellBlock { BlockNumber = 1, GroupType = GroupTypeEnum.InteriorCellBlock };
-        var sub = new CellSubBlock { BlockNumber = 0, GroupType = GroupTypeEnum.InteriorCellSubBlock };
-        sub.Cells.Add(cell); block.SubBlocks.Add(sub); s.Cells.Records.Add(block);
+        PutCell(s, cell);
+        // Sewers.esp's override of the master's reference, on its own base
+        var over = vanillaCell.DeepCopy(); over.Temporary.Clear();
+        var swapped = vanilla.DeepCopy(); swapped.Base = new FormLinkNullable<IPlaceableObjectGetter>(new FormKey(Sewers, 0x803));
+        over.Temporary.Add(swapped);
+        PutCell(s, over);
         Save(s, "SewersMod", Base);
         File.WriteAllText(Path.Combine(Instance, "ModOrganizer.ini"),
             "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(Test Drive)\ngamePath=@ByteArray("
@@ -61,6 +75,13 @@ public sealed class CandidateProfileWriteTests : IDisposable
             new[] { "SewersMod", "BaseMod" }, Array.Empty<string>(), null).Write(OrderFile);
     }
 
+    static void PutCell(SkyrimMod mod, Cell cell)
+    {
+        var block = new CellBlock { BlockNumber = (int)(cell.FormKey.ID % 10), GroupType = GroupTypeEnum.InteriorCellBlock };
+        var sub = new CellSubBlock { BlockNumber = (int)(cell.FormKey.ID / 10 % 10), GroupType = GroupTypeEnum.InteriorCellSubBlock };
+        sub.Cells.Add(cell); block.SubBlocks.Add(sub); mod.Cells.Records.Add(block);
+    }
+
     void Save(SkyrimMod mod, string modFolder, params ModKey[] masters)
     {
         var dir = Path.Combine(Mods, modFolder); Directory.CreateDirectory(dir);
@@ -71,11 +92,13 @@ public sealed class CandidateProfileWriteTests : IDisposable
 
     string PatchPath => Path.Combine(Output, "SkyWright - SewersPatch", "SewersPatch.esp");
 
-    async Task<string> Commit(WriteTarget target)
+    async Task<string> Commit(WriteTarget target, FormKey? which = null)
     {
         await using var writer = PatchWriter.OpenInProcess(target, Path.Combine(_root, "writer-" + Guid.NewGuid().ToString("N")), TestCorpus.Path, _ => { });
-        return await writer.CommitAsync(new[] { new PendingEdit(Ref, Before, Before with { Position = new Vec3(40, 50, 60) }) }, "SewersPatch", false);
+        return await writer.CommitAsync(new[] { new PendingEdit(which ?? Ref, Before, Before with { Position = new Vec3(40, 50, 60) }) }, "SewersPatch", false);
     }
+
+    const string NeedsSewers = "the patch needs Sewers.esp, which profile 'Test Drive' has switched off: enable it in MO2 before playing.";
 
     Dictionary<string, byte[]> ProfileBytes() => Directory.EnumerateFiles(Profile).ToDictionary(f => Path.GetFileName(f), File.ReadAllBytes);
 
@@ -95,9 +118,9 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.True(File.Exists(PatchPath), answer);
         using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
         Assert.Equal(new P3Float(40, 50, 60), written.EnumerateMajorRecords<IPlacedObjectGetter>().Single(r => r.FormKey == Ref).Placement!.Position);
-        var masters = written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String).ToList();
-        Assert.Contains("Sewers.esp", masters);
-        Assert.Contains("OffMaster.esm", masters);
+        // the masters in load order (round 2, point 6b), and the answer says the profile has the second switched off (point 3)
+        Assert.Equal(new[] { "OffMaster.esm", "Sewers.esp" }, written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String));
+        Assert.EndsWith("\n" + NeedsSewers, answer);
         // nothing was written into the instance's profile
         var after = ProfileBytes();
         Assert.Equal(profileBefore.Keys.OrderBy(k => k), after.Keys.OrderBy(k => k));
@@ -118,6 +141,25 @@ public sealed class CandidateProfileWriteTests : IDisposable
             Assert.DoesNotContain(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "Sewers.esp");
         }
         Assert.False(string.IsNullOrEmpty(answer));
+    }
+
+    /// <summary>Round 2, point 3: the moved object is the master's own (its FormKey names OffMaster.esm), but its winning
+    /// override is Sewers.esp's and points at Sewers.esp's own base, so the patch needs Sewers.esp too: the written file's
+    /// masters are read back and the answer says the profile has it switched off.</summary>
+    [Fact]
+    public async Task A_master_defined_object_whose_override_needs_the_switched_off_plugin_is_said_after_the_write()
+    {
+        var target = new WriteTarget(Instance, "Test Drive", Data, Output).OnCheckOrder(OrderFile, Work);
+        var answer = await Commit(target, VanillaRef);
+        Assert.True(File.Exists(PatchPath), answer);
+        using (var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE))
+            Assert.Equal(new[] { "OffMaster.esm", "Sewers.esp" }, written.ModHeader.MasterReferences.Select(m => m.Master.FileName.String));
+        Assert.EndsWith("\n" + NeedsSewers, answer);
+        // with Sewers switched on in MO2 the same answer has no such sentence
+        File.Delete(PatchPath); Directory.Delete(Path.GetDirectoryName(PatchPath)!, true);
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*Sewers.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+SewersMod", "+BaseMod" });
+        Assert.DoesNotContain("switched off", await Commit(target, VanillaRef));
     }
 
     /// <summary>Round 2, point 2: after the check the modder switches on a mod with a plugin the check did not measure (it
