@@ -13,6 +13,21 @@ namespace WorkbenchTests;
 [Collection("Shell"), Trait("tier", "render")]
 public sealed class StartPageWordsTests
 {
+    /// <summary>Piranha's 2026-12-06 item 11: once a profile loads, the page says which and how many mods, counted as MO2
+    /// counts them (the log's "325 mod folder(s), 80 enabled"): separators left out, an unmanaged DLC or Creation Club file
+    /// counted as an enabled mod.</summary>
+    [Fact]
+    public void TheProfileLineCountsTheModsAsMo2Does()
+    {
+        var mods = new[]
+        {
+            new LauncherMod("Lights_separator", 0, false, true),
+            new LauncherMod("On", 1, true, false), new LauncherMod("Off", 2, false, false),
+            new LauncherMod("DLC: Dawnguard", 3, false, false) { Unmanaged = true },
+        };
+        Assert.Equal("✔ Profile Test Drive loaded: 3 mods, 2 enabled.", StartPage.ProfileLine("Test Drive", mods));
+    }
+
     /// <summary>Every string the page shows or announces: text, tooltips, button and header contents, accessible names;
     /// collapsed parts included (Details, Advanced), read from the logical tree.</summary>
     internal static List<string> Words(DependencyObject root)

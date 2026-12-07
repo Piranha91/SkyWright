@@ -727,17 +727,17 @@ internal static class StartPage
     internal static bool OfferInclude(bool running, string? blocked, ScanPipeline.ScopeCounts? scope) =>
         !running && blocked is null && scope is { Disabled: > 0 };
 
-    /// <summary>Whether the main button can start a scan: a profile is open and at least one mod is ticked. Every ticked mod
-    /// is checked together, enabled or disabled (the scan compares the load order without them against it with them all on).</summary>
-    /// <summary>The line under the mods heading once a profile is open: which profile, how many mods and how many enabled
-    /// (separators and unmanaged files not counted as mods).</summary>
+    /// <summary>The line under the mods heading once a profile is open: which profile, how many mods and how many are
+    /// enabled, counted as MO2's list counts them (separators left out; an unmanaged DLC or Creation Club file is always on).</summary>
     internal static string ProfileLine(string profile, IEnumerable<LauncherMod> mods)
     {
         var list = mods.Where(m => !m.Separator).ToList();
-        int managed = list.Count(m => !m.Unmanaged), enabled = list.Count(m => !m.Unmanaged && m.Enabled), unmanaged = list.Count(m => m.Unmanaged);
-        return $"\u2714 Profile {profile} loaded: {managed:N0} mods, {enabled:N0} enabled" + (unmanaged > 0 ? $", plus {unmanaged:N0} unmanaged" : "") + ".";
+        int enabled = list.Count(m => m.Enabled || m.Unmanaged);
+        return $"\u2714 Profile {profile} loaded: {list.Count:N0} mods, {enabled:N0} enabled.";
     }
 
+    /// <summary>Whether the main button can start a scan: a profile is open and at least one mod is ticked. Every ticked mod
+    /// is checked together, enabled or disabled (the scan compares the load order without them against it with them all on).</summary>
     internal static bool CanStart(int ticked, bool instance) => ticked >= 1 && instance;
 
     /// <summary>The line under the main button before a scan.</summary>
