@@ -319,6 +319,36 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.Equal("the load order of profile 'Test Drive' changed since the check (Foreign.esp switched on), so nothing was written; run the check again, then write.", target.WriteGate());
     }
 
+    /// <summary>The bundle's two orders rewritten: the check's (<paramref name="check"/>, mod folders <paramref name="mods"/>)
+    /// and its baseline, the profile without the selection (<paramref name="baseline"/>).</summary>
+    void Rebundle(string[] check, string[] baseline, string[] mods)
+    {
+        new CandidateFile(ConfigurationIdentity.CurrentSchema, "combined", "Test Drive", check, mods, Array.Empty<string>(), null).Write(OrderFile);
+        new CandidateFile(ConfigurationIdentity.CurrentSchema, "without-selection", "Test Drive", baseline,
+            mods.Where(m => m != "SewersMod").ToArray(), Array.Empty<string>(), null).Write(Path.Combine(Bundle, "candidates", "candidate-00-baseline.json"));
+    }
+
+    /// <summary>Round 3, point 3: two mods ship Sewers.esp; the check read SewersMod's. The modder then puts SewersAlt above
+    /// it in MO2, so the game loads the other copy: the names agree but the file does not, and the write is refused.</summary>
+    [Fact]
+    public async Task The_same_plugin_from_another_mod_since_the_check_refuses_the_write()
+    {
+        Directory.CreateDirectory(Path.Combine(Mods, "SewersAlt"));
+        File.Copy(Path.Combine(Mods, "SewersMod", "Sewers.esp"), Path.Combine(Mods, "SewersAlt", "Sewers.esp"));
+        Rebundle(new[] { "OffMaster.esm", "Sewers.esp" }, new[] { "OffMaster.esm" }, new[] { "SewersMod", "SewersAlt", "BaseMod" });
+        var target = Opened();
+        Assert.EndsWith(Path.Combine("SewersMod", "Sewers.esp"), target.CheckWinners!["Sewers.esp"]);
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*Sewers.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+SewersMod", "+SewersAlt", "+BaseMod" });
+        Assert.Null(target.WriteGate());                                   // the check's copy wins: no change
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+SewersAlt", "+SewersMod", "+BaseMod" });
+        const string want = "the load order of profile 'Test Drive' changed since the check (Sewers.esp now comes from mod 'SewersAlt', not mod 'SewersMod'), so nothing was written; run the check again, then write.";
+        Assert.Equal(want, target.WriteGate());
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
+        Assert.Equal(want, ex.Message);
+        Assert.False(File.Exists(PatchPath));
+    }
+
     /// <summary>Switching on the mod the check added (MO2 had it off) is no change from the check's order: the write goes ahead.</summary>
     [Fact]
     public async Task Switching_on_the_mod_the_check_added_still_writes()

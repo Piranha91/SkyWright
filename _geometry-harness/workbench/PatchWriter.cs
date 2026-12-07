@@ -17,6 +17,9 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     /// arm's plugins less the bundle's baseline arm's, as the bundle records them (round 3, point 1), never the profile as it
     /// is when the results are opened.</summary>
     internal IReadOnlySet<string>? AddedByCheck { get; init; }
+    /// <summary>Which file of each of <see cref="CheckPlugins"/> the check's order loads (its mod folder and name), as the
+    /// staged order resolves it: two mods can ship the same plugin, and the gate compares the winning file, not the name.</summary>
+    internal IReadOnlyDictionary<string, string>? CheckWinners { get; init; }
     /// <summary>Why writes are off for the open results (their load order could not be staged), in one sentence; null when
     /// they are not. Every write is refused with it (<see cref="WriteGate"/>).</summary>
     internal string? WriteRefusal { get; init; }
@@ -44,6 +47,7 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
             OrderProfileDir = staged,
             CheckPlugins = cand.Plugins.ToList(),
             AddedByCheck = added,
+            CheckWinners = Winners(SkyWright.Core.Mo2LoadOrder.Build(staged, ModsDir, DataDir, Folders.OverwriteDir).OrderedPaths),
         };
     }
 
@@ -86,19 +90,45 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
         var inCheck = check.ToHashSet(StringComparer.OrdinalIgnoreCase);
         // a patch SkyWright wrote (its owner-marked folder) that the modder switched on since is no change from the check:
         // enabling it is what the write's answer asks for (round 3, point 2)
-        var ownList = OwnLoadOrder().OrderedPaths
+        var ownPaths = OwnLoadOrder().OrderedPaths
             .Where(p => inCheck.Contains(Path.GetFileName(p)) || !SkyWright.Core.HousecarlOwnerMeta.MarksOwned(Path.GetDirectoryName(p)))
-            .Select(p => Path.GetFileName(p)).ToList();
+            .ToList();
+        var ownList = ownPaths.Select(p => Path.GetFileName(p)).ToList();
+        var ownWin = Winners(ownPaths);
         var ownSet = ownList.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var on = ownList.Where(p => !inCheck.Contains(p)).ToList();
         var off = check.Where(p => !ownSet.Contains(p) && !(AddedByCheck?.Contains(p) ?? false)).ToList();
+        // the same plugin from another mod folder (two mods ship it; the modder swapped their priority): round 3, point 3
+        var elsewhere = CheckWinners is { } was
+            ? ownList.Where(n => inCheck.Contains(n) && was.TryGetValue(n, out var c) && !string.Equals(Path.GetFullPath(c), Path.GetFullPath(ownWin[n]), StringComparison.OrdinalIgnoreCase))
+                     .Select(n => $"{n} now comes from {FolderWords(ownWin[n])}, not {FolderWords(was[n])}").ToList()
+            : new List<string>();
         bool moved = on.Count == 0 && !check.Where(ownSet.Contains).SequenceEqual(ownList, StringComparer.OrdinalIgnoreCase);
-        if (on.Count == 0 && off.Count == 0 && !moved) return null;
+        if (on.Count == 0 && off.Count == 0 && elsewhere.Count == 0 && !moved) return null;
         var what = new List<string>();
         if (on.Count > 0) what.Add($"{Names(on)} switched on");
         if (off.Count > 0) what.Add($"{Names(off)} switched off");
+        if (elsewhere.Count > 0) what.Add(string.Join("; ", elsewhere.Take(3)) + (elsewhere.Count > 3 ? $"; and {elsewhere.Count - 3} more from another mod" : ""));
         if (moved) what.Add("plugins moved");
         return $"the load order of profile '{Profile}' changed since the check ({string.Join("; ", what)}), so nothing was written; run the check again, then write.";
+    }
+
+    /// <summary>Each plugin's file by name: the order's winner of each name, last listed winning.</summary>
+    static Dictionary<string, string> Winners(IEnumerable<string> paths)
+    {
+        var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in paths) d[Path.GetFileName(p)] = p;
+        return d;
+    }
+
+    /// <summary>Where a plugin's file sits, in the modder's words: a mod's folder by its name, else the folder it is in.</summary>
+    string FolderWords(string path)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        if (string.Equals(Path.GetDirectoryName(dir), Path.GetFullPath(ModsDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return $"mod '{Path.GetFileName(dir)}'";
+        if (string.Equals(dir, Path.GetFullPath(DataDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return "the game's Data folder";
+        if (string.Equals(dir, Path.GetFullPath(Folders.OverwriteDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return "MO2's overwrite folder";
+        return $"'{dir}'";
     }
 
     static string Names(List<string> l) => l.Count <= 3 ? string.Join(", ", l) : string.Join(", ", l.Take(3)) + $" and {l.Count - 3} more";
