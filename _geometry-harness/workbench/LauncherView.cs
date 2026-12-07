@@ -197,6 +197,11 @@ internal static class LauncherView
         ModSearch.TextChanged += (_, _) => FilterMods();
         EnabledOnly.Click += (_, _) => FilterMods();
         ModsSection.Children.Add(find);
+        var columns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 0, 2) };
+        columns.Children.Add(new TextBlock { Text = "Loaded", Width = LoadedColumn + 8, Padding = new Thickness(8, 0, 0, 0), Foreground = Theme.Brush(Theme.Dim), FontSize = 11,
+                                             ToolTip = "whether the load order has the mod: MO2's own setting, shown here and not changed" });
+        columns.Children.Add(new TextBlock { Text = "Check", Foreground = Theme.Brush(Theme.Dim), FontSize = 11, ToolTip = "tick the mod or mods to check against the rest of the load order" });
+        ModsSection.Children.Add(columns);
         ModsSection.Children.Add(new Border { BorderBrush = Theme.Brush(Theme.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = ModScroll });
         var mainButtons = new WrapPanel();
         mainButtons.Children.Add(FullCheck); mainButtons.Children.Add(CheckAgain); mainButtons.Children.Add(ContinueRun);
@@ -305,12 +310,12 @@ internal static class LauncherView
                 foreach (var m in InMo2Order(L.Mods))
                 {
                     if (m.Separator) { ModList.Children.Add(new TextBlock { Text = "— " + m.Name[..^"_separator".Length] + " —", Tag = "separator", Margin = new Thickness(4, 4, 4, 0), Foreground = Theme.Brush(Theme.Dim) }); continue; }
-                    var label = new TextBlock { Text = m.Name + (m.Unmanaged ? "  (unmanaged)" : m.Enabled ? "" : "  (disabled in MO2)") };
-                    if (!m.Enabled && !m.Unmanaged) label.Foreground = Theme.Brush(Theme.Dim);
-                    var cb = new CheckBox { Content = label, Tag = m.Name, IsEnabled = !m.Unmanaged, Margin = new Thickness(8, 1, 4, 1) };
+                    // two marks per row, kept apart: whether the load order has the mod (MO2's own tick, or always for an
+                    // unmanaged DLC or Creation Club file), then the box that picks it to be checked
+                    var row = ModRow(m, out var cb);
                     var name = m.Name;
                     cb.Click += (_, _) => { if (_filling) return; Try(() => L.SelectMods(new[] { name }, cb.IsChecked == true ? "add" : "remove")); };
-                    ModList.Children.Add(cb);
+                    ModList.Children.Add(row);
                     ModBoxes[m.Name] = cb;
                 }
                 FilterMods();
@@ -332,7 +337,7 @@ internal static class LauncherView
     {
         ModSearch.Text = text ?? "";
         FilterMods();
-        int shown = ModBoxes.Values.Count(b => b.Visibility == Visibility.Visible);
+        int shown = ModList.Children.OfType<FrameworkElement>().Count(e => e.Tag is string n && n != "separator" && e.Visibility == Visibility.Visible);
         return ModSearch.Text.Length == 0 ? "the mod list shows every mod" : $"{shown} mod(s) match '{ModSearch.Text}'";
     }
 
@@ -342,9 +347,40 @@ internal static class LauncherView
         foreach (var e in ModList.Children.OfType<FrameworkElement>())
         {
             bool show = q.Length == 0 || (e.Tag is string n && n != "separator" && n.Contains(q, StringComparison.OrdinalIgnoreCase));
-            if (EnabledOnly.IsChecked == true && e is CheckBox { Tag: string mod } && L.Mods.FirstOrDefault(m => m.Name == mod) is { Enabled: false }) show = false;
+            if (EnabledOnly.IsChecked == true && e.Tag is string mod && mod != "separator" && L.Mods.FirstOrDefault(m => m.Name == mod) is { Enabled: false, Unmanaged: false }) show = false;
             e.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         }
+    }
+
+    // the width of the "in the load order" column, shared by the rows and the heading above them
+    const double LoadedColumn = 52;
+    const string LoadedGreen = "#7BC47F";
+
+    /// <summary>One mod's row: a load-order mark (MO2's own state, read only), the box that picks the mod to be checked, and
+    /// its name. An unmanaged file (DLC, Creation Club, a file put in Data by hand) is always in the load order and is not
+    /// a mod SkyWright checks, so it has a mark and no box.</summary>
+    static FrameworkElement ModRow(LauncherMod m, out CheckBox cb)
+    {
+        bool loaded = m.Enabled || m.Unmanaged;
+        var mark = new TextBlock
+        {
+            Text = loaded ? "✔ on" : "off", Width = LoadedColumn, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0),
+            Foreground = Theme.Brush(loaded ? LoadedGreen : Theme.Dim),
+            ToolTip = m.Unmanaged ? "In the load order: not managed by MO2 (a DLC, Creation Club or other file in the game's Data folder), so always on."
+                    : m.Enabled ? "In the load order: enabled in MO2."
+                    : "Not in the load order: disabled in MO2. Tick it to check it as if enabled; MO2 is not changed.",
+        };
+        var label = new TextBlock { Text = m.Name + (m.Unmanaged ? "  (unmanaged)" : "") };
+        if (!loaded) label.Foreground = Theme.Brush(Theme.Dim);
+        cb = new CheckBox { Tag = m.Name, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 1), ToolTip = "check this mod" };
+        if (m.Unmanaged) cb.Visibility = Visibility.Hidden;    // keeps the column; nothing to tick
+        var row = new DockPanel { Tag = m.Name, Margin = new Thickness(0, 1, 4, 1), Background = Brushes.Transparent };
+        DockPanel.SetDock(mark, Dock.Left); DockPanel.SetDock(cb, Dock.Left);
+        row.Children.Add(mark); row.Children.Add(cb); row.Children.Add(label);
+        // a click on the name ticks the box, as a checkbox's own label would
+        var box = cb;
+        if (!m.Unmanaged) label.MouseLeftButtonUp += (_, _) => { box.IsChecked = box.IsChecked != true; box.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); };
+        return row;
     }
 
     /// <summary>The main button: Stop while a scan runs (Advanced's Abort), "Review N clashes" once one has finished with
