@@ -174,6 +174,56 @@ internal static class FindingWords
         parts.Add(f.Row.Clickable ? "opens in the 3D view" : "does not open in the 3D view");
         return $"{f.Rank}. {f.Row.Summary}   ({string.Join("; ", parts)})";
     }
+
+    /// <summary>A row as the lists name it: its rank and only what takes part (the object, by its base's EditorID or its
+    /// model's name when the row's sentence gives one, and the two mods); the sentence is behind the row's toggle (item 28).</summary>
+    internal static string Participants(RankedFinding f) => $"{f.Rank}. {Participants(f.Row)}";
+
+    internal static string Participants(FindingRow r)
+    {
+        string mods = r.A.Length > 0 && r.B.Length > 0 && !string.Equals(r.A, r.B, StringComparison.OrdinalIgnoreCase) ? $"{r.A} / {r.B}"
+                    : r.A.Length > 0 ? r.A : r.B;
+        string? who = r.RefKey is { } k ? Named(k, r.Summary) : null;
+        return who is null ? (mods.Length > 0 ? mods : r.Summary) : mods.Length > 0 ? $"{who}  ·  {mods}" : who;
+    }
+
+    /// <summary>A reference by what its row's own sentence calls it: "[Static EditorID]" or "(path\model.nif)" right after
+    /// its FormKey, or a navmesh; else its FormKey alone.</summary>
+    static string Named(string key, string summary)
+    {
+        int i = summary.IndexOf(key, StringComparison.Ordinal);
+        if (i < 0) return key;
+        if (summary[..i].EndsWith("navmesh ", StringComparison.Ordinal)) return "navmesh " + key;
+        var after = summary[(i + key.Length)..];
+        if (System.Text.RegularExpressions.Regex.Match(after, @"^ \[\w+ ([^\]]+)\]") is { Success: true } m) return $"{m.Groups[1].Value} ({key})";
+        if (System.Text.RegularExpressions.Regex.Match(after, @"^ \((?:[^)]*[\\/])?([^\\/)]+)\.nif\)", System.Text.RegularExpressions.RegexOptions.IgnoreCase) is { Success: true } n)
+            return $"{n.Groups[1].Value} ({key})";
+        return key;
+    }
+
+    /// <summary>A row's kind of issue as the lists head its section, in a modder's words (item 28).</summary>
+    internal static string KindTitle(string kind) => kind.Split('@')[0] switch
+    {
+        "STATE-CONTACT" => "Sunk or floating after a switch flips",
+        "CLOBBERED" => "Navmesh changed by two mods",
+        "EDGE-IDX" => "Navmesh edges linked to a triangle that is not there",
+        "EDGE-NOMATCH" => "Navmesh edges linked where they do not line up",
+        "EDGE-ONEWAY" => "Navmesh edges linked one way only",
+        "Blocked" => "Path blocked",
+        "LikelyBlocked" => "Path likely blocked",
+        "NoLine" => "No path to test",
+        "Unjudgeable" => "Could not be judged",
+        "OVERLAP" => "Overlap",
+        "CONTACT" => "Floating or sunken",
+        var k => Plain(k),
+    };
+
+    /// <summary>A kind with no words of its own: its letters as plain words ("LIGHT-GONE" reads "Light gone").</summary>
+    static string Plain(string k)
+    {
+        var s = System.Text.RegularExpressions.Regex.Replace(k.Replace('-', ' ').Replace('_', ' '), "(?<=[a-z])(?=[A-Z])", " ").Trim().ToLowerInvariant();
+        return s.Length == 0 ? "Other" : char.ToUpperInvariant(s[0]) + s[1..];
+    }
 }
 
 /// <summary>'s Findings ranking, first difference wins: 1 names a target; 2 new on the review arm before

@@ -236,7 +236,7 @@ public sealed class ReviewSpeedPart2Round2Tests
         var items = ReviewList.Items(v, byRank, ReviewList.FindingsFoldAt, new HashSet<int>());
         Assert.Equal(ReviewList.FindingsFoldAt, items.Count(i => i.Kind == "finding"));
         Assert.Contains(items, i => i.Kind == "fold" && i.Text.Contains("30 more other issues"));
-        Assert.Contains(items, i => i.Kind == "count" && i.Text.Contains("1 more cell") && i.Text.Contains("1 row"));
+        Assert.Contains(items, i => i.Kind == "count" && i.Text.Contains("1 more place") && i.Text.Contains("1 row"));
         var open = ReviewList.Items(v, byRank, ReviewList.FindingsFoldAt, new HashSet<int> { v.Scenes[0].Scene.Number });
         Assert.Equal(50, open.Count(i => i.Kind == "finding"));
     }
@@ -249,9 +249,11 @@ public sealed class ReviewSpeedPart2Round2Tests
         var rows = new[] { Row(1, "000801:HcWbTest.esp", C1) };
         var findings = new[] { Finding(1, C1) };
         var v = ReviewList.BuildScenesView(rows, findings, Policy(), Undecided, false, includeFindingsOnly: false);
-        var line = ReviewList.Items(v, findings.ToDictionary(f => f.Rank), ReviewList.FindingsFoldAt, new HashSet<int>()).Single(i => i.Kind == "finding").Text;
-        Assert.Contains($"[{ProbeNames.Of("geometry.navmesh-ownership")}]", line);
-        Assert.DoesNotContain("geometry.navmesh-ownership", line);
+        var items = ReviewList.Items(v, findings.ToDictionary(f => f.Rank), ReviewList.FindingsFoldAt, new HashSet<int>());
+        // CORRECTED (item 28): the check heads its own section in the list; its rows name only what takes part
+        var section = items[items.IndexOf(items.Single(i => i.Kind == "finding")) - 1];
+        Assert.Equal(("section", $"{ProbeNames.Of("geometry.navmesh-ownership")} (1)"), (section.Kind, section.Text));
+        Assert.DoesNotContain(items, i => i.Text.Contains("geometry.navmesh-ownership"));
     }
 
     // C4: one rebuild at the lab bundle's size, pinned by the number of items it builds
@@ -265,9 +267,10 @@ public sealed class ReviewSpeedPart2Round2Tests
         var byRank = findings.ToDictionary(f => f.Rank);
         var v = ReviewList.BuildScenesView(rows, findings, Policy(), Undecided, false, includeFindingsOnly: false);
         var items = ReviewList.Items(v, byRank, ReviewList.FindingsFoldAt, new HashSet<int>());
-        Assert.True(items.Count is > 0 and <= 2 + 19 + 1, $"the default list built {items.Count} items");
+        // two scenes: each its heading and one section for its one kind of clash (item 26), its rows, then the count line
+        Assert.True(items.Count is > 0 and <= 2 + 2 + 19 + 1, $"the default list built {items.Count} items");
         var all = ReviewList.Items(ReviewList.BuildScenesView(rows, findings, Policy(), Undecided, false, includeFindingsOnly: true), byRank, ReviewList.FindingsFoldAt, new HashSet<int>());
-        Assert.True(all.Count <= 259 + 19 + 257 * (ReviewList.FindingsFoldAt + 1), $"the full list built {all.Count} items");
+        Assert.True(all.Count <= 259 + 2 + 19 + 257 * (ReviewList.FindingsFoldAt + 2), $"the full list built {all.Count} items");
         Assert.True(all.Count < findings.Count, $"the full list built {all.Count} items for {findings.Count} Findings rows: nothing folded");
     }
 
@@ -278,5 +281,28 @@ public sealed class ReviewSpeedPart2Round2Tests
         var rows = new[] { Row(1, "000801:HcWbTest.esp", C1, "Container from A / Tree from B: crossing, 43 triangle pairs in WindhelmExterior02 (ext) [mm]") };
         var v = ReviewList.BuildScenesView(rows, Array.Empty<RankedFinding>(), Policy(), Undecided, false, includeFindingsOnly: false);
         Assert.Contains("WindhelmExterior02", Assert.Single(v.Scenes).Header);
+        // item 22: the heading the tab shows names the scene only; the counts are its tooltip
+        var items = ReviewList.Items(v, new Dictionary<int, RankedFinding>(), ReviewList.FindingsFoldAt, new HashSet<int>());
+        Assert.Equal(("header", "WindhelmExterior02"), (items[0].Kind, items[0].Text));
+        Assert.Equal(v.Scenes[0].Header, items[0].Tip);
+        Assert.Equal("section", items[1].Kind);
+    }
+
+    /// <summary>Items 26 and 28: a row is named by what takes part, read from its own sentence; its kind heads its section
+    /// in a modder's words. The sentences are the shapes the lab's Skyrim Sewers 4 check wrote (2026-12-07).</summary>
+    [Fact]
+    public void C5v_rows_name_their_participants_and_kinds_read_in_words()
+    {
+        static FindingRow F(string kind, string a, string b, string summary, string key) => new("x", kind, a, b, summary, key, null, null, "finding", "id");
+        Assert.Equal("WRScafGuardTowerBase01Test (259CA7:SurWR.esp)  ·  SurWR.esp / SkyrimSewers.esp", FindingWords.Participants(F("STATE-CONTACT@2BA380:SurWR.esp@Unknown", "SurWR.esp", "SkyrimSewers.esp",
+            "Contact StateConditional under PlankwayDisabler (SurWR.esp): 259CA7:SurWR.esp [Static WRScafGuardTowerBase01Test] leaves — Sunk", "259CA7:SurWR.esp")));
+        Assert.Equal("PortImpGate01 (00599A:SkyrimSewers.esp)", FindingWords.Participants(F("Blocked", "", "",
+            @"Blocked: 00599A:SkyrimSewers.esp (Dungeons\Imperial\PortcullisKit\PortImpGate01.nif): cuts the path line", "00599A:SkyrimSewers.esp")));
+        Assert.Equal("navmesh 04C167:Skyrim.esm  ·  Skyrim.esm / SkyrimSewers.esp", FindingWords.Participants(F("EDGE-IDX", "Skyrim.esm", "SkyrimSewers.esp",
+            "navmesh 04C167:Skyrim.esm in KatariahExterior01 (ext) edge-links 10C67D:Skyrim.esm triangle 471 of 432", "04C167:Skyrim.esm")));
+        Assert.Equal("00099B:ccbgssse001-fish.esm", FindingWords.Participants(F("NoLine", "", "", "NoLine: 00099B:ccbgssse001-fish.esm (): on walkable ground", "00099B:ccbgssse001-fish.esm")));
+        Assert.Equal("Sunk or floating after a switch flips", FindingWords.KindTitle("STATE-CONTACT@2BA380:SurWR.esp@Unknown"));
+        Assert.Equal("Overlap", FindingWords.KindTitle("OVERLAP"));
+        Assert.Equal("Light gone", FindingWords.KindTitle("LIGHT-GONE"));
     }
 }

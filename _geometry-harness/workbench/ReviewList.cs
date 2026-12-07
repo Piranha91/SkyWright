@@ -4,13 +4,18 @@ namespace Workbench;
 internal sealed record ReviewEntry(RankedRow Row, Decision? Decision, DecisionMatch Standing);
 
 /// <summary>One scene as the tab and the scenes part draw it: its rows in list order, how many are hidden, its header.</summary>
-internal sealed record SceneView(Scene Scene, IReadOnlyList<ReviewEntry> Rows, int Hidden, string Header);
+internal sealed record SceneView(Scene Scene, IReadOnlyList<ReviewEntry> Rows, int Hidden, string Header)
+{
+    /// <summary>What the tab's heading says: the scene's cell by name, or its FormKey (item 22); the counts are in <see cref="Header"/>.</summary>
+    internal string Title { get; init; } = "";
+}
 
 /// <summary>The scenes as drawn, and what is left out: cells holding only Findings rows (behind a toggle) and rows no scene placed.</summary>
 internal sealed record ScenesView(IReadOnlyList<SceneView> Scenes, int FindingsOnlyCells, int FindingsOnlyRows, int Unplaced);
 
-/// <summary>One line of the Conflicts tab: a scene header, a Conflicts row, a Findings row, a fold ("show K more") or a count.</summary>
-internal sealed record ListItem(string Kind, string Text, object? Tag);
+/// <summary>One line of the Conflicts tab: a scene header, a section (one kind of clash or one check), a Conflicts row, a
+/// Findings row, a fold ("show K more") or a count; <paramref name="Tip"/> is its tooltip.</summary>
+internal sealed record ListItem(string Kind, string Text, object? Tag, string? Tip = null);
 
 /// <summary>A folded Findings run's line: clicking it shows the scene's whole run.</summary>
 internal sealed record FoldTag(int Scene);
@@ -88,33 +93,46 @@ internal static class ReviewList
             var shown = Build(sceneRows, standing, includeDecided);
             int hidden = sceneRows.Count - shown.Count;
             var name = NameOf(sceneRows.Select(r => (string?)r.Row.Summary).Concat(sc.FindingRanks.Take(5).Select(f => fByRank.TryGetValue(f, out var x) ? x.Row.Summary : null)));
-            return new SceneView(sc, shown, hidden, Header(sc, sceneRows.Count, hidden, name));
+            return new SceneView(sc, shown, hidden, Header(sc, sceneRows.Count, hidden, name)) { Title = name ?? $"cell {sc.Cell}" };
         }).ToList();
         return new ScenesView(views, list.FindingsOnlyCells, list.FindingsOnlyRows, list.UnplacedFindings);
     }
 
     /// <summary>The Conflicts tab's lines for these scenes: each header, its rows, its Findings rows up to
     /// <paramref name="foldAt"/> and a fold for the rest unless the scene is expanded, then the count of what is left out.</summary>
-    internal static IReadOnlyList<ListItem> Items(ScenesView v, IReadOnlyDictionary<int, RankedFinding> findings, int foldAt, IReadOnlySet<int> expanded)
+    internal static IReadOnlyList<ListItem> Items(ScenesView v, IReadOnlyDictionary<int, RankedFinding> findings, int foldAt, IReadOnlySet<int> expanded, bool manual = false)
     {
         static string S(int n, string one, string many) => n == 1 ? one : many;
         var items = new List<ListItem>();
         foreach (var sv in v.Scenes)
         {
-            items.Add(new ListItem("header", sv.Header, sv.Scene));
-            foreach (var e in sv.Rows) items.Add(new ListItem("row", Shell.RowText(e.Row), e));
+            // the heading names the scene only; its counts are its tooltip (item 22)
+            items.Add(new ListItem("header", sv.Title, sv.Scene, sv.Header));
+            // one section per kind of clash, each row naming only what takes part (item 26)
+            foreach (var g in sv.Rows.GroupBy(e => e.Row.Row.Kind))
+            {
+                items.Add(new ListItem("section", $"{FindingWords.KindTitle(g.Key)} ({g.Count()})", null));
+                foreach (var e in g) items.Add(new ListItem("row", Shell.RowText(e.Row), e));
+            }
             var fr = sv.Scene.FindingRanks;
             int show = expanded.Contains(sv.Scene.Number) ? fr.Count : Math.Min(fr.Count, foldAt);
-            for (int i = 0; i < show; i++)
-                if (findings.TryGetValue(fr[i], out var f))
-                    items.Add(new ListItem("finding", $"   finding {f.Rank}. [{ProbeNames.Of(f.Row.CheckId)}] {f.Row.Summary}   (not decided here)", f));
+            // the other issues here, one section per check; a row's sentence is its tooltip
+            var perCheck = fr.Select(r => findings.TryGetValue(r, out var x) ? x.Row.CheckId : null).Where(c => c is not null)
+                             .GroupBy(c => c!).ToDictionary(g => g.Key, g => g.Count());
+            foreach (var g in fr.Take(show).Select(r => findings.TryGetValue(r, out var f) ? f : null).OfType<RankedFinding>().GroupBy(f => f.Row.CheckId))
+            {
+                items.Add(new ListItem("section", $"{ProbeNames.Of(g.Key)} ({perCheck.GetValueOrDefault(g.Key)})", null));
+                foreach (var f in g) items.Add(new ListItem("finding", $"   {FindingWords.Participants(f)}", f, FindingWords.Line(f, manual)));
+            }
             if (show < fr.Count)
                 items.Add(new ListItem("fold", $"   {fr.Count - show} more other issues in this place (click to show them)", new FoldTag(sv.Scene.Number)));
         }
         if (v.FindingsOnlyCells > 0)
-            items.Add(new ListItem("count", $"{v.FindingsOnlyCells} more {S(v.FindingsOnlyCells, "cell holds", "cells hold")} only Findings rows ({v.FindingsOnlyRows} {S(v.FindingsOnlyRows, "row", "rows")}); tick \"show cells with only Findings rows\" to list them", null));
+            items.Add(new ListItem("count", $"{v.FindingsOnlyCells} more {S(v.FindingsOnlyCells, "place has", "places have")} only other issues ({v.FindingsOnlyRows} {S(v.FindingsOnlyRows, "row", "rows")}).", null,
+                                   "Tick \"show places with only other issues\" to list them here."));
         if (v.Unplaced > 0)
-            items.Add(new ListItem("count", $"{v.Unplaced} Findings {S(v.Unplaced, "row names", "rows name")} no cell or no reference; the Findings tab lists {S(v.Unplaced, "it", "them")}", null));
+            items.Add(new ListItem("count", $"{v.Unplaced} other {S(v.Unplaced, "issue is", "issues are")} not tied to one place.", null,
+                                   $"{S(v.Unplaced, "It names", "They name")} no cell or no reference; the Other issues tab lists {S(v.Unplaced, "it", "them")}."));
         return items;
     }
 

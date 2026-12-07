@@ -119,6 +119,15 @@ internal static class Shell
     internal static string RowLabel(RankedRow r) =>
         $"{r.Rank}. {r.Row.Kind}  {r.Row.A} / {r.Row.B}  ·  {r.Row.RefBaseEditorId ?? r.Row.RefKey}";
 
+    /// <summary>A row under its kind's section (item 26): its rank and the two objects that clash, each by its base's
+    /// EditorID and the plugin of its FormKey; the rest is in its tooltip.</summary>
+    internal static string RowParticipants(RankedRow r)
+    {
+        static string Obj(string key, string? edid) => edid is { Length: > 0 } ? $"{edid} ({key[(key.IndexOf(':') + 1)..]})" : key;
+        return $"{r.Rank}. {Obj(r.Row.RefKey, r.Row.RefBaseEditorId)}"
+               + (r.Row.OtherKey is { } o ? $"  ·  {Obj(o, r.Row.OtherBaseEditorId)}" : "");
+    }
+
     internal const double MinWidth = 420 + 360, MinHeight = 480;   // the tabs' width plus a 360-wide view; device-independent units
 
     internal static Window EnsureWindow(string title)
@@ -537,14 +546,15 @@ internal static class Shell
         {
             // Findings indexed by rank once; long runs folded; findings-only cells counted unless the toggle lists them
             var byRank = Findings.GroupBy(f => f.Rank).ToDictionary(g => g.Key, g => g.First());
-            foreach (var it in ReviewList.Items(view, byRank, ReviewList.FindingsFoldAt, ExpandedScenes))
+            foreach (var it in ReviewList.Items(view, byRank, ReviewList.FindingsFoldAt, ExpandedScenes, Bundle?.Manual == true))
                 ConflictList.Items.Add(it.Kind switch
                 {
-                    "header" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue },
-                    "row" => RowItem((ReviewEntry)it.Tag!),
-                    "finding" => new ListBoxItem { Content = it.Text, Tag = it.Tag, Foreground = Brushes.DarkGray },
+                    "header" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },
+                    "section" => SectionItem(it.Text),
+                    "row" => RowItem((ReviewEntry)it.Tag!, underKind: true),
+                    "finding" => new ListBoxItem { Content = it.Text, Tag = it.Tag, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                     "fold" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontStyle = FontStyles.Italic, Foreground = Brushes.LightSkyBlue },
-                    _ => new ListBoxItem { Content = it.Text, FontStyle = FontStyles.Italic, Foreground = Brushes.DarkGray },
+                    _ => new ListBoxItem { Content = it.Text, FontStyle = FontStyles.Italic, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                 });
             ConflictsEmpty();
             return;
@@ -560,11 +570,16 @@ internal static class Shell
                                                          : "No clash to list with these switches. Turn one on above to see more."));
     }
 
-    static ListBoxItem RowItem(ReviewEntry e)
+    /// <summary>A section's line: one kind of clash, one check or one kind of issue, with its count; it is not a row to open.</summary>
+    internal static ListBoxItem SectionItem(string text) =>
+        new() { Content = text, FontWeight = FontWeights.SemiBold, Foreground = Theme.Brush(Theme.Text), Focusable = false, IsHitTestVisible = false,
+                Margin = new Thickness(0, 4, 0, 0) };
+
+    static ListBoxItem RowItem(ReviewEntry e, bool underKind = false)
     {
         var r = e.Row;
         string decided = e.Decision is { } d ? $"\n   {d.Verdict}: {d.Reason} — {e.Standing.Sentence}" : "";
-        var item = new ListBoxItem { Content = RowLabel(r) + decided, Tag = r, ToolTip = RowText(r) };
+        var item = new ListBoxItem { Content = (underKind ? "   " + RowParticipants(r) : RowLabel(r)) + decided, Tag = r, ToolTip = RowText(r) };
         if (r.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
         if (e.Standing.Standing == Standing.Reconsider) item.Foreground = Brushes.Salmon;
         else if (e.Decision is not null) item.Foreground = Brushes.DarkGray;
