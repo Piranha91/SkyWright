@@ -201,6 +201,34 @@ public sealed class NavRepairLaneTests : IClassFixture<NavRepairWorld>, IAsyncLi
         Assert.Equal(outputBefore, Listing(_w.Output));
     }
 
+    /// <summary>Round 3, point 5: the houseCARL route's repair carries RpD.esp's cell, so its patch masters RpD.esp; written on
+    /// a staged order while the real profile has RpD.esp off, the repair's answer says so.</summary>
+    [Fact]
+    public async Task A_relink_repair_says_when_its_patch_needs_a_plugin_the_profile_has_switched_off()
+    {
+        var prof = Path.Combine(_w.Instance, "profiles", "P");
+        var staged = Path.Combine(_w.Root, "staged-masters", "P"); Directory.CreateDirectory(staged);
+        foreach (var f in Directory.EnumerateFiles(prof)) File.Copy(f, Path.Combine(staged, Path.GetFileName(f)), true);
+        var output = Path.Combine(_w.Root, "out-masters"); Directory.CreateDirectory(output);
+        var desk = new RepairDesk(() => (_w.Candidate, new WriteTarget(_w.Instance, "P", _w.DataDir, output) { OrderProfileDir = staged }, NavRepairWorld.Probe, Path.Combine(_w.Root, "work-masters")),
+                                  t => Task.FromResult(PatchWriter.OpenInProcess(t, Path.Combine(_w.Root, "hcdata-masters"), TestCorpus.Path, _ => { })));
+        try
+        {
+            await desk.PreviewAsync(_surface.Rows[0]);
+            string plugins = File.ReadAllText(Path.Combine(prof, "plugins.txt"));
+            try
+            {
+                File.WriteAllText(Path.Combine(prof, "plugins.txt"), plugins.Replace("*RpD.esp", "RpD.esp"));
+                var w = await desk.WriteAsync(_surface.Rows[0], "WbNavMs");
+                Assert.Contains("RpD.esp", PatchWriter.MastersOf(w.Patch));
+                Assert.EndsWith(" The patch needs RpD.esp, which profile 'P' has switched off: enable it in MO2 before playing.", w.Sentence);
+            }
+            finally { File.WriteAllText(Path.Combine(prof, "plugins.txt"), plugins); }
+            await desk.TakeBackAsync();
+        }
+        finally { await desk.DisposeWriterAsync(); }
+    }
+
     async Task<(bool Error, string Text)> Call(string tool, Dictionary<string, object?> args)
     {
         var r = await _client.CallToolAsync(tool, args, cancellationToken: new CancellationTokenSource(TimeSpan.FromMinutes(5)).Token);

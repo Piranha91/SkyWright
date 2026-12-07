@@ -139,6 +139,7 @@ internal static class NavRepairLane
             if (!File.Exists(rbBeside)) throw new InvalidOperationException($"navedit wrote {esp} but left no read-back beside it; its log is {log}.");
             File.Move(rbBeside, rbPath, overwrite: true);
             placed?.Invoke(esp);
+            var masters = PatchMasters.AfterWrite(esp, target);            // round 3, point 5
             var rb = JsonNode.Parse(File.ReadAllText(rbPath))!;
             bool holds = (bool?)rb["holds"] == true;
             var carried = rb["carried"] as JsonArray ?? new JsonArray();
@@ -151,7 +152,7 @@ internal static class NavRepairLane
             WorkbenchHost.Say($"repair read-back of {esp}: {rbSentence}");
             var (verdicts, created, _, doc) = RecheckPatch(p, plugin, folder, probe, target.Instance, target.Profile, target.Game, work);
             return new RepairWritten(esp, holds, rbSentence, checkedRecords, Array.Empty<string>(), verdicts, created,
-                                     SetWritten(doc, p, created, plugin, Path.GetFileName(folder), holds), "navedit");
+                                     SetWritten(doc, p, created, plugin, Path.GetFileName(folder), holds) + Also(masters), "navedit");
         }, ct);
 
     /// <summary>navedit write's arguments for a repair plan into <paramref name="esp"/>, with the record view's choices for the
@@ -307,6 +308,7 @@ internal static class NavRepairLane
         var folder = Path.GetFullPath(Recheck.PatchFolder(writer.Target.PatchRoot, plugin));
         var esp = Path.Combine(folder, plugin);
         placed?.Invoke(esp);                                 // the patch is in the Output Folder from here
+        var masters = PatchMasters.AfterWrite(esp, writer.Target);          // round 3, point 5
         Directory.CreateDirectory(work);
         (int Exit, JsonNode Doc) ReadBack(string tag)
         {
@@ -334,8 +336,11 @@ internal static class NavRepairLane
         return new RepairWritten(esp, holds, rbSentence, checkedRecords, forwarded, verdicts, created,
                                  $"{said}. Wrote {plugin} in the mod folder '{Path.GetFileName(folder)}' in the Output Folder."
                                  + (holds ? " It reads back as planned (the details are in the Log)." : " It does NOT read back as planned: the details are in the Log.")
-                                 + " Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2.");
+                                 + " Nothing is enabled: the patch loads only when you enable it in Mod Organizer 2." + Also(masters));
     }
+
+    /// <summary>A sentence of the masters read-back (<see cref="PatchMasters.AfterWrite"/>) after the repair's own, capitalised.</summary>
+    static string Also(string? sentence) => sentence is { Length: > 0 } s ? " " + char.ToUpperInvariant(s[0]) + s[1..] : "";
 
     /// <summary>The scene's last preview and write: a write sends exactly the open row's last preview.</summary>
     internal sealed class State

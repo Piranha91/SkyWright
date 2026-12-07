@@ -317,7 +317,7 @@ internal sealed class PatchWriter : IAsyncDisposable
         var folder = into ?? Recheck.PatchFolder(outPath ?? Target.PatchRoot, plugin);
         var file = into is not null ? Directory.EnumerateFiles(into, "*.esp").FirstOrDefault() ?? Path.Combine(into, plugin) : Path.Combine(folder, plugin);
         // the written file's masters, read back, against what the profile loads now (round 2, point 3)
-        if (File.Exists(file) && PatchMasters.OffAfterWrite(MastersOf(file), Target) is { } offMasters) answer += "\n" + offMasters;
+        if (PatchMasters.AfterWrite(file, Target) is { } offMasters) answer += "\n" + offMasters;
         if (net.Any(e => e.Disable))
         {
             // the read-back by a reader that is not the writer: Mutagen, against the winner in the target's load order
@@ -434,7 +434,7 @@ internal sealed class PatchWriter : IAsyncDisposable
                 return raw;
             }, now,
             check: written => ReadBackInto(written, net) + (MastersNote(name, masters, MastersOf(written)) is { Length: > 0 } m ? "\n" + m : "")
-                              + (PatchMasters.OffAfterWrite(MastersOf(written), Target) is { } offMasters ? "\n" + offMasters : ""),
+                              + (PatchMasters.AfterWrite(written, Target) is { } offMasters ? "\n" + offMasters : ""),
             writerTarget: async name =>
             {
                 var t = await _library.InPlaceTargetAsync(name, ct);
@@ -700,6 +700,13 @@ internal static class PatchMasters
         bool one = off.Count == 1;
         return $"the patch needs {string.Join(", ", off)}, which profile '{t.Profile}' has switched off: enable {(one ? "it" : "them")} in MO2 before playing.";
     }
+
+    /// <summary>After any write (a patch, a write into a plugin, a navmesh repair): the written <paramref name="file"/>'s
+    /// masters read back against the profile (<see cref="OffAfterWrite"/>), or, when the file is not where the write put it,
+    /// a sentence saying its masters could not be checked (round 3, point 5); null when the profile loads them all.</summary>
+    internal static string? AfterWrite(string file, WriteTarget t) => File.Exists(file)
+        ? OffAfterWrite(PatchWriter.MastersOf(file), t)
+        : $"the written plugin {Path.GetFileName(file)} could not be found at '{file}' to check its masters; check in MO2 that every plugin it needs is enabled before playing.";
 
     /// <summary>The line the Edits status shows when a staged edit moves an object of a plugin MO2 has switched off; null
     /// when none does.</summary>

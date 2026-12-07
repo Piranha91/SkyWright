@@ -322,6 +322,30 @@ public sealed class NavSetLaneTests : IClassFixture<NavSetWorld>
         Assert.Empty(Listing(output).Keys);
     }
 
+    /// <summary>Round 3, point 5: a set written on a staged order that loads Mover.esp, while the real profile has it off: the
+    /// patch masters Mover.esp, and the repair's sentence says the profile has it switched off.</summary>
+    [Fact]
+    public async Task A_set_repair_says_when_its_patch_needs_a_plugin_the_profile_has_switched_off()
+    {
+        var output = Path.Combine(_w.Root, "out-masters"); Directory.CreateDirectory(output);
+        var prof = Path.Combine(_w.Instance, "profiles", "P");
+        var staged = Path.Combine(_w.Root, "staged-masters", "P"); Directory.CreateDirectory(staged);
+        foreach (var f in Directory.EnumerateFiles(prof)) File.Copy(f, Path.Combine(staged, Path.GetFileName(f)), true);
+        var (desk, _) = Desk(output, "masters", staged: staged);
+        await using var tools = await Tools.Start(new Surface { Rows = new[] { Row() }, Desk = desk });
+        await tools.Ok("workbench_act", A(("verb", "repair_preview"), ("finding", 1)));
+        string plugins = File.ReadAllText(Path.Combine(prof, "plugins.txt"));
+        try
+        {
+            File.WriteAllText(Path.Combine(prof, "plugins.txt"), plugins.Replace("*Mover.esp", "Mover.esp"));
+            var said = P(await tools.Ok("workbench_act", A(("verb", "repair_write"), ("finding", 1), ("patch", "WbNavMs"))), "said").GetString()!;
+            Assert.Contains("Mover.esp", PatchWriter.MastersOf(Path.Combine(output, "SkyWright - WbNavMs", "WbNavMs.esp")));
+            Assert.EndsWith(" The patch needs Mover.esp, which profile 'P' has switched off: enable it in MO2 before playing.", said);
+        }
+        finally { File.WriteAllText(Path.Combine(prof, "plugins.txt"), plugins); }
+        await tools.Ok("workbench_act", A(("verb", "repair_take_back")));
+    }
+
     /// <summary>C2700 (r12, defect 2): a take-back is refused in one sentence, removing nothing, when the patch changed since
     /// the write, when profile P's plugin list ticks it, and when P's mod list enables its folder; each refusal keeps the
     /// write, so once the cause is gone the take-back goes ahead.</summary>

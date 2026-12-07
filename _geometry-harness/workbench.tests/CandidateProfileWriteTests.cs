@@ -379,6 +379,15 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.Equal("the load order of profile 'Test Drive' changed since the check (plugins moved), so nothing was written; run the check again, then write.", target.WriteGate());
     }
 
+    /// <summary>Round 3, point 5: a written plugin that is not where the write put it is said, not skipped.</summary>
+    [Fact]
+    public void A_written_plugin_that_cannot_be_found_is_said_instead_of_checking_nothing()
+    {
+        var gone = Path.Combine(Output, "SkyWright - Gone", "Gone.esp");
+        Assert.Equal($"the written plugin Gone.esp could not be found at '{gone}' to check its masters; check in MO2 that every plugin it needs is enabled before playing.",
+                     PatchMasters.AfterWrite(gone, Opened()));
+    }
+
     /// <summary>Switching on the mod the check added (MO2 had it off) is no change from the check's order: the write goes ahead.</summary>
     [Fact]
     public async Task Switching_on_the_mod_the_check_added_still_writes()
