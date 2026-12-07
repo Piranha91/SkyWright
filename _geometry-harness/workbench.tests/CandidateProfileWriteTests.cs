@@ -319,6 +319,23 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.Equal("the load order of profile 'Test Drive' changed since the check (Foreign.esp switched on), so nothing was written; run the check again, then write.", target.WriteGate());
     }
 
+    /// <summary>Round 4, point 2: SkyWright's owner mark lets a patch through only in the target's own Output Folder; a
+    /// marked folder elsewhere (the mark travels with a copied folder) is the modder's change like any other.</summary>
+    [Fact]
+    public void A_marked_folder_outside_the_output_folder_is_still_a_change()
+    {
+        var outDir = Path.Combine(_root, "out-elsewhere"); Directory.CreateDirectory(outDir);
+        var target = Opened() with { Output = outDir };
+        PluginIn("Copied.esp", "SkyWright - Copied");
+        File.WriteAllText(Path.Combine(Mods, "SkyWright - Copied", "meta.ini"), "[SkyWright]\ngenerated=true\n");
+        Assert.True(SkyWright.Core.HousecarlOwnerMeta.MarksOwned(Path.Combine(Mods, "SkyWright - Copied")));
+        File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), new[] { "OffMaster.esm", "Sewers.esp", "Copied.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*Sewers.esp", "*Copied.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+SkyWright - Copied", "+SewersMod", "+BaseMod" });
+        Assert.Equal("the load order of profile 'Test Drive' changed since the check (Copied.esp switched on), so nothing was written; run the check again, then write.", target.WriteGate());
+        Assert.Null((target with { Output = Mods }).WriteGate());          // the same folder in the Output Folder is SkyWright's own
+    }
+
     /// <summary>The bundle's two orders rewritten: the check's (<paramref name="check"/>, mod folders <paramref name="mods"/>)
     /// and its baseline, the profile without the selection (<paramref name="baseline"/>).</summary>
     void Rebundle(string[] check, string[] baseline, string[] mods)

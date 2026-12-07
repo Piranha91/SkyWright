@@ -115,12 +115,13 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
         if (CheckPlugins is not { } check) return null;
         var inCheck = check.ToHashSet(StringComparer.OrdinalIgnoreCase);
         // a patch SkyWright wrote (its owner-marked folder) that the modder switched on since is no change from the check:
-        // enabling it is what the write's answer asks for (round 3, point 2)
+        // enabling it is what the write's answer asks for (round 3, point 2); only a folder in this target's Output Folder,
+        // since the mark travels with a copied folder (round 4, point 2)
         List<string> ownPaths;
         try
         {
             ownPaths = OwnLoadOrder().OrderedPaths
-                .Where(p => inCheck.Contains(Path.GetFileName(p)) || !SkyWright.Core.HousecarlOwnerMeta.MarksOwned(Path.GetDirectoryName(p)))
+                .Where(p => inCheck.Contains(Path.GetFileName(p)) || !OwnPatch(p))
                 .ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -164,6 +165,15 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
         if (elsewhere.Count > 0) what.Add(string.Join("; ", elsewhere.Take(3)) + (elsewhere.Count > 3 ? $"; and {elsewhere.Count - 3} more from another mod" : ""));
         if (moved) what.Add("plugins moved");
         return $"the load order of profile '{Profile}' changed since the check ({string.Join("; ", what)}), so nothing was written; run the check again, then write.";
+    }
+
+    /// <summary>Is <paramref name="plugin"/> a patch SkyWright wrote for this target: its folder sits directly in the
+    /// target's Output Folder and carries SkyWright's owner mark.</summary>
+    bool OwnPatch(string plugin)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(plugin));
+        return string.Equals(Path.GetDirectoryName(folder), Path.GetFullPath(PatchRoot).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)
+            && SkyWright.Core.HousecarlOwnerMeta.MarksOwned(folder);
     }
 
     /// <summary>Each plugin's file by name: the order's winner of each name, last listed winning.</summary>
