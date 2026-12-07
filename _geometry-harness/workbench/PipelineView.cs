@@ -153,11 +153,11 @@ internal static class PipelineView
             {
                 var (k, w) = ScanPipeline.Fill(c);
                 var run = c.Without.State is "running" or "stopped" ? (c.Without, false) : (c.With, true);
-                // with no earlier scans to go by, the run with the mods is expected to take about as long as the one without
-                double? expected = run.Item2 && c.Without.State == "done" ? c.Without.Seconds : null;
+                // with no earlier scans to go by, the run with the mods is shown beside the time the run without them took
+                double? without = run.Item2 && c.Without.State == "done" ? c.Without.Seconds : null;
                 string status = ready ? "" : c.State switch
                 {
-                    "running" => ScanPipeline.RunWords(mod, run.Item2, run.Item1, usual(run.Item1.Exe), run.Item2 ? m.WithSetup : m.WithoutSetup, expected),
+                    "running" => ScanPipeline.RunWords(mod, run.Item2, run.Item1, usual(run.Item1.Exe), run.Item2 ? m.WithSetup : m.WithoutSetup, without),
                     "done" when m.Phase == "done" => c.Found is { } n ? (n > 0 ? $"{n} to review" : "nothing found") : c.Result ?? "done",
                     "done" => "done",
                     "failed" => c.End?.Word ?? "ended without a result",

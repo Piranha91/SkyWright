@@ -290,7 +290,7 @@ public sealed class PipelineViewRenderTests
         // every sweep check is its own row with its own name
         foreach (var c in sweep) Assert.Contains(c.Name, said);
         Assert.Contains("without Skyrim Sewers 4 · 0:47", said);
-        Assert.Contains("with Skyrim Sewers 4 · pass 1 of 3 · 0:20 · about 0:44 expected", saidLater);
+        Assert.Contains("with Skyrim Sewers 4 · pass 1 of 3 · 0:20 · 0:44 without the mod", saidLater);
         foreach (var c in plan.Where(p => p.Bypass == Launcher.HeldBypass)) Assert.Contains($"{c.Name} · {Launcher.HeldBypass}", said);
     }
 

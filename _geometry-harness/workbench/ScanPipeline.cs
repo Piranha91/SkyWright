@@ -525,9 +525,10 @@ internal static class ScanPipeline
     /// <summary>A run's status on its tube: which setup, its counter or its time so far and how long one run usually takes.</summary>
     /// <paramref name="setup"/>: what the plan says this setup is (<see cref="PipeModel.WithSetup"/>): a launcher scan's
     /// "without-selection" and "combined" are said "without/with the mod"; another setup by its own words.
-    /// <paramref name="expected"/>: the same check's run on the other setup in this scan, when earlier scans give no usual
-    /// time (said "about m:ss expected"; a measured time, never a level).
-    internal static string RunWords(string mod, bool withMods, PipeRun r, double? usual, string? setup = null, double? expected = null)
+    /// <paramref name="without"/>: the same check's time on the setup without the mod in this scan, when earlier scans give
+    /// no usual time. It is said as what it is ("m:ss without the mod"), not as an expectation: the run with the mod can take
+    /// longer or shorter (correction 3).
+    internal static string RunWords(string mod, bool withMods, PipeRun r, double? usual, string? setup = null, double? without = null)
     {
         var which = setup switch
         {
@@ -543,7 +544,7 @@ internal static class ScanPipeline
         {
             parts.Add(Clock(r.Seconds));
             if (usual is { } u) parts.Add($"usually about {Clock(u)}");
-            else if (expected is { } x and > 0) parts.Add($"about {Clock(x)} expected");
+            else if (without is { } x and > 0) parts.Add($"{Clock(x)} without the mod");
         }
         return string.Join(" · ", parts);
     }
