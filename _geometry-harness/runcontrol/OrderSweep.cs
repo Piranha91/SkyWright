@@ -300,7 +300,11 @@ public static class OrderSweep
 
     static long Count(PyDict counts, string key) => counts.ContainsKey(key) ? (long)PyValue.Int(counts[key]) : 0;
 
-    static int Sweep(SweepArgs a)
+    /// <summary>Tests: told the step the plan record holds after each run is named (its StepFor, its Step), as the Start
+    /// page reads them (round 2, point 8).</summary>
+    internal static Action<string?, string?>? StepRecorded;
+
+    internal static int Sweep(SweepArgs a)
     {
         string cdir = PyPath.Str(a.Candidates), outDir = PyPath.Str(a.Out), harness = PyPath.Str(a.Harness);
         Directory.CreateDirectory(outDir);
@@ -534,6 +538,11 @@ public static class OrderSweep
                 // each run says what it does in the plan record, which the Start page reads (correction 9): this order is
                 // owned here, not restated there
                 string Words(int arm, string what) => (cands.Count > 1 ? $"load order {candAt} of {cands.Count}, " : "") + $"{what} ({arm} of {arms})";
+                void Name(string probe, string words)
+                {
+                    plan.Step(probe, words);
+                    if (StepRecorded is { } told && plan.Record.Stages.Count > 0) told(plan.Record.Stages[^1].StepFor, plan.Record.Stages[^1].Step);
+                }
                 string stem = SweepFiles.Stem(cand);
                 var rows = new List<object?>();
                 results[stem] = rows;
@@ -557,7 +566,7 @@ public static class OrderSweep
                         continue;
                     }
                     string emit = PyPath.Join(outDir, p, stem + ".json");
-                    plan.Step(p, Words(1, "measuring with the mod"));
+                    Name(p, Words(1, "measuring with the mod"));
                     var (code, refused, illegal, got, measured) = RunProbe($"{p}-{stem}", p, cand, baseEmit, emit);
                     row["probeExit"] = code;
                     row["probeRefused"] = refused;
@@ -573,7 +582,7 @@ public static class OrderSweep
                         {
                             string revEmit = PyPath.Join(outDir, p, stem + ".reverse.json");
                             string? rof = ReconcileReverse.ContainsKey(p) && !a.FullReverse ? baseEmit : null;
-                            plan.Step(p, Words(2, "measuring again without it"));
+                            Name(p, Words(2, "measuring again without it"));
                             var (rcode, _, _, rgot, rmeasured) = RunProbe($"{p}-{stem}-reverse", p, baseline, got, revEmit, rof);
                             reverse = rmeasured ? rgot : null;
                             row["reverseExit"] = rcode;
@@ -588,7 +597,7 @@ public static class OrderSweep
                         string djob = $"diff-{p}-{stem}";
                         string dlog = PyPath.Join(logs, djob + ".txt");
                         var dbefore = SweepFiles.Signature(dlog);
-                        plan.Step(p, Words(arms, "comparing the two"));
+                        Name(p, Words(arms, "comparing the two"));
                         var dres = runner.Run(new ChildJob(djob, dargs), echo: true);
                         var dafter = SweepFiles.Signature(dlog);
                         row["diff"] = ParseDiff(SweepFiles.Exists(dlog) ? SweepFiles.ReadTextReplace(dlog) : "");

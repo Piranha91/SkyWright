@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using SkyWright.RunLog;
 
 namespace RunControl;
 
@@ -113,6 +114,8 @@ public static class SelfTestSweep
         using (var r = new StreamReader(s, Encoding.UTF8))
             ka = D(PyJson.Loads(r.ReadToEnd()));
 
+        Case("sweep: each run is named in the plan record, as the Start page reads it", StepsNamed);
+
         Case("sweep: the sentence and the default probes", () =>
             Same("NOT_PROOF", OrderSweep.NotProof, S(ka["notProof"]))
             ?? Same("default probes", new SweepArgs().Probes, string.Join(",", Strings(ka["defaultProbes"]))));
@@ -196,6 +199,40 @@ public static class SelfTestSweep
                     : $"stopped with {Show(e.Message)}, Python has {PyJson.Dumps(want)}";
             }
         }));
+    }
+
+    // ---- the names of the runs (round 2, point 8): a real sweep over a stand-in probe, the plan record read after each step
+
+    static string? StepsNamed()
+    {
+        using var t = new Temp();
+        // a stand-in probe (and diff): writes an emit with no conflicts wherever --emit points, and exits 0
+        string stub = t.Write("stub/probe.cmd", "@echo off\r\n:loop\r\nif \"%~1\"==\"\" goto end\r\nif \"%~1\"==\"--emit\" echo {\"Conflicts\": []}> \"%~2\"\r\nshift\r\ngoto loop\r\n:end\r\nexit /b 0\r\n");
+        foreach (var name in new[] { "candidate-00-baseline.json", "candidate-01.json", "candidate-02.json" })
+            t.Write("cands/" + name, "{\"SchemaVersion\": 1, \"Name\": \"" + name + "\", \"BaseProfile\": \"P\", \"Plugins\": [\"A.esm\"], \"Changes\": []}");
+        string cmd = PyOrder.Fwd(stub);
+        var seen = new List<string>();
+        bool was = RunLog.Enabled; RunLog.Enabled = false;   // a test's sweep is not a run of this machine; the record still holds its steps
+        OrderSweep.StepRecorded = (forWhom, step) => seen.Add($"{forWhom}: {step}");
+        try
+        {
+            int code = 0;
+            Printed(() => code = OrderSweep.Sweep(SweepArgs.Parse(new[]
+            {
+                "--candidates", t.At("cands"), "--out", t.At("out"), "--probes", "fakeprobe", "--harness", t.At("."),
+                "--probe-cmd", "fakeprobe=" + cmd, "--probe-cmd", "conflictdiff=" + cmd,
+            })));
+            if (code != 0) return $"the stand-in sweep exited {code}";
+        }
+        catch (SweepExit e) { return $"the stand-in sweep stopped: {e.Message}"; }
+        finally { OrderSweep.StepRecorded = null; RunLog.Enabled = was; }
+        var want = new[] { 1, 2 }.SelectMany(i => new[]
+        {
+            $"fakeprobe: load order {i} of 2, measuring with the mod (1 of 3)",
+            $"fakeprobe: load order {i} of 2, measuring again without it (2 of 3)",
+            $"fakeprobe: load order {i} of 2, comparing the two (3 of 3)",
+        }).ToList();
+        return seen.SequenceEqual(want) ? null : $"the plan record named [{string.Join(" | ", seen)}], want [{string.Join(" | ", want)}]";
     }
 
     // ---- the program key
