@@ -697,8 +697,10 @@ internal static class Shell
         if (ProbeHelp.Of(c.CheckId) is not null)
         {
             // the "?" ends the line, so the name and its state read as one phrase (correction 15)
-            line.Inlines.Add(new System.Windows.Documents.Run(ProbeNames.Of(c.CheckId) + rest + "  "));
-            line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Button(c.CheckId)) { BaselineAlignment = BaselineAlignment.Center });
+            line.Inlines.Add(new System.Windows.Documents.Run(ProbeNames.Of(c.CheckId) + rest));
+            var help = ProbeHelpPopup.Button(c.CheckId);
+            help.Margin = new Thickness(8, help.Margin.Top, help.Margin.Right, help.Margin.Bottom);
+            line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(help) { BaselineAlignment = BaselineAlignment.Center });
         }
         else line.Text = ProbeNames.Of(c.CheckId) + rest;
         return new ListBoxItem { Content = line, Foreground = actOn ? Brushes.Salmon : Brushes.DarkGray,
