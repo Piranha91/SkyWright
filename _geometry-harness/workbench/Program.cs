@@ -11,6 +11,10 @@ internal static class Program
     /// else the checkout it was built in (<see cref="HarnessShared.CheckoutLayout"/> owns where). One sentence when none.</summary>
     internal static string Piece(HarnessShared.CheckoutLayout.Piece p, string what) => HarnessShared.CheckoutLayout.Resolve(p, what);
 
+    /// <summary>viewprobe in its own folder of this build (Probes\viewprobe\), as every check's probe runs: never the copy
+    /// beside SkyWright.exe, whose files the running app holds (item 8). Throws the layout's sentence when no build is found.</summary>
+    internal static string ViewprobeExe() => HarnessShared.CheckoutLayout.ProgramExe(Shell.Launcher.Engine.HarnessDir(), "viewprobe");
+
     /// <summary>The rulebook the in-process houseCARL reads: WB_CORPUS, else the build's (Data\\corpus.json).</summary>
     internal static string Corpus() => Piece(HarnessShared.CheckoutLayout.Piece.Corpus, "rulebook corpus.json");
 

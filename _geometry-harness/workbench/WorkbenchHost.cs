@@ -1513,7 +1513,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         var dir = Path.Combine(_outDir, "preload");
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, FormattableString.Invariant($"area_{at.X}_{at.Y}.bin"));
-        var psi = PreloadRun.Start(Path.Combine(AppContext.BaseDirectory, "viewprobe.exe"), dir, file, new[] { FormattableString.Invariant($"grid:{at.X},{at.Y}@{_opt.Worldspace}"), "--ring", SceneDirector.LiveReach.ToString(CultureInfo.InvariantCulture) }
+        string exe;
+        try { exe = Program.ViewprobeExe(); }
+        catch (InvalidOperationException ex) { PreloadDone(at, file, ex.Message, 0); return; }
+        var psi = PreloadRun.Start(exe, dir, file, new[] { FormattableString.Invariant($"grid:{at.X},{at.Y}@{_opt.Worldspace}"), "--ring", SceneDirector.LiveReach.ToString(CultureInfo.InvariantCulture) }
                      .Concat(order.Args()).Concat(new[] { "--prepare-out", file, "--no-nav", "--no-weather", "--size", "64", "--out", dir,
                      "--eye", FormattableString.Invariant($"{at.X * 4096 + 2048},{at.Y * 4096 + 2048},20000"), "--look", FormattableString.Invariant($"{at.X * 4096 + 2048},{at.Y * 4096 + 2058},0") }));
         var clock = System.Diagnostics.Stopwatch.StartNew();

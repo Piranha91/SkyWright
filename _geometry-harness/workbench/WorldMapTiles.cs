@@ -219,7 +219,13 @@ internal sealed class MapTileLayer
     /// <summary>Why tiles cannot be drawn by this build at all, or null.</summary>
     internal static string? CannotDraw =>
         ViewProbe.MapTiles.CannotDraw is { } why ? why
-        : !File.Exists(Path.Combine(AppContext.BaseDirectory, "viewprobe.exe")) ? "viewprobe.exe is not beside the workbench; rebuild the workbench." : null;
+        : ViewprobeMissing();
+
+    static string? ViewprobeMissing()
+    {
+        try { var exe = Program.ViewprobeExe(); return File.Exists(exe) ? null : $"viewprobe is missing from this build ({exe}); rebuild SkyWright."; }
+        catch (InvalidOperationException ex) { return ex.Message; }
+    }
 
     /// <summary>Switch tiles on or off; off hides them and stops any drawing.</summary>
     internal void SetEnabled(bool on)
@@ -394,7 +400,7 @@ internal sealed class MapTileLayer
 
     bool Start(LoadOrderSpec order, string cellKey, int ring, double cx, double cy, string req, string runDir)
     {
-        var psi = RunLogFolder.Start(Path.Combine(AppContext.BaseDirectory, "viewprobe.exe"), RunLogFolder.In(runDir));
+        var psi = RunLogFolder.Start(Program.ViewprobeExe(), RunLogFolder.In(runDir));
         psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.WorkingDirectory = runDir;
         WorldReadFolder.Apply(psi);   // the scene's own world read folder (WorldReadFolder.cs)
         string F(double v) => v.ToString("0", CultureInfo.InvariantCulture);
