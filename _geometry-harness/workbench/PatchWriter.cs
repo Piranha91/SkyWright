@@ -83,9 +83,13 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     {
         if (WriteRefusal is { } no) return no;
         if (CheckPlugins is not { } check) return null;
-        var ownList = OwnLoadOrder().OrderedPaths.Select(p => Path.GetFileName(p)).ToList();
-        var ownSet = ownList.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var inCheck = check.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // a patch SkyWright wrote (its owner-marked folder) that the modder switched on since is no change from the check:
+        // enabling it is what the write's answer asks for (round 3, point 2)
+        var ownList = OwnLoadOrder().OrderedPaths
+            .Where(p => inCheck.Contains(Path.GetFileName(p)) || !SkyWright.Core.HousecarlOwnerMeta.MarksOwned(Path.GetDirectoryName(p)))
+            .Select(p => Path.GetFileName(p)).ToList();
+        var ownSet = ownList.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var on = ownList.Where(p => !inCheck.Contains(p)).ToList();
         var off = check.Where(p => !ownSet.Contains(p) && !(AddedByCheck?.Contains(p) ?? false)).ToList();
         bool moved = on.Count == 0 && !check.Where(ownSet.Contains).SequenceEqual(ownList, StringComparer.OrdinalIgnoreCase);

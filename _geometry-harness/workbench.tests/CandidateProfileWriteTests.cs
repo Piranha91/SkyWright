@@ -101,10 +101,18 @@ public sealed class CandidateProfileWriteTests : IDisposable
 
     string PatchPath => Path.Combine(Output, "SkyWright - SewersPatch", "SewersPatch.esp");
 
-    async Task<string> Commit(WriteTarget target, FormKey? which = null)
+    async Task<string> Commit(WriteTarget target, FormKey? which = null, string patch = "SewersPatch")
     {
         await using var writer = PatchWriter.OpenInProcess(target, Path.Combine(_root, "writer-" + Guid.NewGuid().ToString("N")), TestCorpus.Path, _ => { });
-        return await writer.CommitAsync(new[] { new PendingEdit(which ?? Ref, Before, Before with { Position = new Vec3(40, 50, 60) }) }, "SewersPatch", false);
+        return await writer.CommitAsync(new[] { new PendingEdit(which ?? Ref, Before, Before with { Position = new Vec3(40, 50, 60) }) }, patch, false);
+    }
+
+    /// <summary>A plugin <paramref name="name"/> of its own in mod folder <paramref name="folder"/>, mastering OffMaster.esm.</summary>
+    void PluginIn(string name, string folder)
+    {
+        var m = new SkyrimMod(ModKey.FromNameAndExtension(name), SkyrimRelease.SkyrimSE);
+        m.Statics.Add(new Static(new FormKey(m.ModKey, 0x800), SkyrimRelease.SkyrimSE) { EditorID = "Cp" + Path.GetFileNameWithoutExtension(name) });
+        Save(m, folder, Base);
     }
 
     const string NeedsSewers = "the patch needs Sewers.esp, which profile 'Test Drive' has switched off: enable it in MO2 before playing.";
@@ -283,6 +291,32 @@ public sealed class CandidateProfileWriteTests : IDisposable
         var target = Opened();
         Assert.Null(target.OrderProfileDir);
         Assert.Equal("these results do not record which plugins the check added (no baseline load order beside candidate-01.json), so writes are off for these results; run the check again to write on them.", target.WriteRefusal);
+    }
+
+    /// <summary>Round 3, point 2: the modder enables the patch SkyWright just wrote, as its answer asks; the next write still
+    /// goes ahead. A plugin in a folder SkyWright did not mark is still a change and refused.</summary>
+    [Fact]
+    public async Task Enabling_the_patch_skywright_wrote_does_not_block_the_next_write_but_a_foreign_plugin_does()
+    {
+        var target = Opened() with { Output = Mods };                     // patches go into the mods folder, where MO2 loads them
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*Sewers.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+SewersMod", "+BaseMod" });
+        var first = Path.Combine(Mods, "SkyWright - SewersPatch", "SewersPatch.esp");
+        var a1 = await Commit(target);
+        Assert.True(File.Exists(first), a1);
+        // the modder enables it in MO2
+        File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), new[] { "OffMaster.esm", "Sewers.esp", "SewersPatch.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*Sewers.esp", "*SewersPatch.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+SkyWright - SewersPatch", "+SewersMod", "+BaseMod" });
+        Assert.Null(target.WriteGate());
+        var second = await Commit(target, patch: "SecondPatch");
+        Assert.True(File.Exists(Path.Combine(Mods, "SkyWright - SecondPatch", "SecondPatch.esp")), second);
+        // a plugin in a folder without SkyWright's mark, even one named like a SkyWright folder, is the modder's change
+        PluginIn("Foreign.esp", "SkyWright - Foreign");
+        File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), new[] { "OffMaster.esm", "Sewers.esp", "SewersPatch.esp", "Foreign.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*Sewers.esp", "*SewersPatch.esp", "*Foreign.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+SkyWright - Foreign", "+SkyWright - SewersPatch", "+SewersMod", "+BaseMod" });
+        Assert.Equal("the load order of profile 'Test Drive' changed since the check (Foreign.esp switched on), so nothing was written; run the check again, then write.", target.WriteGate());
     }
 
     /// <summary>Switching on the mod the check added (MO2 had it off) is no change from the check's order: the write goes ahead.</summary>
