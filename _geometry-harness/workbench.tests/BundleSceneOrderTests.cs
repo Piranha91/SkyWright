@@ -39,6 +39,17 @@ public sealed class BundleSceneOrderTests : IDisposable
     }
 
     [Fact]
+    public void A_plan_with_no_arms_falls_back_to_the_profile_and_says_why()
+    {
+        File.WriteAllText(Path.Combine(dir, "plan.json"), """{"reviewArm":"baseline"}""");
+        var rest = new List<string>();
+        var (label, missing) = Workbench.Program.SceneOrder(dir, "baseline", rest);
+        Assert.Equal("the bundle's profile", label);
+        Assert.Equal("the bundle's plan names no load order file for arm 'baseline'.", missing);
+        Assert.Empty(rest);
+    }
+
+    [Fact]
     public void An_order_given_on_the_command_line_is_kept()
     {
         var rest = new List<string> { "--order", "mine.json" };
