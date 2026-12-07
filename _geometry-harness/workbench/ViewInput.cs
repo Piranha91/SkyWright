@@ -87,6 +87,25 @@ internal sealed class ViewInput
         _dragHandle = Handle.None; _onHandle = false; _gizmo.Hot = Handle.None;
     }
 
+    /// <summary>The view lost the mouse (another window took it, Alt+Tab) in the middle of a drag: the drag stops, the
+    /// object is drawn where it stands, and nothing is staged. True when a drag was stopped.</summary>
+    internal bool CancelDrag()
+    {
+        bool stopped = false;
+        if (_free != Free.None)
+        {
+            _free = Free.None;
+            if (_session.Selected is { } k) { _session.Preview(k, _session.Current(k)); stopped = _freeMoved; }
+        }
+        if (_press is not null)
+        {
+            if (_dragHandle is not (Handle.None or Handle.Eye) && _session.Selected is { } k)
+            { _session.Preview(k, _session.Current(k)); stopped |= _moved; }
+            _press = null; _dragHandle = Handle.None; _onHandle = false; _gizmo.Hot = Handle.None;
+        }
+        return stopped;
+    }
+
     // ---- the middle button (item 31): a drag moves the selected object freely, Ctrl+drag turns it freely --------------
     enum Free { None, Move, Turn }
     Free _free; Vector2 _freePress; RefPlacementEdit.Pose _freeStart; Vector3 _freeFacing; bool _freeMoved;

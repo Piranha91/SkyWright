@@ -557,6 +557,12 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     internal bool Vsync => _vsync;
 
+    /// <summary>A drag the view can no longer finish (its button's release goes to another window) stops and says so.</summary>
+    void StopDrag()
+    {
+        if (_input.CancelDrag()) Shell.SetBanner("The drag stopped: the view lost the mouse. Nothing was staged.");
+    }
+
     void OnViewMessage(int msg, int x, int y, IntPtr wParam)
     {
         _messages++;
@@ -593,7 +599,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 WheelZoom(new Vector2(pt.X, pt.Y), (short)((wParam.ToInt64() >> 16) & 0xFFFF) / 120f);
                 break;
             }
-            case 0x0008: _viewState.OnFocusLost(); _held.Clear(); break;          // WM_KILLFOCUS: a held key's release will not come
+            case 0x0008:                                                     // WM_KILLFOCUS: a held key's release will not come
+                _viewState.OnFocusLost(); _held.Clear(); StopDrag(); break;
+            case 0x0215: StopDrag(); break;                                  // WM_CAPTURECHANGED: another window took the mouse
             case 0x101:                                                      // WM_KEYUP
                 _held.Remove((int)wParam.ToInt64());
                 _viewState.OnKey((int)wParam.ToInt64(), down: false, repeat: false);

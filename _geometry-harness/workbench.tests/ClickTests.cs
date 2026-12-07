@@ -240,6 +240,27 @@ public class ClickTests
     }
 
     [Fact]
+    public void A_drag_that_loses_the_mouse_stops_stages_nothing_and_the_next_press_works()
+    {
+        // correction 6: Alt+Tab in a middle drag left it running, so every later left press was ignored
+        var (input, s, _, a, _) = Scene();
+        input.Select(a.Ref.RefKey);
+        input.OnMiddlePress(new Vector2(1000, 2000), turn: false);
+        input.OnMiddleMove(new Vector2(1100, 2000));
+        Assert.True(input.CancelDrag());
+        input.OnMiddleRelease(new Vector2(1200, 2000));                   // a late release changes nothing
+        Assert.Empty(s.Pending);
+        Assert.Equal(1000f, s.Current(a.Ref.RefKey).Position.X, 2);
+        input.OnPress(new Vector2(1090, 2000));                            // a left drag on the arrow, also cut short
+        input.OnMove(new Vector2(1130, 2000));
+        Assert.True(input.CancelDrag());
+        Assert.Empty(s.Pending);
+        Assert.False(input.CancelDrag());                                  // nothing left running
+        Click(input, new Vector2(1090, 2000), new Vector2(1110, 2000), new Vector2(1130, 2000), new Vector2(1140, 2000));
+        Assert.Single(s.Pending);                                          // the next drag stages as usual
+    }
+
+    [Fact]
     public void A_drag_on_the_arrow_past_the_click_slop_stages_one_move_along_it()
     {
         // The positive control: the same handle and the same harness do stage an edit once the press really moves.
