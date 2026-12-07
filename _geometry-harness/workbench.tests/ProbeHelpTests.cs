@@ -171,7 +171,7 @@ public sealed class ProbeHelpTests
                 {
                     new CheckStatus("geometry.bos-overlay", "not-applicable", null, "the configuration lists no overlay (BOS ini) files."),
                     new CheckStatus("environment.occlusion", "unsupported", null, "no natural-defect occlusion detector exists to adapt."),
-                    new CheckStatus("environment.generated-output-regeneration", "manual", null, "regenerating LOD is outside the controller's scope."),
+                    new CheckStatus("environment.generated-output-regeneration", "manual", null, "after a load order change, generate LOD, occlusion and patcher output again yourself (for example with DynDOLOD or Synthesis); SkyWright does not run those tools."),
                     new CheckStatus("geometry.object-overlap", "blocked", null, "it needs the game running") { Execution = "blocked(tool-missing)" },
                     new CheckStatus("geometry.object-overlap", "rejected", null, "exit-nonzero: the emit has no rows") { Execution = "rejected(exit-nonzero)" },
                 })
@@ -199,7 +199,9 @@ public sealed class ProbeHelpTests
         Assert.Equal("Wrongly hidden objects (experimental): cannot be checked yet", seen[1].Text);
         Assert.Equal("No natural-defect occlusion detector exists to adapt.", tips[1]);
         Assert.Equal("Generated files to rebuild: a step done by hand", seen[2].Text);
-        Assert.Equal("Regenerating LOD is outside the controller's scope.", tips[2]);
+        // data/check-registry.json's unsupportedReason, the sentence a real scan shows (correction 8: the made-up
+        // "outside the controller's scope" this test used to draw is in no live data)
+        Assert.Equal("After a load order change, generate LOD, occlusion and patcher output again yourself (for example with DynDOLOD or Synthesis); SkyWright does not run those tools.", tips[2]);
         // a line to act on keeps its whole sentence (what went wrong and what to try) and has no tooltip
         Assert.Null(tips[3]); Assert.Null(tips[4]);
         Assert.Equal("Overlapping objects: found no program to run: \"Overlapping objects\" could not run because its program is missing from this SkyWright folder. Reinstall SkyWright (or rebuild it, if you built it yourself), then check again.", seen[3].Text);

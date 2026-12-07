@@ -808,7 +808,7 @@ internal static class Shell
             try
             {
                 SceneDirector.Request(OcclusionRows.Request(witness, order,
-                    () => { CurrentRow = r; SetBanner("Saved observer camera.", "a scene preview of a possible witness; what the game does is not confirmed"); }));
+                    () => { CurrentRow = r; SetBanner("Saved observer camera.", "SkyWright's own drawing of the view from the camera the search saved; whether the game hides this object here is not confirmed in the game"); }));
             }
             catch (InvalidOperationException ex) { SetBanner(ex.Message); LastLanding = "refused: " + ex.Message; }
             return;
