@@ -188,11 +188,12 @@ internal sealed class Launcher : IAsyncDisposable
         foreach (var c in ScanPipeline.RegistryOrder(Registry()))
         {
             if (!ProbeKinds.Contains(c.Kind)) continue;
-            // held back by the registry: skipped, unless this scan ran it (one a modder may run on its own)
+            // held back by the registry: skipped, unless this scan ran it (one a modder may run on its own); its reason is
+            // the registry's own, and with none it is said only as held back (correction 4: no reason is made up here)
             if (c.Held && !(ran && RunChecks.Contains(c.Id, StringComparer.OrdinalIgnoreCase)))
             {
                 list.Add(new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe, HeldBypass,
-                    "Skipped: " + (ProbeNames.HeldWhy(c.Id) ?? "held back until it has been confirmed in the game") + "."));
+                    "Skipped: " + (ProbeNames.HeldWhy(c.Id) ?? "held back") + "."));
                 continue;
             }
             string? why = WhyNotHere(c) is null ? null : c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : "cannot run here";
