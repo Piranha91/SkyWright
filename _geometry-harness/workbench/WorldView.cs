@@ -334,7 +334,7 @@ internal static class WorldView
         + $"  [{o.Key}]  winner: {o.Winner}" + (o.Deleted ? "  [deleted]" : "") + (o.InitiallyDisabled ? "  [initially disabled]" : "");
 
     internal static string WorldspaceLabel(WorldspaceRow w) =>
-        $"Worldspace  {w.EditorId ?? "(no EditorID)"}" + (w.Name is { Length: > 0 } n ? $"  \"{n}\"" : "") + $"  [{w.Key}]  {w.CellCount:N0} cells  winner: {w.Winner}";
+        $"{w.EditorId ?? "(no EditorID)"}" + (w.Name is { Length: > 0 } n ? $"  \"{n}\"" : "") + $"  [{w.Key}]  {w.CellCount:N0} cells  winner: {w.Winner}";
 
     static TreeViewItem Node(string header, object? tag, Action<TreeViewItem>? fill = null)
     {
@@ -356,8 +356,12 @@ internal static class WorldView
     {
         Tree.Items.Clear();
         if (_index is not { } x) return;
-        foreach (var w in x.Worldspaces) Tree.Items.Add(Node(WorldspaceLabel(w), w, t => FillWorldspace(t, w)));
-        Tree.Items.Add(Node($"Interior cells  ({x.Interiors.Count:N0})", "interiors", t => FillBlocks(t, x.Interiors, interior: true)));
+        // two roots, as in xEdit's own tree: the worldspaces under one, the interior cells under the other
+        var worlds = Node($"Worldspaces  ({x.Worldspaces.Count:N0})", "worldspaces");
+        foreach (var w in x.Worldspaces) worlds.Items.Add(Node(WorldspaceLabel(w), w, t => FillWorldspace(t, w)));
+        worlds.IsExpanded = true;
+        Tree.Items.Add(worlds);
+        Tree.Items.Add(Node($"Interior Cells  ({x.Interiors.Count:N0})", "interiors", t => FillBlocks(t, x.Interiors, interior: true)));
     }
 
     static void FillWorldspace(TreeViewItem t, WorldspaceRow w)
@@ -560,7 +564,9 @@ internal static class WorldView
         try
         {
             bool interior = cell.Worldspace is null;
-            var top = interior ? Child(Tree, t => t is "interiors") : Child(Tree, t => t is WorldspaceRow w && string.Equals(w.Key, cell.Worldspace, StringComparison.OrdinalIgnoreCase));
+            var worlds = Child(Tree, t => t is "worldspaces");
+            if (!interior && worlds is not null) worlds.IsExpanded = true;
+            var top = interior ? Child(Tree, t => t is "interiors") : worlds is null ? null : Child(worlds, t => t is WorldspaceRow w && string.Equals(w.Key, cell.Worldspace, StringComparison.OrdinalIgnoreCase));
             if (top is null) return;
             top.IsExpanded = true;
             TreeViewItem? target;
