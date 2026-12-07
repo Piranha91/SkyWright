@@ -27,7 +27,9 @@ public sealed class CandidateProfileWriteTests : IDisposable
     string Data => Path.Combine(_root, "game", "Data");
     string Output => Path.Combine(_root, "output");
     string Work => Path.Combine(_root, "work");
-    string OrderFile => Path.Combine(_root, "candidate.json");
+    // the check's results carry their orders as a bundle does: plan.json naming the arms, candidates\ beside it
+    string Bundle => Path.Combine(_root, "bundle");
+    string OrderFile => Path.Combine(Bundle, "candidates", "candidate-01.json");
     static readonly ModKey Base = ModKey.FromNameAndExtension("OffMaster.esm");
     static readonly ModKey Sewers = ModKey.FromNameAndExtension("Sewers.esp");
     static readonly FormKey Ref = new(Sewers, 0x802);
@@ -71,9 +73,15 @@ public sealed class CandidateProfileWriteTests : IDisposable
         File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), new[] { "OffMaster.esm", "Sewers.esp" });
         File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "Sewers.esp" });
         File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "-SewersMod", "+BaseMod" });
-        // the check's load order: both on
-        new CandidateFile(ConfigurationIdentity.CurrentSchema, "baseline", "Test Drive", new[] { "OffMaster.esm", "Sewers.esp" },
+        // the check's load order: both on (Sewers.esp added by the check); its baseline: the profile without the selection
+        new CandidateFile(ConfigurationIdentity.CurrentSchema, "combined", "Test Drive", new[] { "OffMaster.esm", "Sewers.esp" },
             new[] { "SewersMod", "BaseMod" }, Array.Empty<string>(), null).Write(OrderFile);
+        new CandidateFile(ConfigurationIdentity.CurrentSchema, "without-selection", "Test Drive", new[] { "OffMaster.esm" },
+            new[] { "BaseMod" }, Array.Empty<string>(), null).Write(Path.Combine(Bundle, "candidates", "candidate-00-baseline.json"));
+        File.WriteAllText(Path.Combine(Bundle, "plan.json"), """
+            {"arms": [{"armId": "baseline", "kind": "baseline", "candidateFile": "candidate-00-baseline.json"},
+                      {"armId": "combined", "kind": "combined", "candidateFile": "candidate-01.json"}]}
+            """);
     }
 
     static void PutCell(SkyrimMod mod, Cell cell)
@@ -250,6 +258,31 @@ public sealed class CandidateProfileWriteTests : IDisposable
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
         Assert.Equal("the load order of profile 'Test Drive' changed since the check (OffMaster.esm switched off), so nothing was written; run the check again, then write.", ex.Message);
         Assert.False(File.Exists(PatchPath));
+    }
+
+    /// <summary>Round 3, point 1: the check measured OffMaster.esm (the profile had it on), and the modder unticked it before
+    /// opening the results. It is not a plugin the check added, so the write is refused; worked out from the profile as it was
+    /// at opening, it counted as added and the write went ahead from a winner the game no longer loads.</summary>
+    [Fact]
+    public async Task A_plugin_the_check_measured_and_the_modder_unticked_before_opening_the_results_refuses_the_write()
+    {
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "OffMaster.esm", "Sewers.esp" });
+        var target = Opened();
+        Assert.Null(target.WriteRefusal);
+        Assert.Equal(new[] { "Sewers.esp" }, target.AddedByCheck!);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
+        Assert.Equal("the load order of profile 'Test Drive' changed since the check (OffMaster.esm switched off), so nothing was written; run the check again, then write.", ex.Message);
+        Assert.False(File.Exists(PatchPath));
+    }
+
+    /// <summary>Round 3, point 1: results with no baseline order to compare with open with writes off.</summary>
+    [Fact]
+    public void Results_that_do_not_record_what_the_check_added_open_with_writes_off()
+    {
+        File.Delete(Path.Combine(Bundle, "plan.json"));
+        var target = Opened();
+        Assert.Null(target.OrderProfileDir);
+        Assert.Equal("these results do not record which plugins the check added (no baseline load order beside candidate-01.json), so writes are off for these results; run the check again to write on them.", target.WriteRefusal);
     }
 
     /// <summary>Switching on the mod the check added (MO2 had it off) is no change from the check's order: the write goes ahead.</summary>

@@ -13,8 +13,9 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     internal string? OrderProfileDir { get; init; }
     /// <summary>The check's plugins in its load order (the arm's candidate file), when the session reads records on it.</summary>
     internal IReadOnlyList<string>? CheckPlugins { get; init; }
-    /// <summary>Of <see cref="CheckPlugins"/>, those the profile did not load when the results were opened: the plugins the
-    /// check itself added (a mod MO2 has switched off).</summary>
+    /// <summary>Of <see cref="CheckPlugins"/>, those the check itself added to the profile (the selected mods): the opened
+    /// arm's plugins less the bundle's baseline arm's, as the bundle records them (round 3, point 1), never the profile as it
+    /// is when the results are opened.</summary>
     internal IReadOnlySet<string>? AddedByCheck { get; init; }
     /// <summary>Why writes are off for the open results (their load order could not be staged), in one sentence; null when
     /// they are not. Every write is refused with it (<see cref="WriteGate"/>).</summary>
@@ -33,7 +34,7 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
         // the order is staged over the profile's own files (its implicit plugins among them): only the profile the check ran on
         if (!string.Equals(cand.BaseProfile, Profile, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"these results were checked on profile '{cand.BaseProfile}', not on the open profile '{Profile}', {off}; open profile '{cand.BaseProfile}' on the Start page to write on them.");
-        var own = OwnLoadOrder().OrderedPaths.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = AddedInBundle(orderFile, cand, off);
         string staged;
         try { staged = CandidateProfile.Stage(orderFile, OwnProfileDir, workDir); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -42,8 +43,35 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
         {
             OrderProfileDir = staged,
             CheckPlugins = cand.Plugins.ToList(),
-            AddedByCheck = cand.Plugins.Where(p => !own.Contains(p)).ToHashSet(StringComparer.OrdinalIgnoreCase),
+            AddedByCheck = added,
         };
+    }
+
+    /// <summary>The plugins the check added to the profile: those of the arm the results opened on (<paramref name="cand"/>)
+    /// that the baseline arm, the profile without the selected mods, does not load. The baseline's candidate file sits beside
+    /// <paramref name="orderFile"/>, named by the plan one folder up (a bundle's <c>plan.json</c> and <c>candidates\</c>).</summary>
+    static HashSet<string> AddedInBundle(string orderFile, HarnessShared.CandidateFile cand, string off)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(orderFile))!;
+        var plan = Path.Combine(Path.GetDirectoryName(dir) ?? dir, "plan.json");
+        string? baseFile = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(plan));
+            var arms = doc.RootElement.GetProperty("arms").EnumerateArray().ToList();
+            var b = arms.FirstOrDefault(a => a.TryGetProperty("kind", out var k) && k.GetString() == "baseline");
+            if (b.ValueKind != JsonValueKind.Object) b = arms.FirstOrDefault(a => a.TryGetProperty("armId", out var id) && id.GetString() == "baseline");
+            if (b.ValueKind == JsonValueKind.Object && b.TryGetProperty("candidateFile", out var cf) && cf.GetString() is { Length: > 0 } name)
+                baseFile = Path.Combine(dir, name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException) { }
+        string noRecord = $"these results do not record which plugins the check added (no baseline load order beside {Path.GetFileName(orderFile)}), {off}; run the check again to write on them.";
+        if (baseFile is null || !File.Exists(baseFile)) throw new InvalidOperationException(noRecord);
+        IReadOnlyList<string> baseline;
+        try { baseline = HarnessShared.CandidateFile.Read(baseFile).Plugins; }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException) { throw new InvalidOperationException(noRecord); }
+        var inBase = baseline.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return cand.Plugins.Where(p => !inBase.Contains(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Null when a write may go ahead, else the one sentence refusing it (round 2, point 2). A session on the
