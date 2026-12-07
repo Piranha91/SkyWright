@@ -310,6 +310,13 @@ public sealed class PipelineViewRenderTests
 
     static IEnumerable<string> Texts(DependencyObject d)
     {
+        // a tube's status row draws its words and its clock side by side (round 3, point 9): read as the one line it shows
+        if (d is Grid { Name: PipelineView.StatusRowName } row)
+        {
+            var line = string.Concat(row.Children.OfType<TextBlock>().Select(b => b.Text));
+            if (line.Length > 0) yield return line;
+            yield break;
+        }
         if (d is TextBlock t && t.Text.Length > 0) yield return t.Text;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
             foreach (var s in Texts(VisualTreeHelper.GetChild(d, i))) yield return s;

@@ -466,6 +466,18 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.True(StartPage.For(running: false, done: true, clashes: 0, one: true, null).MainEnabled);
     }
 
+    /// <summary>Round 3, point 9: a running tube keeps its clock whole; the words before it may shorten, a time to compare
+    /// with after it goes to the tooltip.</summary>
+    [Fact]
+    public void A_running_tubes_clock_is_split_from_the_words_that_may_shorten()
+    {
+        Assert.Equal(("measuring with the mod (1 of 3)", "0:12"), ScanPipeline.SplitClock("measuring with the mod (1 of 3) · 0:12"));
+        Assert.Equal(("without Skyrim Sewers 4", "1:05"), ScanPipeline.SplitClock("without Skyrim Sewers 4 · 1:05 · usually about 2:00"));
+        Assert.Equal(("", "0:08"), ScanPipeline.SplitClock("0:08"));
+        Assert.Equal(("skipped, held back", (string?)null), ScanPipeline.SplitClock("skipped, held back"));
+        Assert.Equal(("reading what your mods change", "1:02:03"), ScanPipeline.SplitClock("reading what your mods change · 1:02:03"));
+    }
+
     [Fact]
     public void InsideTheSweepALaneWithNoRealCounterIsWorkingWithoutALevel()
     {

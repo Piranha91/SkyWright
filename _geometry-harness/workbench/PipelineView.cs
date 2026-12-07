@@ -37,12 +37,15 @@ internal static class PipelineView
 
     internal static UIElement Element => Root;
 
+    /// <summary>The name of a tube's status row (its words and its clock), for reading the line it shows.</summary>
+    internal const string StatusRowName = "TubeStatus";
+
     sealed class Tube
     {
         internal required Border Shell;
         internal required ColumnDefinition FillCol, WorkCol, RestCol;
         internal required Rectangle FillRect, WorkRect;
-        internal required TextBlock Name, Status;
+        internal required TextBlock Name, Status, Clock;
         internal required Border Pill;
         internal ToggleButton? Switch;
         internal bool Rev, Lane;
@@ -284,7 +287,8 @@ internal static class PipelineView
         g.Children.Add(new Border
         {
             Background = B(Theme.Back), Padding = new Thickness(12, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = label, FontSize = 12, Foreground = B(Theme.Dim), TextTrimming = TextTrimming.CharacterEllipsis },
+            // its whole label in its own tooltip when the row trims it (round 3, point 9)
+            Child = new TextBlock { Text = label, FontSize = 12, Foreground = B(Theme.Dim), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = label },
         });
         if (switchFor is not null) g.Children.Add(MakeSwitch(switchFor, false, h));
         return g;
@@ -331,7 +335,14 @@ internal static class PipelineView
         // the name stays whole (correction 10): the status gives way, trimmed, with its whole words in its tooltip
         var nameText = new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, FontSize = lane ? 11 : 13, VerticalAlignment = VerticalAlignment.Center };
         var status = new TextBlock { FontSize = lane ? 11 : 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        var pill = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 1, 9, 1), VerticalAlignment = VerticalAlignment.Center, Child = status,
+        // the running clock keeps its own column (round 3, point 9): the words before it shorten, the clock never does
+        var clock = new TextBlock { FontSize = lane ? 11 : 12, VerticalAlignment = VerticalAlignment.Center, Foreground = B("#FFFFFF") };
+        var statusRow = new Grid { Name = StatusRowName };
+        statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(clock, 1);
+        statusRow.Children.Add(status); statusRow.Children.Add(clock);
+        var pill = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 1, 9, 1), VerticalAlignment = VerticalAlignment.Center, Child = statusRow,
                                 HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
         var words = new Grid { Margin = new Thickness(lane ? 12 : 14, 0, lane ? 12 : 14, 0) };
         words.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -343,7 +354,7 @@ internal static class PipelineView
         g.Children.Add(shell); g.Children.Add(words);
         ToggleButton? sw = null;
         if (switchFor is not null) { sw = MakeSwitch(switchFor, lane, h); g.Children.Add(sw); }
-        var tube = Tubes[id] = new Tube { Shell = shell, FillCol = fill, WorkCol = work, RestCol = rest, FillRect = fillRect, WorkRect = workRect, Name = nameText, Status = status, Pill = pill, Switch = sw, Rev = rev, Lane = lane, Notches = notches };
+        var tube = Tubes[id] = new Tube { Shell = shell, FillCol = fill, WorkCol = work, RestCol = rest, FillRect = fillRect, WorkRect = workRect, Name = nameText, Status = status, Clock = clock, Pill = pill, Switch = sw, Rev = rev, Lane = lane, Notches = notches };
         notches.SizeChanged += (_, _) => PlaceNotches(tube);
         return g;
     }
@@ -380,10 +391,14 @@ internal static class PipelineView
         if (t.Shell.BorderThickness.Left >= 2) t.Shell.BorderBrush = B(state switch { "done" => Fill, "active" => Blue, _ => Grey });
         // a check left part done (the sweep comes back to it) keeps a readable name over its fill
         t.Name.Foreground = B(ready ? Theme.Text : state == "wait" ? (k > 0 ? Theme.Text : Theme.Dim) : "#FFFFFF");
-        t.Status.Text = status;
+        var (words, clock) = ScanPipeline.SplitClock(status);
+        t.Status.Text = words;
+        t.Clock.Text = clock is null ? "" : words.Length == 0 ? clock : " · " + clock;
+        t.Clock.Visibility = clock is null ? Visibility.Collapsed : Visibility.Visible;
         t.Pill.ToolTip = status.Length == 0 ? null : status;              // its whole words when the tube trims them
         t.Status.Foreground = B(pill is not null ? Amber : failed ? "#F28B82" : state == "wait" ? Theme.Dim : "#FFFFFF");
         t.Status.FontWeight = pill is not null ? FontWeights.SemiBold : FontWeights.Normal;
+        t.Clock.Foreground = t.Status.Foreground;
         t.Pill.Background = pill is not null ? B(Theme.Back) : Brushes.Transparent;
         t.Pill.Padding = pill is not null ? new Thickness(9, 1, 9, 1) : new Thickness(0);
         t.Pill.Visibility = status.Length == 0 ? Visibility.Collapsed : Visibility.Visible;

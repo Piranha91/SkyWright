@@ -555,5 +555,15 @@ internal static class ScanPipeline
     internal static string? TimeToCompare(double? usual, double? without) =>
         usual is { } u ? $"usually about {Clock(u)}" : without is { } x and > 0 ? $"{Clock(x)} without the mod" : null;
 
+    /// <summary>A tube's status split for drawing (round 3, point 9): the words before its clock, which may shorten, and the
+    /// clock, which stays whole; words after the clock (a time to compare with) are left to the tooltip, which holds the
+    /// whole status. No clock: the whole status, and null.</summary>
+    internal static (string Words, string? Clock) SplitClock(string status)
+    {
+        var parts = status.Split(" · ");
+        int at = Array.FindLastIndex(parts, p => System.Text.RegularExpressions.Regex.IsMatch(p, @"^\d+:\d{2}(:\d{2})?$"));
+        return at < 0 ? (status, null) : (string.Join(" · ", parts[..at]), parts[at]);
+    }
+
     internal static string Clock(double seconds) => TimeSpan.FromSeconds(Math.Max(0, Math.Round(seconds))).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);
 }
