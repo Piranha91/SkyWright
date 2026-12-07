@@ -273,6 +273,12 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal(15, collecting.Done);
         Assert.InRange(ScanPipeline.Bar(collecting), 0.9, 0.99);
         Assert.Equal(1, ScanPipeline.Bar(collecting with { Phase = "done", CollectState = "done" }));
+        // correction 12: a one-check scan's percent moves with its check's fill, not only when it is done
+        var one = collecting with { Phase = "checking", CollectState = "waiting", Planned = 1, Done = 0,
+            Checks = new[] { new PipeCheck("geometry.object-overlap", "Overlapping objects", true, "running", new PipeRun("done", 10), new PipeRun("running", 5, 0.5), null) } };
+        Assert.InRange(ScanPipeline.Bar(one), 0.4, 0.6);                  // getting ready (1) + 0.75 of the check's tube, of 3 shares
+        Assert.Equal("reading the mods", Loading.Short("Reading the mods · 12 of 80 plugins"));
+        Assert.Equal("loading cell 001D98:SkyrimSewers.esp", Loading.Short("Loading cell 001D98:SkyrimSewers.esp. | it takes a moment"));
     }
 
     [Fact]

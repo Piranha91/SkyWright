@@ -496,7 +496,17 @@ internal static class ScanPipeline
 
     /// <summary>The top strip's bar: the scan's steps done of its steps, a step being each planned check and, last,
     /// collecting the results (so the bar is not full while the results are still being collected).</summary>
-    internal static double Bar(PipeModel m) => m.Planned == 0 ? 0 : (double)(m.Done + (m.CollectState == "done" ? 1 : 0)) / (m.Planned + 1);
+    /// <summary>The top strip's level (correction 12): getting ready, each planned check and collecting the results are one
+    /// share each, and each moves on the real counters the rows use (the getting-ready parts done, each check's fill), so a
+    /// one-check scan's percent moves while its check runs.</summary>
+    internal static double Bar(PipeModel m)
+    {
+        if (m.Planned == 0 && m.Phase != "preparing") return m.Phase == "done" ? 1 : 0;
+        double prep = m.Phase == "ready" ? 0 : m.Phase == "preparing" ? Math.Clamp(m.PrepPart / (double)PipeModel.PrepWords.Length, 0, 1) : 1;
+        double checks = m.Checks.Where(c => c.State != "bypass").Sum(c => Fill(c).Level);
+        double collect = m.CollectState == "done" ? 1 : 0;
+        return Math.Clamp((prep + Math.Min(checks, m.Planned) + collect) / (m.Planned + 2), 0, 1);
+    }
 
     /// <summary>The top strip's line: where the scan is and its time since it started (not the time in the current step).</summary>
     internal static string TopLine(PipeModel m) => m.Phase switch

@@ -63,12 +63,21 @@ internal static class Loading
         if (top is null) { _strip.Visibility = Visibility.Collapsed; Bar.IsIndeterminate = false; return; }
         _strip.Visibility = Visibility.Visible;
         int others = jobs.Count - 1;
-        What.Text = top.What + (others > 0 ? $"   (and {others} more)" : "");
+        // what else is loading is named, not counted: "(and 2 more)" said nothing (correction 12); the tooltip has each one's line
+        What.Text = top.What + (others > 0 ? "   · also " + string.Join(", ", jobs.Skip(1).Select(j => Short(j.What))) : "");
         _strip.ToolTip = string.Join(Environment.NewLine, jobs.Select(j => j.What + (j.Fraction is { } f ? $" — {f:P0}" : "")));
         Bar.IsIndeterminate = top.Fraction is null;
         if (top.Fraction is { } v) Bar.Value = v;
         Percent.Text = top.Fraction is { } p ? $"{p:P0}" : "";
         Percent.Visibility = top.Fraction is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>Another load's line, as the strip names it beside the first: its words up to the first " · ", ": " or " | ".</summary>
+    internal static string Short(string what)
+    {
+        int cut = new[] { " · ", ": ", " | " }.Select(m => what.IndexOf(m, StringComparison.Ordinal)).Where(i => i > 0).DefaultIfEmpty(what.Length).Min();
+        var s = what[..cut].Trim().TrimEnd('.');
+        return s.Length > 0 ? char.ToLowerInvariant(s[0]) + s[1..] : s;
     }
 
     static void OnUi(Action act)
