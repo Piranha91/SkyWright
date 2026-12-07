@@ -259,7 +259,9 @@ internal static class Theme
       </Setter.Value>
     </Setter>
   </Style>
-  <Style TargetType="ToolTip"><Setter Property="Background" Value="#2D2D30"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/></Style>
+  <Style TargetType="ToolTip"><Setter Property="Background" Value="#2D2D30"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/>
+    <!-- a text tooltip wraps instead of running off the screen (the reasons behind a "?"); an element keeps its own layout -->
+    <Setter Property="ContentTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" MaxWidth="520"/></DataTemplate></Setter.Value></Setter></Style>
   <Style TargetType="ContextMenu"><Setter Property="Background" Value="#252526"/><Setter Property="Foreground" Value="#E6E6E6"/><Setter Property="BorderBrush" Value="#55555C"/>
     <!-- the default (Aero2) template without its light icon gutter and divider, which showed as a light line inside the
          border; the same shadow, border, scroll area and item margin, so the menu keeps its size and its entries' place -->
