@@ -217,7 +217,7 @@ internal static class FindingWords
     /// <summary>A row's kind of issue as the lists head its section, in a modder's words (item 28).</summary>
     internal static string KindTitle(string kind) => kind.Split('@')[0] switch
     {
-        "STATE-CONTACT" => "Sunk or floating after a switch flips",
+        "STATE-CONTACT" => "Sunk or floating after objects switch on",
         "CLOBBERED" => "Navmesh changed by two mods",
         "EDGE-IDX" => "Navmesh edges linked to a triangle that is not there",
         "EDGE-NOMATCH" => "Navmesh edges linked where they do not line up",

@@ -301,7 +301,7 @@ public sealed class ReviewSpeedPart2Round2Tests
         Assert.Equal("navmesh 04C167:Skyrim.esm  ·  Skyrim.esm / SkyrimSewers.esp", FindingWords.Participants(F("EDGE-IDX", "Skyrim.esm", "SkyrimSewers.esp",
             "navmesh 04C167:Skyrim.esm in KatariahExterior01 (ext) edge-links 10C67D:Skyrim.esm triangle 471 of 432", "04C167:Skyrim.esm")));
         Assert.Equal("00099B:ccbgssse001-fish.esm", FindingWords.Participants(F("NoLine", "", "", "NoLine: 00099B:ccbgssse001-fish.esm (): on walkable ground", "00099B:ccbgssse001-fish.esm")));
-        Assert.Equal("Sunk or floating after a switch flips", FindingWords.KindTitle("STATE-CONTACT@2BA380:SurWR.esp@Unknown"));
+        Assert.Equal("Sunk or floating after objects switch on", FindingWords.KindTitle("STATE-CONTACT@2BA380:SurWR.esp@Unknown"));
         Assert.Equal("Overlap", FindingWords.KindTitle("OVERLAP"));
         Assert.Equal("Light gone", FindingWords.KindTitle("LIGHT-GONE"));
         // correction 5: a row naming no object and no mods is named by its kind and a short identifier, not its sentence
