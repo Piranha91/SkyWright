@@ -88,6 +88,23 @@ public class ClickTests
     }
 
     [Fact]
+    public void A_click_on_the_selected_object_off_its_handle_deselects_it_and_a_second_click_selects_it_again()
+    {
+        // Piranha's items 6 and 24: with no bare ground to click, a click and release on the selected object deselects it
+        var (input, s, g, a, _) = Scene();
+        input.Select(a.Ref.RefKey);
+        var onBody = new Vector2(965, 2015);
+        input.OnPress(onBody);
+        Assert.Equal(Handle.None, g.Hot);           // the press is on the object, not on its handle
+        input.OnRelease(new Vector2(966, 2016));
+        Assert.True(s.Selected is null, $"a click on the selected object left {s.Selected} selected");
+        Assert.Null(g.Centre);
+        Assert.Empty(s.Pending);
+        Click(input, onBody);
+        Assert.Equal(a.Ref.RefKey, s.Selected);
+    }
+
+    [Fact]
     public void A_drag_on_the_arrow_past_the_click_slop_stages_one_move_along_it()
     {
         // The positive control: the same handle and the same harness do stage an edit once the press really moves.

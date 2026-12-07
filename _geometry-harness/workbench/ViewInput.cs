@@ -93,7 +93,9 @@ internal sealed class ViewInput
     void SelectAt(Vector2 px)
     {
         var hit = _pick(px);
-        if (hit?.Shape is { Kind: PickKind.Ref } sh && _session.IsDrawn(sh.Ref.RefKey)) Select(sh.Ref.RefKey);
+        // a click on the selected object itself (off its handle) deselects it: there may be no bare ground or sky to click
+        // (Piranha's items 6 and 24)
+        if (hit?.Shape is { Kind: PickKind.Ref } sh && _session.IsDrawn(sh.Ref.RefKey)) Select(sh.Ref.RefKey == _session.Selected ? null : sh.Ref.RefKey);
         else Select(null);
     }
 
