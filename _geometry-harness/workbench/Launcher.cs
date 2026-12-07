@@ -373,27 +373,33 @@ internal sealed class Launcher : IAsyncDisposable
     /// <summary>What a restore says when no profile was saved: a first start, which the window does not mention.</summary>
     internal const string NothingToRestore = "no saved instance to restore.";
 
+    /// <summary>Everything the last restore did, one clause each: the Start line's tooltip (the line itself is short).</summary>
+    internal string? RestoreDetail { get; private set; }
+
     internal async Task<string> RestoreAsync()
     {
+        RestoreDetail = null;
         SettingsNote = LauncherSettings.CannotWrite(SettingsPath);
         var (s, why) = LauncherSettings.Load(SettingsPath);
         if (why is not null) { SettingsNote = why; return why; }
         var gone = GoneEngineNote(s);                                 // read before anything is written back
         if (s?.Instance is null) { SettingsNote ??= gone; return gone ?? NothingToRestore; }
         var said = new List<string>();
+        var refused = new List<string>();   // every refusal is on the short line too, never only in its tooltip
         // the view's Weather choice, before any scene opens (a weather this order lacks is said when the scene opens)
         if (s.Weather is not null)
         {
             try { WeatherChoice.Set(s.Weather); said.Add($"weather {s.Weather}"); }
-            catch (InvalidOperationException ex) { said.Add("the saved weather was not set: " + ex.Message.TrimEnd('.')); }
+            catch (InvalidOperationException ex) { refused.Add("the saved weather was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); }
         }
         if (s.Clouds is bool clouds) { WeatherChoice.SetClouds(clouds); said.Add(clouds ? "clouds shown" : "clouds hidden"); }
         try { said.Add(await OpenProfileAsync("free", s.Instance, s.Profile, s.Game)); }
         catch (InvalidOperationException ex) { SettingsNote ??= gone; return "the saved instance could not be opened: " + ex.Message + (gone is null ? "" : " " + gone); }
-        if (s.Output is not null) { try { said.Add(SetOutput(s.Output)); } catch (InvalidOperationException ex) { said.Add("the saved Output Folder was not set: " + ex.Message.TrimEnd('.')); } }
-        if (s.WorkFolder is not null) { try { said.Add(SetWorkFolder(s.WorkFolder)); } catch (InvalidOperationException ex) { said.Add("the saved Work Folder was not set: " + ex.Message.TrimEnd('.')); } }
-        if (gone is not null) { SettingsNote ??= gone; said.Add(gone.TrimEnd('.')); }
-        return "restored from the last session: " + string.Join("; ", said);
+        if (s.Output is not null) { try { said.Add(SetOutput(s.Output)); } catch (InvalidOperationException ex) { refused.Add("the saved Output Folder was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); } }
+        if (s.WorkFolder is not null) { try { said.Add(SetWorkFolder(s.WorkFolder)); } catch (InvalidOperationException ex) { refused.Add("the saved Work Folder was not set: " + ex.Message.TrimEnd('.')); said.Add(refused[^1]); } }
+        if (gone is not null) { SettingsNote ??= gone; refused.Add(gone.TrimEnd('.')); said.Add(refused[^1]); }
+        RestoreDetail = "Restored from the last session: " + string.Join("; ", said) + ".";
+        return $"restored the last session: profile '{Profile}'" + string.Concat(refused.Select(r => "; " + r));
     }
 
     static string? GamePathFromIni(string inst)

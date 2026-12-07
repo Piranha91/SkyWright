@@ -227,6 +227,32 @@ public sealed class LauncherUiTests : IDisposable
     }
 
     [Fact]
+    public async Task A_restore_says_one_short_line_with_every_refusal_and_keeps_the_whole_account_for_its_tooltip()
+    {
+        // the Start line was one long sentence (opened profile..., its folders, the weather): it now names the profile,
+        // and a refusal stays on the line itself, never only in the tooltip
+        var inst = Path.Combine(_root, "inst"); var game = Path.Combine(_root, "game"); var mods = Path.Combine(_root, "mods"); var profiles = Path.Combine(_root, "profiles");
+        Directory.CreateDirectory(Path.Combine(game, "Data")); Directory.CreateDirectory(Path.Combine(mods, "Example")); Directory.CreateDirectory(Path.Combine(profiles, "Test Drive"));
+        Directory.CreateDirectory(inst);
+        File.WriteAllText(Path.Combine(profiles, "Test Drive", "modlist.txt"), "+Example\n");
+        File.WriteAllText(Path.Combine(inst, "ModOrganizer.ini"), $"[General]\nselected_profile=Test Drive\n[Settings]\nmod_directory={mods}\nprofiles_directory={profiles}\n");
+        var path = Path.Combine(_root, LauncherSettings.FileName);
+        var weather = WeatherChoice.Current;
+        try
+        {
+            Assert.Null(LauncherSettings.Save(path, new LauncherSettings(inst, "Test Drive", game, null, null)));
+            var l = new Launcher { SettingsPath = path };
+            Assert.Equal("restored the last session: profile 'Test Drive'", await l.RestoreAsync());
+            Assert.StartsWith("Restored from the last session: opened profile 'Test Drive'", l.RestoreDetail);
+
+            Assert.Null(LauncherSettings.Save(path, new LauncherSettings(inst, "Test Drive", game, null, null, Weather: "not a weather")));
+            var said = await new Launcher { SettingsPath = path }.RestoreAsync();
+            Assert.Equal("restored the last session: profile 'Test Drive'; the saved weather was not set: 'not a weather' is not a weather: choose Clear, This area's weather, or a weather of the load order", said);
+        }
+        finally { WeatherChoice.Set(weather); }
+    }
+
+    [Fact]
     public async Task WB_CONTROLLER_is_not_obeyed_and_the_window_says_so()
     {
         var path = Path.Combine(_root, LauncherSettings.FileName);

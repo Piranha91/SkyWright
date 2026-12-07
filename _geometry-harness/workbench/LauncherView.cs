@@ -97,9 +97,10 @@ internal static class LauncherView
     static Launcher L => Shell.Launcher;
 
     /// <summary>Put a sentence in the status line (the restore at start says what it restored).</summary>
-    internal static void Say(string s) => Status.Text = s;
+    /// <summary>The Start line; <paramref name="detail"/>, when given, is its tooltip (the line stays one short sentence).</summary>
+    internal static void Say(string s, string? detail = null) { Status.Text = s; Status.ToolTip = detail; }
 
-    static void Try(Func<string> act) { try { Status.Text = act(); } catch (InvalidOperationException ex) { Status.Text = ex.Message; } Fill(); }
+    static void Try(Func<string> act) { try { Say(act()); } catch (InvalidOperationException ex) { Say(ex.Message); } Fill(); }
     static void TrySetting(Func<string> act) { try { SettingsSays.Text = act(); } catch (InvalidOperationException ex) { SettingsSays.Text = ex.Message; } Fill(); }
 
     // the Settings tab: the Mod Organizer 2 fields, the folders and the editing switches; its own line says what a Set did
@@ -411,16 +412,16 @@ internal static class LauncherView
         if (L.RunTask is { IsCompleted: false })
         {
             // Stop counts only for a single press made after the page drew "Stop" for this scan
-            if (!StartPage.StopClickCounts(_stopDrawnAt, _pressAt ?? DateTime.UtcNow, _pressAt is null ? 1 : _pressCount)) { _pressAt = null; Status.Text = Launcher.JustStarted; return; }   // said, not silently ignored
+            if (!StartPage.StopClickCounts(_stopDrawnAt, _pressAt ?? DateTime.UtcNow, _pressAt is null ? 1 : _pressCount)) { _pressAt = null; Say(Launcher.JustStarted); return; }   // said, not silently ignored
             _pressAt = null;
             Try(() => L.Main(seenStop: true));
-            Status.Text = "";                                        // the line under the button says the scan was stopped
+            Say("");                                        // the line under the button says the scan was stopped
             return;
         }
         _pressAt = null;
         if (L.RunState == "done" && Clashes() is { Total: > 0 })
         {
-            try { Status.Text = Shell.ShowTab("Conflicts"); } catch (InvalidOperationException ex) { Status.Text = ex.Message; }
+            try { Say(Shell.ShowTab("Conflicts")); } catch (InvalidOperationException ex) { Say(ex.Message); }
             return;
         }
         Start();
@@ -432,12 +433,12 @@ internal static class LauncherView
         try
         {
             L.RunChecked();
-            Status.Text = "";
+            Say("");
             // the page's own sentence for Details, for this scan only
             _started = StartPage.StartedLine(L.RunChecks.Count, L.ScanMod ?? "the selected mod", L.RunFolder ?? "");
             _startedFolder = L.RunFolder;
         }
-        catch (InvalidOperationException ex) { Status.Text = ex.Message; }
+        catch (InvalidOperationException ex) { Say(ex.Message); }
         Fill();
     }
 
@@ -603,7 +604,7 @@ internal static class LauncherView
         ModScroll.BringIntoView();
         // after a scan with clashes the main button reads "Review N clashes": the sentence names "Check again" instead
         bool review = L.RunTask is not { IsCompleted: false } && L.RunState == "done" && Clashes() is { Total: > 0 };
-        Status.Text = StartPage.IncludeLine(L.ScanMod ?? "the mod", named, review);
+        Say(StartPage.IncludeLine(L.ScanMod ?? "the mod", named, review));
     }
 
     /// <summary>The page's buttons, lines and channel from the launcher's state now.</summary>
@@ -616,7 +617,7 @@ internal static class LauncherView
             Settings.Visibility = L.SettingsNote is null ? Visibility.Collapsed : Visibility.Visible;
             bool running = L.RunTask is { IsCompleted: false };
             // "Stop this check"'s sentence ("…; the rest of the scan goes on") is about a scan going on: gone once it has ended
-            if (!running && _stopSaid is { } ss) { if (Status.Text == ss) Status.Text = ""; _stopSaid = null; }
+            if (!running && _stopSaid is { } ss) { if (Status.Text == ss) Say(""); _stopSaid = null; }
             var ticked = L.Mods.Where(m => m.Selected).ToList();
             // every ticked mod, enabled or disabled, is checked together (the owner's option A for Include some)
             bool one = StartPage.CanStart(ticked.Count, L.Instance is not null);
