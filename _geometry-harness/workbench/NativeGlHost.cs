@@ -80,8 +80,8 @@ internal sealed class NativeGlHost : HwndHost
         {
             long l = lParam.ToInt64();
             int x = (short)(l & 0xFFFF), y = (short)((l >> 16) & 0xFFFF);
-            if (msg == 0x201) { SetFocus(_hwnd); SetCapture(_hwnd); _hoverFocus = IntPtr.Zero; }
-            if (msg == 0x202) ReleaseCapture();
+            if (msg is 0x201 or 0x207) { SetFocus(_hwnd); SetCapture(_hwnd); _hoverFocus = IntPtr.Zero; }
+            if (msg is 0x202 or 0x208) ReleaseCapture();
             if (msg == 0x200) HoverFocus();
             Message?.Invoke(msg, x, y, wParam);
         }

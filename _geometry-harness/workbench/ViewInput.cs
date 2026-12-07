@@ -37,6 +37,7 @@ internal sealed class ViewInput
 
     internal void OnPress(Vector2 px)
     {
+        if (_free != Free.None) return;                                  // the middle button is dragging
         _press = px; _moved = false;
         _dragHandle = _session.Selected is not null ? _gizmo.HitTest(px, _project) : Handle.None;
         if (_dragHandle == Handle.Eye) { _gizmo.Hot = Handle.Eye; return; }   // the eye only shows or hides the handle, at release
@@ -81,6 +82,79 @@ internal sealed class ViewInput
         }
         else if (!_moved && _dragHandle == Handle.None) SelectAt(px);   // a click on the handle itself keeps the selection
         _dragHandle = Handle.None; _gizmo.Hot = Handle.None;
+    }
+
+    // ---- the middle button (item 31): a drag moves the selected object freely, Ctrl+drag turns it freely --------------
+    enum Free { None, Move, Turn }
+    Free _free; Vector2 _freePress; RefPlacementEdit.Pose _freeStart; Vector3 _freeFacing; bool _freeMoved;
+
+    /// <summary>Degrees a free turn makes per pixel the mouse travels.</summary>
+    internal const float FreeTurnDegPerPx = 0.5f;
+
+    /// <summary>A middle press on the selected object's view starts a free move (or, with Ctrl, a free turn); it needs
+    /// no handle, and nothing is staged until the release.</summary>
+    internal void OnMiddlePress(Vector2 px, bool turn)
+    {
+        _free = Free.None;
+        if (_press is not null || _session.Selected is not { } key) return;
+        if (Locked() is { } why) { Refused?.Invoke(why); return; }
+        if (Holding()) { Refused?.Invoke("release Space (or the Original button) to edit; the view is showing originals"); return; }
+        _free = turn ? Free.Turn : Free.Move; _freePress = px; _freeMoved = false;
+        _freeStart = _session.Current(key);
+        _freeFacing = Vector3.Normalize(_ray(px).D);
+    }
+
+    internal void OnMiddleMove(Vector2 px)
+    {
+        if (_free == Free.None) return;
+        if (Vector2.Distance(_freePress, px) > ClickSlopPx) _freeMoved = true;
+        if (_freeMoved) _session.Preview(_session.Selected!.Value, FreePose(px));
+    }
+
+    /// <summary>The release stages the free move or turn as one edit; a press that did not move stages nothing.</summary>
+    internal void OnMiddleRelease(Vector2 px)
+    {
+        if (_free == Free.None) return;
+        if (Vector2.Distance(_freePress, px) > ClickSlopPx) _freeMoved = true;
+        var key = _session.Selected!.Value;
+        try
+        {
+            if (!_freeMoved) return;
+            try { _session.Stage(key, FreePose(px)); }
+            catch (InvalidOperationException) { _session.Preview(key, _session.Current(key)); throw; }
+            _gizmo.Centre = ToV(_session.Current(key).Position);
+            _afterSelect();
+        }
+        finally { _free = Free.None; }
+    }
+
+    /// <summary>A free move keeps the object on the plane through it that faces the eye as the press saw it, so it
+    /// follows the mouse; a free turn turns it about the upright by the mouse's sideways travel and tips it about the
+    /// view's horizontal by its up-and-down travel.</summary>
+    RefPlacementEdit.Pose FreePose(Vector2 to)
+    {
+        var s = _freeStart;
+        if (_free == Free.Turn)
+        {
+            var d = to - _freePress;
+            float spin = MoveRules.SnapTurn(-d.X * FreeTurnDegPerPx, AngleStep), tip = MoveRules.SnapTurn(d.Y * FreeTurnDegPerPx, AngleStep);
+            var rot = spin == 0 ? s.Rotation : RefPlacementEdit.Turned(s.Rotation, Vector3.UnitZ, float.DegreesToRadians(spin));
+            var across = Vector3.Cross(_freeFacing, Vector3.UnitZ);
+            if (tip != 0 && across.LengthSquared() > 1e-6f) rot = RefPlacementEdit.Turned(rot, across, float.DegreesToRadians(tip));
+            return s with { Rotation = rot };
+        }
+        var c = ToV(s.Position);
+        if (Meet(_ray(_freePress)) is not { } p0 || Meet(_ray(to)) is not { } p1) return s;
+        var np = c + (p1 - p0);
+        return MoveRules.Snap(s, s with { Position = new Vec3(np.X, np.Y, np.Z) }, SnapStep, 0f);
+
+        Vector3? Meet((Vector3 O, Vector3 D) r)
+        {
+            float den = Vector3.Dot(r.D, _freeFacing);
+            if (MathF.Abs(den) < 1e-6f) return null;
+            float t = Vector3.Dot(c - r.O, _freeFacing) / den;
+            return t <= 0 ? null : r.O + r.D * t;
+        }
     }
 
     /// <summary>Hide the handle's arrows and rings, or bring them back: its eye, or the H key (items 23 and 30).</summary>

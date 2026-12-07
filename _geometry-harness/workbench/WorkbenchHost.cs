@@ -571,12 +571,17 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             }
             case 0x201: OnPress(p); break;                                   // WM_LBUTTONDOWN
             case 0x202: OnRelease(p); break;                                 // WM_LBUTTONUP
+            case 0x207: _input.OnMiddlePress(p, turn: (wParam.ToInt64() & 0x8) != 0); break;   // WM_MBUTTONDOWN (MK_CONTROL: turn)
+            case 0x208:                                                      // WM_MBUTTONUP: one staged edit
+                try { _input.OnMiddleRelease(p); }
+                catch (InvalidOperationException ex) { Shell.SetBanner(ex.Message); }
+                break;
             case 0x204: _look = p; break;                                    // WM_RBUTTONDOWN
             case 0x205: _look = null; break;                                 // WM_RBUTTONUP
             case 0x200:                                                      // WM_MOUSEMOVE
                 if (_look is { } l && (wParam.ToInt64() & 0x2) != 0)
                 { _yaw = (_yaw + (p.X - l.X) * 0.15f + 360f) % 360f; _pitch = Math.Clamp(_pitch + (p.Y - l.Y) * 0.15f, -89f, 89f); _look = p; SyncCamera(); }
-                else OnMove(p);
+                else { OnMove(p); _input.OnMiddleMove(p); }
                 break;
             case 0x20A:                                                      // WM_MOUSEWHEEL: the point is in screen pixels
             {
@@ -633,7 +638,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     static string MessageName(int msg) => msg switch
     {
-        0x200 => "mousemove", 0x201 or 0x202 => "lbutton", 0x204 or 0x205 => "rbutton", 0x100 => "keydown", 0x101 => "keyup",
+        0x200 => "mousemove", 0x201 or 0x202 => "lbutton", 0x204 or 0x205 => "rbutton", 0x207 or 0x208 => "mbutton", 0x100 => "keydown", 0x101 => "keyup",
         0x000F => "paint", 0x0005 => "size", 0x0008 => "focus", 0x20A => "wheel", _ => "message",
     };
 
@@ -2849,7 +2854,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         noOthers.Click += (_, _) => { var s = AnswerNudge(false); Say(s); };
         NudgeChanged += () => yesOthers.Visibility = noOthers.Visibility = _question is null ? Visibility.Collapsed : Visibility.Visible;
         row.Children.Add(yesOthers); row.Children.Add(noOthers);
-        var snap = new ComboBox { Margin = new Thickness(4), ToolTip = "snap moves to a grid and turns to a step", ItemsSource = new[] { "no snap", "grid 1", "grid 8", "grid 32", "grid 128", "turn 5°", "turn 15°", "turn 45°" }, SelectedIndex = 0 };
+        var snap = new ComboBox { Margin = new Thickness(4), ToolTip = "snap moves to a grid and turns to a step. Drag the handle to move or turn along one axis; middle-drag moves the selected object freely, Ctrl+middle-drag turns it freely", ItemsSource = new[] { "no snap", "grid 1", "grid 8", "grid 32", "grid 128", "turn 5°", "turn 15°", "turn 45°" }, SelectedIndex = 0 };
         snap.SelectionChanged += (_, _) =>
         {
             var t = (string)snap.SelectedItem;

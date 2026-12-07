@@ -156,6 +156,71 @@ public class ClickTests
     }
 
     [Fact]
+    public void A_middle_drag_moves_the_selected_object_freely_and_stages_one_edit_at_release()
+    {
+        // item 31: no handle is needed; the object follows the mouse on the plane facing the eye (here, horizontal)
+        var (input, s, _, a, _) = Scene();
+        input.Select(a.Ref.RefKey);
+        input.OnMiddlePress(new Vector2(700, 900), turn: false);
+        input.OnMiddleMove(new Vector2(720, 930));
+        input.OnMiddleMove(new Vector2(740, 960));
+        Assert.Empty(s.Pending);                                          // a preview while held, nothing staged
+        Assert.NotNull(a.Meshes[0].ModelTransform);
+        input.OnMiddleRelease(new Vector2(750, 980));
+        var e = Assert.Single(s.Pending);
+        Assert.Equal(1050f, e.After.Position.X, 2);
+        Assert.Equal(2080f, e.After.Position.Y, 2);
+        Assert.Equal(300f, e.After.Position.Z, 2);
+        Assert.Equal(e.Before.Rotation, e.After.Rotation);
+    }
+
+    [Fact]
+    public void A_ctrl_middle_drag_turns_the_selected_object_freely_and_moves_it_nowhere()
+    {
+        var (input, s, _, a, _) = Scene();
+        input.Select(a.Ref.RefKey);
+        input.OnMiddlePress(new Vector2(10, 10), turn: true);
+        input.OnMiddleMove(new Vector2(50, 10));
+        input.OnMiddleRelease(new Vector2(70, 10));                       // 60 px sideways: 30° about the upright
+        var e = Assert.Single(s.Pending);
+        Assert.Equal(e.Before.Position, e.After.Position);
+        var want = RefPlacementEdit.Turned(e.Before.Rotation, Vector3.UnitZ, float.DegreesToRadians(-60 * ViewInput.FreeTurnDegPerPx));
+        Assert.Equal(want.Z, e.After.Rotation.Z, 4);
+        Assert.Equal(want.X, e.After.Rotation.X, 4);
+    }
+
+    [Fact]
+    public void A_middle_click_that_does_not_move_and_a_middle_drag_with_nothing_selected_stage_nothing()
+    {
+        var (input, s, _, a, _) = Scene();
+        input.OnMiddlePress(new Vector2(1000, 2000), turn: false);         // nothing selected
+        input.OnMiddleMove(new Vector2(1100, 2000));
+        input.OnMiddleRelease(new Vector2(1200, 2000));
+        Assert.Empty(s.Pending);
+        input.Select(a.Ref.RefKey);
+        input.OnMiddlePress(new Vector2(1000, 2000), turn: false);
+        input.OnMiddleRelease(new Vector2(1001, 2001));                   // within the click slop
+        Assert.Empty(s.Pending);
+        Assert.Equal(a.Ref.RefKey, s.Selected);
+    }
+
+    [Fact]
+    public void A_middle_drag_on_a_scene_that_takes_no_edits_is_refused_and_says_why()
+    {
+        var (input, s, _, a, _) = Scene();
+        string? said = null;
+        input.Refused = w => said = w;
+        input.Locked = () => "this scene is read-only";
+        input.Select(a.Ref.RefKey);
+        input.OnMiddlePress(new Vector2(1000, 2000), turn: false);
+        input.OnMiddleMove(new Vector2(1100, 2000));
+        input.OnMiddleRelease(new Vector2(1200, 2000));
+        Assert.Empty(s.Pending);
+        Assert.Equal("this scene is read-only", said);
+        Assert.Null(a.Meshes[0].ModelTransform);
+    }
+
+    [Fact]
     public void A_drag_on_the_arrow_past_the_click_slop_stages_one_move_along_it()
     {
         // The positive control: the same handle and the same harness do stage an edit once the press really moves.
