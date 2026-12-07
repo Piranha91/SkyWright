@@ -232,7 +232,7 @@ public sealed class ScanPipelineTests : IDisposable
         Rec("navownprobe-candidate-01", t + 12, null, parent: "ordersweep-x");
         var m = Read(t + 20);
         Assert.Equal("done", m.Checks.Single(c => c.Id == "geometry.placement-contact").With.State);
-        Assert.Equal("measuring (1 of 2)", m.Checks.Single(c => c.Id == "geometry.navmesh-ownership").With.Pass);
+        Assert.Equal("measuring with the mod (1 of 2)", m.Checks.Single(c => c.Id == "geometry.navmesh-ownership").With.Pass);
     }
 
     [Fact]
@@ -481,19 +481,19 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("done", seams.Without.State);
         Assert.Equal("running", seams.With.State);
         Assert.Null(seams.With.Fraction);                         // a plugin read is not the probe's work: no level
-        Assert.Equal("measuring (1 of 3)", seams.With.Pass);
+        Assert.Equal("measuring with the mod (1 of 3)", seams.With.Pass);
         // correction 8: each of the sweep's runs says what it does (OrderSweep: measure, measure again without, compare)
-        Assert.Equal("measuring again without the mod (2 of 3)", ScanPipeline.PassWords(2, 3, null));
+        Assert.Equal("measuring again without it (2 of 3)", ScanPipeline.PassWords(2, 3, null));
         Assert.Equal("comparing the two (3 of 3)", ScanPipeline.PassWords(3, 3, 1));
         Assert.Equal("comparing the two (2 of 2)", ScanPipeline.PassWords(2, 2, null));
-        Assert.Equal("load order 2 of 2, measuring again without the mod (2 of 3)", ScanPipeline.PassWords(5, 6, 2));
+        Assert.Equal("load order 2 of 2, measuring again without it (2 of 3)", ScanPipeline.PassWords(5, 6, 2));
         Assert.Equal("run 2 of 5", ScanPipeline.PassWords(2, 5, null));
         Assert.Equal("done", m.Checks.Single(c => c.Id == "loadability.masters-and-order").State);   // the ledger accepts scopeprobe's exit 1
         Assert.Equal("waiting", m.Checks.Single(c => c.Id == "environment.water-boundaries").With.State);
         Assert.Equal("bypass", m.Checks.Single(c => c.Id == "geometry.bos-overlay").State);
         Assert.Equal("Check 5 of 15 · Gaps in the landscape · 5:02 so far", ScanPipeline.TopLine(m));
-        Assert.Equal($"with {Mod} · measuring (1 of 3) · 0:02 · usually about 0:22", ScanPipeline.RunWords(Mod, true, seams.With, 22));
-        Assert.Equal($"with {Mod} · measuring (1 of 3) · 0:02", ScanPipeline.RunWords(Mod, true, seams.With, null));
+        Assert.Equal("measuring with the mod (1 of 3) · 0:02 · usually about 0:22", ScanPipeline.RunWords(Mod, true, seams.With, 22));
+        Assert.Equal("measuring with the mod (1 of 3) · 0:02", ScanPipeline.RunWords(Mod, true, seams.With, null));
     }
 
     [Fact]

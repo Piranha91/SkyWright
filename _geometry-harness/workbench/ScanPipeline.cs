@@ -539,8 +539,9 @@ internal static class ScanPipeline
             { Length: > 0 } own => own,
             _ => withMods ? $"with {mod}" : $"without {mod}",
         };
-        var parts = new List<string> { which };
-        if (r.Pass is { } pass) parts.Add(pass);
+        // a run in passes says which pass, and the pass says with or without the mod itself: "with X · measuring again
+        // without the mod" contradicted itself and ran past the tube (live scan, 2026-12-07)
+        var parts = new List<string> { r.Pass ?? which };
         if (r.Count is { } count) parts.Add(count);
         else
         {
@@ -563,8 +564,8 @@ internal static class ScanPipeline
         int step = (k - 1) % arms, order = (k - 1) / arms + 1;
         string what = (arms, step) switch
         {
-            (_, 0) => "measuring",
-            (3, 1) => "measuring again without the mod",
+            (_, 0) => "measuring with the mod",
+            (3, 1) => "measuring again without it",
             _ => "comparing the two",
         };
         return o > 1 ? $"load order {order} of {o}, {what} ({step + 1} of {arms})" : $"{what} ({k} of {parts})";
