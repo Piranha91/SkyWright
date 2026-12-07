@@ -11,6 +11,50 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
     /// <summary>A staged profile folder holding the load order the open results were measured on
     /// (<see cref="CandidateProfile"/>), read in place of the profile's own; null reads the profile's.</summary>
     internal string? OrderProfileDir { get; init; }
+    /// <summary>The check's plugins in its load order (the arm's candidate file), when the session reads records on it.</summary>
+    internal IReadOnlyList<string>? CheckPlugins { get; init; }
+    /// <summary>Of <see cref="CheckPlugins"/>, those the profile did not load when the results were opened: the plugins the
+    /// check itself added (a mod MO2 has switched off).</summary>
+    internal IReadOnlySet<string>? AddedByCheck { get; init; }
+
+    /// <summary>This target reading records on the check's load order <paramref name="orderFile"/>: the order staged as a
+    /// profile folder under <paramref name="workDir"/> (<see cref="CandidateProfile"/>), and what the check added to the
+    /// profile's own order noted, so a write can tell whether the profile changed since (<see cref="WriteGate"/>).</summary>
+    internal WriteTarget OnCheckOrder(string orderFile, string workDir)
+    {
+        var cand = HarnessShared.CandidateFile.Read(orderFile);
+        var own = OwnLoadOrder().OrderedPaths.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return this with
+        {
+            OrderProfileDir = CandidateProfile.Stage(orderFile, OwnProfileDir, workDir),
+            CheckPlugins = cand.Plugins.ToList(),
+            AddedByCheck = cand.Plugins.Where(p => !own.Contains(p)).ToHashSet(StringComparer.OrdinalIgnoreCase),
+        };
+    }
+
+    /// <summary>Null when a write may go ahead, else the one sentence refusing it (round 2, point 2). A session on the
+    /// check's order writes only while the profile's own load order still agrees with it apart from the plugins the check
+    /// added: every plugin the profile loads now is in the check's order, in the same order, and every plugin of the
+    /// check's order the profile does not load is one the check added. Anything else (a plugin switched on that the check
+    /// did not measure, one switched off that it did, plugins moved) would write from a winner the profile no longer has.</summary>
+    internal string? WriteGate()
+    {
+        if (CheckPlugins is not { } check) return null;
+        var ownList = OwnLoadOrder().OrderedPaths.Select(p => Path.GetFileName(p)).ToList();
+        var ownSet = ownList.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var inCheck = check.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var on = ownList.Where(p => !inCheck.Contains(p)).ToList();
+        var off = check.Where(p => !ownSet.Contains(p) && !(AddedByCheck?.Contains(p) ?? false)).ToList();
+        bool moved = on.Count == 0 && !check.Where(ownSet.Contains).SequenceEqual(ownList, StringComparer.OrdinalIgnoreCase);
+        if (on.Count == 0 && off.Count == 0 && !moved) return null;
+        var what = new List<string>();
+        if (on.Count > 0) what.Add($"{Names(on)} switched on");
+        if (off.Count > 0) what.Add($"{Names(off)} switched off");
+        if (moved) what.Add("plugins moved");
+        return $"the load order of profile '{Profile}' changed since the check ({string.Join("; ", what)}), so nothing was written; run the check again, then write.";
+    }
+
+    static string Names(List<string> l) => l.Count <= 3 ? string.Join(", ", l) : string.Join(", ", l.Take(3)) + $" and {l.Count - 3} more";
     /// <summary>The folder new patches' SkyWright folders are made in.</summary>
     internal string PatchRoot => Output ?? ModsDir;
     internal string Game => Path.GetDirectoryName(Path.GetFullPath(DataDir.TrimEnd('\\', '/')))!;
@@ -70,8 +114,13 @@ internal sealed class PatchWriter : IAsyncDisposable
 
     /// <summary>One houseCARL tool call: the tool's own answer, or its refusal as one sentence keeping houseCARL's reason
     /// (<see cref="HousecarlAnswer"/>, the app's one reading of a refusal).</summary>
-    internal async Task<string> CallAsync(string tool, Dictionary<string, object?> args, CancellationToken ct = default) =>
-        HousecarlAnswer.Checked(tool, await _library.CallAsync(tool, args, ct));
+    internal async Task<string> CallAsync(string tool, Dictionary<string, object?> args, CancellationToken ct = default)
+    {
+        // a write through the library (a repair's too) goes ahead only on the load order the check measured (round 2, point 2)
+        if (tool == "housecarl_apply" && !(args.TryGetValue("dry_run", out var dry) && dry is true) && Target.WriteGate() is { } changed)
+            throw new InvalidOperationException(changed);
+        return HousecarlAnswer.Checked(tool, await _library.CallAsync(tool, args, ct));
+    }
 
     /// <summary>One houseCARL tool call's answer as the tool gave it, a refusal included (for a json answer whose refusal
     /// carries data, such as a dry run's parent_conflicts). The caller reads it; nothing is checked here.</summary>
@@ -153,6 +202,7 @@ internal sealed class PatchWriter : IAsyncDisposable
                                             float tolerance = 0.01f, CancellationToken ct = default, string? outPath = null, SentChoices? choices = null)
     {
         if (net.Count == 0) throw new InvalidOperationException("there are no staged edits to write; move, rotate or disable a reference first.");
+        if (!dryRun && Target.WriteGate() is { } changed) throw new InvalidOperationException(changed);
         foreach (var e in net)
         {
             var (pos, rot) = await ReadPlacementAsync(e.Ref.ToString(), ct: ct);
@@ -231,6 +281,7 @@ internal sealed class PatchWriter : IAsyncDisposable
                                                                              bool confirmed = false, Func<string, bool>? ask = null)
     {
         nameOf ??= k => k.ToString();
+        if (!dryRun && Target.WriteGate() is { } changed) throw new InvalidOperationException(changed);
         var settings = EditingSettings.Current;
         if (net.Count == 0) throw new InvalidOperationException("there are no staged edits to write; move, rotate or disable a reference first.");
         var (path, no) = ExistingPlugin.Resolve(Target, plugin, settings);

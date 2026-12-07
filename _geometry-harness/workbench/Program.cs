@@ -54,7 +54,8 @@ internal static class Program
         // the session's writes read the load order the scene is built on (correction 1 to items 21 and 25): a patch that
         // moves an object of a mod MO2 has switched off gets that mod's plugin as a master
         if (WorkbenchHost.TargetFromEnv() is { } mt)
-            WorkbenchHost.ManualTarget = mt with { OrderProfileDir = Shell.BundleOrder?.OrderFile is { } of ? CandidateProfile.Stage(of, mt.OwnProfileDir, work) : null };
+            WorkbenchHost.ManualTarget = Shell.BundleOrder?.OrderFile is { } of
+                ? mt.OnCheckOrder(of, work) : mt with { OrderProfileDir = null, CheckPlugins = null, AddedByCheck = null };
         WorkbenchHost.Say($"bundle {Shell.Bundle.Dir}: plan {Shell.Bundle.PlanId}, arm {arm}; {Shell.Bundle.VerifySummary}; "
                           + FormattableString.Invariant($"verified and read in {sw.Elapsed.TotalSeconds:0.0} s"));
         foreach (var n in Shell.Bundle.Notes) WorkbenchHost.Say("bundle note: " + n);

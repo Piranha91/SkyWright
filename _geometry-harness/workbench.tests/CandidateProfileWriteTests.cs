@@ -83,11 +83,11 @@ public sealed class CandidateProfileWriteTests : IDisposable
     public async Task A_move_of_a_switched_off_mods_object_is_written_on_the_checks_order_with_its_plugin_as_a_master()
     {
         var profileBefore = ProfileBytes();
-        var own = new WriteTarget(Instance, "Test Drive", Data, Output);
-        var staged = CandidateProfile.Stage(OrderFile, own.OwnProfileDir, Work);
+        var target = new WriteTarget(Instance, "Test Drive", Data, Output).OnCheckOrder(OrderFile, Work);
+        var staged = target.OrderProfileDir!;
         Assert.StartsWith(Path.Combine(Work, "write-order"), staged);
         Assert.Equal(new[] { "*OffMaster.esm", "*Sewers.esp" }, File.ReadAllLines(Path.Combine(staged, "plugins.txt")));
-        var target = own with { OrderProfileDir = staged };
+        Assert.Equal(new[] { "Sewers.esp" }, target.AddedByCheck!);
         Assert.Equal(staged, target.ProfileDir);
         Assert.Equal(Profile, target.OwnProfileDir);              // the status line still reads the profile's own lists
 
@@ -118,6 +118,46 @@ public sealed class CandidateProfileWriteTests : IDisposable
             Assert.DoesNotContain(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "Sewers.esp");
         }
         Assert.False(string.IsNullOrEmpty(answer));
+    }
+
+    /// <summary>Round 2, point 2: after the check the modder switches on a mod with a plugin the check did not measure (it
+    /// could override the moved object); the write is refused in one sentence and no patch is made.</summary>
+    [Fact]
+    public async Task A_plugin_switched_on_since_the_check_refuses_the_write()
+    {
+        var target = new WriteTarget(Instance, "Test Drive", Data, Output).OnCheckOrder(OrderFile, Work);
+        var z = new SkyrimMod(ModKey.FromNameAndExtension("ModZ.esp"), SkyrimRelease.SkyrimSE);
+        z.Statics.Add(new Static(new FormKey(z.ModKey, 0x800), SkyrimRelease.SkyrimSE) { EditorID = "CpZ" });
+        Save(z, "ModZMod", Base);
+        File.WriteAllLines(Path.Combine(Profile, "loadorder.txt"), new[] { "OffMaster.esm", "Sewers.esp", "ModZ.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "Sewers.esp", "*ModZ.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+ModZMod", "-SewersMod", "+BaseMod" });
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
+        Assert.Equal("the load order of profile 'Test Drive' changed since the check (ModZ.esp switched on), so nothing was written; run the check again, then write.", ex.Message);
+        Assert.False(File.Exists(PatchPath));
+    }
+
+    /// <summary>Round 2, point 2, the other direction: a plugin the profile loaded at the check is switched off since.</summary>
+    [Fact]
+    public async Task A_plugin_switched_off_since_the_check_refuses_the_write()
+    {
+        var target = new WriteTarget(Instance, "Test Drive", Data, Output).OnCheckOrder(OrderFile, Work);
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "OffMaster.esm", "Sewers.esp" });
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
+        Assert.Equal("the load order of profile 'Test Drive' changed since the check (OffMaster.esm switched off), so nothing was written; run the check again, then write.", ex.Message);
+        Assert.False(File.Exists(PatchPath));
+    }
+
+    /// <summary>Switching on the mod the check added (MO2 had it off) is no change from the check's order: the write goes ahead.</summary>
+    [Fact]
+    public async Task Switching_on_the_mod_the_check_added_still_writes()
+    {
+        var target = new WriteTarget(Instance, "Test Drive", Data, Output).OnCheckOrder(OrderFile, Work);
+        File.WriteAllLines(Path.Combine(Profile, "plugins.txt"), new[] { "*OffMaster.esm", "*Sewers.esp" });
+        File.WriteAllLines(Path.Combine(Profile, "modlist.txt"), new[] { "+SewersMod", "+BaseMod" });
+        Assert.Null(target.WriteGate());
+        var answer = await Commit(target);
+        Assert.True(File.Exists(PatchPath), answer);
     }
 
     public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }

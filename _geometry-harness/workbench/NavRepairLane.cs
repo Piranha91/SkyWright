@@ -116,6 +116,7 @@ internal static class NavRepairLane
             if (target.Output is null) throw new InvalidOperationException(NoOutputFolder);
             if (OutputFolderRule.Check(target.PatchRoot, target.Instance, target.Profile, target.Game) is { } bad)
                 throw new InvalidOperationException($"writes to {target} are refused: {bad}");
+            if (target.WriteGate() is { } changed) throw new InvalidOperationException(changed);
             var plugin = WorkbenchHost.PluginName(patchName);
             var stem = Path.GetFileNameWithoutExtension(plugin);
             var folder = Path.GetFullPath(Path.Combine(target.PatchRoot, SkyWright.Core.HousecarlOwnerMeta.FolderName(stem)));
