@@ -210,7 +210,7 @@ public sealed class ProbeHelpTests
         Assert.All(seen, x => Assert.Equal(TextWrapping.Wrap, x.Wrap));
         // correction 13: the row's number is its place in its section, not its overall rank
         Assert.Equal("4. 100F4B:Skyrim.esm  ·  Clockwork.esp / Mod.esp", seen[5].Text);
-        Assert.StartsWith("183. xxx", seen[6].Text);
+        Assert.StartsWith("xxx", seen[6].Text);   // correction 14: the detail does not repeat the row's number
         Assert.Equal(Visibility.Collapsed, detailShown);
     }
 

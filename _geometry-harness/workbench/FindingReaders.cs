@@ -21,6 +21,10 @@ internal sealed record FindingRow(string CheckId, string Kind, string A, string 
     internal string? OtherKey { get; init; }
     internal string? RefBaseEditorId { get; init; }
     internal string? OtherBaseEditorId { get; init; }
+    /// <summary>The row's record as its conflict names it: its role (navmesh, placed-ref) and its label (its cell, for a
+    /// navmesh), when the row comes from a conflict file (correction 14).</summary>
+    internal string? RefRole { get; init; }
+    internal string? RefLabel { get; init; }
 }
 
 /// <summary>One reader per json-output probe (D4, "Expand into rows"), each unpacking its result into one row per entry,
@@ -177,7 +181,8 @@ internal static class FindingWords
         var parts = new List<string> { isNew };
         if (f.Row.Role is { Length: > 0 } role && role != "finding") parts.Add(role);
         parts.Add(f.Row.Clickable ? "opens in the 3D view" : "does not open in the 3D view");
-        return $"{f.Rank}. {f.Row.Summary}   ({string.Join("; ", parts)})";
+        // the row's number is on the row itself; its detail does not repeat it (correction 14)
+        return $"{f.Row.Summary}   ({string.Join("; ", parts)})";
     }
 
     /// <summary>A row as the lists name it: only what takes part (the object, by its base's EditorID or its model's name
@@ -185,11 +190,19 @@ internal static class FindingWords
     /// put the row's number within its section in front (correction 13).</summary>
     internal static string Participants(FindingRow r)
     {
+        string mods = r.A.Length > 0 && r.B.Length > 0 && !string.Equals(r.A, r.B, StringComparison.OrdinalIgnoreCase) ? $"{r.A} / {r.B}"
+                    : r.A.Length > 0 ? r.A : r.B;
+        // a navmesh is named as one in every section, with its cell's name where the row gives it (correction 14); the
+        // navmesh its edges link to is not a second object
+        if (r.RefKey is { } nk && (r.RefRole == "navmesh" || NavmeshIn(nk, r.Summary)))
+        {
+            var place = CellName(r.RefLabel) ?? CellNameIn(nk, r.Summary);
+            var mesh = $"navmesh {nk}" + (place is null ? "" : $" in {place}");
+            return mods.Length > 0 ? $"{mesh}  ·  {mods}" : mesh;
+        }
         // a row that holds both objects names them as a clash row does; its mods are in its sentence
         if (r.RefKey is { } a && r.OtherKey is { } b)
             return $"{Object(a, r.RefBaseEditorId ?? EditorIdIn(a, r.Summary))}  ·  {Object(b, r.OtherBaseEditorId ?? EditorIdIn(b, r.Summary))}";
-        string mods = r.A.Length > 0 && r.B.Length > 0 && !string.Equals(r.A, r.B, StringComparison.OrdinalIgnoreCase) ? $"{r.A} / {r.B}"
-                    : r.A.Length > 0 ? r.A : r.B;
         string? who = r.RefKey is { } k ? Named(k, r.Summary) : null;
         return who is null ? (mods.Length > 0 ? mods : Untied(r)) : mods.Length > 0 ? $"{who}  ·  {mods}" : who;
     }
@@ -211,6 +224,27 @@ internal static class FindingWords
     /// one spelling clash rows and finding rows share).</summary>
     internal static string Object(string key, string? editorId) =>
         editorId is { Length: > 0 } ? $"{editorId} ({key[(key.IndexOf(':') + 1)..]})" : key;
+
+    static bool NavmeshIn(string key, string summary)
+    {
+        int i = summary.IndexOf(key, StringComparison.Ordinal);
+        return i >= 0 && summary[..i].EndsWith("navmesh ", StringComparison.Ordinal);
+    }
+
+    static readonly System.Text.RegularExpressions.Regex CellWords = new(@"^(?<c>\S+) \((?:ext|int)\)");
+
+    /// <summary>The cell's EditorID a navmesh's label starts with ("WhiterunPLainsDistrict03 (ext)  1086 tris"), or null
+    /// when the label names it only by FormKey.</summary>
+    static string? CellName(string? label) =>
+        label is not null && CellWords.Match(label) is { Success: true } m && !m.Groups["c"].Value.Contains(':') ? m.Groups["c"].Value : null;
+
+    /// <summary>The cell's EditorID a row's sentence gives after its navmesh ("navmesh KEY in CELL (ext)"), or null.</summary>
+    static string? CellNameIn(string key, string summary)
+    {
+        int i = summary.IndexOf(key, StringComparison.Ordinal);
+        var after = i < 0 ? "" : summary[(i + key.Length)..];
+        return after.StartsWith(" in ", StringComparison.Ordinal) ? CellName(after[4..]) : null;
+    }
 
     /// <summary>The EditorID a row's sentence gives right after <paramref name="key"/> ("[Static EditorID]"), or null.</summary>
     static string? EditorIdIn(string key, string summary)

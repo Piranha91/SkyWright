@@ -70,6 +70,20 @@ internal sealed class BundleConflicts
 {
     /// <summary>Each row's own sentence by its identity (DifferentialRows' keying): two rows on one record, such as two
     /// fields of one record a mod's change lost, each keep theirs. The first row of an identity gives it.</summary>
+    /// <summary>Each row's own record as its conflict names it (its role, such as navmesh or placed-ref, and its label,
+    /// such as "WhiterunPLainsDistrict03 (ext)  1086 tris -> 1115"), by row identity.</summary>
+    internal static Dictionary<string, ConflictRecord> RecordsById(ConflictFile file)
+    {
+        var by = new Dictionary<string, ConflictRecord>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in file.Conflicts)
+        {
+            string? other = c.Alternative is { Count: > 0 } alt ? alt[0].FormKey : null;
+            int? part = c.Alternative is { Count: > 0 } alt2 ? alt2[0].Triangle : null;
+            foreach (var r in c.Necessary) by.TryAdd(ConflictIo.RowIdentity(c.Kind, r.FormKey, other, c.A, part), r);
+        }
+        return by;
+    }
+
     internal static Dictionary<string, string> SummariesById(ConflictFile file)
     {
         var by = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -369,6 +383,7 @@ internal sealed class BundleConflicts
                     var file = ConflictIo.Read(full);
                     if (baseFile is { } bf) before = DifferentialRows.Of(ConflictIo.Read(bf)).Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     var summaries = SummariesById(file);
+                    var records = RecordsById(file);
                     got = DifferentialRows.Of(file).GroupBy(x => x.Id).Select(g => g.First()).Select(x =>
                     {
                         var rn = names?.Ref(x.FormKey);
@@ -377,6 +392,7 @@ internal sealed class BundleConflicts
                         return new FindingRow(check, x.Kind, x.A ?? "", x.B ?? "", summary, x.FormKey, rn?.Cell, why, "finding", x.Id, x.Physical)
                         {
                             BaseType = rn?.BaseType, RefBaseEditorId = rn?.BaseEditorId,
+                            RefRole = records.GetValueOrDefault(x.Id)?.Role, RefLabel = records.GetValueOrDefault(x.Id)?.Label,
                             OtherKey = x.Other, OtherBaseEditorId = x.Other is { } o ? names?.Ref(o)?.BaseEditorId : null,
                         };
                     }).ToList();

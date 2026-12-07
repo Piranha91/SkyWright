@@ -305,7 +305,14 @@ public sealed class ReviewSpeedPart2Round2Tests
             with { OtherKey = "022E47:Skyrim.esm", OtherBaseEditorId = "RockCliff05" }));
         Assert.Equal("PortImpGate01 (00599A:SkyrimSewers.esp)", FindingWords.Participants(F("Blocked", "", "",
             @"Blocked: 00599A:SkyrimSewers.esp (Dungeons\Imperial\PortcullisKit\PortImpGate01.nif): cuts the path line", "00599A:SkyrimSewers.esp")));
-        Assert.Equal("navmesh 04C167:Skyrim.esm  ·  Skyrim.esm / SkyrimSewers.esp", FindingWords.Participants(F("EDGE-IDX", "Skyrim.esm", "SkyrimSewers.esp",
+        // correction 14: a navmesh says so in every section, with its cell's name where the row gives one
+        Assert.Equal("navmesh 105319:Skyrim.esm in WhiterunPLainsDistrict03  ·  SurWR.esp / SkyrimSewers.esp", FindingWords.Participants(F("CLOBBERED", "SurWR.esp", "SkyrimSewers.esp",
+            "1 navmesh record(s) re-cut by SurWR.esp and then re-cut again by SkyrimSewers.esp, which declares no dependency on it", "105319:Skyrim.esm")
+            with { RefRole = "navmesh", RefLabel = "WhiterunPLainsDistrict03 (ext)  1086 tris -> 1115" }));
+        Assert.Equal("navmesh 01E6EA:Skyrim.esm  ·  Update.esm / ccbgssse067-daedinv.esm", FindingWords.Participants(F("EDGE-ONEWAY", "Update.esm", "ccbgssse067-daedinv.esm",
+            "navmesh 01E6EA:Skyrim.esm in 00BBE5:Skyrim.esm (ext) triangle 59 links 01ED80:Skyrim.esm triangle 116, whose matching edge links nothing back", "01E6EA:Skyrim.esm")
+            with { RefRole = "navmesh", RefLabel = "00BBE5:Skyrim.esm (ext)", OtherKey = "01ED80:Skyrim.esm" }));
+        Assert.Equal("navmesh 04C167:Skyrim.esm in KatariahExterior01  ·  Skyrim.esm / SkyrimSewers.esp", FindingWords.Participants(F("EDGE-IDX", "Skyrim.esm", "SkyrimSewers.esp",
             "navmesh 04C167:Skyrim.esm in KatariahExterior01 (ext) edge-links 10C67D:Skyrim.esm triangle 471 of 432", "04C167:Skyrim.esm")));
         Assert.Equal("00099B:ccbgssse001-fish.esm", FindingWords.Participants(F("NoLine", "", "", "NoLine: 00099B:ccbgssse001-fish.esm (): on walkable ground", "00099B:ccbgssse001-fish.esm")));
         Assert.Equal("Sunk or floating after objects switch on", FindingWords.KindTitle("STATE-CONTACT@2BA380:SurWR.esp@Unknown"));
