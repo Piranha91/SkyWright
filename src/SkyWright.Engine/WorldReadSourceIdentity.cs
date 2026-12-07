@@ -26,10 +26,13 @@ internal static class WorldReadSourceIdentity
         try { return read(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException)
         {
-            throw new WorldReadException("The world reader could not verify its parser files; rebuild the complete SkyWright package and retry.", ex);
+            // the cause is said (which file, and why): the bare sentence left a failing preload unexplained (item 8)
+            throw new WorldReadException($"The world reader could not read its parser files ({OneLine(ex.Message)}); retry, and if it fails again, rebuild the complete SkyWright package.", ex);
         }
         catch (InvalidOperationException ex) { throw new WorldReadException(ex.Message, ex); }
     }
+
+    static string OneLine(string s) => string.Join(' ', s.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)).Trim().TrimEnd('.');
 
     static string CreateCore()
     {
@@ -55,7 +58,7 @@ internal static class WorldReadSourceIdentity
             if (libraries.ContainsKey(name)) continue;
             if (string.IsNullOrEmpty(library.Location))
                 throw new InvalidOperationException("A world reader dependency has no file identity; use a complete unpacked SkyWright package.");
-            libraries.Add(name, WorldReadFile.ContentSha(library.Location));
+            libraries.Add(name, WorldReadFile.LibrarySha(library.Location));
             foreach (var dependency in library.GetReferencedAssemblies())
             {
                 string dep = dependency.Name!;

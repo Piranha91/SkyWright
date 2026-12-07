@@ -65,19 +65,40 @@ public sealed class WorldReadSourceIdentityTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_parser_library_another_process_holds_open_for_writing_is_still_read()
+    {
+        // item 8: a preload started from Mod Organizer 2 could not hash the parser files the running app shares with it.
+        // A handle with write access (here this test's own) made the old read-only-share open fail; the library read
+        // shares read, write and delete, so the hash is taken as it is.
+        var path = Path.Combine(Path.GetTempPath(), "sw-parser-" + Guid.NewGuid().ToString("N") + ".dll");
+        File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+        try
+        {
+            using var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+            Assert.Throws<IOException>(() => WorldReadFile.ContentSha(path));            // the old way: a sharing violation
+            Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(new byte[] { 1, 2, 3 })).ToLowerInvariant(), WorldReadFile.LibrarySha(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Missing_or_unreadable_parser_inputs_give_the_world_reader_refusal()
     {
         // Includes the actual Assembly.Load failure caught at the same identity boundary as production Create.
         var missing = Assert.Throws<WorldReadException>(() => WorldReadSourceIdentity.ReadInput(() =>
             System.Reflection.Assembly.Load("SkyWright.Missing.Parser." + Guid.NewGuid().ToString("N"))));
         Assert.IsType<FileNotFoundException>(missing.InnerException);
-        foreach (var failure in new Exception[] { new FileLoadException(), new UnauthorizedAccessException(), new BadImageFormatException() })
+        foreach (var failure in new Exception[] { new FileLoadException("one\r\nfile."), new UnauthorizedAccessException("denied."), new BadImageFormatException("bad image.") })
         {
             var error = Assert.Throws<WorldReadException>(() => WorldReadSourceIdentity.ReadInput<string>(() => throw failure));
             Assert.Same(failure, error.InnerException);
-            Assert.Equal(missing.Message, error.Message);
+            Assert.DoesNotContain('\n', error.Message);
         }
-        Assert.Contains("rebuild the complete SkyWright package and retry", missing.Message);
+        // the sentence names the failure itself, not only that something failed (item 8)
+        Assert.StartsWith("The world reader could not read its parser files (Could not load file or assembly 'SkyWright.Missing.Parser.", missing.Message);
+        Assert.EndsWith("); retry, and if it fails again, rebuild the complete SkyWright package.", missing.Message);
+        Assert.Equal("The world reader could not read its parser files (one file); retry, and if it fails again, rebuild the complete SkyWright package.",
+                     Assert.Throws<WorldReadException>(() => WorldReadSourceIdentity.ReadInput<string>(() => throw new FileLoadException("one\r\nfile."))).Message);
         Assert.DoesNotContain('\n', missing.Message);
         Assert.Throws<OperationCanceledException>(() => WorldReadSourceIdentity.ReadInput<string>(() => throw new OperationCanceledException()));
     }

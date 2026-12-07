@@ -201,6 +201,16 @@ static class WorldReadFile
         return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
     }
 
+    /// <summary>The sha256 of a loaded parser library, lower-case hex. Opened sharing read, write and delete: the library is
+    /// in use by this and other processes (the app and a preload it starts share one folder's files), and a handle any of
+    /// them holds, or one a launcher's file hooks hold (Mod Organizer 2's), must not stop it being read (item 8). A file
+    /// changed while it is read gives a hash no prepared file has, so its facts are prepared again, never wrongly reused.</summary>
+    internal static string LibrarySha(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
+        return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+    }
+
     /// <summary>The sha256 of a stream's content from its start, lower-case hex.</summary>
     internal static string ContentSha(Stream s)
     {
