@@ -150,8 +150,6 @@ internal static class ScanPipeline
         var sweepPlan = all.Where(r => r.Op == "ordersweep-plan").OrderByDescending(r => r.StartedUtc).FirstOrDefault();
         int? passes = sweepPlan?.Stages.LastOrDefault(s => s.Id == "candidates")?.Total is { } armsTotal && sweepPlan.Stages.LastOrDefault(s => s.Id == "baseline")?.Total is { } lanesTotal and > 0
             ? (int)Math.Max(1, armsTotal / lanesTotal) : null;
-        // the load orders the sweep tries (its plan record's "candidates" feature), which tells its runs per load order apart
-        int? sweepOrders = sweepPlan?.Features.TryGetValue("candidates", out var orders) == true && orders.Value >= 1 ? (int)orders.Value : null;
         var probes = plan.Select(p => p.Exe).OfType<string>().Append("conflictdiff").ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var pipe = all.Where(r => r.Op == "runcontrol-run").OrderByDescending(r => r.StartedUtc).FirstOrDefault();
@@ -178,12 +176,18 @@ internal static class ScanPipeline
                 probe?.Op, pass);
         }
         // parts: the runs one setup takes (null: the records do not say yet, so a pause between runs is waiting, not done)
-        PipeRun FromRecords(IReadOnlyList<RunRecord> recs, int? parts)
+        // what a sweep's run does is runcontrol's to say (OrderSweep names each in its plan record, correction 9); a run it
+        // has not named (an older runcontrol, another probe's turn) is said by its count
+        var sweepStep = sweepPlan?.Stages.LastOrDefault(s => s.Id == "candidates");
+        PipeRun FromRecords(IReadOnlyList<RunRecord> recs, int? parts, string? lane = null)
         {
             if (recs.Count == 0) return PipeRun.Waiting;
             var open = recs.FirstOrDefault(r => r.EndedUtc is null);
             int closed = recs.Count(r => r.EndedUtc is not null);
-            string? pass = parts > 1 ? PassWords(Math.Min(parts.Value, closed + 1), parts.Value, sweepOrders) : null;
+            string? pass = parts > 1
+                ? sweepStep is { Step: { } st } && lane is not null && string.Equals(sweepStep.StepFor, lane, StringComparison.OrdinalIgnoreCase) ? st
+                  : $"run {Math.Min(parts.Value, closed + 1)} of {parts.Value}"
+                : null;
             // an open record whose process is gone: once the scan has ended, it was ended with the scan (runcontrol runs each
             // check in a job object that ends it with the scan, ChildRunner.cs); while the scan still runs, it crashed
             if (open is not null && !stopped && (ended || !ProbeRuns.Alive(open)))
@@ -228,7 +232,7 @@ internal static class ScanPipeline
                 var b = all.Where(r => r.Op == exe + "-baseline" && r.StartedUtc >= since).OrderBy(r => r.StartedUtc).ToList();
                 var c = all.Where(r => r.StartedUtc >= since && (r.Op.StartsWith(exe + "-candidate", StringComparison.Ordinal) || r.Op.StartsWith("diff-" + exe + "-", StringComparison.Ordinal))).OrderBy(r => r.StartedUtc).ToList();
                 without = Judge(FromRecords(b, 1), rows.Where(r => Base(r.Arm)).ToList());
-                with = Judge(FromRecords(c, passes), rows.Where(r => !Base(r.Arm)).ToList());
+                with = Judge(FromRecords(c, passes, exe), rows.Where(r => !Base(r.Arm)).ToList());
             }
             else
             {
@@ -557,25 +561,6 @@ internal static class ScanPipeline
     /// the mod in this scan (said as what it is, not as an expectation).</summary>
     internal static string? TimeToCompare(double? usual, double? without) =>
         usual is { } u ? $"usually about {Clock(u)}" : without is { } x and > 0 ? $"{Clock(x)} without the mod" : null;
-
-    /// <summary>What the <paramref name="k"/>th (from 1) of a sweep lane's <paramref name="parts"/> runs with the mod does,
-    /// in a modder's words (correction 8). Per load order the sweep tries (<paramref name="orders"/>), runcontrol's
-    /// OrderSweep measures with the mod, then (unless told not to reverse) measures again without it at the same places,
-    /// then compares the two: 3 runs, or 2 without the reverse. A count that does not split that way is said as runs.</summary>
-    internal static string PassWords(int k, int parts, int? orders)
-    {
-        int o = orders is > 0 && parts % orders.Value == 0 ? orders.Value : 1;
-        int arms = parts / o;
-        if (parts % o != 0 || arms is not (2 or 3)) return $"run {k} of {parts}";
-        int step = (k - 1) % arms, order = (k - 1) / arms + 1;
-        string what = (arms, step) switch
-        {
-            (_, 0) => "measuring with the mod",
-            (3, 1) => "measuring again without it",
-            _ => "comparing the two",
-        };
-        return o > 1 ? $"load order {order} of {o}, {what} ({step + 1} of {arms})" : $"{what} ({k} of {parts})";
-    }
 
     internal static string Clock(double seconds) => TimeSpan.FromSeconds(Math.Max(0, Math.Round(seconds))).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);
 }

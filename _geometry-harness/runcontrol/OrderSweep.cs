@@ -527,8 +527,13 @@ public static class OrderSweep
 
             int arms = a.NoReverse ? 2 : 3;
             plan.Stage("candidates", total: (long)cands.Count * probes.Count * arms, unit: "probe-arms");
+            int candAt = 0;
             foreach (string cand in cands)
             {
+                candAt++;
+                // each run says what it does in the plan record, which the Start page reads (correction 9): this order is
+                // owned here, not restated there
+                string Words(int arm, string what) => (cands.Count > 1 ? $"load order {candAt} of {cands.Count}, " : "") + $"{what} ({arm} of {arms})";
                 string stem = SweepFiles.Stem(cand);
                 var rows = new List<object?>();
                 results[stem] = rows;
@@ -552,6 +557,7 @@ public static class OrderSweep
                         continue;
                     }
                     string emit = PyPath.Join(outDir, p, stem + ".json");
+                    plan.Step(p, Words(1, "measuring with the mod"));
                     var (code, refused, illegal, got, measured) = RunProbe($"{p}-{stem}", p, cand, baseEmit, emit);
                     row["probeExit"] = code;
                     row["probeRefused"] = refused;
@@ -567,6 +573,7 @@ public static class OrderSweep
                         {
                             string revEmit = PyPath.Join(outDir, p, stem + ".reverse.json");
                             string? rof = ReconcileReverse.ContainsKey(p) && !a.FullReverse ? baseEmit : null;
+                            plan.Step(p, Words(2, "measuring again without it"));
                             var (rcode, _, _, rgot, rmeasured) = RunProbe($"{p}-{stem}-reverse", p, baseline, got, revEmit, rof);
                             reverse = rmeasured ? rgot : null;
                             row["reverseExit"] = rcode;
@@ -581,6 +588,7 @@ public static class OrderSweep
                         string djob = $"diff-{p}-{stem}";
                         string dlog = PyPath.Join(logs, djob + ".txt");
                         var dbefore = SweepFiles.Signature(dlog);
+                        plan.Step(p, Words(arms, "comparing the two"));
                         var dres = runner.Run(new ChildJob(djob, dargs), echo: true);
                         var dafter = SweepFiles.Signature(dlog);
                         row["diff"] = ParseDiff(SweepFiles.Exists(dlog) ? SweepFiles.ReadTextReplace(dlog) : "");

@@ -333,6 +333,21 @@ public sealed class Run : IDisposable
         return this;
     }
 
+    /// <summary>Name the unit of work the current stage starts now (<see cref="RunStage.Step"/>), for
+    /// <paramref name="forWhom"/>; it stays until the next step or stage.</summary>
+    public Run Step(string? forWhom, string words)
+    {
+        lock (_gate)
+        {
+            if (Record.IsTerminal) return this;
+            if (Record.Stages.Count == 0) Stage("work");
+            var s = Record.Stages[^1];
+            s.Step = words; s.StepFor = forWhom;
+        }
+        Persist();
+        return this;
+    }
+
     public Run Note(string text)
     {
         lock (_gate) Record.Notes.Add(text);

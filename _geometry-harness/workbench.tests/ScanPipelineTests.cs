@@ -117,7 +117,7 @@ public sealed class ScanPipelineTests : IDisposable
         Row("loadability.masters-and-order", "candidate-01", "completed", "no-finding");
         // the sweep's own plan record, as the recorded scan wrote it: 5 probes, then 15 probe-arms (run, reverse, comparison)
         var plan = Rec("ordersweep-plan", 124.5, null, parent: "evalrun-check-x", stage: new RunStage { Id = "baseline", Processed = 5, Total = 5, Unit = "probes" });
-        plan.Stages.Add(new RunStage { Id = "candidates", Processed = 9, Total = 15, Unit = "probe-arms" }); plan.Stage = "candidates";
+        plan.Stages.Add(new RunStage { Id = "candidates", Processed = 9, Total = 15, Unit = "probe-arms", Step = "measuring with the mod (1 of 3)", StepFor = "seamprobe" }); plan.Stage = "candidates";
         File.WriteAllText(Path.Combine(_run, "runlog", "active", plan.RunId + ".json"), JsonSerializer.Serialize(plan, RunContract.Json));
         double t = 125;
         foreach (var exe in new[] { "contactprobe", "navownprobe", "overlapprobe", "seamprobe", "waterprobe" }) { Rec(exe + "-baseline", t, t + 10, parent: "ordersweep-x"); t += 11; }
@@ -224,7 +224,7 @@ public sealed class ScanPipelineTests : IDisposable
         PlanJson();
         // a sweep without the reverse pass: its plan record counts 5 probes, then 10 probe-arms (a run and a comparison each)
         var plan = Rec("ordersweep-plan", 124, null, parent: "evalrun-check-x", stage: new RunStage { Id = "baseline", Processed = 5, Total = 5, Unit = "probes" });
-        plan.Stages.Add(new RunStage { Id = "candidates", Processed = 2, Total = 10, Unit = "probe-arms" }); plan.Stage = "candidates";
+        plan.Stages.Add(new RunStage { Id = "candidates", Processed = 2, Total = 10, Unit = "probe-arms", Step = "measuring with the mod (1 of 2)", StepFor = "navownprobe" }); plan.Stage = "candidates";
         File.WriteAllText(Path.Combine(_run, "runlog", "active", plan.RunId + ".json"), JsonSerializer.Serialize(plan, RunContract.Json));
         double t = 125;
         foreach (var exe in Full1Sweep) { Rec(exe + "-baseline", t, t + 10, parent: "ordersweep-x"); t += 11; }
@@ -482,12 +482,9 @@ public sealed class ScanPipelineTests : IDisposable
         Assert.Equal("running", seams.With.State);
         Assert.Null(seams.With.Fraction);                         // a plugin read is not the probe's work: no level
         Assert.Equal("measuring with the mod (1 of 3)", seams.With.Pass);
-        // correction 8: each of the sweep's runs says what it does (OrderSweep: measure, measure again without, compare)
-        Assert.Equal("measuring again without it (2 of 3)", ScanPipeline.PassWords(2, 3, null));
-        Assert.Equal("comparing the two (3 of 3)", ScanPipeline.PassWords(3, 3, 1));
-        Assert.Equal("comparing the two (2 of 2)", ScanPipeline.PassWords(2, 2, null));
-        Assert.Equal("load order 2 of 2, measuring again without it (2 of 3)", ScanPipeline.PassWords(5, 6, 2));
-        Assert.Equal("run 2 of 5", ScanPipeline.PassWords(2, 5, null));
+        // correction 9: those words are runcontrol's (the plan record's step); a lane it has not named is said by its count
+        var contact = m.Checks.Single(c => c.Id == "geometry.placement-contact");
+        Assert.True(contact.With.Pass is null || contact.With.Pass.StartsWith("run ", StringComparison.Ordinal), contact.With.Pass);
         Assert.Equal("done", m.Checks.Single(c => c.Id == "loadability.masters-and-order").State);   // the ledger accepts scopeprobe's exit 1
         Assert.Equal("waiting", m.Checks.Single(c => c.Id == "environment.water-boundaries").With.State);
         Assert.Equal("bypass", m.Checks.Single(c => c.Id == "geometry.bos-overlay").State);

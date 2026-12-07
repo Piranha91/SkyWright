@@ -109,6 +109,11 @@ public sealed class RunStage
     public long? Total { get; set; }
     public string Unit { get; set; } = "items";
     public string? Revision { get; set; }
+    /// <summary>What the stage is doing now, in the program's own words (a sweep's "measuring with the mod (1 of 3)"),
+    /// and whose work it is (<see cref="StepFor"/>, the probe), so a reader names the run without restating the program's
+    /// order. Null when the program does not say.</summary>
+    public string? Step { get; set; }
+    public string? StepFor { get; set; }
     public DateTimeOffset StartedUtc { get; set; }
     public double WallSeconds { get; set; }
 }
