@@ -30,6 +30,9 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
         try { cand = HarnessShared.CandidateFile.Read(orderFile); }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         { throw new InvalidOperationException($"the check's load order file {Path.GetFileName(orderFile)} could not be read ({ex.Message.TrimEnd('.')}), {off}; run the check again to write on them."); }
+        // the order is staged over the profile's own files (its implicit plugins among them): only the profile the check ran on
+        if (!string.Equals(cand.BaseProfile, Profile, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"these results were checked on profile '{cand.BaseProfile}', not on the open profile '{Profile}', {off}; open profile '{cand.BaseProfile}' on the Start page to write on them.");
         var own = OwnLoadOrder().OrderedPaths.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         string staged;
         try { staged = CandidateProfile.Stage(orderFile, OwnProfileDir, workDir); }

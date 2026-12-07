@@ -182,6 +182,22 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.False(File.Exists(PatchPath));
     }
 
+    /// <summary>Round 2, point 4: results checked on another profile are not staged over the open one's files; they open
+    /// with writes off and the reason.</summary>
+    [Fact]
+    public async Task Results_checked_on_another_profile_open_with_writes_off_and_say_why()
+    {
+        var other = Path.Combine(_root, "other-profile.json");
+        new CandidateFile(ConfigurationIdentity.CurrentSchema, "baseline", "Survival", new[] { "OffMaster.esm", "Sewers.esp" },
+            new[] { "SewersMod", "BaseMod" }, Array.Empty<string>(), null).Write(other);
+        var target = Opened(other);
+        Assert.Null(target.OrderProfileDir);
+        Assert.False(Directory.Exists(Path.Combine(Work, "write-order")));
+        Assert.Equal("these results were checked on profile 'Survival', not on the open profile 'Test Drive', so writes are off for these results; open profile 'Survival' on the Start page to write on them.", target.WriteRefusal);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
+        Assert.Equal(target.WriteRefusal, ex.Message);
+    }
+
     /// <summary>Round 2, point 5: a Work Folder the order cannot be copied under (a file stands where its folder goes).</summary>
     [Fact]
     public async Task An_order_that_cannot_be_copied_opens_the_results_with_writes_off_and_says_why()
