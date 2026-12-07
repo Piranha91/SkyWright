@@ -67,31 +67,14 @@ internal static class ScanPipeline
         return order;
     }
 
-    /// <summary>The checks in the order the scan's own files state: the evaluation ledger's rows, which runcontrol writes
-    /// as its schedule reaches each check (a check it does not run included, at its place); then checks whose records have
-    /// started but have no row yet, in the order their first record starts; then the rest in the order the plan runs them
-    /// (<paramref name="schedule"/>, empty before the plan exists), then in the order given (the registry's). The sweep's checks stay one block, at the place of the first of them, its lanes in the order plan.json
-    /// names the sweep's probes (<c>ordersweepProbes</c>).</summary>
-    static List<PipePlanned> InFileOrder(IReadOnlyList<PipePlanned> plan, IReadOnlyList<Row> ledger, IReadOnlyList<string> sweepProbes, IReadOnlyList<RunRecord> all,
-        IReadOnlyList<string> schedule)
+    /// <summary>The checks in the order given (the registry's), the same before, during and after a scan (correction 11):
+    /// the order a scan reaches them in moved held-back rows to the end once it started, and the sweep's lanes. The sweep's
+    /// checks stay one block, at the place of the first of them, in the registry's order too.</summary>
+    static List<PipePlanned> InFileOrder(IReadOnlyList<PipePlanned> plan)
     {
         var rank = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var r in ledger) if (!rank.ContainsKey(r.Check)) rank[r.Check] = rank.Count;
-        DateTimeOffset? First(PipePlanned p)
-        {
-            var mine = p.Sweep && p.Exe is { } exe
-                ? all.Where(r => r.Op.StartsWith(exe + "-", StringComparison.Ordinal) || r.Op.StartsWith("diff-" + exe + "-", StringComparison.Ordinal))
-                : all.Where(r => r.Op.StartsWith(p.Id + "__", StringComparison.Ordinal));
-            return mine.Select(r => (DateTimeOffset?)r.StartedUtc).Min();
-        }
-        int next = ledger.Count + 1;
-        foreach (var (p, t) in plan.Where(p => !rank.ContainsKey(p.Id)).Select(p => (p, First(p))).Where(x => x.Item2 is not null).OrderBy(x => x.Item2))
-            rank[p.Id] = next++;
-        var onChannel = plan.Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var id in schedule) if (onChannel.Contains(id) && !rank.ContainsKey(id)) rank[id] = next++;
-        foreach (var p in plan) if (!rank.ContainsKey(p.Id)) rank[p.Id] = next++;
-        int Lane(PipePlanned p) => p.Exe is { } e && sweepProbes.Select((x, i) => (x, i)).FirstOrDefault(x => string.Equals(x.x, e, StringComparison.OrdinalIgnoreCase)) is { x: not null } hit ? hit.i : int.MaxValue;
-        var lanes = plan.Where(p => p.Sweep).Select((p, i) => (p, i)).OrderBy(x => Lane(x.p)).ThenBy(x => x.i).Select(x => x.p).ToList();
+        foreach (var p in plan) if (!rank.ContainsKey(p.Id)) rank[p.Id] = rank.Count;
+        var lanes = plan.Where(p => p.Sweep).ToList();
         int block = lanes.Count == 0 ? 0 : lanes.Min(p => rank[p.Id]);
         var units = plan.Where(p => !p.Sweep).Select(p => (Rank: rank[p.Id], Checks: (IEnumerable<PipePlanned>)new[] { p })).ToList();
         if (lanes.Count > 0) units.Add((block, lanes));
@@ -220,7 +203,7 @@ internal static class ScanPipeline
 
         var checks = new List<PipeCheck>();
         var reasons = new Dictionary<string, (string Reason, string? Detail, string? Side)>(StringComparer.Ordinal);
-        foreach (var p in InFileOrder(plan, ledger, pf.SweepProbes, all, pf.Schedule))
+        foreach (var p in InFileOrder(plan))
         {
             if (p.Bypass is not null) { checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, "bypass", PipeRun.Waiting, PipeRun.Waiting, p.Bypass, Why: p.Why)); continue; }
             var rows = ledger.Where(r => r.Check == p.Id).ToList();

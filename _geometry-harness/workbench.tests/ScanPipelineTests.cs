@@ -186,18 +186,22 @@ public sealed class ScanPipelineTests : IDisposable
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    public void DuringAScanTheChannelDrawsTheOrderTheScansOwnFilesState(int which)
+    public void DuringAScanTheChannelKeepsTheRegistrysOrder(int which)
     {
-        var (ledger, sweep, drawn) = which == 0 ? (Full1Ledger, Full1Sweep, RecordedOrder) : (PermutedLedger, PermutedSweep, PermutedDrawn);
+        // correction 11: neither the order the scan writes its ledger in nor plan.json's sweep order reorders the channel
+        var (ledger, sweep) = which == 0 ? (Full1Ledger, Full1Sweep) : (PermutedLedger, PermutedSweep);
         Pipe("evaluate");
         PlanJson(sweep);
         foreach (var id in ledger) Row(id, "baseline", "completed", "no-finding");
         var m = Read(1500);
-        Assert.Equal(drawn, m.Checks.Select(c => c.Id));
+        Assert.Equal(RegistryOrder(), m.Checks.Select(c => c.Id));
     }
 
+    /// <summary>The channel's order before a scan: the one it keeps during and after one.</summary>
+    List<string> RegistryOrder() => ScanPipeline.Ready(Plan()).Checks.Select(c => c.Id).ToList();
+
     [Fact]
-    public void ChecksStartedButNotYetInTheLedgerFollowItInTheOrderTheirRecordsStartAndTheRestKeepTheRegistrysOrder()
+    public void ChecksStartedButNotYetInTheLedgerKeepTheRegistrysOrder()
     {
         Pipe("evaluate");
         PlanJson();
@@ -208,13 +212,7 @@ public sealed class ScanPipelineTests : IDisposable
         Check("functional.quest-alias-split", "baseline", "driftprobe", 900, 910);
         Check("geometry.fixture-empty-space", "baseline", "contactprobe", 950, null);
         var m = Read(960);
-        Assert.Equal(new[]
-        {
-            "loadability.masters-and-order", "geometry.placement-contact", "geometry.navmesh-ownership", "geometry.object-overlap", "environment.land-seams",
-            "environment.water-boundaries", "functional.quest-alias-split", "geometry.fixture-empty-space",
-            "records.contested-fields", "records.cell-attributes", "geometry.declared-dependencies", "geometry.bos-overlay", "geometry.route-cut",
-            "state.switch-census", "state.conditional-geometry", "environment.lighting",
-        }, m.Checks.Select(c => c.Id));
+        Assert.Equal(RegistryOrder(), m.Checks.Select(c => c.Id));     // correction 11: started or not, a row keeps its place
     }
 
     [Fact]
@@ -672,7 +670,8 @@ public sealed class ScanPipelineTests : IDisposable
         }
         Assert.Equal(m.Planned, m.Done);
         var line = StartPage.FinishedLine(Mod, m with { Phase = "done" }, 0, 0);
-        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check ended with an error, 1 needed another check to pass, 1 found no program to run, 1 could not read a plugin and 1 never started.", line);
+        // the ends are counted in the channel's order, which is the registry's (correction 11)
+        Assert.Equal("No check found a clash between JK's Skyrim and your load order; 1 check needed another check to pass, 1 ended with an error, 1 found no program to run, 1 never started and 1 could not read a plugin.", line);
         ShellCollection.Ui.Value.Invoke(() =>
         {
             PipelineView.Show(m, Mod, _ => null);
@@ -980,7 +979,7 @@ public sealed class ScanPipelineTests : IDisposable
     /// place). The required flags and prerequisites are a real plan's (scope-arg-list e2e, 2026-11-27), where "Reverted
     /// record changes" is not required and so runs after every required check, not third as the registry lists it.</summary>
     [Fact]
-    public void A_planned_scan_is_drawn_in_its_run_order_from_the_start()
+    public void A_planned_scan_keeps_one_order_from_start_to_end()
     {
         var notRequired = new HashSet<string> { "loadability.dangling-references", "loadability.missing-assets", "records.contested-fields",
             "records.cell-attributes", "geometry.stranded-object", "geometry.declared-dependencies", "environment.occlusion", "environment.lighting" };
@@ -1019,7 +1018,7 @@ public sealed class ScanPipelineTests : IDisposable
         var atEnd = Read(1500, ended: true).Checks.Select(c => c.Id).ToList();
 
         Assert.Equal(atEnd, atStart);
-        Assert.True(atStart.IndexOf("records.contested-fields") > atStart.IndexOf("functional.quest-alias-split"),
-            "a check the plan does not require runs after the required ones");
+        // correction 11: the order is the registry's, as before the scan, not the plan's run order
+        Assert.Equal(RegistryOrder(), atStart);
     }
 }
