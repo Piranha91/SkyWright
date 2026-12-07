@@ -56,8 +56,14 @@ internal sealed record CheckStatus(string CheckId, string State, int? Rows, stri
 internal static class CheckStatusWords
 {
     internal static string Rows(CheckStatus c) => (c.Before is { } b
-        ? $"{c.Rows} new row(s) with the selected mods; {b} were there before and are not listed"
+        ? $"{c.Rows} new with the selected mods; {b} already there without them (not listed)"
         : $"{c.Rows} row(s)") + string.Concat(c.Lines.Select(l => "; " + l));
+
+    /// <summary>A check that ran, as its line on the Other issues list says it: how many are new, or found; the counts
+    /// behind it (<see cref="Rows"/>) are in the line's tooltip (feedback item 27).</summary>
+    internal static string Short(CheckStatus c) => (c.Before is not null
+        ? (c.Rows is int n && n > 0 ? $"{n} new" : "nothing new")
+        : (c.Rows is int m && m > 0 ? $"{m} found" : "nothing found")) + string.Concat(c.Lines.Select(l => "; " + l));
 }
 
 internal sealed class BundleConflicts

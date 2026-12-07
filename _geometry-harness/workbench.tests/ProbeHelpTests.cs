@@ -145,7 +145,8 @@ public sealed class ProbeHelpTests
         });
         Assert.True(failed is null, "a check line did not build: " + failed);
         // CORRECTED (r12, defect 4): the check is named in words (ProbeNames), its state in plain words, and the line wraps
-        Assert.Contains("Overlapping objects: ran, 3 row(s)", probeText);
+        // CORRECTED (item 27): a check that ran says how many it found in a word or two; the counts are its tooltip
+        Assert.Contains("Overlapping objects: 3 found", probeText);
         Assert.Equal("geometry.object-overlap", probeTag);
         // the owner's rule (2026-12-01): what happened and what to try, in the page's own sentence for the scan's reason
         Assert.Equal("Records: No Such Check: found no program to run: " + CheckEnds.For("blocked(tool-missing)", "Records: No Such Check").Sentence, otherContent);
@@ -161,6 +162,7 @@ public sealed class ProbeHelpTests
     {
         Exception? failed = null;
         var seen = new List<(string Text, Brush Fore, TextWrapping Wrap)>();
+        var tips = new List<object?>(); Visibility? detailShown = null;
         ShellCollection.Ui.Value.Invoke(() =>
         {
             try
@@ -178,22 +180,35 @@ public sealed class ProbeHelpTests
                     var tb = item.Content as TextBlock ?? throw new InvalidOperationException($"{c.CheckId} {c.State}: the line is not a wrapping text block");
                     var text = tb.Inlines.Count > 0 ? string.Concat(Descendants(item).OfType<System.Windows.Documents.Run>().Select(r => r.Text)) : tb.Text;
                     seen.Add((text, item.Foreground, tb.TextWrapping));
+                    tips.Add(item.ToolTip);
                 }
                 var row = new FindingRow("geometry.navmesh-ownership", "NAV-GROUND", "Clockwork.esp", "Mod.esp", new string('x', 300), "100F4B:Skyrim.esm", null, "no cell", "finding", "id");
                 var ri = Shell.FindingItem(new RankedFinding(183, row, true, "new on this arm", 0), manual: true);
-                seen.Add(((ri.Content as TextBlock)?.Text ?? "", ri.Foreground, (ri.Content as TextBlock)?.TextWrapping ?? TextWrapping.NoWrap));
+                // CORRECTED (item 28): the row names what takes part; its toggle shows the whole sentence under it, closed at first
+                var body = (StackPanel)ri.Content; var label = (TextBlock)((DockPanel)body.Children[0]).Children[1]; var detail = (TextBlock)body.Children[1];
+                seen.Add((label.Text, ri.Foreground, label.TextWrapping));
+                seen.Add((detail.Text, ri.Foreground, detail.TextWrapping));
+                detailShown = detail.Visibility;
             }
             catch (Exception ex) { failed = ex; }
         });
         Assert.True(failed is null, "a line did not build: " + failed);
-        Assert.Equal("Base Object Swapper swaps: does not apply here: the configuration lists no overlay (BOS ini) files.", seen[0].Text);
-        Assert.Equal("Wrongly hidden objects (experimental): cannot be checked yet: no natural-defect occlusion detector exists to adapt.", seen[1].Text);
-        Assert.Equal("Generated files to rebuild: a step done by hand: regenerating LOD is outside the controller's scope.", seen[2].Text);
+        // CORRECTED (item 27): a line that needs nothing done says its state in a few words; why is its tooltip
+        Assert.Equal("Base Object Swapper swaps: does not apply here", seen[0].Text);
+        Assert.Equal("The configuration lists no overlay (BOS ini) files.", tips[0]);
+        Assert.Equal("Wrongly hidden objects (experimental): cannot be checked yet", seen[1].Text);
+        Assert.Equal("No natural-defect occlusion detector exists to adapt.", tips[1]);
+        Assert.Equal("Generated files to rebuild: a step done by hand", seen[2].Text);
+        Assert.Equal("Regenerating LOD is outside the controller's scope.", tips[2]);
+        // a line to act on keeps its whole sentence (what went wrong and what to try) and has no tooltip
+        Assert.Null(tips[3]); Assert.Null(tips[4]);
         Assert.Equal("Overlapping objects: found no program to run: \"Overlapping objects\" could not run because its program is missing from this SkyWright folder. Reinstall SkyWright (or rebuild it, if you built it yourself), then check again.", seen[3].Text);
         Assert.StartsWith("Overlapping objects: ended with an error: \"Overlapping objects\" ended with an error, so it has no result.", seen[4].Text);
         Assert.Equal(new[] { Brushes.DarkGray, Brushes.DarkGray, Brushes.DarkGray, Brushes.Salmon, Brushes.Salmon }, seen.Take(5).Select(x => x.Fore));
         Assert.All(seen, x => Assert.Equal(TextWrapping.Wrap, x.Wrap));
-        Assert.StartsWith("183. xxx", seen[5].Text);
+        Assert.Equal("183. 100F4B:Skyrim.esm  ·  Clockwork.esp / Mod.esp", seen[5].Text);
+        Assert.StartsWith("183. xxx", seen[6].Text);
+        Assert.Equal(Visibility.Collapsed, detailShown);
     }
 
     [Fact]

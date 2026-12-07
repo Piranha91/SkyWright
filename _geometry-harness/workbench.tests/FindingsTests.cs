@@ -274,7 +274,7 @@ public sealed class FindingsTests
         Assert.DoesNotContain(b.Findings, x => x.NewOnArm == false);
         var navStatus = b.Checks.Single(c => c.CheckId == "geometry.navmesh-ownership");
         Assert.Equal(3, navStatus.Rows); Assert.Equal(6, navStatus.Before);
-        Assert.Equal("3 new row(s) with the selected mods; 6 were there before and are not listed", CheckStatusWords.Rows(navStatus));
+        Assert.Equal("3 new with the selected mods; 6 already there without them (not listed)", CheckStatusWords.Rows(navStatus));   // CORRECTED (item 27): shorter
         var water = b.Checks.Single(c => c.CheckId == "environment.water-boundaries");
         Assert.Equal(0, water.Rows); Assert.Equal(1, water.Before);
         // rows the arms were not compared on (no baseline output) stay listed: nothing says they were there before

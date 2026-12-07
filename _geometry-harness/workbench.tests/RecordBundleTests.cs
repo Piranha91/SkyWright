@@ -83,7 +83,7 @@ public sealed class RecordBundleTests : IDisposable
         // CORRECTED (r13, wording 2): no check id and no "finding"; it says it does not open in the 3D view
         Assert.Equal("1. " + Sentence + "   (new with the selected mods; does not open in the 3D view)", FindingWords.Line(ranked, b.Manual));
         var status = Assert.Single(b.Checks, c => c.CheckId == "records.contested-fields");
-        Assert.Equal("1 new row(s) with the selected mods; 0 were there before and are not listed", CheckStatusWords.Rows(status));
+        Assert.Equal("1 new with the selected mods; 0 already there without them (not listed)", CheckStatusWords.Rows(status));   // CORRECTED (item 27): shorter
     }
 
     [Fact]

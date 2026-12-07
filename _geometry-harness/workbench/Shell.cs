@@ -591,16 +591,57 @@ internal static class Shell
     {
         FindingList.Items.Clear();
         // each ticked check first: ran with its rows, or why not, so a check that failed never reads as one that found nothing
-        foreach (var c in Bundle?.Checks ?? Array.Empty<CheckStatus>()) FindingList.Items.Add(CheckItem(c));
+        // and right under its line, that check's rows, one section per kind of issue (items 27, 28)
+        bool manual = Bundle?.Manual == true;
+        var byCheck = Findings.GroupBy(f => f.Row.CheckId).ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var c in Bundle?.Checks ?? Array.Empty<CheckStatus>())
+        {
+            FindingList.Items.Add(CheckItem(c));
+            if (byCheck.Remove(c.CheckId, out var own)) AddIssueSections(own, manual);
+        }
         if (Bundle is null) FindingList.Items.Add(EmptyItem("Nothing checked yet. Check a mod on the Start tab, or load earlier results."));
-        foreach (var f in Findings) FindingList.Items.Add(FindingItem(f, Bundle?.Manual == true));
+        // rows of a check the list has no line for: under their check's name
+        foreach (var rest in byCheck.Values.OrderBy(l => l[0].Rank))
+        {
+            FindingList.Items.Add(SectionItem(ProbeNames.Of(rest[0].Row.CheckId)));
+            AddIssueSections(rest, manual);
+        }
+    }
+
+    static void AddIssueSections(IReadOnlyList<RankedFinding> rows, bool manual)
+    {
+        foreach (var g in rows.GroupBy(f => FindingWords.KindTitle(f.Row.Kind)))
+        {
+            var head = SectionItem($"{g.Key} ({g.Count()})");
+            head.Margin = new Thickness(14, 2, 0, 0);
+            FindingList.Items.Add(head);
+            foreach (var f in g) FindingList.Items.Add(FindingItem(f, manual));
+        }
     }
 
     /// <summary>A Findings row's line on the Other issues tab.</summary>
     internal static ListBoxItem FindingItem(RankedFinding f, bool manual)
     {
-        // wrapped at the list's width (the list scrolls only up and down), so the whole row reads without scrolling sideways
-        var item = new ListBoxItem { Content = new TextBlock { Text = FindingWords.Line(f, manual), TextWrapping = TextWrapping.Wrap }, Tag = f };
+        // the row names only what takes part; its toggle shows the whole sentence under it (item 28). Both wrap at the list's
+        // width (the list scrolls only up and down). The toggle is a button, so a click on it does not open the row.
+        var label = new TextBlock { Text = FindingWords.Participants(f), TextWrapping = TextWrapping.Wrap };
+        var detail = new TextBlock { Text = FindingWords.Line(f, manual), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
+                                     Margin = new Thickness(22, 2, 0, 4), Foreground = Theme.Brush(Theme.Dim), FontWeight = FontWeights.Normal };
+        var toggle = new Button { Content = "\u25B8", Width = 20, Padding = new Thickness(0), Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Top,
+                                  Background = Brushes.Transparent, BorderThickness = new Thickness(0), ToolTip = "show the details" };
+        toggle.Click += (_, _) =>
+        {
+            bool open = detail.Visibility != Visibility.Visible;
+            detail.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            toggle.Content = open ? "\u25BE" : "\u25B8";
+            toggle.ToolTip = open ? "hide the details" : "show the details";
+        };
+        var head = new DockPanel();
+        DockPanel.SetDock(toggle, Dock.Left);
+        head.Children.Add(toggle); head.Children.Add(label);
+        var body = new StackPanel { Margin = new Thickness(14, 0, 0, 0) };
+        body.Children.Add(head); body.Children.Add(detail);
+        var item = new ListBoxItem { Content = body, Tag = f };
         if (f.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
         if (f.Row.Role == "incomplete") item.Foreground = Brushes.DarkOrange;
         return item;
@@ -637,6 +678,14 @@ internal static class Shell
     internal static ListBoxItem CheckItem(CheckStatus c)
     {
         var (words, actOn) = CheckStateWords(c);
+        // a line that needs nothing done says its state in a word or two, the rest in its tooltip (item 27); a line to act on
+        // keeps its whole sentence: what went wrong and what to try
+        string? more = null;
+        if (!actOn)
+        {
+            if (c.State == "ran") { more = CheckStatusWords.Rows(c); words = CheckStatusWords.Short(c); }
+            else if (words.IndexOf(": ", StringComparison.Ordinal) is var cut and > 0) { more = words[(cut + 2)..]; words = words[..cut]; }
+        }
         var rest = ": " + words;
         var line = new TextBlock { TextWrapping = TextWrapping.Wrap };
         if (ProbeHelp.Of(c.CheckId) is not null)
@@ -647,7 +696,8 @@ internal static class Shell
             line.Inlines.Add(new System.Windows.Documents.Run(rest));
         }
         else line.Text = ProbeNames.Of(c.CheckId) + rest;
-        return new ListBoxItem { Content = line, Foreground = actOn ? Brushes.Salmon : Brushes.DarkGray };
+        return new ListBoxItem { Content = line, Foreground = actOn ? Brushes.Salmon : Brushes.DarkGray,
+                                 ToolTip = more is { Length: > 0 } ? char.ToUpperInvariant(more[0]) + more[1..] : null };
     }
 
     /// <summary>The Records tree shows only the records a conflict involves (on by default); off, it shows every record and
