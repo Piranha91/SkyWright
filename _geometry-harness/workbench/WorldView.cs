@@ -111,7 +111,7 @@ internal static class WorldView
         MapWorld.SelectionChanged += (_, _) => { if (!_mapSetting && MapWorld.SelectedItem is ComboBoxItem { Tag: string key }) ShowMap(key, null); };
         Map.ShapesShown += () =>
         {
-            if (Map.ShapesPainted is { } p && p.AsBoxes > 0) Shell.SetBanner($"map: {p.Buildings - p.AsBoxes:N0} building(s) in view drawn in their real shape; {p.AsBoxes:N0} whose mesh could not be read are drawn as boxes.");
+            if (Map.ShapesPainted is { } p && p.AsBoxes > 0) Shell.SetBanner($"{p.AsBoxes:N0} {(p.AsBoxes == 1 ? "building is" : "buildings are")} drawn as boxes on the map.", $"their meshes could not be read; {p.Buildings - p.AsBoxes:N0} in view are drawn in their real shape");
         };
         Map.Hovered += at => { if (at is { } sq) SetMapSays(MapSquareLabel(sq.X, sq.Y)); else SetMapSays(_mapStatus, _mapMore); };
         Map.Clicked += (gx, gy) => Say(() => PickSquare(gx, gy));
@@ -356,7 +356,7 @@ internal static class WorldView
             if (x.Notes.Count > 0) Notes.Text = (Notes.Text + " " + string.Join(" ", x.Notes)).Trim();
             SetStatus(FormattableString.Invariant($"{x.Plugins.Count} plugins, {x.Worldspaces.Count} worldspaces. Pick a cell or an object."),
                 FormattableString.Invariant($"{order.Label}: {x.Interiors.Count:N0} interior cells and {exterior:N0} exterior cells, read in {IndexSeconds:0.0} s. Nothing on this tab changes your files."));
-            Shell.SetBanner($"the world of {order.Label} is open: {x.Worldspaces.Count} worldspaces and {x.Interiors.Count:N0} interior cells.");
+            Shell.SetBanner("The world is open.", $"{order.Label}: {x.Worldspaces.Count} worldspaces and {x.Interiors.Count:N0} interior cells");
         }), TaskScheduler.Default);
         return $"opening the world of {order.Label}; its tree fills when the load order has been read.";
     }
