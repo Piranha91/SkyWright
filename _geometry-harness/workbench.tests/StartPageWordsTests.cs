@@ -314,7 +314,7 @@ public sealed class StartPageWordsTests
                 var checks = ready.Checks.Select(c => c.Bypass is not null ? c : ++i switch
                 {
                     1 => c with { State = "done", Without = done, With = done },
-                    2 => c with { State = "running", Without = done, With = new PipeRun("running", 75, 0.4, "40 of 100 cells", "contactprobe", "pass 1 of 3") },
+                    2 => c with { State = "running", Without = done, With = new PipeRun("running", 75, 0.4, "40 of 100 cells", "contactprobe", "measuring (1 of 3)") },
                     3 => c with { State = "running", Without = new PipeRun("running", 12, Exe: "lightprobe") },
                     4 => c with { State = "failed", Without = done, With = new PipeRun("failed", 3) },
                     5 => c with { State = "stopped", Without = new PipeRun("stopped", 3) },
@@ -341,7 +341,7 @@ public sealed class StartPageWordsTests
                 }
                 Add("done line", new[] { ScanPipeline.DoneLine(Mod, 0, 0), ScanPipeline.DoneLine(Mod, 1, 1), ScanPipeline.DoneLine(Mod, 3, 3728) });
                 foreach (var setup in new string?[] { null, "without-selection", "combined", "the profile as it is" })
-                    foreach (var run in new[] { new PipeRun("running", 75, 0.4, "40 of 100 cells", Pass: "pass 2 of 3"), new PipeRun("running", 3725) })
+                    foreach (var run in new[] { new PipeRun("running", 75, 0.4, "40 of 100 cells", Pass: "measuring again without the mod (2 of 3)"), new PipeRun("running", 3725) })
                         Add("run words", new[] { ScanPipeline.RunWords(Mod, true, run, 600, setup), ScanPipeline.RunWords(Mod, false, run, null, setup) });
                 Add("page sentences", new[] { Launcher.JustStarted, StartPage.AgainNote, StartPage.ScanNote, StartPage.FailedLine, StartPage.BlockedTip,
                     StartPage.ReadyLine(1), StartPage.ReadyLine(3), StartPage.IncludeLine(Mod, Array.Empty<string>()), StartPage.IncludeLine(Mod, new[] { "OffMod", "OffB" }) });

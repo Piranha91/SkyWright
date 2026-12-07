@@ -37,7 +37,7 @@ public sealed class PipelineViewRenderTests
             if (c.Bypass is not null) return c;
             i++;
             return i < 5 ? c with { State = "done", Without = done, With = done }
-                : c.Id == "environment.land-seams" ? c with { State = "running", Without = done, With = new PipeRun("running", 2, Exe: "seamprobe", Pass: "pass 1 of 3") }
+                : c.Id == "environment.land-seams" ? c with { State = "running", Without = done, With = new PipeRun("running", 2, Exe: "seamprobe", Pass: "measuring (1 of 3)") }
                 : c.Id == "environment.water-boundaries" ? c with { Without = done } : c;
         }).ToList();
         return new PipeModel("checking", 4, "waiting", checks, 4, 15, "Gaps in the landscape", 294);
@@ -82,7 +82,7 @@ public sealed class PipelineViewRenderTests
         Assert.Contains("12 to review", said);
         Assert.Contains("Base Object Swapper swaps · not needed, no swap files here", said);
         Assert.Contains("Quest markers and objects · switched off", said);
-        Assert.Contains("with JK's Skyrim · pass 1 of 3 · 0:02 · usually about 0:22", said);
+        Assert.Contains("with JK's Skyrim · measuring (1 of 3) · 0:02 · usually about 0:22", said);
     }
 
     /// <summary>Review of round 3, should-fix 1: a check runcontrol refused to start says "could not run here" on its tube, in
@@ -221,7 +221,7 @@ public sealed class PipelineViewRenderTests
             : c.Id == "environment.lighting" ? c with { Without = new PipeRun("na") }
             : c).ToList();
         var scanning = new PipeModel("checking", 4, "waiting", checks, 1, checks.Count(c => c.State != "bypass"), sweep[1].Name, 230) { WithoutSetup = "without-selection", WithSetup = "combined" };
-        var later = scanning with { Checks = checks.Select(c => c.Id == sweep[0].Id ? c with { State = "running", Without = done, With = new PipeRun("running", 20, Exe: "contactprobe", Pass: "pass 1 of 3") }
+        var later = scanning with { Checks = checks.Select(c => c.Id == sweep[0].Id ? c with { State = "running", Without = done, With = new PipeRun("running", 20, Exe: "contactprobe", Pass: "measuring (1 of 3)") }
             : c.Id == sweep[1].Id ? c with { State = "waiting", Without = new PipeRun("done", 57) } : c).ToList() };
         var preparing = ready with { Phase = "preparing", PrepPart = 2, Seconds = 60 };
         // the scan has just left "ready" and its run has no record yet: the first part, with no time of its own
@@ -290,7 +290,7 @@ public sealed class PipelineViewRenderTests
         // every sweep check is its own row with its own name
         foreach (var c in sweep) Assert.Contains(c.Name, said);
         Assert.Contains("without Skyrim Sewers 4 · 0:47", said);
-        Assert.Contains("with Skyrim Sewers 4 · pass 1 of 3 · 0:20 · 0:44 without the mod", saidLater);
+        Assert.Contains("with Skyrim Sewers 4 · measuring (1 of 3) · 0:20 · 0:44 without the mod", saidLater);
         foreach (var c in plan.Where(p => p.Bypass == Launcher.HeldBypass)) Assert.Contains($"{c.Name} · {Launcher.HeldBypass}", said);
     }
 
