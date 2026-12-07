@@ -199,6 +199,83 @@ public sealed class PipelineViewRenderTests
         Assert.Contains(nothing.Sentence, nothingTip);
     }
 
+    /// <summary>Piranha's 2026-12-06 items 14, 15, 16 and 20, drawn: Getting ready says how long its step has run; the
+    /// sweep's checks are rows one after another (not lanes side by side); each check's bar has a notch between its run
+    /// without the mod and its run with it, and a check measured on one setup has none; the run with the mod says the time
+    /// the run without it took; each check the registry holds back has its own row marked skipped. Drawn under
+    /// WB_RENDER_DIR when it is set.</summary>
+    [Fact]
+    public void TheChannelShowsAStepClockNotchesOneRowPerSweepCheckAndTheHeldChecks()
+    {
+        var plan = ScanPipeline.RegistryOrder(Launcher.Registry()).Where(c => Launcher.ProbeKinds.Contains(c.Kind))
+            .Select(c => new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe,
+                c.Held ? Launcher.HeldBypass : c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : null,
+                c.Held ? "Skipped: " + (ProbeNames.HeldWhy(c.Id) ?? "held back") + "." : null)).ToList();
+        var ready = ScanPipeline.Ready(plan);
+        var done = new PipeRun("done", 44);
+        var sweep = ready.Checks.Where(c => c.Sweep && c.Bypass is null).ToList();
+        var checks = ready.Checks.Select(c =>
+            c.Id == "loadability.masters-and-order" ? c with { State = "done", Without = new PipeRun("done", 6), With = new PipeRun("done", 7) }
+            : c.Id == sweep[0].Id ? c with { Without = done }
+            : c.Id == sweep[1].Id ? c with { State = "running", Without = new PipeRun("running", 47, Exe: "navownprobe") }
+            : c.Id == "environment.lighting" ? c with { Without = new PipeRun("na") }
+            : c).ToList();
+        var scanning = new PipeModel("checking", 4, "waiting", checks, 1, checks.Count(c => c.State != "bypass"), sweep[1].Name, 230) { WithoutSetup = "without-selection", WithSetup = "combined" };
+        var later = scanning with { Checks = checks.Select(c => c.Id == sweep[0].Id ? c with { State = "running", Without = done, With = new PipeRun("running", 20, Exe: "contactprobe", Pass: "pass 1 of 3") }
+            : c.Id == sweep[1].Id ? c with { State = "waiting", Without = new PipeRun("done", 57) } : c).ToList() };
+        var preparing = ready with { Phase = "preparing", PrepPart = 2, Seconds = 60 };
+        Exception? failed = null; var said = new List<string>(); var saidLater = new List<string>(); string? prepSaid = null;
+        IReadOnlyList<double>? sweepStops = null, lightStops = null;
+        var clock = new DateTime(2026, 12, 7, 0, 15, 0, DateTimeKind.Utc);
+        ShellCollection.Ui.Value.Invoke(() =>
+        {
+            var el0 = (FrameworkElement)PipelineView.Element;
+            var owner = el0.Parent as Panel; int at = owner?.Children.IndexOf(el0) ?? -1;
+            owner?.Children.Remove(el0);
+            var now0 = PipelineView.Now;
+            try
+            {
+                void Draw(PipeModel m, string name, List<string>? into)
+                {
+                    PipelineView.Show(m, "Skyrim Sewers 4", _ => null);
+                    var host = new Border { Width = 560, Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x1E)), Child = el0, Padding = new Thickness(0, 0, 0, 12) };
+                    host.Measure(new Size(560, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize)); host.UpdateLayout();
+                    into?.AddRange(Texts(el0));
+                    if (Environment.GetEnvironmentVariable("WB_RENDER_DIR") is { Length: > 0 } dir)
+                    {
+                        var bmp = new RenderTargetBitmap((int)Math.Ceiling(host.ActualWidth * 2), (int)Math.Ceiling(host.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32);
+                        bmp.Render(host);
+                        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
+                        Directory.CreateDirectory(dir);
+                        using var fs = File.Create(Path.Combine(dir, name)); enc.Save(fs);
+                    }
+                    host.Child = null;
+                }
+                // the step's clock: the step began at 00:15:00 and the page is drawn 47 s later
+                PipelineView.Now = () => clock;
+                PipelineView.Show(preparing, "Skyrim Sewers 4", _ => null);
+                PipelineView.Now = () => clock.AddSeconds(47);
+                Draw(preparing, "channel-getting-ready-clock.png", null);
+                prepSaid = Texts(el0).FirstOrDefault(t => t.StartsWith(PipeModel.PrepWords[2], StringComparison.Ordinal));
+                Draw(scanning, "channel-sweep-rows-notches-held.png", said);
+                sweepStops = PipelineView.StopsOf(sweep[0].Id);
+                lightStops = PipelineView.StopsOf("environment.lighting");
+                Draw(later, "channel-sweep-second-pass.png", saidLater);
+            }
+            catch (Exception ex) { failed = ex; }
+            finally { PipelineView.Now = now0; if (owner is not null && el0.Parent is null) owner.Children.Insert(at, el0); }
+        });
+        Assert.True(failed is null, "the channel did not draw: " + failed);
+        Assert.Equal($"{PipeModel.PrepWords[2]} · 0:47", prepSaid);
+        Assert.Equal(new[] { 0.5 }, sweepStops);
+        Assert.Empty(lightStops!);
+        // every sweep check is its own row with its own name
+        foreach (var c in sweep) Assert.Contains(c.Name, said);
+        Assert.Contains("without Skyrim Sewers 4 · 0:47", said);
+        Assert.Contains("with Skyrim Sewers 4 · pass 1 of 3 · 0:20 · about 0:44 expected", saidLater);
+        foreach (var c in plan.Where(p => p.Bypass == Launcher.HeldBypass)) Assert.Contains($"{c.Name} · {Launcher.HeldBypass}", said);
+    }
+
     static IEnumerable<TextBlock> Blocks(DependencyObject d)
     {
         if (d is TextBlock t) yield return t;

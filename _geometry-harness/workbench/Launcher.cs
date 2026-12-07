@@ -177,8 +177,9 @@ internal sealed class Launcher : IAsyncDisposable
         t.ContinueWith(_ => RunEndedUtc = DateTimeOffset.UtcNow, TaskContinuationOptions.ExecuteSynchronously);
     }
 
-    /// <summary>The channel's checks in the order a scan runs them: the probes a scan can run (held checks are not shown),
-    /// each bypassed with its reason when it does not apply here or is switched off. While a scan runs or after it, a check
+    /// <summary>The channel's checks in the order a scan runs them: the probes a scan can run, each bypassed with its reason
+    /// when it does not apply here or is switched off, and each check the registry holds back (`optIn`) on a row of its own
+    /// marked skipped, its reason in the row's tooltip (Piranha's 2026-12-06 item 20). While a scan runs or after it, a check
     /// that scan did not run is bypassed.</summary>
     internal IReadOnlyList<PipePlanned> Planned()
     {
@@ -186,7 +187,14 @@ internal sealed class Launcher : IAsyncDisposable
         var list = new List<PipePlanned>();
         foreach (var c in ScanPipeline.RegistryOrder(Registry()))
         {
-            if (!ProbeKinds.Contains(c.Kind) || c.Held) continue;
+            if (!ProbeKinds.Contains(c.Kind)) continue;
+            // held back by the registry: skipped, unless this scan ran it (one a modder may run on its own)
+            if (c.Held && !(ran && RunChecks.Contains(c.Id, StringComparer.OrdinalIgnoreCase)))
+            {
+                list.Add(new PipePlanned(c.Id, ScanPipeline.ShortName(c.Id), c.Kind == "ordersweep-probe", c.Exe, HeldBypass,
+                    "Skipped: " + (ProbeNames.HeldWhy(c.Id) ?? "held back until it has been confirmed in the game") + "."));
+                continue;
+            }
             string? why = WhyNotHere(c) is null ? null : c.Id == "geometry.bos-overlay" ? "not needed, no swap files here" : "cannot run here";
             // a check a scan did not run: switched off on the channel, or simply not chosen (a scan started from Advanced)
             string? bypass = why ?? (ran ? (RunChecks.Contains(c.Id, StringComparer.OrdinalIgnoreCase) ? null : SwitchedOff.Contains(c.Id) ? "switched off" : "not in this scan")
@@ -195,6 +203,9 @@ internal sealed class Launcher : IAsyncDisposable
         }
         return list;
     }
+
+    /// <summary>The words on a held-back check's row (its reason is in the row's tooltip).</summary>
+    internal const string HeldBypass = "skipped, held back";
 
     /// <summary>The channel now: the last scan's records read through <see cref="ScanPipeline"/>, or every check waiting.</summary>
     internal PipeModel Pipeline(IReadOnlyDictionary<string, int>? found = null, DateTimeOffset? now = null)

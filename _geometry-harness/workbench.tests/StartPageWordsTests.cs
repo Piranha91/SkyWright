@@ -87,11 +87,15 @@ public sealed class StartPageWordsTests
         Assert.Contains("Conflict Detection Workflow", words!);
         // each check's tube is named by its title and says what it looks for in its tooltip
         Assert.Contains("Overlapping objects", words!);
-        Assert.Contains(ProbeNames.Says("geometry.object-overlap"), words!);
-        string? tip = null, bypassTip = null;
-        ShellCollection.Ui.Value.Invoke(() => { tip = PipelineView.TipOf("geometry.route-cut"); bypassTip = PipelineView.TipOf("geometry.bos-overlay"); });
+        // a sweep check's tooltip adds why its bar waits half full (the group runs without the mod first, then with it)
+        Assert.Contains(ProbeNames.Says("geometry.object-overlap") + Environment.NewLine + Environment.NewLine + PipelineView.SweepNote, words!);
+        string? tip = null, bypassTip = null, heldTip = null;
+        ShellCollection.Ui.Value.Invoke(() => { tip = PipelineView.TipOf("geometry.route-cut"); bypassTip = PipelineView.TipOf("geometry.bos-overlay"); heldTip = PipelineView.TipOf("loadability.missing-assets"); });
         Assert.Equal(ProbeNames.Says("geometry.route-cut"), tip);
         Assert.Equal(ProbeNames.Says("geometry.bos-overlay"), bypassTip);
+        // Piranha's item 20: a check the registry holds back has a row of its own, marked skipped, its reason in the tooltip
+        Assert.Contains($"{ScanPipeline.ShortName("loadability.missing-assets")} · {Launcher.HeldBypass}", words!);
+        Assert.Equal(ProbeNames.Says("loadability.missing-assets") + Environment.NewLine + Environment.NewLine + "Skipped: held back until it has found a real clash between two mods.", heldTip);
         var probe = words!.Where(w => w.Contains("probe", StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
         Assert.True(probe.Count == 0, "the page says probe: " + string.Join(" | ", probe));
     }

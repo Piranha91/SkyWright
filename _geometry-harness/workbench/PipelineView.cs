@@ -7,10 +7,12 @@ using System.Windows.Shapes;
 
 namespace Workbench;
 
-/// <summary>The Start page's channel: one tube per check in the order the scan runs them, joined by bends, the sweep's five
-/// checks as thin lanes between an inlet and an outlet, and a thin bypass line for a check that does not apply or is
-/// switched off. A tube fills from its two runs (without the selected mods, with them): a level only from a real counter
-/// (ScanPipeline); a run with none shows the moving "working" stripes across its half, never a level. Built in code.
+/// <summary>The Start page's channel: one tube per check in the order the scan runs them, joined by bends (the sweep's
+/// checks too: they take turns, so they are drawn one after another, not side by side), and a thin bypass line for a
+/// check that does not apply, is switched off or is held back. A tube fills from its two runs (without the selected mods,
+/// with them), with a notch where one run ends and the next begins (the scan may leave a check there and come back): a
+/// level only from a real counter (ScanPipeline); a run with none shows the moving "working" stripes across its half,
+/// never a level. Getting ready says how long its current step has run. Built in code.
 /// Motion: one shared striped brush whose offset is animated (15 frames a second) only while a run is working, the window
 /// is not minimised and Windows shows animations; a bend's colour runs in once when the tube before it finishes.</summary>
 internal static class PipelineView
@@ -18,7 +20,7 @@ internal static class PipelineView
     const string Blue = "#3D8BFD", Fill = "#286AC4", Grey = "#3F3F46", Amber = "#F0B429";
     static readonly Grid Root = new() { Margin = new Thickness(0, 12, 0, 0) };
     static readonly Dictionary<string, Tube> Tubes = new(StringComparer.Ordinal);
-    static readonly List<(Border Bend, string After)> Bends = new();
+    static readonly List<(Border Bend, string After, string Next)> Bends = new();
     static readonly Dictionary<string, Border> Lines = new(StringComparer.Ordinal);
     static string? _shape;
     static bool _animating;
@@ -44,7 +46,14 @@ internal static class PipelineView
         internal required Border Pill;
         internal ToggleButton? Switch;
         internal bool Rev, Lane;
+        internal required Canvas Notches;
+        internal double[] Stops = Array.Empty<double>();
     }
+
+    /// <summary>The clock Getting ready's step time is read from (tests set it).</summary>
+    internal static Func<DateTime> Now = () => DateTime.UtcNow;
+    static int _prepPart = -1;
+    static DateTime _prepSince;
 
     static SolidColorBrush B(string hex) => Theme.Brush(hex);
 
@@ -127,8 +136,12 @@ internal static class PipelineView
         bool prepDone = m.PrepPart >= 4;
         // a scan stopped or failed while getting ready: that step says so and its stripes stop
         bool halted = m.Phase is "stopped" or "failed";
+        // a step that has no counter says how long it has run, so a long one reads as alive (Piranha's item 14)
+        if (m.PrepPart != _prepPart) { _prepPart = m.PrepPart; _prepSince = Now(); }
+        string prepWords = ready ? "" : prepDone ? "done" : halted ? (m.Phase == "stopped" ? "stopped" : "ended with an error")
+            : $"{PipeModel.PrepWords[m.PrepPart]} · {ScanPipeline.Clock((Now() - _prepSince).TotalSeconds)}";
         Set(prep, ready ? 0 : prepDone ? 1 : m.PrepPart / 4.0, !ready && !prepDone && !halted ? 0.25 : 0, ready ? "ready" : prepDone || halted ? "done" : "active", ready,
-            ready ? "" : prepDone ? "done" : halted ? (m.Phase == "stopped" ? "stopped" : "ended with an error") : PipeModel.PrepWords[m.PrepPart], null);
+            prepWords, null, stops: new[] { 0.25, 0.5, 0.75 });
         row++;
         foreach (var c in m.Checks)
         {
@@ -136,9 +149,11 @@ internal static class PipelineView
             {
                 var (k, w) = ScanPipeline.Fill(c);
                 var run = c.Without.State is "running" or "stopped" ? (c.Without, false) : (c.With, true);
+                // with no earlier scans to go by, the run with the mods is expected to take about as long as the one without
+                double? expected = run.Item2 && c.Without.State == "done" ? c.Without.Seconds : null;
                 string status = ready ? "" : c.State switch
                 {
-                    "running" => ScanPipeline.RunWords(mod, run.Item2, run.Item1, usual(run.Item1.Exe), run.Item2 ? m.WithSetup : m.WithoutSetup),
+                    "running" => ScanPipeline.RunWords(mod, run.Item2, run.Item1, usual(run.Item1.Exe), run.Item2 ? m.WithSetup : m.WithoutSetup, expected),
                     "done" when m.Phase == "done" => c.Found is { } n ? (n > 0 ? $"{n} to review" : "nothing found") : c.Result ?? "done",
                     "done" => "done",
                     "failed" => c.End?.Word ?? "ended without a result",
@@ -149,22 +164,53 @@ internal static class PipelineView
                 bool pill = m.Phase == "done" && (c.Found is > 0 || c.Found is null && c.Result == "found something");
                 bool off = ready && c.Bypass == "switched off";
                 Set(t, off ? 0 : k, w,ready ? "ready" : c.State switch { "done" => "done", "running" => "active", "failed" or "stopped" or "blocked" => "done", _ => "wait" },
-                    ready, status, pill ? status : null, failed: c.State == "failed");
+                    ready, status, pill ? status : null, failed: c.State == "failed", stops: Stops(c));
                 if (t.Switch is { } sw) sw.IsChecked = c.Bypass is null;
                 // a check runcontrol refused to start says why in its tooltip, in runcontrol's own sentence; one that ended
                 // without a result says what happened and what to try, in the page's own (CheckEnds)
                 if (t.Shell.Parent is FrameworkElement holder)
-                    holder.ToolTip = (c.Why ?? c.End?.Sentence) is { } why ? (Says(c.Id) is { } says ? says + Environment.NewLine + Environment.NewLine : "") + why : Says(c.Id);
+                    holder.ToolTip = Tip(c.Id, (c.Why ?? c.End?.Sentence) is { } why ? why : c.Sweep ? SweepNote : null);
             }
-            else if (Lines.TryGetValue(c.Id, out var line)) line.Background = B(Passed(m, c.Id) ? Blue : Grey);
+            else if (Lines.TryGetValue(c.Id, out var line))
+            {
+                line.Background = B(Passed(m, c.Id) ? Blue : Grey);
+                // a held-back check's reason, under what it looks for
+                if (line.Parent is FrameworkElement holder) holder.ToolTip = Tip(c.Id, c.Why);
+            }
         }
         var collect = Tubes["collect"];
         Set(collect, m.CollectState == "done" ? 1 : 0, m.CollectState == "running" ? 1 : 0, ready ? "ready" : m.CollectState switch { "done" => "done", "running" => "active", _ => "wait" },
             ready, m.CollectState switch { "done" => "done", "running" => "writing what the checks found", "stopped" => "stopped", _ => "" }, null);
         // a bend carries liquid once the tube before it is done
-        foreach (var (bend, after) in Bends) Pour(bend, !ready && Passed(m, after));
+        // (or once the step after it has started: the sweep's checks leave a check half done and come back to it)
+        foreach (var (bend, after, next) in Bends) Pour(bend, !ready && (Passed(m, after) || Started(m, next)));
         Animate(m.Checks.Any(c => c.State == "running" && (c.Without is { State: "running", Fraction: null } || c.With is { State: "running", Fraction: null }))
                 || m.Phase == "preparing" || m.CollectState == "running");
+    }
+
+    /// <summary>A sweep check's tooltip line: why its bar waits half full while the other checks of its group run.</summary>
+    internal const string SweepNote = "One of a group of checks that each run without the mod first, then each again with it, so its bar waits half full in between.";
+
+    /// <summary>What a check looks for, then a second paragraph when there is one.</summary>
+    static string? Tip(string id, string? more) =>
+        more is null ? Says(id) : (Says(id) is { } says ? says + Environment.NewLine + Environment.NewLine : "") + more;
+
+    /// <summary>Where a check's bar has a notch: between its runs (without the mods, with them; a setup with nothing to
+    /// measure takes no part of the bar), the places the scan may stop and come back.</summary>
+    internal static double[] Stops(PipeCheck c)
+    {
+        int runs = new[] { c.Without, c.With }.Count(r => r.State != "na");
+        return runs < 2 ? Array.Empty<double>() : Enumerable.Range(1, runs - 1).Select(k => (double)k / runs).ToArray();
+    }
+
+    /// <summary>Whether a step has begun: a check with a run under way or over, or Collecting once it runs.</summary>
+    static bool Started(PipeModel m, string id)
+    {
+        if (id == "collect") return m.CollectState != "waiting";
+        var c = m.Checks.FirstOrDefault(x => x.Id == id);
+        if (c is null) return false;
+        if (c.State == "bypass") return Passed(m, id);
+        return c.State != "waiting" || c.Without.State is not ("waiting" or "na") || c.With.State is not ("waiting" or "na");
     }
 
     /// <summary>Whether the channel has passed a point: the step or check is over (finished, refused, ended without a result
@@ -176,7 +222,7 @@ internal static class PipelineView
         int i = m.Checks.ToList().FindIndex(c => c.Id == id);
         if (i < 0) return false;
         var c = m.Checks[i];
-        if (c.Bypass is not null) return i == 0 ? Passed(m, "prep") : Passed(m, m.Checks[i - 1].Sweep ? "sweep" : m.Checks[i - 1].Id);
+        if (c.Bypass is not null) return i == 0 ? Passed(m, "prep") : Passed(m, m.Checks[i - 1].Id);
         return c.State is "done" or "failed" or "blocked" or "stopped";
     }
 
@@ -189,33 +235,10 @@ internal static class PipelineView
         // the rows: Getting ready, each check (the sweep as one block), Collecting the results
         var rows = new List<(string Id, double Height, double Join, double Leave, FrameworkElement El)>();
         rows.Add(("prep", 28, 14, 14, MakeTube("prep", "Getting ready", false, 28, rev: false, null)));
-        var sweep = m.Checks.Where(c => c.Sweep).ToList();
+        // the sweep's checks take turns, so each is a row of its own like any other check (Piranha's item 15)
         foreach (var c in m.Checks)
         {
             bool rev = rows.Count % 2 == 1;
-            if (c.Sweep)
-            {
-                if (c != sweep[0]) continue;
-                var block = new Grid();
-                var lanes = new StackPanel { Margin = new Thickness(6, 0, 6, 0) };
-                foreach (var l in sweep)
-                {
-                    bool off = l.Bypass is not null;
-                    var lane = MakeTube(l.Id, l.Name, true, 18, rev: false, ready ? l.Id : null);
-                    if (off) { var shell = Tubes[l.Id].Shell; shell.BorderBrush = B(Grey); shell.BorderThickness = new Thickness(1.5); shell.Background = B(Theme.Back); }
-                    lane.Margin = new Thickness(0, 0, 0, 6);
-                    if (off && !ready) { Tubes.Remove(l.Id); lane = BypassLine(l.Id, $"{l.Name} · {l.Bypass}", null, 18); lane.Margin = new Thickness(0, 0, 0, 6); }
-                    lanes.Children.Add(lane);
-                }
-                double h = sweep.Count * 24 - 6;
-                var inlet = new Border { Width = 6, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left, Background = B(Grey) };
-                var outlet = new Border { Width = 6, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Right, Background = B(Grey) };
-                block.Children.Add(inlet); block.Children.Add(outlet); block.Children.Add(lanes);
-                block.Height = h;
-                Bends.Add((inlet, "prev")); Bends.Add((outlet, "sweep"));
-                rows.Add(("sweep", h, 9, h - 9, block));
-                continue;
-            }
             if (c.Bypass is not null)
                 rows.Add((c.Id, 28, 14, 14, BypassLine(c.Id, $"{c.Name} · {c.Bypass}", ready && c.Bypass == "switched off" ? c.Id : null, 28)));
             else rows.Add((c.Id, 28, 14, 14, MakeTube(c.Id, c.Name, false, 28, rev, ready ? c.Id : null)));
@@ -238,11 +261,8 @@ internal static class PipelineView
             };
             Grid.SetRow(bend, 2 * i); Grid.SetRowSpan(bend, 3); Grid.SetColumn(bend, right ? 2 : 0);
             Root.Children.Add(bend);
-            Bends.Add((bend, rows[i].Id));
+            Bends.Add((bend, rows[i].Id, rows[i + 1].Id));
         }
-        // the sweep's inlet fills when the check before it is done
-        for (int i = 0; i < Bends.Count; i++)
-            if (Bends[i].After == "prev") Bends[i] = (Bends[i].Bend, rows[rows.FindIndex(r => r.Id == "sweep") - 1].Id);
     }
 
     static FrameworkElement BypassLine(string id, string label, string? switchFor, double h)
@@ -285,6 +305,10 @@ internal static class PipelineView
         var workRect = new Rectangle { Fill = Stripes };
         Grid.SetColumn(fillRect, rev ? 2 : 0); Grid.SetColumn(workRect, 1);
         inner.Children.Add(fillRect); inner.Children.Add(workRect);
+        // the notches between runs, over the fill: placed again whenever the tube's width changes
+        var notches = new Canvas { IsHitTestVisible = false };
+        Grid.SetColumnSpan(notches, 3);
+        inner.Children.Add(notches);
         double r = h / 2;
         var shell = new Border
         {
@@ -306,20 +330,43 @@ internal static class PipelineView
         g.Children.Add(shell); g.Children.Add(words);
         ToggleButton? sw = null;
         if (switchFor is not null) { sw = MakeSwitch(switchFor, lane, h); g.Children.Add(sw); }
-        Tubes[id] = new Tube { Shell = shell, FillCol = fill, WorkCol = work, RestCol = rest, FillRect = fillRect, WorkRect = workRect, Name = nameText, Status = status, Pill = pill, Switch = sw, Rev = rev, Lane = lane };
+        var tube = Tubes[id] = new Tube { Shell = shell, FillCol = fill, WorkCol = work, RestCol = rest, FillRect = fillRect, WorkRect = workRect, Name = nameText, Status = status, Pill = pill, Switch = sw, Rev = rev, Lane = lane, Notches = notches };
+        notches.SizeChanged += (_, _) => PlaceNotches(tube);
         return g;
     }
 
+    /// <summary>Draw a tube's notches at its stops (fractions of its length, from the end it fills from).</summary>
+    static void PlaceNotches(Tube t)
+    {
+        t.Notches.Children.Clear();
+        double w = t.Notches.ActualWidth, h = t.Notches.ActualHeight;
+        if (w <= 0) return;
+        foreach (var f in t.Stops)
+        {
+            double x = (t.Rev ? 1 - f : f) * w;
+            var n = new Rectangle { Width = 2, Height = Math.Max(0, h), Fill = B(Theme.Back), Opacity = 0.9 };
+            Canvas.SetLeft(n, x - 1); Canvas.SetTop(n, 0);
+            t.Notches.Children.Add(n);
+        }
+    }
+
+    /// <summary>A tube's notches, for the state tools and tests.</summary>
+    internal static IReadOnlyList<double> StopsOf(string id) => Tubes.TryGetValue(id, out var t) ? t.Stops : Array.Empty<double>();
+
     /// <summary>One tube: fill <paramref name="k"/> (0..1) and working stripes over <paramref name="w"/> after it; its state
     /// (ready, wait, active, done) sets the border and the name's colour; a found count shows amber on a dark pill.</summary>
-    static void Set(Tube t, double k, double w, string state, bool ready, string status, string? pill, bool failed = false)
+    static void Set(Tube t, double k, double w, string state, bool ready, string status, string? pill, bool failed = false, double[]? stops = null)
     {
+        if (stops is not null && !stops.SequenceEqual(t.Stops)) { t.Stops = stops; PlaceNotches(t); }
+        // a full bar needs no stops marked
+        t.Notches.Visibility = Math.Clamp(k, 0, 1) >= 1 ? Visibility.Collapsed : Visibility.Visible;
         k = Math.Clamp(k, 0, 1); w = Math.Clamp(Math.Min(w, 1 - k), 0, 1);
         t.FillCol.Width = new GridLength(k, GridUnitType.Star);
         t.WorkCol.Width = new GridLength(w, GridUnitType.Star);
         t.RestCol.Width = new GridLength(Math.Max(0, 1 - k - w), GridUnitType.Star);
         if (t.Shell.BorderThickness.Left >= 2) t.Shell.BorderBrush = B(state switch { "done" => Fill, "active" => Blue, _ => Grey });
-        t.Name.Foreground = B(ready ? Theme.Text : state == "wait" ? Theme.Dim : "#FFFFFF");
+        // a check left part done (the sweep comes back to it) keeps a readable name over its fill
+        t.Name.Foreground = B(ready ? Theme.Text : state == "wait" ? (k > 0 ? Theme.Text : Theme.Dim) : "#FFFFFF");
         t.Status.Text = status;
         t.Status.Foreground = B(pill is not null ? Amber : failed ? "#F28B82" : state == "wait" ? Theme.Dim : "#FFFFFF");
         t.Status.FontWeight = pill is not null ? FontWeights.SemiBold : FontWeights.Normal;

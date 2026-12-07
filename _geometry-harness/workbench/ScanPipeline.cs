@@ -6,8 +6,9 @@ using SkyWright.RunLog;
 namespace Workbench;
 
 /// <summary>One check as the Start page's channel draws it before any record exists: its id, its short name, whether it is
-/// one of the sweep's lanes, its probe, and why it is bypassed (does not apply here, or switched off), or null.</summary>
-internal sealed record PipePlanned(string Id, string Name, bool Sweep, string? Exe, string? Bypass);
+/// one of the sweep's checks, its probe, and why it is bypassed (does not apply here, switched off, or held back by the
+/// registry), or null. Why: the bypass's reason in a sentence, for the row's tooltip (a held-back check's), or null.</summary>
+internal sealed record PipePlanned(string Id, string Name, bool Sweep, string? Exe, string? Bypass, string? Why = null);
 
 /// <summary>One run of a check on one load-order setup. State: waiting, running, done, failed, stopped, or na (the check
 /// has nothing to measure on that setup). Fraction is set only from a probe's own counter with a total (never made up);
@@ -121,7 +122,7 @@ internal static class ScanPipeline
 
     /// <summary>The channel before a scan, or for a scan with no record yet: every planned check waiting.</summary>
     internal static PipeModel Ready(IReadOnlyList<PipePlanned> plan) =>
-        new("ready", 0, "waiting", plan.Select(p => new PipeCheck(p.Id, p.Name, p.Sweep, p.Bypass is null ? "waiting" : "bypass", PipeRun.Waiting, PipeRun.Waiting, p.Bypass)).ToList(),
+        new("ready", 0, "waiting", plan.Select(p => new PipeCheck(p.Id, p.Name, p.Sweep, p.Bypass is null ? "waiting" : "bypass", PipeRun.Waiting, PipeRun.Waiting, p.Bypass, Why: p.Why)).ToList(),
             0, plan.Count(p => p.Bypass is null), null, 0);
 
     /// <summary>Read the scan whose run folder is <paramref name="runDir"/> (its <c>run</c> folder: <c>runlog</c> and
@@ -212,7 +213,7 @@ internal static class ScanPipeline
         var reasons = new Dictionary<string, (string Reason, string? Detail, string? Side)>(StringComparer.Ordinal);
         foreach (var p in InFileOrder(plan, ledger, pf.SweepProbes, all, pf.Schedule))
         {
-            if (p.Bypass is not null) { checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, "bypass", PipeRun.Waiting, PipeRun.Waiting, p.Bypass)); continue; }
+            if (p.Bypass is not null) { checks.Add(new PipeCheck(p.Id, p.Name, p.Sweep, "bypass", PipeRun.Waiting, PipeRun.Waiting, p.Bypass, Why: p.Why)); continue; }
             var rows = ledger.Where(r => r.Check == p.Id).ToList();
             PipeRun without, with;
             if (p.Sweep && p.Exe is { } exe)
@@ -521,7 +522,9 @@ internal static class ScanPipeline
     /// <summary>A run's status on its tube: which setup, its counter or its time so far and how long one run usually takes.</summary>
     /// <paramref name="setup"/>: what the plan says this setup is (<see cref="PipeModel.WithSetup"/>): a launcher scan's
     /// "without-selection" and "combined" are said "without/with the mod"; another setup by its own words.
-    internal static string RunWords(string mod, bool withMods, PipeRun r, double? usual, string? setup = null)
+    /// <paramref name="expected"/>: the same check's run on the other setup in this scan, when earlier scans give no usual
+    /// time (said "about m:ss expected"; a measured time, never a level).
+    internal static string RunWords(string mod, bool withMods, PipeRun r, double? usual, string? setup = null, double? expected = null)
     {
         var which = setup switch
         {
@@ -537,6 +540,7 @@ internal static class ScanPipeline
         {
             parts.Add(Clock(r.Seconds));
             if (usual is { } u) parts.Add($"usually about {Clock(u)}");
+            else if (expected is { } x and > 0) parts.Add($"about {Clock(x)} expected");
         }
         return string.Join(" · ", parts);
     }
