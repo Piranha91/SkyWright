@@ -45,6 +45,11 @@ internal sealed record WriteTarget(string Instance, string Profile, string DataD
         // the order is staged over the profile's own files (its implicit plugins among them): only the profile the check ran on
         if (!string.Equals(cand.BaseProfile, Profile, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"these results were checked on profile '{cand.BaseProfile}', not on the open profile '{Profile}', {off}; open profile '{cand.BaseProfile}' on the Start page to write on them.");
+        // round 4, point 5: an order with no mod list (orderprobe's searched orders) would stage the profile's mod list as it
+        // is at opening, so the winning files recorded would not be the check's and a priority swap since would go unseen.
+        // The app's own scans record their mod list; results without one record no winners, and writes are off.
+        if (cand.Mods is null)
+            throw new InvalidOperationException($"these results do not record which mod each plugin came from, {off}; run the check again from SkyWright to write on them.");
         var added = AddedInBundle(orderFile, cand, off);
         string staged;
         Dictionary<string, string> winners;

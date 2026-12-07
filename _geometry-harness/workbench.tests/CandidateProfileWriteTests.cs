@@ -297,6 +297,21 @@ public sealed class CandidateProfileWriteTests : IDisposable
         Assert.False(File.Exists(PatchPath));
     }
 
+    /// <summary>Round 4, point 5: an order with no mod list (as orderprobe writes its searched orders) records no winning
+    /// files, so the results open with writes off, in one sentence, and nothing is staged or written.</summary>
+    [Fact]
+    public async Task Results_whose_order_records_no_mod_list_open_with_writes_off()
+    {
+        new CandidateFile(ConfigurationIdentity.CurrentSchema, "searched", "Test Drive", new[] { "OffMaster.esm", "Sewers.esp" }, null, Array.Empty<string>(), null).Write(OrderFile);
+        var target = Opened(work: Path.Combine(_root, "work-nomods"));
+        Assert.Null(target.OrderProfileDir);
+        Assert.False(Directory.Exists(Path.Combine(_root, "work-nomods", "write-order")));
+        Assert.Equal("these results do not record which mod each plugin came from, so writes are off for these results; run the check again from SkyWright to write on them.", target.WriteRefusal);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(target));
+        Assert.Equal(target.WriteRefusal, ex.Message);
+        Assert.False(File.Exists(PatchPath));
+    }
+
     /// <summary>Round 3, point 1: results with no baseline order to compare with open with writes off.</summary>
     [Fact]
     public void Results_that_do_not_record_what_the_check_added_open_with_writes_off()
