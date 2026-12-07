@@ -1301,9 +1301,14 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         AfterCellsChanged(tree: done);
         if (done)
         {
-            var said = FormattableString.Invariant($"loaded cells: {_queueBuilt} cell(s) built in {_queueClock.Elapsed.TotalSeconds:0.0} s; {_live.Held.Count - _live.FarHeld} whole ({_live.Grids}x{_live.Grids}), {_live.FarHeld} with their large references only")
-                + (_live.FarOn ? FormattableString.Invariant($" (far grid {_live.FarWidth}x{_live.FarWidth})") : "");
-            Say(said); Shell.SetBanner(FormattableString.Invariant($"Loaded {_queueBuilt} cells in {_queueClock.Elapsed.TotalSeconds:0.0} s."), said);
+            // every cell the scene holds, so the parts add up (correction 10): the cells built before the window showed, or
+            // kept from before a move, are held too but were not built by this queue
+            int held = _live.Held.Count, before = held - _queueBuilt;
+            var said = FormattableString.Invariant($"loaded cells: {held} cells, {held - _live.FarHeld} whole ({_live.Grids}x{_live.Grids}) and {_live.FarHeld} with their large references only")
+                + (_live.FarOn ? FormattableString.Invariant($" (far grid {_live.FarWidth}x{_live.FarWidth})") : "")
+                + FormattableString.Invariant($"; {_queueBuilt} of them built in {_queueClock.Elapsed.TotalSeconds:0.0} s")
+                + (before > 0 ? FormattableString.Invariant($", {before} already loaded") : "");
+            Say(said); Shell.SetBanner(FormattableString.Invariant($"Loaded {held} cells."), said);
             UpdateMarks();
         }
         else
