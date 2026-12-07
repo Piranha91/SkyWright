@@ -602,6 +602,8 @@ public sealed class StartPageWordsTests
         Assert.Equal("3 staged edits are", SceneDirector.StagedWords(3));
         // no scene is open in the test's window: nothing to close, the scan may go ahead
         Assert.Null(ShellCollection.Ui.Value.Invoke(() => SceneDirector.CloseForScan(null)));
+        // nor for a scan's results that arrive: they open at once (correction 2)
+        Assert.Null(ShellCollection.Ui.Value.Invoke(() => SceneDirector.CloseForResults()));
     }
 
     /// <summary>Review of round 3, should-fix 3: in a window that keeps results open, a tube's greyed "Run only this check"

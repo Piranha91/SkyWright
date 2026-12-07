@@ -204,7 +204,21 @@ internal static class Program
         Shell.Launcher.RunBlocker = () => Shell.Current is { } h ? SceneDirector.ScanWait(h.Session.WriteRunning, h.Rechecking, h.NudgeBusy) : null;
         Shell.Launcher.BeforeRun = () => SceneDirector.CloseForScan(Console.IsErrorRedirected ? null : AskDropStaged);
         string? ready = null;
-        Shell.Launcher.BundleReady += b => Shell.Window?.Dispatcher.BeginInvoke(() => { ready = b; SceneDirector.Wake(); });
+        // a scan's results come first (correction 2): an open scene of earlier results closes for them as soon as nothing
+        // in it would be lost, and until then the banner says they are ready and what they wait for
+        System.Windows.Threading.DispatcherTimer? readyRetry = null;
+        string? readyWhy = null;
+        void OfferResults()
+        {
+            if (ready is null) { readyRetry?.Stop(); return; }
+            var why = SceneDirector.CloseForResults();
+            if (why is null) { readyRetry?.Stop(); readyWhy = null; SceneDirector.Wake(); return; }
+            if (why != readyWhy) Shell.SetBanner("The new scan's results are ready; they open here when the 3D view is free.", why);
+            readyWhy = why;
+            if (readyRetry is null) { readyRetry = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; readyRetry.Tick += (_, _) => OfferResults(); }
+            readyRetry.Start();
+        }
+        Shell.Launcher.BundleReady += b => Shell.Window?.Dispatcher.BeginInvoke(() => { ready = b; OfferResults(); });
         // One loop for the life of the window: wait for something to show (a finished launcher run, a row or a cell asked
         // for), run viewprobe on it, and come back when its scene closes. A scene viewprobe could not build is said on the
         // banner and the window stays.
@@ -216,15 +230,10 @@ internal static class Program
             {
                 if (ready is null && !SceneDirector.HasPending) SceneDirector.WaitIdle();
                 if (Shell.Closed) break;
-                if (SceneDirector.Take() is { } req)
+                if (ready is { } bundle)
                 {
-                    request = req;
-                    run = SceneDirector.ArgsFor(req, RequestWork());
-                    order = req.Order;
-                }
-                else if (ready is { } bundle)
-                {
-                    ready = null;
+                    // the new results first: a row of the earlier results asked for meanwhile is not opened over them
+                    ready = null; SceneDirector.Take();
                     var l = Shell.Launcher;
                     // the session's writes go under the launcher's Output Folder; its re-checks and files under the Work Folder
                     WorkbenchHost.ManualTarget = new WriteTarget(l.Instance!, l.Profile!, Path.Combine(l.Game!, "Data"), l.Output);
@@ -234,6 +243,12 @@ internal static class Program
                     catch (InvalidOperationException ex) { Shell.SetBanner("the run's bundle could not be opened: " + ex.Message); continue; }
                     if (opened is null) continue;                 // listed with no scene; another run can open the next
                     run = opened; order = LoadOrderSpec.FromArgs(run, $"profile '{l.Profile}'");
+                }
+                else if (SceneDirector.Take() is { } req)
+                {
+                    request = req;
+                    run = SceneDirector.ArgsFor(req, RequestWork());
+                    order = req.Order;
                 }
                 else continue;
             }

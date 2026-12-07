@@ -225,9 +225,31 @@ internal static class SceneDirector
             if (n > 0 && ask is null) return $"The scan did not start: {StagedWords(n)} not written; write or undo {(n == 1 ? "it" : "them")} first.";
             if (n > 0 && !ask!(n)) return "The scan did not start; the staged edits are kept.";
         }
+        CloseNow();
+        return null;
+    }
+
+    static void CloseNow()
+    {
         _pending = null; _next = null; InteractiveViewer.CellRequest = null; InteractiveViewer.CellRequestNav = null;
         _closedForScan = true; Shell.CurrentRow = null;
         if (Shell.Current is { } shown) shown.StopFrame(); else _abandon = true;   // a build in progress stops at its next tick
+    }
+
+    /// <summary>A new scan's results are ready while a scene of earlier results is open (correction 2): the scene closes for
+    /// them when nothing in it must finish first and no edit would be lost. Null when it is closing (or none is open); else
+    /// what keeps it open, in a sentence that says the results open once that is done.</summary>
+    internal static string? CloseForResults()
+    {
+        if (!Running) return null;
+        if (Shell.Current is { } h)
+        {
+            if (h.Session.WriteRunning is { } w) return $"a write into {w} is running in the 3D view.";
+            if (h.Rechecking) return "a re-check is running in the 3D view.";
+            if (h.NudgeBusy) return "a nudge is running in the 3D view; abort it to open them now.";
+            if (h.Session.Pending.Count is var n and > 0) return $"{StagedWords(n)} not written in the 3D view; write or undo {(n == 1 ? "it" : "them")}.";
+        }
+        CloseNow();
         return null;
     }
 
