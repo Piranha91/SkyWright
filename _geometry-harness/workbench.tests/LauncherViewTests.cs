@@ -46,8 +46,6 @@ public sealed class LauncherViewTests
                 try
                 {
                     host.Measure(new Size(width, height)); host.Arrange(new Rect(0, 0, width, height)); host.UpdateLayout();
-                    Descendants(host).OfType<Expander>().Single(e => Equals(e.Header, "Advanced")).IsExpanded = advanced;
-                    host.UpdateLayout();
                     var bmp = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
                     bmp.Render(host);
                     var outPath = Environment.GetEnvironmentVariable("WB_RENDER_DIR") is { Length: > 0 } dir
@@ -71,6 +69,25 @@ public sealed class LauncherViewTests
                     var overflow = controls.Where(c => c.TransformToAncestor(host).TransformBounds(new Rect(c.RenderSize)).Right > width + .5)
                         .Select(c => $"{c.GetType().Name}: {(c as ContentControl)?.Content ?? (c as TextBox)?.Text}");
                     Assert.True(!overflow.Any(), "controls overflow the Start pane: " + string.Join("; ", overflow));
+                    // CORRECTED (item 10): the path fields and editing switches moved from Start's Advanced to the Settings
+                    // tab; the advanced cases draw that tab at the same size, with the same check that nothing runs off it
+                    if (advanced)
+                    {
+                        host.Child = null;
+                        host.Child = (FrameworkElement)LauncherView.BuildSettings();
+                        host.Measure(new Size(width, height)); host.Arrange(new Rect(0, 0, width, height)); host.UpdateLayout();
+                        var settings = Descendants(host).OfType<Control>().Where(c => Drawn(c) && c is Button or TextBox or ComboBox or CheckBox).ToList();
+                        Assert.Contains(settings.OfType<TextBox>(), t => t.Text == inst + "-out");
+                        var off = settings.Where(c => c.TransformToAncestor(host).TransformBounds(new Rect(c.RenderSize)).Right > width + .5)
+                            .Select(c => $"{c.GetType().Name}: {(c as ContentControl)?.Content ?? (c as TextBox)?.Text}");
+                        Assert.True(!off.Any(), "controls overflow the Settings tab: " + string.Join("; ", off));
+                        if (Environment.GetEnvironmentVariable("WB_RENDER_DIR") is { Length: > 0 } sdir)
+                        {
+                            var sb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); sb.Render(host);
+                            var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(sb));
+                            using var fs = File.Create(Path.Combine(sdir, $"settings-{width}-{selected}.png")); enc.Save(fs);
+                        }
+                    }
                 }
                 finally { host.Child = null; }   // controls are built once per process; give them back even on failure
             }
