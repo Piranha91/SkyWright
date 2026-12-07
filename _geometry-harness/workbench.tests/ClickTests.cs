@@ -144,6 +144,18 @@ public class ClickTests
     }
 
     [Fact]
+    public void A_fly_key_the_keyboard_no_longer_reports_down_stops_the_eye_though_its_release_was_lost()
+    {
+        // item 4: W and D held, D's release message lost; the keyboard says only W is down
+        var held = new HashSet<int> { 'W', 'D' };
+        WorkbenchHost.DropReleased(held, vk => vk == 'W');
+        Assert.Equal(new[] { (int)'W' }, held);
+        WorkbenchHost.DropReleased(held, _ => false);
+        Assert.Empty(held);
+        Assert.Equal(System.Numerics.Vector3.Zero, WorkbenchHost.FlyMove(held, new System.Numerics.Vector3(0, 1, 0), 100f));
+    }
+
+    [Fact]
     public void A_drag_on_the_arrow_past_the_click_slop_stages_one_move_along_it()
     {
         // The positive control: the same handle and the same harness do stage an edit once the press really moves.

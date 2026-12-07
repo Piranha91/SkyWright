@@ -648,6 +648,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
     /// <summary>Move the eye for the time since the last fly move, for each fly key held down; at most a tenth of a second at once.</summary>
     void Fly()
     {
+        // a key's release message can be lost (it went to another window, or arrived while a slow frame held the queue):
+        // the keyboard itself says which keys are still down, so a released key stops the eye this frame (item 4). A
+        // motion step posts its key messages with no key pressed, so its keys are taken from the messages alone.
+        if (!MotionStep.Posting) DropReleased(_held, vk => (GetAsyncKeyState(vk) & 0x8000) != 0);
         if (_held.Count == 0) return;
         double now = Now;
         float dt = (float)Math.Min(0.1, (now - _flyAt) / 1000.0); _flyAt = now;
@@ -655,6 +659,10 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _eye += FlyMove(_held, Forward(), (shift ? 5f : 1f) * FlySpeed * dt);
         SyncCamera();
     }
+
+    /// <summary>Forget each held fly key the keyboard no longer reports down.</summary>
+    internal static void DropReleased(HashSet<int> held, Func<int, bool> isDown) => held.RemoveWhere(k => !isDown(k));
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
 
     /// <summary>The eye's move for the keys held: along the view, sideways level with the ground, and up or down.</summary>
     internal static Vector3 FlyMove(IReadOnlySet<int> held, Vector3 forward, float distance)

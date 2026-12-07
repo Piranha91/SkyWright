@@ -74,8 +74,12 @@ internal sealed record MotionStep(string Kind, double Seconds, double DegPerSeco
 
     /// <summary>Post the messages to <paramref name="hwnd"/> on their schedule from a background thread (a spin on the
     /// clock, so the process's timer resolution is left as it is); <paramref name="done"/> runs on that thread at the end.</summary>
+    /// <summary>True while a motion step posts its messages: its keys are down by message only, not on the keyboard.</summary>
+    internal static volatile bool Posting;
+
     internal static void Post(IntPtr hwnd, IReadOnlyList<TimedMessage> messages, Action<string> done)
     {
+        Posting = true;
         var th = new Thread(() =>
         {
             var sw = Stopwatch.StartNew(); int failed = 0; double late = 0;
@@ -85,6 +89,7 @@ internal sealed record MotionStep(string Kind, double Seconds, double DegPerSeco
                 late = Math.Max(late, sw.Elapsed.TotalMilliseconds - m.AtMs);
                 if (!PostMessage(hwnd, m.Msg, m.WParam, m.LParam)) failed++;
             }
+            Posting = false;
             done(FormattableString.Invariant($"{messages.Count} messages posted over {sw.Elapsed.TotalSeconds:0.00} s, latest {late:0.0} ms behind its time") + (failed > 0 ? $", {failed} could not be posted" : ""));
         }) { IsBackground = true, Name = "motion step" };
         th.Start();
