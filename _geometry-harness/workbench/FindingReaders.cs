@@ -180,10 +180,9 @@ internal static class FindingWords
         return $"{f.Rank}. {f.Row.Summary}   ({string.Join("; ", parts)})";
     }
 
-    /// <summary>A row as the lists name it: its rank and only what takes part (the object, by its base's EditorID or its
-    /// model's name when the row's sentence gives one, and the two mods); the sentence is behind the row's toggle (item 28).</summary>
-    internal static string Participants(RankedFinding f) => $"{f.Rank}. {Participants(f.Row)}";
-
+    /// <summary>A row as the lists name it: only what takes part (the object, by its base's EditorID or its model's name
+    /// when the row's sentence gives one, and the two mods); the sentence is behind the row's toggle (item 28). The lists
+    /// put the row's number within its section in front (correction 13).</summary>
     internal static string Participants(FindingRow r)
     {
         // a row that holds both objects names them as a clash row does; its mods are in its sentence

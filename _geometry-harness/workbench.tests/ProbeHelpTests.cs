@@ -183,7 +183,7 @@ public sealed class ProbeHelpTests
                     tips.Add(item.ToolTip);
                 }
                 var row = new FindingRow("geometry.navmesh-ownership", "NAV-GROUND", "Clockwork.esp", "Mod.esp", new string('x', 300), "100F4B:Skyrim.esm", null, "no cell", "finding", "id");
-                var ri = Shell.FindingItem(new RankedFinding(183, row, true, "new on this arm", 0), manual: true);
+                var ri = Shell.FindingItem(new RankedFinding(183, row, true, "new on this arm", 0), manual: true, number: 4);
                 // CORRECTED (item 28): the row names what takes part; its toggle shows the whole sentence under it, closed at first
                 var body = (StackPanel)ri.Content; var label = (TextBlock)((DockPanel)body.Children[0]).Children[1]; var detail = (TextBlock)body.Children[1];
                 seen.Add((label.Text, ri.Foreground, label.TextWrapping));
@@ -208,7 +208,8 @@ public sealed class ProbeHelpTests
         Assert.StartsWith("Overlapping objects: ended with an error: \"Overlapping objects\" ended with an error, so it has no result.", seen[4].Text);
         Assert.Equal(new[] { Brushes.DarkGray, Brushes.DarkGray, Brushes.DarkGray, Brushes.Salmon, Brushes.Salmon }, seen.Take(5).Select(x => x.Fore));
         Assert.All(seen, x => Assert.Equal(TextWrapping.Wrap, x.Wrap));
-        Assert.Equal("183. 100F4B:Skyrim.esm  ·  Clockwork.esp / Mod.esp", seen[5].Text);
+        // correction 13: the row's number is its place in its section, not its overall rank
+        Assert.Equal("4. 100F4B:Skyrim.esm  ·  Clockwork.esp / Mod.esp", seen[5].Text);
         Assert.StartsWith("183. xxx", seen[6].Text);
         Assert.Equal(Visibility.Collapsed, detailShown);
     }

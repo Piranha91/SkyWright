@@ -108,11 +108,13 @@ internal static class ReviewList
         {
             // the heading names the scene only; its counts are its tooltip (item 22)
             items.Add(new ListItem("header", sv.Title, sv.Scene, sv.Header));
-            // one section per kind of clash, each row naming only what takes part (item 26)
+            // one section per kind of clash, each row naming only what takes part (item 26), numbered within its section
+            // (correction 13: both lists number their rows the same way)
             foreach (var g in sv.Rows.GroupBy(e => e.Row.Row.Kind))
             {
                 items.Add(new ListItem("section", $"{FindingWords.KindTitle(g.Key)} ({g.Count()})", null));
-                foreach (var e in g) items.Add(new ListItem("row", Shell.RowText(e.Row), e));
+                int n = 0;
+                foreach (var e in g) items.Add(new ListItem("row", $"{++n}. {Shell.RowObjects(e.Row)}", e, Shell.RowText(e.Row)));
             }
             var fr = sv.Scene.FindingRanks;
             int show = expanded.Contains(sv.Scene.Number) ? fr.Count : Math.Min(fr.Count, foldAt);
@@ -122,7 +124,8 @@ internal static class ReviewList
             foreach (var g in fr.Take(show).Select(r => findings.TryGetValue(r, out var f) ? f : null).OfType<RankedFinding>().GroupBy(f => f.Row.CheckId))
             {
                 items.Add(new ListItem("section", $"{ProbeNames.Of(g.Key)} ({perCheck.GetValueOrDefault(g.Key)})", null));
-                foreach (var f in g) items.Add(new ListItem("finding", $"   {FindingWords.Participants(f)}", f, FindingWords.Line(f, manual)));
+                int n = 0;
+                foreach (var f in g) items.Add(new ListItem("finding", $"   {++n}. {FindingWords.Participants(f.Row)}", f, FindingWords.Line(f, manual)));
             }
             if (show < fr.Count)
                 items.Add(new ListItem("fold", $"   {fr.Count - show} more other issues in this place (click to show them)", new FoldTag(sv.Scene.Number)));

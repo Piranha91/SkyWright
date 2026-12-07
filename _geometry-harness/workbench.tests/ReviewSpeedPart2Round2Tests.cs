@@ -269,6 +269,9 @@ public sealed class ReviewSpeedPart2Round2Tests
         var items = ReviewList.Items(v, byRank, ReviewList.FindingsFoldAt, new HashSet<int>());
         // two scenes: each its heading and one section for its one kind of clash (item 26), its rows, then the count line
         Assert.True(items.Count is > 0 and <= 2 + 2 + 19 + 1, $"the default list built {items.Count} items");
+        // correction 13: rows are numbered within their section, so the second scene's rows start again at 1
+        var secondScene = items.Skip(items.ToList().FindLastIndex(i => i.Kind == "header")).Where(i => i.Kind == "row").Select(i => i.Text.Split('.')[0]).ToList();
+        Assert.Equal(Enumerable.Range(1, secondScene.Count).Select(n => n.ToString()), secondScene);
         var all = ReviewList.Items(ReviewList.BuildScenesView(rows, findings, Policy(), Undecided, false, includeFindingsOnly: true), byRank, ReviewList.FindingsFoldAt, new HashSet<int>());
         Assert.True(all.Count <= 259 + 2 + 19 + 257 * (ReviewList.FindingsFoldAt + 2), $"the full list built {all.Count} items");
         Assert.True(all.Count < findings.Count, $"the full list built {all.Count} items for {findings.Count} Findings rows: nothing folded");

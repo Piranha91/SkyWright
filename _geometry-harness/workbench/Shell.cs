@@ -121,8 +121,8 @@ internal static class Shell
 
     /// <summary>A row under its kind's section (item 26): its rank and the two objects that clash, each by its base's
     /// EditorID and the plugin of its FormKey; the rest is in its tooltip.</summary>
-    internal static string RowParticipants(RankedRow r) =>
-        $"{r.Rank}. {FindingWords.Object(r.Row.RefKey, r.Row.RefBaseEditorId)}"
+    internal static string RowObjects(RankedRow r) =>
+        FindingWords.Object(r.Row.RefKey, r.Row.RefBaseEditorId)
         + (r.Row.OtherKey is { } o ? $"  ·  {FindingWords.Object(o, r.Row.OtherBaseEditorId)}" : "");
 
     internal const double MinWidth = 420 + 360, MinHeight = 480;   // the tabs' width plus a 360-wide view; device-independent units
@@ -550,7 +550,7 @@ internal static class Shell
                 {
                     "header" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontWeight = FontWeights.Bold, Foreground = Brushes.LightSkyBlue, ToolTip = it.Tip },
                     "section" => SectionItem(it.Text),
-                    "row" => RowItem((ReviewEntry)it.Tag!, underKind: true),
+                    "row" => RowItem((ReviewEntry)it.Tag!, it.Text),
                     "finding" => new ListBoxItem { Content = Wrapped(it.Text.TrimStart()), Tag = it.Tag, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
                     "fold" => new ListBoxItem { Content = it.Text, Tag = it.Tag, FontStyle = FontStyles.Italic, Foreground = Brushes.LightSkyBlue },
                     _ => new ListBoxItem { Content = it.Text, FontStyle = FontStyles.Italic, Foreground = Brushes.DarkGray, ToolTip = it.Tip },
@@ -578,11 +578,13 @@ internal static class Shell
     /// (correction 11).</summary>
     static TextBlock Wrapped(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 0, 0, 0) };
 
-    static ListBoxItem RowItem(ReviewEntry e, bool underKind = false)
+    /// <summary>A clash row: under its kind's section, the list's own words for it (<paramref name="inSection"/>, its number
+    /// within the section and its objects); else its whole label.</summary>
+    static ListBoxItem RowItem(ReviewEntry e, string? inSection = null)
     {
         var r = e.Row;
         string decided = e.Decision is { } d ? $"\n   {d.Verdict}: {d.Reason} — {e.Standing.Sentence}" : "";
-        var item = new ListBoxItem { Content = underKind ? Wrapped(RowParticipants(r) + decided) : RowLabel(r) + decided, Tag = r, ToolTip = RowText(r) };
+        var item = new ListBoxItem { Content = inSection is not null ? Wrapped(inSection + decided) : RowLabel(r) + decided, Tag = r, ToolTip = RowText(r) };
         if (r.InvolvesTarget) item.FontWeight = FontWeights.SemiBold;
         if (e.Standing.Standing == Standing.Reconsider) item.Foreground = Brushes.Salmon;
         else if (e.Decision is not null) item.Foreground = Brushes.DarkGray;
@@ -618,16 +620,17 @@ internal static class Shell
             var head = SectionItem($"{g.Key} ({g.Count()})");
             head.Margin = new Thickness(14, 2, 0, 0);
             FindingList.Items.Add(head);
-            foreach (var f in g) FindingList.Items.Add(FindingItem(f, manual));
+            int n = 0;
+            foreach (var f in g) FindingList.Items.Add(FindingItem(f, manual, ++n));
         }
     }
 
-    /// <summary>A Findings row's line on the Other issues tab.</summary>
-    internal static ListBoxItem FindingItem(RankedFinding f, bool manual)
+    /// <summary>A Findings row's line on the Other issues tab; <paramref name="number"/> is its place in its section.</summary>
+    internal static ListBoxItem FindingItem(RankedFinding f, bool manual, int number)
     {
         // the row names only what takes part; its toggle shows the whole sentence under it (item 28). Both wrap at the list's
         // width (the list scrolls only up and down). The toggle is a button, so a click on it does not open the row.
-        var label = new TextBlock { Text = FindingWords.Participants(f), TextWrapping = TextWrapping.Wrap };
+        var label = new TextBlock { Text = $"{number}. {FindingWords.Participants(f.Row)}", TextWrapping = TextWrapping.Wrap };
         var detail = new TextBlock { Text = FindingWords.Line(f, manual), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed,
                                      Margin = new Thickness(22, 2, 0, 4), Foreground = Theme.Brush(Theme.Dim), FontWeight = FontWeights.Normal };
         var toggle = new Button { Content = "\u25B8", Width = 20, Padding = new Thickness(0), Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Top,
