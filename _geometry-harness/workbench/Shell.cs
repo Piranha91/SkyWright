@@ -696,10 +696,9 @@ internal static class Shell
         var line = new TextBlock { TextWrapping = TextWrapping.Wrap };
         if (ProbeHelp.Of(c.CheckId) is not null)
         {
-            // the "?" sits right after the name, so it stays where the eye finds it however the line wraps
-            line.Inlines.Add(new System.Windows.Documents.Run(ProbeNames.Of(c.CheckId)));
+            // the "?" ends the line, so the name and its state read as one phrase (correction 15)
+            line.Inlines.Add(new System.Windows.Documents.Run(ProbeNames.Of(c.CheckId) + rest + "  "));
             line.Inlines.Add(new System.Windows.Documents.InlineUIContainer(ProbeHelpPopup.Button(c.CheckId)) { BaselineAlignment = BaselineAlignment.Center });
-            line.Inlines.Add(new System.Windows.Documents.Run(rest));
         }
         else line.Text = ProbeNames.Of(c.CheckId) + rest;
         return new ListBoxItem { Content = line, Foreground = actOn ? Brushes.Salmon : Brushes.DarkGray,

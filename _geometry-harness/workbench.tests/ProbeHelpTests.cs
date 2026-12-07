@@ -135,8 +135,8 @@ public sealed class ProbeHelpTests
             {
                 var probe = Shell.CheckItem(new CheckStatus("geometry.object-overlap", "ran", 3, null));
                 probeText = string.Concat(Descendants(probe).OfType<System.Windows.Documents.Run>().Select(r => r.Text));
-                // the "?" follows the id directly, ahead of the rest of the line
-                probeTag = ((probe.Content as TextBlock)?.Inlines.ElementAtOrDefault(1) as System.Windows.Documents.InlineUIContainer)?.Child is Button { Content: "?" } b ? b.Tag : null;
+                // CORRECTED (correction 15): the "?" ends the line, after the check's state
+                probeTag = ((probe.Content as TextBlock)?.Inlines.LastOrDefault() as System.Windows.Documents.InlineUIContainer)?.Child is Button { Content: "?" } b ? b.Tag : null;
                 var other = Shell.CheckItem(new CheckStatus("records.no-such-check", "blocked", null, "it needs the game running") { Execution = "blocked(tool-missing)" });
                 otherContent = other.Content is TextBlock ot ? ot.Text : other.Content;
                 otherButtons = Descendants(other).OfType<Button>().Count();
