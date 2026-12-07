@@ -129,19 +129,13 @@ public sealed class CandidateProfileWriteTests : IDisposable
     }
 
     [Fact]
-    public async Task On_the_profiles_own_order_the_same_move_gets_no_patch_mastering_the_switched_off_plugin()
+    public async Task On_the_profiles_own_order_the_switched_off_mods_object_cannot_be_read_and_nothing_is_written()
     {
-        // the defect correction 1 removes: the profile's own order has no Sewers.esp loaded, so the move has nothing to
-        // master; this pins that the fixture really is the switched-off case
-        string answer;
-        try { answer = await Commit(new WriteTarget(Instance, "Test Drive", Data, Output)); }
-        catch (InvalidOperationException ex) { answer = ex.Message; }
-        if (File.Exists(PatchPath))
-        {
-            using var written = SkyrimMod.CreateFromBinaryOverlay(PatchPath, SkyrimRelease.SkyrimSE);
-            Assert.DoesNotContain(written.ModHeader.MasterReferences, m => m.Master.FileName.String == "Sewers.esp");
-        }
-        Assert.False(string.IsNullOrEmpty(answer));
+        // the defect correction 1 removes: the profile's own order does not load Sewers.esp, so the writer cannot even read
+        // the object the scene drew; this pins that the fixture really is the switched-off case (round 2, point 6c)
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Commit(new WriteTarget(Instance, "Test Drive", Data, Output)));
+        Assert.Equal("SkyWright's answer for 000802:Sewers.esp carried no Placement.Position and Placement.Rotation; reopen the scene to read it again.", ex.Message);
+        Assert.False(File.Exists(PatchPath));
     }
 
     /// <summary>The target the app makes when results open (<see cref="Workbench.Program.ResultsTarget"/>, which OpenBundle
