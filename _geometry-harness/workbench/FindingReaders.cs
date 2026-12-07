@@ -224,7 +224,9 @@ internal static class FindingWords
         "EDGE-ONEWAY" => "Navmesh edges linked one way only",
         "Blocked" => "Path blocked",
         "LikelyBlocked" => "Path likely blocked",
-        "NoLine" => "No path to test",
+        // route-cut's NoLine (DetectorModel.RouteCut): on walkable ground, but not on a corridor whose path line the rule
+        // can test (open ground, a dead end, a junction, an island), so whether it blocks NPCs was not tested (correction 7)
+        "NoLine" => "Where NPCs walk, blocking not tested",
         "Unjudgeable" => "Could not be judged",
         "OVERLAP" => "Overlap",
         "CONTACT" => "Floating or sunken",
