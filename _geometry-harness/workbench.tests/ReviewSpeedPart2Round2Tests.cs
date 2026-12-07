@@ -304,5 +304,12 @@ public sealed class ReviewSpeedPart2Round2Tests
         Assert.Equal("Sunk or floating after a switch flips", FindingWords.KindTitle("STATE-CONTACT@2BA380:SurWR.esp@Unknown"));
         Assert.Equal("Overlap", FindingWords.KindTitle("OVERLAP"));
         Assert.Equal("Light gone", FindingWords.KindTitle("LIGHT-GONE"));
+        // correction 5: a row naming no object and no mods is named by its kind and a short identifier, not its sentence
+        Assert.Equal("Record could not be read 0A1B2C:SkyrimSewers.esp", FindingWords.Participants(new FindingRow("loadability.masters-and-order", "unreadable record", "", "",
+            "unreadable: 0A1B2C:SkyrimSewers.esp: the record's subrecord XYZW is shorter than its declared size", null, null, "no cell", "incomplete", "loadability.masters-and-order|unreadable:3")));
+        Assert.Equal("Switched together by a quest stage 2", FindingWords.Participants(new FindingRow("state.switch-census", "joint flip", "", "",
+            "quest stage 10 flips a, b", null, null, "a quest stage", "context", "state.switch-census|flip:1")));
+        Assert.Equal("Part left unchecked", FindingWords.Participants(new FindingRow("x", "incomplete", "", "",
+            "the check reports that it left part of what it reads unchecked, so a place with no row here may still hold a clash", null, null, "whole output", "incomplete", "x|complete")));
     }
 }

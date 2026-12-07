@@ -184,7 +184,20 @@ internal static class FindingWords
         string mods = r.A.Length > 0 && r.B.Length > 0 && !string.Equals(r.A, r.B, StringComparison.OrdinalIgnoreCase) ? $"{r.A} / {r.B}"
                     : r.A.Length > 0 ? r.A : r.B;
         string? who = r.RefKey is { } k ? Named(k, r.Summary) : null;
-        return who is null ? (mods.Length > 0 ? mods : r.Summary) : mods.Length > 0 ? $"{who}  ·  {mods}" : who;
+        return who is null ? (mods.Length > 0 ? mods : Untied(r)) : mods.Length > 0 ? $"{who}  ·  {mods}" : who;
+    }
+
+    /// <summary>A row that names no placed object and no mods (a record the check could not read, a statement about its
+    /// scope): its kind and a short identifier, the first FormKey its sentence names or else its place in the check's own
+    /// list; never its whole sentence, which is behind the row's toggle (correction 5).</summary>
+    static string Untied(FindingRow r)
+    {
+        string title = KindTitle(r.Kind);
+        var key = System.Text.RegularExpressions.Regex.Match(r.Summary, @"\b[0-9A-Fa-f]{6}:[^\s:;,()\[\]]+\.(?:esm|esp|esl)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (key.Success) return $"{title} {key.Value}";
+        // the reader's part key ends ":N" for the Nth entry of a list (FindingReaders' Note rows), counted from 0
+        var at = System.Text.RegularExpressions.Regex.Match(r.Identity, @":(\d+)$");
+        return at.Success && int.TryParse(at.Groups[1].Value, out var n) ? $"{title} {n + 1}" : title;
     }
 
     /// <summary>A reference by what its row's own sentence calls it: "[Static EditorID]" or "(path\model.nif)" right after
@@ -215,6 +228,13 @@ internal static class FindingWords
         "Unjudgeable" => "Could not be judged",
         "OVERLAP" => "Overlap",
         "CONTACT" => "Floating or sunken",
+        // the rows that name no place (FindingReaders' notes), whose own codes are internal words
+        "unreadable" or "walkFailures" => "Could not be read",
+        "unreadable record" => "Record could not be read",
+        "unmeasured" => "Not measured",
+        "limits" => "Limits of the check",
+        "incomplete" => "Part left unchecked",
+        "joint flip" => "Switched together by a quest stage",
         var k => Plain(k),
     };
 
