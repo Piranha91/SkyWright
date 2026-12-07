@@ -366,7 +366,6 @@ internal static class WorldView
         // two roots, as in xEdit's own tree: the worldspaces under one, the interior cells under the other
         var worlds = Node($"Worldspaces  ({x.Worldspaces.Count:N0})", "worldspaces");
         foreach (var w in x.Worldspaces) worlds.Items.Add(Node(WorldspaceLabel(w), w, t => FillWorldspace(t, w)));
-        worlds.IsExpanded = true;
         Tree.Items.Add(worlds);
         Tree.Items.Add(Node($"Interior Cells  ({x.Interiors.Count:N0})", "interiors", t => FillBlocks(t, x.Interiors, interior: true)));
     }
