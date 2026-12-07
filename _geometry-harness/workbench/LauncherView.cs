@@ -389,7 +389,9 @@ internal static class LauncherView
                     : m.Enabled ? "In the load order: enabled in MO2."
                     : "Not in the load order: disabled in MO2. Tick it to check it as if enabled; MO2 is not changed.",
         };
-        var label = new TextBlock { Text = m.Name + (m.Unmanaged ? "  (unmanaged)" : "") };
+        // MO2 names an unmanaged row "DLC: ...", "Creation Club: ..." or "Unmanaged: ...", which already says what it is
+        bool named = m.Name.StartsWith("DLC: ", StringComparison.Ordinal) || m.Name.StartsWith("Creation Club: ", StringComparison.Ordinal) || m.Name.StartsWith("Unmanaged: ", StringComparison.Ordinal);
+        var label = new TextBlock { Text = m.Name + (m.Unmanaged && !named ? "  (unmanaged)" : "") };
         if (!loaded) label.Foreground = Theme.Brush(Theme.Dim);
         cb = new CheckBox { Tag = m.Name, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 1), ToolTip = "check this mod" };
         if (m.Unmanaged) cb.Visibility = Visibility.Hidden;    // keeps the column; nothing to tick
