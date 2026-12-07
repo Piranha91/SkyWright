@@ -22,6 +22,8 @@ internal sealed class ViewInput
     readonly Action _afterSelect;
 
     Vector2? _press; Handle _dragHandle; RefPlacementEdit.Pose _dragStart; bool _moved;
+    /// <summary>The press landed on the handle, whether or not it may drag: a refused drag's release must not deselect.</summary>
+    bool _onHandle;
 
     /// <summary>Snapping applied to a drag's result: the grid in units and the turn step in degrees (0 = off).</summary>
     internal float SnapStep, AngleStep;
@@ -40,6 +42,7 @@ internal sealed class ViewInput
         if (_free != Free.None) return;                                  // the middle button is dragging
         _press = px; _moved = false;
         _dragHandle = _session.Selected is not null ? _gizmo.HitTest(px, _project) : Handle.None;
+        _onHandle = _dragHandle != Handle.None;
         if (_dragHandle == Handle.Eye) { _gizmo.Hot = Handle.Eye; return; }   // the eye only shows or hides the handle, at release
         if (_dragHandle != Handle.None && Locked() is { } why) { Refused?.Invoke(why); _dragHandle = Handle.None; }
         if (_dragHandle != Handle.None && Holding()) { Refused?.Invoke("release Space (or the Original button) to edit; the view is showing originals"); _dragHandle = Handle.None; }
@@ -80,8 +83,8 @@ internal sealed class ViewInput
             _gizmo.Centre = ToV(_session.Current(key).Position);
             _afterSelect();                                             // the handle keeps its size on screen at its new place
         }
-        else if (!_moved && _dragHandle == Handle.None) SelectAt(px);   // a click on the handle itself keeps the selection
-        _dragHandle = Handle.None; _gizmo.Hot = Handle.None;
+        else if (!_moved && !_onHandle) SelectAt(px);                   // a click on the handle itself, refused or not, keeps the selection
+        _dragHandle = Handle.None; _onHandle = false; _gizmo.Hot = Handle.None;
     }
 
     // ---- the middle button (item 31): a drag moves the selected object freely, Ctrl+drag turns it freely --------------

@@ -221,6 +221,25 @@ public class ClickTests
     }
 
     [Fact]
+    public void A_click_on_the_arrow_while_originals_show_is_refused_and_keeps_the_selection()
+    {
+        // correction 5: the refused press used to forget it was on the handle, so its release deselected the object
+        var (input, s, _, a, _) = Scene();
+        string? said = null;
+        input.Refused = w => said = w;
+        input.Holding = () => true;                                        // Space held: the view shows originals
+        input.Select(a.Ref.RefKey);
+        Click(input, new Vector2(1100, 2000));
+        Assert.NotNull(said);
+        Assert.Equal(a.Ref.RefKey, s.Selected);
+        Assert.Empty(s.Pending);
+        input.Locked = () => "this scene is read-only"; input.Holding = () => false; said = null;
+        Click(input, new Vector2(1100, 2000));
+        Assert.Equal("this scene is read-only", said);
+        Assert.Equal(a.Ref.RefKey, s.Selected);
+    }
+
+    [Fact]
     public void A_drag_on_the_arrow_past_the_click_slop_stages_one_move_along_it()
     {
         // The positive control: the same handle and the same harness do stage an edit once the press really moves.
