@@ -328,12 +328,14 @@ internal static class PipelineView
         };
         // the tube's content is clipped to its rounded shape
         shell.SizeChanged += (_, _) => inner.Clip = new RectangleGeometry(new Rect(0, 0, Math.Max(0, shell.ActualWidth - 4), Math.Max(0, shell.ActualHeight - 4)), r - 2, r - 2);
-        var nameText = new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, FontSize = lane ? 11 : 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        // the name stays whole (correction 10): the status gives way, trimmed, with its whole words in its tooltip
+        var nameText = new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, FontSize = lane ? 11 : 13, VerticalAlignment = VerticalAlignment.Center };
         var status = new TextBlock { FontSize = lane ? 11 : 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        var pill = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 1, 9, 1), VerticalAlignment = VerticalAlignment.Center, Child = status };
+        var pill = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 1, 9, 1), VerticalAlignment = VerticalAlignment.Center, Child = status,
+                                HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
         var words = new Grid { Margin = new Thickness(lane ? 12 : 14, 0, lane ? 12 : 14, 0) };
-        words.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 60 });
         words.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        words.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(pill, 1);
         words.Children.Add(nameText); words.Children.Add(pill);
         var g = new Grid { Height = h, ToolTip = Says(id) };
@@ -379,6 +381,7 @@ internal static class PipelineView
         // a check left part done (the sweep comes back to it) keeps a readable name over its fill
         t.Name.Foreground = B(ready ? Theme.Text : state == "wait" ? (k > 0 ? Theme.Text : Theme.Dim) : "#FFFFFF");
         t.Status.Text = status;
+        t.Pill.ToolTip = status.Length == 0 ? null : status;              // its whole words when the tube trims them
         t.Status.Foreground = B(pill is not null ? Amber : failed ? "#F28B82" : state == "wait" ? Theme.Dim : "#FFFFFF");
         t.Status.FontWeight = pill is not null ? FontWeights.SemiBold : FontWeights.Normal;
         t.Pill.Background = pill is not null ? B(Theme.Back) : Brushes.Transparent;
