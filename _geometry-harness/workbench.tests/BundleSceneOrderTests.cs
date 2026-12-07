@@ -48,3 +48,24 @@ public sealed class BundleSceneOrderTests : IDisposable
         Assert.Equal(new[] { "--order", "mine.json" }, rest);
     }
 }
+
+/// <summary>Items 21 and 25: the Edits status says when a patch will need a plugin MO2 has switched off as a master.</summary>
+public sealed class PatchMastersTests
+{
+    static readonly SkyWright.Core.Mo2Composition Profile = new(
+        new[] { "Capital Whiterun Expansion" }, new[] { "Skyrim Sewers 4" },
+        new[] { "Skyrim.esm", "SurWR.esp", "SkyrimSewers.esp" },
+        new HashSet<string> { "SurWR.esp" }, new[] { "SkyrimSewers.esp" }, new[] { "Skyrim.esm" });
+
+    [Fact]
+    public void A_plugin_the_profile_switched_off_is_named_and_the_others_are_not()
+    {
+        var off = Workbench.PatchMasters.OffInProfile(new[] { "Skyrim.esm", "surwr.esp", "SkyrimSewers.esp" }, Profile);
+        Assert.Equal(new[] { "SkyrimSewers.esp" }, off);
+        var sewers = Mutagen.Bethesda.Plugins.FormKey.Factory("036228:SkyrimSewers.esp");
+        var tower = Mutagen.Bethesda.Plugins.FormKey.Factory("259CA7:SurWR.esp");
+        Assert.Equal("the patch needs SkyrimSewers.esp as a master, and profile 'Test Drive' has it switched off: enable it in MO2 before playing",
+                     Workbench.PatchMasters.Note(new[] { tower, sewers, sewers }, off, "Test Drive"));
+        Assert.Null(Workbench.PatchMasters.Note(new[] { tower }, off, "Test Drive"));
+    }
+}

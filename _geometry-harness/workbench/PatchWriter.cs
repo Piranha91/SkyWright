@@ -514,3 +514,28 @@ internal sealed class PatchWriter : IAsyncDisposable
     /// <summary>Closes the service, waiting for its calls; never on a window's thread (<see cref="HousecarlLibrary.Dispose"/>).</summary>
     public ValueTask DisposeAsync() { _library.Dispose(); return ValueTask.CompletedTask; }
 }
+
+/// <summary>Items 21 and 25: a check's scene may load a plugin the write target's profile leaves switched off (a ticked mod
+/// MO2 has disabled). A patch that moves one of that plugin's objects overrides its record, so it lists the plugin as a
+/// master, and the game will not load the patch while MO2 keeps the plugin off. This says so before the write.</summary>
+internal static class PatchMasters
+{
+    /// <summary>The plugins of the scene's load order that <paramref name="profile"/> neither enables nor loads by itself.</summary>
+    internal static IReadOnlyList<string> OffInProfile(IReadOnlyList<string> scenePlugins, SkyWright.Core.Mo2Composition profile)
+    {
+        var on = new HashSet<string>(profile.ActivePluginNames, StringComparer.OrdinalIgnoreCase);
+        on.UnionWith(profile.ImplicitPluginNames);
+        return scenePlugins.Where(p => !on.Contains(p)).ToList();
+    }
+
+    /// <summary>The line the Edits status shows when a staged edit moves an object of a plugin MO2 has switched off; null
+    /// when none does.</summary>
+    internal static string? Note(IEnumerable<Mutagen.Bethesda.Plugins.FormKey> staged, IReadOnlyList<string> offInProfile, string profile)
+    {
+        var off = new HashSet<string>(offInProfile, StringComparer.OrdinalIgnoreCase);
+        var need = staged.Select(k => k.ModKey.FileName.String).Where(off.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (need.Count == 0) return null;
+        string names = string.Join(", ", need);
+        return $"the patch needs {names} as a master, and profile '{profile}' has {(need.Count == 1 ? "it" : "them")} switched off: enable {(need.Count == 1 ? "it" : "them")} in MO2 before playing";
+    }
+}

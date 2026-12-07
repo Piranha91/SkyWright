@@ -263,6 +263,22 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
 
     internal ConflictMarks Marks => _marks;
 
+    (string Key, IReadOnlyList<string> Off)? _offInProfile;
+
+    /// <summary>The plugins of the scene's candidate order that the write target's profile has switched off (read once per
+    /// order and profile); empty when the scene is on the profile's own order or either cannot be read.</summary>
+    IReadOnlyList<string> OffInProfile(WriteTarget? t)
+    {
+        if (t is null || SceneDirector.Order?.OrderFile is not { } file) return Array.Empty<string>();
+        string key = file + "|" + t.ProfileDir;
+        if (_offInProfile is { } c && c.Key == key) return c.Off;
+        IReadOnlyList<string> off;
+        try { off = PatchMasters.OffInProfile(HarnessShared.CandidateFile.Read(file).Plugins, Mo2LoadOrder.ReadComposition(t.ProfileDir)); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { off = Array.Empty<string>(); }
+        _offInProfile = (key, off);
+        return off;
+    }
+
     void UpdateStatus()
     {
         string sel = _session.Selected is { } k ? $"selected {k} {EditSession.Describe(_session.Current(k))}" : "nothing selected (click a reference)";
@@ -280,7 +296,9 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
             _status.Text = (Shell.SceneCaption is { } cap ? cap + "  |  " : "") + $"{sel}  |  read-only scene on {SceneDirector.Order?.Label ?? "its load order"}" + (marks.Length > 0 ? "\n" + marks : "");
             return;
         }
-        _status.Text = $"{sel}  |  {_session.Pending.Count} staged edit(s)  |  writes go to {target}" + (recheck.Length > 0 ? "  |  " + recheck : "") + written + (marks.Length > 0 ? "\n" + marks : "");
+        var wt = _writer?.Target ?? TargetFromEnv();
+        string masters = wt is null ? "" : PatchMasters.Note(_session.Pending.Select(p => p.Ref), OffInProfile(wt), wt.Profile) is { } mn ? "\n" + mn : "";
+        _status.Text = $"{sel}  |  {_session.Pending.Count} staged edit(s)  |  writes go to {target}" + (recheck.Length > 0 ? "  |  " + recheck : "") + masters + written + (marks.Length > 0 ? "\n" + marks : "");
     }
 
     // ---- the window ---------------------------------------------------------------------------------------------------
