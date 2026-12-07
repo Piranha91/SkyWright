@@ -193,7 +193,7 @@ internal static class PipelineView
     }
 
     /// <summary>A sweep check's tooltip line: why its bar waits half full while the other checks of its group run.</summary>
-    internal const string SweepNote = "One of a group of checks that each run without the mod first, then each again with it, so its bar waits half full in between.";
+    internal const string SweepNote = "One of a group of checks that each run without the mod first, then each again with it. The left half of its bar is the run without the mod, the right half the run with it; the bar waits half full in between.";
 
     /// <summary>What a check looks for, then a second paragraph when there is one.</summary>
     static string? Tip(string id, string? more) =>
@@ -304,10 +304,12 @@ internal static class PipelineView
         var work = new ColumnDefinition { Width = new GridLength(0, GridUnitType.Star) };
         var rest = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
         var inner = new Grid();
-        foreach (var col in rev ? new[] { rest, work, fill } : new[] { fill, work, rest }) inner.ColumnDefinitions.Add(col);
+        // every bar fills from its left, whichever way the channel runs through its row, so a sweep check's left half is
+        // always its run without the mod and its right half the run with it (correction 16)
+        foreach (var col in new[] { fill, work, rest }) inner.ColumnDefinitions.Add(col);
         var fillRect = new Rectangle { Fill = B(Fill) };
         var workRect = new Rectangle { Fill = Stripes };
-        Grid.SetColumn(fillRect, rev ? 2 : 0); Grid.SetColumn(workRect, 1);
+        Grid.SetColumn(fillRect, 0); Grid.SetColumn(workRect, 1);
         inner.Children.Add(fillRect); inner.Children.Add(workRect);
         // the notches between runs, over the fill: placed again whenever the tube's width changes
         var notches = new Canvas { IsHitTestVisible = false };
@@ -339,7 +341,7 @@ internal static class PipelineView
         return g;
     }
 
-    /// <summary>Draw a tube's notches at its stops (fractions of its length, from the end it fills from).</summary>
+    /// <summary>Draw a tube's notches at its stops (fractions of its length, from its left, where it fills from).</summary>
     static void PlaceNotches(Tube t)
     {
         t.Notches.Children.Clear();
@@ -347,7 +349,7 @@ internal static class PipelineView
         if (w <= 0) return;
         foreach (var f in t.Stops)
         {
-            double x = (t.Rev ? 1 - f : f) * w;
+            double x = f * w;
             var n = new Rectangle { Width = 2, Height = Math.Max(0, h), Fill = B(Theme.Back), Opacity = 0.9 };
             Canvas.SetLeft(n, x - 1); Canvas.SetTop(n, 0);
             t.Notches.Children.Add(n);

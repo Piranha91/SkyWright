@@ -221,8 +221,11 @@ public sealed class PipelineViewRenderTests
             : c.Id == "environment.lighting" ? c with { Without = new PipeRun("na") }
             : c).ToList();
         var scanning = new PipeModel("checking", 4, "waiting", checks, 1, checks.Count(c => c.State != "bypass"), sweep[1].Name, 230) { WithoutSetup = "without-selection", WithSetup = "combined" };
+        // the order a real sweep keeps (runcontrol's OrderSweep): every check runs without the mod first, then each with it;
+        // so once the first runs with the mod, every sweep check has its run without the mod done (correction 16)
         var later = scanning with { Checks = checks.Select(c => c.Id == sweep[0].Id ? c with { State = "running", Without = done, With = new PipeRun("running", 20, Exe: "contactprobe", Pass: "measuring (1 of 3)") }
-            : c.Id == sweep[1].Id ? c with { State = "waiting", Without = new PipeRun("done", 57) } : c).ToList() };
+            : c.Id == sweep[1].Id ? c with { State = "waiting", Without = new PipeRun("done", 57) }
+            : sweep.Any(s => s.Id == c.Id) ? c with { State = "waiting", Without = new PipeRun("done", 30) } : c).ToList() };
         var preparing = ready with { Phase = "preparing", PrepPart = 2, Seconds = 60 };
         // the scan has just left "ready" and its run has no record yet: the first part, with no time of its own
         var starting = ready with { Phase = "preparing", PrepPart = 0 };
