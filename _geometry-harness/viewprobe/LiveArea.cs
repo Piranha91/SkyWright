@@ -14,7 +14,7 @@ namespace ViewProbe;
 /// </summary>
 internal sealed class LiveArea
 {
-    const int Version = 3;   // 2: an undrawn reference carries its base (the 3D view names a marker's kind); 3: bases with no model are named
+    const int Version = 4;   // 2: an undrawn reference carries its base (the 3D view names a marker's kind); 3: bases with no model are named; 4: decals' texture sets too
     const string Magic = "SWLIVEAREA";
 
     internal (int X, int Y) Centre;

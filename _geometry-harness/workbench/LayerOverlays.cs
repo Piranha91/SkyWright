@@ -131,10 +131,13 @@ internal sealed record MarkerPlace(FormKey Key, Vector3 At, Vec3 Rotation, bool 
     /// <summary>A static editor marker's kind is its base's editor ID (XMarkerHeading, MapMarker...), a few each scene;
     /// any other marker is named by its base's record type (furniture markers for sitting and leaning, activator markers
     /// for critter spawns), which keeps the menu short while the tip names its editor ID. An object with no model is
-    /// named by its base's record type, and one whose base the scene did not read (a sound marker) is "Other".</summary>
+    /// named by its base's record type (a texture set placed on its own is a decal), and one whose base the scene did not
+    /// read is "Other".</summary>
     internal static string KindOf(bool marker, string? baseEditorId, string? baseType) =>
         marker ? (baseType is null or "Static" ? (string.IsNullOrWhiteSpace(baseEditorId) ? "Unnamed marker" : baseEditorId!) : $"{Words(baseType)} marker")
-               : string.IsNullOrWhiteSpace(baseType) ? "Other, no model" : $"{Words(baseType!)}, no model";
+               : string.IsNullOrWhiteSpace(baseType) ? "Other, no model"
+               : baseType == "TextureSet" ? "Decal (texture set)"
+               : $"{Words(baseType!)}, no model";
 
     /// <summary>"MoveableStatic" as "Moveable static".</summary>
     static string Words(string type) =>

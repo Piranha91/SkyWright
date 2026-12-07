@@ -226,6 +226,8 @@ public class ViewLayersTests : IDisposable
         Assert.Equal("Light, no model", MarkerPlace.KindOf(false, "TorchLight01", "Light"));
         Assert.Equal("Moveable static, no model", MarkerPlace.KindOf(false, null, "MoveableStatic"));
         Assert.Equal("Other, no model", MarkerPlace.KindOf(false, "SoundFire", null));
+        Assert.Equal("Sound marker, no model", MarkerPlace.KindOf(false, "AMBSewerGrateLP", "SoundMarker"));   // correction 13
+        Assert.Equal("Decal (texture set)", MarkerPlace.KindOf(false, "ShadowMarkDangerWood01", "TextureSet"));
     }
 
     [Fact]

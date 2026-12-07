@@ -16,9 +16,10 @@ static class RenderBaseFacts
     {
         if (record is not IModeledGetter && record is not IArmorGetter)
         {
-            // a base with no model at all (a sound marker...): its editor ID and record type still name it in the 3D
-            // view's marker menu and tip, where it was "Other, no model" (correction 13); it has no mesh, mark or box
-            if (record is IPlaceableObjectGetter && record is ISkyrimMajorRecordGetter pr)
+            // a base with no model at all (a sound marker, a texture set placed as a decal): its editor ID and record type
+            // still name it in the 3D view's marker menu and tip, where it was "Other, no model" (correction 13); it has no
+            // mesh, mark or box
+            if (record is IPlaceableObjectGetter or ITextureSetGetter && record is ISkyrimMajorRecordGetter pr)
             {
                 if (!string.IsNullOrWhiteSpace(pr.EditorID)) editorIds[pr.FormKey] = pr.EditorID!;
                 else editorIds.Remove(pr.FormKey);
@@ -62,5 +63,7 @@ static class RenderBaseFacts
         check("RB7 later model and name are used", meshes[key] == "new.nif" && edids[key] == "new", true);
         var sound = new FormKey(mod, 0x802); Observe(new SoundMarker(sound, SkyrimRelease.SkyrimSE) { EditorID = "AMBWindLP" });
         check("RB8 a base with no model is named by its editor ID and type", edids.GetValueOrDefault(sound) == "AMBWindLP" && types.GetValueOrDefault(sound) == "SoundMarker" && !meshes.ContainsKey(sound), true);
+        var decal = new FormKey(mod, 0x803); Observe(new TextureSet(decal, SkyrimRelease.SkyrimSE) { EditorID = "ShadowMarkDangerWood01" });
+        check("RB9 a texture set placed as a decal is named by its editor ID and type", edids.GetValueOrDefault(decal) == "ShadowMarkDangerWood01" && types.GetValueOrDefault(decal) == "TextureSet" && !meshes.ContainsKey(decal), true);
     }
 }

@@ -2218,6 +2218,8 @@ int RunCellTextured(string cellTarget, int wlCell, int wlShot,
                 {
                     if (!string.IsNullOrWhiteSpace(txst.Diffuse?.GivenPath)) txstDiffuse[txst.FormKey] = txst.Diffuse!.GivenPath;
                     if (!string.IsNullOrWhiteSpace(txst.NormalOrGloss?.GivenPath)) txstNormal[txst.FormKey] = txst.NormalOrGloss!.GivenPath;
+                    // a texture set placed on its own is a decal (a shadow mark): the 3D view names it by its editor ID and type
+                    ViewProbe.RenderBaseFacts.Note(rec, baseMesh, baseIsMarker, baseEditorId, baseType, baseObnd);
                     continue;
                 }
                 // WATR — the water body's own colours and wave-noise layers. Values are COPIED
