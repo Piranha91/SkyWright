@@ -327,6 +327,22 @@ public class ClickTests
         Assert.Equal(100f, e.After.Position.X, 2);                          // where it last followed the mouse
     }
 
+    /// <summary>Round 3, point 10: a Ctrl+middle turn of an object drawn far from its origin says once why it swings; an
+    /// object drawn at its origin says nothing.</summary>
+    [Fact]
+    public void A_turn_of_an_object_drawn_far_from_its_origin_says_once_why_it_swings()
+    {
+        var (input, s, _) = Perspective(new Vec3(0, 0, -1376), new Vector3(0, 0, -1000));
+        var told = new List<string>(); input.Told = told.Add;
+        for (int i = 0; i < 2; i++) { input.OnMiddlePress(new Vector2(0, 0), turn: true); input.OnMiddleRelease(new Vector2(60, 0)); }
+        Assert.Equal(new[] { ViewInput.TurnArcWords }, told);
+        Assert.NotEmpty(s.Pending);                                         // the turn itself is unchanged
+        var (near, _, _) = Perspective(new Vec3(0, 0, -1000), new Vector3(0, 0, -1000));
+        var quiet = new List<string>(); near.Told = quiet.Add;
+        near.OnMiddlePress(new Vector2(0, 0), turn: true); near.OnMiddleRelease(new Vector2(60, 0));
+        Assert.Empty(quiet);
+    }
+
     [Fact]
     public void The_handle_sits_on_the_drawn_mesh_when_the_record_origin_is_far_from_it()
     {

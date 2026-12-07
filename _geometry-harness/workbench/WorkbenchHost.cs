@@ -125,6 +125,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 : _session.Selected is { } sk && _session.IsDisabled(sk) ? $"{sk} is to be disabled, and an object takes one fix, a move or a disable; undo the disable first to move it." : null,
             Refused = s => { Say(s); Shell.SetBanner(s); },
             HandleToggled = s => { Say(s); Shell.SetBanner(s); Invalidate("handle"); },
+            Told = s => { Say(s); Shell.SetBanner(s); },
         };
     }
 

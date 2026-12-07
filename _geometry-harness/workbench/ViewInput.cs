@@ -140,6 +140,8 @@ internal sealed class ViewInput
         // record still moves by the handle's travel
         _freeHandle = HandleOf(key);
         if (!turn && Vector3.Dot(_freeHandle - eye, _freeFacing) <= 0) { Refused?.Invoke(FreeBehindWords); return; }
+        if (turn && !_toldTurnArc && Vector3.Distance(_freeHandle, ToV(_session.Current(key).Position)) > TurnArcUnits)
+        { _toldTurnArc = true; Told?.Invoke(TurnArcWords); }
         _free = turn ? Free.Turn : Free.Move; _freePress = px; _freeMoved = false; _freeLost = false;
         _freeStart = _freeLast = _session.Current(key);
     }
@@ -210,6 +212,14 @@ internal sealed class ViewInput
         return said;
     }
     internal Action<string>? HandleToggled;
+
+    /// <summary>Told once a session, the first time Ctrl+middle turns an object drawn far from its record's origin (round 3,
+    /// point 10): the turn is about the origin, as the game turns it, so the mesh swings on a wide arc.</summary>
+    internal Action<string>? Told;
+    bool _toldTurnArc;
+    /// <summary>How far, in units, the drawn handle may sit from the record's origin before a turn is said to swing.</summary>
+    internal const float TurnArcUnits = 64f;
+    internal const string TurnArcWords = "Ctrl+middle turns an object about its own origin, as the game does; this one is drawn far from it, so it swings on a wide arc.";
 
     RefPlacementEdit.Pose DragPose(Vector2 from, Vector2 to)
     {
