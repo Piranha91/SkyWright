@@ -105,6 +105,45 @@ public class ClickTests
     }
 
     [Fact]
+    public void A_click_on_the_handles_eye_hides_its_arrows_and_rings_and_a_second_brings_them_back()
+    {
+        // items 23 and 30: the eye sits where the arrows meet; it keeps the selection and stages nothing
+        var (input, s, g, a, _) = Scene();
+        input.Select(a.Ref.RefKey);
+        var centre = new Vector2(1000, 2000);
+        Click(input, centre, new Vector2(1001, 2001));
+        Assert.True(g.Collapsed);
+        Assert.Empty(g.Segments());                 // no arrow or ring is drawn, so none can be grabbed
+        Assert.NotEmpty(g.EyeSegments());           // the eye stays, struck through, to bring them back
+        Assert.Equal(Handle.None, g.HitTest(new Vector2(1090, 2000), Project));
+        Assert.Equal(a.Ref.RefKey, s.Selected);
+        Assert.Empty(s.Pending);
+        // a drag that starts on the eye moves nothing
+        Click(input, centre, new Vector2(1040, 2000), new Vector2(1080, 2000));
+        Assert.Empty(s.Pending);
+        Assert.True(g.Collapsed);                   // the press and drag did not count as a click
+        // a second click on the eye (or H, which calls the same toggle) brings them back
+        Click(input, centre);
+        Assert.False(g.Collapsed);
+        Assert.NotEmpty(g.Segments());
+        Assert.Equal("Handle hidden: click its eye or press H to show it.", input.ToggleHandle());
+        Assert.Equal("Handle shown.", input.ToggleHandle());
+    }
+
+    [Fact]
+    public void The_handle_keeps_its_share_of_the_views_height_however_far_the_eye_is()
+    {
+        // item 30: sized through the view's own projection, so twice as far (half the pixels per unit) is twice as long
+        var g = new Gizmo { Centre = new Vector3(1000, 2000, 300) };
+        g.FitTo(p => new Vector2(p.X * 2, p.Y * 2), Vector3.UnitX, Vector3.UnitZ, 1000);
+        Assert.Equal(Gizmo.HeightShare * 1000 / 2, g.Size, 3);
+        g.FitTo(p => new Vector2(p.X * 0.5f, p.Y * 0.5f), Vector3.UnitX, Vector3.UnitZ, 1000);
+        Assert.Equal(Gizmo.HeightShare * 1000 * 2, g.Size, 3);
+        // either way it measures the same on screen: 120 pixels of a 1000-pixel-high view
+        Assert.Equal(120f, g.Size * 0.5f, 3);
+    }
+
+    [Fact]
     public void A_drag_on_the_arrow_past_the_click_slop_stages_one_move_along_it()
     {
         // The positive control: the same handle and the same harness do stage an edit once the press really moves.

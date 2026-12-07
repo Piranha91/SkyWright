@@ -117,12 +117,13 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         if (!ReadOnly) renderer.Overlays.Add(_gizmo);     // a read-only scene has no move handles
         renderer.Overlays.Insert(0, _tints);
         BuildLayers(renderer);
-        _input = new ViewInput(_session, _gizmo, Project, RayAt, PickAt, () => _gizmo.FitTo(_eye))
+        _input = new ViewInput(_session, _gizmo, Project, RayAt, PickAt, FitGizmo)
         {
             Holding = () => _viewState.ShowingOriginal,
             Locked = () => ReadOnly ? ReadOnlyWhy
                 : _session.Selected is { } sk && _session.IsDisabled(sk) ? $"{sk} is to be disabled, and an object takes one fix, a move or a disable; undo the disable first to move it." : null,
             Refused = s => { Say(s); Shell.SetBanner(s); },
+            HandleToggled = s => { Say(s); Shell.SetBanner(s); Invalidate("handle"); },
         };
     }
 
@@ -146,8 +147,24 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _camera.Distance = dist;
         _camera.Elevation = Math.Clamp(float.RadiansToDegrees(MathF.Asin(off.Y / dist)), -89.5f, 89.5f);
         _camera.Azimuth = float.RadiansToDegrees(MathF.Atan2(off.X, off.Z));
-        _gizmo.FitTo(_eye);
+        FitGizmo();
         if (_window is not null) Invalidate("camera");
+    }
+
+    public object? HandleState => _gizmo.Centre is not { } gc ? null : new
+    {
+        drawn = !ReadOnly && !_gizmo.Hidden, collapsed = _gizmo.Collapsed, arrowUnits = _gizmo.Size,
+        centreOnScreen = Project(gc) is { } sp ? new[] { sp.X, sp.Y } : null, view = new[] { W, H },
+        centre = new[] { gc.X, gc.Y, gc.Z }, eye = new[] { _eye.X, _eye.Y, _eye.Z }, yaw = _yaw, pitch = _pitch, fov = _fov,
+    };
+
+    /// <summary>Size the move handle to its share of the view's height, on the screen's axes (Gizmo.FitTo).</summary>
+    void FitGizmo()
+    {
+        var f = Forward();
+        var right = Vector3.Cross(f, Vector3.UnitZ);
+        right = right.LengthSquared() < 1e-6f ? Vector3.UnitX : Vector3.Normalize(right);
+        _gizmo.FitTo(Project, right, Vector3.Normalize(Vector3.Cross(right, f)), H);
     }
 
     // The view's client size in pixels, read each frame.
@@ -579,6 +596,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
                 if (_viewState.OnKey(vk, down: true, repeat: (y & 0x4000) != 0)) break;
                 bool ctrl = (GetKeyState(0x11) & 0x8000) != 0, shift = (GetKeyState(0x10) & 0x8000) != 0;
                 if (ctrl && vk == 'Z') { if (!ReadOnly) { _session.Undo(); AfterStage(); } break; }
+                if (!ctrl && vk == 'H' && !ReadOnly) { _input.ToggleHandle(); Invalidate("handle"); break; }   // hide or show the move handle
                 // a fly key is held, not stepped: the eye moves by the clock in each frame while it is down (Fly)
                 if (FlyKeys.Contains((char)vk) && _held.Add(vk) && _held.Count == 1) _flyAt = Now;
                 break;
@@ -712,6 +730,7 @@ internal sealed partial class WorkbenchHost : IWorkbenchScene
         _dirtyWhy = null; _messages = 0; _resumed = false; _drewOnce = true;
         (_fbW, _fbH) = _view.ClientSize();
         Fly();
+        FitGizmo();                                                     // a resized view keeps the handle's share of its height
         if (_landOnFirstFrame is { } land)
         {
             _landOnFirstFrame = null;

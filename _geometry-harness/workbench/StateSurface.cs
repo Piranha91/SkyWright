@@ -72,6 +72,8 @@ internal interface IWorkbenchScene
     bool Rechecking { get; }
     /// <summary>The view-only state; null where the scene has none.</summary>
     ViewState? View => null;
+    /// <summary>The move handle as drawn: shown or hidden, its arrows' length and its centre on screen; null with none.</summary>
+    object? HandleState => null;
     /// <summary>The scene's pick shapes (drawn references and terrain) at their current placements.</summary>
     IReadOnlyList<PickShape> Shapes => Array.Empty<PickShape>();
     /// <summary>The drawn references whose winning record a plugin of this mod folder provides, in the arm's view, or why not.</summary>

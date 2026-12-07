@@ -6,32 +6,73 @@ using GlMatrix4 = OpenTK.Mathematics.Matrix4;
 namespace Workbench;
 
 /// <summary>Which part of the handle a press grabbed.</summary>
-internal enum Handle { None, MoveX, MoveY, MoveZ, TurnZ, TurnX, TurnY }
+internal enum Handle { None, MoveX, MoveY, MoveZ, TurnZ, TurnX, TurnY, Eye }
 
 /// <summary>The move/rotate handle on the selected reference: three world-axis arrows (Skyrim X red, Y green, Z blue)
 /// that move it along that axis, and a ring about world Z that turns it (a yaw, composed with the reference's existing
-/// rotation). Sized to a fixed share of the view at the reference. Pure geometry plus one overlay; the window decides
-/// what a press and a drag do with it.</summary>
+/// rotation). Sized to a fixed share of the view's height (<see cref="FitTo"/>), so it keeps its size on screen however
+/// near the eye is. An eye at its centre hides the arrows and rings and brings them back (items 23 and 30). Pure geometry
+/// plus one overlay; the window decides what a press and a drag do with it.</summary>
 internal sealed class Gizmo : IRenderOverlay
 {
     internal Vector3? Centre;          // Skyrim space; null = nothing selected, nothing drawn
     internal float Size = 100f;        // arrow length in world units, set per frame from the eye distance
     internal Handle Hot;               // the part under the cursor or being dragged, drawn brighter
     internal bool Hidden;              // while originals show: no handle where the object is not
+    internal bool Collapsed;           // the modder hid the arrows and rings with the eye (or H): only the eye is drawn
     const int RingSegments = 48;
+    /// <summary>The arrows' length as a share of the view's height.</summary>
+    internal const float HeightShare = 0.12f;
+    /// <summary>The eye's radius on screen, in pixels.</summary>
+    internal const float EyePx = 10f;
+    Vector3 _right = Vector3.UnitX, _up = Vector3.UnitZ;
+    float _unitsPerPx = 1f;
 
     static Vector3 Axis(Handle h) => h switch { Handle.MoveX => Vector3.UnitX, Handle.MoveY => Vector3.UnitY, _ => Vector3.UnitZ };
     static Vector3 YUp(Vector3 z) => new(z.X, z.Z, -z.Y);
 
-    internal void FitTo(Vector3 eyeSkyrim)
+    /// <summary>Size the handle to <see cref="HeightShare"/> of the view's height on screen, measured through the view's own
+    /// projection at the handle's centre, so neither the eye's distance nor the field of view changes how big it looks.
+    /// (It used to be 15 % of the eye's distance, with an 8-unit floor and no refit after a move: steady only at one field
+    /// of view, shrinking close up, and off after each move until the camera moved.) <paramref name="right"/> and
+    /// <paramref name="up"/> are the screen's axes in Skyrim space, for the eye at the centre.</summary>
+    internal void FitTo(Func<Vector3, Vector2?> project, Vector3 right, Vector3 up, int heightPx)
     {
-        if (Centre is { } c) Size = MathF.Max(Vector3.Distance(eyeSkyrim, c) * 0.15f, 8f);
+        if (Centre is not { } c) return;
+        _right = right; _up = up;
+        if (project(c) is not { } p0 || project(c + right * 100f) is not { } p1) return;   // behind the eye: keep the last size
+        float pxPerUnit = Vector2.Distance(p0, p1) / 100f;
+        if (pxPerUnit < 1e-6f) return;
+        _unitsPerPx = 1f / pxPerUnit;
+        Size = HeightShare * Math.Max(heightPx, 1) * _unitsPerPx;
+    }
+
+    /// <summary>The eye at the centre, facing the screen: open while the arrows show, struck through while they are hidden.</summary>
+    internal IEnumerable<(Vector3 A, Vector3 B)> EyeSegments()
+    {
+        if (Hidden || Centre is not { } c) yield break;
+        float r = EyePx * _unitsPerPx;
+        Vector3 At(float x, float y) => c + _right * (x * r) + _up * (y * r);
+        const int n = 12;
+        for (int i = 0; i < n; i++)
+        {
+            float x0 = -1f + 2f * i / n, x1 = -1f + 2f * (i + 1) / n;
+            float Lid(float x) => 0.55f * (1f - x * x);
+            yield return (At(x0, -Lid(x0)), At(x1, -Lid(x1)));                    // lower lid
+            if (!Collapsed) yield return (At(x0, Lid(x0)), At(x1, Lid(x1)));     // upper lid
+        }
+        if (Collapsed) { yield return (At(-0.9f, -0.9f), At(0.9f, 0.9f)); yield break; }   // struck through: the handle is hidden
+        for (int i = 0; i < n; i++)
+        {
+            float a0 = i * MathF.Tau / n, a1 = (i + 1) * MathF.Tau / n;
+            yield return (At(0.28f * MathF.Cos(a0), 0.28f * MathF.Sin(a0)), At(0.28f * MathF.Cos(a1), 0.28f * MathF.Sin(a1)));   // pupil
+        }
     }
 
     /// <summary>Segments of each part, Skyrim space.</summary>
     internal IEnumerable<(Handle H, Vector3 A, Vector3 B)> Segments()
     {
-        if (Hidden || Centre is not { } c) yield break;
+        if (Hidden || Collapsed || Centre is not { } c) yield break;
         foreach (var h in new[] { Handle.MoveX, Handle.MoveY, Handle.MoveZ }) yield return (h, c, c + Axis(h) * Size);
         float r = Size * 0.8f;
         for (int i = 0; i < RingSegments; i++)
@@ -52,6 +93,8 @@ internal sealed class Gizmo : IRenderOverlay
     /// <summary>The part within <paramref name="pixels"/> of a screen point, nearest first; <see cref="Handle.None"/> if none.</summary>
     internal Handle HitTest(Vector2 p, Func<Vector3, Vector2?> project, float pixels = 8f)
     {
+        // the eye first: it sits where the arrows meet, and is there while they are hidden
+        if (!Hidden && Centre is { } c && project(c) is { } pc && Vector2.Distance(p, pc) <= EyePx + 2f) return Handle.Eye;
         Handle best = Handle.None; float bestD = pixels;
         foreach (var (h, a, b) in Segments())
         {
@@ -151,6 +194,12 @@ internal sealed class Gizmo : IRenderOverlay
             if (h == Hot) col = new GlVec3(1f, 1f, 1f);
             var ya = YUp(a); var yb = YUp(b);
             _lines.Add(new OverlayLineSegment { A = new GlVec3(ya.X, ya.Y, ya.Z), B = new GlVec3(yb.X, yb.Y, yb.Z), Color = col });
+        }
+        var eyeCol = Hot == Handle.Eye ? new GlVec3(1f, 1f, 1f) : new GlVec3(.9f, .9f, .9f);
+        foreach (var (a, b) in EyeSegments())
+        {
+            var ya = YUp(a); var yb = YUp(b);
+            _lines.Add(new OverlayLineSegment { A = new GlVec3(ya.X, ya.Y, ya.Z), B = new GlVec3(yb.X, yb.Y, yb.Z), Color = eyeCol });
         }
         if (!renderer.BeginOverlayLinePass(context, out var state)) return;
         renderer.DrawOverlayLines(_lines, 3f, context);

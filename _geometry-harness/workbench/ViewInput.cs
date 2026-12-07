@@ -39,6 +39,7 @@ internal sealed class ViewInput
     {
         _press = px; _moved = false;
         _dragHandle = _session.Selected is not null ? _gizmo.HitTest(px, _project) : Handle.None;
+        if (_dragHandle == Handle.Eye) { _gizmo.Hot = Handle.Eye; return; }   // the eye only shows or hides the handle, at release
         if (_dragHandle != Handle.None && Locked() is { } why) { Refused?.Invoke(why); _dragHandle = Handle.None; }
         if (_dragHandle != Handle.None && Holding()) { Refused?.Invoke("release Space (or the Original button) to edit; the view is showing originals"); _dragHandle = Handle.None; }
         if (_dragHandle != Handle.None) _dragStart = _session.Current(_session.Selected!.Value);
@@ -49,7 +50,7 @@ internal sealed class ViewInput
     {
         if (_press is not { } p0) { _gizmo.Hot = _session.Selected is not null ? _gizmo.HitTest(px, _project) : Handle.None; return; }
         if (Vector2.Distance(p0, px) > ClickSlopPx) _moved = true;
-        if (_dragHandle == Handle.None || !_moved) return;
+        if (_dragHandle is Handle.None or Handle.Eye || !_moved) return;
         _session.Preview(_session.Selected!.Value, DragPose(p0, px));
     }
 
@@ -58,6 +59,12 @@ internal sealed class ViewInput
         if (_press is not { } p0) return;
         _press = null;
         if (Vector2.Distance(p0, px) > ClickSlopPx) _moved = true;
+        if (_dragHandle == Handle.Eye)
+        {
+            if (!_moved) ToggleHandle();
+            _dragHandle = Handle.None; _gizmo.Hot = Handle.None;
+            return;
+        }
         if (_dragHandle != Handle.None && _moved)
         {
             var key = _session.Selected!.Value;
@@ -70,10 +77,21 @@ internal sealed class ViewInput
                 throw;
             }
             _gizmo.Centre = ToV(_session.Current(key).Position);
+            _afterSelect();                                             // the handle keeps its size on screen at its new place
         }
         else if (!_moved && _dragHandle == Handle.None) SelectAt(px);   // a click on the handle itself keeps the selection
         _dragHandle = Handle.None; _gizmo.Hot = Handle.None;
     }
+
+    /// <summary>Hide the handle's arrows and rings, or bring them back: its eye, or the H key (items 23 and 30).</summary>
+    internal string ToggleHandle()
+    {
+        _gizmo.Collapsed = !_gizmo.Collapsed;
+        var said = _gizmo.Collapsed ? "Handle hidden: click its eye or press H to show it." : "Handle shown.";
+        HandleToggled?.Invoke(said);
+        return said;
+    }
+    internal Action<string>? HandleToggled;
 
     RefPlacementEdit.Pose DragPose(Vector2 from, Vector2 to)
     {
